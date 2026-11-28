@@ -189,6 +189,26 @@ describe('createHttpClient', () => {
   })
 })
 
+describe('ApiError store fields', () => {
+  it('carries the quote, the attempts left, the email and the Google link of a closed problem', async () => {
+    const quote = { total: { cents: 1000, currency: 'BRL' }, readyBy: '2026-12-10' }
+    server.use(
+      http.get(`${base}/changed`, () =>
+        HttpResponse.json({ status: 409, code: 'store_quote_changed', title: 'Mudou', quote }, { status: 409, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+      http.get(`${base}/code`, () =>
+        HttpResponse.json(
+          { status: 400, code: 'invalid_code', title: 'Código incorreto', attemptsLeft: 3, email: 'a@b.com', googleLink: 'opaque' },
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+
+    await expect(client.get('/changed')).rejects.toMatchObject({ code: 'store_quote_changed', quote })
+    await expect(client.get('/code')).rejects.toMatchObject({ code: 'invalid_code', attemptsLeft: 3, email: 'a@b.com', googleLink: 'opaque' })
+  })
+})
+
 describe('createHttpClient with a session', () => {
   const problem = { 'Content-Type': 'application/problem+json' }
   const unauthorized = () =>
