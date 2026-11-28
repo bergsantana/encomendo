@@ -418,6 +418,14 @@ func (i *Item) ReplaceSourcing(in SourcingInput) error {
 		return err
 	}
 	i.src = src
+	if src.mode != ModeStock {
+		// "Separa o estoque" means nothing off Estoque, and a form that
+		// echoes the options back must not be refused on a hidden flag
+		// (review of PR B).
+		for k := range i.options {
+			i.options[k].splitsStock = false
+		}
+	}
 	return nil
 }
 

@@ -82,17 +82,22 @@ func TestItem_SplitsStockOnlyOnStockItems(t *testing.T) {
 		in.Options = stockOptions(t)
 		wantFields(t, i.Replace(in), want)
 	})
-	t.Run("leaving Estoque keeps the flag but splits nothing", func(t *testing.T) {
+	t.Run("leaving Estoque clears the flag, so the form can be saved again", func(t *testing.T) {
 		t.Parallel()
 		i := newItem(t, 5, stockInput(t))
 		if err := i.ReplaceSourcing(toOrderInput(t).Sourcing); err != nil {
 			t.Fatal(err)
 		}
-		if got := i.StockSplitting(); got != nil {
-			t.Errorf("StockSplitting() = %v after leaving Estoque, want none", got)
+		if got := i.StockSplitting(); got != nil || i.Options()[0].SplitsStock() {
+			t.Errorf("StockSplitting() = %v, flag %v after leaving Estoque; want both gone", got, i.Options()[0].SplitsStock())
 		}
-		if !i.Options()[0].SplitsStock() {
-			t.Error("the stored flag was lost")
+		d := toOrderInput(t).ItemDetails
+		for _, o := range i.Options() {
+			d.Options = append(d.Options, OptionInput{ID: o.ID(), Name: o.Name(), Required: o.Required(), SplitsStock: o.SplitsStock(),
+				Choices: []ChoiceInput{{ID: o.Choices()[0].ID(), Label: o.Choices()[0].Label(), ExtraPrice: moneyOf(t, 0)}}})
+		}
+		if err := i.Edit(d); err != nil {
+			t.Errorf("Edit echoing the options back: %v", err)
 		}
 	})
 }

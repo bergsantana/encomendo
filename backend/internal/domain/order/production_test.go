@@ -151,3 +151,12 @@ func TestApplyProductionStarts_OnlyQueued(t *testing.T) {
 		t.Errorf("bought: expected %v, want untouched", got[2].Expected())
 	}
 }
+
+func TestMoveMade_NeverInstalls(t *testing.T) {
+	t.Parallel()
+	o, id := releasedMadeOrder(t)
+	o = restoreAt(t, o, o.Status().Key, func(r *order.Record) { setItems(r, order.ItemReady) })
+	if err := made(o, id, order.ItemInstalled, nil, "", "", "2026-12-08", t); !errors.Is(err, order.ErrInvalidItemMove) {
+		t.Errorf("err = %v, want ErrInvalidItemMove: installing stays on the order", err)
+	}
+}

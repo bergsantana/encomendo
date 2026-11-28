@@ -27,7 +27,9 @@ type MadeMove struct {
 	Stage string
 }
 
-// MoveMade applies a board move m on behalf of by. It returns
+// MoveMade applies a board move m on behalf of by. The caller makes sure
+// the order's purchases may start (Purchasable), as the board lists only
+// those orders. It returns
 // errMissingToday, ErrOrderClosed, ErrItemNotFound, ErrInvalidItemMove for
 // an item that is not in-house or a move the board does not make, and a
 // ValidationError on "note" for a defect without a note.
@@ -36,7 +38,9 @@ func (o *Order) MoveMade(m MadeMove, today shared.CivilDate, now time.Time, by s
 	if err != nil {
 		return err
 	}
-	if it.snapshot.SourcingMode != catalog.ModeInHouse {
+	// ready → installed stays on the order (MovedByProduction): the board
+	// never installs.
+	if it.snapshot.SourcingMode != catalog.ModeInHouse || m.To == ItemInstalled {
 		return ErrInvalidItemMove
 	}
 	entry := HistoryEntry{By: by.UserID(), At: now, Stage: m.Stage}

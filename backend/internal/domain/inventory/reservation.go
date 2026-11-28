@@ -15,8 +15,7 @@ type ReservationState string
 const (
 	// ReservationActive: the units are held for the order item.
 	ReservationActive ReservationState = "active"
-	// ReservationConsumed: the item was installed, or its last held unit
-	// was written off as defective.
+	// ReservationConsumed: the item was installed, or its order handed over.
 	ReservationConsumed ReservationState = "consumed"
 	// ReservationReleased: the order ended or changed and the units are free.
 	ReservationReleased ReservationState = "released"

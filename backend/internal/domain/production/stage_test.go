@@ -300,6 +300,7 @@ func TestRestoreStageList(t *testing.T) {
 		{"repeated name", StageListRecord{Stages: []Stage{{ID: stageID(1), Name: "A"}, {ID: stageID(2), Name: "a"}}, Version: 1}, true},
 		{"padded name", StageListRecord{Stages: []Stage{{ID: stageID(1), Name: " A"}}, Version: 1}, true},
 		{"empty name", StageListRecord{Stages: []Stage{{ID: stageID(1)}}, Version: 1}, true},
+		{"the default stage's id", StageListRecord{Stages: []Stage{{ID: DefaultStageID(), Name: "Em produção"}}, Version: 1}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

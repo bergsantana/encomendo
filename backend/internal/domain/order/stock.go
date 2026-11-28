@@ -63,7 +63,9 @@ func (o *Order) StockCandidates(beforeDeposit bool) []Item {
 //   - A reserved item no longer held (a change asked more than is
 //     available) goes back to buy, Sem estoque, expected again from today.
 //
-// A reserved item still held needs nothing. It returns errMissingToday,
+// A reserved item still held needs nothing. The caller settles only the
+// StockCandidates and the items it holds, so the order is Purchasable. It
+// returns errMissingToday,
 // ErrOrderClosed, ErrItemNotFound, and ErrInvalidItemMove for an item that
 // is not stock or in none of those states.
 func (o *Order) SettleStock(item shared.OrderItemID, held bool, today shared.CivilDate, now time.Time) error {

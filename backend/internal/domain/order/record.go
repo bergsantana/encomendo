@@ -176,9 +176,11 @@ func (o *Order) restoreLines(lines []LineRecord) error {
 // checkItemRecord returns ErrInvalidRecord for a stored item whose state
 // breaks a rule a stored item always keeps: a status outside its mode's
 // lifecycles; a stock state on an item that is not stock, or an unknown
-// one; reserved without the stock state that says so (the two live in
-// different tables, so no CHECK ties them, ADR 0032); a start day on an
-// item that is not in-house.
+// one; reserved without the stock state that says so, or that stock state
+// on an item in another status but installed (the two live in different
+// tables, so no CHECK ties them, ADR 0032); a start day on an item that is
+// not in-house, or on one back in Na fila. An item in production may have
+// no start day: it was moved by hand before milestone 6.
 func checkItemRecord(ir ItemRecord) error {
 	mode := ir.Snapshot.SourcingMode
 	switch {
@@ -188,6 +190,11 @@ func checkItemRecord(ir ItemRecord) error {
 		return fmt.Errorf("%w: item %v has stock state %q", ErrInvalidRecord, ir.ID, ir.Stock)
 	case ir.Status == ItemReserved && ir.Stock != StockReserved:
 		return fmt.Errorf("%w: item %v is reserved without its stock state", ErrInvalidRecord, ir.ID)
+	case ir.Stock == StockReserved && ir.Status != ItemReserved && ir.Status != ItemInstalled:
+		// A reserved item is off the shelf: it never takes the bought path.
+		return fmt.Errorf("%w: item %v has stock reserved in status %q", ErrInvalidRecord, ir.ID, ir.Status)
+	case !ir.StartedOn.IsZero() && ir.Status == ItemPlanned:
+		return fmt.Errorf("%w: item %v is queued with a start day", ErrInvalidRecord, ir.ID)
 	case !ir.StartedOn.IsZero() && mode != catalog.ModeInHouse:
 		return fmt.Errorf("%w: item %v has a start day", ErrInvalidRecord, ir.ID)
 	}

@@ -100,7 +100,8 @@ func NewClientPrincipal(account ClientAccountID) (Principal, error) {
 // NewSystemPrincipal returns the principal of a job the platform runs in
 // one store, such as the daily deadline check of cmd/worker (ADR 0032). It
 // has the store and no user and no role, so no permission check passes for
-// it: only use cases that call authz.RequireSystem accept it. No token ever
+// it: only the use cases that call authz.RequireSystem (step 6.12) will
+// accept it, under a scope with System set. No token ever
 // carries it: the issuer refuses it and the verifier builds only backoffice
 // and client principals. It returns ErrInvalidPrincipal for a zero tenant.
 func NewSystemPrincipal(tenant TenantID) (Principal, error) {

@@ -384,7 +384,12 @@ Where the code differs from 1.4–1.9 above, the code holds:
   - A defect on the board restarts the item today.
   - Back in Na fila it counts from the release day.
   - The defect note's message is "Conte o que houve com {item}.".
-- **catalog:** `Item.StockSplitting()` gives the splitting option ids of a stock item, and nothing otherwise. `RestoreItem` keeps a stored flag on an item that left Estoque; only writes check it.
+- **catalog:** `Item.StockSplitting()` gives the splitting option ids of a stock item, and nothing otherwise. `ReplaceSourcing` away from Estoque clears the flags, so a form that echoes the options back is never refused on a hidden one. `RestoreItem` still accepts a stored flag on a non-stock item; only writes check it.
+- **order, after review of PR B:**
+  - a reserved item whose quantity or stock-splitting choices change comes back undecided, and is reserved again or bought whole when its stock is decided next;
+  - `Change` counts a started item from its start day;
+  - `MoveMade` never installs;
+  - `Restore` refuses `stock_state = reserved` outside reserved or installed, and a start day on a queued item.
 - **tenancy:** `WeeklyCapacity int`, where 0 means no limit.
 
 ## 2. Migrations (step 6.5)

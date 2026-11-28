@@ -266,7 +266,8 @@ func RestoreStageList(r StageListRecord) (StageList, error) {
 	seenIDs := make(map[shared.StageID]bool, len(r.Stages))
 	seenNames := make(map[string]bool, len(r.Stages))
 	for _, s := range r.Stages {
-		if s.ID.IsZero() || seenIDs[s.ID] || nameMessage(s.Name, seenNames) != "" || s.Name != strings.TrimSpace(s.Name) {
+		// DefaultStageID is never stored (security review of 6.1, H1).
+		if s.ID.IsZero() || s.ID == DefaultStageID() || seenIDs[s.ID] || nameMessage(s.Name, seenNames) != "" || s.Name != strings.TrimSpace(s.Name) {
 			return StageList{}, fmt.Errorf("stage %v %q: %w", s.ID, s.Name, ErrInvalidRecord)
 		}
 		seenIDs[s.ID] = true

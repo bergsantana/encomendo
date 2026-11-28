@@ -13,8 +13,9 @@ func Week(d shared.CivilDate) shared.CivilDate {
 	if d.IsZero() {
 		return d
 	}
-	// 2000-01-03 was a Monday, and CivilDate takes years from 2000 on, so the
-	// distance is never negative.
+	// 2000-01-03 was a Monday. For 2000-01-01 and 02, the only days before
+	// it CivilDate takes, the distance is negative and Week returns the
+	// Monday after; no store has orders then.
 	anchor, err := shared.NewCivilDate(2000, time.January, 3)
 	if err != nil {
 		return d // unreachable: the anchor is a valid date

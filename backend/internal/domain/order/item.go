@@ -1,6 +1,10 @@
 package order
 
-import "github.com/bergsantana/encomendo/backend/internal/domain/shared"
+import (
+	"slices"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
 
 // Item is one item of an order: its snapshot, where it stands and when it
 // is expected.
@@ -89,8 +93,16 @@ func (i Item) NextMoves() []ItemStatus {
 // change. The expected date is kept only while the item's timing (lead days
 // and option days) is the same, so a redone item keeps its later date and
 // its alert (review of PR B).
+//
+// A reserved item whose quantity or stock-splitting choices changed comes
+// back undecided: what the stock held is no longer what the order asks, so
+// it is reserved again, or bought whole, when its stock is decided next
+// (ADR 0032: "a change reserves again"; review of PR B).
 func (i Item) keepState(prev Item) Item {
 	if prev.id != i.id || prev.snapshot.SourcingMode != i.snapshot.SourcingMode {
+		return i
+	}
+	if prev.status == ItemReserved && reservationChanged(prev, i) {
 		return i
 	}
 	i.status, i.check, i.arrivedOn, i.promised = prev.status, clonePtr(prev.check), prev.arrivedOn, prev.promised
@@ -99,4 +111,12 @@ func (i Item) keepState(prev Item) Item {
 		i.expected = prev.expected
 	}
 	return i
+}
+
+// reservationChanged reports whether next asks the stock for something else
+// than prev held: another quantity, or other choices of the options that
+// split the stock.
+func reservationChanged(prev, next Item) bool {
+	return prev.snapshot.Quantity != next.snapshot.Quantity ||
+		!slices.Equal(prev.snapshot.StockChoices(), next.snapshot.StockChoices())
 }

@@ -328,3 +328,129 @@ func TestRestore_RefusesABrokenProgress(t *testing.T) {
 		}
 	}
 }
+
+func reservedOrder(t *testing.T) (*order.Order, shared.OrderItemID) {
+	t.Helper()
+	o, id := releasedStockOrder(t)
+	if err := o.SettleStock(id, true, date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	return o, id
+}
+
+// TestReservedItem_NeverTakesTheBoughtPath: a reserved item is off the
+// shelf, so purchasing cannot move, date or price it, and it has no backup
+// to switch to (review of PR B).
+func TestReservedItem_NeverTakesTheBoughtPath(t *testing.T) {
+	t.Parallel()
+	today := date(t, "2026-12-02")
+	for name, c := range map[string]struct {
+		try  func(o *order.Order, id shared.OrderItemID) error
+		want error
+	}{
+		"sent to the supplier": {func(o *order.Order, id shared.OrderItemID) error {
+			return o.MovePurchased(order.PurchaseMove{Item: id, To: order.ItemSentToSupplier}, today, day1, owner(t, o))
+		}, order.ErrInvalidItemMove},
+		"received": {func(o *order.Order, id shared.OrderItemID) error {
+			return o.MovePurchased(order.PurchaseMove{Item: id, To: order.ItemReceived, Check: &ok}, today, day1, owner(t, o))
+		}, order.ErrInvalidItemMove},
+		"a promised date": {func(o *order.Order, id shared.OrderItemID) error {
+			return o.RecordPromisedDate(id, date(t, "2026-12-09"), "C-0001", today, day1, owner(t, o))
+		}, order.ErrInvalidItemMove},
+		"a price paid": {func(o *order.Order, id shared.OrderItemID) error { return o.RecordPaidCost(id, brl(t, 100)) },
+			order.ErrInvalidItemMove},
+		"the backup supplier": {func(o *order.Order, id shared.OrderItemID) error {
+			return o.UseBackupSupplier(id, today, day1, owner(t, o))
+		}, order.ErrNoBackupSupplier},
+		"received by hand": {func(o *order.Order, id shared.OrderItemID) error {
+			return o.MoveItem(id, order.ItemReceived, &ok, today, day1, owner(t, o))
+		}, order.ErrInvalidItemMove},
+	} {
+		o, id := reservedOrder(t)
+		if err := c.try(o, id); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
+		if it := itemOf(t, o, id); it.Status() != order.ItemReserved {
+			t.Errorf("%s: status = %s, want still reserved", name, it.Status())
+		}
+	}
+}
+
+// changeQuantity changes the order's only line to quantity, keeping its
+// item, as the app layer does.
+func changeQuantity(t *testing.T, o *order.Order, quantity int, today string) {
+	t.Helper()
+	l := o.Lines()[0]
+	it := l.Items()[0]
+	snap := it.Snapshot()
+	snap.Quantity = quantity
+	spec := order.LineSpec{ID: l.ID(), Price: brl(t, snap.UnitPrice.Cents()*int64(quantity)),
+		Items: []order.ItemSpec{{ID: it.ID(), Snapshot: snap, Sourcing: it.Sourcing()}}}
+	if _, err := o.Change(order.ChangeSpec{Lines: []order.LineSpec{spec}, Terms: o.Terms(), CustomerApproved: true,
+		By: owner(t, o), Now: day1, Today: date(t, today)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChange_ReservedItemIsDecidedAgain(t *testing.T) {
+	t.Parallel()
+	t.Run("same quantity keeps the reservation", func(t *testing.T) {
+		t.Parallel()
+		o, id := reservedOrder(t)
+		changeQuantity(t, o, 1, "2026-12-02")
+		if it := itemOf(t, o, id); it.Status() != order.ItemReserved || it.Stock() != order.StockReserved {
+			t.Errorf("item = %s, %s; want still reserved", it.Status(), it.Stock())
+		}
+	})
+	t.Run("another quantity comes back undecided", func(t *testing.T) {
+		t.Parallel()
+		o, id := reservedOrder(t)
+		changeQuantity(t, o, 5, "2026-12-02")
+		it := itemOf(t, o, id)
+		if it.Status() != order.ItemToBuy || it.Stock() != "" || it.Arrived() {
+			t.Errorf("item = %s, %q, arrived %v; want to buy, undecided", it.Status(), it.Stock(), it.Arrived())
+		}
+		if got := o.StockCandidates(false); len(got) != 1 {
+			t.Errorf("candidates = %d, want the item asked again", len(got))
+		}
+	})
+}
+
+func TestChange_StartedItemKeepsItsStart(t *testing.T) {
+	t.Parallel()
+	o, id := releasedMadeOrder(t)
+	if err := made(o, id, order.ItemInProduction, nil, "", "Corte", "2026-12-02", t); err != nil {
+		t.Fatal(err)
+	}
+	// Retimed from 4 to 6 production days on 12-10: counted from its start.
+	l := o.Lines()[0]
+	it := l.Items()[0]
+	snap := it.Snapshot()
+	snap.LeadDays = 6
+	spec := order.LineSpec{ID: l.ID(), Price: l.Price(), Items: []order.ItemSpec{{ID: it.ID(), Snapshot: snap, Sourcing: it.Sourcing()}}}
+	if _, err := o.Change(order.ChangeSpec{Lines: []order.LineSpec{spec}, Terms: o.Terms(), CustomerApproved: true,
+		By: owner(t, o), Now: day1, Today: date(t, "2026-12-10")}); err != nil {
+		t.Fatal(err)
+	}
+	got := itemOf(t, o, id)
+	started, _ := got.StartedOn()
+	if got.Status() != order.ItemInProduction || started != date(t, "2026-12-02") || got.Expected() != date(t, "2026-12-08") {
+		t.Errorf("item = %s, started %v, expected %v; want still started 12-02, expected 12-08", got.Status(), started, got.Expected())
+	}
+}
+
+func TestRestore_RefusesReservedStockOnTheBoughtPath(t *testing.T) {
+	t.Parallel()
+	o, _ := releasedStockOrder(t)
+	r := o.Record()
+	r.Lines[0].Items[0].Stock = order.StockReserved // status still to_buy
+	if _, err := order.Restore(r, o.Workflow()); !errors.Is(err, order.ErrInvalidRecord) {
+		t.Errorf("err = %v, want ErrInvalidRecord", err)
+	}
+	m, _ := releasedMadeOrder(t)
+	r = m.Record()
+	r.Lines[0].Items[0].StartedOn = date(t, "2026-12-01") // still planned
+	if _, err := order.Restore(r, m.Workflow()); !errors.Is(err, order.ErrInvalidRecord) {
+		t.Errorf("queued with a start day: err = %v, want ErrInvalidRecord", err)
+	}
+}
