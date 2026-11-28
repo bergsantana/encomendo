@@ -3,6 +3,7 @@ package order
 import (
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -25,6 +26,13 @@ const (
 	HistoryTrackingLink   HistoryKind = "tracking_link"
 	HistoryCancelled      HistoryKind = "cancelled"
 	HistoryPromised       HistoryKind = "promised_date" // a supplier's promised date (ADR 0031)
+
+	// The milestone 6 kinds (ADR 0032).
+	HistoryStockReserved   HistoryKind = "stock_reserved"   // the stock held an item at release; no user
+	HistoryOutOfStock      HistoryKind = "out_of_stock"     // the stock could not, or no longer can, hold it; no user
+	HistoryStockDefect     HistoryKind = "stock_defect"     // a defective reserved unit, with its note
+	HistoryProductionStage HistoryKind = "production_stage" // a move between stages of the board
+	HistoryAlert           HistoryKind = "alert"            // the daily check noted an alert; no user
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the
@@ -55,4 +63,10 @@ type HistoryEntry struct {
 	// Ref is the pedido de compra ("C-0012") of an item move made by
 	// purchasing or of a promised date; empty otherwise.
 	Ref string
+	// Stage is the production stage's name of a board move; empty
+	// otherwise.
+	Stage string
+	// Alert is the alert an "alert" entry notes. "Pode atrasar" is staff
+	// data, like the whole history.
+	Alert schedule.Alert
 }

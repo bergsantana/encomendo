@@ -319,7 +319,7 @@ func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.Civil
 
 - `ErrItemMovedByProduction = errors.New("order: in-house items move through the production board")`.
 - `MoveItem` stays as is in the domain. The app layer refuses with `ErrItemMovedByProduction` before it, since the setting is the store's.
-- **History** kinds: `stock_reserved`, `out_of_stock`, `stock_defect` (reason), `production_stage` (`Stage`), `alert` (`Alert schedule.AlertKind`; `By` zero). `HistoryEntry` gains `Stage string` and `Alert schedule.AlertKind`. A board start, a "Tudo certo" and a "Com defeito" are ordinary `item` moves with `Stage` set.
+- **History** kinds: `stock_reserved`, `out_of_stock`, `stock_defect` (reason), `production_stage` (`Stage`), `alert` (`Alert schedule.Alert`; `By` zero). `HistoryEntry` gains `Stage string` and `Alert schedule.Alert`. A board start, a "Tudo certo" and a "Com defeito" are ordinary `item` moves with `Stage` set.
 - The web's wording maps:
   - `stock_reserved` → "O sistema reservou {item} do estoque";
   - `out_of_stock` → "O sistema não achou estoque para {item}";
@@ -361,6 +361,31 @@ func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.Civil
 ### 1.9 `domain/tenancy` (step 6.4)
 
 `Editable.WeeklyCapacity int`: 0 for no limit (the API's `null`), else 1 to 100000; an int keeps `Editable` comparable (field "weeklyCapacity", "Use de 1 a 100000 unidades."). The update keeps the stored value when the request leaves the field out (`UpdateSettingsRequest`).
+
+### 1.10 As built in 6.2–6.4
+
+Where the code differs from 1.4–1.9 above, the code holds:
+
+- **inventory:**
+  - `Reservation.Release(now)` takes the time for `closed_at`.
+  - `Reservation.WriteOff(level, spec) (Movement, held bool, error)`: another unit takes the defective one's place, so the reservation keeps its quantity while what is on hand still covers every reservation, and is released otherwise (ADR 0032).
+  - `Consume(onHand, spec)` builds the consumption itself.
+  - `SplitChoices(options, chosen)` keeps the choices of splitting options and gives `ErrChoicesMismatch` its use.
+  - The Contagem id is an untyped `shared.ID` on movements.
+- **production:**
+  - `DefaultStageID()` is a function returning a constant (no package state).
+  - `NewStageList(current, in, inUse, ids)` takes a `production.IDSource` (the shape of `appshared.IDGenerator`).
+  - Assignment takes facts the app computes with `identity.Allows`: `Assign(to, AssignFacts{CallerMayAssign, TargetMayProduce})`, `Unassign(callerMayAssign)`, `Take(by, mayProduce)`, `Drop(by)`.
+  - A new job is version 0; a stored one is 1 or more.
+- **schedule:** `Week` counts from a known Monday, since `CivilDate` has no weekday. `PlanStarts` and `Loads` share one planner.
+- **order:**
+  - `lifecycle(mode, from)`: `reserved` belongs to the stocked lifecycle alone, so `CanMoveItem` and `NextItemMoves` keep their signatures.
+  - `MoveMade` refuses any item that is not in-house.
+  - A defect on the board restarts the item today.
+  - Back in Na fila it counts from the release day.
+  - The defect note's message is "Conte o que houve com {item}.".
+- **catalog:** `Item.StockSplitting()` gives the splitting option ids of a stock item, and nothing otherwise. `RestoreItem` keeps a stored flag on an item that left Estoque; only writes check it.
+- **tenancy:** `WeeklyCapacity int`, where 0 means no limit.
 
 ## 2. Migrations (step 6.5)
 

@@ -145,7 +145,9 @@ func contains(ps []workflow.Phase, p workflow.Phase) bool {
 }
 
 // MoveItem moves one item by hand, on behalf of by. In-house items follow
-// their lifecycle until milestone 6's production board. A bought item may
+// their lifecycle; while the store has Produção on, the app layer refuses
+// those moves first (Item.MovedByProduction, ADR 0032). A reserved stock
+// item goes to installed. A bought item may
 // only go from received to installed by hand: purchasing moves it the rest
 // of the way (MovePurchased), so the order and its purchase lines never
 // disagree (ADR 0031). It returns ErrOrderClosed, ErrItemNotFound,
@@ -156,7 +158,7 @@ func (o *Order) MoveItem(id shared.OrderItemID, to ItemStatus, check *Check, tod
 	if err != nil {
 		return err
 	}
-	if isBought(it.snapshot.SourcingMode) && to != ItemInstalled {
+	if it.Bought() && to != ItemInstalled {
 		return ErrItemMovedByPurchasing
 	}
 	if err := CanMoveItem(it.snapshot.SourcingMode, it.status, to, check); err != nil {

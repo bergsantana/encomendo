@@ -14,6 +14,10 @@ type ChosenOption struct {
 	Label      string // the choice's label, such as "Vermelha"
 	ExtraPrice shared.Money
 	ExtraDays  int
+	// SplitsStock is the option's "Separa o estoque" at order time, on a
+	// stock item only (catalog.Item.StockSplitting; ADR 0032). Staff data:
+	// no client view carries it.
+	SplitsStock bool
 }
 
 // ItemSnapshot is what the client may see of an item at order time. It has
@@ -28,6 +32,18 @@ type ItemSnapshot struct {
 	Quantity     int          // 1..99
 	Options      []ChosenOption
 	LeadDays     int // ready days at order time: the main supplier's lead time or the production days
+}
+
+// StockChoices returns the choices of the options that split the item's
+// stock, in option order: what a reservation matches exactly (ADR 0032).
+func (s ItemSnapshot) StockChoices() []shared.ChoiceID {
+	var out []shared.ChoiceID
+	for _, o := range s.Options {
+		if o.SplitsStock {
+			out = append(out, o.Choice)
+		}
+	}
+	return out
 }
 
 // extraDays returns the days the chosen options add to the item's ready

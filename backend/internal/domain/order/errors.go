@@ -38,6 +38,11 @@ var (
 	// purchasing moves it from to_buy to received, and by hand it may only
 	// go from received to installed (ADR 0031).
 	ErrItemMovedByPurchasing = errors.New("order: bought items move through purchasing")
+	// ErrItemMovedByProduction means an in-house item was moved by hand
+	// while the store's production board drives it: only ready →
+	// installed stays on the order (ADR 0032). The app layer returns it,
+	// since the board's setting is the store's (Item.MovedByProduction).
+	ErrItemMovedByProduction = errors.New("order: in-house items move through the production board")
 	// ErrNoBackupSupplier means the item has no backup supplier in its
 	// snapshot, is made in-house, or is no longer to be bought.
 	ErrNoBackupSupplier = errors.New("order: no backup supplier to switch to")
@@ -130,6 +135,9 @@ const (
 	msgSourcingMode    = "Escolha a origem do item."
 	msgAmountTooHigh   = "Use um valor de até R$ 1.000.000.000,00."
 	msgAlreadyReleased = "Este pedido já foi liberado ou o sinal já foi pago."
+	// msgDefectNote is Receber itens' "O que houve?" refusal, with the
+	// item's name (docs/product/design-document.md, Milestone 6 screens).
+	msgDefectNote = "Conte o que houve com %s."
 )
 
 // maxAmountCents is the largest price, freight or cost an order takes: the
