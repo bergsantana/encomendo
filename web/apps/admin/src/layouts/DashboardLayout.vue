@@ -24,6 +24,7 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
+import { useStoreFeaturesStore } from '../stores/storeFeatures'
 
 interface MenuItem {
   label: string
@@ -34,6 +35,8 @@ interface MenuItem {
   permission?: Permission
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
   unless?: Permission
+  /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
+  feature?: 'stock'
 }
 
 const items: MenuItem[] = [
@@ -41,6 +44,8 @@ const items: MenuItem[] = [
   { label: 'Pedidos', to: { name: 'orders' }, alsoOn: ['order', 'new-order', 'change-order'], permission: 'order:read' },
   { label: 'Compras', to: { name: 'purchasing' }, alsoOn: ['supplier-order', 'receive'], permission: 'purchase:write' },
   { label: 'Receber itens', to: { name: 'receive' }, permission: 'receiving:write', unless: 'purchase:write' },
+  // Every role reads the stock; the screen hides its actions from roles without inventory:adjust.
+  { label: 'Estoque', to: { name: 'stock' }, permission: 'order:read', feature: 'stock' },
   { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read' },
   { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read' },
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
@@ -50,9 +55,27 @@ const items: MenuItem[] = [
 
 const session = useSessionStore()
 const { user, tenant, memberships } = storeToRefs(session)
-const menu = computed(() => items.filter((item) => (item.permission === undefined || session.can(item.permission)) && (item.unless === undefined || !session.can(item.unless))))
+const features = useStoreFeaturesStore()
+const { stockEnabled } = storeToRefs(features)
+const menu = computed(() =>
+  items.filter(
+    (item) =>
+      (item.permission === undefined || session.can(item.permission)) &&
+      (item.unless === undefined || !session.can(item.unless)) &&
+      (item.feature !== 'stock' || stockEnabled.value),
+  ),
+)
 const auth = useAuthStore()
 const { loggingOut, logOutError } = storeToRefs(auth)
+
+// The store's settings, once per store: the menu shows Estoque only when it is on.
+watch(
+  () => session.tenant?.id,
+  (id) => {
+    if (id !== undefined) void features.load()
+  },
+  { immediate: true },
+)
 
 const drawerOpen = ref(false)
 const menuButton = useTemplateRef<HTMLButtonElement>('menuButton')

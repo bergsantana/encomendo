@@ -101,7 +101,26 @@ export type {
   SupplierListRequest,
   SupplierPage,
 } from './suppliers'
+export { adjustStock, inventoryToday, listStock, listStockMovements, recordStockCount, recordStockEntry, setStockMinimum } from './inventory'
+export type {
+  AdjustReason,
+  InventoryToday,
+  MovementKind,
+  StockAdjustmentRequest,
+  StockChoice,
+  StockCountRequest,
+  StockCountResult,
+  StockEntryRequest,
+  StockItem,
+  StockList,
+  StockListRequest,
+  StockMinimumRequest,
+  StockMovement,
+  StockMovementPage,
+  StockReview,
+} from './inventory'
 export {
+  addRestockLine,
   markInTransit,
   notices,
   orderPurchases,
@@ -109,6 +128,7 @@ export {
   purchasingToday,
   recordPaidPrices,
   recordPromisedDate,
+  removeRestockLine,
   resolveNotice,
   sendSupplierOrder,
   supplierOrder,
@@ -140,6 +160,8 @@ export type {
   PurchaseLineStatus,
   PurchasingNeed,
   PurchasingToday,
+  RestockLine,
+  RestockLineRequest,
   SentSupplierOrder,
   SupplierMessagePreview,
   SupplierOrder,
