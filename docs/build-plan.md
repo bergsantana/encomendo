@@ -27,7 +27,7 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
-| 7 | Store page | 0 | 13 | Not started |
+| 7 | Store page | 0 | 13 | Planned: steps 7.1–7.21, ADR 0033, the code design and the M7 wording (`docs/plans/m7-store-page.md`) |
 | 8 | Hardening | 0 | 10 | Not started |
 |   | **All milestones** | **97** | **128** | **about 76%** (75.8%) |
 
@@ -289,6 +289,8 @@ Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR
 
 Goal: a client opens `{slug}.encomendo.com.br`, builds an order, pays the deposit and follows it, without needing an account.
 
+Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/m7-code-design.md`. Decisions: ADR 0033.
+
 ### Backend
 
 - [ ] `domain/portal`: storefront, template, branding, sections, subdomain (reserved words blocked)
@@ -349,7 +351,7 @@ These are checked in every milestone. Use them to spot a layer that is falling b
 | Web types generated from OpenAPI | Working (`make api-types`, checked in `web.yml`) |
 | Management on every device: each admin screen at desktop and phone size, opened by the Android shell (ADR 0029) | Hoje, Equipe and Catálogo on desktop; their phone layouts and the shell are milestone 3.5. The native app (`mobile/`) is frozen with Hoje, Equipe and Catálogo built |
 | Client visibility (no suppliers, costs, margins, "Pode atrasar" for clients) | The milestone 3 tests: public view types carry no cost or margin, the RLS staff-only case reads zero rows in a store page scope, and costs reach the owner only. The store page routes and their end-to-end test land in milestone 7 |
-| ADRs | 0001–0032 written |
+| ADRs | 0001–0033 written |
 
 ## Order of migrations
 
@@ -402,6 +404,7 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-25 | The Android management menu is a navigation drawer, its entries in the web's order and filtered by permission; a screen whose permission goes leaves for Hoje | ADR 0020 |
 | 2026-11-26 | v1 scope for milestones 3–7: payments by hand, preset workflows only, Vite SPA with server-set meta tags, subdomains only, per-kit swap discount, R2 photos, Cloudflare DNS-01, Google sign-in in M7 | ADR 0023 |
 | 2026-11-28 | Milestone 6: stock reserved at release, per item and the options marked "Separa o estoque", a short item bought whole; restock lines in Compras; the board drives in-house items through the store's stage list; capacity in units per week as a tenant setting, the forecast computed on read; the daily check writes history only; the outbox relay moved to milestone 8 | ADR 0032 |
+| 2026-11-28 | Milestone 7: store page orders through the one order write path, always waiting for the sinal; the store page scope marked in the database (`app.store`) and fenced from every table outside an allow-list, guarded by `authz.RequireStore`; order tables take only a brand-new store order from it, customers and payments staff-only; `SECURITY DEFINER` store functions owned by the `NOLOGIN` role `encomendo_store_fn` (slug, customer by phone, stock yes or no, started units, order by token, claim, unlink) and a trigger on `client_account_id`; the sourcing snapshot at the first staff save; client reads only through three column-restricted views; email code and Google (on `conta` only) client sign-in with a `__Secure-` cookie on the base domain; photos by a 302 to a signed URL; meta tags by nginx SSI; templates as a seeded table; PIX key, palette, publish switch and store information on `storefronts` | ADR 0033 |
 | 2026-11-26 | Milestone 3: internal tables staff-only in RLS, item costs in their own table; stores create categories and fields; options are choices with extra price and days; photos by signed URL to R2, MinIO in dev and tests | ADR 0024 |
 | 2026-11-26 | Milestone 3 plan: costs and margins owner-only (`identity.SeesCosts`), `catalog:read` for every role, cost per supplier item, catalog writes item sourcing (no cycle with `supplier`), `items.ready_days` for the store page, owner-picked swap alternatives, attributes as value lists, archive only, suppliers created inside the item form | ADR 0025 |
 | 2026-11-27 | Android catalog cache: the API's JSON per store and per costs view, offline fallback on `Failure.Offline` only, no offline writes, Sair clears it; photo bytes and thumbnails go through a client with no bearer | ADR 0026 |
