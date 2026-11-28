@@ -1,0 +1,153 @@
+import type { StoreCatalog, StoreItem, StoreKit, StoreOrderRequest, StorePage, StorePlacedOrder, StoreQuote } from '@encomendo/api'
+
+/** money builds an amount in cents of reais. */
+export const money = (cents: number) => ({ cents, currency: 'BRL' })
+
+export const ids = {
+  kit: '0190f3c4-5e1a-7b2c-8d3e-0000000000a1',
+  kit2: '0190f3c4-5e1a-7b2c-8d3e-0000000000a9',
+  seat: '0190f3c4-5e1a-7b2c-8d3e-0000000000b1',
+  seatAlt: '0190f3c4-5e1a-7b2c-8d3e-0000000000b2',
+  grip: '0190f3c4-5e1a-7b2c-8d3e-0000000000b3',
+  item: '0190f3c4-5e1a-7b2c-8d3e-0000000000c1',
+  itemWithOption: '0190f3c4-5e1a-7b2c-8d3e-0000000000c2',
+  category: '0190f3c4-5e1a-7b2c-8d3e-0000000000d1',
+  category2: '0190f3c4-5e1a-7b2c-8d3e-0000000000d2',
+  option: '0190f3c4-5e1a-7b2c-8d3e-0000000000e1',
+  red: '0190f3c4-5e1a-7b2c-8d3e-0000000000e2',
+  blue: '0190f3c4-5e1a-7b2c-8d3e-0000000000e3',
+  filter: '0190f3c4-5e1a-7b2c-8d3e-0000000000f1',
+  cg: '0190f3c4-5e1a-7b2c-8d3e-0000000000f2',
+  xre: '0190f3c4-5e1a-7b2c-8d3e-0000000000f3',
+}
+
+/** storePage is a published page of a motorcycle parts store; override only what a test is about. */
+export function storePage(overrides: Partial<StorePage> = {}): StorePage {
+  return {
+    published: true,
+    name: 'Alta RPM',
+    words: { item: 'peça', items: 'Peças', assembly: 'Montagem', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' },
+    colour: 'azul',
+    sections: { kits: true, build: true, tracking: true },
+    info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] },
+    whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Vim%20pela%20p%C3%A1gina%20da%20loja.',
+    ...overrides,
+  }
+}
+
+/** withFilter adds the "Serve em" step to a page. */
+export const filter = {
+  attributeId: ids.filter,
+  name: 'Moto',
+  question: 'Qual a sua moto?',
+  values: [
+    { id: ids.cg, label: 'CG 160' },
+    { id: ids.xre, label: 'XRE 300' },
+  ],
+}
+
+/** seatKit is a kit with one swappable item and one required option. */
+export function seatKit(overrides: Partial<StoreKit> = {}): StoreKit {
+  return {
+    id: ids.kit,
+    name: 'Kit Banco Touring',
+    description: 'Banco e manopla para viagem.',
+    price: money(90000),
+    singleItemsTotal: money(100000),
+    discount: money(10000),
+    swapDiscount: 'lose',
+    totalDays: 10,
+    fitsValueIds: [ids.cg],
+    photos: [],
+    items: [
+      {
+        itemId: ids.seat,
+        name: 'Banco Touring',
+        quantity: 1,
+        unitPrice: money(70000),
+        readyDays: 8,
+        swappable: true,
+        alternatives: [{ itemId: ids.seatAlt, name: 'Banco Sport', unitPrice: money(82000), readyDays: 12, kitPrice: money(102000), kitTotalDays: 14 }],
+        options: [
+          {
+            id: ids.option,
+            name: 'Cor da costura',
+            required: true,
+            choices: [
+              { id: ids.red, label: 'Vermelha', extraPrice: money(0), extraDays: 0 },
+              { id: ids.blue, label: 'Azul', extraPrice: money(2000), extraDays: 2 },
+            ],
+          },
+        ],
+      },
+      { itemId: ids.grip, name: 'Manopla', quantity: 2, unitPrice: money(15000), readyDays: 5, swappable: false, alternatives: [], options: [] },
+    ],
+    ...overrides,
+  }
+}
+
+/** looseItem is an item with no options. */
+export function looseItem(overrides: Partial<StoreItem> = {}): StoreItem {
+  return { id: ids.item, name: 'Espelho retrovisor', categoryId: ids.category, price: money(8000), readyDays: 4, fitsValueIds: [ids.cg], options: [], photos: [], ...overrides }
+}
+
+/** optionItem is an item whose client option is required. */
+export function optionItem(): StoreItem {
+  return {
+    id: ids.itemWithOption,
+    name: 'Capa de banco',
+    categoryId: ids.category2,
+    price: money(12000),
+    readyDays: 6,
+    fitsValueIds: [],
+    options: [{ id: ids.option, name: 'Cor da capa', required: true, choices: [{ id: ids.red, label: 'Vermelha', extraPrice: money(500), extraDays: 1 }] }],
+    photos: [],
+  }
+}
+
+/** storeCatalog has a kit and two items. */
+export function storeCatalog(overrides: Partial<StoreCatalog> = {}): StoreCatalog {
+  return {
+    categories: [
+      { id: ids.category, name: 'Retrovisores' },
+      { id: ids.category2, name: 'Capas' },
+    ],
+    items: [looseItem(), optionItem()],
+    kits: [seatKit()],
+    ...overrides,
+  }
+}
+
+/** quoteOf builds the quote of the given lines, as the server would answer: only what a test is about is named. */
+export function quoteOf(overrides: Partial<StoreQuote> = {}): StoreQuote {
+  return {
+    lines: [{ price: money(8000), items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: money(8000), options: [], readyNow: false }] }],
+    total: money(8000),
+    deposit: money(4000),
+    depositPercent: 50,
+    readyBy: '2026-12-12',
+    freightToAgree: false,
+    ...overrides,
+  }
+}
+
+/** placedOrder is the first answer of "Fazer pedido". */
+export function placedOrder(overrides: Partial<StorePlacedOrder> = {}): StorePlacedOrder {
+  return {
+    number: 'P-0231',
+    total: money(8000),
+    deposit: money(4000),
+    readyBy: '2026-12-12',
+    trackingUrl: 'https://altarpm.encomendo.com.br/p/tok_abc123',
+    replayed: false,
+    pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' },
+    whatsappUrl: 'https://wa.me/5592991234567?text=Segue%20o%20comprovante',
+    confirmationEmail: true,
+    ...overrides,
+  }
+}
+
+/** orderBody reads the JSON body a test server saw as an order request. */
+export function asOrder(body: unknown): StoreOrderRequest {
+  return body as StoreOrderRequest
+}
