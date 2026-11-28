@@ -43,14 +43,22 @@ func (o *Order) Claimed(account shared.ClientAccountID, now time.Time) error {
 }
 
 // UnlinkClient takes the order out of its client account ("Desvincular da
-// conta do cliente"), when a claim was a mistake. Its tracking link keeps
-// working. It returns ErrNotLinked for an order in no account. The database
-// clears the column only through staff_unlink_client (ADR 0033).
-func (o *Order) UnlinkClient(by shared.Principal, now time.Time) error {
+// conta do cliente"), when a claim was a mistake, on behalf of a staff
+// member. It also replaces the tracking token with the one hashed as
+// tracking: whoever claimed by mistake held the old link and could claim
+// again at once, since the first claim wins (security review of PR B, ADR
+// 0033). The team sends the new link to the client, as "Enviar link de
+// acompanhamento" does. It returns ErrNotLinked for an order in no account.
+// The database clears the column only through staff_unlink_client.
+func (o *Order) UnlinkClient(by shared.Principal, tracking shared.SecretHash, now time.Time) error {
+	if by.Audience() != shared.AudienceBackoffice || by.UserID().IsZero() || tracking == (shared.SecretHash{}) {
+		return fmt.Errorf("order: unlink needs a staff member and a new tracking token: %w", shared.ErrInvalid)
+	}
 	if o.clientAccount.IsZero() {
 		return ErrNotLinked
 	}
 	o.clientAccount = shared.ClientAccountID{}
 	o.addHistory(HistoryEntry{Kind: HistoryClientUnlinked, By: by.UserID(), At: now})
+	o.RotateTracking(tracking, by, now)
 	return nil
 }

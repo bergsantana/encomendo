@@ -5179,8 +5179,11 @@ paths:
       summary: '"Desvincular da conta do cliente".'
       description: |
         Needs `order:manage`. The order leaves the client's Minhas
-        encomendas; its tracking link keeps working. An order in no account
-        is `409 not_linked`. The history records who did it.
+        encomendas, and its tracking link is replaced: whoever claimed it
+        by mistake held the old one and could claim again at once (ADR
+        0033). The answer carries the new link and a `wa.me` message to send
+        it to the customer, as `sendTrackingLink` does. An order in no
+        account is `409 not_linked`. The history records who did it.
       security:
         - bearerAuth: []
       parameters:
@@ -5193,11 +5196,11 @@ paths:
               $ref: "#/components/schemas/VersionRequest"
       responses:
         "200":
-          description: The order.
+          description: The order, with its new tracking link.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Order"
+                $ref: "#/components/schemas/UnlinkedOrder"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -8113,6 +8116,21 @@ components:
           type: string
           format: uri
           description: The wa.me link with the message for the client. Nothing was sent. It never carries a tracking link.
+    UnlinkedOrder:
+      type: object
+      additionalProperties: false
+      required: [order, trackingUrl, whatsappUrl]
+      properties:
+        order:
+          $ref: "#/components/schemas/Order"
+        trackingUrl:
+          type: string
+          format: uri
+          description: The order's new `/p/{token}` link. Only in this answer.
+        whatsappUrl:
+          type: string
+          format: uri
+          description: The wa.me link with the new tracking link for the customer. Nothing was sent.
     TrackingLink:
       type: object
       required: [trackingUrl, whatsappUrl]

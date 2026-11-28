@@ -32,6 +32,12 @@ func TestParsePixKey(t *testing.T) {
 		{name: "cnpj first check digit wrong", kind: PixCNPJ, value: "11222333000191", field: "pix.key", message: "Confira o CNPJ."},
 		{name: "cnpj repeated digits", kind: PixCNPJ, value: "00000000000000", field: "pix.key", message: "Confira o CNPJ."},
 		{name: "cnpj is not a cpf", kind: PixCNPJ, value: "52998224725", field: "pix.key", message: "Confira o CNPJ."},
+		// The Receita Federal's own example of an alphanumeric CNPJ (IN RFB 2229/2024).
+		{name: "alphanumeric cnpj", kind: PixCNPJ, value: "12.ABC.345/01DE-35", want: PixKey{PixCNPJ, "12ABC34501DE35", ""}},
+		{name: "alphanumeric cnpj in lower case", kind: PixCNPJ, value: "12abc34501de35", want: PixKey{PixCNPJ, "12ABC34501DE35", ""}},
+		{name: "alphanumeric cnpj wrong check digit", kind: PixCNPJ, value: "12ABC34501DE36", field: "pix.key", message: "Confira o CNPJ."},
+		{name: "cnpj with a letter in a check digit", kind: PixCNPJ, value: "12ABC34501DE3A", field: "pix.key", message: "Confira o CNPJ."},
+		{name: "cpf with a letter", kind: PixCPF, value: "5299822472A", field: "pix.key", message: "Confira o CPF."},
 		{name: "email lower-cased", kind: PixEmail, value: " Maria@Loja.COM.br ", want: PixKey{PixEmail, "maria@loja.com.br", ""}},
 		{name: "email without domain dot", kind: PixEmail, value: "maria@loja", field: "pix.key", message: "Confira o e-mail."},
 		{name: "email with trailing dot", kind: PixEmail, value: "maria@loja.", field: "pix.key", message: "Confira o e-mail."},

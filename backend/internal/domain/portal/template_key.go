@@ -5,8 +5,9 @@ import "regexp"
 // TemplateKey names a niche template, such as "motos". It has the form of
 // the tenants.niche check, ^[a-z][a-z0-9_]{1,62}$.
 //
-// Step 7.3 puts this type in domain/shared (code design 1.1); until it lands
-// the portal holds it, and the move is a rename.
+// It lives in the portal, not in domain/shared as code design 1.1 first
+// planned: a template is the portal's concept, and tenancy stores the key
+// as a plain string (tenants.niche).
 type TemplateKey string
 
 // GenericKey is the template every store starts on and the fallback of the

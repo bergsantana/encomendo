@@ -275,6 +275,9 @@ The store page is the first scope anyone on the internet gets, for any store the
   - later with `POST /api/v1/store/track/{token}/claim` and a client bearer.
   - Both go through `store_claim_order`. The first claim wins (user).
   - `POST /api/v1/admin/orders/{id}/unlink-client` unlinks (`order:manage`), through `staff_unlink_client`.
+  - **Unlinking replaces the tracking link,** and the answer carries a `wa.me` message to send the new one. Whoever claimed by mistake held the old link and could claim again at once, since the first claim wins (security review of PR B).
+  - **Client emails are ASCII only** (`identity.ParseClientEmail`). Go's and Postgres' case folding turn some non-ASCII letters into ASCII ones (the Kelvin sign into "k"), so a look-alike address could share a code and an identity with a real one (security review of PR B). Staff emails parse as before; the same check for them is a follow-up.
+  - **Refresh families carry their audience strictly.** A family that is neither clearly staff nor clearly client has none, and refresh and logout refuse a family of the other audience before any write (7.6).
   - **Tracking paths** stay under `/track/` and `/p/`, which the nginx log mask already hides. A config test feeds both through the mask.
   - Linking never touches `customers` (architecture 4.2).
 

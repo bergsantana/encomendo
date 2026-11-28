@@ -129,7 +129,7 @@ func (s *Storefront) Published() bool
 - `photo_key.go`:
   - `PortalPhotoKey(tenant, slot, id) string` gives `t/{tenant}/portal/{logo|cover}/{id}`;
   - `ParsePortalPhotoKey` mirrors `catalog.ParsePhotoKey`.
-- Errors: `ErrNothingPublished` ("Marque ao menos um item ou kit No portal antes de publicar."), `ErrTemplateNotFound`, `ErrStorefrontNotFound`.
+- `TemplateKey` lives in `domain/portal` (review of PR B), not in `domain/shared`. Errors: `ErrNothingPublished` ("Marque ao menos um item ou kit No portal antes de publicar."), `ErrTemplateNotFound`, `ErrStorefrontNotFound`.
 - **Tests:**
   - `TestParsePixKey` (table: valid and invalid CPF, CNPJ, email, phone, random; normalization)
   - `FuzzParsePixKey`
@@ -469,6 +469,8 @@ RenameClient(ctx, name string, version int) (ClientProfileView, error)
   - A trusted email links to an existing email identity.
   - An untrusted one that has an account answers `ErrGoogleNeedsEmailCode` and sends a code. The answer carries an opaque `googleLink`: single use, 10 minutes in Redis, bound to the Google `sub` and the email. `VerifyEmailCode` with that email and `googleLink` then links it; a mismatch, an expired or a used link is `ErrGoogleTokenInvalid` and links nothing (security review of 7.1).
   - An email with no account creates one with both identities.
+- **Emails:** sign-in parses with `identity.ParseClientEmail` (ASCII only), never `ParseEmail`.
+- **Audience:** `rotateLocked`, `RefreshClient` and both logouts refuse a family whose `Audience()` is not the route's, before any write (security review of PR B).
 - **Code budgets:** wrong attempts are counted per (email, IP pseudonym), at most 10 in 24 hours, and per email from any IP, at most 50 (`LoginCodes.WrongAttemptsSince(email, ip)`).
 - **Fakes:** `fake.ClientAccounts`, `fake.LoginCodes`, `fake.GoogleVerifier`, `fake.LoginCodeMailer`.
 - **Tests:**
@@ -636,6 +638,8 @@ type ClientOrderView struct {
   - `Claim(ctx, token, account) (ClaimOutcome, error)` calls `store_claim_order`;
   - `UnlinkClient(ctx, order, account) (bool, error)` calls `staff_unlink_client`.
   - `Update` never writes `client_account_id`: the model keeps `<-:false`, which a test pins.
+  - `UnlinkClient` rotates the tracking token in the same save (the domain does it) and returns the new link with its `wa.me` message (`UnlinkedOrder`).
+  - **The authorless order.** The repository contract's "order with no user" becomes a real store page order (`testkit` `FromStore`), and `order.checkOrigin`'s admin branch then also requires a staff author (review of PR B; it waited for the origin column). `models.Order.toRecord` maps the `origin` column instead of assuming admin.
 - **Tests:**
   - `TestPlace_StoreScopeOnly` (staff and system refused)
   - `TestPlace_StartsAwaitingDepositEvenWithBeforeDeposit`

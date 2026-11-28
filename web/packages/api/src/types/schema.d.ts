@@ -2999,8 +2999,11 @@ export interface paths {
         /**
          * "Desvincular da conta do cliente".
          * @description Needs `order:manage`. The order leaves the client's Minhas
-         *     encomendas; its tracking link keeps working. An order in no account
-         *     is `409 not_linked`. The history records who did it.
+         *     encomendas, and its tracking link is replaced: whoever claimed it
+         *     by mistake held the old one and could claim again at once (ADR
+         *     0033). The answer carries the new link and a `wa.me` message to send
+         *     it to the customer, as `sendTrackingLink` does. An order in no
+         *     account is `409 not_linked`. The history records who did it.
          */
         post: operations["unlinkOrderClient"];
         delete?: never;
@@ -4140,6 +4143,19 @@ export interface components {
             /**
              * Format: uri
              * @description The wa.me link with the message for the client. Nothing was sent. It never carries a tracking link.
+             */
+            whatsappUrl: string;
+        };
+        UnlinkedOrder: {
+            order: components["schemas"]["Order"];
+            /**
+             * Format: uri
+             * @description The order's new `/p/{token}` link. Only in this answer.
+             */
+            trackingUrl: string;
+            /**
+             * Format: uri
+             * @description The wa.me link with the new tracking link for the customer. Nothing was sent.
              */
             whatsappUrl: string;
         };
@@ -10661,13 +10677,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The order. */
+            /** @description The order, with its new tracking link. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"];
+                    "application/json": components["schemas"]["UnlinkedOrder"];
                 };
             };
             400: components["responses"]["Invalid"];

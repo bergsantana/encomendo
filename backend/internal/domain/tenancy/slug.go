@@ -15,11 +15,15 @@ const (
 
 // reservedSlugs are refused as store addresses whatever the configuration.
 // web/apps/store/src/site.ts holds the same list, and a test keeps the two
-// in step (ADR 0011). 0004_tenancy refuses them in SQL too.
+// in step (ADR 0011). 0004_tenancy refuses the first seven in SQL, and
+// 0021_store_orders the rest (step 7.5).
 var reservedSlugs = []string{
 	"www", "api", "admin", "app", "conta", "mail", "static",
 	// Hosts milestone 7 may use beside the store pages (ADR 0033).
 	"ajuda", "blog", "cdn", "docs", "fotos", "loja", "lojas", "status", "suporte", "www2",
+	// Mail and sign-in hosts that a store's name must never take (security
+	// review of PR B).
+	"assets", "auth", "autoconfig", "autodiscover", "entrar", "imap", "login", "media", "mta-sts", "smtp", "webmail",
 }
 
 // ReservedSlugs returns the fixed reserved labels, as a new slice.

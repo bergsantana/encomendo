@@ -47,8 +47,9 @@ type principalKey struct{}
 //   - a system principal (a platform job in one store, ADR 0032) replaces
 //     it with its store and System set, which RLS tells from a store page;
 //   - a client principal on a store page (the scope already has the store's
-//     tenant, set by the store page middleware, which runs first) leaves the
-//     scope alone: the account never joins a tenant scope;
+//     tenant and the Store mark, set by the store page middleware, which
+//     runs first) leaves the scope alone: the account never joins a tenant
+//     scope;
 //   - a client principal anywhere else gets a scope of its account only;
 //   - any other principal on a store page scope leaves the scope alone too,
 //     so every use case it reaches fails closed: RequireStore refuses the
@@ -70,9 +71,6 @@ func WithPrincipal(ctx context.Context, p shared.Principal) context.Context {
 	}
 	if p.Audience() != shared.AudienceClient {
 		return appshared.WithScope(ctx, staffScope(p))
-	}
-	if !appshared.ScopeFrom(ctx).TenantID.IsZero() {
-		return ctx
 	}
 	return appshared.WithScope(ctx, appshared.Scope{ClientAccountID: p.ClientAccountID()})
 }

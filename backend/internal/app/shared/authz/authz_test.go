@@ -161,10 +161,10 @@ func TestWithPrincipal_ClientOnAStorePageKeepsOnlyTheStoreTenant(t *testing.T) {
 	// scope would let RLS read the whole store plus the client's orders at
 	// every other store (ADR 0009). The account stays on the principal for
 	// use cases that write it as a column, such as checkout.
-	store := appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant})
+	store := appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true})
 	ctx := WithPrincipal(store, client(t))
 
-	if got, want := appshared.ScopeFrom(ctx), (appshared.Scope{TenantID: tenant}); got != want {
+	if got, want := appshared.ScopeFrom(ctx), (appshared.Scope{TenantID: tenant, Store: true}); got != want {
 		t.Errorf("scope = %+v, want %+v", got, want)
 	}
 	if p, ok := PrincipalFrom(ctx); !ok || p.ClientAccountID() != account {
@@ -202,7 +202,7 @@ func TestRequireClient(t *testing.T) {
 		{"staff token", WithPrincipal(context.Background(), staff(t, shared.RoleOwner)), shared.ErrForbidden},
 		// A client-area call that went through the store page middleware: RLS
 		// would see the whole store, so the client area refuses to run.
-		{"client on a store scope", WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}), client(t)), ErrScopeMismatch},
+		{"client on a store scope", WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true}), client(t)), ErrScopeMismatch},
 	}
 	for _, d := range denied {
 		if _, err := RequireClient(d.ctx); !errors.Is(err, d.want) {
@@ -370,5 +370,17 @@ func TestWithPrincipal_StaffOnAStorePageFailsClosed(t *testing.T) {
 	}
 	if _, err := RequireSystem(WithPrincipal(storePage(), system)); !errors.Is(err, ErrScopeMismatch) {
 		t.Errorf("RequireSystem = %v, want ErrScopeMismatch", err)
+	}
+}
+
+// A client on a tenant scope without the store page mark (an invitation's,
+// a sign-up's) gets its account alone, never that tenant (security review
+// of PR B).
+func TestWithPrincipal_ClientOnAnUnmarkedTenantScopeGetsItsAccount(t *testing.T) {
+	t.Parallel()
+
+	ctx := WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}), client(t))
+	if got := appshared.ScopeFrom(ctx); got != (appshared.Scope{ClientAccountID: account}) {
+		t.Errorf("scope = %+v, want the account only", got)
 	}
 }

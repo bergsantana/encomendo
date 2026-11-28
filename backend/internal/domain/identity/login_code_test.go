@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -224,5 +225,52 @@ func TestNewClientRefreshFamily(t *testing.T) {
 		if err := build(); !errors.Is(err, ErrInvalidRefreshToken) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestParseClientEmail_ASCIIOnly(t *testing.T) {
+	t.Parallel()
+
+	if e, err := ParseClientEmail("Ana@Example.com"); err != nil || e.Key() != "ana@example.com" {
+		t.Errorf("ParseClientEmail = %v, %v", e, err)
+	}
+	// The Kelvin sign lower-cases to "k": bob@\u212Ait.com would share a key
+	// with bob@kit.com (security review of PR B).
+	for _, bad := range []string{"bob@\u212Ait.com", "joão@example.com", "não é email"} {
+		_, err := ParseClientEmail(bad)
+		var ve *shared.ValidationError
+		if !errors.As(err, &ve) || ve.Fields[0].Field != "email" {
+			t.Errorf("ParseClientEmail(%q) = %v, want the email field error", bad, err)
+		}
+	}
+	kelvin := GoogleClaims{Email: mustEmail(t, "bob@\u212Ait.com"), EmailVerified: true, HostedDomain: "\u212Ait.com"}
+	if kelvin.EmailTrusted() {
+		t.Error("a non-ASCII Google email is trusted")
+	}
+}
+
+// slog's JSON handler marshals a named string type with encoding/json,
+// so MarshalText covers it too.
+func TestCodes_NeverPrintThroughJSON(t *testing.T) {
+	t.Parallel()
+
+	for _, v := range []any{LoginCode("482913"), ResetCode("482913")} {
+		out, err := json.Marshal(map[string]any{"code": v})
+		if err != nil || strings.Contains(string(out), "482913") {
+			t.Errorf("json = %s, %v", out, err)
+		}
+	}
+}
+
+func TestRefreshFamily_AudienceIsStrict(t *testing.T) {
+	t.Parallel()
+
+	user := shared.UserID(shared.NewV7(4, [10]byte{4}))
+	account := shared.ClientAccountID(shared.NewV7(5, [10]byte{5}))
+	if got := (RefreshFamily{User: user, ClientAccount: account}).Audience(); got != "" {
+		t.Errorf("a family of both = %q, want none", got)
+	}
+	if got := (RefreshFamily{}).Audience(); got != "" {
+		t.Errorf("a family of neither = %q, want none", got)
 	}
 }

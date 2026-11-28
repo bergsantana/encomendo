@@ -73,6 +73,11 @@ func (ResetCode) String() string { return shared.Redacted }
 // GoString hides the code from %#v too.
 func (ResetCode) GoString() string { return "identity.ResetCode(" + shared.Redacted + ")" }
 
+// MarshalText hides the code from encoding/json and slog's JSON handler
+// (which marshals a named string type as JSON), which would otherwise
+// print its value (security review of M7 PR B).
+func (ResetCode) MarshalText() ([]byte, error) { return []byte(shared.Redacted), nil }
+
 // CodeHash is how a reset code is stored.
 type CodeHash [32]byte
 

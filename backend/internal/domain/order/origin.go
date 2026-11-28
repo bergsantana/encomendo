@@ -62,11 +62,14 @@ func NewPlacedContact(name, email, note string) (PlacedContact, error) {
 	return c, nil
 }
 
-// checkStoreSpec returns shared.ErrInvalid for a store page order that
+// checkOrigin returns shared.ErrInvalid for a store page order that
 // breaks what the store page may ask (ADR 0033): a staff author, no contact,
 // a freight or a discount (the client sends no terms; the freight is "a
 // combinar"), or a sourcing snapshot (a store page scope reads no supplier
-// or cost). An admin order needs a staff author and no contact.
+// or cost). An admin order needs no contact. Step 7.11 also makes it need
+// a staff author (review of PR B), when the repository contract's
+// authorless order becomes a real store page order: until 0021 the
+// repository can't store one.
 func (s NewSpec) checkOrigin() error {
 	switch s.origin() {
 	case OriginStore:

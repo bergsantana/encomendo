@@ -186,11 +186,25 @@ func (s *Storefront) CheckVersion(expected int) error {
 
 // UseTemplate sets the template key and nothing else: creating the
 // template's categories and field is the use case's job, through the catalog
-// (ADR 0033).
-func (s *Storefront) UseTemplate(t Template) { s.template = t.Key }
+// (ADR 0033). A template with no valid key is ErrInvalidTemplate, and
+// nothing changes.
+func (s *Storefront) UseTemplate(t Template) error {
+	if _, err := ParseTemplateKey(string(t.Key)); err != nil {
+		return err
+	}
+	s.template = t.Key
+	return nil
+}
 
-// SetLook sets the brand colour. The Colour must come from ParseColour.
-func (s *Storefront) SetLook(c Colour) { s.colour = c }
+// SetLook sets the brand colour. A colour not in the palette is
+// ParseColour's ValidationError, and nothing changes.
+func (s *Storefront) SetLook(c Colour) error {
+	if _, err := ParseColour(string(c)); err != nil {
+		return err
+	}
+	s.colour = c
+	return nil
+}
 
 // SetPhoto sets the photo of slot to key. key must be exactly the key
 // PortalPhotoKey builds for this store and slot, else it returns
@@ -240,9 +254,16 @@ func (s *Storefront) SetInfo(i Info) error {
 	return nil
 }
 
-// SetPix sets the PIX key; the zero PixKey removes it. The key must come
-// from ParsePixKey.
-func (s *Storefront) SetPix(p PixKey) { s.pix = p }
+// SetPix sets the PIX key; the zero PixKey removes it. A key ParsePixKey
+// would not give as it is is ErrInvalidStorefront, and nothing changes: a
+// stored key that fails the check would make every later read fail.
+func (s *Storefront) SetPix(p PixKey) error {
+	if !storedPixIsNormal(p) {
+		return fmt.Errorf("portal: PIX key not normalized: %w", ErrInvalidStorefront)
+	}
+	s.pix = p
+	return nil
+}
 
 // Publish opens the page to the public at now. hasPublished says whether the
 // store's catalog has a published item or kit: the aggregate cannot know it,

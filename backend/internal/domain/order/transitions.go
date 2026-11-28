@@ -31,6 +31,9 @@ func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Ti
 	if !o.releasedBy.IsZero() || o.hasDeposit() {
 		return refuse(ErrAlreadyReleased, "release", msgAlreadyReleased)
 	}
+	if o.HasPendingSourcing() {
+		return ErrSourcingPending
+	}
 	o.releasedBy = by.UserID()
 	o.release(today)
 	o.addHistory(HistoryEntry{Kind: HistoryReleased, By: by.UserID(), At: now})

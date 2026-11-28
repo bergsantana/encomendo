@@ -49,9 +49,12 @@ func fieldError(field, message string) error {
 func at(field string, i int) string { return fmt.Sprintf("%s[%d]", field, i) }
 
 // hasControl reports whether s has a control character, a line break
-// included, or is not valid UTF-8.
+// included (U+2028 and U+2029 too, which IsControl misses), or is not valid
+// UTF-8.
 func hasControl(s string) bool {
-	return !utf8.ValidString(s) || strings.ContainsFunc(s, unicode.IsControl)
+	return !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+	})
 }
 
 // tooLong reports whether s has more than limit characters.

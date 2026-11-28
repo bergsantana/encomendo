@@ -38,6 +38,9 @@ func (c GoogleClaims) EmailTrusted() bool {
 	if !c.EmailVerified || c.Email.IsZero() {
 		return false
 	}
+	if _, err := ParseClientEmail(c.Email.String()); err != nil {
+		return false
+	}
 	domain := c.Email.Key()[strings.LastIndexByte(c.Email.Key(), '@')+1:]
 	if domain == "gmail.com" {
 		return true

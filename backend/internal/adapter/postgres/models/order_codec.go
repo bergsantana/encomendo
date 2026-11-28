@@ -315,9 +315,10 @@ type historyDetailJSON struct {
 	NewDate          string      `json:"newDate,omitempty"`
 	Reason           string      `json:"reason,omitempty"`
 	CustomerApproved bool        `json:"customerApproved,omitempty"`
-	Ref              string      `json:"ref,omitempty"`   // the pedido de compra of a purchasing move
-	Stage            string      `json:"stage,omitempty"` // the production stage of a board move
-	Alert            string      `json:"alert,omitempty"` // the alert an "alert" entry notes (staff data)
+	Ref              string      `json:"ref,omitempty"`    // the pedido de compra of a purchasing move
+	Stage            string      `json:"stage,omitempty"`  // the production stage of a board move
+	Alert            string      `json:"alert,omitempty"`  // the alert an "alert" entry notes (staff data)
+	Origin           string      `json:"origin,omitempty"` // where a "created" entry's order was made (ADR 0033)
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -327,6 +328,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		PaymentKind: string(e.PaymentKind), PaymentMethod: string(e.PaymentMethod),
 		OldDate: e.OldDate.String(), NewDate: e.NewDate.String(), Reason: e.Reason,
 		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
+		Origin: string(e.Origin),
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -356,7 +358,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Handover, e.ItemFrom, e.ItemTo = order.Handover(j.Handover), order.ItemStatus(j.ItemFrom), order.ItemStatus(j.ItemTo)
 	e.Check, e.PaymentKind, e.PaymentMethod = order.Check(j.Check), order.PaymentKind(j.PaymentKind), order.PaymentMethod(j.PaymentMethod)
 	e.Reason, e.CustomerApproved, e.Ref = j.Reason, j.CustomerApproved, j.Ref
-	e.Stage, e.Alert = j.Stage, schedule.Alert(j.Alert)
+	e.Stage, e.Alert, e.Origin = j.Stage, schedule.Alert(j.Alert), order.Origin(j.Origin)
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err

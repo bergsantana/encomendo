@@ -78,12 +78,19 @@ func NewClientRefreshFamily(id FamilyID, account shared.ClientAccountID) (Refres
 }
 
 // Audience is whose login the family is: backoffice for a staff user,
-// client for a client account.
+// client for a client account, and "" for a family with neither or both,
+// which no route may rotate or revoke. Refresh and logout check it before
+// any write, so a client token sent to the staff route, or the reverse,
+// changes nothing (security review of PR B).
 func (f RefreshFamily) Audience() shared.Audience {
-	if !f.ClientAccount.IsZero() {
+	switch {
+	case !f.ClientAccount.IsZero() && f.User.IsZero():
 		return shared.AudienceClient
+	case f.ClientAccount.IsZero() && !f.User.IsZero():
+		return shared.AudienceBackoffice
+	default:
+		return ""
 	}
-	return shared.AudienceBackoffice
 }
 
 // Revoked reports whether the family was revoked (reuse, logout or a

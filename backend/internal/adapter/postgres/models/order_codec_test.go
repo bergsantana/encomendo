@@ -47,6 +47,7 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 		{Kind: order.HistoryOutOfStock, At: at, Item: item},
 		{Kind: order.HistoryStockDefect, By: by, At: at, Item: item, Reason: "Costura aberta"},
 		{Kind: order.HistoryProductionStage, By: by, At: at, Item: item, Stage: "Corte"},
+		{Kind: order.HistoryCreated, At: at, Origin: order.OriginStore},
 		{Kind: order.HistoryAlert, At: at, Item: item, Alert: schedule.AlertAtRisk},
 	}
 	for _, e := range entries {

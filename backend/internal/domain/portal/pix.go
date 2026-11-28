@@ -112,10 +112,10 @@ func pixMessage(k PixKind) string {
 func normalizePix(k PixKind, value string) (string, bool) {
 	switch k {
 	case PixCPF:
-		d, ok := documentDigits(value, 11)
+		d, ok := documentDigits(value, 11, false)
 		return d, ok && validCPF(d)
 	case PixCNPJ:
-		d, ok := documentDigits(value, 14)
+		d, ok := documentDigits(value, 14, true)
 		return d, ok && validCNPJ(d)
 	case PixEmail:
 		return normalizeEmail(value)
@@ -128,13 +128,18 @@ func normalizePix(k PixKind, value string) (string, bool) {
 	}
 }
 
-// documentDigits drops the punctuation of a CPF or CNPJ and returns the
-// digits, true only when there are exactly n and nothing else was in value.
-func documentDigits(value string, n int) (string, bool) {
+// documentDigits drops the punctuation of a CPF or CNPJ and returns its
+// characters, true only when there are exactly n and nothing else was in
+// value. With letters, the first n-2 may also be letters, upper-cased: the
+// alphanumeric CNPJ the Receita Federal issues from July 2026 (IN RFB
+// 2229/2024), which PIX takes as a key; its two check digits stay digits.
+func documentDigits(value string, n int, letters bool) (string, bool) {
 	var b strings.Builder
-	for _, r := range value {
+	for _, r := range strings.ToUpper(value) {
 		switch {
 		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case letters && r >= 'A' && r <= 'Z' && b.Len() < n-2:
 			b.WriteRune(r)
 		case r == '.' || r == '-' || r == '/' || r == ' ':
 		default:
@@ -149,8 +154,10 @@ func allSame(d string) bool {
 	return strings.Count(d, d[:1]) == len(d)
 }
 
-// checkDigit returns the check digit for the first len(weights) digits of d:
-// the weighted sum mod 11, where a remainder under 2 gives 0.
+// checkDigit returns the check digit for the first len(weights) characters
+// of d: the weighted sum mod 11, where a remainder under 2 gives 0. Each
+// character counts as its code less '0', so a digit is itself and a letter
+// of an alphanumeric CNPJ is 17 for A up to 42 for Z (IN RFB 2229/2024).
 func checkDigit(d string, weights []int) int {
 	sum := 0
 	for i, w := range weights {

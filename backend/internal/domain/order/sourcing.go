@@ -1,10 +1,18 @@
 package order
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
+
+// ErrSourcingPending means a payment or a release reached a store page
+// order whose sourcing the team's save has not filled yet. The app fills
+// it first in every staff save (ADR 0033); reaching this is a bug, so it
+// matches no sentinel and answers 500 rather than letting Compras build
+// lines with no supplier (security review of PR B).
+var ErrSourcingPending = errors.New("order: sourcing not filled before a payment or a release")
 
 // markSourcingPending marks every item of a new store page order as having
 // no sourcing yet (ADR 0033).
@@ -47,11 +55,14 @@ func (o *Order) PendingSourcing() map[shared.OrderItemID]shared.ItemID {
 // shared.ErrInvalid otherwise, or for a sourcing the order's currency can't
 // hold.
 func (o *Order) FillSourcing(by map[shared.OrderItemID]Sourcing) error {
+	if o.Closed() && len(by) > 0 {
+		return ErrOrderClosed
+	}
 	pending := o.PendingSourcing()
 	if len(by) != len(pending) {
 		return fmt.Errorf("order: %d items wait for sourcing, %d given: %w", len(pending), len(by), shared.ErrInvalid)
 	}
-	currency := o.terms.Freight.Currency()
+	currency := o.currency()
 	for id, s := range by {
 		if _, ok := pending[id]; !ok {
 			return fmt.Errorf("order: item %v does not wait for sourcing: %w", id, shared.ErrInvalid)

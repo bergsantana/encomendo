@@ -97,6 +97,9 @@ func ParseTemplate(key, name string, data []byte) (Template, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return Template{}, fmt.Errorf("template %s: %w: %s", key, ErrInvalidTemplate, err.Error())
 	}
+	if dec.More() {
+		return Template{}, fmt.Errorf("template %s: data after the document: %w", key, ErrInvalidTemplate)
+	}
 	t := build(k, name, doc)
 	if err := t.check(); err != nil {
 		return Template{}, fmt.Errorf("template %s: %w: %s", key, ErrInvalidTemplate, err.Error())

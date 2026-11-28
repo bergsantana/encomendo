@@ -16,6 +16,13 @@ func TestNew_StoreOrderStartsAwaitingDeposit(t *testing.T) {
 	t.Parallel()
 
 	for _, wf := range testkit.Presets(t) {
+		t.Run(wf.Key(), func(t *testing.T) { checkStoreOrderStart(t, wf) })
+	}
+}
+
+func checkStoreOrderStart(t *testing.T, wf workflow.Workflow) {
+	t.Helper()
+	{
 		o := testkit.NewOrder().WithPreset(wf.Key()).WithItems(2).FromStore().Build(t)
 		if o.Phase() != workflow.PhaseAwaitingDeposit {
 			t.Errorf("%s: phase = %s, want awaiting_deposit", wf.Key(), o.Phase())
@@ -82,7 +89,10 @@ func TestNew_StoreOrderNeedsContactAndNoStaff(t *testing.T) {
 	t.Run("an admin order with a contact", func(t *testing.T) {
 		t.Parallel()
 		s := testkit.NewOrder().Spec(t)
-		c, _ := order.NewPlacedContact("Ana", "", "")
+		c, err := order.NewPlacedContact("Ana", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
 		s.Contact = &c
 		if _, err := order.New(s); !errors.Is(err, shared.ErrInvalid) {
 			t.Errorf("New = %v, want shared.ErrInvalid", err)
@@ -137,6 +147,7 @@ func TestNew_StoreOrderKitScramblerDate(t *testing.T) {
 	if got := o.Promise(); got != date(t, "2026-12-18") {
 		t.Errorf("promise when placed = %s, want 2026-12-18", got)
 	}
+	fillAll(t, o)
 	if confirmed, err := pay(t, o, order.PaymentDeposit, 125_000, "2026-12-01"); err != nil || !confirmed {
 		t.Fatalf("deposit: %v, %v", confirmed, err)
 	}
@@ -151,6 +162,17 @@ func TestPurchasable_StoreOrderIgnoresBeforeDeposit(t *testing.T) {
 	o := testkit.NewOrder().FromStore().Build(t)
 	if o.Purchasable(true) || o.Purchasable(false) {
 		t.Error("a store page order waiting for the sinal is purchasable")
+	}
+	// Nothing is paid or released before the team's save fills the
+	// sourcing: Compras would get lines with no supplier.
+	if _, err := pay(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); !errors.Is(err, order.ErrSourcingPending) {
+		t.Errorf("paying before the sourcing = %v, want ErrSourcingPending", err)
+	}
+	if err := o.Release(owner(t, o), date(t, "2026-12-01"), day1); !errors.Is(err, order.ErrSourcingPending) {
+		t.Errorf("releasing before the sourcing = %v, want ErrSourcingPending", err)
+	}
+	if len(o.Payments()) != 0 {
+		t.Error("a refused payment was recorded")
 	}
 	fillAll(t, o)
 	if _, err := pay(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); err != nil {
@@ -252,7 +274,8 @@ func TestClaimedAndUnlinkClient(t *testing.T) {
 	bia := shared.ClientAccountID(testkit.NextID())
 	at := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
 
-	if err := o.UnlinkClient(owner(t, o), at); !errors.Is(err, order.ErrNotLinked) || !errors.Is(err, shared.ErrConflict) {
+	newLink := shared.SecretHash{9}
+	if err := o.UnlinkClient(owner(t, o), newLink, at); !errors.Is(err, order.ErrNotLinked) || !errors.Is(err, shared.ErrConflict) {
 		t.Errorf("unlink with no account = %v, want ErrNotLinked", err)
 	}
 	if err := o.Claimed(ana, at); err != nil || o.ClientAccount() != ana {
@@ -268,14 +291,23 @@ func TestClaimedAndUnlinkClient(t *testing.T) {
 		t.Errorf("a claim with no account = %v", err)
 	}
 	by := owner(t, o)
-	if err := o.UnlinkClient(by, at); err != nil || !o.ClientAccount().IsZero() {
+	if err := o.UnlinkClient(shared.Principal{}, newLink, at); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("unlink with no staff member = %v", err)
+	}
+	if err := o.UnlinkClient(by, shared.SecretHash{}, at); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("unlink with no new tracking token = %v", err)
+	}
+	if err := o.UnlinkClient(by, newLink, at); err != nil || !o.ClientAccount().IsZero() {
 		t.Fatalf("unlink = %v, account %v", err, o.ClientAccount())
+	}
+	if o.Record().Tracking != newLink {
+		t.Error("unlink kept the old tracking link, which whoever claimed by mistake holds")
 	}
 	var kinds []order.HistoryKind
 	for _, h := range o.PendingHistory() {
 		kinds = append(kinds, h.Kind)
 	}
-	want := []order.HistoryKind{order.HistoryCreated, order.HistoryClientLinked, order.HistoryClientUnlinked}
+	want := []order.HistoryKind{order.HistoryCreated, order.HistoryClientLinked, order.HistoryClientUnlinked, order.HistoryTrackingLink}
 	if len(kinds) != len(want) {
 		t.Fatalf("history = %v, want %v", kinds, want)
 	}

@@ -918,7 +918,7 @@ Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Client
 - **Pedido (the order screen):**
   - Under the customer: "Feito pela página da loja em {data}", and when the client typed a name other than the customer's: "Pedido feito como {nome}". The client's e-mail and "Observação do cliente" when given.
   - Before the first save by the team: "Fornecedor e custo são fixados no sinal." in place of the supplier and cost lines.
-  - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente. O link do pedido continua valendo." "Desvincular" / "Voltar"; after it: "Pedido desvinculado da conta do cliente.").
+  - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente, e o link do pedido muda: quem tinha o link antigo não consegue mais abrir o pedido." "Desvincular" / "Voltar"; after it: "Pedido desvinculado. Envie o link novo ao cliente." with "Enviar pelo WhatsApp").
   - **Histórico** gains "Pedido feito pela página da loja", "O cliente adicionou o pedido à conta dele" and "Ana desvinculou o pedido da conta do cliente".
 - **Hoje, "Precisa de você":** "{P-0231} {cliente} Pedido da loja, aguardando o sinal." for each store page order still waiting, newest first, as the other entries name the order and the customer; from day 4 it reads "Aguardando o sinal há {n} dias." as for any order.
 

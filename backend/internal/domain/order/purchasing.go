@@ -140,5 +140,10 @@ func (o *Order) Purchasable(beforeDeposit bool) bool {
 	if o.origin == OriginStore {
 		beforeDeposit = false
 	}
+	if o.HasPendingSourcing() {
+		// Compras would get lines with no supplier: the team's first save
+		// fills the sourcing before anything is bought (ADR 0033).
+		return false
+	}
 	return !o.releaseDate.IsZero() || (beforeDeposit && o.Phase() != workflow.PhaseDraft)
 }

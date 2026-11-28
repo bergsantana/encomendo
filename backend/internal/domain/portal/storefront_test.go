@@ -94,15 +94,33 @@ func TestStorefront_Setters(t *testing.T) {
 	t.Parallel()
 
 	s := NewStorefront(tenantID)
-	s.UseTemplate(Template{Key: "motos"})
-	s.SetLook(Vinho)
-	s.SetPix(PixKey{PixCPF, "52998224725", "Maria"})
+	if err := s.UseTemplate(Template{Key: "motos"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLook(Vinho); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPix(PixKey{PixCPF, "52998224725", "Maria"}); err != nil {
+		t.Fatal(err)
+	}
 	if s.Template() != "motos" || s.Colour() != Vinho || s.Pix().Value != "52998224725" {
 		t.Errorf("template %q colour %q pix %+v", s.Template(), s.Colour(), s.Pix())
 	}
-	s.SetPix(PixKey{})
-	if !s.Pix().Zero() {
-		t.Error("the zero key did not remove the PIX key")
+	// A value no parser gives is refused, so the row never fails its next read.
+	if err := s.UseTemplate(Template{}); !errors.Is(err, ErrInvalidTemplate) {
+		t.Errorf("UseTemplate(no key) = %v", err)
+	}
+	if err := s.SetLook("x"); err == nil {
+		t.Error("SetLook(x) took a colour outside the palette")
+	}
+	if err := s.SetPix(PixKey{PixCPF, "529.982.247-25", ""}); !errors.Is(err, ErrInvalidStorefront) {
+		t.Errorf("SetPix(not normalized) = %v", err)
+	}
+	if s.Template() != "motos" || s.Colour() != Vinho || s.Pix().Receiver != "Maria" {
+		t.Error("a refused setter changed the storefront")
+	}
+	if err := s.SetPix(PixKey{}); err != nil || !s.Pix().Zero() {
+		t.Errorf("the zero key did not remove the PIX key: %v", err)
 	}
 }
 
