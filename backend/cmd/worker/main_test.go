@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,8 +52,9 @@ type stores []postgres.DueStore
 func (s stores) Active(context.Context) ([]postgres.DueStore, error) { return s, nil }
 
 type checks struct {
-	seen []shared.TenantID
-	fail shared.TenantID
+	seen  []shared.TenantID
+	fail  shared.TenantID
+	panic shared.TenantID
 }
 
 func (c *checks) CheckStore(ctx context.Context) (appschedule.CheckResult, error) {
@@ -60,6 +63,9 @@ func (c *checks) CheckStore(ctx context.Context) (appschedule.CheckResult, error
 		return appschedule.CheckResult{}, err
 	}
 	c.seen = append(c.seen, p.TenantID())
+	if p.TenantID() == c.panic {
+		panic("a stored record no restore expected")
+	}
 	if p.TenantID() == c.fail {
 		return appschedule.CheckResult{}, errors.New("boom")
 	}
@@ -86,5 +92,50 @@ func TestRound_ChecksEachDueStoreInItsOwnScope(t *testing.T) {
 	w.round(context.Background())
 	if len(ck.seen) != 2 || ck.seen[0] != a || ck.seen[1] != c {
 		t.Errorf("checked %v, want a then c (b was checked today, a's failure stops nothing)", ck.seen)
+	}
+}
+
+// TestRound_APanicInOneStoreChecksTheRest: a panicking check is logged and
+// the stores after it are still checked.
+func TestRound_APanicInOneStoreChecksTheRest(t *testing.T) {
+	t.Parallel()
+	a, b := shared.TenantID(shared.NewV7(1, [10]byte{1})), shared.TenantID(shared.NewV7(2, [10]byte{2}))
+	var logs bytes.Buffer
+	ck := &checks{panic: a}
+	w := worker{stores: stores{{Tenant: a, TimeZone: "America/Sao_Paulo"}, {Tenant: b, TimeZone: "America/Sao_Paulo"}},
+		checker: ck, clock: fixedClock(time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)), log: slog.New(slog.NewTextHandler(&logs, nil))}
+	w.round(context.Background())
+	if len(ck.seen) != 2 || ck.seen[1] != b {
+		t.Errorf("checked %v, want a then b", ck.seen)
+	}
+	if !strings.Contains(logs.String(), "daily check panicked") {
+		t.Errorf("the panic was not logged: %s", logs.String())
+	}
+}
+
+type role string
+
+func (r role) CurrentUser(context.Context) (string, error) {
+	if r == "" {
+		return "", errors.New("down")
+	}
+	return string(r), nil
+}
+
+func TestCheckRoles(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		app, platform role
+		ok            bool
+	}{
+		"each pool as its role":   {"encomendo_app", "encomendo_platform", true},
+		"the URLs swapped":        {"encomendo_platform", "encomendo_app", false},
+		"a superuser as the app":  {"postgres", "encomendo_platform", false},
+		"the app as the platform": {"encomendo_app", "encomendo_app", false},
+		"a pool that fails":       {"encomendo_app", "", false},
+	} {
+		if err := checkRoles(context.Background(), c.app, c.platform); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
 }

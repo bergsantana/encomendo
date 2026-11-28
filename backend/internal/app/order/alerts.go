@@ -94,6 +94,12 @@ type MarkResult struct{ Marked, Cleared int }
 //   - a mark whose alert cleared goes, so the alert is noted again if it
 //     comes back.
 //
+// With Estoque on, an item whose stock is not decided yet (a stock item of
+// an order not yet released) is passed over: staff see its date from the
+// shelf (applyStock), which the worker cannot ask, as it has no staff
+// caller for the stock's reads. Its date settles when the order is
+// released, and the next check marks it then.
+//
 // It changes no order's version. Only the system principal may call it
 // (authz.RequireSystem).
 func (a *AlertChecker) MarkAlerts(ctx context.Context) (MarkResult, error) {
@@ -111,7 +117,7 @@ func (a *AlertChecker) MarkAlerts(ctx context.Context) (MarkResult, error) {
 		if err != nil {
 			return fmt.Errorf("alert marks: %w", err)
 		}
-		add, remove, entries := diffAlerts(orders, marks, r.today, r.now)
+		add, remove, entries := diffAlerts(orders, marks, alertDay{today: r.today, now: r.now, stockOn: r.facts.StockEnabled})
 		if err := a.d.Repo.PutAlertMarks(ctx, by.TenantID(), add, remove); err != nil {
 			return fmt.Errorf("put alert marks: %w", err)
 		}
@@ -151,9 +157,29 @@ func (a *AlertChecker) load(ctx context.Context, by shared.Principal) (readCtx, 
 	return r, orders, nil
 }
 
+// alertDay is when a check runs, and whether the store has Estoque on.
+type alertDay struct {
+	today   shared.CivilDate
+	now     time.Time
+	stockOn bool
+}
+
+// undecided returns the items of o the check passes over: with Estoque
+// on, those whose stock is not decided yet.
+func (d alertDay) undecided(o *order.Order) map[shared.OrderItemID]bool {
+	if !d.stockOn {
+		return nil
+	}
+	out := map[shared.OrderItemID]bool{}
+	for _, it := range o.StockUndecided() {
+		out[it.ID()] = true
+	}
+	return out
+}
+
 // diffAlerts returns the marks to add and remove for the alerts of orders
-// today, and the history entries of the added ones, in a fixed order.
-func diffAlerts(orders []*order.Order, marks []AlertMark, today shared.CivilDate, now time.Time) (add, remove []AlertMark, entries []EntryOf) {
+// on day d, and the history entries of the added ones, in a fixed order.
+func diffAlerts(orders []*order.Order, marks []AlertMark, d alertDay) (add, remove []AlertMark, entries []EntryOf) {
 	type key struct {
 		item shared.OrderItemID
 		kind schedule.Alert
@@ -164,17 +190,20 @@ func diffAlerts(orders []*order.Order, marks []AlertMark, today shared.CivilDate
 	}
 	on := map[key]bool{}
 	for _, o := range orders {
-		alerts := o.Alerts(today)
+		alerts, skip := o.Alerts(d.today), d.undecided(o)
 		for _, it := range o.Items() {
+			if skip[it.ID()] {
+				continue
+			}
 			for _, kind := range alerts[it.ID()] {
 				k := key{it.ID(), kind}
 				on[k] = true
 				if had[k] {
 					continue
 				}
-				add = append(add, AlertMark{Item: it.ID(), Kind: kind, Since: today})
+				add = append(add, AlertMark{Item: it.ID(), Kind: kind, Since: d.today})
 				entries = append(entries, EntryOf{Order: o.ID(), Entry: order.HistoryEntry{
-					Kind: order.HistoryAlert, At: now, Item: it.ID(), Alert: kind,
+					Kind: order.HistoryAlert, At: d.now, Item: it.ID(), Alert: kind,
 				}})
 			}
 		}

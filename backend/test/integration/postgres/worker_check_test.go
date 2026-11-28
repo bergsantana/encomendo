@@ -99,22 +99,37 @@ func TestDailyCheck_MarksALateItemOnceInItsOwnStore(t *testing.T) {
 	}
 }
 
-// TestDailyCheck_TablesNeedTheSystemScope: a staff user, though RLS lets
-// them read the marks, never writes them through the repository.
+// TestDailyCheck_TablesNeedTheSystemScope: each of the check's repository
+// methods runs only in the system scope of the store it names. A staff
+// user (whom RLS lets read the marks), a store page, and the system scope
+// of another store are refused by the Go guard.
 func TestDailyCheck_TablesNeedTheSystemScope(t *testing.T) {
 	e := newOrderEnv(t)
-	err := e.run(e.staff(), func(ctx context.Context) error {
-		_, err := postgres.NewOrders(system.NewIDs()).AlertMarks(ctx, e.tenant)
-		return err
-	})
-	if err == nil {
-		t.Error("a staff scope read the alert marks through the repository")
+	other := e.seed.Tenant(e.seed.User())
+	orders, checks, today := postgres.NewOrders(system.NewIDs()), postgres.NewDailyChecks(), shared.DateOf(time.Now(), nil)
+	methods := map[string]func(ctx context.Context) error{
+		"AlertMarks": func(ctx context.Context) error { _, err := orders.AlertMarks(ctx, e.tenant); return err },
+		"PutAlertMarks": func(ctx context.Context) error {
+			return orders.PutAlertMarks(ctx, e.tenant, nil, nil)
+		},
+		"AddHistory":  func(ctx context.Context) error { return orders.AddHistory(ctx, e.tenant, nil) },
+		"CheckedOn":   func(ctx context.Context) error { _, _, err := checks.CheckedOn(ctx, e.tenant); return err },
+		"MarkChecked": func(ctx context.Context) error { return checks.MarkChecked(ctx, e.tenant, today) },
 	}
-	err = e.run(e.staff(), func(ctx context.Context) error {
-		return postgres.NewDailyChecks().MarkChecked(ctx, e.tenant, shared.DateOf(time.Now(), nil))
-	})
-	if err == nil {
-		t.Error("a staff scope recorded a daily check")
+	refused := map[string]appshared.Scope{
+		"staff":                  e.staff(),
+		"store page":             e.storePage(),
+		"another store's system": {TenantID: other, System: true},
+	}
+	for method, call := range methods {
+		for name, scope := range refused {
+			if err := e.run(scope, call); err == nil {
+				t.Errorf("%s ran in a %s scope", method, name)
+			}
+		}
+		if err := e.run(appshared.Scope{TenantID: e.tenant, System: true}, call); err != nil {
+			t.Errorf("%s in the store's own system scope: %v", method, err)
+		}
 	}
 }
 
@@ -123,6 +138,10 @@ func TestDailyCheck_TablesNeedTheSystemScope(t *testing.T) {
 func TestPlatformStores_ListsActiveStoresWithTheirCheck(t *testing.T) {
 	e := newOrderEnv(t)
 	if _, err := workerChecker(t, e).CheckStore(systemContext(t, e.tenant)); err != nil {
+		t.Fatal(err)
+	}
+	suspended := e.seed.Tenant(e.seed.User())
+	if _, err := e.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, suspended.String()); err != nil {
 		t.Fatal(err)
 	}
 	platform, err := postgres.Open(t.Context(), config.Database{
@@ -137,13 +156,19 @@ func TestPlatformStores_ListsActiveStoresWithTheirCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, s := range stores {
-		if s.Tenant == e.tenant {
+		switch s.Tenant {
+		case suspended:
+			t.Error("a suspended store is in the platform list")
+		case e.tenant:
+			found = true
 			if s.CheckedOn.IsZero() || s.TimeZone == "" {
 				t.Errorf("store = %+v, want its zone and today's check", s)
 			}
-			return
 		}
 	}
-	t.Error("the store is not in the platform list")
+	if !found {
+		t.Error("the store is not in the platform list")
+	}
 }

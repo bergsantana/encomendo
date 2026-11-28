@@ -56,6 +56,9 @@ func run() error {
 		return fmt.Errorf("platform database: %w", err)
 	}
 	defer closeAndLog(log, "platform postgres", platformDB.Close)
+	if err := checkRoles(ctx, db, platformDB); err != nil {
+		return err
+	}
 	cache, err := redis.Open(cfg.Redis)
 	if err != nil {
 		return err
@@ -89,6 +92,33 @@ func buildChecker(db *postgres.DB, cache *redis.Client, log *slog.Logger) (*apps
 		Store: inproc.NewScheduleStore(defaults), Alerts: inproc.NewScheduleAlerts(alerts),
 		Checks: postgres.NewDailyChecks(), Tx: tx, Clock: clock,
 	})
+}
+
+// checkRoles refuses to start unless each pool connected as its own role.
+// Swapped or wrong URLs would otherwise fail quietly: the app role's URL
+// as the platform one lists no store (its policies are TO
+// encomendo_platform), and a superuser as the app one skips RLS, the third
+// isolation layer (docs/architecture.md section 5).
+func checkRoles(ctx context.Context, app, platform roleReader) error {
+	for _, c := range []struct {
+		db   roleReader
+		env  string
+		want string
+	}{{app, "DATABASE_URL", "encomendo_app"}, {platform, "PLATFORM_DATABASE_URL", "encomendo_platform"}} {
+		got, err := c.db.CurrentUser(ctx)
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.env, err)
+		}
+		if got != c.want {
+			return fmt.Errorf("%s connects as %q, want %q", c.env, got, c.want)
+		}
+	}
+	return nil
+}
+
+// roleReader names the role a pool connects as.
+type roleReader interface {
+	CurrentUser(ctx context.Context) (string, error)
 }
 
 // storeList is the platform role's list of stores.
@@ -131,6 +161,8 @@ func (w worker) round(ctx context.Context) {
 		w.log.Error("list the stores", "err", err)
 		return
 	}
+	// Logged on every round, so a worker that lists no store is seen.
+	w.log.Info("worker round", "stores", len(stores))
 	for _, s := range stores {
 		if ctx.Err() != nil {
 			return
@@ -142,8 +174,15 @@ func (w worker) round(ctx context.Context) {
 	}
 }
 
-// check runs one store's check as the system principal of that store.
+// check runs one store's check as the system principal of that store. A
+// panic in one store's check is logged and ends that check only: the store
+// stays due, and the stores after it are still checked.
 func (w worker) check(ctx context.Context, tenant shared.TenantID) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log.Error("daily check panicked", "tenant", tenant.String(), "panic", fmt.Sprint(r))
+		}
+	}()
 	p, err := shared.NewSystemPrincipal(tenant)
 	if err != nil {
 		w.log.Error("system principal", "tenant", tenant.String(), "err", err)

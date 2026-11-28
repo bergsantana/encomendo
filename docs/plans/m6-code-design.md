@@ -816,7 +816,12 @@ The order screen reads its in-house items' stages from `OrderJobs` (`GET /admin/
   - two pools (`DATABASE_URL`, `PLATFORM_DATABASE_URL`) and Redis for the workflow cache;
   - `WORKER_INTERVAL` (1h by default, at least 1m);
   - `postgres.PlatformStores` lists the active stores;
-  - each due store is checked in its own system scope, and a failure in one store is logged without stopping the others.
+  - each due store is checked in its own system scope, and a failure or a panic in one store is logged without stopping the others;
+  - at startup it refuses a pool that is not connected as its own role (`encomendo_app`, `encomendo_platform`), and it logs how many stores each round listed.
+- **Stock the worker cannot read** (security review of 6.12, N3). With Estoque on, the check passes over a stock item whose stock is not decided yet, which only a released order from before Estoque was wired has. Staff date such an item from the shelf through the stock's reads, which ask for a staff caller. The item's date settles when it is decided, and the next check marks it then.
+- **Accepted from the same review:**
+  - Only `authz.WithPrincipal` sets `Scope.System`. This is held by review and grep, not by a guard test (N1).
+  - A store suspended between the list and its check is still checked once. The check writes only marks and staff-only history (N4).
 - **Deploy:** the `/worker` binary is in the API image, with a `worker` service in `docker-compose.yml` (and so in the dev stack) and in `docker-compose.prod.yml`.
 
 ## 4. Adapters

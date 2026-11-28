@@ -7,7 +7,9 @@ import (
 	"time"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	"github.com/bergsantana/encomendo/backend/internal/app/order/fake"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -103,5 +105,54 @@ func TestMarkAlerts_ClearsWhenTheAlertGoes(t *testing.T) {
 	got, err := h.checker(t).MarkAlerts(h.system(t))
 	if err != nil || got.Cleared != 1 || got.Marked != 0 {
 		t.Errorf("after the item arrived: %+v, %v; want one cleared", got, err)
+	}
+}
+
+// releasedUnwired releases an order of one stock item through a service
+// with no reserver, as orders released before Estoque was wired stand: its
+// stock is left undecided.
+func releasedUnwired(t *testing.T, h *harness, item shared.ItemID) apporder.View {
+	t.Helper()
+	svc, err := apporder.NewService(apporder.Deps{
+		Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows, Store: h.facts,
+		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(h.clock),
+		Secrets: sharedfake.NewSecrets(), Tx: h.tx, Events: h.events, Clock: h.clock, IDs: h.ids,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := h.createOf(h.owner(t), t, item, 1)
+	v, err = svc.Release(h.owner(t), apporder.VersionInput{Order: v.ID, Version: v.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemView(t, v); it.Stock != "" || it.Status != order.ItemToBuy {
+		t.Fatalf("item %s %q, want undecided and to buy", it.Status, it.Stock)
+	}
+	return v
+}
+
+// TestMarkAlerts_PassesOverUndecidedStock: with Estoque on, a released
+// stock item whose stock is not decided yet is not marked, since staff date
+// it from the shelf the worker cannot read; with Estoque off it is bought,
+// as staff see it too, and marked.
+func TestMarkAlerts_PassesOverUndecidedStock(t *testing.T) {
+	t.Parallel()
+	for name, stockOn := range map[string]bool{"Estoque on": true, "Estoque off": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, id := stockHarness(t, 5)
+			v := releasedUnwired(t, h, id)
+			h.facts.Edit(func(f *apporder.StoreFacts) { f.StockEnabled = stockOn })
+			h.clock.Set(start.Add(40 * 24 * time.Hour)) // long past the supplier's 10 days
+			got, err := h.checker(t).MarkAlerts(h.system(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries := len(alertEntries(h, v.ID))
+			if marked := entries > 0; marked == stockOn || (got.Marked > 0) != marked {
+				t.Errorf("marked %d, entries %d; want marks only with Estoque off", got.Marked, entries)
+			}
+		})
 	}
 }
