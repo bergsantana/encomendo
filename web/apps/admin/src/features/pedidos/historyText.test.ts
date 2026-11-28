@@ -15,6 +15,7 @@ describe('the milestone 6 history entries (ADR 0032)', () => {
     ['a stage move', { kind: 'production_stage', at, by: ana, itemName: 'Armário', stage: 'Pintura' }, 'Ana moveu Armário para Pintura'],
     ['an at-risk alert', { kind: 'alert', at, by: null, itemName: 'Armário', alert: 'at_risk' }, 'O sistema marcou Armário como Pode atrasar'],
     ['a late alert', { kind: 'alert', at, by: null, itemName: 'Armário', alert: 'late' }, 'O sistema marcou Armário como Atrasada'],
+    ['a defect from stock with no note', { kind: 'stock_defect', at, by: ana, itemName: 'Dobradiça' }, 'Ana registrou defeito em Dobradiça do estoque'],
   ])('words %s', (_, entry, text) => {
     expect(historyText(entry, [])).toBe(text)
   })

@@ -43,9 +43,12 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
     case 'promised_date':
       return `${who} informou o prazo do fornecedor de ${entry.itemName ?? 'um item'}: ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}`
     default:
-      return stockOrProduction(who, entry)
+      return stockOrProduction(who, entry, entry.kind)
   }
 }
+
+/** M6Kind is a history kind milestone 6 added (ADR 0032). */
+type M6Kind = 'stock_reserved' | 'out_of_stock' | 'stock_defect' | 'production_stage' | 'alert'
 
 /**
  * stockOrProduction words the milestone 6 entries (ADR 0032): what the stock
@@ -53,9 +56,9 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
  * move between production stages, and the daily check's alerts. The last
  * two are staff wording; the client never reads the history.
  */
-function stockOrProduction(who: string, entry: HistoryEntry): string {
+function stockOrProduction(who: string, entry: HistoryEntry, kind: M6Kind): string {
   const item = entry.itemName ?? 'um item'
-  switch (entry.kind) {
+  switch (kind) {
     case 'stock_reserved':
       return `${who} reservou ${item} do estoque`
     case 'out_of_stock':
@@ -63,11 +66,14 @@ function stockOrProduction(who: string, entry: HistoryEntry): string {
     case 'stock_defect':
       return `${who} registrou defeito em ${item} do estoque${entry.reason ? `: ${entry.reason}` : ''}`
     case 'production_stage':
-      return `${who} moveu ${item} para ${entry.stage ?? 'outra etapa'}`
+      return `${who} moveu ${item} para ${entry.stage ?? ''}`.trim()
     case 'alert':
       return `${who} marcou ${item} como ${entry.alert === 'late' ? 'Atrasada' : 'Pode atrasar'}`
-    default:
-      return `${who} alterou o pedido`
+    default: {
+      // A kind the API adds later fails the build here, not on screen.
+      const unreachable: never = kind
+      return unreachable
+    }
   }
 }
 

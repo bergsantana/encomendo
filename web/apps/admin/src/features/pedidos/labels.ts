@@ -41,7 +41,9 @@ export function itemStatusLabel(status: ItemStatus, mode: SourcingMode): string 
  * itemTone is the order phase whose badge color an item status shares, from
  * the design document's status table ("A comprar / Planejado" grey, "Em
  * produção" and the wait for the supplier orange, "Pronto / Recebida" green,
- * installed like handed over). Items have no phase of their own.
+ * installed like handed over). An item reserved from stock has arrived, so it
+ * takes the green of "Pronto / Recebida" (ADR 0032). Items have no phase of
+ * their own.
  */
 export function itemTone(status: ItemStatus): OrderPhase {
   const phases: Record<ItemStatus, OrderPhase> = {
