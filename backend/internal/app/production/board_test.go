@@ -5,6 +5,7 @@ import (
 
 	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/production"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -162,8 +163,8 @@ func TestWeeks_MatchesOrderForecast(t *testing.T) {
 			if _, seen := first[it.OrderItem]; !seen {
 				first[it.OrderItem] = i
 			}
-			if it.OrderItem == running.Item {
-				t.Errorf("week %d lists the item that already started", i)
+			if it.OrderItem == running.Item && (i != 0 || it.Start != running.StartedOn) {
+				t.Errorf("week %d lists the item that started today, from %v; want it in this week only", i, it.Start)
 			}
 		}
 		total += wk.Used
@@ -185,6 +186,12 @@ func TestWeeks_MatchesOrderForecast(t *testing.T) {
 		if starts[it.Item] != want {
 			t.Errorf("%s starts %v on the board but first appears in the week of %v (week %d)", it.Name, starts[it.Item], want, week)
 		}
+	}
+	// The item started today is one of this week's jobs (docs/product/
+	// design-document.md, Semanas: "{usado} de {capacidade} unidades, and its
+	// jobs").
+	if _, listed := first[running.Item]; !listed {
+		t.Error("this week does not list the item started in it")
 	}
 	if sum := 4 + 5 + 8 + 3 + 12 + 2; total != sum {
 		t.Errorf("weeks spend %d units in all, want %d", total, sum)
@@ -269,5 +276,30 @@ func TestOrderJobs(t *testing.T) {
 	ok(t, err)
 	if none == nil || len(none) != 0 {
 		t.Errorf("OrderJobs of an unknown order = %#v, want an empty list", none)
+	}
+}
+
+// TestOrderJobs_AQueuedItemIsNaFila: an item in Na fila has no job row yet,
+// and the order screen still says "Na fila" for it, so it is listed as
+// queued at version 0, in the order's item order; another order's item is
+// not (docs/product/design-document.md, Milestone 6 screens).
+func TestOrderJobs_AQueuedItemIsNaFila(t *testing.T) {
+	w := newWorld(t)
+	started := w.queued("Banco de couro")
+	waiting := started
+	waiting.Item, waiting.Name = shared.OrderItemID(w.ids.NewID()), "Encosto"
+	w.orders.AddItem(waiting)
+	w.queued("Capa") // another order
+	_, err := w.svc.Start(w.ctx(w.staff), in(started, 0))
+	ok(t, err)
+
+	jobs, err := w.svc.OrderJobs(w.ctx(w.viewer), started.Order)
+	ok(t, err)
+
+	if len(jobs) != 2 || jobs[0].OrderItem != started.Item || jobs[0].State != production.JobInStage {
+		t.Fatalf("OrderJobs = %+v, want the started job, then the queued item", jobs)
+	}
+	if q := jobs[1]; q.OrderItem != waiting.Item || q.Order != started.Order || q.State != production.JobQueued || q.Version != 0 || q.Stage != nil {
+		t.Errorf("queued item = %+v, want queued at version 0 with no stage", q)
 	}
 }
