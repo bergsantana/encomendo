@@ -200,14 +200,18 @@ export function sendTrackingLink(client: HttpClient, orderId: string): Promise<T
   return client.post<TrackingLink>(orderPath(orderId, '/tracking-link'), undefined)
 }
 
+/** UnlinkedOrder is the order taken out of its client account, with its new tracking link. */
+export type UnlinkedOrder = Schemas['UnlinkedOrder']
+
 /**
  * unlinkOrderClient calls POST …/unlink-client ("Desvincular da conta do
  * cliente"; owner and admin): the order leaves the client's Minhas
- * encomendas and its tracking link keeps working. An order in no account
- * throws `not_linked`.
+ * encomendas and gets a new tracking link, so whoever claimed it by mistake
+ * can't claim it again (ADR 0033). The answer carries the new link and the
+ * `wa.me` message to send it. An order in no account throws `not_linked`.
  */
-export function unlinkOrderClient(client: HttpClient, orderId: string, body: OrderVersionRequest): Promise<Order> {
-  return client.post<Order>(orderPath(orderId, '/unlink-client'), body)
+export function unlinkOrderClient(client: HttpClient, orderId: string, body: OrderVersionRequest): Promise<UnlinkedOrder> {
+  return client.post<UnlinkedOrder>(orderPath(orderId, '/unlink-client'), body)
 }
 
 /** cancelOrder calls POST …/cancel; payments stay as recorded. */

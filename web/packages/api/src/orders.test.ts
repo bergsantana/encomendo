@@ -173,10 +173,15 @@ describe('listOrders', () => {
 })
 
 describe('unlinkOrderClient', () => {
-  it('posts the version and returns the order', async () => {
-    const seen = record('post', `/orders/${orderId}/unlink-client`, { ...order, clientLinked: false })
+  it('posts the version and returns the order with its new tracking link', async () => {
+    const answer = {
+      order: { ...order, clientLinked: false },
+      trackingUrl: 'https://loja.encomendo.com.br/p/novo',
+      whatsappUrl: 'https://wa.me/5592981234567?text=novo',
+    }
+    const seen = record('post', `/orders/${orderId}/unlink-client`, answer)
 
-    await expect(unlinkOrderClient(client, orderId, { version: 2 })).resolves.toMatchObject({ clientLinked: false })
+    await expect(unlinkOrderClient(client, orderId, { version: 2 })).resolves.toEqual(answer)
     expect(at(seen).body).toEqual({ version: 2 })
     expect(at(seen).authorization).toBe('Bearer access-1')
   })

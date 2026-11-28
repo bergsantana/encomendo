@@ -270,6 +270,7 @@ export type {
   OrderPhase,
   OrderSummary,
   OrderVersionRequest,
+  UnlinkedOrder,
   PaymentRequest,
   Period,
   Quote,
