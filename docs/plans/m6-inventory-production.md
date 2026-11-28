@@ -57,7 +57,7 @@ The whole milestone runs in **one session, without stopping to ask**. Every prod
 | H | 6.16–6.17 web Produção and the other screens | `feat/m6-web-producao` | Sonnet subagent, after G |
 | I | 6.18 real stack, phone, close | `feat/m6-close` | Opus, with a Sonnet subagent for the Playwright specs |
 
-G and H build against MSW from the contract, so they don't wait for the backend; I checks them against the real stack.
+G and H build against MSW from the contract, so they don't wait for the backend; I checks them against the real stack. A web PR that sends a field the server does not take yet (`splitsStock`, `weeklyCapacity`, `restockLineIds`, `keepInStock`) merges only after E, since the backend's DTOs refuse unknown fields; G (Estoque, new endpoints only) may merge before it.
 
 - **CI workflow edits** (`.github/workflows/`) still need the user's yes.
   - The worker builds with `./...`, and its image is the API image, so M6 should need none.
@@ -276,13 +276,13 @@ This session is the only milestone 6 session. It owns `backend/cmd/api/main.go`,
     - `stock_movements` (append-only: `encomendo_app` gets `SELECT, INSERT` only);
     - `stock_reservations` (one active per order item);
     - `customization_options.splits_stock`;
-    - the split-stock choices in the order item snapshot, and `order_items.out_of_stock`;
+    - the split-stock choices in the order item snapshot, `reserved` as an item status, and `order_item_progress` (`stock_state`), kept out of `order_items`, which has a client policy;
     - `purchase_lines.stock_item_id`, with a CHECK that a line has an order item, a removed one (`order_id` only) or a stock item, and a `pending` status for restock rows.
   - **0018:**
     - `production_stages` (the store's list);
-    - `production_jobs` (one per order item, its stage, its assignee, `started_on`);
+    - `production_jobs` (one per order item, its stage, its assignee) and `order_item_progress.started_on`;
     - `tenant_settings.weekly_capacity` (nullable, 1 to 100000).
-  - **0019:** grants to `encomendo_platform` (only the columns the worker lists, at least each store's id, time zone and suspension state) and the worker's last-check table.
+  - **0019:** `current_is_system()` and the `system_or_staff` policy (code design 1.1), the worker's tables, and grants to `encomendo_platform` (only the columns the worker lists: each store's id, time zone and suspension state).
 - **Model:** opus. Schema, RLS and a new database role.
 - **Skill:** `/new-migration`, once per file.
 - **Files and owner:**
@@ -555,5 +555,5 @@ Done in this plan's PR: "Milestone 6 screens" in `docs/product/design-document.m
 ## Hand-offs already known
 
 - **M7, store page dates for stock items:** an availability read (yes or no per item and choice) that never exposes counts to the store page scope; every stock table is staff-only.
-- **M7, client projections:** none may select `out_of_stock`, a stage, an assignee or a reservation. The client timeline leaves out the worker's alert entries ("Pode atrasar" is never shown to clients).
+- **M7:** see the code design, section 7: client projections never read `order_status_history`, `order_item_progress`, the alert marks or jobs, and the store page's stock date needs a lock-free yes or no read.
 - **M8, the outbox relay**, built with its first handler.

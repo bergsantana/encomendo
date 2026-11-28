@@ -87,8 +87,12 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. None is marked today: step 5.10 served the milestone
-    5 purchasing operations (tag `purchasing`) and `listSupplierItems`.
+    checks both halves. The milestone 6 operations (tags `inventory` and
+    `production`, `addRestockLine`, `removeRestockLine` and
+    `recordStockDefect`) are marked `x-unserved: "6.11"`. The fields
+    milestone 6 adds to operations already served (restock lines in
+    Compras, `keepInStock`, `weeklyCapacity`, `splitsStock`, `stockState`,
+    the new history kinds) are optional until step 6.11 serves them.
 
     ## Costs and margins (ADR 0025)
 
@@ -160,6 +164,10 @@ tags:
     description: Financeiro — money received, to receive and to refund, and margins (owner).
   - name: purchasing
     description: Compras — items to buy by supplier, pedidos de compra sent through `wa.me`, promised dates, receiving and notices (ADR 0031).
+  - name: inventory
+    description: Estoque — items de estoque per item and choice, append-only movements, Contagem, the minimum (ADR 0032).
+  - name: production
+    description: Produção — the board (Na fila, the store's stages, Pronto), assignment, the weekly capacity plan (ADR 0032).
 
 paths:
   /healthz:
@@ -2429,7 +2437,10 @@ paths:
         0030). `received` (bought items) and `ready` (in-house items) need
         `check`; `defective` sends the item back to `to_buy` or
         `in_production`. The delivery date never moves; alerts follow the
-        item's new state.
+        item's new state. With Produção on, an in-house item moves on the
+        board: anything but `ready → installed` is `409
+        item_moved_by_production`. Installing an item reserved from stock
+        takes it out of the stock (ADR 0032).
       security:
         - bearerAuth: []
       parameters:
@@ -2791,7 +2802,7 @@ paths:
       summary: Compras, "A comprar" — the bought items still to buy, by supplier.
       description: |
         Needs `purchase:write` (owner, admin). An item shows here while it is
-        bought (`to_order`, or `stock` until milestone 6), still `to_buy`, and
+        bought (`to_order`, or a `stock` item the stock did not hold), still `to_buy`, and
         its order is purchasable: not cancelled or handed over, and released
         (deposit paid or released by the owner) or, with "Liberar compras
         antes do sinal" on, past draft (ADR 0031). Nothing is stored for
@@ -3323,6 +3334,815 @@ paths:
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
+  /api/v1/admin/purchasing/restock-lines:
+    post:
+      tags: [purchasing]
+      operationId: addRestockLine
+      x-unserved: "6.11"
+      summary: '"Repor estoque": add a restock line to Compras for an item de estoque.'
+      description: |
+        Needs `purchase:write` (owner, admin) and Estoque on. The line goes to
+        the catalog item's main supplier, `pending` in "A comprar", with the
+        badge "Estoque" (ADR 0032). It is sent and received like any line;
+        "Tudo certo" adds the quantity to the stock. One pending restock line
+        per item de estoque: a second is `409 restock_pending`. An item with
+        no main supplier is `409 no_main_supplier`. A replay with the same
+        `Idempotency-Key` answers the same line while it is pending, and
+        `409 line_closed` once it was removed or sent.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestockLineRequest"
+      responses:
+        "201":
+          description: The pending line.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestockLine"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PurchaseConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/purchasing/restock-lines/{lineId}:
+    delete:
+      tags: [purchasing]
+      operationId: removeRestockLine
+      x-unserved: "6.11"
+      summary: '"Remover" a restock line still in "A comprar".'
+      description: Needs `purchase:write`. The line is cancelled, never deleted. A line already sent or removed is `409 line_closed`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PurchaseLineId"
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PurchaseConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/items/{itemId}/stock-defect:
+    post:
+      tags: [orders]
+      operationId: recordStockDefect
+      x-unserved: "6.11"
+      summary: '"Com defeito" on an item reserved from stock.'
+      description: |
+        Needs `order:manage` (owner, admin). One unit leaves the stock as
+        `write_off` with the note. The item then holds another unit when
+        one is available (it stays `reserved`); otherwise its reservation is
+        released and it goes to "A comprar" as "Sem estoque" (ADR 0032). An
+        item that is not reserved is `409 invalid_item_move`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/OrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockDefectRequest"
+      responses:
+        "200":
+          description: The order after the defect.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/OrderConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/stock:
+    get:
+      tags: [inventory]
+      operationId: listStock
+      x-unserved: "6.11"
+      summary: Estoque, "Itens" — every item de estoque with its quantities.
+      description: |
+        Needs `order:read` (every role reads; only `inventory:adjust`
+        changes). Estoque off is `409 stock_disabled`. `review` lists the
+        items de estoque whose catalog item no longer splits its stock by
+        the same options, is no longer of origin Estoque, or was archived
+        ("Revise o estoque"); they are left out of `items`. Ordered by item
+        name, then choices.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/LowStockFilter"
+      responses:
+        "200":
+          description: The stock.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/stock/{stockItemId}/movements:
+    get:
+      tags: [inventory]
+      operationId: listStockMovements
+      x-unserved: "6.11"
+      summary: '"Movimentos" of one item de estoque, newest first.'
+      description: Needs `order:read`. Movements are append-only (ADR 0032).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StockItemId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMovementPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/entries:
+    post:
+      tags: [inventory]
+      operationId: recordStockEntry
+      x-unserved: "6.11"
+      summary: '"Entrada": add units of an Estoque item to the stock.'
+      description: |
+        Needs `inventory:adjust` (owner, admin). The catalog item must be of
+        origin Estoque and not archived, with one choice for each of its
+        options marked "Separa o estoque" (and no other). The item de
+        estoque is made on its first entry. A replay with the same
+        `Idempotency-Key` answers the same item de estoque as it is now.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockEntryRequest"
+      responses:
+        "201":
+          description: The item de estoque after the entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockItem"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/stock/{stockItemId}/adjustments:
+    post:
+      tags: [inventory]
+      operationId: adjustStock
+      x-unserved: "6.11"
+      summary: '"Ajustar": set what is on the shelf, with a reason.'
+      description: |
+        Needs `inventory:adjust`. Writes one `adjustment` of the difference.
+        The new quantity can't be below what is reserved, nor the same as
+        now (`400 invalid` on `onHand`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StockItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockAdjustmentRequest"
+      responses:
+        "200":
+          description: The item de estoque after the adjustment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockItem"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/stock/{stockItemId}/minimum:
+    put:
+      tags: [inventory]
+      operationId: setStockMinimum
+      x-unserved: "6.11"
+      summary: '"Estoque mínimo": warn when what is available falls below it.'
+      description: Needs `inventory:adjust`. `null` removes the warning.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/StockItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockMinimumRequest"
+      responses:
+        "200":
+          description: The item de estoque.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockItem"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/counts:
+    post:
+      tags: [inventory]
+      operationId: recordStockCount
+      x-unserved: "6.11"
+      summary: '"Contagem": save counted quantities; each difference is an adjustment.'
+      description: |
+        Needs `inventory:adjust`. Every row sends the `version` it was read
+        at. All or nothing: a row whose item moved since is `409
+        stock_moved`, with `references` naming those items de estoque, and
+        nothing is saved. A row counted below what is reserved is `400
+        invalid` on `lines[i].counted`. A replay with the same
+        `Idempotency-Key` answers the same result.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockCountRequest"
+      responses:
+        "200":
+          description: The adjusted items de estoque.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockCountResult"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StockConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/inventory/today:
+    get:
+      tags: [inventory]
+      operationId: getInventoryToday
+      x-unserved: "6.11"
+      summary: Hoje's "Estoque baixo" entries.
+      description: Needs `inventory:adjust`. With Estoque off, no entries (not an error), so Hoje can always call it.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The low stock.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryToday"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/board:
+    get:
+      tags: [production]
+      operationId: getProductionBoard
+      x-unserved: "6.11"
+      summary: Produção, "Quadro" — Na fila, each stage, Pronto.
+      description: |
+        Needs `order:read`. Produção off is `409 production_disabled`. Lists
+        the in-house items of open orders whose purchases may start (ADR
+        0031's "purchasable"): `planned` in Na fila, in queue order (first
+        released, first made; ADR 0032); `in_production` by stage; `ready`
+        until installed. With `mine=true`, only the caller's jobs. Reads at
+        most 500 active orders; past that `truncated` is true.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/MineFilter"
+      responses:
+        "200":
+          description: The board.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionBoard"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/weeks:
+    get:
+      tags: [production]
+      operationId: getProductionWeeks
+      x-unserved: "6.11"
+      summary: Produção, "Semanas" — the next 6 weeks against the capacity.
+      description: |
+        Needs `order:read`. The same plan that gives the forecasts: units
+        started this week, then the queue in order, week by week (Monday to
+        Sunday, in the store's time zone). Without a capacity,
+        `capacity` is null and every queued item is in this week.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The weeks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionWeeks"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/start:
+    post:
+      tags: [production]
+      operationId: startProductionJob
+      x-unserved: "6.11"
+      summary: '"Iniciar": from Na fila to the first stage.'
+      description: |
+        Needs `production:write` (owner, admin, staff). The order item goes
+        `planned → in_production` and its forecast counts from today. Send
+        the job's `version`, or 0 for an item that has no job yet.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobVersionRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/next-stage:
+    post:
+      tags: [production]
+      operationId: nextProductionStage
+      x-unserved: "6.11"
+      summary: '"Mover para {próxima etapa}".'
+      description: Needs `production:write`. At the last stage it is `409 last_stage`; finish the job instead.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobVersionRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/previous-stage:
+    post:
+      tags: [production]
+      operationId: previousProductionStage
+      x-unserved: "6.11"
+      summary: '"Voltar para {etapa anterior}"; from the first stage, back to Na fila.'
+      description: Needs `production:write`. Back to Na fila the order item returns to `planned`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobVersionRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/finish:
+    post:
+      tags: [production]
+      operationId: finishProductionJob
+      x-unserved: "6.11"
+      summary: At the last stage, "Tudo certo" (to Pronto) or "Com defeito" (back to the first stage).
+      description: |
+        Needs `production:write`. Before the last stage it is `409
+        not_last_stage`. `defective` needs a `note`; the order item lands
+        back on `in_production` in the first stage.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinishJobRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/assignee:
+    put:
+      tags: [production]
+      operationId: assignProductionJob
+      x-unserved: "6.11"
+      summary: '"Escolher responsável" or "Tirar responsável".'
+      description: Needs `production:assign` (owner, admin). `userId` must be a member of the store; `null` unassigns.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignJobRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/take:
+    post:
+      tags: [production]
+      operationId: takeProductionJob
+      x-unserved: "6.11"
+      summary: '"Pegar": the caller takes a job with no responsável.'
+      description: Needs `production:write`. A job with someone already is `409 already_assigned`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobVersionRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/jobs/{orderItemId}/drop:
+    post:
+      tags: [production]
+      operationId: dropProductionJob
+      x-unserved: "6.11"
+      summary: '"Largar": the caller leaves their own job.'
+      description: Needs `production:write`. Someone else's job is `409 not_assignee`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductionOrderItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobVersionRequest"
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJob"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/stages:
+    get:
+      tags: [production]
+      operationId: getProductionStages
+      x-unserved: "6.11"
+      summary: The store's "Etapas da produção".
+      description: |
+        Needs `order:read`. A store that never saved a list has one stage,
+        "Em produção". Answered with Produção off too, so Configurações can
+        show it before the owner turns Produção on.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The stages, in order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionStageList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [production]
+      operationId: setProductionStages
+      x-unserved: "6.11"
+      summary: Replace the stage list.
+      description: |
+        Needs `settings:write` (owner). Send every stage in order; keep a
+        stage by sending its `id`. Removing a stage that holds a job is `409
+        stage_in_use`. A stale `version` is `409 version_conflict`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductionStagesRequest"
+      responses:
+        "200":
+          description: The saved list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionStageList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/ProductionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/today:
+    get:
+      tags: [production]
+      operationId: getProductionToday
+      x-unserved: "6.11"
+      summary: Hoje's "Produção desta semana" card.
+      description: Needs `order:read`. With Produção off, `enabled` is false and nothing else is set.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: This week's units.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionToday"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/production/orders/{orderId}/jobs:
+    get:
+      tags: [production]
+      operationId: getOrderProductionJobs
+      x-unserved: "6.11"
+      summary: The jobs of one order's in-house items, for the order screen.
+      description: |
+        Needs `order:read`. The order screen calls it beside the order, for
+        each in-house item's stage and responsável: orders never read
+        production (ADR 0032). Produção off answers an empty list.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: The order's jobs, in item order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductionJobList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
   /api/v1/admin/suppliers/{supplierId}/items:
     get:
       tags: [suppliers]
@@ -3503,6 +4323,31 @@ components:
       description: A purchase line (`PurchaseLine.id`).
       schema:
         $ref: "#/components/schemas/Uuid"
+    StockItemId:
+      name: stockItemId
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    ProductionOrderItemId:
+      name: orderItemId
+      in: path
+      required: true
+      description: The in-house order item the job is for; a job is named by its order item.
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    LowStockFilter:
+      name: low
+      in: query
+      description: Only the items de estoque below their minimum ("Estoque baixo").
+      schema:
+        type: boolean
+    MineFilter:
+      name: mine
+      in: query
+      description: Only the caller's jobs ("Minhas").
+      schema:
+        type: boolean
     SupplierOrderStateFilter:
       name: state
       in: query
@@ -3741,6 +4586,9 @@ components:
           `references` names it.
         - `item_moved_by_purchasing`: a bought item moves through Compras and
           Receber itens; on the order only `received → installed` (ADR 0031).
+        - `item_moved_by_production`: with Produção on, an in-house item
+          moves on the production board; on the order only `ready →
+          installed` (ADR 0032).
       content:
         application/problem+json:
           schema:
@@ -3758,6 +4606,45 @@ components:
         - `line_closed`: the line was already received, found defective or
           cancelled, or is no longer a notice.
         - `order_closed`: an order of the call was handed over or cancelled.
+        - `restock_pending`: the item de estoque already has a restock line
+          in "A comprar" (ADR 0032).
+        - `no_main_supplier`: the catalog item has no main supplier.
+        - `cannot_keep_in_stock`: "Guardar no estoque" needs Estoque on, a
+          line flagged "Avisar o fornecedor", and an item of origin Estoque.
+        - `stock_disabled`: the call needs Estoque, which is off.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StockConflict:
+      description: |
+        The stock's state refuses the call (ADR 0032):
+
+        - `stock_disabled`: the store has Estoque off.
+        - `version_conflict`: someone saved first; reload.
+        - `conflict`: the same `Idempotency-Key` is still being handled; try
+          again.
+        - `not_enough_stock`: an exit would take more than is on hand.
+        - `stock_moved`: in a Contagem, an item de estoque moved since it
+          was read; `references` names them, and nothing was saved.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ProductionConflict:
+      description: |
+        The board's state refuses the call (ADR 0032):
+
+        - `production_disabled`: the store has Produção própria off.
+        - `version_conflict`: someone moved the job first; reload.
+        - `invalid_item_move`: the order item is not where the move starts
+          (not queued, not in a stage, or no longer in the order).
+        - `order_closed`: the order was handed over or cancelled.
+        - `last_stage`: the job is in the last stage; finish it instead.
+        - `not_last_stage`: only the last stage can be finished.
+        - `already_assigned`: someone took the job first.
+        - `not_assignee`: only the responsável drops a job.
+        - `stage_in_use`: a stage to remove still holds a job.
       content:
         application/problem+json:
           schema:
@@ -3841,6 +4728,19 @@ components:
             - item_not_to_buy
             - supplier_order_received
             - line_closed
+            - stock_disabled
+            - production_disabled
+            - not_enough_stock
+            - stock_moved
+            - stage_in_use
+            - already_assigned
+            - not_assignee
+            - last_stage
+            - not_last_stage
+            - item_moved_by_production
+            - restock_pending
+            - no_main_supplier
+            - cannot_keep_in_stock
         detail:
           type: string
         instance:
@@ -3855,6 +4755,7 @@ components:
             With `item_in_kit` and `item_archived`, the rows the refusal
             names (the kits, or the archived items). With
             `item_unavailable`, the archived items or kits of the order.
+            With `stock_moved`, the items de estoque that moved.
           items:
             $ref: "#/components/schemas/Reference"
         guard:
@@ -4227,6 +5128,16 @@ components:
           $ref: "#/components/schemas/WhatsappPhone"
         timeZone:
           $ref: "#/components/schemas/TimeZone"
+        weeklyCapacity:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 100000
+            - type: "null"
+          description: |
+            "Capacidade por semana": the in-house units the workshop starts
+            per week; null for no limit (ADR 0032). On update, leaving it out
+            keeps the stored value.
     TenantSettings:
       allOf:
         - $ref: "#/components/schemas/EditableSettings"
@@ -4551,6 +5462,9 @@ components:
           example: Cor da costura
         required:
           type: boolean
+        splitsStock:
+          type: boolean
+          description: '"Separa o estoque": each choice has its own count (ADR 0032). Only on items of origin Estoque.'
         choices:
           type: array
           minItems: 1
@@ -4581,6 +5495,9 @@ components:
           maxLength: 80
         required:
           type: boolean
+        splitsStock:
+          type: boolean
+          description: '"Separa o estoque"; only on items of origin Estoque, else `400 invalid`. Left out is false.'
         choices:
           type: array
           minItems: 1
@@ -5470,12 +6387,14 @@ components:
       description: Entrega / Retirada.
     ItemStatus:
       type: string
-      enum: [to_buy, sent_to_supplier, in_transit, received, planned, in_production, ready, installed]
+      enum: [to_buy, sent_to_supplier, in_transit, received, reserved, planned, in_production, ready, installed]
       description: |
-        An order item's state, by sourcing mode (ADR 0030):
-        `to_order` and `stock` go `to_buy → sent_to_supplier → in_transit →
-        received → installed`; `in_house` goes `planned → in_production →
-        ready → installed`.
+        An order item's state, by sourcing mode (ADR 0030, ADR 0032):
+        `to_order` goes `to_buy → sent_to_supplier → in_transit → received
+        → installed`; `stock` goes `reserved → installed` when the stock
+        held it at release, and the `to_order` path otherwise ("Sem
+        estoque"); `in_house` goes `planned → in_production → ready →
+        installed`.
     Check:
       type: string
       enum: [ok, defective]
@@ -6036,7 +6955,9 @@ components:
           description: |
             What `POST …/move` accepts now. For a bought item only
             `installed`, once received: Compras and Receber itens move the
-            rest (ADR 0031).
+            rest (ADR 0031). For an item reserved from stock, `installed`.
+            For an in-house item while Produção is on, only `installed`,
+            once ready: the board moves the rest (ADR 0032).
           items:
             $ref: "#/components/schemas/ItemStatus"
         supplier:
@@ -6050,6 +6971,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
+        stockState:
+          $ref: "#/components/schemas/StockState"
+          description: Stock items only, once their order was released. Stages are not here; read `getOrderProductionJobs`.
     Payment:
       type: object
       required: [id, kind, amount, method, recordedBy, recordedAt]
@@ -6303,7 +7227,7 @@ components:
           description: Absent on the last page.
     HistoryKind:
       type: string
-      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date]
+      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert]
     HistoryEntry:
       type: object
       required: [kind, at]
@@ -6319,6 +7243,16 @@ components:
           and no `check`.
         - `promised_date` has `itemId`, `itemName`, `newDate` (the supplier's
           date) and `ref`.
+
+        The stock and production entries (ADR 0032):
+
+        - `stock_reserved` and `out_of_stock` have `itemId` and `itemName`
+          and no `by` ("O sistema").
+        - `stock_defect` has `itemId`, `itemName` and `reason`.
+        - a board move is `item` with `stage` set; `production_stage` is a
+          move between stages, with `itemId`, `itemName` and `stage`.
+        - `alert` is the daily check's, with `itemId`, `itemName` and
+          `alert`, and no `by`. Staff only, like the whole history.
       properties:
         kind:
           $ref: "#/components/schemas/HistoryKind"
@@ -6367,6 +7301,11 @@ components:
         ref:
           $ref: "#/components/schemas/SupplierOrderNumber"
           description: With an item move made by purchasing, or a promised date, the pedido de compra.
+        stage:
+          type: string
+          description: With a board move or `production_stage`, the stage's name.
+        alert:
+          $ref: "#/components/schemas/AlertKind"
     HistoryPage:
       type: object
       required: [items]
@@ -6669,6 +7608,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ToBuyItem"
+        restockLines:
+          type: array
+          description: Pending restock lines for this supplier (badge "Estoque"; ADR 0032).
+          items:
+            $ref: "#/components/schemas/RestockLine"
     ToBuy:
       type: object
       required: [suppliers, truncated]
@@ -6685,14 +7629,21 @@ components:
       type: object
       additionalProperties: false
       required: [supplierId, orderItemIds]
+      description: At least one item in `orderItemIds` or `restockLineIds`.
       properties:
         supplierId:
           $ref: "#/components/schemas/Uuid"
         orderItemIds:
           type: array
-          minItems: 1
           maxItems: 200
           uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
+        restockLineIds:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Pending restock lines of this supplier.
           items:
             $ref: "#/components/schemas/Uuid"
     SupplierMessagePreview:
@@ -6711,8 +7662,11 @@ components:
       description: Why a sent line is no longer needed ("Avisar o fornecedor").
     PurchaseLine:
       type: object
-      required: [id, orderId, orderNumber, orderItemId, catalogItemId, name, quantity, choices, status, promisedDate, expectedDate, arrivalLimit, alerts, notice, checkNote]
-      description: Staff data; never in a client view.
+      required: [id, catalogItemId, name, quantity, choices, status, promisedDate, alerts, notice, checkNote]
+      description: |
+        Staff data; never in a client view. A line is for one order item
+        (`orderId` set) or for the stock (`stockItemId` set, ADR 0032); the
+        order fields are absent on a restock line.
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -6725,6 +7679,9 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
           description: Null once the item was removed from the order.
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+          description: A restock line's item de estoque.
         catalogItemId:
           $ref: "#/components/schemas/Uuid"
         name:
@@ -6900,11 +7857,20 @@ components:
                 $ref: "#/components/schemas/Cents"
     ToReceiveLine:
       type: object
-      required: [orderId, orderNumber, orderItemId, name, quantity, choices]
+      required: [name, quantity, choices]
+      description: For an order item (`orderId` set) or for the stock (`stockItemId` set, "Para o estoque"; ADR 0032).
       properties:
         lineId:
           $ref: "#/components/schemas/Uuid"
-          description: Present in a group's lines; absent in `toBuy` (items bought at the counter, received by `orderItemId`).
+          description: Present in a group's lines and on pending restock lines; absent on order items in `toBuy` (bought at the counter, received by `orderItemId`).
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+        notice:
+          $ref: "#/components/schemas/NoticeReason"
+          description: The line was flagged "Avisar o fornecedor"; "Guardar no estoque" may apply.
+        keepInStockAllowed:
+          type: boolean
+          description: '"Guardar no estoque" is offered: a notice line, Estoque on, an item of origin Estoque.'
         orderId:
           $ref: "#/components/schemas/Uuid"
         orderNumber:
@@ -6976,6 +7942,12 @@ components:
           $ref: "#/components/schemas/DefectNote"
         photoKeys:
           $ref: "#/components/schemas/EntryPhotoKeys"
+        keepInStock:
+          type: boolean
+          description: |
+            "Guardar no estoque", with `check: ok` on a line flagged "Avisar
+            o fornecedor": the units go into the stock instead of an order
+            (ADR 0032). Else `409 cannot_keep_in_stock`.
     ReceiptCounterEntry:
       type: object
       additionalProperties: false
@@ -7041,10 +8013,13 @@ components:
           type: array
           items:
             type: object
-            required: [lineId, orderId, orderNumber, orderItemId, name, check]
+            required: [lineId, name, check]
             properties:
               lineId:
                 $ref: "#/components/schemas/Uuid"
+              stockItemId:
+                $ref: "#/components/schemas/Uuid"
+                description: A restock line, or a line kept in stock.
               orderId:
                 $ref: "#/components/schemas/Uuid"
               orderNumber:
@@ -7055,6 +8030,20 @@ components:
                 type: string
               check:
                 $ref: "#/components/schemas/Check"
+        toStock:
+          type: array
+          description: What went into the stock ("{qtd}× {item} entrou no estoque.").
+          items:
+            type: object
+            required: [stockItemId, name, quantity]
+            properties:
+              stockItemId:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              quantity:
+                type: integer
+                minimum: 1
         completedOrders:
           type: array
           description: Orders whose every item has now arrived and been checked.
@@ -7269,3 +8258,508 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SupplierItemUse"
+    StockChoice:
+      type: object
+      required: [optionId, choiceId, name, label]
+      description: 'One choice that splits an item''s stock ("Tamanho: M").'
+      properties:
+        optionId:
+          $ref: "#/components/schemas/Uuid"
+        choiceId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          example: Tamanho
+        label:
+          type: string
+          example: M
+    StockItem:
+      type: object
+      required: [id, catalogItemId, name, choices, onHand, reserved, available, minQuantity, low, version]
+      description: |
+        An item de estoque: a catalog item plus one choice for each of its
+        options marked "Separa o estoque" (ADR 0032). Staff data; never in a
+        client view.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        catalogItemId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          description: The catalog item's current name.
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockChoice"
+        onHand:
+          type: integer
+          minimum: 0
+          description: '"Em estoque": the sum of its movements.'
+        reserved:
+          type: integer
+          minimum: 0
+          description: '"Reservado": what released orders hold.'
+        available:
+          type: integer
+          minimum: 0
+          description: '"Disponível": on hand less reserved.'
+        minQuantity:
+          oneOf:
+            - type: integer
+              minimum: 0
+            - type: "null"
+        low:
+          type: boolean
+          description: '"Estoque baixo": available is below the minimum.'
+        version:
+          type: integer
+          minimum: 1
+    StockReview:
+      type: object
+      required: [stockItem, reason]
+      properties:
+        stockItem:
+          $ref: "#/components/schemas/StockItem"
+        reason:
+          type: string
+          enum: [options_changed, not_stock_item, archived]
+          description: Why the count needs a look ("Revise o estoque").
+    StockList:
+      type: object
+      required: [items, review]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockItem"
+        review:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockReview"
+    MovementKind:
+      type: string
+      enum: [entry, receipt, adjustment, consumption, write_off]
+      description: |
+        `entry` "Entrada"; `receipt` a restock line or a leftover received
+        ("Recebido (C-0012)"); `adjustment` "Ajuste: {motivo}";
+        `consumption` "Usado no pedido P-0231"; `write_off` "Com defeito no
+        pedido P-0231".
+    AdjustReason:
+      type: string
+      enum: [count, loss, damage, correction]
+      description: Contagem, Perda, Avaria, Correção.
+    StockMovement:
+      type: object
+      required: [id, kind, quantity, at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          $ref: "#/components/schemas/MovementKind"
+        quantity:
+          type: integer
+          description: Signed, as shown ("+3", "−1").
+        reason:
+          $ref: "#/components/schemas/AdjustReason"
+        note:
+          type: string
+        ref:
+          type: string
+          description: The pedido de compra ("C-0012") of a receipt, or the order ("P-0231") of a consumption or write-off.
+        at:
+          type: string
+          format: date-time
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/Actor"
+            - type: "null"
+    StockMovementPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockMovement"
+        nextCursor:
+          type: string
+    StockEntryRequest:
+      type: object
+      additionalProperties: false
+      required: [catalogItemId, choiceIds, quantity]
+      properties:
+        catalogItemId:
+          $ref: "#/components/schemas/Uuid"
+        choiceIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: One choice of each option marked "Separa o estoque", and no other.
+          items:
+            $ref: "#/components/schemas/Uuid"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+        note:
+          type: string
+          maxLength: 500
+    StockAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [onHand, reason, version]
+      properties:
+        onHand:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          description: '"Nova quantidade em estoque".'
+        reason:
+          $ref: "#/components/schemas/AdjustReason"
+        note:
+          type: string
+          maxLength: 500
+        version:
+          type: integer
+          minimum: 1
+    StockMinimumRequest:
+      type: object
+      additionalProperties: false
+      required: [minQuantity, version]
+      properties:
+        minQuantity:
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 1000000
+            - type: "null"
+        version:
+          type: integer
+          minimum: 1
+    StockCountRequest:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [stockItemId, counted, version]
+            properties:
+              stockItemId:
+                $ref: "#/components/schemas/Uuid"
+              counted:
+                type: integer
+                minimum: 0
+                maximum: 1000000
+              version:
+                type: integer
+                minimum: 1
+    StockCountResult:
+      type: object
+      required: [adjusted]
+      properties:
+        adjusted:
+          type: array
+          description: The items de estoque that had a difference, after their adjustment.
+          items:
+            $ref: "#/components/schemas/StockItem"
+    InventoryToday:
+      type: object
+      required: [low]
+      properties:
+        low:
+          type: array
+          description: '"Estoque baixo: {item} ({disponível} de {mínimo})."'
+          items:
+            $ref: "#/components/schemas/StockItem"
+    StockState:
+      type: string
+      enum: [reserved, out_of_stock, not_used]
+      description: |
+        A stock item's decision, made when its order was released (ADR
+        0032): `reserved` "Reservado do estoque"; `out_of_stock` "Sem
+        estoque", bought as a `to_order` item; `not_used` Estoque was off.
+        Staff only.
+    StockDefectRequest:
+      type: object
+      additionalProperties: false
+      required: [note, version]
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: '"O que houve?"'
+        version:
+          type: integer
+          minimum: 1
+    ProductionStage:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          example: Corte
+    ProductionStageList:
+      type: object
+      required: [stages, version]
+      properties:
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/ProductionStage"
+        version:
+          type: integer
+          minimum: 0
+          description: 0 while the store has the default list.
+    ProductionStagesRequest:
+      type: object
+      additionalProperties: false
+      required: [stages, version]
+      properties:
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+                description: |
+                  Send it to keep a stage; omit it for a new one. It must be
+                  an id of the list as read, else `400 invalid` on
+                  `stages[i].id`. Stored ids are the server's: the first save
+                  of a store gives every stage, the default included, a new
+                  id.
+              name:
+                type: string
+                minLength: 1
+                maxLength: 40
+        version:
+          type: integer
+          minimum: 0
+    JobState:
+      type: string
+      enum: [queued, in_stage, done]
+      description: Na fila, in a stage, Pronto.
+    ProductionJob:
+      type: object
+      required: [orderItemId, orderId, orderNumber, name, quantity, choices, state, arrivalLimit, expectedDate, alerts, version]
+      description: One card of the board. Staff data; never in a client view.
+      properties:
+        orderItemId:
+          $ref: "#/components/schemas/Uuid"
+        orderId:
+          $ref: "#/components/schemas/Uuid"
+        orderNumber:
+          type: string
+          example: P-0231
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PurchaseChoice"
+        state:
+          $ref: "#/components/schemas/JobState"
+        stage:
+          $ref: "#/components/schemas/ProductionStage"
+          description: With `in_stage` only.
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/Actor"
+            - type: "null"
+        arrivalLimit:
+          $ref: "#/components/schemas/CivilDate"
+        expectedDate:
+          $ref: "#/components/schemas/CivilDate"
+          description: '"Previsto": the plan''s start plus production days and options'' days.'
+        startDate:
+          $ref: "#/components/schemas/CivilDate"
+          description: The day it started, or the plan's start day while queued.
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertKind"
+        version:
+          type: integer
+          minimum: 0
+          description: 0 while the item has no job row; send it back on the next move.
+    ProductionJobList:
+      type: object
+      required: [jobs]
+      properties:
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductionJob"
+    ProductionBoard:
+      type: object
+      required: [stages, queued, inStage, done, truncated]
+      properties:
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductionStage"
+        queued:
+          type: array
+          description: Na fila, first released first.
+          items:
+            $ref: "#/components/schemas/ProductionJob"
+        inStage:
+          type: array
+          description: In the stages, by stage then by start.
+          items:
+            $ref: "#/components/schemas/ProductionJob"
+        done:
+          type: array
+          description: Pronto, until installed on the order.
+          items:
+            $ref: "#/components/schemas/ProductionJob"
+        truncated:
+          type: boolean
+    ProductionWeek:
+      type: object
+      required: [start, end, used, jobs]
+      properties:
+        start:
+          $ref: "#/components/schemas/CivilDate"
+        end:
+          $ref: "#/components/schemas/CivilDate"
+        used:
+          type: integer
+          minimum: 0
+        jobs:
+          type: array
+          items:
+            type: object
+            required: [orderItemId, orderNumber, name, units]
+            properties:
+              orderItemId:
+                $ref: "#/components/schemas/Uuid"
+              orderNumber:
+                type: string
+              name:
+                type: string
+              units:
+                type: integer
+                minimum: 1
+                description: The units of this item counted in this week.
+    ProductionWeeks:
+      type: object
+      required: [capacity, weeks]
+      properties:
+        capacity:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: "null"
+          description: '"Capacidade por semana"; null for no limit.'
+        weeks:
+          type: array
+          minItems: 6
+          maxItems: 6
+          description: This week first.
+          items:
+            $ref: "#/components/schemas/ProductionWeek"
+    JobVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 0
+    FinishJobRequest:
+      type: object
+      additionalProperties: false
+      required: [check, version]
+      properties:
+        check:
+          $ref: "#/components/schemas/Check"
+        note:
+          $ref: "#/components/schemas/DefectNote"
+        version:
+          type: integer
+          minimum: 0
+    AssignJobRequest:
+      type: object
+      additionalProperties: false
+      required: [userId, version]
+      properties:
+        userId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 0
+    ProductionToday:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+        startedThisWeek:
+          type: integer
+          minimum: 0
+        capacity:
+          oneOf:
+            - type: integer
+              minimum: 1
+            - type: "null"
+    RestockLineRequest:
+      type: object
+      additionalProperties: false
+      required: [stockItemId, quantity]
+      properties:
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          description: Suggested as the minimum less what is available, at least 1.
+    RestockLine:
+      type: object
+      required: [lineId, stockItemId, catalogItemId, name, quantity, choices, supplierId, supplierName]
+      description: A pending restock line in "A comprar" (badge "Estoque"). It names no order and no client.
+      properties:
+        lineId:
+          $ref: "#/components/schemas/Uuid"
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+        catalogItemId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PurchaseChoice"
+        supplierId:
+          $ref: "#/components/schemas/Uuid"
+        supplierName:
+          type: string
+        cost:
+          $ref: "#/components/schemas/Money"
+          description: Unit cost from the supplier's item. The owner's only; absent for every other role.
