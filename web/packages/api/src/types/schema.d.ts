@@ -1223,7 +1223,10 @@ export interface paths {
          *     0030). `received` (bought items) and `ready` (in-house items) need
          *     `check`; `defective` sends the item back to `to_buy` or
          *     `in_production`. The delivery date never moves; alerts follow the
-         *     item's new state.
+         *     item's new state. With Produção on, an in-house item moves on the
+         *     board: anything but `ready → installed` is `409
+         *     item_moved_by_production`. Installing an item reserved from stock
+         *     takes it out of the stock (ADR 0032).
          */
         post: operations["moveOrderItem"];
         delete?: never;
@@ -1445,7 +1448,7 @@ export interface paths {
         /**
          * Compras, "A comprar" — the bought items still to buy, by supplier.
          * @description Needs `purchase:write` (owner, admin). An item shows here while it is
-         *     bought (`to_order`, or `stock` until milestone 6), still `to_buy`, and
+         *     bought (`to_order`, or a `stock` item the stock did not hold), still `to_buy`, and
          *     its order is purchasable: not cancelled or handed over, and released
          *     (deposit paid or released by the owner) or, with "Liberar compras
          *     antes do sinal" on, past draft (ADR 0031). Nothing is stored for
@@ -1793,6 +1796,495 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/purchasing/restock-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Repor estoque": add a restock line to Compras for an item de estoque.
+         * @description Needs `purchase:write` (owner, admin) and Estoque on. The line goes to
+         *     the catalog item's main supplier, `pending` in "A comprar", with the
+         *     badge "Estoque" (ADR 0032). It is sent and received like any line;
+         *     "Tudo certo" adds the quantity to the stock. One pending restock line
+         *     per item de estoque: a second is `409 restock_pending`. An item with
+         *     no main supplier is `409 no_main_supplier`. A replay with the same
+         *     `Idempotency-Key` answers the same line while it is pending, and
+         *     `409 line_closed` once it was removed or sent.
+         */
+        post: operations["addRestockLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/purchasing/restock-lines/{lineId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * "Remover" a restock line still in "A comprar".
+         * @description Needs `purchase:write`. The line is cancelled, never deleted. A line already sent or removed is `409 line_closed`.
+         */
+        delete: operations["removeRestockLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/items/{itemId}/stock-defect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Com defeito" on an item reserved from stock.
+         * @description Needs `order:manage` (owner, admin). One unit leaves the stock as
+         *     `write_off` with the note. The item then holds another unit when
+         *     one is available (it stays `reserved`); otherwise its reservation is
+         *     released and it goes to "A comprar" as "Sem estoque" (ADR 0032). An
+         *     item that is not reserved is `409 invalid_item_move`.
+         */
+        post: operations["recordStockDefect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Estoque, "Itens" — every item de estoque with its quantities.
+         * @description Needs `order:read` (every role reads; only `inventory:adjust`
+         *     changes). Estoque off is `409 stock_disabled`. `review` lists the
+         *     items de estoque whose catalog item no longer splits its stock by
+         *     the same options, is no longer of origin Estoque, or was archived
+         *     ("Revise o estoque"); they are left out of `items`. Ordered by item
+         *     name, then choices.
+         */
+        get: operations["listStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/stock/{stockItemId}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Movimentos" of one item de estoque, newest first.
+         * @description Needs `order:read`. Movements are append-only (ADR 0032).
+         */
+        get: operations["listStockMovements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Entrada": add units of an Estoque item to the stock.
+         * @description Needs `inventory:adjust` (owner, admin). The catalog item must be of
+         *     origin Estoque and not archived, with one choice for each of its
+         *     options marked "Separa o estoque" (and no other). The item de
+         *     estoque is made on its first entry. A replay with the same
+         *     `Idempotency-Key` answers the same item de estoque as it is now.
+         */
+        post: operations["recordStockEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/stock/{stockItemId}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Ajustar": set what is on the shelf, with a reason.
+         * @description Needs `inventory:adjust`. Writes one `adjustment` of the difference.
+         *     The new quantity can't be below what is reserved, nor the same as
+         *     now (`400 invalid` on `onHand`).
+         */
+        post: operations["adjustStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/stock/{stockItemId}/minimum": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Estoque mínimo": warn when what is available falls below it.
+         * @description Needs `inventory:adjust`. `null` removes the warning.
+         */
+        put: operations["setStockMinimum"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Contagem": save counted quantities; each difference is an adjustment.
+         * @description Needs `inventory:adjust`. Every row sends the `version` it was read
+         *     at. All or nothing: a row whose item moved since is `409
+         *     stock_moved`, with `references` naming those items de estoque, and
+         *     nothing is saved. A row counted below what is reserved is `400
+         *     invalid` on `lines[i].counted`. A replay with the same
+         *     `Idempotency-Key` answers the same result.
+         */
+        post: operations["recordStockCount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hoje's "Estoque baixo" entries.
+         * @description Needs `inventory:adjust`. With Estoque off, no entries (not an error), so Hoje can always call it.
+         */
+        get: operations["getInventoryToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Produção, "Quadro" — Na fila, each stage, Pronto.
+         * @description Needs `order:read`. Produção off is `409 production_disabled`. Lists
+         *     the in-house items of open orders whose purchases may start (ADR
+         *     0031's "purchasable"): `planned` in Na fila, in queue order (first
+         *     released, first made; ADR 0032); `in_production` by stage; `ready`
+         *     until installed. With `mine=true`, only the caller's jobs. Reads at
+         *     most 500 active orders; past that `truncated` is true.
+         */
+        get: operations["getProductionBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/weeks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Produção, "Semanas" — the next 6 weeks against the capacity.
+         * @description Needs `order:read`. The same plan that gives the forecasts: units
+         *     started this week, then the queue in order, week by week (Monday to
+         *     Sunday, in the store's time zone). Without a capacity,
+         *     `capacity` is null and every queued item is in this week.
+         */
+        get: operations["getProductionWeeks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Iniciar": from Na fila to the first stage.
+         * @description Needs `production:write` (owner, admin, staff). The order item goes
+         *     `planned → in_production` and its forecast counts from today. Send
+         *     the job's `version`, or 0 for an item that has no job yet.
+         */
+        post: operations["startProductionJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/next-stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Mover para {próxima etapa}".
+         * @description Needs `production:write`. At the last stage it is `409 last_stage`; finish the job instead.
+         */
+        post: operations["nextProductionStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/previous-stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Voltar para {etapa anterior}"; from the first stage, back to Na fila.
+         * @description Needs `production:write`. Back to Na fila the order item returns to `planned`.
+         */
+        post: operations["previousProductionStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * At the last stage, "Tudo certo" (to Pronto) or "Com defeito" (back to the first stage).
+         * @description Needs `production:write`. Before the last stage it is `409
+         *     not_last_stage`. `defective` needs a `note`; the order item lands
+         *     back on `in_production` in the first stage.
+         */
+        post: operations["finishProductionJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Escolher responsável" or "Tirar responsável".
+         * @description Needs `production:assign` (owner, admin). `userId` must be a member of the store; `null` unassigns.
+         */
+        put: operations["assignProductionJob"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Pegar": the caller takes a job with no responsável.
+         * @description Needs `production:write`. A job with someone already is `409 already_assigned`.
+         */
+        post: operations["takeProductionJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/jobs/{orderItemId}/drop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Largar": the caller leaves their own job.
+         * @description Needs `production:write`. Someone else's job is `409 not_assignee`.
+         */
+        post: operations["dropProductionJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/stages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The store's "Etapas da produção".
+         * @description Needs `order:read`. A store that never saved a list has one stage,
+         *     "Em produção". Answered with Produção off too, so Configurações can
+         *     show it before the owner turns Produção on.
+         */
+        get: operations["getProductionStages"];
+        /**
+         * Replace the stage list.
+         * @description Needs `settings:write` (owner). Send every stage in order; keep a
+         *     stage by sending its `id`. Removing a stage that holds a job is `409
+         *     stage_in_use`. A stale `version` is `409 version_conflict`.
+         */
+        put: operations["setProductionStages"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hoje's "Produção desta semana" card.
+         * @description Needs `order:read`. With Produção off, `enabled` is false and nothing else is set.
+         */
+        get: operations["getProductionToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/production/orders/{orderId}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The jobs of one order's in-house items, for the order screen.
+         * @description Needs `order:read`. The order screen calls it beside the order, for
+         *     each in-house item's stage and responsável: orders never read
+         *     production (ADR 0032). Produção off answers an empty list.
+         */
+        get: operations["getOrderProductionJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/suppliers/{supplierId}/items": {
         parameters: {
             query?: never;
@@ -1836,7 +2328,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -1844,6 +2336,7 @@ export interface components {
              * @description With `item_in_kit` and `item_archived`, the rows the refusal
              *     names (the kits, or the archived items). With
              *     `item_unavailable`, the archived items or kits of the order.
+             *     With `stock_moved`, the items de estoque that moved.
              */
             references?: components["schemas"]["Reference"][];
             /**
@@ -2059,6 +2552,12 @@ export interface components {
             safetyMarginDays: number;
             whatsappPhone: components["schemas"]["WhatsappPhone"];
             timeZone?: components["schemas"]["TimeZone"];
+            /**
+             * @description "Capacidade por semana": the in-house units the workshop starts
+             *     per week; null for no limit (ADR 0032). On update, leaving it out
+             *     keeps the stored value.
+             */
+            weeklyCapacity?: number | null;
         };
         TenantSettings: components["schemas"]["EditableSettings"] & {
             /** @example BRL */
@@ -2222,6 +2721,8 @@ export interface components {
             /** @example Cor da costura */
             name: string;
             required: boolean;
+            /** @description "Separa o estoque": each choice has its own count (ADR 0032). Only on items of origin Estoque. */
+            splitsStock?: boolean;
             choices: {
                 id: components["schemas"]["Uuid"];
                 /** @example Vermelha */
@@ -2235,6 +2736,8 @@ export interface components {
             id?: components["schemas"]["Uuid"];
             name: string;
             required: boolean;
+            /** @description "Separa o estoque"; only on items of origin Estoque, else `400 invalid`. Left out is false. */
+            splitsStock?: boolean;
             /** @description Labels are unique within the option, ignoring case. */
             choices: {
                 id?: components["schemas"]["Uuid"];
@@ -2656,13 +3159,15 @@ export interface components {
          */
         Handover: "delivery" | "pickup";
         /**
-         * @description An order item's state, by sourcing mode (ADR 0030):
-         *     `to_order` and `stock` go `to_buy → sent_to_supplier → in_transit →
-         *     received → installed`; `in_house` goes `planned → in_production →
-         *     ready → installed`.
+         * @description An order item's state, by sourcing mode (ADR 0030, ADR 0032):
+         *     `to_order` goes `to_buy → sent_to_supplier → in_transit → received
+         *     → installed`; `stock` goes `reserved → installed` when the stock
+         *     held it at release, and the `to_order` path otherwise ("Sem
+         *     estoque"); `in_house` goes `planned → in_production → ready →
+         *     installed`.
          * @enum {string}
          */
-        ItemStatus: "to_buy" | "sent_to_supplier" | "in_transit" | "received" | "planned" | "in_production" | "ready" | "installed";
+        ItemStatus: "to_buy" | "sent_to_supplier" | "in_transit" | "received" | "reserved" | "planned" | "in_production" | "ready" | "installed";
         /**
          * @description Tudo certo / Com defeito, recorded when an item is received or made.
          * @enum {string}
@@ -2978,7 +3483,9 @@ export interface components {
             /**
              * @description What `POST …/move` accepts now. For a bought item only
              *     `installed`, once received: Compras and Receber itens move the
-             *     rest (ADR 0031).
+             *     rest (ADR 0031). For an item reserved from stock, `installed`.
+             *     For an in-house item while Produção is on, only `installed`,
+             *     once ready: the board moves the rest (ADR 0032).
              */
             nextMoves: components["schemas"]["ItemStatus"][];
             /** @description Bought items only. */
@@ -2987,6 +3494,8 @@ export interface components {
             backupSupplier?: components["schemas"]["ItemSupplier"];
             /** @description Owner only; absent for every other role. Per unit, at order time; null when unknown. */
             cost?: components["schemas"]["Money"] | null;
+            /** @description Stock items only, once their order was released. Stages are not here; read `getOrderProductionJobs`. */
+            stockState?: components["schemas"]["StockState"];
         };
         Payment: {
             id: components["schemas"]["Uuid"];
@@ -3108,7 +3617,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -3121,6 +3630,16 @@ export interface components {
          *       and no `check`.
          *     - `promised_date` has `itemId`, `itemName`, `newDate` (the supplier's
          *       date) and `ref`.
+         *
+         *     The stock and production entries (ADR 0032):
+         *
+         *     - `stock_reserved` and `out_of_stock` have `itemId` and `itemName`
+         *       and no `by` ("O sistema").
+         *     - `stock_defect` has `itemId`, `itemName` and `reason`.
+         *     - a board move is `item` with `stage` set; `production_stage` is a
+         *       move between stages, with `itemId`, `itemName` and `stage`.
+         *     - `alert` is the daily check's, with `itemId`, `itemName` and
+         *       `alert`, and no `by`. Staff only, like the whole history.
          */
         HistoryEntry: {
             kind: components["schemas"]["HistoryKind"];
@@ -3148,6 +3667,9 @@ export interface components {
             customerApproved?: boolean;
             /** @description With an item move made by purchasing, or a promised date, the pedido de compra. */
             ref?: components["schemas"]["SupplierOrderNumber"];
+            /** @description With a board move or `production_stage`, the stage's name. */
+            stage?: string;
+            alert?: components["schemas"]["AlertKind"];
         };
         HistoryPage: {
             items: components["schemas"]["HistoryEntry"][];
@@ -3303,6 +3825,8 @@ export interface components {
             supplierName: string;
             whatsappPhone?: components["schemas"]["SupplierPhone"];
             items: components["schemas"]["ToBuyItem"][];
+            /** @description Pending restock lines for this supplier (badge "Estoque"; ADR 0032). */
+            restockLines?: components["schemas"]["RestockLine"][];
         };
         ToBuy: {
             /** @description By supplier name. */
@@ -3310,9 +3834,12 @@ export interface components {
             /** @description True when the store has more active orders than one read covers (500). */
             truncated: boolean;
         };
+        /** @description At least one item in `orderItemIds` or `restockLineIds`. */
         SupplierOrderRequest: {
             supplierId: components["schemas"]["Uuid"];
             orderItemIds: components["schemas"]["Uuid"][];
+            /** @description Pending restock lines of this supplier. */
+            restockLineIds?: components["schemas"]["Uuid"][];
         };
         SupplierMessagePreview: {
             /** @description The message as the supplier gets it; never with client data. */
@@ -3325,7 +3852,7 @@ export interface components {
          * @enum {string}
          */
         NoticeReason: "order_cancelled" | "item_removed" | "item_changed";
-        /** @description Staff data; never in a client view. */
+        /** @description Staff data; never in a client view. A restock line is a `PurchaseRestockLine` (ADR 0032). */
         PurchaseLine: {
             id: components["schemas"]["Uuid"];
             orderId: components["schemas"]["Uuid"];
@@ -3386,6 +3913,8 @@ export interface components {
              */
             whatsappUrl: string;
             lines: components["schemas"]["PurchaseLine"][];
+            /** @description The lines bought for the stock, badge "Estoque" (ADR 0032). */
+            restockLines?: components["schemas"]["PurchaseRestockLine"][];
             /** @description True while nothing on it was received or found defective. */
             canUndo: boolean;
             version: number;
@@ -3419,6 +3948,10 @@ export interface components {
         ToReceiveLine: {
             /** @description Present in a group's lines; absent in `toBuy` (items bought at the counter, received by `orderItemId`). */
             lineId?: components["schemas"]["Uuid"];
+            /** @description The line was flagged "Avisar o fornecedor"; "Guardar no estoque" may apply. */
+            notice?: components["schemas"]["NoticeReason"];
+            /** @description "Guardar no estoque" is offered: a notice line, Estoque on, an item of origin Estoque. */
+            keepInStockAllowed?: boolean;
             orderId: components["schemas"]["Uuid"];
             orderNumber: string;
             orderItemId: components["schemas"]["Uuid"];
@@ -3431,12 +3964,24 @@ export interface components {
             number: components["schemas"]["SupplierOrderNumber"];
             supplierName: string;
             lines: components["schemas"]["ToReceiveLine"][];
+            /** @description The group's lines for the stock, "Para o estoque" (ADR 0032). */
+            restockLines?: components["schemas"]["ToReceiveRestockLine"][];
+        };
+        /** @description A restock line to receive; received by `lineId` like any line. */
+        ToReceiveRestockLine: {
+            lineId: components["schemas"]["Uuid"];
+            stockItemId: components["schemas"]["Uuid"];
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
         };
         ToReceive: {
             /** @description Open pedidos de compra, oldest send first. */
             groups: components["schemas"]["ToReceiveGroup"][];
             /** @description "Comprados sem pedido de compra": items still in "A comprar". */
             toBuy: components["schemas"]["ToReceiveLine"][];
+            /** @description Restock lines still in "A comprar", which can be received at the counter too. */
+            restockToBuy?: components["schemas"]["ToReceiveRestockLine"][];
             truncated: boolean;
         };
         ReceiptPhotoUploadRequest: {
@@ -3450,6 +3995,12 @@ export interface components {
             check: components["schemas"]["Check"];
             note?: components["schemas"]["DefectNote"];
             photoKeys?: components["schemas"]["EntryPhotoKeys"];
+            /**
+             * @description "Guardar no estoque", with `check: ok` on a line flagged "Avisar
+             *     o fornecedor": the units go into the stock instead of an order
+             *     (ADR 0032). Else `409 cannot_keep_in_stock`.
+             */
+            keepInStock?: boolean;
         };
         ReceiptCounterEntry: {
             /** @description An item still in "A comprar", bought at the counter. */
@@ -3481,6 +4032,19 @@ export interface components {
                 orderItemId: components["schemas"]["Uuid"];
                 name: string;
                 check: components["schemas"]["Check"];
+            }[];
+            /** @description The restock lines checked in this receipt; a defect leaves a new restock line in Compras. */
+            restockEntries?: {
+                lineId: components["schemas"]["Uuid"];
+                stockItemId: components["schemas"]["Uuid"];
+                name: string;
+                check: components["schemas"]["Check"];
+            }[];
+            /** @description What went into the stock ("{qtd}× {item} entrou no estoque."), from restock lines and "Guardar no estoque". */
+            toStock?: {
+                stockItemId: components["schemas"]["Uuid"];
+                name: string;
+                quantity: number;
             }[];
             /** @description Orders whose every item has now arrived and been checked. */
             completedOrders: components["schemas"]["OrderRef"][];
@@ -3600,6 +4164,258 @@ export interface components {
         };
         SupplierItemUseList: {
             items: components["schemas"]["SupplierItemUse"][];
+        };
+        /** @description One choice that splits an item's stock ("Tamanho: M"). */
+        StockChoice: {
+            optionId: components["schemas"]["Uuid"];
+            choiceId: components["schemas"]["Uuid"];
+            /** @example Tamanho */
+            name: string;
+            /** @example M */
+            label: string;
+        };
+        /**
+         * @description An item de estoque: a catalog item plus one choice for each of its
+         *     options marked "Separa o estoque" (ADR 0032). Staff data; never in a
+         *     client view.
+         */
+        StockItem: {
+            id: components["schemas"]["Uuid"];
+            catalogItemId: components["schemas"]["Uuid"];
+            /** @description The catalog item's current name. */
+            name: string;
+            choices: components["schemas"]["StockChoice"][];
+            /** @description "Em estoque": the sum of its movements. */
+            onHand: number;
+            /** @description "Reservado": what released orders hold. */
+            reserved: number;
+            /** @description "Disponível": on hand less reserved. */
+            available: number;
+            minQuantity: number | null;
+            /** @description "Estoque baixo": available is below the minimum. */
+            low: boolean;
+            version: number;
+        };
+        StockReview: {
+            stockItem: components["schemas"]["StockItem"];
+            /**
+             * @description Why the count needs a look ("Revise o estoque").
+             * @enum {string}
+             */
+            reason: "options_changed" | "not_stock_item" | "archived";
+        };
+        StockList: {
+            items: components["schemas"]["StockItem"][];
+            review: components["schemas"]["StockReview"][];
+        };
+        /**
+         * @description `entry` "Entrada"; `receipt` a restock line or a leftover received
+         *     ("Recebido (C-0012)"); `adjustment` "Ajuste: {motivo}";
+         *     `consumption` "Usado no pedido P-0231"; `write_off` "Com defeito no
+         *     pedido P-0231".
+         * @enum {string}
+         */
+        MovementKind: "entry" | "receipt" | "adjustment" | "consumption" | "write_off";
+        /**
+         * @description Contagem, Perda, Avaria, Correção.
+         * @enum {string}
+         */
+        AdjustReason: "count" | "loss" | "damage" | "correction";
+        StockMovement: {
+            id: components["schemas"]["Uuid"];
+            kind: components["schemas"]["MovementKind"];
+            /** @description Signed, as shown ("+3", "−1"). */
+            quantity: number;
+            reason?: components["schemas"]["AdjustReason"];
+            note?: string;
+            /** @description The pedido de compra ("C-0012") of a receipt, or the order ("P-0231") of a consumption or write-off. */
+            ref?: string;
+            /** Format: date-time */
+            at: string;
+            by?: components["schemas"]["Actor"] | null;
+        };
+        StockMovementPage: {
+            items: components["schemas"]["StockMovement"][];
+            nextCursor?: string;
+        };
+        StockEntryRequest: {
+            catalogItemId: components["schemas"]["Uuid"];
+            /** @description One choice of each option marked "Separa o estoque", and no other. */
+            choiceIds: components["schemas"]["Uuid"][];
+            quantity: number;
+            note?: string;
+        };
+        StockAdjustmentRequest: {
+            /** @description "Nova quantidade em estoque". */
+            onHand: number;
+            reason: components["schemas"]["AdjustReason"];
+            note?: string;
+            version: number;
+        };
+        StockMinimumRequest: {
+            minQuantity: number | null;
+            version: number;
+        };
+        StockCountRequest: {
+            lines: {
+                stockItemId: components["schemas"]["Uuid"];
+                counted: number;
+                version: number;
+            }[];
+        };
+        StockCountResult: {
+            /** @description The items de estoque that had a difference, after their adjustment. */
+            adjusted: components["schemas"]["StockItem"][];
+        };
+        InventoryToday: {
+            /** @description "Estoque baixo: {item} ({disponível} de {mínimo})." */
+            low: components["schemas"]["StockItem"][];
+        };
+        /**
+         * @description A stock item's decision, made when its order was released (ADR
+         *     0032): `reserved` "Reservado do estoque"; `out_of_stock` "Sem
+         *     estoque", bought as a `to_order` item; `not_used` Estoque was off.
+         *     Staff only.
+         * @enum {string}
+         */
+        StockState: "reserved" | "out_of_stock" | "not_used";
+        StockDefectRequest: {
+            /** @description "O que houve?" */
+            note: string;
+            version: number;
+        };
+        ProductionStage: {
+            id: components["schemas"]["Uuid"];
+            /** @example Corte */
+            name: string;
+        };
+        ProductionStageList: {
+            stages: components["schemas"]["ProductionStage"][];
+            /** @description 0 while the store has the default list. */
+            version: number;
+        };
+        ProductionStagesRequest: {
+            stages: {
+                /**
+                 * @description Send it to keep a stage; omit it for a new one. It must be
+                 *     an id of the list as read, else `400 invalid` on
+                 *     `stages[i].id`. Stored ids are the server's: the first save
+                 *     of a store gives every stage, the default included, a new
+                 *     id.
+                 */
+                id?: components["schemas"]["Uuid"];
+                name: string;
+            }[];
+            version: number;
+        };
+        /**
+         * @description Na fila, in a stage, Pronto.
+         * @enum {string}
+         */
+        JobState: "queued" | "in_stage" | "done";
+        /** @description One card of the board. Staff data; never in a client view. */
+        ProductionJob: {
+            orderItemId: components["schemas"]["Uuid"];
+            orderId: components["schemas"]["Uuid"];
+            /** @example P-0231 */
+            orderNumber: string;
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
+            state: components["schemas"]["JobState"];
+            /** @description With `in_stage` only. */
+            stage?: components["schemas"]["ProductionStage"];
+            assignee?: components["schemas"]["Actor"] | null;
+            arrivalLimit: components["schemas"]["CivilDate"];
+            /** @description "Previsto": the plan's start plus production days and options' days. */
+            expectedDate: components["schemas"]["CivilDate"];
+            /** @description The day it started, or the plan's start day while queued. */
+            startDate?: components["schemas"]["CivilDate"];
+            alerts: components["schemas"]["AlertKind"][];
+            /** @description 0 while the item has no job row; send it back on the next move. */
+            version: number;
+        };
+        ProductionJobList: {
+            jobs: components["schemas"]["ProductionJob"][];
+        };
+        ProductionBoard: {
+            stages: components["schemas"]["ProductionStage"][];
+            /** @description Na fila, first released first. */
+            queued: components["schemas"]["ProductionJob"][];
+            /** @description In the stages, by stage then by start. */
+            inStage: components["schemas"]["ProductionJob"][];
+            /** @description Pronto, until installed on the order. */
+            done: components["schemas"]["ProductionJob"][];
+            truncated: boolean;
+        };
+        ProductionWeek: {
+            start: components["schemas"]["CivilDate"];
+            end: components["schemas"]["CivilDate"];
+            used: number;
+            jobs: {
+                orderItemId: components["schemas"]["Uuid"];
+                orderNumber: string;
+                name: string;
+                /** @description The units of this item counted in this week. */
+                units: number;
+            }[];
+        };
+        ProductionWeeks: {
+            /** @description "Capacidade por semana"; null for no limit. */
+            capacity: number | null;
+            /** @description This week first. */
+            weeks: components["schemas"]["ProductionWeek"][];
+        };
+        JobVersionRequest: {
+            version: number;
+        };
+        FinishJobRequest: {
+            check: components["schemas"]["Check"];
+            note?: components["schemas"]["DefectNote"];
+            version: number;
+        };
+        AssignJobRequest: {
+            userId: components["schemas"]["Uuid"] | null;
+            version: number;
+        };
+        ProductionToday: {
+            enabled: boolean;
+            startedThisWeek?: number;
+            capacity?: number | null;
+        };
+        /** @description A line of a pedido de compra bought for the stock. It names no order and no client. */
+        PurchaseRestockLine: {
+            id: components["schemas"]["Uuid"];
+            stockItemId: components["schemas"]["Uuid"];
+            catalogItemId: components["schemas"]["Uuid"];
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
+            status: components["schemas"]["PurchaseLineStatus"];
+            promisedDate: components["schemas"]["CivilDate"] | null;
+            checkNote: string;
+            /** @description The owner's only. */
+            cost?: components["schemas"]["Money"];
+            /** @description The owner's only; absent for every other role. */
+            paidCost?: components["schemas"]["Money"] | null;
+        };
+        RestockLineRequest: {
+            stockItemId: components["schemas"]["Uuid"];
+            /** @description Suggested as the minimum less what is available, at least 1. */
+            quantity: number;
+        };
+        /** @description A pending restock line in "A comprar" (badge "Estoque"). It names no order and no client. */
+        RestockLine: {
+            lineId: components["schemas"]["Uuid"];
+            stockItemId: components["schemas"]["Uuid"];
+            catalogItemId: components["schemas"]["Uuid"];
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
+            supplierId: components["schemas"]["Uuid"];
+            supplierName: string;
+            /** @description Unit cost from the supplier's item. The owner's only; absent for every other role. */
+            cost?: components["schemas"]["Money"];
         };
     };
     responses: {
@@ -3798,6 +4614,9 @@ export interface components {
          *       `references` names it.
          *     - `item_moved_by_purchasing`: a bought item moves through Compras and
          *       Receber itens; on the order only `received → installed` (ADR 0031).
+         *     - `item_moved_by_production`: with Produção on, an in-house item
+         *       moves on the production board; on the order only `ready →
+         *       installed` (ADR 0032).
          */
         OrderConflict: {
             headers: {
@@ -3819,8 +4638,55 @@ export interface components {
          *     - `line_closed`: the line was already received, found defective or
          *       cancelled, or is no longer a notice.
          *     - `order_closed`: an order of the call was handed over or cancelled.
+         *     - `restock_pending`: the item de estoque already has a restock line
+         *       in "A comprar" (ADR 0032).
+         *     - `no_main_supplier`: the catalog item has no main supplier.
+         *     - `cannot_keep_in_stock`: "Guardar no estoque" needs Estoque on, a
+         *       line flagged "Avisar o fornecedor", and an item of origin Estoque.
+         *     - `stock_disabled`: the call needs Estoque, which is off.
          */
         PurchaseConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The stock's state refuses the call (ADR 0032):
+         *
+         *     - `stock_disabled`: the store has Estoque off.
+         *     - `version_conflict`: someone saved first; reload.
+         *     - `conflict`: the same `Idempotency-Key` is still being handled; try
+         *       again.
+         *     - `not_enough_stock`: an exit would take more than is on hand.
+         *     - `stock_moved`: in a Contagem, an item de estoque moved since it
+         *       was read; `references` names them, and nothing was saved.
+         */
+        StockConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The board's state refuses the call (ADR 0032):
+         *
+         *     - `production_disabled`: the store has Produção própria off.
+         *     - `version_conflict`: someone moved the job first; reload.
+         *     - `invalid_item_move`: the order item is not where the move starts
+         *       (not queued, not in a stage, or no longer in the order).
+         *     - `order_closed`: the order was handed over or cancelled.
+         *     - `last_stage`: the job is in the last stage; finish it instead.
+         *     - `not_last_stage`: only the last stage can be finished.
+         *     - `already_assigned`: someone took the job first.
+         *     - `not_assignee`: only the responsável drops a job.
+         *     - `stage_in_use`: a stage to remove still holds a job.
+         */
+        ProductionConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3864,6 +4730,13 @@ export interface components {
         SupplierOrderId: components["schemas"]["Uuid"];
         /** @description A purchase line (`PurchaseLine.id`). */
         PurchaseLineId: components["schemas"]["Uuid"];
+        StockItemId: components["schemas"]["Uuid"];
+        /** @description The in-house order item the job is for; a job is named by its order item. */
+        ProductionOrderItemId: components["schemas"]["Uuid"];
+        /** @description Only the items de estoque below their minimum ("Estoque baixo"). */
+        LowStockFilter: boolean;
+        /** @description Only the caller's jobs ("Minhas"). */
+        MineFilter: boolean;
         /** @description `open` (the default): sent or in transit. `all`: every pedido de compra. */
         SupplierOrderStateFilter: "open" | "all";
         PaymentId: components["schemas"]["Uuid"];
@@ -6791,6 +7664,710 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    addRestockLine: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestockLineRequest"];
+            };
+        };
+        responses: {
+            /** @description The pending line. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestockLine"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PurchaseConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    removeRestockLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A purchase line (`PurchaseLine.id`). */
+                lineId: components["parameters"]["PurchaseLineId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PurchaseConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    recordStockDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description An item of the order (`Order.items[].id`), not a catalog item. */
+                itemId: components["parameters"]["OrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockDefectRequest"];
+            };
+        };
+        responses: {
+            /** @description The order after the defect. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listStock: {
+        parameters: {
+            query?: {
+                /** @description Only rows whose name contains this text, ignoring case. */
+                q?: components["parameters"]["Search"];
+                /** @description Only the items de estoque below their minimum ("Estoque baixo"). */
+                low?: components["parameters"]["LowStockFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stock. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["StockConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listStockMovements: {
+        parameters: {
+            query?: {
+                /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                stockItemId: components["parameters"]["StockItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockMovementPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StockConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    recordStockEntry: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description The item de estoque after the entry. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockItem"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StockConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    adjustStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                stockItemId: components["parameters"]["StockItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The item de estoque after the adjustment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockItem"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StockConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setStockMinimum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                stockItemId: components["parameters"]["StockItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockMinimumRequest"];
+            };
+        };
+        responses: {
+            /** @description The item de estoque. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockItem"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["StockConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    recordStockCount: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockCountRequest"];
+            };
+        };
+        responses: {
+            /** @description The adjusted items de estoque. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockCountResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["StockConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getInventoryToday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The low stock. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryToday"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getProductionBoard: {
+        parameters: {
+            query?: {
+                /** @description Only the caller's jobs ("Minhas"). */
+                mine?: components["parameters"]["MineFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionBoard"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getProductionWeeks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The weeks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionWeeks"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    startProductionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    nextProductionStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    previousProductionStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    finishProductionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishJobRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    assignProductionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignJobRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    takeProductionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    dropProductionJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-house order item the job is for; a job is named by its order item. */
+                orderItemId: components["parameters"]["ProductionOrderItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJob"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getProductionStages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stages, in order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionStageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setProductionStages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionStagesRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionStageList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["ProductionConflict"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getProductionToday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This week's units. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionToday"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getOrderProductionJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The order's jobs, in item order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionJobList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

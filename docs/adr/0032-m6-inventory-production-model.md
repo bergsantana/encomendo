@@ -142,3 +142,26 @@ The pt-BR wording is drafted in "Milestone 6 screens" of `docs/product/design-do
 - Hand-offs:
   - **M7, store page dates for stock items.** They need a read of availability (a yes or no per item and choice) that never exposes counts to the store page scope.
   - **M8, the outbox relay**, built with its first handler.
+
+## Amendments
+
+### 2026-11-28, step 6.1 (security review of the contract)
+
+- **A system tier for the worker.** The worker's scope, a store with no user, looked the same as the store page's to RLS.
+  - `appshared.Scope` gains `System`, set only for the system principal, and the TxManager sets `app.system`.
+  - The worker's tables (`order_alert_marks`, `daily_checks`) and `order_item_progress` use a `system_or_staff` policy, so a store page scope reads and writes none of them.
+  - The repository methods only the worker calls check `hasSystem`.
+  - The trust model is the one `app.user_id` already has.
+- **Item progress leaves `order_items`.** `stock_state` and `started_on` are staff and worker data, and `order_items` has a client policy. They live in `order_item_progress`, as M5 kept the supplier's promised date in the staff-only `order_item_sourcing`.
+- **Stage ids are the store's.**
+  - Stage rows are keyed `(tenant_id, id)`.
+  - `DefaultStageID` is never stored: a store's first save gives every stage a new id and moves its jobs to them.
+  - An id the client sends must be one of the list it read.
+- **The order screen reads stages from production** (`getOrderProductionJobs`), beside the order, since orders never read production.
+- **`Available` takes no lock.** Only `Hold`, `Consume` and `WriteOff` lock stock items.
+- **Smaller points:**
+  - a Contagem records a `count_id`, which its `Idempotency-Key` remembers;
+  - a removed restock line is cancelled, never deleted;
+  - only a pending line's quantity can change, enforced by a trigger;
+  - a viewer can't be a job's responsável;
+  - the platform role defaults to read-only transactions.
