@@ -35,15 +35,17 @@ type reservationRow struct {
 // item's version with its movements, checks versions, and a failed
 // transaction undoes its writes. It does not lock: LockLevels is Levels.
 type Repository struct {
-	mu       sync.Mutex
-	items    map[shared.StockItemID]itemRow
-	moves    []inventory.MovementRecord
-	res      map[shared.ReservationID]reservationRow
-	nextSeq  int
-	names    map[shared.TenantID]map[shared.UserID]string
-	fail     error
-	lockLogs [][]shared.StockItemID
-	waiting  func(ctx context.Context)
+	mu        sync.Mutex
+	items     map[shared.StockItemID]itemRow
+	moves     []inventory.MovementRecord
+	res       map[shared.ReservationID]reservationRow
+	nextSeq   int
+	names     map[shared.TenantID]map[shared.UserID]string
+	fail      error
+	lockLogs  [][]shared.StockItemID
+	waiting   func(ctx context.Context)
+	hidden    map[shared.ItemID]bool // not on the store page
+	storeAsks []StoreAsk
 }
 
 var _ appinventory.Repository = (*Repository)(nil)
@@ -52,7 +54,7 @@ var _ appinventory.Repository = (*Repository)(nil)
 func NewRepository() *Repository {
 	return &Repository{
 		items: map[shared.StockItemID]itemRow{}, res: map[shared.ReservationID]reservationRow{},
-		names: map[shared.TenantID]map[shared.UserID]string{},
+		names: map[shared.TenantID]map[shared.UserID]string{}, hidden: map[shared.ItemID]bool{},
 	}
 }
 
@@ -267,6 +269,62 @@ func (r *Repository) levelsLocked(tenant shared.TenantID, ids []shared.StockItem
 		}
 	}
 	return out
+}
+
+// StoreAvailable implements appinventory.Repository as store_stock_available
+// does: a store page scope of the store, a quantity of 1 to 99 (22023
+// otherwise), and false for an item HideFromStore hid (unpublished,
+// archived or of another origin; the fake keeps no catalog). Estoque is the
+// service's to check.
+func (r *Repository) StoreAvailable(ctx context.Context, item shared.ItemID, key inventory.ChoiceKey, quantity int) (bool, error) {
+	scope := appshared.ScopeFrom(ctx)
+	if !scope.Store || scope.Validate() != nil {
+		return false, errors.New("fake: store_stock_available runs only in a store page scope (42501)")
+	}
+	if !sharedfake.InTx(ctx) {
+		return false, appshared.ErrNoTransaction
+	}
+	if quantity < 1 || quantity > 99 {
+		return false, fmt.Errorf("fake: store_stock_available quantity %d (22023)", quantity)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.fail != nil {
+		return false, r.fail
+	}
+	r.storeAsks = append(r.storeAsks, StoreAsk{Item: item, Key: key, Quantity: quantity})
+	if r.hidden[item] {
+		return false, nil
+	}
+	for id, row := range r.items {
+		if row.rec.Tenant == scope.TenantID && row.rec.Item == item && row.rec.Key == key {
+			return r.levelsLocked(scope.TenantID, []shared.StockItemID{id})[id].Available() >= quantity, nil
+		}
+	}
+	return false, nil
+}
+
+// StoreAsk is one StoreAvailable call, for assertions.
+type StoreAsk struct {
+	Item     shared.ItemID
+	Key      inventory.ChoiceKey
+	Quantity int
+}
+
+// StoreAsks returns every StoreAvailable call so far, oldest first.
+func (r *Repository) StoreAsks() []StoreAsk {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.storeAsks)
+}
+
+// HideFromStore makes StoreAvailable answer false for item, as
+// store_stock_available does for an item that is not published, archived
+// or not of origin Estoque.
+func (r *Repository) HideFromStore(item shared.ItemID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hidden[item] = true
 }
 
 // Levels implements appinventory.Repository.

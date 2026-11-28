@@ -38,19 +38,25 @@ type TrackingItem struct {
 	Arrived  bool     `json:"arrived"`
 }
 
-// NewTrackingOrder maps the client's view of an order.
-func NewTrackingOrder(v apporder.TrackingView) TrackingOrder {
+// NewTrackingOrder maps the client's view of an order to the deprecated M4
+// shape, which step 7.13 replaces with ClientOrder. An item reads arrived
+// when its client state is ready; a date left out (before the sinal) stays
+// the zero date.
+func NewTrackingOrder(v apporder.ClientOrderView) TrackingOrder {
 	out := TrackingOrder{
-		Store: v.Store, Number: v.Number, Cancelled: v.Cancelled, DeliveryDate: v.DeliveryDate,
+		Store: v.Store.Name, Number: v.Number, Cancelled: v.Cancelled,
 		Total: v.Total, Paid: v.Paid, BalanceDue: v.BalanceDue, Handover: v.Handover,
 		Steps: make([]TrackingStep, 0, len(v.Steps)), Items: make([]TrackingItem, 0, len(v.Items)),
 	}
+	if v.DeliveryDate != nil {
+		out.DeliveryDate = *v.DeliveryDate
+	}
 	for _, s := range v.Steps {
-		out.Steps = append(out.Steps, TrackingStep{Label: s.Label, Current: s.Current})
+		out.Steps = append(out.Steps, TrackingStep{Label: s.Label, Current: s.State == apporder.StepCurrent})
 	}
 	for _, i := range v.Items {
 		out.Items = append(out.Items, TrackingItem{
-			Name: i.Name, Quantity: i.Quantity, Options: append([]string{}, i.Options...), Arrived: i.Arrived,
+			Name: i.Name, Quantity: i.Quantity, Options: append([]string{}, i.Options...), Arrived: i.State == order.ClientReady,
 		})
 	}
 	return out

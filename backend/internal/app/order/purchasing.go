@@ -308,7 +308,7 @@ func (s *Service) eachOrder(ctx context.Context, by shared.Principal, ids []shar
 			return err
 		}
 		for _, id := range unique(ids) {
-			o, err := s.load(ctx, by.TenantID(), id)
+			o, err := s.loadForWrite(ctx, by.TenantID(), id)
 			if err != nil {
 				return err
 			}

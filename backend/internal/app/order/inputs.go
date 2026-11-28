@@ -177,6 +177,9 @@ type ListFilter struct {
 	// reads a page: a page may come back shorter than asked, or empty,
 	// with a next cursor.
 	Alert bool
+	// Origin keeps orders made in the admin (order.OriginAdmin) or on the
+	// store page (order.OriginStore, "Da loja"); empty keeps both.
+	Origin order.Origin
 }
 
 // ItemNoteInput is "Com defeito" on an order item, with its note ("O que

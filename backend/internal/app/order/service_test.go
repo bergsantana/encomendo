@@ -667,58 +667,89 @@ func TestViews_CostsAndMarginsForTheOwnerOnly(t *testing.T) {
 	}
 }
 
-// TestTrackingView_HasNoInternalField walks every field name of the client
-// view, recursively, against what clients must never see (docs/architecture.md
-// section 2, rule 8).
-func TestTrackingView_HasNoInternalField(t *testing.T) {
+// TestClientOrderView_HasNoInternalField walks every field name of the
+// client views, recursively, against what clients must never see
+// (docs/architecture.md section 2, rule 7), and the JSON of a real order's
+// view for its supplier, cost and alert.
+func TestClientOrderView_HasNoInternalField(t *testing.T) {
 	t.Parallel()
-	// Substrings of the lower-cased field name; the view's own fields (store,
-	// number, steps, label, current, cancelled, deliverydate, items, name,
-	// quantity, options, arrived, total, paid, balancedue, handover) contain none.
-	refused := []string{
-		"cost", "margin", "supplier", "lead", "atrisk", "alert", "expected", "recordedby", "history", "token", "phone", "reason",
-		"by", "actor", "user", "staff", "sourcing", "check", "defective", "safety", "assembly",
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[apporder.ClientOrderView](), reflect.TypeFor[apporder.ClientOrderSummary](),
+		reflect.TypeFor[apporder.ClientOrderRecord](), reflect.TypeFor[apporder.StoreQuoteView](),
+		reflect.TypeFor[apporder.StorePlacedView](), reflect.TypeFor[apporder.ClaimResult](),
+	} {
+		walkFields(t, typ, typ.Name())
 	}
-	var walk func(reflect.Type, string)
-	walk = func(rt reflect.Type, path string) {
-		switch rt.Kind() {
-		case reflect.Pointer, reflect.Slice:
-			walk(rt.Elem(), path)
-		case reflect.Struct:
-			if rt.PkgPath() == "github.com/bergsantana/encomendo/backend/internal/domain/shared" {
-				return // Money and CivilDate
-			}
-			for i := range rt.NumField() {
-				f := rt.Field(i)
-				name := strings.ToLower(f.Name)
-				for _, r := range refused {
-					if strings.Contains(name, r) {
-						t.Errorf("TrackingView%s.%s looks like internal data (%s)", path, f.Name, r)
-					}
-				}
-				walk(f.Type, path+"."+f.Name)
-			}
-		}
-	}
-	walk(reflect.TypeOf(apporder.TrackingView{}), "")
 
 	h := newHarness(t)
 	v := h.create(h.owner(t), t, func(in *apporder.CreateInput) { in.Lines[0].Options = []apporder.OptionChoice{h.red} })
-	rec, _ := h.repo.Stored(h.store, v.Order.ID)
-	o, err := order.Restore(rec, testkit.Preset(t, testkit.PresetEncomendaMontagem))
+	tv := h.clientView(t, v.Order.ID)
+	b, _ := json.Marshal(tv)
+	for _, leak := range []string{"Couros", "40000", "Pode atrasar", "João"} {
+		if strings.Contains(string(b), leak) {
+			t.Errorf("client view JSON holds %q: %s", leak, b)
+		}
+	}
+	if len(tv.Steps) != 7 || tv.Steps[0].State != apporder.StepCurrent || tv.Steps[1].State != apporder.StepUpcoming ||
+		tv.Steps[0].Label != "Pedido recebido" || tv.Items[0].Options[0] != "Cor da costura: Vermelha" {
+		t.Errorf("client view = %+v", tv)
+	}
+}
+
+// clientRefused are substrings of a lower-cased field name no client type
+// may have; the client types' own fields contain none.
+var clientRefused = []string{
+	"cost", "margin", "supplier", "lead", "atrisk", "alert", "expected", "recordedby", "history", "token", "phone", "reason",
+	"by", "actor", "user", "staff", "sourcing", "check", "defective", "safety", "assembly", "contact", "customer",
+	"note", "email", "tracking", "stock", "job", "stage", "progress",
+}
+
+// clientAllowed are the client fields that hold a refused word on purpose:
+// the ready-by date, and the placing client's own link and typed email.
+var clientAllowed = map[string]bool{"ReadyBy": true, "TrackingURL": true, "ContactEmail": true}
+
+// walkFields fails for any field of rt, at any depth, whose name holds a
+// refused word. Money and CivilDate end the walk.
+func walkFields(t *testing.T, rt reflect.Type, path string) {
+	t.Helper()
+	switch rt.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		walkFields(t, rt.Elem(), path)
+	case reflect.Struct:
+		if rt.PkgPath() == "github.com/bergsantana/encomendo/backend/internal/domain/shared" {
+			return
+		}
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			name := strings.ToLower(f.Name)
+			for _, r := range clientRefused {
+				if strings.Contains(name, r) && !clientAllowed[f.Name] {
+					t.Errorf("%s.%s looks like internal data (%s)", path, f.Name, r)
+				}
+			}
+			walkFields(t, f.Type, path+"."+f.Name)
+		}
+	}
+}
+
+// clientView is the client's view of a stored order, as Track and MyOrder
+// build it from the client read model.
+func (h *harness) clientView(t *testing.T, id shared.OrderID) apporder.ClientOrderView {
+	t.Helper()
+	rec, _ := h.repo.Stored(h.store, id)
+	wf, err := h.workflows.Get(context.Background(), rec.WorkflowID, rec.WorkflowVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tv := apporder.NewTrackingView(o, "Alta RPM")
-	b, _ := json.Marshal(tv)
-	for _, leak := range []string{"Couros", "40000", "Pode atrasar"} {
-		if strings.Contains(string(b), leak) {
-			t.Errorf("tracking view JSON holds %q: %s", leak, b)
-		}
+	cr, err := fake.ClientRecordOf(rec, wf, apporder.ClientStore{Name: "Alta RPM", Slug: "altarpm"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(tv.Steps) != 7 || !tv.Steps[0].Current || tv.Steps[0].Label != "Pedido recebido" || tv.Items[0].Options[0] != "Cor da costura: Vermelha" {
-		t.Errorf("tracking view = %+v", tv)
+	v, err := apporder.NewClientOrderView(cr, wf)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return v
 }
 
 func TestQuote_WritesNothing(t *testing.T) {

@@ -48,8 +48,16 @@ type UseCases interface {
 // Estoque is on, because app/order decides what to ask and the holds that
 // exist must end normally. Hold, Consume and WriteOff lock the stock items
 // they touch in a fixed order, so two orders never hold the same unit and
-// never deadlock; Available takes no lock.
+// never deadlock; Available takes no lock. AvailableForStore is the store
+// page's question instead: it needs a store page scope, not order:write
+// (ADR 0033).
 type ForOrders interface {
+	// AvailableForStore reports, per request in order, whether its whole
+	// quantity is available now, for the store page's "Pronta entrega": yes
+	// or no, never a count, false with Estoque off or for an item not on the
+	// page. Requests of the same stock item count together. Nothing is held
+	// or locked.
+	AvailableForStore(ctx context.Context, reqs []StockRequest) ([]bool, error)
 	// Available reports, per request in order, whether its whole quantity
 	// is available now, counting what the request's own order item already
 	// holds as free for it; requests of the same stock item count
@@ -185,6 +193,13 @@ type Repository interface {
 	// StaffNames returns the names of the users in ids who are members of
 	// tenant; any other id is left out (never a read of users by id alone).
 	StaffNames(ctx context.Context, tenant shared.TenantID, ids []shared.UserID) (map[shared.UserID]string, error)
+	// StoreAvailable answers, in a store page scope, whether quantity units
+	// (1 to 99) of the stock item of item and key are available now, through
+	// store_stock_available: false unless Estoque is on and item is
+	// published, not archived and of origin Estoque. It is the only stock
+	// read a store page scope has: the stock tables are staff-only, so the
+	// answer is a yes or no, never a count (ADR 0033).
+	StoreAvailable(ctx context.Context, item shared.ItemID, key inventory.ChoiceKey, quantity int) (bool, error)
 }
 
 // Catalog reads the catalog items stock needs (inproc over app/catalog).

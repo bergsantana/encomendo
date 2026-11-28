@@ -149,6 +149,34 @@ func (c *OrderCustomers) AddAddress(ctx context.Context, id shared.CustomerID, a
 	return order.DeliveryAddress(added), nil
 }
 
+// errStoreCatalog and errStoreCustomer are what the store page's order
+// ports answer until their other side lands: app/catalog's StoreLines and
+// Sourcing (step 7.7) and the customer repository's store_customer (step
+// 7.11). No staff call reaches them today: only a store page order has
+// sourcing pending, and none can be placed before then.
+var (
+	errStoreCatalog  = errors.New("inproc: the store page catalog is wired in step 7.7")
+	errStoreCustomer = errors.New("inproc: the store page customer is wired in step 7.11")
+)
+
+// StoreLines implements apporder.Catalog; app/catalog serves it from step
+// 7.7.
+func (c *OrderCatalog) StoreLines(context.Context, []apporder.LineRequest) ([]order.LineSpec, error) {
+	return nil, errStoreCatalog
+}
+
+// Sourcing implements apporder.Catalog; app/catalog serves it from step
+// 7.7.
+func (c *OrderCatalog) Sourcing(context.Context, []shared.ItemID) (map[shared.ItemID]order.Sourcing, error) {
+	return nil, errStoreCatalog
+}
+
+// ForStoreOrder implements apporder.Customers; the customer repository
+// serves it through store_customer from step 7.11.
+func (c *OrderCustomers) ForStoreOrder(context.Context, string, string) (shared.CustomerID, error) {
+	return shared.CustomerID{}, errStoreCustomer
+}
+
 func customerFacts(v appcustomer.View) apporder.CustomerFacts {
 	f := apporder.CustomerFacts{ID: v.ID, Name: v.Name, Phone: v.Phone}
 	for _, a := range v.Addresses {

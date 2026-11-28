@@ -88,7 +88,56 @@ type Repository interface {
 	// started in [from, to), whatever their order's state now: what the
 	// weekly capacity has spent (ADR 0032).
 	StartedUnits(ctx context.Context, tenant shared.TenantID, from, to shared.CivilDate) (int, error)
+
+	// The store page and client area methods (ADR 0033). Postgres answers
+	// them through the store functions and the client views of 0021: none
+	// reads the order tables directly, and none restores an order.
+
+	// InsertFromStore stores a new store page order: the order, its lines,
+	// its items and its pending history (the created entry), and nothing
+	// staff-only (no sourcing, payments or messages). It needs a store page
+	// scope and refuses any other, a staff one included.
+	InsertFromStore(ctx context.Context, o *order.Order) error
+	// StoreStartedUnits is StartedUnits for a store page scope, through
+	// store_started_units: a window of at most 7 days, starting at most 8
+	// days back.
+	StoreStartedUnits(ctx context.Context, from, to shared.CivilDate) (int, error)
+	// ClientByToken returns the client read model of the store's order
+	// whose tracking token is token, in a store page scope. An unknown or
+	// replaced token, or one of another store, is ErrTrackingNotFound: the
+	// lookup only ever sees the current store, so the answer is the same.
+	ClientByToken(ctx context.Context, token shared.Secret) (ClientOrderRecord, error)
+	// ClientOrders returns one page of the client account's orders, from
+	// every store, newest first (created, then id, descending), in a client
+	// scope. The cursor is the repository's own.
+	ClientOrders(ctx context.Context, p shared.PageRequest) (shared.Page[ClientOrderRecord], error)
+	// ClientOrder returns the client read model of order id as the client
+	// views show it to the scope: in a client scope only the account's own
+	// orders, in a store page scope the store's (Place's replay). Any other
+	// order is ErrNotFound.
+	ClientOrder(ctx context.Context, id shared.OrderID) (ClientOrderRecord, error)
+	// Claim adds the store's order whose tracking token is token to account
+	// (store_claim_order, in a store page scope); the first claim wins. On
+	// ClaimClaimed it also writes the client_linked history entry, at at,
+	// with no author.
+	Claim(ctx context.Context, token shared.Secret, account shared.ClientAccountID, at time.Time) (ClaimOutcome, error)
+	// UnlinkClient takes order out of account (staff_unlink_client, in a
+	// staff scope) and reports whether it was in it. Update never writes
+	// the client account: Claim and UnlinkClient are its only writers.
+	UnlinkClient(ctx context.Context, order shared.OrderID, account shared.ClientAccountID) (bool, error)
 }
+
+// ClaimOutcome is what store_claim_order answered; the values are the
+// function's own.
+type ClaimOutcome string
+
+// The claim outcomes.
+const (
+	ClaimClaimed      ClaimOutcome = "claimed"       // in no account before; now in this one
+	ClaimAlreadyYours ClaimOutcome = "already_yours" // already in this account
+	ClaimOtherAccount ClaimOutcome = "other_account" // another account claimed it first
+	ClaimNotFound     ClaimOutcome = "not_found"     // no order of the store has that token
+)
 
 // QueuedItem is one in-house item waiting in "Na fila".
 type QueuedItem struct {
@@ -151,9 +200,22 @@ const (
 
 // Catalog resolves requested lines against the store's catalog: prices,
 // snapshots and the staff-only sourcing. Ids are left zero; the service
-// fills them. It refuses archived items and kits (catalog.ErrItemArchived).
+// fills them.
 type Catalog interface {
+	// OrderLines resolves a staff order's lines (order:write), with their
+	// sourcing. It refuses archived items and kits (catalog.ErrItemArchived).
 	OrderLines(ctx context.Context, reqs []LineRequest) ([]order.LineSpec, error)
+	// StoreLines resolves a store page order's lines in a store page scope:
+	// published, unarchived items and kits and published alternatives only,
+	// every Sourcing empty (no supplier, no cost), and each item's days from
+	// its own ready days (ADR 0033). An item or kit not on the page is
+	// refused with the catalog's error, naming the line.
+	StoreLines(ctx context.Context, reqs []LineRequest) ([]order.LineSpec, error)
+	// Sourcing returns the staff-only sourcing of each catalog item of ids,
+	// as the catalog has it now (order:write): what a store page order's
+	// items take at the team's first save (ADR 0033). An item with neither
+	// supplier nor cost may be absent.
+	Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]order.Sourcing, error)
 }
 
 // Customers reads and makes the store's customers for orders.
@@ -171,6 +233,12 @@ type Customers interface {
 	// "addresses" past 10 addresses, and an error matching shared.ErrNotFound
 	// for an unknown customer.
 	AddAddress(ctx context.Context, id shared.CustomerID, a order.DeliveryAddress) (order.DeliveryAddress, error)
+	// ForStoreOrder returns the id of the store's customer with phone, or
+	// of a new one named name, in a store page scope (store_customer). It
+	// never changes a stored name and answers nothing else of the customer:
+	// on the store page a phone proves nothing (ADR 0033). The id never
+	// reaches the client.
+	ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error)
 }
 
 // CustomerFacts is what an order needs of its customer.
@@ -240,6 +308,11 @@ type StockReserver interface {
 	// with the note and ref, and reports whether the reservation still holds
 	// whole; when it does not, it was released.
 	WriteOff(ctx context.Context, order shared.OrderID, item shared.OrderItemID, note, ref string) (bool, error)
+	// AvailableForStore is Available for the store page, in a store page
+	// scope (ADR 0033): yes or no per request, never a count, and false for
+	// an item not on the page or with Estoque off. Requests of the same
+	// stock item count together. Nothing is held or locked.
+	AvailableForStore(ctx context.Context, reqs []StockRequest) ([]bool, error)
 }
 
 // StockRequest is one order item's ask of the stock: its catalog item, the

@@ -141,6 +141,11 @@ func (*Orders) List(ctx context.Context, tenant shared.TenantID, f apporder.List
 	if err != nil {
 		return shared.Page[order.Record]{}, err
 	}
+	// The origin column comes with 0021; until 7.11 maps it, a filter on it
+	// is refused rather than ignored.
+	if f.Origin != "" {
+		return shared.Page[order.Record]{}, errStoreStep711
+	}
 	q := narrowOrders(db.Model(&models.Order{}).Where("orders.tenant_id = ?", tenant.String()), f)
 	if cursor := p.Cursor(); cursor != "" {
 		after, err := parseOrderCursor(cursor)
