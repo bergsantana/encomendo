@@ -290,6 +290,20 @@ describe('a pedido de compra with restock lines', () => {
     expect(rows[0]?.get('td[data-label="Pedido"]').text()).toBe('P-0231')
   })
 
+  it('offers "Informar prazo", "Marcar como em trânsito" and "Receber itens" when the only open line is a restock line', async () => {
+    signedInAs('admin', buyer)
+    const stockOnly = supplierOrderAnswer(false, {
+      lines: [],
+      restockLines: [{ id: id(2001), stockItemId: id(3101), catalogItemId: id(3201), name: 'Camiseta', quantity: 6, choices: [{ name: 'Tamanho', label: 'M' }], status: 'sent', promisedDate: null, checkNote: '' }],
+    })
+    server.use(todayHandler(), ...serve({ order: stockOnly }).handlers)
+    const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+
+    expect(wrapper.findAll('button').map((b) => b.text())).toEqual(expect.arrayContaining(['Informar prazo', 'Marcar como em trânsito']))
+    expect(wrapper.findAll('a').map((a) => a.text())).toContain('Receber itens')
+  })
+
   it('shows no restock row when the order has none', async () => {
     server.use(todayHandler(), ...serve({ order: supplierOrderAnswer() }).handlers)
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
