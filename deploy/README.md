@@ -46,7 +46,25 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up 
 
 - The Postgres roles are created from the env file only when the data volume is empty. Changing a password later means `ALTER ROLE` by hand and updating the env file.
 - Backups are not set up yet (milestone 8: backup and restore drill).
+- An existing database needs the worker's role created once by hand, before the release with migration `0019_worker`: see below.
 - Store pages on `{slug}.encomendo.com.br` need wildcard TLS, which comes with milestone 7.
+
+### The worker's database role
+
+Milestone 6 adds `encomendo_platform`, the role `cmd/worker` uses to list the stores for the daily deadline check (ADR 0032). It reads only each store's id, status, time zone and last check, and its transactions are read-only. Each store is then checked as `encomendo_app` in that store's own scope.
+
+A new data volume gets it from `init-prod.sh`, with `ENCOMENDO_PLATFORM_PASSWORD`. A database created before milestone 6 needs it once, by hand, **before** deploying the release with migration `0019_worker`, or `migrate` stops at 0019:
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec postgres \
+  psql -U postgres -d encomendo -v pw="$ENCOMENDO_PLATFORM_PASSWORD" <<'SQL'
+CREATE ROLE encomendo_platform LOGIN PASSWORD :'pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+ALTER ROLE encomendo_platform SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE encomendo TO encomendo_platform;
+SQL
+```
+
+Set `ENCOMENDO_PLATFORM_PASSWORD` in `deploy/.env.prod` to the same password. A local development volume made before milestone 6 needs the same, or `make dev-down` with its volume removed.
 
 ### Client addresses and IPv6
 

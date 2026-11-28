@@ -47,7 +47,7 @@ func openApp(t *testing.T, maxConns int) *DB {
 	return db
 }
 
-type settings struct{ tenant, user, client string }
+type settings struct{ tenant, user, client, system string }
 
 func readSettings(ctx context.Context, t *testing.T) settings {
 	t.Helper()
@@ -57,8 +57,8 @@ func readSettings(ctx context.Context, t *testing.T) settings {
 	}
 	var s settings
 	row := db.Raw(`SELECT current_setting('app.tenant_id', true), current_setting('app.user_id', true),
-		current_setting('app.client_account_id', true)`).Row()
-	if err := row.Scan(&s.tenant, &s.user, &s.client); err != nil {
+		current_setting('app.client_account_id', true), current_setting('app.system', true)`).Row()
+	if err := row.Scan(&s.tenant, &s.user, &s.client, &s.system); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -72,10 +72,15 @@ func TestTxManager_SetsEveryScopeSettingOnEveryTransaction(t *testing.T) {
 		scope appshared.Scope
 		want  settings
 	}{
-		"staff in a store": {appshared.Scope{TenantID: tenant, UserID: user}, settings{tenant.String(), user.String(), ""}},
-		"user only":        {appshared.Scope{UserID: user}, settings{"", user.String(), ""}},
-		"client account":   {appshared.Scope{ClientAccountID: account}, settings{"", "", account.String()}},
-		"zero scope":       {appshared.Scope{}, settings{"", "", ""}},
+		"staff in a store": {appshared.Scope{TenantID: tenant, UserID: user}, settings{tenant.String(), user.String(), "", ""}},
+		"user only":        {appshared.Scope{UserID: user}, settings{"", user.String(), "", ""}},
+		"client account":   {appshared.Scope{ClientAccountID: account}, settings{"", "", account.String(), ""}},
+		"zero scope":       {appshared.Scope{}, settings{"", "", "", ""}},
+		// The worker's scope (ADR 0032): app.system is on only here, and any
+		// case that runs after it on the same connection proves it does not
+		// stay on.
+		"system in a store": {appshared.Scope{TenantID: tenant, System: true}, settings{tenant.String(), "", "", "on"}},
+		"store page":        {appshared.Scope{TenantID: tenant}, settings{tenant.String(), "", "", ""}},
 	}
 	// One connection, so each case also proves the previous one's settings
 	// did not leak into it.

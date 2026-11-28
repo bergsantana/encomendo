@@ -94,6 +94,7 @@ func TestScope_Validate(t *testing.T) {
 		{TenantID: tenantA, UserID: user},
 		{UserID: user},
 		{ClientAccountID: account},
+		{TenantID: tenantA, System: true},
 	}
 	for _, s := range valid {
 		if err := s.Validate(); err != nil {
@@ -110,6 +111,18 @@ func TestScope_Validate(t *testing.T) {
 	clientAndUser := Scope{UserID: user, ClientAccountID: account}
 	if err := clientAndUser.Validate(); !errors.Is(err, ErrInvalidScope) {
 		t.Errorf("Validate(user + client) = %v, want ErrInvalidScope", err)
+	}
+	// The worker's system scope is one store and nobody: with a user or a
+	// client account, or without a store, RLS would read it as something
+	// else (ADR 0032).
+	for name, s := range map[string]Scope{
+		"system with a user":   {TenantID: tenantA, UserID: user, System: true},
+		"system with a client": {ClientAccountID: account, System: true},
+		"system with no store": {System: true},
+	} {
+		if err := s.Validate(); !errors.Is(err, ErrInvalidScope) {
+			t.Errorf("Validate(%s) = %v, want ErrInvalidScope", name, err)
+		}
 	}
 }
 

@@ -65,6 +65,10 @@ type tenantTable struct {
 	// policy (ADR 0024): it also runs the sixth case, a store page scope
 	// (tenant, no user) that must see and write nothing.
 	staffOnly bool
+	// systemOrStaff marks a table under the system_or_staff policy (0017,
+	// 0019): a staff user or the worker's system scope reads it, a store
+	// page scope never does (security review of 6.1, M1).
+	systemOrStaff bool
 	// seeded tables get one row per store from seed, written by insert as
 	// the superuser; the milestone 2 tables are seeded by hand above.
 	seeded bool
@@ -75,7 +79,7 @@ func (tt tenantTable) can(op string) bool { return strings.Contains(tt.grants, o
 // tenantTables lists every tenant-scoped table, tenants first.
 // TestEveryTenantTableIsListed fails when a migration adds one that is
 // missing here.
-var tenantTables = slices.Concat(platformTables, catalogTables, orderTables, purchasingTables)
+var tenantTables = slices.Concat(platformTables, catalogTables, orderTables, purchasingTables, m6Tables)
 
 // platformTables are the tables of milestone 2.
 var platformTables = []tenantTable{

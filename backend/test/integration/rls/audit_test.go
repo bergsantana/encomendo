@@ -38,7 +38,7 @@ func TestAuditTrigger_RecordsChangesWithoutSecrets(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{setScopeSQL, []any{w.a.String(), w.ownerA.String(), ""}},
+		{setScopeSQL, []any{w.a.String(), w.ownerA.String(), "", ""}},
 		{`INSERT INTO invitations (tenant_id, id, email, role, token_hash, invited_by, expires_at)
 			VALUES ($1, $2, 'auditoria@teste.encomendo.com.br', 'staff', $3, $4, $5)`,
 			[]any{w.a.String(), invitation, pgtest.RandomHash(), w.ownerA.String(), time.Now().Add(time.Hour)}},

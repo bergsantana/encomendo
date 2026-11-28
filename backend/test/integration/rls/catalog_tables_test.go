@@ -158,7 +158,8 @@ func TestStaffOnlyTables(t *testing.T) {
 		t.Fatal("no staff-only table listed")
 	}
 	for _, tt := range tenantTables {
-		if !tt.staffOnly {
+		// The worker's tables shut out a store page scope just the same.
+		if !tt.staffOnly && !tt.systemOrStaff {
 			continue
 		}
 		t.Run(tt.name, func(t *testing.T) {

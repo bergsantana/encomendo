@@ -83,14 +83,19 @@ func TestPolicies_OnlyTheListedExtrasWidenReads(t *testing.T) {
 	// staff_only and the write-anywhere, staff-read pairs of audit_log and
 	// order_status_history narrow reads; TestStaffOnlyPolicies,
 	// TestAuditLogPolicies and TestOrderHistoryPolicies pin them.
+	// system_or_staff and the platform role's store list narrow too;
+	// TestSystemOrStaffPolicies and TestPlatformPolicies pin them, by name
+	// and role only.
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
-		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only')
+		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
+		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
 		  AND tablename NOT IN ('audit_log', 'order_status_history')`)
 	if !slices.Equal(got, extraPolicies) {
 		t.Errorf("extra policies = %v, want exactly the reviewed %v", got, extraPolicies)
 	}
 	loose := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd || ': ' || qual FROM pg_policies
-		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only')
+		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
+		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
 		  AND tablename NOT IN ('audit_log', 'order_status_history')
 		  AND (cmd <> 'SELECT' OR qual NOT LIKE '((current_tenant_id() IS NULL) AND %')`)
 	if len(loose) != 0 {

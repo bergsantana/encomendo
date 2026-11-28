@@ -30,7 +30,8 @@ func TestMain(m *testing.M) {
 // transaction (ADR 0009).
 const setScopeSQL = `SELECT set_config('app.tenant_id', $1, true),
 	set_config('app.user_id', $2, true),
-	set_config('app.client_account_id', $3, true)`
+	set_config('app.client_account_id', $3, true),
+	set_config('app.system', $4, true)`
 
 type id interface {
 	IsZero() bool
@@ -45,6 +46,14 @@ func setting(v id) string {
 	return v.String()
 }
 
+// systemSetting is how the TxManager writes app.system (0017).
+func systemSetting(system bool) string {
+	if system {
+		return "on"
+	}
+	return ""
+}
+
 // inScope runs fn as encomendo_app in a transaction with scope s, then rolls
 // back, so no case leaves rows behind.
 func inScope(t *testing.T, db *sql.DB, s appshared.Scope, fn func(ctx context.Context, tx *sql.Tx) error) error {
@@ -56,7 +65,7 @@ func inScope(t *testing.T, db *sql.DB, s appshared.Scope, fn func(ctx context.Co
 	}
 	defer func() { _ = tx.Rollback() }() // every case rolls back on purpose
 	if _, err := tx.ExecContext(ctx, setScopeSQL,
-		setting(s.TenantID), setting(s.UserID), setting(s.ClientAccountID)); err != nil {
+		setting(s.TenantID), setting(s.UserID), setting(s.ClientAccountID), systemSetting(s.System)); err != nil {
 		t.Fatalf("set scope: %v", err)
 	}
 	return fn(ctx, tx)
