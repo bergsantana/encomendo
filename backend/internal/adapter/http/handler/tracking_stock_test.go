@@ -9,7 +9,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
-	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -48,7 +47,7 @@ func stockedOrder(t *testing.T) *order.Order {
 func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 	t.Parallel()
 
-	view := apporder.NewTrackingView(stockedOrder(t), "Alta RPM")
+	view := clientViewOf(t, stockedOrder(t))
 	raw, err := json.Marshal(dto.NewTrackingOrder(view))
 	if err != nil {
 		t.Fatal(err)

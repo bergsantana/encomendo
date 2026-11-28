@@ -230,21 +230,16 @@ func TestChange_ChangedKitKeepsItsItemsAndGivesANewOneAFreshID(t *testing.T) {
 	}
 }
 
-func TestTrackingView_CancelledShowsOneStep(t *testing.T) {
+func TestClientOrderView_CancelledShowsOneStep(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	v := h.create(h.staff(t), t, nil).Order
 	if _, err := h.svc.Cancel(h.admin(t), apporder.CancelInput{Order: v.ID, Reason: "x", Version: v.Version}); err != nil {
 		t.Fatal(err)
 	}
-	rec, _ := h.repo.Stored(h.store, v.ID)
-	o, err := order.Restore(rec, testkit.Preset(t, testkit.PresetEncomendaMontagem))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tv := apporder.NewTrackingView(o, "Alta RPM")
-	if !tv.Cancelled || len(tv.Steps) != 1 || tv.Steps[0].Label != "Pedido cancelado" || !tv.Steps[0].Current {
-		t.Errorf("tracking view = %+v", tv)
+	tv := h.clientView(t, v.ID)
+	if !tv.Cancelled || len(tv.Steps) != 1 || tv.Steps[0].Label != "Pedido cancelado" || tv.Steps[0].State != apporder.StepCurrent || tv.DeliveryDate != nil {
+		t.Errorf("client view = %+v", tv)
 	}
 }
 

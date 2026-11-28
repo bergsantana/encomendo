@@ -192,7 +192,7 @@ func (s *Service) write(ctx context.Context, w write) (View, error) {
 			return fmt.Errorf("store facts: %w", err)
 		}
 		now, today := s.now(facts)
-		o, err := s.load(ctx, by.TenantID(), w.order)
+		o, err := s.loadForWrite(ctx, by.TenantID(), w.order)
 		if err != nil {
 			return err
 		}
@@ -228,9 +228,15 @@ func (s *Service) savedView(ctx context.Context, o *order.Order, r readCtx) (Vie
 	return v, err
 }
 
-// save holds or releases o's stock (stockSync), stores o and publishes its
-// events in the caller's transaction.
+// save fills a store page order's pending sourcing (ensureSourcing; every
+// staff write already did, through loadForWrite, so this only keeps a new
+// write path from storing an order without it), holds or releases o's
+// stock (stockSync), stores o and publishes its events in the caller's
+// transaction.
 func (s *Service) save(ctx context.Context, o *order.Order, w writeCtx, events []appshared.Event) error {
+	if err := s.ensureSourcing(ctx, o); err != nil {
+		return err
+	}
 	if err := s.stockSync(ctx, o, w); err != nil {
 		return err
 	}

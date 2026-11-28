@@ -1,6 +1,7 @@
 package order
 
 import (
+	"strings"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
@@ -136,6 +137,43 @@ type View struct {
 	Cost         *shared.Money   // owner only
 	Margin       *catalog.Margin // owner only
 	Version      int
+
+	// Origin is where the order was made: "Da loja" for a store page order.
+	Origin order.Origin
+	// Contact is what the client typed on the store page; nil for an order
+	// made by the team.
+	Contact *ContactView
+	// ClientLinked is "Na conta do cliente": the order is in a client
+	// account (never whose).
+	ClientLinked bool
+	// SourcingPending is "Fornecedor e custo são fixados no sinal": a store
+	// page order no one on the team has saved yet, whose items carry no
+	// supplier or cost until then (ADR 0033).
+	SourcingPending bool
+}
+
+// ContactView is a store page order's typed contact, for staff.
+// DiffersFromCustomer is "Pedido feito como {nome}": the typed name is not
+// the customer's stored name, which the order was matched to by phone only.
+type ContactView struct {
+	Name                string
+	Email               string // empty when not given
+	Note                string // "Observação do cliente"
+	DiffersFromCustomer bool
+}
+
+// contactView maps o's placed contact against the customer's stored name,
+// ignoring case and surrounding spaces.
+func contactView(o *order.Order, c CustomerFacts) *ContactView {
+	pc, ok := o.Contact()
+	if !ok {
+		return nil
+	}
+	name := pc.Name.String()
+	return &ContactView{
+		Name: name, Email: pc.Email.String(), Note: pc.Note,
+		DiffersFromCustomer: !strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(c.Name)),
+	}
 }
 
 // toView builds the staff view of o for by, today. It is the only builder
@@ -155,6 +193,8 @@ func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, r r
 		DepositDue: o.DepositDue(), DepositOwed: o.DepositOwed(), Paid: o.Paid(), BalanceDue: o.BalanceDue(), RefundDue: o.RefundDue(),
 		DepositPaid: o.DepositPaid(), DeliveryDate: o.Promise(), DateByHand: o.PromiseChangedByHand(),
 		ArrivalLimit: o.ArrivalLimit(), Editable: o.Editable(), CreatedAt: o.CreatedAt(), Version: o.Version(),
+		Origin: o.Origin(), Contact: contactView(o, c), ClientLinked: !o.ClientAccount().IsZero(),
+		SourcingPending: o.HasPendingSourcing(),
 	}
 	_, v.Released = o.Released()
 	if d, ok := o.ReleaseDate(); ok {

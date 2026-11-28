@@ -114,7 +114,7 @@ func (s *Service) quoteNew(ctx context.Context, in QuoteInput, w writeCtx) (*ord
 }
 
 func (s *Service) quoteChange(ctx context.Context, in QuoteInput, w writeCtx) (*order.Order, error) {
-	o, err := s.load(ctx, w.by.TenantID(), in.Order)
+	o, err := s.loadForWrite(ctx, w.by.TenantID(), in.Order)
 	if err != nil {
 		return nil, err
 	}

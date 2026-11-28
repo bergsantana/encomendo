@@ -42,6 +42,12 @@ func (a *StockReserver) WriteOff(ctx context.Context, order shared.OrderID, item
 	return a.stock.WriteOff(ctx, order, item, note, ref)
 }
 
+// AvailableForStore implements apporder.StockReserver: the store page's yes
+// or no, which app/inventory answers in a store page scope only.
+func (a *StockReserver) AvailableForStore(ctx context.Context, reqs []apporder.StockRequest) ([]bool, error) {
+	return a.stock.AvailableForStore(ctx, stockRequests(reqs))
+}
+
 func stockRequests(in []apporder.StockRequest) []appinventory.StockRequest {
 	if in == nil {
 		return nil

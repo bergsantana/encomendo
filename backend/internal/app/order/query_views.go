@@ -34,7 +34,8 @@ type SummaryView struct {
 	DeliveryDate shared.CivilDate
 	Total        shared.Money
 	BalanceDue   shared.Money
-	Alerts       []AlertView // today's; none once handed over or cancelled
+	Alerts       []AlertView  // today's; none once handed over or cancelled
+	Origin       order.Origin // "Da loja" for a store page order
 }
 
 // toSummary builds o's list line. customerName is the customer's name.
@@ -42,6 +43,7 @@ func toSummary(o *order.Order, customerName string, today shared.CivilDate) Summ
 	v := SummaryView{
 		ID: o.ID(), Number: o.Number().String(), Customer: CustomerBrief{ID: o.Customer(), Name: customerName},
 		Status: statusView(o.Status()), DeliveryDate: o.Promise(), Total: total(o), BalanceDue: o.BalanceDue(),
+		Origin: o.Origin(),
 	}
 	alerts := o.Alerts(today)
 	for _, i := range o.Items() {

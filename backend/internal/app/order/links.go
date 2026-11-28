@@ -90,22 +90,76 @@ func (s *Service) SendTrackingLink(ctx context.Context, id shared.OrderID) (Link
 				return nil, fmt.Errorf("tracking token: %w", err)
 			}
 			o.RotateTracking(token.Hash(), w.by, w.now)
-			link, err := s.d.Tracking.URL(w.facts.Slug, token)
-			if err != nil {
-				return nil, fmt.Errorf("tracking url: %w", err)
-			}
-			c, err := s.customerOf(ctx, o)
-			if err != nil {
-				return nil, err
-			}
-			text := order.TrackingMessage(messageFacts(w.facts, c, o), link)
-			wa, err := s.message(ctx, outgoing{order: o, to: c, kind: MessageTrackingLink, text: text, link: link, by: w.by.UserID(), at: w.now})
-			if err != nil {
-				return nil, err
-			}
-			out = LinkView{TrackingURL: link, WhatsAppURL: wa}
-			return nil, nil
+			out, err = s.trackingMessage(ctx, o, token, w)
+			return nil, err
 		},
 	})
 	return out, err
+}
+
+// trackingMessage builds the tracking link of token, which o now holds,
+// and the recorded wa.me message that sends it to the customer.
+func (s *Service) trackingMessage(ctx context.Context, o *order.Order, token shared.Secret, w writeCtx) (LinkView, error) {
+	link, err := s.d.Tracking.URL(w.facts.Slug, token)
+	if err != nil {
+		return LinkView{}, fmt.Errorf("tracking url: %w", err)
+	}
+	c, err := s.customerOf(ctx, o)
+	if err != nil {
+		return LinkView{}, err
+	}
+	text := order.TrackingMessage(messageFacts(w.facts, c, o), link)
+	wa, err := s.message(ctx, outgoing{order: o, to: c, kind: MessageTrackingLink, text: text, link: link, by: w.by.UserID(), at: w.now})
+	if err != nil {
+		return LinkView{}, err
+	}
+	return LinkView{TrackingURL: link, WhatsAppURL: wa}, nil
+}
+
+// UnlinkedView is an order taken out of its client account, with its new
+// tracking link and the wa.me link that sends it. Neither link is stored.
+type UnlinkedView struct {
+	Order       View
+	TrackingURL string
+	WhatsAppURL string
+}
+
+// UnlinkClient is "Desvincular da conta do cliente" (order:manage, ADR
+// 0033): the order leaves the client's Minhas encomendas and its tracking
+// link is replaced, because whoever claimed it by mistake held the old one
+// and could claim it again at once (the first claim wins). The answer
+// carries the new link and its wa.me message, as SendTrackingLink's does.
+// It returns order.ErrNotLinked for an order in no account,
+// shared.ErrForbidden, and shared.ErrVersionConflict when the order (or
+// its account) changed since in.Version was read.
+func (s *Service) UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedView, error) {
+	var links LinkView
+	v, err := s.write(ctx, write{
+		perm: identity.PermOrderManage, order: in.Order, version: in.Version,
+		change: func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
+			account := o.ClientAccount()
+			token, err := s.d.Secrets.NewSecret(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("tracking token: %w", err)
+			}
+			if err := o.UnlinkClient(w.by, token.Hash(), w.now); err != nil {
+				return nil, err
+			}
+			// The database clears the column only here; Update never writes
+			// it. False means the account changed since the read.
+			ok, err := s.d.Repo.UnlinkClient(ctx, o.ID(), account)
+			if err != nil {
+				return nil, fmt.Errorf("unlink order %s: %w", o.ID(), err)
+			}
+			if !ok {
+				return nil, shared.ErrVersionConflict
+			}
+			links, err = s.trackingMessage(ctx, o, token, w)
+			return nil, err
+		},
+	})
+	if err != nil {
+		return UnlinkedView{}, err
+	}
+	return UnlinkedView{Order: v, TrackingURL: links.TrackingURL, WhatsAppURL: links.WhatsAppURL}, nil
 }

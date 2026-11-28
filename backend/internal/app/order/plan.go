@@ -156,8 +156,23 @@ func hasQueued(orders []*order.Order) bool {
 // hold each undecided stock item of orders, and tells the orders. Without
 // a reserver or with Estoque off, nothing changes: the item is bought.
 func (s *Service) applyStock(ctx context.Context, orders []*order.Order, r readCtx) error {
-	if s.d.Stock == nil || !r.facts.StockEnabled {
+	if s.d.Stock == nil {
 		return nil
+	}
+	_, err := s.applyStockWith(ctx, orders, r, s.d.Stock.Available)
+	return err
+}
+
+// stockAsk is one of the StockReserver's yes-or-no questions: Available
+// for staff, AvailableForStore for the store page.
+type stockAsk func(ctx context.Context, reqs []StockRequest) ([]bool, error)
+
+// applyStockWith is applyStock through ask, and answers what ask said of
+// each undecided stock item: nothing with Estoque off.
+func (s *Service) applyStockWith(ctx context.Context, orders []*order.Order, r readCtx, ask stockAsk) (map[shared.OrderItemID]bool, error) {
+	available := map[shared.OrderItemID]bool{}
+	if !r.facts.StockEnabled {
+		return available, nil
 	}
 	for _, o := range orders {
 		items := o.StockUndecided()
@@ -168,15 +183,18 @@ func (s *Service) applyStock(ctx context.Context, orders []*order.Order, r readC
 		for i, it := range items {
 			reqs[i] = stockRequest(it)
 		}
-		ok, err := s.d.Stock.Available(ctx, reqs)
+		ok, err := ask(ctx, reqs)
 		if err != nil {
-			return fmt.Errorf("stock available for order %s: %w", o.ID(), err)
+			return nil, fmt.Errorf("stock available for order %s: %w", o.ID(), err)
 		}
-		available := make(map[shared.OrderItemID]bool, len(items))
+		if len(ok) != len(reqs) {
+			return nil, fmt.Errorf("stock available for order %s: %d answers for %d items", o.ID(), len(ok), len(reqs))
+		}
+		mine := make(map[shared.OrderItemID]bool, len(items))
 		for i, it := range items {
-			available[it.ID()] = ok[i]
+			mine[it.ID()], available[it.ID()] = ok[i], ok[i]
 		}
-		o.ApplyStockAvailability(available, r.today)
+		o.ApplyStockAvailability(mine, r.today)
 	}
-	return nil
+	return available, nil
 }
