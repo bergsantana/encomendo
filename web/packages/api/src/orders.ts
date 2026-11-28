@@ -35,6 +35,10 @@ export type ChangedOrder = Schemas['ChangedOrder']
 export type AdvanceRequest = Schemas['AdvanceRequest']
 /** MoveItemRequest moves one order item along its lifecycle. */
 export type MoveItemRequest = Schemas['MoveItemRequest']
+/** StockDefectRequest is the body of "Com defeito" on an item reserved from stock: "O que houve?" and the order's `version`. */
+export type StockDefectRequest = Schemas['StockDefectRequest']
+/** StockState is a stock item's decision when its order was released: reserved, out of stock or not used. */
+export type StockState = Schemas['StockState']
 /** PaymentRequest is the body of recording a payment by hand. */
 export type PaymentRequest = Schemas['PaymentRequest']
 /** VoidPaymentRequest is the body of voiding a payment. */
@@ -149,6 +153,17 @@ export function releaseOrder(client: HttpClient, orderId: string, body: OrderVer
 /** moveOrderItem calls POST …/items/{itemId}/move; `itemId` is the order's item, not the catalog's. */
 export function moveOrderItem(client: HttpClient, orderId: string, itemId: string, body: MoveItemRequest): Promise<Order> {
   return client.post<Order>(orderPath(orderId, `/items/${encodeURIComponent(itemId)}/move`), body)
+}
+
+/**
+ * recordStockDefect calls POST …/items/{itemId}/stock-defect ("Com defeito" on
+ * a reserved item; owner and admin). One unit leaves the stock with the note.
+ * The answer is the order after it: the item is still `reserved` when another
+ * unit was available, otherwise it is `out_of_stock` and goes to Compras. An
+ * item that is not reserved throws `invalid_item_move`.
+ */
+export function recordStockDefect(client: HttpClient, orderId: string, itemId: string, body: StockDefectRequest): Promise<Order> {
+  return client.post<Order>(orderPath(orderId, `/items/${encodeURIComponent(itemId)}/stock-defect`), body)
 }
 
 /** useBackupSupplier calls POST …/items/{itemId}/use-backup-supplier ("Usar o fornecedor reserva"). */

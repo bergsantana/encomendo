@@ -93,6 +93,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'receiving:write' },
       },
       {
+        // Every role reads the board; `production:write` shows the moves. Produção off is its own state on the screen.
+        path: 'producao',
+        name: 'production',
+        component: () => import('../features/producao/views/ProducaoPage.vue'),
+        meta: { permission: 'order:read' },
+      },
+      {
         // Every role reads the stock; `inventory:adjust` shows the actions. Estoque off is its own state on the screen.
         path: 'estoque',
         name: 'stock',

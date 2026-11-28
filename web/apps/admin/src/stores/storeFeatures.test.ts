@@ -65,4 +65,14 @@ describe('the store features', () => {
     expect(features.stockEnabled).toBe(false)
     expect(features.productionEnabled).toBe(true)
   })
+
+  it('stops offering Produção once a call says it is off', () => {
+    const features = useStoreFeaturesStore()
+    features.apply({ stockEnabled: true, productionEnabled: true, timeZone: 'America/Sao_Paulo' })
+
+    features.productionTurnedOff()
+
+    expect(features.productionEnabled).toBe(false)
+    expect(features.stockEnabled).toBe(true)
+  })
 })

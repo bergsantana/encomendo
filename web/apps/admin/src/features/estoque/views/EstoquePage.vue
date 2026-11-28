@@ -85,14 +85,30 @@ const tab = computed<EstoqueTab>({
 })
 
 // Every time a tab is shown it reads its own data again: another device may have changed the stock meanwhile.
+// Hoje's "Estoque baixo" opens Itens on that filter (`?filter=low`), and its "Repor estoque" also names the item (`?repor=`).
 watch(
   tab,
-  (shown) => {
+  async (shown) => {
     sheet.value = null
-    void (shown === 'itens' ? store.open() : store.openCount())
+    if (shown !== 'itens') {
+      void store.openCount()
+      return
+    }
+    if (route.query.filter === 'low') filter.value = 'low'
+    await store.open()
+    await openRestockFromLink()
   },
   { immediate: true },
 )
+
+/** openRestockFromLink opens "Repor estoque" for the item `?repor=` names, once the list is read, and forgets the link so a reload does not open it again. */
+async function openRestockFromLink(): Promise<void> {
+  const wanted = route.query.repor
+  if (typeof wanted !== 'string' || !canAdjust.value) return
+  const found = items.value.find((candidate) => candidate.id === wanted)
+  await router.replace({ name: 'stock', query: route.query.filter === 'low' ? { filter: 'low' } : {} })
+  if (found !== undefined) openRestock(found)
+}
 
 function closeSheet(): void {
   if (sheet.value?.kind === 'movements') store.closeMovements()

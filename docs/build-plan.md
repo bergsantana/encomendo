@@ -26,10 +26,10 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 3.5 | Android shell | 4 | 6 | In progress: ADR 0029 accepted, every existing admin screen at phone size, and the Capacitor shell built; the release-build check and the device walkthrough remain |
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
-| 6 | Inventory and production | 6 | 9 | In progress: the domain, migrations, app layer, every M6 endpoint and the daily check worker are merged, with the Estoque screen; Produção and the M6 parts of the other screens are next (`docs/plans/m6-inventory-production.md`, ADR 0032) |
+| 6 | Inventory and production | 7 | 9 | In progress: everything is built and merged, the screens included; the real-stack check at desktop and phone size and the Android shell walkthrough remain (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 0 | 13 | Not started |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **96** | **128** | **75%** |
+|   | **All milestones** | **97** | **128** | **about 76%** (75.8%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -273,7 +273,7 @@ Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR
 
 ### Web
 
-- [ ] Estoque (list, adjust, movements, low-stock) and Produção (board, stages, capacity)
+- [x] Estoque (list, adjust, movements, low-stock) and Produção (board, stages, capacity) (steps 6.15–6.17: `features/estoque` in #103, `features/producao` with Semanas and the stage and capacity settings, and the M6 parts of Catálogo, Compras, Receber itens, the order screen and Hoje)
 
 ### Phone (the web admin at phone size, opened by the Android shell; ADR 0029)
 

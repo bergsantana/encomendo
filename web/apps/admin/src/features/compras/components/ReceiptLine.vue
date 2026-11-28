@@ -3,20 +3,22 @@
  * ReceiptLine is one line of Receber itens: "{qtd}× {item}", its choices and
  * "Pedido P-0231", with two large buttons, "Tudo certo" and "Com defeito".
  * A checked line offers "Foto do item" (up to 2); a defective one also asks
- * "O que houve?", which "Salvar recebimento" requires. Pressing the same
+ * "O que houve?", which "Salvar recebimento" requires. A line bought for the
+ * stock says "Para o estoque" instead of the order, and a line flagged "Avisar o
+ * fornecedor" that the API allows to keep offers "Guardar no estoque" beside
+ * "Tudo certo". Pressing the same
  * button again takes the check back. It sends nothing: the screen's store
  * keeps the checks, the notes and the photos.
  */
-import type { ToReceiveLine } from '@encomendo/api'
-import { BaseButton, IconAlertTriangle, IconCheck } from '@encomendo/ui'
-import { useId } from 'vue'
+import { BaseButton, IconAlertTriangle, IconCheck, StatusBadge } from '@encomendo/ui'
+import { computed, useId } from 'vue'
 
-import { choicesText } from '../labels'
-import type { EntryMark } from '../receipt'
+import { choicesText, forStockLabel } from '../labels'
+import { type EntryMark, isRestock, type ReceivableLine } from '../receipt'
 import PhotoPicker from './PhotoPicker.vue'
 
-defineProps<{
-  line: ToReceiveLine
+const props = defineProps<{
+  line: ReceivableLine
   /** mark is what was said about this line, or null while it is unchecked. */
   mark: EntryMark | null
   /** noteError asks for the defect's note ("Conte o que houve com {item}."), or is null. */
@@ -28,12 +30,17 @@ defineProps<{
 
 const emit = defineEmits<{
   check: [check: 'ok' | 'defective']
+  keep: []
   note: [text: string]
   addPhotos: [files: File[]]
   removePhoto: [photoId: number]
 }>()
 
 const noteId = useId()
+/** canKeep is "Guardar no estoque": only a line of a pedido de compra the API flagged as allowed. */
+const canKeep = computed(() => !isRestock(props.line) && props.line.keepInStockAllowed === true)
+const kept = computed(() => props.mark?.check === 'ok' && props.mark.keepInStock === true)
+const okOnly = computed(() => props.mark?.check === 'ok' && !kept.value)
 </script>
 
 <template>
@@ -47,25 +54,49 @@ const noteId = useId()
     >
       {{ choicesText(line.choices) }}
     </p>
-    <p class="muted">
+    <StatusBadge
+      v-if="isRestock(line)"
+      :label="forStockLabel"
+      phase="sourcing"
+    />
+    <p
+      v-else
+      class="muted"
+    >
       Pedido <span class="enc-code">{{ line.orderNumber }}</span>
     </p>
 
     <div class="checks">
       <BaseButton
         class="check"
-        :class="{ chosen: mark?.check === 'ok' }"
+        :class="{ chosen: okOnly }"
         :disabled="locked"
-        :aria-pressed="mark?.check === 'ok'"
+        :aria-pressed="okOnly"
         :aria-label="`Tudo certo: ${line.name}`"
         @click="emit('check', 'ok')"
       >
         <IconCheck
-          v-if="mark?.check === 'ok'"
+          v-if="okOnly"
           :size="24"
           aria-hidden="true"
         />
         Tudo certo
+      </BaseButton>
+      <BaseButton
+        v-if="canKeep"
+        class="check"
+        :class="{ chosen: kept }"
+        :disabled="locked"
+        :aria-pressed="kept"
+        :aria-label="`Guardar no estoque: ${line.name}`"
+        @click="emit('keep')"
+      >
+        <IconCheck
+          v-if="kept"
+          :size="24"
+          aria-hidden="true"
+        />
+        Guardar no estoque
       </BaseButton>
       <BaseButton
         class="check"

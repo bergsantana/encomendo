@@ -7,15 +7,20 @@
  * situation: its pedido de compra ("C-0012", a link for the roles that buy)
  * and "Prazo do fornecedor {data}"; its actions are "Ver em Compras" while it
  * is "A comprar" and "Receber itens" once it was sent, for the roles that
- * receive. On the phone each item is a card. Everything shown is the API's.
+ * receive. A stock item the stock could not give shows the badge "Sem estoque"
+ * with why, and a reserved one offers "Com defeito" to `order:manage`. With
+ * Produção on, an in-house item shows its stage and responsável from the
+ * board's job, and "Ver em Produção"; the board moves it, so its move buttons
+ * are only what the API still allows. On the phone each item is a card.
+ * Everything shown is the API's.
  */
-import type { OrderPurchase } from '@encomendo/api'
-import { StatusBadge } from '@encomendo/ui'
+import type { OrderPurchase, ProductionJobState } from '@encomendo/api'
+import { BaseButton, StatusBadge } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { formatCivilDate, formatMoney } from '../../../format'
-import { type ItemCheck, type ItemStatus, itemStatusLabel, itemTone, type OrderItem, sourcingLabel } from '../labels'
+import { type ItemCheck, type ItemStatus, itemStatusLabel, itemTone, jobLabel, type OrderItem, outOfStockHint, outOfStockLabel, sourcingLabel } from '../labels'
 import ItemMoveMenu from './ItemMoveMenu.vue'
 
 const props = defineProps<{
@@ -29,10 +34,17 @@ const props = defineProps<{
   canBuy: boolean
   /** canReceive is `receiving:write`: "Receber itens" is offered. */
   canReceive: boolean
+  /** canDefect is `order:manage`: "Com defeito" is offered on a reserved item. */
+  canDefect: boolean
+  /** production is whether the store uses Produção própria. */
+  production: boolean
+  /** jobs are the board's jobs of the in-house items, by order item: their stage and responsável. */
+  jobs: Readonly<Record<string, ProductionJobState>>
 }>()
 
 const emit = defineEmits<{
   move: [itemId: string, to: ItemStatus, check?: ItemCheck]
+  defect: [itemId: string]
 }>()
 
 const showCost = computed(() => props.items.some((item) => item.cost !== undefined))
@@ -52,6 +64,13 @@ function isBought(item: OrderItem): boolean {
 }
 
 const sentStatuses: readonly ItemStatus[] = ['sent_to_supplier', 'in_transit']
+
+/** situation is the word of an item's "Situação": with Produção on, an in-house item's stage (Na fila, the stage's name, Pronto) until it is installed. */
+function situation(item: OrderItem): string {
+  const job = props.jobs[item.id]
+  if (props.production && item.sourcingMode === 'in_house' && job !== undefined && item.status !== 'installed') return jobLabel(job)
+  return itemStatusLabel(item.status, item.sourcingMode)
+}
 </script>
 
 <template>
@@ -118,9 +137,21 @@ const sentStatuses: readonly ItemStatus[] = ['sent_to_supplier', 'in_transit']
           </td>
           <td data-label="Situação">
             <StatusBadge
-              :label="itemStatusLabel(item.status, item.sourcingMode)"
+              :label="situation(item)"
               :phase="itemTone(item.status)"
             />
+            <template v-if="item.stockState === 'out_of_stock' && item.sourcingMode === 'stock'">
+              <StatusBadge
+                class="stock-badge"
+                :label="outOfStockLabel"
+                phase="sourcing"
+              />
+              <span class="muted purchase">{{ outOfStockHint }}</span>
+            </template>
+            <span
+              v-if="production && item.status !== 'installed' && jobs[item.id]?.assignee"
+              class="muted purchase"
+            >Responsável: {{ jobs[item.id]?.assignee?.name }}</span>
             <template v-if="isBought(item) && lines[item.id]">
               <span
                 v-if="lines[item.id]?.number"
@@ -175,6 +206,22 @@ const sentStatuses: readonly ItemStatus[] = ['sent_to_supplier', 'in_transit']
             >
               Receber itens
             </RouterLink>
+            <RouterLink
+              v-if="production && item.sourcingMode === 'in_house' && item.status !== 'installed'"
+              class="link-button"
+              :to="{ name: 'production' }"
+              :aria-label="`Ver em Produção: ${item.name}`"
+            >
+              Ver em Produção
+            </RouterLink>
+            <BaseButton
+              v-if="canDefect && item.status === 'reserved'"
+              :disabled="busy"
+              :aria-label="`Com defeito: ${item.name}`"
+              @click="emit('defect', item.id)"
+            >
+              Com defeito
+            </BaseButton>
             <ItemMoveMenu
               v-if="canMove"
               :item="item"
@@ -228,6 +275,9 @@ tbody th {
 .supplier,
 .purchase {
   display: block;
+}
+.stock-badge {
+  margin-left: 4px;
 }
 .link-button {
   display: inline-flex;

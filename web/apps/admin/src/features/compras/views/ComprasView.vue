@@ -34,6 +34,10 @@ const {
   sent,
   copyStatus,
   cardError,
+  removing,
+  removeBusy,
+  removeError,
+  removedNotice,
   truncated,
   orders,
   ordersFilter,
@@ -133,6 +137,13 @@ function openSupplier(supplier: Supplier | null): void {
         :card-error="cardError"
         :truncated="truncated"
         :purchase-before-deposit="purchaseBeforeDeposit"
+        :removing="removing"
+        :remove-busy="removeBusy"
+        :remove-error="removeError"
+        :removed-notice="removedNotice"
+        @ask-remove="store.askRemove($event)"
+        @confirm-remove="store.confirmRemove()"
+        @cancel-remove="store.cancelRemove()"
         @pick="(orderItemId, picked, supplierId) => store.setPicked(supplierId, orderItemId, picked)"
         @toggle-preview="store.togglePreview($event)"
         @send="store.send($event)"

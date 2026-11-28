@@ -4,24 +4,28 @@
  * client's order, "Precisa chegar até", "Previsto" and "Situação", with
  * "Pode atrasar" on a line the forecast pushes past its limit. "Custo (por
  * unidade)" and "Preço pago (por unidade)" are columns only when the API sent
- * them, which is for the owner alone. Dates and alerts are the API's. On the
+ * them, which is for the owner alone. A line bought for the stock shows the
+ * badge "Estoque" in "Pedido", and no deadline or forecast (it serves no order). Dates and alerts are the API's. On the
  * phone each line is a card.
  */
-import type { PurchaseLine } from '@encomendo/api'
+import type { PurchaseLine, PurchaseRestockLine } from '@encomendo/api'
 import { IconAlertTriangle, StatusBadge } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import AlertBadge from '../../../components/AlertBadge.vue'
 import { formatCivilDate, formatMoney } from '../../../format'
-import { choicesText, lineAlert, lineStatusLabel, lineTone } from '../labels'
+import { choicesText, lineAlert, lineStatusLabel, lineTone, stockBadge } from '../labels'
 
 const props = defineProps<{
   lines: readonly PurchaseLine[]
+  /** restockLines are the lines bought for the stock, after the items of orders. */
+  restockLines?: readonly PurchaseRestockLine[]
 }>()
 
-const showCost = computed(() => props.lines.some((line) => line.cost !== undefined))
-const showPaid = computed(() => props.lines.some((line) => line.paidCost !== undefined && line.paidCost !== null))
+const stockLines = computed(() => props.restockLines ?? [])
+const showCost = computed(() => [...props.lines, ...stockLines.value].some((line) => line.cost !== undefined))
+const showPaid = computed(() => [...props.lines, ...stockLines.value].some((line) => line.paidCost !== undefined && line.paidCost !== null))
 
 function day(value: string | null): string {
   return value === null ? '—' : formatCivilDate(value)
@@ -121,6 +125,60 @@ function day(value: string | null): string {
           </span>
           <StatusBadge
             v-else
+            :label="lineStatusLabel(line.status)"
+            :phase="lineTone(line.status)"
+          />
+        </td>
+        <td
+          v-if="showCost"
+          data-label="Custo (por unidade)"
+          class="enc-number"
+        >
+          {{ line.cost ? formatMoney(line.cost.cents, line.cost.currency) : '—' }}
+        </td>
+        <td
+          v-if="showPaid"
+          data-label="Preço pago (por unidade)"
+          class="enc-number"
+        >
+          {{ line.paidCost ? formatMoney(line.paidCost.cents, line.paidCost.currency) : '—' }}
+        </td>
+      </tr>
+      <tr
+        v-for="line in stockLines"
+        :key="line.id"
+      >
+        <th scope="row">
+          {{ line.name }}
+          <span
+            v-if="line.choices.length > 0"
+            class="muted"
+          >{{ choicesText(line.choices) }}</span>
+          <span
+            v-if="line.checkNote"
+            class="muted"
+          >{{ line.checkNote }}</span>
+        </th>
+        <td
+          data-label="Qtd"
+          class="enc-number"
+        >
+          {{ line.quantity }}
+        </td>
+        <td data-label="Pedido">
+          <StatusBadge
+            :label="stockBadge"
+            phase="sourcing"
+          />
+        </td>
+        <td data-label="Precisa chegar até">
+          —
+        </td>
+        <td data-label="Previsto">
+          {{ day(line.promisedDate) }}
+        </td>
+        <td data-label="Situação">
+          <StatusBadge
             :label="lineStatusLabel(line.status)"
             :phase="lineTone(line.status)"
           />

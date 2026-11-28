@@ -1,4 +1,4 @@
-import type { HistoryEntry, Item, ItemSummary, Kit, KitSummary, Order, OrderPurchase, Quote } from '@encomendo/api'
+import type { HistoryEntry, Item, ItemSummary, Kit, KitSummary, Order, OrderPurchase, ProductionJobState, Quote } from '@encomendo/api'
 import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
 
@@ -161,7 +161,11 @@ export interface OrderState {
   history: HistoryEntry[]
   /** purchases is what purchasing knows of the order's bought items. */
   purchases: OrderPurchase[]
-  /** answers override what a write answers, by name: advance, release, move, backup, payment, void, date, tracking, cancel, change. */
+  /** production is whether the store uses Produção própria: the settings say so, and the order reads the board's jobs of its in-house items. */
+  production: boolean
+  /** jobs are what `getOrderProductionJobs` answers. */
+  jobs: ProductionJobState[]
+  /** answers override what a write answers, by name: advance, release, move, defect, backup, payment, void, date, tracking, cancel, change. */
   answers: Partial<Record<string, () => Response | Promise<Response>>>
   calls: Record<string, Call[]>
   /** timeZone is the store's. */
@@ -170,7 +174,7 @@ export interface OrderState {
 
 /** newOrderState starts the handlers of one order. */
 export function newOrderState(order: Order): OrderState {
-  return { order, history: [], purchases: [], answers: {}, calls: {}, timeZone: 'America/Sao_Paulo' }
+  return { order, history: [], purchases: [], production: false, jobs: [], answers: {}, calls: {}, timeZone: 'America/Sao_Paulo' }
 }
 
 /**
@@ -189,10 +193,12 @@ export function serveOrder(server: SetupServer, state: OrderState): void {
   const current = () => HttpResponse.json(state.order)
   server.use(
     http.get('*/readyz', () => HttpResponse.json({ status: 'ok' })),
-    http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem, { timeZone: state.timeZone }))),
+    http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem, { timeZone: state.timeZone, productionEnabled: state.production }))),
     http.get('*/api/v1/admin/orders/:id', () => HttpResponse.json(state.order)),
     http.get('*/api/v1/admin/orders/:id/history', () => HttpResponse.json({ items: state.history })),
     http.get('*/api/v1/admin/purchasing/orders/:id/lines', () => HttpResponse.json({ items: state.purchases })),
+    http.get('*/api/v1/admin/production/orders/:id/jobs', () => HttpResponse.json({ jobs: state.jobs })),
+    http.post('*/api/v1/admin/orders/:id/items/:itemId/stock-defect', ({ request }) => write('defect', request, current)),
     http.post('*/api/v1/admin/orders/:id/advance', ({ request }) => write('advance', request, current)),
     http.post('*/api/v1/admin/orders/:id/release', ({ request }) => write('release', request, current)),
     http.post('*/api/v1/admin/orders/:id/items/:itemId/move', ({ request }) => write('move', request, current)),

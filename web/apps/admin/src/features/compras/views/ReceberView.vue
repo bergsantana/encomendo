@@ -20,8 +20,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import PhotoPicker from '../components/PhotoPicker.vue'
 import ReceiptLine from '../components/ReceiptLine.vue'
-import { backToBuyMessage, completedOrderMessage } from '../labels'
-import { entryKey, invoiceTarget, receivableLines } from '../receipt'
+import { backToBuyMessage, completedOrderMessage, receiptStockMessages } from '../labels'
+import { entryKey, invoiceTarget, isRestock, type ReceivableLine, receivableLines } from '../receipt'
 import { useComprasStore } from '../store'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -60,13 +60,15 @@ const sections = computed<Section[]>(() => {
   if (answer === null) return []
   const words = query.value.trim().toLowerCase()
   const matches = (...texts: string[]) => words === '' || texts.some((text) => text.toLowerCase().includes(words))
+  // A restock line names no order, so only its item can match; "all" keeps every line of a group the search found by its C-number or supplier.
+  const matchingLines = (lines: ReceivableLine[], all: boolean) => (all ? lines : lines.filter((line) => matches(line.name, ...(isRestock(line) ? [] : [line.orderNumber]))))
   const groups = only.value === null ? answer.groups : answer.groups.filter((group) => group.supplierOrderId === only.value)
   const found: Section[] = groups.map((group) => ({
     key: group.supplierOrderId,
     title: `${group.number} · ${group.supplierName}`,
-    lines: matches(group.number, group.supplierName) ? group.lines : group.lines.filter((line) => matches(line.name, line.orderNumber)),
+    lines: matchingLines([...group.lines, ...(group.restockLines ?? [])], matches(group.number, group.supplierName)),
   }))
-  if (only.value === null) found.push({ key: 'counter', title: 'Comprados sem pedido de compra', lines: answer.toBuy.filter((line) => matches(line.name, line.orderNumber)) })
+  if (only.value === null) found.push({ key: 'counter', title: 'Comprados sem pedido de compra', lines: matchingLines([...answer.toBuy, ...(answer.restockToBuy ?? [])], false) })
   return found.filter((section) => section.lines.length > 0)
 })
 </script>
@@ -105,6 +107,12 @@ const sections = computed<Section[]>(() => {
         :key="item.orderItemId"
       >
         {{ backToBuyMessage(item.name) }}
+      </p>
+      <p
+        v-for="message in receiptStockMessages(receipt)"
+        :key="message"
+      >
+        {{ message }}
       </p>
       <p
         v-for="done in receipt.completedOrders"
@@ -178,6 +186,7 @@ const sections = computed<Section[]>(() => {
               :photo-error="photoErrors[entryKey(line)] ?? null"
               :locked="saving"
               @check="store.check(entryKey(line), $event)"
+              @keep="store.check(entryKey(line), 'ok', true)"
               @note="store.setNote(entryKey(line), $event)"
               @add-photos="store.addPhotos(entryKey(line), $event)"
               @remove-photo="store.removePhoto(entryKey(line), $event)"

@@ -33,6 +33,7 @@ function serve(current: TenantSettings = settingsUsing(encomendaMontagem)) {
     todayHandler(),
     http.get('*/api/v1/admin/settings', () => HttpResponse.json(current)),
     http.get('*/api/v1/admin/status-workflows', () => HttpResponse.json({ items: workflows })),
+    http.get('*/api/v1/admin/production/stages', () => HttpResponse.json({ stages: [{ id: '0190f3c4-5e1a-7b2c-8d3e-0000000000c1', name: 'Em produção' }], version: 0 })),
   )
 }
 
@@ -304,6 +305,7 @@ describe('the store defaults', () => {
     expect(body).toEqual({
       stockEnabled: true,
       productionEnabled: false,
+      weeklyCapacity: null,
       purchaseBeforeDeposit: true,
       depositPercent: 30,
       assemblyDays: 4,

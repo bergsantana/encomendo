@@ -29,6 +29,8 @@ export type SupplierOrder = Schemas['SupplierOrder']
 export type SupplierOrderState = Schemas['SupplierOrderState']
 /** PurchaseLine is one line of a pedido de compra. */
 export type PurchaseLine = Schemas['PurchaseLine']
+/** PurchaseRestockLine is a line of a pedido de compra bought for the stock (badge "Estoque"); it names no order and no client. */
+export type PurchaseRestockLine = Schemas['PurchaseRestockLine']
 /** PurchaseLineStatus is where a line is: sent, in transit, received, defective or cancelled. */
 export type PurchaseLineStatus = Schemas['PurchaseLineStatus']
 /** PromisedDateRequest is the supplier's promised date, with per-line overrides, and the version read. */

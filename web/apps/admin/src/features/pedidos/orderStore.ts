@@ -10,9 +10,12 @@ import {
   newIdempotencyKey,
   type Order,
   orderHistory,
+  orderProductionJobs,
   type OrderPurchase,
   orderPurchases,
+  type ProductionJobState,
   recordPayment,
+  recordStockDefect,
   releaseOrder,
   sendTrackingLink,
   useBackupSupplier,
@@ -25,12 +28,16 @@ import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
 import { formatCivilDate, formatMoney } from '../../format'
 import type { PaymentKind, PaymentMethod } from '../../paymentLabels'
-import { type Handover, type ItemCheck, type ItemStatus, itemStatusLabel } from './labels'
+import { type Handover, type ItemCheck, type ItemStatus, defectNoteMessage, itemStatusLabel, stockDefectReserved, stockDefectToBuy } from './labels'
 import { openWhatsapp } from '../../openLink'
 
 const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'
 /** movedByPurchasingMessage is the refusal of a manual move of a bought item (`item_moved_by_purchasing`, ADR 0031). */
 const movedByPurchasingMessage = 'Este item é movido por Compras. Use Compras ou Receber itens.'
+/** movedByProductionMessage is the refusal of a manual move of an in-house item the board moves (`item_moved_by_production`, ADR 0032). */
+const movedByProductionMessage = 'Este item é movido pela Produção. Use o quadro de Produção.'
+/** notReservedMessage is the refusal of "Registrar defeito" on an item that is no longer reserved from stock; not in the design document. */
+const notReservedMessage = 'Este item não está mais reservado do estoque. Recarregue para ver a situação atual.'
 const historySize = 50
 
 /** PaymentInput is what "Registrar pagamento" sends, with the amount already in cents. */
@@ -76,6 +83,11 @@ export const useOrderStore = defineStore('order', () => {
 
   /** purchases is what purchasing knows of the bought items, by order item; items made in house have none. */
   const purchases = shallowRef<Readonly<Record<string, OrderPurchase>>>({})
+
+  /** production says whether the store uses Produção própria; only then the order reads the board's jobs. */
+  const production = ref(false)
+  /** jobs are the production jobs of the in-house items, by order item: their stage and responsável. */
+  const jobs = shallowRef<Readonly<Record<string, ProductionJobState>>>({})
 
   const history = shallowRef<HistoryEntry[]>([])
   const historyCursor = ref<string | undefined>(undefined)
@@ -123,9 +135,22 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /** readJobs reads the stage and the responsável of the in-house items. Like the purchases, a failed read only shows less. */
+  async function readJobs(orderId: string): Promise<void> {
+    if (!production.value) return
+    try {
+      const answer = await orderProductionJobs(api, orderId)
+      if (order.value?.id === orderId) jobs.value = Object.fromEntries(answer.jobs.map((job) => [job.orderItemId, job]))
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+    }
+  }
+
   function reset(): void {
     order.value = null
     purchases.value = {}
+    jobs.value = {}
+    production.value = false
     loadError.value = null
     notice.value = null
     whatsappUrl.value = null
@@ -153,6 +178,7 @@ export const useOrderStore = defineStore('order', () => {
       if (mine !== openRead) return
       order.value = read
       timeZone.value = settings?.timeZone
+      production.value = settings?.productionEnabled === true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
       loadError.value = errorMessage(failure, { not_found: 'Pedido não encontrado.' })
@@ -160,7 +186,7 @@ export const useOrderStore = defineStore('order', () => {
     } finally {
       loading.value = false
     }
-    await Promise.all([readHistory(undefined), readPurchases(orderId)])
+    await Promise.all([readHistory(undefined), readPurchases(orderId), readJobs(orderId)])
   }
 
   /** reload reads the open order again ("Recarregar"), dropping every message. */
@@ -182,7 +208,11 @@ export const useOrderStore = defineStore('order', () => {
    * `own` is the screen's wording for the codes it expects. It resolves
    * whether the write worked.
    */
-  async function act<T>(write: () => Promise<T>, take: (answer: T) => Order, options: { inDialog?: boolean; own?: Partial<Record<string, string>> } = {}): Promise<boolean> {
+  async function act<T>(
+    write: () => Promise<T>,
+    take: (answer: T) => Order,
+    options: { inDialog?: boolean; own?: Partial<Record<string, string>>; stale?: readonly string[] } = {},
+  ): Promise<boolean> {
     busy.value = true
     error.value = null
     whatsappUrl.value = null
@@ -194,10 +224,11 @@ export const useOrderStore = defineStore('order', () => {
       order.value = take(answer)
       void readHistory(undefined)
       void readPurchases(order.value.id)
+      void readJobs(order.value.id)
       return true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
-      conflict.value = failure.code === 'version_conflict'
+      conflict.value = failure.code === 'version_conflict' || (options.stale?.includes(failure.code) ?? false)
       const message = errorMessage(failure, { version_conflict: conflictMessage, ...options.own })
       // A conflict is shown on the page with "Recarregar", even from a dialog: every retry would send the same stale version.
       if (options.inDialog === true && !conflict.value) dialogError.value = message
@@ -257,12 +288,33 @@ export const useOrderStore = defineStore('order', () => {
     const moved = await act(
       () => moveOrderItem(api, current.id, itemId, { to, version: current.version, ...(check === undefined ? {} : { check }) }),
       (answer) => answer,
-      { own: { item_moved_by_purchasing: movedByPurchasingMessage } },
+      { own: { item_moved_by_purchasing: movedByPurchasingMessage, item_moved_by_production: movedByProductionMessage } },
     )
     if (!moved || check !== 'defective') return moved
     const back = order.value?.items.find((item) => item.id === itemId)
     if (back !== undefined) notice.value = `${back.name} voltou para ${itemStatusLabel(back.status, back.sourcingMode)}.`
     return moved
+  }
+
+  /**
+   * recordDefect is "Com defeito" on an item reserved from stock (owner and
+   * admin): one unit leaves the stock with the note. The answer says whether
+   * another unit was reserved or the item went to Compras as "Sem estoque", and
+   * the notice says which.
+   */
+  async function recordDefect(itemId: string, note: string): Promise<boolean> {
+    const current = currentOrder()
+    notice.value = null
+    const done = await act(() => recordStockDefect(api, current.id, itemId, { note, version: current.version }), (answer) => answer, {
+      inDialog: true,
+      own: { invalid_item_move: notReservedMessage, invalid: defectNoteMessage(current.items.find((candidate) => candidate.id === itemId)?.name ?? 'o item') },
+      // The item is no longer where the screen says: the same way out as a stale version, "Recarregar".
+      stale: ['invalid_item_move'],
+    })
+    if (!done) return false
+    const item = order.value?.items.find((candidate) => candidate.id === itemId)
+    if (item !== undefined) notice.value = item.stockState === 'reserved' ? stockDefectReserved(item.name) : stockDefectToBuy(item.name)
+    return true
   }
 
   /** switchSupplier moves a bought item to its backup supplier ("Usar o fornecedor reserva"). */
@@ -439,11 +491,14 @@ export const useOrderStore = defineStore('order', () => {
     historyLoading,
     historyError,
     purchases,
+    production,
+    jobs,
     open,
     reload,
     loadMoreHistory,
     advance,
     moveItem,
+    recordDefect,
     switchSupplier,
     pay,
     annul,

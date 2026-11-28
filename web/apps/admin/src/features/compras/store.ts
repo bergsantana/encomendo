@@ -14,7 +14,9 @@ import {
   recordPaidPrices,
   recordPromisedDate,
   recordReceipt,
+  removeRestockLine,
   replaceSupplier,
+  type RestockLine,
   resolveNotice,
   sendSupplierOrder,
   type SentSupplierOrder,
@@ -23,13 +25,13 @@ import {
   supplierItems,
   type SupplierOrder,
   supplierOrder as readSupplierOrder,
+  type SupplierOrderRequest,
   type SupplierOrderSummary,
   supplierOrders,
   toBuy,
   type ToBuySupplier,
   type ToReceive,
   toReceive as readToReceive,
-  type ToReceiveLine,
   undoSupplierOrder,
   uploadReceiptPhoto,
 } from '@encomendo/api'
@@ -55,6 +57,7 @@ import {
   receiptPhotoMessage,
   receivedMessage,
   receiveClosedMessage,
+  restockRemoved,
   totalPhotoLimitMessage,
 } from './labels'
 import {
@@ -65,6 +68,7 @@ import {
   invoicePhotoLimit,
   itemPhotoLimit,
   photoCount,
+  type ReceivableLine,
   receivableLines,
   type ReceiptPhoto,
   totalPhotoLimit,
@@ -179,6 +183,18 @@ export const useComprasStore = defineStore('compras', () => {
     return (supplier?.items ?? []).map((item) => item.orderItemId).filter((id) => !unchecked.value.has(id))
   }
 
+  /** pickedRestockIds are the supplier's restock lines whose box is on. */
+  function pickedRestockIds(supplierId: string): string[] {
+    const supplier = suppliers.value.find((candidate) => candidate.supplierId === supplierId)
+    return (supplier?.restockLines ?? []).map((line) => line.lineId).filter((id) => !unchecked.value.has(id))
+  }
+
+  /** requestFor is the body of a preview or a send: the checked items and the checked restock lines. A restock id is only sent when there is one. */
+  function requestFor(supplierId: string): SupplierOrderRequest {
+    const restockLineIds = pickedRestockIds(supplierId)
+    return { supplierId, orderItemIds: pickedIds(supplierId), ...(restockLineIds.length === 0 ? {} : { restockLineIds }) }
+  }
+
   async function readToBuy(): Promise<void> {
     const read = ++toBuyRead
     toBuyLoading.value = true
@@ -190,7 +206,7 @@ export const useComprasStore = defineStore('compras', () => {
       truncated.value = answer.truncated
       toBuyLoaded.value = true
       // A pick of an item that left the list is forgotten, so the set cannot grow forever.
-      const here = new Set(answer.suppliers.flatMap((supplier) => supplier.items.map((item) => item.orderItemId)))
+      const here = new Set(answer.suppliers.flatMap((supplier) => [...supplier.items.map((item) => item.orderItemId), ...(supplier.restockLines ?? []).map((line) => line.lineId)]))
       unchecked.value = new Set([...unchecked.value].filter((id) => here.has(id)))
     } catch (failure) {
       if (read === toBuyRead) toBuyError.value = errorMessage(failureOf(failure))
@@ -219,6 +235,7 @@ export const useComprasStore = defineStore('compras', () => {
     toBuyError.value = null
     cardError.value = null
     copyStatus.value = null
+    removedNotice.value = null
     sent.value = null
     preview.value = null
     previewRead += 1
@@ -234,17 +251,61 @@ export const useComprasStore = defineStore('compras', () => {
     if (preview.value?.supplierId === supplierId) void readPreview(supplierId)
   }
 
+  // ---- "Remover" on a restock line ----
+
+  /** removing is the restock line "Remover" asks about; null while no question is open. */
+  const removing = shallowRef<RestockLine | null>(null)
+  const removeBusy = ref(false)
+  const removeError = ref<string | null>(null)
+  /** removedNotice is "Removido de Compras.", kept until the next action. */
+  const removedNotice = ref<string | null>(null)
+
+  /** askRemove opens "Remover {qtd}× {item} de Compras?". */
+  function askRemove(line: RestockLine): void {
+    removedNotice.value = null
+    removeError.value = null
+    removing.value = line
+  }
+
+  /** cancelRemove is "Voltar": the line stays. */
+  function cancelRemove(): void {
+    removing.value = null
+    removeError.value = null
+  }
+
+  /** confirmRemove removes the line from Compras. A line sent or removed meanwhile is refused, and the list is read again with it. */
+  async function confirmRemove(): Promise<boolean> {
+    const line = removing.value
+    if (line === null || removeBusy.value) return false
+    removeBusy.value = true
+    removeError.value = null
+    try {
+      await removeRestockLine(api, line.lineId)
+      removing.value = null
+      removedNotice.value = restockRemoved
+      await readToBuy()
+      return true
+    } catch (failure) {
+      const refused = failureOf(failure)
+      removeError.value = errorMessage(refused, { line_closed: lineClosedMessage })
+      if (refused.code === 'line_closed' || refused.code === 'not_found') void readToBuy()
+      return false
+    } finally {
+      removeBusy.value = false
+    }
+  }
+
   async function readPreview(supplierId: string): Promise<void> {
-    const ids = pickedIds(supplierId)
+    const body = requestFor(supplierId)
     const read = ++previewRead
     // Nothing is checked: there is no message to show, so the preview closes.
-    if (ids.length === 0) {
+    if (body.orderItemIds.length === 0 && (body.restockLineIds ?? []).length === 0) {
       preview.value = null
       return
     }
     preview.value = { supplierId, text: preview.value?.text ?? null, loading: true, error: null }
     try {
-      const answer = await previewSupplierOrder(api, { supplierId, orderItemIds: ids })
+      const answer = await previewSupplierOrder(api, body)
       if (read === previewRead) preview.value = { supplierId, text: answer.text, loading: false, error: null }
     } catch (failure) {
       if (read === previewRead) preview.value = { supplierId, text: null, loading: false, error: refusalOfSend(failureOf(failure)) }
@@ -265,7 +326,7 @@ export const useComprasStore = defineStore('compras', () => {
   }
 
   function refusalOfSend(failure: ApiError): string {
-    return errorMessage(failure, { item_not_to_buy: notToBuyMessage, order_closed: orderClosedMessage })
+    return errorMessage(failure, { item_not_to_buy: notToBuyMessage, order_closed: orderClosedMessage, line_closed: lineClosedMessage })
   }
 
   /**
@@ -275,10 +336,9 @@ export const useComprasStore = defineStore('compras', () => {
    * tap's user activation is gone. Resolves whether it was sent.
    */
   async function send(supplierId: string): Promise<boolean> {
-    const ids = pickedIds(supplierId)
+    const body = requestFor(supplierId)
     const supplier = suppliers.value.find((candidate) => candidate.supplierId === supplierId)
-    if (ids.length === 0 || supplier === undefined || sending.value) return false
-    const body = { supplierId, orderItemIds: ids }
+    if ((body.orderItemIds.length === 0 && (body.restockLineIds ?? []).length === 0) || supplier === undefined || sending.value) return false
     const text = JSON.stringify(body)
     if (sendKey === null || text !== sendBody) {
       sendKey = newIdempotencyKey()
@@ -303,7 +363,7 @@ export const useComprasStore = defineStore('compras', () => {
       const refused = failureOf(failure)
       cardError.value = { supplierId, message: refusalOfSend(refused) }
       // The picks are stale: the list is read again so the person sees what is still there.
-      if (refused.code === 'item_not_to_buy' || refused.code === 'order_closed') void readToBuy()
+      if (refused.code === 'item_not_to_buy' || refused.code === 'order_closed' || refused.code === 'line_closed') void readToBuy()
       return false
     } finally {
       sending.value = false
@@ -714,7 +774,7 @@ export const useComprasStore = defineStore('compras', () => {
     return readReceivable()
   }
 
-  function findLine(key: string): ToReceiveLine | undefined {
+  function findLine(key: string): ReceivableLine | undefined {
     return receivableLines(receivable.value).find((line) => entryKey(line) === key)
   }
 
@@ -723,16 +783,16 @@ export const useComprasStore = defineStore('compras', () => {
     marks.value = mark === null ? rest : { ...rest, [key]: mark }
   }
 
-  /** check says "Tudo certo" or "Com defeito" for a line; the same check again takes it back, with its note and photos. */
-  function check(key: string, value: ReceiptCheck): void {
+  /** check says "Tudo certo", "Guardar no estoque" (`keepInStock`, on top of ok) or "Com defeito" for a line; the same check again takes it back, with its note and photos. */
+  function check(key: string, value: ReceiptCheck, keepInStock = false): void {
     receipt.value = null
     saveError.value = null
     const mark = marks.value[key]
-    if (mark?.check === value) {
+    if (mark?.check === value && (mark.keepInStock === true) === keepInStock) {
       setMark(key, null)
       return
     }
-    setMark(key, { check: value, note: mark?.note ?? '', photos: mark?.photos ?? [] })
+    setMark(key, { check: value, ...(keepInStock ? { keepInStock: true } : {}), note: mark?.note ?? '', photos: mark?.photos ?? [] })
   }
 
   /** setNote writes "O que houve?" for a defective line. */
@@ -893,6 +953,13 @@ export const useComprasStore = defineStore('compras', () => {
     copyStatus,
     cardError,
     unchecked,
+    removing,
+    removeBusy,
+    removeError,
+    removedNotice,
+    askRemove,
+    cancelRemove,
+    confirmRemove,
     loadToBuy,
     setPicked,
     togglePreview,

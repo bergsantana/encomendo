@@ -5,6 +5,8 @@
  * server's answer for today in the store's time zone; this screen only lays
  * it out. For the roles that buy it adds "Compras a enviar" and the
  * purchasing entries at the top of "Precisa de você", as the server sent them.
+ * With Produção on it adds "Produção desta semana", and for the Dono and Admin
+ * with Estoque on, "Estoque baixo" entries in "Precisa de você".
  */
 import { BaseButton } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
@@ -18,7 +20,7 @@ import UpcomingList from '../components/UpcomingList.vue'
 import { useHojeStore } from '../store'
 
 const store = useHojeStore()
-const { today, purchasing, loading, loadError } = storeToRefs(store)
+const { today, purchasing, production, lowStock, loading, loadError } = storeToRefs(store)
 
 onMounted(() => store.open())
 </script>
@@ -59,10 +61,12 @@ onMounted(() => store.open())
       <SummaryCards
         :counts="today.counts"
         :to-send="purchasing?.toSend ?? null"
+        :production="production"
       />
       <NeedsYou
         :needs="today.needsYou"
         :purchasing="purchasing?.needs ?? []"
+        :low-stock="lowStock"
       />
       <UpcomingList :orders="today.upcoming" />
       <RouterLink
