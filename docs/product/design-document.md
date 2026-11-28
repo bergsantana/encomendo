@@ -826,9 +826,9 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 ### Monte o seu
 
 - Category chips ("Todas", then the store's categories), and a search "Buscar {peça}".
-- Each item: photo, name, "R$ {preço}", "Pronto em até {dias} dias", or "Pronta entrega" for a stock item available for the quantity chosen. Button "Adicionar"; once added, "−", the quantity and "+" (1 to 99).
+- Each item: photo, name, "R$ {preço}", "Pronto em até {dias} dias". Button "Adicionar"; once added, "−", the quantity and "+" (1 to 99), and "Pronta entrega" in place of the days when the quote says the item is available for that quantity.
 - An item with options opens a sheet with its options (as in the kit) and "Adicionar".
-- Empty: "Nenhum{a} {peça} no momento." With a filter or a search and nothing: "Nada encontrado."
+- Empty: "Nada disponível no momento." With a filter or a search and nothing: "Nada encontrado."
 
 ### O seu pedido (the cart bar and the summary)
 
@@ -846,7 +846,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 ### Finalizar (checkout)
 
 - "Seus dados": "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567. A loja fala com você por ele."), "E-mail" (hint "Opcional. Enviamos a confirmação e o link do pedido.").
-  - Logged in: the e-mail is the account's, shown as "Confirmação para {email}"; name and WhatsApp are filled from the last order made with this account, editable.
+  - Logged in: the e-mail is the account's, shown as "Confirmação para {email}"; the name is filled from the account's name ("Seu nome"), editable. The WhatsApp is always typed.
 - "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF") with "Frete a combinar com a loja".
 - "Observação para a loja" (optional, up to 500 characters).
 - The summary again (total, sinal, "Pronto até").
@@ -905,7 +905,7 @@ Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Client
 - **Seções:** switches "Kits prontos", "Monte o seu", "Acompanhar pedido", each with its hint ("Kits montados por você, com preço fechado.", "O cliente escolhe {peça} por {peça}.", "Campo para o cliente abrir o pedido pelo link."). At least one of the first two: "Deixe Kits prontos ou Monte o seu ligado." "Filtro da página": the store's fields, or "Nenhum", hint "O cliente escolhe primeiro: {Serve em}.".
 - **Informações:** "Descrição curta" (hint "Aparece sob o nome e quando o link é compartilhado. Até 160 caracteres."), "Horário" (hint "Como Seg a sex, 9h às 18h."), "Endereço para retirada"; "WhatsApp da loja" shows the number of Configurações with "Alterar em Configurações"; "Mais informações": up to five, each "Título" and "Texto", "Adicionar informação", "Remover".
   - Errors: "Use até 160 caracteres.", "Use até 120 caracteres.", "Use um endereço de até 200 caracteres.", "Informe o título.", "Use um título de até 30 caracteres.", "Informe o texto.", "Use um texto de até 300 caracteres.", "Use até 5 informações.".
-- **Pagamento:** "Chave PIX" with "Tipo" ("CPF", "CNPJ", "E-mail", "Telefone", "Chave aleatória") and "Chave", and "Nome de quem recebe" (optional). Hint "Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido."
+- **Pagamento:** "Chave PIX" with "Tipo" ("CPF", "CNPJ", "E-mail", "Telefone", "Chave aleatória") and "Chave", and "Nome de quem recebe" (optional). Hint "Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido." Under it: "Quem fizer um pedido vê esta chave e o nome de quem recebe. Prefira uma chave aleatória ou o CNPJ."
   - Errors: "Confira o CPF.", "Confira o CNPJ.", "Confira o e-mail.", "Confira o telefone: use DDD e 8 ou 9 dígitos.", "Confira a chave aleatória.", "Use um nome de até 60 caracteres.".
 - Buttons "Salvar" (each tab; after it: "Página da loja salva.") and, at the top, "Publicar" or "Tirar do ar".
   - "Publicar": "Publicar a página da loja? Ela fica aberta para qualquer pessoa em {slug}.encomendo.com.br." "Publicar" / "Voltar". After it: "Página publicada." Without anything No portal: "Marque ao menos um item ou kit No portal antes de publicar." with "Ir para Catálogo".
@@ -920,7 +920,7 @@ Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Client
   - Before the first save by the team: "Fornecedor e custo são fixados no sinal." in place of the supplier and cost lines.
   - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente. O link do pedido continua valendo." "Desvincular" / "Voltar"; after it: "Pedido desvinculado da conta do cliente.").
   - **Histórico** gains "Pedido feito pela página da loja", "O cliente adicionou o pedido à conta dele" and "Ana desvinculou o pedido da conta do cliente".
-- **Hoje, "Precisa de você":** "Pedido da loja: P-0231, {cliente}, aguardando o sinal." for each store page order still waiting, newest first; from day 3 it reads "Aguardando sinal há {n} dias." as for any order.
+- **Hoje, "Precisa de você":** "{P-0231} {cliente} Pedido da loja, aguardando o sinal." for each store page order still waiting, newest first, as the other entries name the order and the customer; from day 4 it reads "Aguardando o sinal há {n} dias." as for any order.
 
 ## Visual identity
 

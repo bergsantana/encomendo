@@ -177,7 +177,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - The tracking token can't be shown again. So a replay answers the order's number, totals and the PIX block, without the tracking link.
   - The confirmation then asks the client to get the link from the store. A logged-in client finds the order in Minhas encomendas.
 - **History** gets a `created` entry with `origin: store`, written without `RETURNING`, as 0013 planned. New kinds: `client_linked` and `client_unlinked`.
-- **Hoje** gets a new need, `store_order`: a store order waiting for the sinal. From day 3 it becomes the existing "Aguardando sinal" need.
+- **Hoje** gets a new need, `store_order`: a store order waiting for the sinal. After 3 days it becomes the existing `awaiting_deposit` need ("Aguardando o sinal há {n} dias").
 
 ### Client reads: views the database restricts
 
@@ -223,6 +223,7 @@ The store page is the first scope anyone on the internet gets, for any store the
 - **The residue.** A yes or no over quantities 1 to 99 still reveals the exact count by binary search, in about 7 quotes per item. The `store-quote` limit (120 per 10 minutes per IP) slows that but doesn't stop it. The user accepted the yes or no (Q9), and this ADR records what it costs.
 - The capacity plan's started units come from `store_started_units`, so a store page quote plans like staff do (M6 hand-off, N3).
 - A store page quote never shows the assembly days or the safety margin apart: only the ready-by date.
+- **The residue.** A kit's `totalDays` less its slowest item's `readyDays` gives its assembly days plus the safety margin. The store page shows the item days ("Pronto em até") on purpose, so this stays; the split is never shown.
 
 ### Client accounts
 
@@ -232,7 +233,8 @@ The store page is the first scope anyone on the internet gets, for any store the
     - 10 wrong attempts per email and client IP in 24 hours;
     - a ceiling of 50 per email from any IP, so one attacker can't lock the real owner out for a day.
   - Stored in `client_login_codes` as an HMAC keyed by the server's code key over email and code.
-  - Asking for a code always answers `202`, so no account can be found by email.
+  - Asking for a code always answers `202`, at the same speed, so no account can be found by email.
+  - **The residue.** `google_needs_email_code` tells whoever holds a valid Google ID token for an email (nonce, audience and `email_verified` checked) that the email has an account. Only that person learns it, and the code it sends counts against the email's limit.
 - **Google.**
   - Google Identity Services accepts no wildcard JavaScript origin, so the Google button renders only on `conta.{base}`.
   - On a store page, "Continuar com o Google" opens `conta.{base}/entrar?volta={store page URL}`. That page signs in and returns. The shared client cookie then gives the store page its session on its next refresh.
@@ -251,6 +253,7 @@ The store page is the first scope anyone on the internet gets, for any store the
     - **A trusted email links.** An email Google vouches for (`@gmail.com`, or a token with an `hd` claim) that already has an email identity links to that account.
     - **Any other email asks for a code first.** It needs one email code before linking: the answer is `google_needs_email_code`, and a code is sent to that email.
     - Otherwise a new account gets both identities.
+  - The `googleLink` that finishes the linking is an opaque, single-use server token held 10 minutes. It is bound to the Google account and to the email, and is never the Google account's id. Otherwise anyone could verify their own email while naming someone else's Google account (security review of 7.1).
   - Dev and tests verify against a fake JWKS (ADR 0023).
 - **Session.**
   - The access token is `aud: client`, 15 minutes, with no `tid`, kept in memory by the store app.
@@ -271,7 +274,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - at checkout when logged in, in the order's transaction;
   - later with `POST /api/v1/store/track/{token}/claim` and a client bearer.
   - Both go through `store_claim_order`. The first claim wins (user).
-  - `DELETE /api/v1/admin/orders/{id}/client-account` unlinks (`order:manage`), through `staff_unlink_client`.
+  - `POST /api/v1/admin/orders/{id}/unlink-client` unlinks (`order:manage`), through `staff_unlink_client`.
   - **Tracking paths** stay under `/track/` and `/p/`, which the nginx log mask already hides. A config test feeds both through the mask.
   - Linking never touches `customers` (architecture 4.2).
 

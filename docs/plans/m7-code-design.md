@@ -57,7 +57,7 @@ func HashLoginCode(key []byte, email Email, code LoginCode) CodeHash // HMAC-SHA
 type ClientLoginCode struct{ /* ID, Email, Hash, CreatedAt, ExpiresAt, Attempts, UsedAt */ }
 
 func NewClientLoginCode(id shared.LoginCodeID, email Email, h CodeHash, now time.Time) ClientLoginCode
-func (c ClientLoginCode) UsableAt(now time.Time) error   // ErrCodeExpired, ErrCodeUsed, ErrTooManyAttempts
+func (c ClientLoginCode) UsableAt(now time.Time) error   // ErrCodeExpired, ErrCodeUsed, ErrCodeAttempts
 func (c ClientLoginCode) Matches(h CodeHash) bool         // constant time
 func LoginBudgetSpent(wrong int) bool
 ```
@@ -66,7 +66,7 @@ func LoginBudgetSpent(wrong int) bool
   - `GoogleClaims{Sub string; Email Email; EmailVerified bool}` is what the adapter hands the app.
   - `NewGoogleIdentity` already exists (M2).
 - `refresh.go`: `RefreshFamily` gains `Audience shared.Audience` and `ClientAccount shared.ClientAccountID`. `NewClientRefreshFamily(id, account)` sits next to `NewRefreshFamily(id, user)`, which keeps `backoffice`.
-- Errors: `ErrCodeExpired`, `ErrCodeUsed`, `ErrTooManyAttempts`, `ErrGoogleTokenInvalid`, `ErrGoogleEmailUnverified`.
+- Errors: `ErrCodeExpired`, `ErrCodeUsed`, `ErrCodeAttempts`, `ErrGoogleTokenInvalid`, `ErrGoogleEmailUnverified`.
 - **Tests:**
   - `TestParseLoginCode` (table)
   - `TestHashLoginCode_DependsOnEmailAndKey`
@@ -448,7 +448,7 @@ Tests:
 
 ```go
 RequestEmailCode(ctx, in EmailCodeInput) error                  // always nil to the caller except validation and rate limits
-VerifyEmailCode(ctx, in VerifyCodeInput) (ClientSession, error) // ErrCodeIncorrect{Left int}, ErrCodeExpired, ErrTooManyAttempts
+VerifyEmailCode(ctx, in VerifyCodeInput) (ClientSession, error) // identity.WrongCodeError{Left}, ErrCodeExpired, ErrCodeAttempts
 GoogleNonce(ctx) (string, error)                                // single use, 10 minutes, in Redis
 LoginWithGoogle(ctx, in GoogleInput) (ClientSession, error)      // {IDToken, Nonce}; ErrGoogleNeedsEmailCode{Email} for an untrusted email that has an account
 RefreshClient(ctx, in RefreshInput) (ClientSession, error)
@@ -467,7 +467,7 @@ RenameClient(ctx, name string, version int) (ClientProfileView, error)
 - **Scopes:** sign-in runs in `publicScope`, like reset. The `client_*` tables get RLS in 0021 only for the store fence, so sign-in reads them as before.
 - **Google linking:** a Google email is trusted only when it ends in `@gmail.com` or the token has `hd`.
   - A trusted email links to an existing email identity.
-  - An untrusted one that has an account answers `ErrGoogleNeedsEmailCode` and sends a code. `VerifyEmailCode` with `LinkGoogle: {sub}` then links it.
+  - An untrusted one that has an account answers `ErrGoogleNeedsEmailCode` and sends a code. The answer carries an opaque `googleLink`: single use, 10 minutes in Redis, bound to the Google `sub` and the email. `VerifyEmailCode` with that email and `googleLink` then links it; a mismatch, an expired or a used link is `ErrGoogleTokenInvalid` and links nothing (security review of 7.1).
   - An email with no account creates one with both identities.
 - **Code budgets:** wrong attempts are counted per (email, IP pseudonym), at most 10 in 24 hours, and per email from any IP, at most 50 (`LoginCodes.WrongAttemptsSince(email, ip)`).
 - **Fakes:** `fake.ClientAccounts`, `fake.LoginCodes`, `fake.GoogleVerifier`, `fake.LoginCodeMailer`.
@@ -842,13 +842,12 @@ The refresh cookie is `__Secure-encomendo_client` (`handler/clientcookie.go`). A
 - `PUT /portal/sections`
 - `PUT /portal/info`
 - `PUT /portal/pix`
-- `POST /portal/photos/{slot}/upload` and `POST /portal/photos/{slot}`, as catalog's pair
-- `DELETE /portal/photos/{slot}`
+- `POST /portal/photo-uploads` and `PUT /portal/photos/{slot}` (`key` null removes it)
 - `POST /portal/publish`
 - `POST /portal/unpublish`
 - `GET /portal/preview`, the store page and catalog shapes, published data, for a staff scope
 - `GET /store-words`
-- `DELETE /orders/{orderId}/client-account`
+- `POST /orders/{orderId}/unlink-client`
 
 Order views gain `origin`, `contact`, `clientLinked` and `sourcingPending`. `listOrders` gains `origin`, and Hoje gains the kind `store_order`.
 
@@ -856,7 +855,9 @@ Order views gain `origin`, `contact`, `clientLinked` and `sourcingPending`. `lis
 
 - `404`: `store_not_found`, `store_not_published`, `tracking_not_found`, `not_on_store` (an item or kit no longer offered, with `errors[].field = lines[i]`).
 - `409`: `store_quote_changed` (the body carries `quote`), `claimed_by_other`, `nothing_published`.
-- `400`: `code_incorrect` (with `attemptsLeft`), `code_expired`, `code_attempts`, `google_invalid`, `google_email_unverified`, `google_needs_email_code` (`202`-like refusal: `409` with the email, a code already sent).
+- `400`: `invalid_code` (with `attemptsLeft`), `code_expired`, `code_attempts`, `google_invalid`, `google_email_unverified`.
+- `409`: `google_needs_email_code` (with `email` and the opaque `googleLink`; a code was sent), `not_linked`.
+- Store, tracking, client sign-in and `/me` answers use the closed `StoreProblem` (security review of 7.1).
 - `invalid` for the honeypot.
 
 ### 5.4 Visibility tests
