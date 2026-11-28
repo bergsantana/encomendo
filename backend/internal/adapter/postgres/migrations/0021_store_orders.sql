@@ -273,7 +273,10 @@ $$;
 
 -- store_started_units returns the units of in-house items whose production
 -- started in [p_from, p_to), at most 7 days apart, as the staff capacity
--- plan counts them (adapter/postgres Orders.StartedUnits).
+-- plan counts them (adapter/postgres Orders.StartedUnits). The plan asks for
+-- the current week, so p_from may lie at most 8 days back (a day of slack
+-- for the store's time zone): the store page never reads a past week's
+-- production.
 -- +goose StatementBegin
 CREATE FUNCTION store_started_units(p_from date, p_to date) RETURNS int
     LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -283,7 +286,7 @@ BEGIN
     IF NOT current_is_store() THEN
         RAISE EXCEPTION 'store_started_units runs only in a store page scope' USING ERRCODE = '42501';
     END IF;
-    IF p_from IS NULL OR p_to IS NULL OR p_to - p_from NOT BETWEEN 0 AND 7 THEN
+    IF p_from IS NULL OR p_to IS NULL OR p_to - p_from NOT BETWEEN 0 AND 7 OR p_from < current_date - 8 THEN
         RAISE EXCEPTION 'store_started_units: bad range' USING ERRCODE = '22023';
     END IF;
     RETURN (SELECT coalesce(sum(i.quantity), 0)::int
@@ -370,34 +373,65 @@ END
 $$;
 -- +goose StatementEnd
 
--- store_order_is_new is the RLS helper of the store page's inserts: true
--- when p_order is a store order of the current store that this transaction
--- inserted, in any of its savepoints, and that no account has claimed yet.
--- False outside a store page scope.
+-- written_by_this_transaction says whether a row whose xmin is p_xmin was
+-- written by the current transaction, in any of its savepoints. Only the
+-- store functions run it, on rows they can see.
 --   - A row this transaction wrote is the only visible row whose xmin is
 --     still in progress; a savepoint's row has the savepoint's xid, so the
 --     32-bit xmin is widened to the xid8 nearest this transaction's own
 --     (every unfrozen xid is within 2^31 of it, and this transaction's
 --     savepoints come right after it).
---   - store_claim_order rewrites an old order's row in a store scope, which
---     gives it this transaction's xmin too: a claimed order is never new, so
---     a store order's lines, items and "created" entry go in before a claim
---     made at checkout.
+--   - Frozen and special xids (below 3) are never this transaction's. A row
+--     more than 2^31 transactions old that is not yet frozen would make
+--     pg_xact_status raise: the caller fails closed.
+-- +goose StatementBegin
+CREATE FUNCTION written_by_this_transaction(p_xmin xid) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path = pg_catalog, pg_temp
+    AS $$
+SELECT p_xmin::text::bigint >= 3 AND coalesce((
+    SELECT pg_xact_status((CASE
+            WHEN x.candidate - x.own > 2147483648 THEN x.candidate - 4294967296
+            WHEN x.own - x.candidate > 2147483648 THEN x.candidate + 4294967296
+            ELSE x.candidate END)::text::xid8) = 'in progress'
+    FROM (SELECT pg_current_xact_id()::text::bigint AS own) n,
+        LATERAL (SELECT ((n.own >> 32) << 32) | p_xmin::text::bigint AS candidate, n.own) x), false)
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION written_by_this_transaction(xid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION written_by_this_transaction(xid) TO encomendo_store_fn;
+
+-- store_order_is_new is the RLS helper of the store page's inserts: true
+-- when p_order is a store order of the current store that this transaction
+-- inserted, in any of its savepoints, and that no account has claimed yet.
+-- False outside a store page scope. store_claim_order rewrites an old
+-- order's row in a store scope, which gives it this transaction's xmin too:
+-- a claimed order is never new, so a store order's lines, items and
+-- "created" entry go in before a claim made at checkout.
 -- +goose StatementBegin
 CREATE FUNCTION store_order_is_new(p_order uuid) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = pg_catalog, public, pg_temp
     AS $$
 SELECT current_is_store() AND coalesce((
-    SELECT pg_xact_status((CASE
-            WHEN x.candidate - x.own > 2147483648 THEN x.candidate - 4294967296
-            WHEN x.own - x.candidate > 2147483648 THEN x.candidate + 4294967296
-            ELSE x.candidate END)::text::xid8) = 'in progress'
-    FROM orders o,
-        LATERAL (SELECT pg_current_xact_id()::text::bigint AS own) n,
-        LATERAL (SELECT ((n.own >> 32) << 32) | o.xmin::text::bigint AS candidate, n.own) x
+    SELECT written_by_this_transaction(o.xmin) FROM orders o
     WHERE o.tenant_id = current_tenant_id() AND o.id = p_order
-      AND o.origin = 'store' AND o.client_account_id IS NULL AND o.xmin::text::bigint >= 3), false)
+      AND o.origin = 'store' AND o.client_account_id IS NULL), false)
+$$;
+-- +goose StatementEnd
+
+-- store_order_claimed_now is the RLS helper of a claim's "client_linked"
+-- entry: true when this transaction linked p_order, of the current store,
+-- to an account (store_claim_order is the only way it can have). False
+-- outside a store page scope.
+-- +goose StatementBegin
+CREATE FUNCTION store_order_claimed_now(p_order uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+SELECT current_is_store() AND coalesce((
+    SELECT written_by_this_transaction(o.xmin) FROM orders o
+    WHERE o.tenant_id = current_tenant_id() AND o.id = p_order AND o.client_account_id IS NOT NULL), false)
 $$;
 -- +goose StatementEnd
 
@@ -419,11 +453,13 @@ $$;
 -- does not inherit it, can no longer grant on them.
 REVOKE ALL ON FUNCTION store_tenant(text), store_customer(text, text), store_stock_available(uuid, text, int),
     store_started_units(date, date), store_order_by_token(text), store_claim_order(text, uuid),
-    staff_unlink_client(uuid, uuid), store_order_is_new(uuid), store_first_deposit_status(uuid, int, text)
+    staff_unlink_client(uuid, uuid), store_order_is_new(uuid), store_order_claimed_now(uuid),
+    store_first_deposit_status(uuid, int, text)
     FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION store_tenant(text), store_customer(text, text), store_stock_available(uuid, text, int),
     store_started_units(date, date), store_order_by_token(text), store_claim_order(text, uuid),
-    staff_unlink_client(uuid, uuid), store_order_is_new(uuid), store_first_deposit_status(uuid, int, text)
+    staff_unlink_client(uuid, uuid), store_order_is_new(uuid), store_order_claimed_now(uuid),
+    store_first_deposit_status(uuid, int, text)
     TO encomendo_app;
 
 -- The trigger of the client account column: only the two functions owned
@@ -461,7 +497,14 @@ CREATE POLICY tenant_insert ON orders FOR INSERT
             AND release_date IS NULL AND released_by IS NULL AND deposit_confirmed_cents IS NULL
             AND freight_cents = 0 AND discount_cents = 0 AND cancelled_at IS NULL AND handed_over_at IS NULL
             AND NOT promise_changed_by_hand AND version = 1
-            AND store_first_deposit_status(workflow_id, workflow_version, status_key))));
+            AND store_first_deposit_status(workflow_id, workflow_version, status_key)
+            -- The client sends no terms: the store's workflow and defaults,
+            -- and the number this transaction took from the counter.
+            AND EXISTS (SELECT 1 FROM tenant_settings s WHERE s.tenant_id = orders.tenant_id
+                AND s.status_workflow_id = orders.workflow_id AND s.status_workflow_version = orders.workflow_version
+                AND s.deposit_percent = orders.deposit_percent AND s.assembly_days = orders.assembly_days
+                AND s.safety_margin_days = orders.safety_margin_days)
+            AND number = (SELECT c.last_number FROM order_counters c WHERE c.tenant_id = orders.tenant_id))));
 CREATE POLICY staff_update ON orders FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL)
     WITH CHECK (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL);
@@ -512,12 +555,13 @@ CREATE POLICY staff_delete ON payments FOR DELETE
     USING (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL);
 
 -- History: any other scope of the store writes as before; the store page
--- writes only its new order's "created" entry and a claim's
--- "client_linked", with no author.
+-- writes only its new order's "created" entry and the "client_linked" entry
+-- of a claim it made, with no author.
 DROP POLICY history_write ON order_status_history;
 CREATE POLICY history_write ON order_status_history FOR INSERT
     WITH CHECK (tenant_id = current_tenant_id() AND (NOT current_is_store()
-        OR (by_user IS NULL AND (kind = 'client_linked' OR (kind = 'created' AND store_order_is_new(order_id))))));
+        OR (by_user IS NULL AND ((kind = 'client_linked' AND store_order_claimed_now(order_id))
+            OR (kind = 'created' AND store_order_is_new(order_id))))));
 
 -- Customers and their addresses are staff data (ADR 0033): the store page
 -- finds its customer through store_customer only, and the worker reads
@@ -660,6 +704,7 @@ ALTER FUNCTION store_order_by_token(text) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_claim_order(text, uuid) OWNER TO encomendo_store_fn;
 ALTER FUNCTION staff_unlink_client(uuid, uuid) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_order_is_new(uuid) OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_order_claimed_now(uuid) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_first_deposit_status(uuid, int, text) OWNER TO encomendo_store_fn;
 ALTER VIEW client_orders OWNER TO encomendo_store_fn;
 ALTER VIEW client_order_items OWNER TO encomendo_store_fn;
@@ -723,16 +768,51 @@ $$;
 -- The store page writes only the audit rows of its own new order: the audit
 -- trigger runs as the caller, so the order insert needs audit_log, but a
 -- store scope must not forge any other entry in a log staff trust.
+-- CASE, not OR: the casts must never run outside a store scope, where any
+-- table's row is audited.
 CREATE POLICY store_own_order ON audit_log AS RESTRICTIVE FOR INSERT TO encomendo_app
-    WITH CHECK (NOT current_is_store() OR (action = 'insert' AND old_row IS NULL AND actor_user_id IS NULL
-        AND table_name IN ('orders', 'order_lines', 'order_items')
-        AND store_order_is_new(CASE WHEN table_name = 'orders' THEN (new_row ->> 'id')::uuid
-            ELSE (new_row ->> 'order_id')::uuid END)));
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE action = 'insert' AND old_row IS NULL AND actor_user_id IS NULL
+            AND table_name IN ('orders', 'order_lines', 'order_items')
+            AND store_order_is_new(CASE WHEN table_name = 'orders' THEN (new_row ->> 'id')::uuid
+                ELSE (new_row ->> 'order_id')::uuid END) END);
 -- A recall replaces an expired key (0014); a live one stays.
 CREATE POLICY store_expired_only ON idempotency_keys AS RESTRICTIVE FOR DELETE TO encomendo_app
     USING (NOT current_is_store() OR expires_at <= now());
 
+-- The store page publishes only the creation of its own new order (or of
+-- one it claimed in this transaction, at checkout): no other event, so it
+-- can forge none for the worker to relay.
+CREATE POLICY store_order_created ON outbox_events AS RESTRICTIVE FOR INSERT TO encomendo_app
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE name = 'order.created' AND (store_order_is_new((payload ->> 'order')::uuid)
+            OR store_order_claimed_now((payload ->> 'order')::uuid)) END);
+
+-- The store page takes the next order number and nothing else: it makes the
+-- counter at 0 and moves it by one, as Orders.NextNumber does, so it can
+-- never rewind or overflow a store's numbers.
+-- +goose StatementBegin
+CREATE FUNCTION order_counters_store_step() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+    IF current_is_store() AND ((TG_OP = 'INSERT' AND NEW.last_number <> 0)
+        OR (TG_OP = 'UPDATE' AND (NEW.last_number <> OLD.last_number + 1 OR NEW.tenant_id <> OLD.tenant_id))) THEN
+        RAISE EXCEPTION 'the store page only takes the next order number' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION order_counters_store_step() FROM PUBLIC;
+CREATE TRIGGER order_counters_store_step BEFORE INSERT OR UPDATE ON order_counters
+    FOR EACH ROW EXECUTE FUNCTION order_counters_store_step();
+
 -- +goose Down
+DROP TRIGGER order_counters_store_step ON order_counters;
+DROP FUNCTION order_counters_store_step();
+DROP POLICY store_order_created ON outbox_events;
 DROP POLICY store_expired_only ON idempotency_keys;
 DROP POLICY store_own_order ON audit_log;
 -- +goose StatementBegin
@@ -835,6 +915,7 @@ DROP VIEW client_order_payments;
 DROP VIEW client_order_items;
 DROP VIEW client_orders;
 DROP FUNCTION store_first_deposit_status(uuid, int, text);
+DROP FUNCTION store_order_claimed_now(uuid);
 DROP FUNCTION store_order_is_new(uuid);
 DROP FUNCTION staff_unlink_client(uuid, uuid);
 DROP FUNCTION store_claim_order(text, uuid);
@@ -844,6 +925,7 @@ DROP FUNCTION store_stock_available(uuid, text, int);
 DROP FUNCTION store_customer(text, text);
 DROP FUNCTION store_tenant(text);
 RESET ROLE;
+DROP FUNCTION written_by_this_transaction(xid);
 DROP FUNCTION tracking_token_hash(text);
 
 REVOKE ALL ON tenants, tenant_settings, storefronts, workflow_statuses, items, stock_items, stock_movements,

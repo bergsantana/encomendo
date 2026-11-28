@@ -34,6 +34,22 @@ func newPhone() string {
 	return fmt.Sprintf("5592%09d", n.Int64())
 }
 
+// randomNumber is an order number for a row written past the counter, in a
+// space of 1e9 like the suite's other seeded orders.
+func randomNumber() int {
+	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000_000)) // crypto/rand never fails (Go 1.24+)
+	return 1 + int(n.Int64())
+}
+
+func slicesIndex(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
 func sqlState(err error) string {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -365,7 +381,8 @@ func TestStoreStartedUnits(t *testing.T) {
 			t.Errorf("store_started_units(%s): %v", span, err)
 		}
 	}
-	for _, span := range []string{"current_date, current_date + 8", "current_date, current_date - 1", "NULL, current_date"} {
+	for _, span := range []string{"current_date, current_date + 8", "current_date, current_date - 1", "NULL, current_date",
+		"current_date - 30, current_date - 23"} {
 		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
 			var n int
 			return tx.QueryRowContext(ctx, `SELECT store_started_units(`+span+`)`).Scan(&n)
@@ -507,7 +524,7 @@ func TestStoreOrderIsNew_OnlyInAStoreScope(t *testing.T) {
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM customers LIMIT 1`).Scan(&customer); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, newStoreOrder().orderSQL(), w.a.String(), p.order, customer, p.hash); err != nil {
+		if _, err := tx.ExecContext(ctx, newStoreOrder().orderSQL(), w.a.String(), p.order, customer, p.hash, randomNumber()); err != nil {
 			return err
 		}
 		var isNew bool

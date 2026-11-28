@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,7 +12,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
@@ -62,6 +66,28 @@ func TestTemplates_SeedRowsParseAndEqualTestdata(t *testing.T) {
 	}
 	if want := []string{"generico", "motos", "solar", "moveis"}; !slices.Equal(keys, want) {
 		t.Errorf("templates = %v, want %v", keys, want)
+	}
+}
+
+// TestTenantSlugs_EveryReservedWordRefusedInSQL keeps 0021's
+// tenants_slug_check equal to domain/tenancy ReservedSlugs: the database
+// refuses each reserved word, and takes an ordinary slug.
+func TestTenantSlugs_EveryReservedWordRefusedInSQL(t *testing.T) {
+	t.Parallel()
+	db := env.Seeder(t).DB()
+	insert := func(slug string) error {
+		_, err := db.ExecContext(t.Context(), `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'Loja')`,
+			pgtest.NewID().String(), slug)
+		return err
+	}
+	for _, slug := range tenancy.ReservedSlugs() {
+		var pgErr *pgconn.PgError
+		if err := insert(slug); !errors.As(err, &pgErr) || pgErr.ConstraintName != "tenants_slug_check" {
+			t.Errorf("a store at %q: err = %v, want tenants_slug_check", slug, err)
+		}
+	}
+	if err := insert("reservada-nao-" + pgtest.NewID().String()[24:]); err != nil {
+		t.Errorf("an ordinary slug: %v", err)
 	}
 }
 

@@ -407,7 +407,8 @@ func TestOrderHistoryPolicies(t *testing.T) {
 		FROM pg_policies WHERE schemaname = 'public' AND tablename = 'order_status_history' AND permissive = 'PERMISSIVE'`)
 	want := []string{
 		"history_write INSERT - ((tenant_id = current_tenant_id()) AND ((NOT current_is_store()) OR ((by_user IS NULL) AND " +
-			"((kind = 'client_linked'::text) OR ((kind = 'created'::text) AND store_order_is_new(order_id))))))",
+			"(((kind = 'client_linked'::text) AND store_order_claimed_now(order_id)) OR " +
+			"((kind = 'created'::text) AND store_order_is_new(order_id))))))",
 		"staff_read SELECT " + staffOnlyQual + " -",
 	}
 	if !slices.Equal(got, want) {

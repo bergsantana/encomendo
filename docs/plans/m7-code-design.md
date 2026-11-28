@@ -422,7 +422,17 @@ CREATE VIEW client_order_payments … -- order_id, kind, sum(amount_cents) FILTE
   - A row written inside a savepoint carries the savepoint's xid, so `xmin = pg_current_xact_id()` fails there. The function instead widens `xmin` to the xid8 nearest the transaction's own and asks `pg_xact_status` for `in progress`: the only visible rows whose writer is still running are this transaction's.
   - `store_claim_order` rewrites an old order's row in a store scope, which gives it this transaction's `xmin`. So the function also needs `client_account_id IS NULL`: lines, items and the `created` entry go in before a claim at checkout (7.11's `InsertFromStore`, then `Claim`).
   - It returns false outside a store scope instead of raising, because the RLS policies call it.
-- **History in a store scope** also needs `by_user IS NULL`, for both kinds.
+- **History in a store scope** also needs `by_user IS NULL`, for both kinds. `client_linked` also needs `store_order_claimed_now(order_id)`: an order this transaction linked to an account. `written_by_this_transaction(xid)` is the plain xmin helper the two RLS helpers share.
+- **From the tenancy security review of 7.5:**
+  - In a store scope, `tenant_insert` also requires the store's own workflow, deposit percent, assembly days and safety margin (`tenant_settings`), and the number the counter gave this transaction.
+  - A trigger on `order_counters` lets the store scope only make the counter at 0 and move it by one, as `Orders.NextNumber` does.
+  - `outbox_events` takes only `order.created` from the store scope, for its new order or one it claimed in this transaction.
+  - `store_started_units` refuses a window starting more than 8 days back.
+  - The store-scope branches of the `audit_log` and `outbox_events` narrowings use `CASE`, so their casts never run in other scopes.
+- **Hand-offs from that review:**
+  - **Deleting a client account that has linked orders fails** under the trigger. The `ON DELETE SET NULL` runs as the owner, and the orders audit row then needs a tenant. No deletion is planned in M7. Whoever builds it adds an `encomendo_store_fn` function that unlinks store by store, then deletes the account (M8).
+  - **The store scope can read every idempotency key of its store,** staff keys included. A replay still needs the same request hash. 7.11 or 7.12 should namespace store page keys and add a restrictive policy on that prefix.
+  - **`store_customer` returns an existing customer's UUIDv7,** whose time prefix shows when the phone first ordered. The app must never echo that id to the client.
 - **`member_stores` on `tenants` names `encomendo_app`.** Its subquery reads `memberships`, and a policy's subquery is checked against the reader's grants, so the client views (which join `tenants` as `encomendo_store_fn`) failed with `permission denied for table memberships`. It only ever served the store picker.
 - **More columns for `encomendo_store_fn`.** `store_started_units` sums `order_items.quantity` (the progress row has no quantity). Each function guards its arguments with `22023`, and its scope with `42501`. `tracking_token_hash(text)` is one plain helper that the two token functions share: it takes only the canonical 43-character spelling, the same rule as `shared.ParseSecret`. `store_customer` makes a UUIDv7 in SQL. The store functions' new customer, claim and unlink write their audit rows as `encomendo_store_fn`, which holds `INSERT` on `audit_log`.
 - **The views carry the join columns** their readers need, and nothing internal:

@@ -81,7 +81,8 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 			}
 		}
 	}
-	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE")
+	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
+		"outbox_events.store_order_created INSERT")
 	sort.Strings(want)
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
 		WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE'`)
@@ -347,7 +348,7 @@ func TestStoreFnRole(t *testing.T) {
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
 		"client_orders v security_barrier=true", "staff_unlink_client true", "store_claim_order true",
 		"store_customer true", "store_first_deposit_status true", "store_order_by_token true",
-		"store_order_is_new true", "store_started_units true", "store_stock_available true", "store_tenant true",
+		"store_order_claimed_now true", "store_order_is_new true", "store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned by encomendo_store_fn = %v, want %v", owned, want)

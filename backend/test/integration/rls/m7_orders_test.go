@@ -24,6 +24,7 @@ type storeOrder struct {
 	status, origin, contact string
 	extra                   map[string]string // more columns of the order insert
 	itemStatus, itemExtra   string            // the item's status, and more "col = value" pairs
+	number                  int               // a number other than the counter's, when not 0
 }
 
 func newStoreOrder() storeOrder {
@@ -31,14 +32,18 @@ func newStoreOrder() storeOrder {
 }
 
 // orderSQL is the order insert: $1 the store, $2 the order, $3 its
-// customer, $4 its tracking hash.
+// customer, $4 its tracking hash, $5 its number.
 func (s storeOrder) orderSQL() string {
 	cols := []string{"tenant_id", "id", "number", "customer_id", "workflow_id", "workflow_version", "status_key",
 		"delivery_date", "assembly_days", "safety_margin_days", "deposit_percent", "currency", "subtotal_cents",
 		"handover", "tracking_token_hash", "origin", "placed_contact"}
-	vals := []string{"$1", "$2", "1 + floor(random() * 1000000000)::int", "$3", "w.id", "w.version", s.status,
+	vals := []string{"$1", "$2", "$5", "$3", "w.id", "w.version", s.status,
 		"current_date + 20", "3", "2", "50", "'BRL'", "100000", "'pickup'", "$4", s.origin, s.contact}
 	for c, v := range s.extra {
+		if i := slicesIndex(cols, c); i >= 0 {
+			vals[i] = v
+			continue
+		}
 		cols, vals = append(cols, c), append(vals, v)
 	}
 	return "INSERT INTO orders (" + strings.Join(cols, ", ") + ") SELECT " + strings.Join(vals, ", ") +
@@ -46,12 +51,15 @@ func (s storeOrder) orderSQL() string {
 }
 
 const (
-	storeCounterSQL = `INSERT INTO order_counters (tenant_id, last_number) VALUES ($1, 1)
-		ON CONFLICT (tenant_id) DO UPDATE SET last_number = order_counters.last_number + 1 RETURNING last_number`
+	// The two statements of Orders.NextNumber.
+	storeCounterMake = `INSERT INTO order_counters (tenant_id) VALUES ($1) ON CONFLICT DO NOTHING`
+	storeCounterSQL  = `UPDATE order_counters SET last_number = last_number + 1, updated_at = now()
+		WHERE tenant_id = $1 RETURNING last_number`
 	storeLineSQL = `INSERT INTO order_lines (tenant_id, id, order_id, position, price_cents) VALUES ($1, $3, $2, 1, 100000)`
 	storeHistory = `INSERT INTO order_status_history (tenant_id, id, order_id, kind, at, detail)
 		VALUES ($1, gen_random_uuid(), $2, 'created', now(), '{"origin": "store"}')`
-	storeOutbox = `INSERT INTO outbox_events (tenant_id, name, payload) VALUES ($1, 'order.created', '{}')`
+	storeOutbox = `INSERT INTO outbox_events (tenant_id, name, payload)
+		VALUES ($1, 'order.created', jsonb_build_object('order', $2::text))`
 )
 
 func (s storeOrder) itemSQL() string {
@@ -87,11 +95,17 @@ func place(ctx context.Context, tx *sql.Tx, tenant shared.TenantID, s storeOrder
 	if err := tx.QueryRowContext(ctx, `SELECT store_customer($1, 'Maria Souza')`, newPhone()).Scan(&customer); err != nil {
 		return p, stmtErr("store_customer", err)
 	}
+	if _, err := tx.ExecContext(ctx, storeCounterMake, tenant.String()); err != nil {
+		return p, stmtErr("counter", err)
+	}
 	var n int
 	if err := tx.QueryRowContext(ctx, storeCounterSQL, tenant.String()).Scan(&n); err != nil {
 		return p, stmtErr("counter", err)
 	}
-	if _, err := tx.ExecContext(ctx, s.orderSQL(), tenant.String(), p.order, customer, p.hash); err != nil {
+	if s.number != 0 {
+		n = s.number
+	}
+	if _, err := tx.ExecContext(ctx, s.orderSQL(), tenant.String(), p.order, customer, p.hash, n); err != nil {
 		return p, stmtErr("order", err)
 	}
 	if _, err := tx.ExecContext(ctx, storeLineSQL, tenant.String(), p.order, p.line); err != nil {
@@ -103,7 +117,7 @@ func place(ctx context.Context, tx *sql.Tx, tenant shared.TenantID, s storeOrder
 	if _, err := tx.ExecContext(ctx, storeHistory, tenant.String(), p.order); err != nil {
 		return p, stmtErr("history", err)
 	}
-	if _, err := tx.ExecContext(ctx, storeOutbox, tenant.String()); err != nil {
+	if _, err := tx.ExecContext(ctx, storeOutbox, tenant.String(), p.order); err != nil {
 		return p, stmtErr("outbox", err)
 	}
 	return p, nil
@@ -227,6 +241,10 @@ func TestStoreScope_RefusesAnyOtherOrder(t *testing.T) {
 		"with an account":      {order(func(s *storeOrder) { s.extra["client_account_id"] = "'" + w.account.String() + "'" }), "order"},
 		"cancelled":            {order(func(s *storeOrder) { s.extra["cancelled_at"], s.extra["cancel_reason"] = "now()", "'x'" }), "order"},
 		"a promise by hand":    {order(func(s *storeOrder) { s.extra["promise_changed_by_hand"] = "true" }), "order"},
+		"another number":       {order(func(s *storeOrder) { s.number = 999_999_999 }), "order"},
+		"its own deposit":      {order(func(s *storeOrder) { s.extra["deposit_percent"] = "0" }), "order"},
+		"its own margin":       {order(func(s *storeOrder) { s.extra["safety_margin_days"] = "0" }), "order"},
+		"its own assembly":     {order(func(s *storeOrder) { s.extra["assembly_days"] = "0" }), "order"},
 		"an item sent":         {order(func(s *storeOrder) { s.itemStatus = "'sent_to_supplier'" }), "item"},
 		"an item received":     {order(func(s *storeOrder) { s.itemStatus = "'received'" }), "item"},
 		"an item with a check": {order(func(s *storeOrder) { s.itemExtra = "check_result = 'ok'" }), "item"},
@@ -312,7 +330,8 @@ func oldStoreOrder(t *testing.T, tenant shared.TenantID) placed {
 		VALUES ($1, gen_random_uuid(), 'Ana', $2) RETURNING id`, tenant.String(), newPhone()).Scan(&customer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), newStoreOrder().orderSQL(), tenant.String(), p.order, customer, p.hash); err != nil {
+	if _, err := db.ExecContext(t.Context(), newStoreOrder().orderSQL(), tenant.String(), p.order, customer, p.hash,
+		randomNumber()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(t.Context(), storeLineSQL, tenant.String(), p.order, p.line); err != nil {
@@ -367,7 +386,7 @@ func TestStoreScope_HistoryOnlyOnItsNewOrder(t *testing.T) {
 		ok    bool
 	}{
 		"created on its new order":     {entry("created", "NULL"), false, true},
-		"client_linked":                {entry("client_linked", "NULL"), true, true},
+		"client_linked with no claim":  {entry("client_linked", "NULL"), true, false},
 		"created on an older order":    {entry("created", "NULL"), true, false},
 		"a status entry":               {entry("status", "NULL"), false, false},
 		"client_unlinked":              {entry("client_unlinked", "NULL"), false, false},
@@ -501,5 +520,108 @@ func TestClientAccountGuard_StaffSaveKeepsAClaim(t *testing.T) {
 	}
 	if holder.String != w.account.String() {
 		t.Errorf("account after a staff save = %q, want the claim's %s", holder.String, w.account)
+	}
+}
+
+// TestStoreScope_ClientLinkedOnlyAfterItsClaim: the store page writes a
+// "client_linked" entry, and an "order.created" event, for an order it
+// claimed in this very transaction, and for no other.
+func TestStoreScope_ClientLinkedOnlyAfterItsClaim(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	old, other := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)
+	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+		var outcome string
+		if err := tx.QueryRowContext(ctx, `SELECT store_claim_order($1, $2)`, old.token, w.account.String()).Scan(&outcome); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO order_status_history (tenant_id, id, order_id, kind, at, detail)
+			VALUES ($1, gen_random_uuid(), $2, 'client_linked', now(), '{}')`, w.a.String(), old.order); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, storeOutbox, w.a.String(), old.order)
+		return err
+	})
+	if err != nil {
+		t.Errorf("client_linked and its event after the claim: %v", err)
+	}
+	err = inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+		var outcome string
+		if err := tx.QueryRowContext(ctx, `SELECT store_claim_order($1, $2)`, old.token, w.account.String()).Scan(&outcome); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO order_status_history (tenant_id, id, order_id, kind, at, detail)
+			VALUES ($1, gen_random_uuid(), $2, 'client_linked', now(), '{}')`, w.a.String(), other.order)
+		return err
+	})
+	if !refused(err) {
+		t.Errorf("client_linked on an order the transaction did not claim: err = %v, want 42501", err)
+	}
+}
+
+// TestStoreScope_PublishesOnlyItsOrderCreated: the only event the store
+// page may publish is order.created, for its own new order.
+func TestStoreScope_PublishesOnlyItsOrderCreated(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	old := oldStoreOrder(t, w.a)
+	for name, c := range map[string]struct{ event, order string }{
+		"another event":                   {"order.cancelled", ""},
+		"order.created of an older order": {"order.created", old.order},
+		"a payload that is no order":      {"order.created", "nada"},
+	} {
+		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+			p, err := place(ctx, tx, w.a, newStoreOrder())
+			if err != nil {
+				return err
+			}
+			target := c.order
+			if target == "" {
+				target = p.order
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO outbox_events (tenant_id, name, payload)
+				VALUES ($1, $2, jsonb_build_object('order', $3::text))`, w.a.String(), c.event, target)
+			return err
+		})
+		if refused(err) || sqlState(err) == "22P02" {
+			continue // a refusal, or the cast refusing a payload that names no order
+		}
+		t.Errorf("%s as a store page: err = %v, want it refused", name, err)
+	}
+}
+
+// TestStoreScope_OnlyTakesTheNextNumber: the store page makes its store's
+// counter at 0 and moves it by one; it can never rewind it, jump it or
+// write a number of its own.
+func TestStoreScope_OnlyTakesTheNextNumber(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	fresh := shared.TenantID(pgtest.NewID())
+	for name, c := range map[string]struct {
+		scope appshared.Scope
+		query string
+	}{
+		"a rewind":        {storePage(w), `UPDATE order_counters SET last_number = 0 WHERE tenant_id = $1`},
+		"a jump":          {storePage(w), `UPDATE order_counters SET last_number = 2147483647 WHERE tenant_id = $1`},
+		"a counter at 5":  {storeOf(fresh), `INSERT INTO order_counters (tenant_id, last_number) VALUES ($1, 5)`},
+		"a counter moved": {storePage(w), `UPDATE order_counters SET last_number = last_number + 2 WHERE tenant_id = $1`},
+	} {
+		err := inScope(t, app, c.scope, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, c.query, c.scope.TenantID.String())
+			return err
+		})
+		if !refused(err) {
+			t.Errorf("%s as a store page: err = %v, want 42501", name, err)
+		}
+	}
+	err := inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE order_counters SET last_number = last_number + 2 WHERE tenant_id = $1`, w.a.String())
+		return err
+	})
+	if err != nil {
+		t.Errorf("staff moving the counter: %v, want the store page rule only", err)
 	}
 }
