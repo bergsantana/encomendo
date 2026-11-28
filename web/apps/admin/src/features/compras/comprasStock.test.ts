@@ -1,10 +1,10 @@
-import type { Permission, ReceiptRequest, RestockLine, ToBuy, ToReceive, ToReceiveLine } from '@encomendo/api'
+import type { Permission, ReceiptRequest, RestockLine, SupplierOrder, ToBuy, ToReceive, ToReceiveLine } from '@encomendo/api'
 import { type DOMWrapper, enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { button, closeApps, openApp } from '../../testing/app'
+import { button, closeApps, field, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { brl } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
@@ -288,6 +288,126 @@ describe('a pedido de compra with restock lines', () => {
     expect(stockRow?.get('td[data-label="Situação"]').text()).toBe('Enviada ao fornecedor')
     // The items of orders keep their order number.
     expect(rows[0]?.get('td[data-label="Pedido"]').text()).toBe('P-0231')
+  })
+
+  /** stockLine is a restock line of Camiseta; `overrides` sets its status, cost and the like. */
+  const stockLine = (overrides: Partial<NonNullable<SupplierOrder['restockLines']>[number]> = {}): NonNullable<SupplierOrder['restockLines']>[number] => ({
+    id: id(2001),
+    stockItemId: id(3101),
+    catalogItemId: id(3201),
+    name: 'Camiseta',
+    quantity: 6,
+    choices: [{ name: 'Tamanho', label: 'M' }],
+    status: 'sent',
+    promisedDate: null,
+    checkNote: '',
+    ...overrides,
+  })
+
+  /** openStockOnly opens a pedido de compra whose only line is a restock line. */
+  async function openStockOnly(line: ReturnType<typeof stockLine>, role: 'owner' | 'admin' = 'admin') {
+    signedInAs(role, buyer)
+    const order = supplierOrderAnswer(role === 'owner', { lines: [], restockLines: [line] })
+    server.use(todayHandler(), ...serve({ order }).handlers)
+    const app = await openApp(`/compras/pedidos/${supplierOrderId}`)
+    await vi.waitFor(() => expect(app.wrapper.text()).toContain('C-0012'))
+    return app
+  }
+
+  const buttonsOf = (wrapper: VueWrapper) => wrapper.findAll('button').map((b) => b.text())
+  const linksOf = (wrapper: VueWrapper) => wrapper.findAll('a').map((a) => a.text())
+
+  it('offers "Informar prazo", "Marcar como em trânsito" and "Receber itens" when the only open line is a restock line', async () => {
+    const { wrapper } = await openStockOnly(stockLine())
+
+    expect(buttonsOf(wrapper)).toEqual(expect.arrayContaining(['Informar prazo', 'Marcar como em trânsito']))
+    expect(linksOf(wrapper)).toContain('Receber itens')
+  })
+
+  it('offers no "Marcar como em trânsito" once the restock line is in transit, but still the prazo and "Receber itens"', async () => {
+    const { wrapper } = await openStockOnly(stockLine({ status: 'in_transit' }))
+
+    expect(buttonsOf(wrapper)).toContain('Informar prazo')
+    expect(buttonsOf(wrapper)).not.toContain('Marcar como em trânsito')
+    expect(linksOf(wrapper)).toContain('Receber itens')
+  })
+
+  it('offers none of the three once the restock line was received', async () => {
+    const { wrapper } = await openStockOnly(stockLine({ status: 'received' }))
+
+    expect(buttonsOf(wrapper)).not.toContain('Informar prazo')
+    expect(buttonsOf(wrapper)).not.toContain('Marcar como em trânsito')
+    expect(linksOf(wrapper)).not.toContain('Receber itens')
+  })
+
+  it('saves the prazo of a pedido de compra made only of restock lines', async () => {
+    const sent: unknown[] = []
+    server.use(
+      http.put(`*/api/v1/admin/purchasing/supplier-orders/${supplierOrderId}/promised-date`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(supplierOrderAnswer(false, { lines: [], restockLines: [stockLine({ promisedDate: '2026-12-03' })], promisedDate: '2026-12-03', version: 2 }))
+      }),
+    )
+    const { wrapper } = await openStockOnly(stockLine())
+
+    await button(wrapper, 'Informar prazo').trigger('click')
+    const dialog = wrapper.get('[role=dialog]')
+    await field(dialog, 'Data prometida pelo fornecedor').setValue('2026-12-03')
+    await button(dialog, 'Salvar prazo').trigger('click')
+    await flushPromises()
+
+    expect(sent).toEqual([{ version: 1, date: '2026-12-03' }])
+    expect(wrapper.text()).toContain('Prazo do fornecedor: 03/12/2026')
+  })
+
+  it('lists a restock line beside the items of orders for a date of its own in "Informar prazo"', async () => {
+    signedInAs('admin', buyer)
+    const sent: unknown[] = []
+    const order = supplierOrderAnswer(false, { restockLines: [stockLine()] })
+    server.use(
+      todayHandler(),
+      ...serve({ order }).handlers,
+      http.put(`*/api/v1/admin/purchasing/supplier-orders/${supplierOrderId}/promised-date`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({ ...order, version: 2 })
+      }),
+    )
+    const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+
+    await button(wrapper, 'Informar prazo').trigger('click')
+    const dialog = wrapper.get('[role=dialog]')
+    await field(dialog, 'Data prometida pelo fornecedor').setValue('2026-12-03')
+    await field(dialog, '6× Camiseta (Estoque)').setValue('2026-12-08')
+    await button(dialog, 'Salvar prazo').trigger('click')
+    await flushPromises()
+
+    expect(sent).toEqual([{ version: 1, date: '2026-12-03', lines: [{ lineId: id(2001), date: '2026-12-08' }] }])
+  })
+
+  it('lets the owner record the price paid for a restock line, and nobody else', async () => {
+    const sent: unknown[] = []
+    server.use(
+      http.put(`*/api/v1/admin/purchasing/supplier-orders/${supplierOrderId}/paid-prices`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json(supplierOrderAnswer(true, { lines: [], restockLines: [stockLine({ cost: brl(3500), paidCost: brl(3290) })], version: 2 }))
+      }),
+    )
+    const owner = await openStockOnly(stockLine({ cost: brl(3500) }), 'owner')
+
+    await button(owner.wrapper, 'Informar preço pago').trigger('click')
+    const dialog = owner.wrapper.get('[role=dialog]')
+    expect(dialog.text()).toContain('6× Camiseta')
+    const input = dialog.get('input')
+    expect((input.element as HTMLInputElement).value).toBe('35,00')
+    await input.setValue('32,90')
+    await button(dialog, 'Salvar preços').trigger('click')
+    await flushPromises()
+
+    expect(sent).toEqual([{ version: 1, prices: [{ lineId: id(2001), cents: 3290 }] }])
+    closeApps()
+    const admin = await openStockOnly(stockLine())
+    expect(buttonsOf(admin.wrapper)).not.toContain('Informar preço pago')
   })
 
   it('shows no restock row when the order has none', async () => {

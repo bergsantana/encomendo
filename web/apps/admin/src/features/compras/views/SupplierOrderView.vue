@@ -36,8 +36,15 @@ watch(supplierOrderId, (id) => id !== '' && void store.openOrder(id))
 
 const undone = computed(() => detail.value?.state === 'undone')
 const openLines = computed(() => detail.value?.lines.filter((line) => line.status === 'sent' || line.status === 'in_transit') ?? [])
-const pricedLines = computed(() => detail.value?.lines.filter((line) => line.status !== 'cancelled') ?? [])
-const canMarkInTransit = computed(() => openLines.value.some((line) => line.status === 'sent'))
+// A restock line (badge "Estoque") is as much a line of the pedido as an item of an order: a pedido de compra made
+// only of them still gets its prazo, its "Marcar como em trânsito", "Receber itens" and the owner's prices (ADR 0032).
+const openRestock = computed(() => detail.value?.restockLines?.filter((line) => line.status === 'sent' || line.status === 'in_transit') ?? [])
+const hasOpenLines = computed(() => openLines.value.length > 0 || openRestock.value.length > 0)
+const canMarkInTransit = computed(() => openLines.value.some((line) => line.status === 'sent') || openRestock.value.some((line) => line.status === 'sent'))
+/** dateLines are the open lines a date can still move: the items of orders, then the restock lines. */
+const dateLines = computed(() => [...openLines.value, ...openRestock.value])
+/** pricedLines are the lines that are not cancelled, restock lines included; only the owner opens "Informar preço pago". */
+const pricedLines = computed(() => [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled'))
 
 function show(next: 'date' | 'prices' | 'undo'): void {
   store.clearDialogError()
@@ -106,7 +113,7 @@ async function done(write: Promise<boolean>): Promise<void> {
           class="actions"
         >
           <BaseButton
-            v-if="openLines.length > 0"
+            v-if="hasOpenLines"
             :disabled="busy"
             @click="show('date')"
           >
@@ -120,7 +127,7 @@ async function done(write: Promise<boolean>): Promise<void> {
             Marcar como em trânsito
           </BaseButton>
           <RouterLink
-            v-if="canReceive && openLines.length > 0"
+            v-if="canReceive && hasOpenLines"
             class="link-button"
             :to="{ name: 'receive', query: { pedido: detail.id } }"
           >
@@ -204,7 +211,7 @@ async function done(write: Promise<boolean>): Promise<void> {
 
       <PromisedDateDialog
         v-if="dialog === 'date'"
-        :lines="openLines"
+        :lines="dateLines"
         :current="detail.promisedDate"
         :error="dialogError"
         :busy="busy"

@@ -26,7 +26,7 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 3.5 | Android shell | 4 | 6 | In progress: ADR 0029 accepted, every existing admin screen at phone size, and the Capacitor shell built; the release-build check and the device walkthrough remain |
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
-| 6 | Inventory and production | 7 | 9 | In progress: everything is built and merged, the screens included; the real-stack check at desktop and phone size and the Android shell walkthrough remain (`docs/plans/m6-inventory-production.md`, ADR 0032) |
+| 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 0 | 13 | Not started |
 | 8 | Hardening | 0 | 10 | Not started |
 |   | **All milestones** | **97** | **128** | **about 76%** (75.8%) |
@@ -277,11 +277,11 @@ Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR
 
 ### Phone (the web admin at phone size, opened by the Android shell; ADR 0029)
 
-- [ ] Estoque and Produção work at phone size, with the production board at workshop sizes
+- [ ] Estoque and Produção work at phone size, with the production board at workshop sizes (partial: `web/e2e/phone-estoque-producao.spec.ts` runs the Estoque list, an Entrada, an Ajustar and Contagem, and the Produção board's column tabs and a card move at 390 × 844 on the real stack, with 18 px text, 56 px targets, the 64 px main move and no side scroll; the Android shell walkthrough waits for the device, as M3.5's, M4's and M5's)
 
 ### Done when
 
-- [ ] An order mixing `to_order`, `stock` and `in_house` items gets a delivery date from the slowest item, on desktop and in the Android shell
+- [ ] An order mixing `to_order`, `stock` and `in_house` items gets a delivery date from the slowest item, on desktop and in the Android shell (partial: `web/e2e/pedido-misto.spec.ts` on the real stack shows the slowest item's date, then the deposit reserves the stock item, the bought item is bought and received, the in-house item is produced, and the order goes through Montagem to Entregue; the API e2e `TestMixedOrder_DeliveryFromSlowestItem`; the shell half waits for the device walkthrough)
 
 ---
 

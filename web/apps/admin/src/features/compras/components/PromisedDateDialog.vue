@@ -6,13 +6,13 @@
  * today in the store's time zone) is the API's call: its refusal shows above
  * the form. A sheet on the phone, with its buttons in the sticky footer.
  */
-import type { PurchaseLine } from '@encomendo/api'
+import type { PurchaseLine, PurchaseRestockLine } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
 import { ref } from 'vue'
 
 const props = defineProps<{
-  /** lines are the open lines of the pedido de compra, the ones a date can still move. */
-  lines: readonly PurchaseLine[]
+  /** lines are the open lines of the pedido de compra, the ones a date can still move: items of orders and restock lines. */
+  lines: readonly (PurchaseLine | PurchaseRestockLine)[]
   /** current is the date promised for the whole pedido de compra now, or null. */
   current: string | null
   error: string | null
@@ -71,7 +71,7 @@ function submit(): void {
           :key="line.id"
           :model-value="perLine[line.id] ?? ''"
           type="date"
-          :label="`${line.quantity}× ${line.name} (${line.orderNumber})`"
+          :label="`${line.quantity}× ${line.name} (${'orderNumber' in line ? line.orderNumber : 'Estoque'})`"
           @update:model-value="(value) => (perLine = { ...perLine, [line.id]: value })"
         />
       </fieldset>

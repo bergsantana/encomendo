@@ -5,16 +5,17 @@ import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from 
 
 // Produção at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. Like producao.mock.spec.ts it runs
-// against `vite preview` with the API mocked (e2e/producao-mock.ts), because
-// the server does not serve the production endpoints until step 6.11. The
-// board is a workshop screen: 18 px text, 56 px targets and a 64 px main move.
-// One column shows at a time, the columns are tabs, and nothing scrolls sideways.
+// against `vite preview` with the API mocked (e2e/producao-mock.ts), so it
+// needs no stack; phone-estoque-producao.spec.ts runs the same sizes against
+// the real stack. The board is a workshop screen: 18 px text, 56 px targets
+// and a 64 px main move. One column shows at a time, the columns are tabs, and
+// nothing scrolls sideways.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const mesa = 'Mesa de jantar com um nome bem comprido de proposito'
 
 test.describe('Produção at phone size, with the API mocked', () => {
-  test.skip(realStack, 'runs only against `vite preview`: the real server does not serve Produção yet')
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs (producao.spec.ts, phone-estoque-producao.spec.ts)')
 
   test('the menu drawer leads to Produção, which shows one column at a time', async ({ page }) => {
     await mockProducao(page, 'owner')

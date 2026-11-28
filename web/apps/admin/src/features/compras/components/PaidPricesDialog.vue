@@ -5,15 +5,15 @@
  * price already recorded, and "Salvar preços". Typed as "89,90" and sent as
  * integer cents, never as a float. A sheet on the phone.
  */
-import type { PurchaseLine } from '@encomendo/api'
+import type { PurchaseLine, PurchaseRestockLine } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
 import { ref } from 'vue'
 
 import { centsToText, parseCents } from '../../../format'
 
 const props = defineProps<{
-  /** lines are the lines that are not cancelled. */
-  lines: readonly PurchaseLine[]
+  /** lines are the lines that are not cancelled: the items of orders and the restock lines (badge "Estoque"). */
+  lines: readonly (PurchaseLine | PurchaseRestockLine)[]
   error: string | null
   busy: boolean
 }>()
@@ -23,7 +23,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-function startingText(line: PurchaseLine): string {
+function startingText(line: PurchaseLine | PurchaseRestockLine): string {
   const known = line.paidCost ?? line.cost
   return known === undefined ? '' : centsToText(known.cents)
 }

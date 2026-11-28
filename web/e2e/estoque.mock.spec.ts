@@ -3,15 +3,15 @@ import { expect, test } from '@playwright/test'
 import { mockEstoque } from './estoque-mock'
 
 // Estoque at desktop size, against `vite preview` with the API mocked
-// (e2e/estoque-mock.ts, written from docs/api/openapi.yaml): the backend does
-// not serve the inventory endpoints until step 6.11, so this spec runs in CI
-// with no stack. The phone sizes are in phone-estoque.mock.spec.ts.
+// (e2e/estoque-mock.ts, written from docs/api/openapi.yaml), so this spec runs
+// in CI with no stack; estoque.spec.ts runs the flow against the real stack.
+// The phone sizes are in phone-estoque.mock.spec.ts.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const camiseta = 'Camiseta com um nome bem comprido de proposito'
 
 test.describe('Estoque with the API mocked', () => {
-  test.skip(realStack, 'runs only against `vite preview`: the real server does not serve Estoque yet')
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs (estoque.spec.ts, phone-estoque-producao.spec.ts)')
 
   test('an admin finds Estoque in the menu, reads the list and filters the low items', async ({ page }) => {
     await mockEstoque(page, 'admin')

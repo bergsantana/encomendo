@@ -4,6 +4,56 @@ Written 2026-11-28 on Opus with `/plan-milestone 6`, against `main` at `d6b5906`
 
 Goal (build plan): stores that keep stock or make things themselves get the same dates and alerts.
 
+## Result (2026-11-28)
+
+**Closed but for the device walkthrough.** Steps 6.1 to 6.18 are merged. The build plan's M6 section is 7 of 9. The two boxes left, phone size and "Done when", are checked on the real stack at 390 × 844 and wait only for the Android shell on a phone over `adb`, as M3.5's, M4's and M5's do.
+
+| PR | Steps | What it holds |
+| --- | --- | --- |
+| #99 | plan, 6.13 | This plan, ADR 0032, the code design's outline and the M6 wording |
+| #100 | 6.1 | The code design and the M6 contract, marked `x-unserved` until 6.11 |
+| #101 | 6.2–6.4 | `domain/inventory`, `domain/production`, the capacity plan in `domain/schedule`, the stock and board paths in `domain/order` |
+| #102 | 6.5 | Migrations 0017–0019: stock and production tables staff-only, the `system_or_staff` tier, the `encomendo_platform` role |
+| #103 | 6.14–6.15 | The web API clients and the Estoque screen |
+| #104 | 6.6, part of 6.10 | The order side: stock held and released on every save, the board port, the capacity plan on read |
+| #105 | 6.7–6.11 | `app/inventory`, `app/production`, restock lines and receiving into stock, the repositories, every M6 endpoint and the wiring |
+| #106 | follow-up | `outOfStock` in A comprar and `kept` on a receipt's units |
+| #107 | 6.12 | `cmd/worker`: the daily Pode atrasar / Atrasada check |
+| #108 | 6.16–6.17 | Web Produção, Semanas and their settings; the M6 parts of Catálogo, Compras, Receber itens, the order screen and Hoje |
+| #109 | fix | A Visualizador's order reads no longer refused with Estoque on (milestone-wide security review) |
+| #110 | fix | "Na fila" on the order screen and the started jobs in Semanas (found by the real-stack run) |
+| this PR | 6.18 | The real-stack Playwright specs at desktop and phone size, restock lines in the pedido de compra's actions and dialogs (prazo, trânsito, preço pago, Receber itens), and the close |
+
+**What changed from the plan**
+
+- **The system scope.** The daily check runs with no staff caller, so 0017 adds `current_is_system()` and a `system_or_staff` tier for `order_item_progress`, `order_alert_marks` and `daily_checks`. Only `authz.WithPrincipal` sets it, for the worker's system principal, and the repository refuses those tables in any other scope (ADR 0032, Amendments).
+- **The worker builds a narrow checker.** `apporder.AlertChecker` and `apptenancy.Defaults` stand apart from the services, because the services need photo storage, mail and token keys, and their other contexts' reads ask for a staff caller.
+- **Orders compute the in-house forecast themselves.** `weekly_capacity` lives in `tenant_settings`, and production moves items only through app/order (`ForProduction`), so no two contexts have ports to each other.
+- **Store page and client reads of orders** come back with `Record.ProgressUnread`: a reserved item restores as reserved, and the rest of the progress is empty.
+- **Contract additions while building:** `ProductionJobState` for the job actions, `outOfStock` and `kept` (#106), and queued items in `getOrderProductionJobs` (#110).
+- **`Available` is `order:read`**, not `order:write`: every role's order reads ask it (#109).
+
+**Hand-offs** (code design, section 7):
+
+- **M7:** the store page's stock and production reads (availability without a count oracle, a store page order with "Liberar compras antes do sinal", started units in a store page quote), the client projections that must leave out history, progress, marks and jobs, and the wording of a reserved item on the tracking page.
+- **Follow-ups:**
+  - a stage-to-stage move back reads like a forward move in the history, because the entry carries no direction;
+  - Estoque names staff through its own join, not the `Team` port;
+  - some fakes have no contract suite.
+- **Not checked on the real stack:**
+  - the Admin, Funcionário and Visualizador roles on Estoque and Produção (the mock specs cover them);
+  - "Avisar o fornecedor" with "Guardar no estoque";
+  - the stock defect;
+  - Produção's "Com defeito", "Voltar para", "Pegar" and "Largar";
+  - the worker on the compose stack (it is tested on Postgres).
+
+**Before deploying 0019** on a database made before milestone 6, create the `encomendo_platform` role once (`deploy/README.md`, "The worker's database role") and set `ENCOMENDO_PLATFORM_PASSWORD`.
+
+**Pending: the Android shell walkthrough.** As M5's, on a physical phone over `adb`, add these steps:
+- Estoque: an Entrada and a Contagem at workshop sizes;
+- Produção: move a card from Na fila to Pronto on the board;
+- the mixed order's date on the order screen.
+
 ## Blocked
 
 Nothing. Milestone 6 depends on none of the questions in `docs/architecture.md` section 12:

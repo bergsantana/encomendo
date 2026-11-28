@@ -692,7 +692,8 @@ Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · 
   - one row per stage with its name and "Subir", "Descer", "Remover"; button "Nova etapa"; the first stage is "Em produção";
   - errors: "Informe o nome da etapa.", "Use um nome de até 40 caracteres.", "Já existe uma etapa com este nome.", "Use de 1 a 10 etapas.";
   - removing a stage that has work in it: "A etapa {etapa} tem trabalhos. Mova-os antes de remover a etapa.";
-  - saved with "Salvar" as the rest of the screen: "Configurações salvas.".
+  - saved with "Salvar" as the rest of the screen: "Configurações salvas.";
+  - when the stages fail after the rest was saved, next to the stage error: "As outras configurações foram salvas.".
 
 ### Changes to Catálogo
 
@@ -743,19 +744,23 @@ Workshop sizes on the board and the job card.
   - Each card shows "{qtd}× {item}", its choices, "Pedido P-0231", "Precisa chegar até {data}", "Previsto: {data}", and "Responsável: {nome}" or "Sem responsável". A late card shows "Pode atrasar" or "Atrasada" with its icon.
   - "Na fila" is ordered by when the order was released; hint "Os trabalhos entram na fila quando o cliente paga o sinal."
   - "Pronto" keeps a card until it is installed on the order screen.
-  - Empty board: "Nada para produzir agora."
+  - Empty board: "Nada para produzir agora." An empty column: "Nenhum trabalho aqui."
+  - Screen readers: the tabs are "Colunas do quadro", each stage column "Etapa {n}"; the buttons read "Iniciar: {item}", "Subir etapa {n}".
 - **Card actions** (who has them: Dono, Admin, Funcionário):
   - in "Na fila": "Iniciar" (to the first stage);
   - in a stage: "Mover para {próxima etapa}" and "Voltar para {etapa anterior}" ("Voltar para Na fila" from the first stage);
   - in the last stage: "Tudo certo" (to Pronto) and "Com defeito".
   - "Com defeito" asks "O que houve?" (required: "Conte o que houve com {item}.") and "Voltar para {primeira etapa}". After it: "{item} voltou para {primeira etapa}."
-  - After a move: "{item} em {etapa}." / "{item} pronto."
+  - After a move: "{item} em {etapa}." / "{item} pronto." / after "Voltar para": "{item} voltou para {etapa}."
+  - A move on a card that moved meanwhile: "Este trabalho não está mais onde estava. Recarregue para ver a versão atual."; on a card whose order was handed over or cancelled: "O pedido deste trabalho foi entregue ou cancelado. Recarregue para ver a situação atual."
 - **Responsável:**
-  - Dono and Admin: "Escolher responsável" (the store's team), "Tirar responsável". After it: "{nome} é o responsável por {item}."
+  - Dono and Admin: "Escolher responsável" (the store's team), "Tirar responsável". After it: "{nome} é o responsável por {item}." / "{item} ficou sem responsável."
+    - While the team loads: "Carregando a equipe…". No one who can produce: "Nenhuma pessoa da equipe pode ser responsável."
   - Funcionário: "Pegar" on a card without one, "Largar" on their own. After it: "Você pegou {item}." / "Você largou {item}."
-  - "Este trabalho já tem responsável." when someone took it first.
+  - "Este trabalho já tem responsável." when someone took it first. "Só o responsável pode largar este trabalho." on someone else's.
 - **Semanas:** the next 6 weeks, "Semana de {seg} a {dom}", "{usado} de {capacidade} unidades", and its jobs ("{qtd}× {item} · P-0231"). This week first, marked "Esta semana".
-  - Without a capacity: "Sem limite por semana. Defina a capacidade em Configurações." (link for the Dono).
+  - Without a capacity: "Sem limite por semana. Defina a capacidade em Configurações." (link for the Dono), and each week reads "{usado} unidades".
+  - A week with no jobs: "Nenhum trabalho nesta semana."
 - "Outra pessoa mexeu neste trabalho. Recarregue para ver a versão atual.", with "Recarregar".
 - Produção turned off while open: "A Produção própria está desligada nesta loja." with "Ir para Hoje".
 
@@ -763,7 +768,7 @@ Workshop sizes on the board and the job card.
 
 - **A comprar:** a restock line shows the badge "Estoque" in place of "Pedido P-0231" and "Precisa chegar até", and has "Remover" while it is not sent ("Remover {qtd}× {item} de Compras?", "Remover", "Voltar"; after it: "Removido de Compras.").
 - A stock item without enough on hand shows "Sem estoque" next to its order.
-- **Pedido de compra:** a restock line shows "Estoque" in the "Pedido" column.
+- **Pedido de compra:** a restock line shows "Estoque" in the "Pedido" column and "—" in "Precisa chegar até". In "Informar prazo" each line reads "{qtd}× {item} (P-0231)", a restock line "{qtd}× {item} (Estoque)"; "Informar preço pago" lists the restock lines beside the items.
 - **Receber itens:**
   - a restock line shows "Para o estoque"; after "Tudo certo": "{qtd}× {item} entrou no estoque."; after "Com defeito": "{item} voltou para Compras.";
   - a line flagged "Avisar o fornecedor" that arrives offers "Guardar no estoque" (Estoque on, item of origin Estoque) next to "Tudo certo". After it: "{qtd}× {item} guardado no estoque."
@@ -774,6 +779,7 @@ Workshop sizes on the board and the job card.
   - Estoque: "Reservado do estoque", "Instalado"; a short item keeps the bought names with the badge "Sem estoque" ("Não havia estoque quando o pedido foi liberado.");
   - Produção própria, with Produção on: "Na fila", then the stage name ("Em produção", "Corte"…), "Pronto", "Instalado".
 - A reserved item has "Marcar como instalada" and "Com defeito" (Dono, Admin): "O que houve?" (required), "Registrar defeito". After it: "{item}: uma unidade com defeito saiu do estoque. Outra foi reservada." or "{item}: uma unidade com defeito saiu do estoque. Sem estoque, o item foi para Compras."
+  - If the item is no longer reserved: "Este item não está mais reservado do estoque. Recarregue para ver a situação atual.", with "Recarregar".
 - An in-house item, with Produção on, has no move buttons but "Marcar como instalado" once ready, and "Ver em Produção".
   - If the API refuses a move because Produção drives it: "Este item é movido pela Produção. Use o quadro de Produção."
 - **Histórico** gains:
