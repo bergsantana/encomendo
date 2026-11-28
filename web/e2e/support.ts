@@ -91,7 +91,7 @@ export async function latestEmail(request: APIRequestContext, to: string, count 
 /** Api is a signed-in session for seeding data through the API where the UI path is long and covered elsewhere. */
 export interface Api {
   /** send calls the API and returns the JSON answer as T, which the caller states; a status of 300 or more fails the test. */
-  send<T = unknown>(method: 'GET' | 'POST', path: string, data?: unknown, headers?: Record<string, string>): Promise<T>
+  send<T = unknown>(method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown, headers?: Record<string, string>): Promise<T>
 }
 
 /**
@@ -109,7 +109,7 @@ export async function apiSession(request: APIRequestContext, email: string): Pro
   expect(login.status(), 'API login').toBe(200)
   const headers = { ...json, authorization: `Bearer ${((await login.json()) as { accessToken: string }).accessToken}` }
   return {
-    async send<T>(method: 'GET' | 'POST', path: string, data?: unknown, extra?: Record<string, string>): Promise<T> {
+    async send<T>(method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown, extra?: Record<string, string>): Promise<T> {
       const response = await request.fetch(`${base}${path}`, { method, headers: { ...headers, ...extra }, data })
       expect(response.status(), `${method} ${path}: ${await response.text()}`).toBeLessThan(300)
       return (await response.json()) as T
