@@ -161,12 +161,12 @@ func (s *Items) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.
 		return nil, err
 	}
 	defer s.mu.Unlock()
-	return s.facts(scope, tenant, ids, true), nil
+	return s.facts(scope, tenant, ids, true)
 }
 
 // facts is the body of ByIDs and PublicFacts; withCost reads the staff-only
 // rows, and only a staff scope gets them. Call it with s.mu held.
-func (s *Store) facts(scope appshared.Scope, tenant shared.TenantID, ids []shared.ItemID, withCost bool) []appcatalog.ItemFacts {
+func (s *Store) facts(scope appshared.Scope, tenant shared.TenantID, ids []shared.ItemID, withCost bool) ([]appcatalog.ItemFacts, error) {
 	out := []appcatalog.ItemFacts{}
 	seen := map[shared.ItemID]bool{}
 	for _, id := range ids {
@@ -179,9 +179,31 @@ func (s *Store) facts(scope appshared.Scope, tenant shared.TenantID, ids []share
 		if withCost && seesStaff(scope, tenant) {
 			f.Cost = s.costOf(row)
 		}
-		out = append(out, appcatalog.ItemFacts{ID: id, Name: row.rec.Name, Published: row.rec.Published, Facts: f})
+		item := appcatalog.ItemFacts{ID: id, Name: row.rec.Name, Published: row.rec.Published, SourcingMode: row.rec.Sourcing.Mode, Facts: f}
+		if !withCost {
+			opts, err := optionsOf(row.rec)
+			if err != nil {
+				return nil, err
+			}
+			item.Options = opts
+		}
+		out = append(out, item)
 	}
-	return out
+	return out, nil
+}
+
+// optionsOf rebuilds the item's options, in position order, as the store
+// page reads them. A stored record always holds valid ones.
+func optionsOf(rec catalog.ItemRecord) ([]catalog.CustomizationOption, error) {
+	var out []catalog.CustomizationOption
+	for _, in := range rec.Options {
+		o, err := catalog.NewOption(in)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 // PublicFacts implements appcatalog.Items ("ItemsPublicFacts"). It reads
@@ -192,7 +214,7 @@ func (s *Items) PublicFacts(ctx context.Context, tenant shared.TenantID, ids []s
 		return nil, err
 	}
 	defer s.mu.Unlock()
-	return s.facts(scope, tenant, ids, false), nil
+	return s.facts(scope, tenant, ids, false)
 }
 
 // costOf is the item's cost from its staff-only rows: the main supplier's,
@@ -303,6 +325,7 @@ func (s *Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcat
 		out = append(out, appcatalog.PublishedItem{
 			ID: row.rec.ID, Name: row.rec.Name, Description: row.rec.Description, Category: row.rec.Category,
 			Price: row.rec.Price, ReadyDays: row.readyDays, AttributeValues: s.inFieldOrder(row.rec.Tenant, row.rec.Attributes), Options: options,
+			Photos: slices.Clone(row.rec.Photos),
 		})
 	}
 	return out, nil

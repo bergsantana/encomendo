@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -71,6 +72,13 @@ type StoreOption struct {
 	Choices  []StoreChoice   `json:"choices"`
 }
 
+// StorePhotoRef names one photo of a published item or kit, cover first. The
+// HTTP layer turns it into /api/v1/store/photos/{id}; the storage key stays
+// out of every store page type and is rebuilt by StorePhoto.
+type StorePhotoRef struct {
+	ID shared.PhotoID `json:"id"`
+}
+
 // StoreItem is a published item. ReadyDays is the days it needs before it is
 // ready, whatever its sourcing, so the client learns no lead time of a
 // supplier. CategoryID is the zero id ("") for "Sem categoria".
@@ -83,21 +91,27 @@ type StoreItem struct {
 	ReadyDays         int                       `json:"readyDays"`
 	AttributeValueIDs []shared.AttributeValueID `json:"attributeValueIds"`
 	Options           []StoreOption             `json:"options"`
+	Photos            []StorePhotoRef           `json:"photos"`
 }
 
 // StoreKitAlternative is an item the client may take in place of a kit
-// item, at its single-item price.
+// item, at its single-item price. KitPrice and KitTotalDays are the kit's
+// price and days with this one swap, computed by the domain in the kit's own
+// swap mode, so the store page never prices a swap itself.
 type StoreKitAlternative struct {
-	ItemID    shared.ItemID `json:"itemId"`
-	ItemName  string        `json:"itemName"`
-	UnitPrice shared.Money  `json:"unitPrice"`
-	ReadyDays int           `json:"readyDays"`
+	ItemID       shared.ItemID `json:"itemId"`
+	ItemName     string        `json:"itemName"`
+	UnitPrice    shared.Money  `json:"unitPrice"`
+	ReadyDays    int           `json:"readyDays"`
+	KitPrice     shared.Money  `json:"kitPrice"`
+	KitTotalDays int           `json:"kitTotalDays"`
 }
 
 // StoreKitItem is one item of a published kit, shown even when the item is
 // not published on its own: the kit's contents are what the owner
 // published. Alternatives lists only items that are published and not
-// archived: a client never swaps to any other (ADR 0027).
+// archived, and whose swap the kit can price: a client never swaps to any
+// other (ADR 0027). Options are the item's own customization options.
 type StoreKitItem struct {
 	ItemID       shared.ItemID         `json:"itemId"`
 	ItemName     string                `json:"itemName"`
@@ -106,6 +120,7 @@ type StoreKitItem struct {
 	ReadyDays    int                   `json:"readyDays"`
 	Swappable    bool                  `json:"swappable"`
 	Alternatives []StoreKitAlternative `json:"alternatives"`
+	Options      []StoreOption         `json:"options"`
 }
 
 // StoreKit is a published kit. TotalDays is its "Prazo calculado" (slowest
@@ -122,6 +137,7 @@ type StoreKit struct {
 	TotalDays         int                       `json:"totalDays"`
 	Items             []StoreKitItem            `json:"items"`
 	AttributeValueIDs []shared.AttributeValueID `json:"attributeValueIds"`
+	Photos            []StorePhotoRef           `json:"photos"`
 }
 
 // PublicCatalog returns the store page catalog of the store in the scope:
@@ -272,18 +288,33 @@ func storeItem(it PublishedItem) StoreItem {
 	if values == nil {
 		values = []shared.AttributeValueID{}
 	}
-	options := make([]StoreOption, 0, len(it.Options))
-	for _, o := range optionViews(it.Options) {
+	return StoreItem{
+		ID: it.ID, Name: it.Name, Description: it.Description, CategoryID: it.Category, Price: it.Price,
+		ReadyDays: it.ReadyDays, AttributeValueIDs: values, Options: storeOptions(it.Options), Photos: photoRefs(it.Photos),
+	}
+}
+
+// storeOptions is the store page's form of an item's options: the same
+// names, prices and days, none of the stock flags.
+func storeOptions(list []catalog.CustomizationOption) []StoreOption {
+	options := make([]StoreOption, 0, len(list))
+	for _, o := range optionViews(list) {
 		so := StoreOption{ID: o.ID, Name: o.Name, Required: o.Required, Choices: make([]StoreChoice, 0, len(o.Choices))}
 		for _, c := range o.Choices {
 			so.Choices = append(so.Choices, StoreChoice(c))
 		}
 		options = append(options, so)
 	}
-	return StoreItem{
-		ID: it.ID, Name: it.Name, Description: it.Description, CategoryID: it.Category, Price: it.Price,
-		ReadyDays: it.ReadyDays, AttributeValueIDs: values, Options: options,
+	return options
+}
+
+// photoRefs lists the photos' ids in order; never nil, so the JSON is [].
+func photoRefs(photos []catalog.Photo) []StorePhotoRef {
+	out := make([]StorePhotoRef, 0, len(photos))
+	for _, p := range photos {
+		out = append(out, StorePhotoRef{ID: p.ID()})
 	}
+	return out
 }
 
 // storeKit builds the store page kit. Its totals never use a cost: the
@@ -300,26 +331,59 @@ func storeKit(k *catalog.Kit, facts map[shared.ItemID]ItemFacts, d Defaults) (St
 	out := StoreKit{
 		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(),
 		SingleItemsTotal: t.single, Discount: t.discount, SwapDiscount: k.SwapMode(), TotalDays: t.days.Total,
-		Items: make([]StoreKitItem, 0, len(k.Items())), AttributeValueIDs: values,
+		Items: make([]StoreKitItem, 0, len(k.Items())), AttributeValueIDs: values, Photos: photoRefs(k.Photos()),
 	}
+	lookup := lookupOf(facts)
 	for _, ki := range k.Items() {
 		f := facts[ki.Item]
 		item := StoreKitItem{
 			ItemID: ki.Item, ItemName: f.Name, Quantity: ki.Quantity, UnitPrice: f.Facts.Price,
-			ReadyDays: f.Facts.ReadyDays, Swappable: ki.Swappable, Alternatives: []StoreKitAlternative{},
+			ReadyDays: f.Facts.ReadyDays, Alternatives: []StoreKitAlternative{}, Options: storeOptions(f.Options),
 		}
-		for _, alt := range ki.Alternatives {
-			af := facts[alt]
-			if af.Facts.Archived || !af.Published {
-				continue
+		if ki.Swappable {
+			alts, err := storeAlternatives(k, ki, facts, lookup, d)
+			if err != nil {
+				return StoreKit{}, err
 			}
-			item.Alternatives = append(item.Alternatives, StoreKitAlternative{
-				ItemID: alt, ItemName: af.Name, UnitPrice: af.Facts.Price, ReadyDays: af.Facts.ReadyDays,
-			})
+			item.Alternatives = alts
 		}
 		// A kit item left with no alternative to offer cannot be swapped.
-		item.Swappable = item.Swappable && len(item.Alternatives) > 0
+		item.Swappable = ki.Swappable && len(item.Alternatives) > 0
 		out.Items = append(out.Items, item)
+	}
+	return out, nil
+}
+
+// storeAlternatives lists what the client may take in place of ki: the
+// published, unarchived alternatives the kit can price as a swap. Each one
+// carries the kit's price and days with that one swap, from the domain's own
+// swap pricing, in the kit's swap mode. An alternative the kit cannot take
+// (the swap would leave a price of zero or less, or the kit already holds
+// it) is left out, so the store page never offers a swap that the order
+// would refuse.
+func storeAlternatives(k *catalog.Kit, ki catalog.KitItem, facts map[shared.ItemID]ItemFacts, lookup catalog.ItemLookup, d Defaults) ([]StoreKitAlternative, error) {
+	out := []StoreKitAlternative{}
+	for _, alt := range ki.Alternatives {
+		af := facts[alt]
+		if af.Facts.Archived || !af.Published {
+			continue
+		}
+		swaps := []catalog.Swap{{Item: ki.Item, With: alt}}
+		price, err := k.PriceWithSwaps(lookup, swaps)
+		if errors.Is(err, catalog.ErrSwapPriceNotPositive) || errors.Is(err, catalog.ErrSwapNotAllowed) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("kit %s swap of %s for %s: %w", k.ID(), ki.Item, alt, err)
+		}
+		days, err := k.DaysWithSwaps(lookup, swaps, d.AssemblyDays, d.SafetyMarginDays)
+		if err != nil {
+			return nil, fmt.Errorf("kit %s days with swap of %s for %s: %w", k.ID(), ki.Item, alt, err)
+		}
+		out = append(out, StoreKitAlternative{
+			ItemID: alt, ItemName: af.Name, UnitPrice: af.Facts.Price, ReadyDays: af.Facts.ReadyDays,
+			KitPrice: price, KitTotalDays: days.Total,
+		})
 	}
 	return out, nil
 }

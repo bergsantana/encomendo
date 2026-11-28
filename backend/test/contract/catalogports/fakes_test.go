@@ -14,7 +14,7 @@ func TestFakeRepositories_Contract(t *testing.T) {
 		ids := sharedfake.NewIDs(sharedfake.NewClock(time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)))
 		store := fake.NewStore()
 		return Harness{
-			Categories: store.Categories, Attributes: store.Attributes, Items: store.Items, Kits: store.Kits,
+			Categories: store.Categories, Attributes: store.Attributes, Items: store.Items, Kits: store.Kits, Photos: store.Photos,
 			Tx:        sharedfake.NewTxManager(),
 			NewID:     ids.NewID,
 			NewTenant: func(*testing.T) shared.TenantID { return shared.TenantID(ids.NewID()) },

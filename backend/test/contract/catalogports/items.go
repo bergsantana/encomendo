@@ -348,6 +348,49 @@ func itemPublished(t *testing.T, h Harness) {
 		}
 		return nil
 	})
+	h.publishedPhotos(t, tn, want.ID())
+}
+
+// publishedPhotos checks that Published gives the item's photos by position,
+// for the cover the store page shows first.
+func (h Harness) publishedPhotos(t *testing.T, tn tenant, id shared.ItemID) {
+	t.Helper()
+	owner := catalog.ItemPhotos(id)
+	var want []shared.PhotoID
+	for range 2 {
+		pid := shared.PhotoID(h.NewID())
+		p, err := catalog.NewPhoto(pid, catalog.PhotoKey(tn.id, owner, pid), catalog.ContentTypePNG, 1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.in(t, tn.scope(), func(ctx context.Context) error {
+			_, err := h.Photos.Insert(ctx, tn.id, owner, p)
+			return err
+		})
+		want = append(want, pid)
+	}
+	h.in(t, tn.storePage(), func(ctx context.Context) error {
+		list, err := h.Items.Published(ctx, tn.id)
+		if err != nil {
+			t.Fatalf("Published: %v", err)
+		}
+		for _, it := range list {
+			if it.ID != id {
+				if len(it.Photos) != 0 {
+					t.Errorf("%s has photos %v, want none", it.Name, it.Photos)
+				}
+				continue
+			}
+			var got []shared.PhotoID
+			for _, p := range it.Photos {
+				got = append(got, p.ID())
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("published photos = %v, want %v by position", got, want)
+			}
+		}
+		return nil
+	})
 }
 
 func itemStorePage(t *testing.T, h Harness) {
@@ -510,6 +553,13 @@ func checkPublicFacts(t *testing.T, scope string, got map[shared.ItemID]appcatal
 	s, o := got[supplied.ID()], got[own.ID()]
 	if s.Name != "Banco" || !s.Published || s.Facts.Price != supplied.Price() || s.Facts.ReadyDays != 7 || s.Facts.Archived {
 		t.Errorf("%s: the supplied item's facts = %+v", scope, s)
+	}
+	if s.SourcingMode != catalog.ModeToOrder || o.SourcingMode != catalog.ModeInHouse {
+		t.Errorf("%s: sourcing modes %q and %q, want to_order and in_house", scope, s.SourcingMode, o.SourcingMode)
+	}
+	if len(s.Options) != 1 || s.Options[0].ID() != supplied.Options()[0].ID() || len(s.Options[0].Choices()) != 1 ||
+		s.Options[0].Choices()[0].ExtraPrice() != supplied.Options()[0].Choices()[0].ExtraPrice() {
+		t.Errorf("%s: PublicFacts options = %+v, want the item's option with its choice", scope, s.Options)
 	}
 	if o.Name != "Capa" || o.Published || o.Facts.ReadyDays != 5 || !o.Facts.Archived {
 		t.Errorf("%s: the in-house item's facts = %+v", scope, o)

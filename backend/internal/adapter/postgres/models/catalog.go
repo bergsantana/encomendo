@@ -353,6 +353,7 @@ type PublishedItemRows struct {
 	Item    Item
 	Values  []string
 	Options []Option
+	Photos  []Photo
 }
 
 // ToDomain rebuilds the options and ids the store page shows.
@@ -366,6 +367,9 @@ func (r PublishedItemRows) ToDomain() (PublishedItemParts, error) {
 		return PublishedItemParts{}, err
 	}
 	parts := PublishedItemParts{ID: id, Price: price}
+	if parts.Photos, err = photosOf(r.Photos); err != nil {
+		return PublishedItemParts{}, err
+	}
 	if r.Item.CategoryID != nil {
 		if parts.Category, err = parseID[shared.CategoryID](*r.Item.CategoryID); err != nil {
 			return PublishedItemParts{}, err
@@ -399,6 +403,7 @@ type PublishedItemParts struct {
 	Price    shared.Money
 	Values   []shared.AttributeValueID
 	Options  []catalog.CustomizationOption
+	Photos   []catalog.Photo
 }
 
 // Kit maps kits.
