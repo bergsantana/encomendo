@@ -26,10 +26,10 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 3.5 | Android shell | 4 | 6 | In progress: ADR 0029 accepted, every existing admin screen at phone size, and the Capacitor shell built; the release-build check and the device walkthrough remain |
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
-| 6 | Inventory and production | 0 | 9 | Not started |
+| 6 | Inventory and production | 0 | 9 | Planned: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18) and ADR 0032; the outbox relay moved to milestone 8 |
 | 7 | Store page | 0 | 13 | Not started |
-| 8 | Hardening | 0 | 9 | Not started |
-|   | **All milestones** | **90** | **127** | **about 71%** (70.9%) |
+| 8 | Hardening | 0 | 10 | Not started |
+|   | **All milestones** | **90** | **128** | **about 70%** (70.3%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -260,13 +260,15 @@ Plan: `docs/plans/m5-purchasing-receiving.md` (steps 5.1–5.16). Decisions: ADR
 
 Goal: stores that keep stock or make things themselves get the same dates and alerts.
 
+Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR 0032.
+
 ### Backend
 
 - [ ] `domain/inventory` (stock item, append-only movements, reservation) and `domain/production` (job, stage, capacity, assignment)
 - [ ] Inventory and production migrations, with RLS and tests
 - [ ] `app/inventory` (receive, adjust, reserve, release, low-stock alerts) and `app/production` (start job, complete stage, assign, weekly capacity)
 - [ ] `adapter/inproc/stock_reserver.go` implementing `order.StockReserver`
-- [ ] `cmd/worker`: outbox relay and the daily Pode atrasar / Atrasada check
+- [ ] `cmd/worker`: the daily Pode atrasar / Atrasada check, as order history entries (reworded 2026-11-28: the outbox relay moved to milestone 8, ADR 0032)
 - [ ] HTTP handlers and OpenAPI; Produção and Estoque hidden when the tenant setting is off
 
 ### Web
@@ -322,6 +324,7 @@ Goal: a client opens `{slug}.encomendo.com.br`, builds an order, pays the deposi
 ## Milestone 8 — Hardening
 
 - [ ] Redis rate limits per IP and per user on every public route
+- [ ] Outbox relay in `cmd/worker`, built with its first event handler (moved from milestone 6 on 2026-11-28: no milestone 6 feature reads an event, ADR 0032)
 - [ ] Audit log views for the owner (desktop and phone)
 - [ ] API e2e suite: sign up → tenant → workflow → items and kit → order on the store page → deposit → purchases → receive → assemble → delivery or pickup (`test/e2e`)
 - [ ] Playwright suites for the main admin and store flows against docker compose
@@ -346,7 +349,7 @@ These are checked in every milestone. Use them to spot a layer that is falling b
 | Web types generated from OpenAPI | Working (`make api-types`, checked in `web.yml`) |
 | Management on every device: each admin screen at desktop and phone size, opened by the Android shell (ADR 0029) | Hoje, Equipe and Catálogo on desktop; their phone layouts and the shell are milestone 3.5. The native app (`mobile/`) is frozen with Hoje, Equipe and Catálogo built |
 | Client visibility (no suppliers, costs, margins, "Pode atrasar" for clients) | The milestone 3 tests: public view types carry no cost or margin, the RLS staff-only case reads zero rows in a store page scope, and costs reach the owner only. The store page routes and their end-to-end test land in milestone 7 |
-| ADRs | 0001–0030 written |
+| ADRs | 0001–0032 written |
 
 ## Order of migrations
 
@@ -398,6 +401,7 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-25 | Ed25519 seeds named by thumbprint, rotated in three deploys, never printed; `at+jwt` with a one-string `aud` and at most 15 minutes; argon2id at RFC 9106's second option, within a memory budget and a 3-second wait | ADR 0019 |
 | 2026-11-25 | The Android management menu is a navigation drawer, its entries in the web's order and filtered by permission; a screen whose permission goes leaves for Hoje | ADR 0020 |
 | 2026-11-26 | v1 scope for milestones 3–7: payments by hand, preset workflows only, Vite SPA with server-set meta tags, subdomains only, per-kit swap discount, R2 photos, Cloudflare DNS-01, Google sign-in in M7 | ADR 0023 |
+| 2026-11-28 | Milestone 6: stock reserved at release, per item and the options marked "Separa o estoque", a short item bought whole; restock lines in Compras; the board drives in-house items through the store's stage list; capacity in units per week as a tenant setting, the forecast computed on read; the daily check writes history only; the outbox relay moved to milestone 8 | ADR 0032 |
 | 2026-11-26 | Milestone 3: internal tables staff-only in RLS, item costs in their own table; stores create categories and fields; options are choices with extra price and days; photos by signed URL to R2, MinIO in dev and tests | ADR 0024 |
 | 2026-11-26 | Milestone 3 plan: costs and margins owner-only (`identity.SeesCosts`), `catalog:read` for every role, cost per supplier item, catalog writes item sourcing (no cycle with `supplier`), `items.ready_days` for the store page, owner-picked swap alternatives, attributes as value lists, archive only, suppliers created inside the item form | ADR 0025 |
 | 2026-11-27 | Android catalog cache: the API's JSON per store and per costs view, offline fallback on `Failure.Offline` only, no offline writes, Sair clears it; photo bytes and thumbnails go through a client with no bearer | ADR 0026 |

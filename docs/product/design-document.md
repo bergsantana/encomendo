@@ -671,6 +671,129 @@ Prefilled texts the API puts in `wa.me` links to a supplier. `{fornecedor}` is t
 
 Product rule: these texts never carry the client's name, phone or address, nor the client's order number (System rules).
 
+## Milestone 6 screens
+
+Drafted by Claude on 2026-11-28 for milestone 6, for the user to review in the plan's PR (ADR 0032). The messages in "Account and store screens" and the date and `{Montagem}` conventions of "Milestone 4 screens" apply here too. An **item de estoque** is a catalog item, or one of its variations when its options split the stock ("Camiseta · Tamanho: M · Cor: Azul"). Quantities are whole units. "Em estoque" is what is on the shelf, "Reservado" what paid orders hold, and "Disponível" the difference.
+
+### Menu
+
+Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · Financeiro · Equipe · Configurações.
+
+- "Produção" shows only when the store uses Produção própria, for every role. A Visualizador only reads.
+- "Estoque" shows only when the store uses Estoque, for every role. Only the Dono and Admins change it.
+
+### Changes to Configurações
+
+- **Estoque e Produção** gains, under "Usar Produção própria":
+  - "Capacidade por semana", hint "Quantas unidades a oficina começa por semana. Vazio: sem limite.";
+  - "Use de 1 a 100000 unidades.".
+- A new section, **Etapas da produção**, shown when "Usar Produção própria" is on:
+  - hint "As colunas do quadro de Produção, na ordem. Todo trabalho começa em Na fila e termina em Pronto.";
+  - one row per stage with its name and "Subir", "Descer", "Remover"; button "Nova etapa"; the first stage is "Em produção";
+  - errors: "Informe o nome da etapa.", "Use um nome de até 40 caracteres.", "Já existe uma etapa com este nome.", "Use de 1 a 10 etapas.";
+  - removing a stage that has work in it: "A etapa {etapa} tem trabalhos. Mova-os antes de remover a etapa.";
+  - saved with "Salvar" as the rest of the screen: "Configurações salvas.".
+
+### Changes to Catálogo
+
+- In **"Opções do cliente"**, on an item whose "Origem" is "Estoque", each option gains the box "Separa o estoque", hint "Cada escolha tem sua própria contagem, como tamanho ou cor. Deixe desmarcado para opções como gravação."
+- On an item of another origin: "Separa o estoque só vale para itens de Estoque."
+
+### Estoque
+
+- Title "Estoque". Tabs "Itens" and "Contagem". While loading: "Carregando o estoque…". Search "Buscar item". Filter "Todos" / "Estoque baixo".
+- **Itens:** table "Item", "Em estoque", "Reservado", "Disponível", "Mínimo" (cards on the phone). A variation shows its choices under the name ("Tamanho: M · Cor: Azul").
+  - Below the minimum: the badge "Estoque baixo" with its icon.
+  - Empty: "Nenhum item em estoque ainda. Use Entrada para registrar o que você tem." A search with nothing: "Nenhum item encontrado."
+  - Items whose "Separa o estoque" options changed show above the table under **"Revise o estoque"**: "{item}: as opções que separam o estoque mudaram. Ajuste esta contagem para zero e registre de novo nas variações certas."
+- Each row's actions (Dono, Admin): "Entrada", "Ajustar", "Movimentos", "Estoque mínimo", "Repor estoque". The others see only "Movimentos".
+- **Entrada** (sheet; full screen on the phone): "Item" (search the catalog's Estoque items), its split options as required choices, "Quantidade", "Observação" (hint "Opcional."), "Registrar entrada".
+  - "Informe uma quantidade maior que zero." "Escolha {opção}."
+  - After it: "Entrada registrada: {qtd}× {item}."
+- **Ajustar:** "Nova quantidade em estoque" (filled with "Em estoque"), "Motivo" ("Contagem", "Perda", "Avaria", "Correção"), "Observação", "Salvar ajuste".
+  - "Escolha o motivo." "A quantidade não pode ficar abaixo do reservado ({n})." "A quantidade é a mesma de agora."
+  - After it: "Estoque ajustado: {item} agora tem {n}."
+- **Movimentos:** title "Movimentos de {item}", list "Data", "Movimento", "Quantidade" (+3, −1), "Por", "Referência".
+  - "Movimento" names: "Entrada", "Recebido (C-0012)", "Ajuste: {motivo}", "Usado no pedido P-0231", "Com defeito no pedido P-0231".
+  - Empty: "Nenhum movimento ainda." "Carregar mais".
+- **Estoque mínimo:** "Avisar quando o disponível ficar abaixo de", "Salvar". Hint "Vazio: sem aviso." After it: "Mínimo salvo."
+- **Repor estoque:** "Quantidade" (filled with the minimum less what is available, at least 1), hint "Entra em Compras para {fornecedor}.", "Adicionar a Compras".
+  - An item without a main supplier: "Este item não tem fornecedor principal. Escolha um no Catálogo."
+  - After it: "{qtd}× {item} adicionado a Compras." with "Ver em Compras".
+- "Outra pessoa alterou este item de estoque. Recarregue para ver a versão atual.", with "Recarregar".
+- Estoque turned off while open: "O Estoque está desligado nesta loja." with "Ir para Hoje".
+
+### Contagem
+
+Workshop sizes: 18 px text, 56 px targets, a 64 px main button.
+
+- Hint: "Conte o que está na prateleira. Só as diferenças viram ajustes."
+- One row per item de estoque: name and choices, "Em estoque: {n}", field "Contado". Search "Buscar item".
+- Rows with a difference show "{+n | −n}". Button "Salvar contagem ({n} diferenças)". "Nenhuma diferença para salvar."
+- After it: "Contagem salva: {n} itens ajustados."
+- A row that moved meanwhile: "O estoque de {item} mudou durante a contagem. Confira de novo." The row shows its new "Em estoque" and keeps what was typed.
+- A count below what is reserved: "{item} tem {n} reservado para pedidos. Confira a contagem."
+
+### Produção
+
+Workshop sizes on the board and the job card.
+
+- Title "Produção". Tabs "Quadro" and "Semanas". While loading: "Carregando a produção…". Filter "Todos" / "Minhas".
+- **Quadro:** the columns "Na fila", one per stage, "Pronto", each with its count. On the phone, one column at a time, with the columns as tabs.
+  - Each card shows "{qtd}× {item}", its choices, "Pedido P-0231", "Precisa chegar até {data}", "Previsto: {data}", and "Responsável: {nome}" or "Sem responsável". A late card shows "Pode atrasar" or "Atrasada" with its icon.
+  - "Na fila" is ordered by when the order was released; hint "Os trabalhos entram na fila quando o cliente paga o sinal."
+  - "Pronto" keeps a card until it is installed on the order screen.
+  - Empty board: "Nada para produzir agora."
+- **Card actions** (who has them: Dono, Admin, Funcionário):
+  - in "Na fila": "Iniciar" (to the first stage);
+  - in a stage: "Mover para {próxima etapa}" and "Voltar para {etapa anterior}" ("Voltar para Na fila" from the first stage);
+  - in the last stage: "Tudo certo" (to Pronto) and "Com defeito".
+  - "Com defeito" asks "O que houve?" (required: "Conte o que houve com {item}.") and "Voltar para {primeira etapa}". After it: "{item} voltou para {primeira etapa}."
+  - After a move: "{item} em {etapa}." / "{item} pronto."
+- **Responsável:**
+  - Dono and Admin: "Escolher responsável" (the store's team), "Tirar responsável". After it: "{nome} é o responsável por {item}."
+  - Funcionário: "Pegar" on a card without one, "Largar" on their own. After it: "Você pegou {item}." / "Você largou {item}."
+  - "Este trabalho já tem responsável." when someone took it first.
+- **Semanas:** the next 6 weeks, "Semana de {seg} a {dom}", "{usado} de {capacidade} unidades", and its jobs ("{qtd}× {item} · P-0231"). This week first, marked "Esta semana".
+  - Without a capacity: "Sem limite por semana. Defina a capacidade em Configurações." (link for the Dono).
+- "Outra pessoa mexeu neste trabalho. Recarregue para ver a versão atual.", with "Recarregar".
+- Produção turned off while open: "A Produção própria está desligada nesta loja." with "Ir para Hoje".
+
+### Changes to Compras and Receber itens
+
+- **A comprar:** a restock line shows the badge "Estoque" in place of "Pedido P-0231" and "Precisa chegar até", and has "Remover" while it is not sent ("Remover {qtd}× {item} de Compras?", "Remover", "Voltar"; after it: "Removido de Compras.").
+- A stock item without enough on hand shows "Sem estoque" next to its order.
+- **Pedido de compra:** a restock line shows "Estoque" in the "Pedido" column.
+- **Receber itens:**
+  - a restock line shows "Para o estoque"; after "Tudo certo": "{qtd}× {item} entrou no estoque."; after "Com defeito": "{item} voltou para Compras.";
+  - a line flagged "Avisar o fornecedor" that arrives offers "Guardar no estoque" (Estoque on, item of origin Estoque) next to "Tudo certo". After it: "{qtd}× {item} guardado no estoque."
+
+### Changes to Pedido (the order screen)
+
+- **Itens**, "Situação" names gain:
+  - Estoque: "Reservado do estoque", "Instalado"; a short item keeps the bought names with the badge "Sem estoque" ("Não havia estoque quando o pedido foi liberado.");
+  - Produção própria, with Produção on: "Na fila", then the stage name ("Em produção", "Corte"…), "Pronto", "Instalado".
+- A reserved item has "Marcar como instalada" and "Com defeito" (Dono, Admin): "O que houve?" (required), "Registrar defeito". After it: "{item}: uma unidade com defeito saiu do estoque. Outra foi reservada." or "{item}: uma unidade com defeito saiu do estoque. Sem estoque, o item foi para Compras."
+- An in-house item, with Produção on, has no move buttons but "Marcar como instalado" once ready, and "Ver em Produção".
+  - If the API refuses a move because Produção drives it: "Este item é movido pela Produção. Use o quadro de Produção."
+- **Histórico** gains:
+  - "O sistema reservou {item} do estoque";
+  - "O sistema não achou estoque para {item}";
+  - "Ana marcou {item} como instalada (estoque)";
+  - "Ana registrou defeito em {item} do estoque: {nota}";
+  - "Ana iniciou a produção de {item}";
+  - "Ana moveu {item} para {etapa}";
+  - "Ana voltou {item} para {etapa}";
+  - "Ana marcou {item} como pronto";
+  - "Ana marcou {item} com defeito: {nota}";
+  - "O sistema marcou {item} como Pode atrasar";
+  - "O sistema marcou {item} como Atrasada".
+
+### Changes to Hoje
+
+- A summary card "Produção desta semana" ("{usado} de {capacidade} unidades"; "{usado} unidades" without a limit) for those who see Produção; it opens Produção.
+- **"Precisa de você"** gains, for Dono and Admin with Estoque on: "Estoque baixo: {item} ({disponível} de {mínimo})." It opens Estoque with "Estoque baixo"; "Repor estoque" is next to it.
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

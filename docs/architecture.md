@@ -491,7 +491,7 @@ internal/adapter/postgres/migrations/
     carries its own RLS policies (ADR 0014):
     purchasing       supplier_orders, purchase_lines, receipts, receipt_photos
     inventory        stock_items, stock_movements, stock_reservations
-    production       production_jobs, production_stages, production_capacity
+    production       production_jobs, production_stages (weekly capacity is a tenant setting, ADR 0032)
     portal           templates (global), storefronts, storefront_sections
 ```
 
@@ -509,7 +509,7 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `tenants` | Self | `slug unique` (the subdomain label; reserved words blocked), `niche`, `status`; policy `id = current tenant` |
 | `memberships` | Yes | `(tenant_id, user_id) unique`, `role`; policy also lets a user see their own memberships for tenant switching |
 | `invitations` | Yes | `email citext`, `role` (never owner), `token_hash`, `invited_by`, `expires_at`, `accepted_at`, `revoked_at`; one pending per `(tenant_id, email)` (ADR 0011) |
-| `tenant_settings` | Yes | `status_workflow_id` + `status_workflow_version`, `stock_enabled`, `production_enabled`, `purchase_before_deposit`, `deposit_percent` (50), `assembly_days` (3), `safety_margin_days` (2), `time_zone` (one of four Brazilian zones, default `America/Sao_Paulo`; it decides which day "today" is, 0015), currency, WhatsApp phone |
+| `tenant_settings` | Yes | `status_workflow_id` + `status_workflow_version`, `stock_enabled`, `production_enabled`, `purchase_before_deposit`, `weekly_capacity` (units per week, null = no limit, ADR 0032), `deposit_percent` (50), `assembly_days` (3), `safety_margin_days` (2), `time_zone` (one of four Brazilian zones, default `America/Sao_Paulo`; it decides which day "today" is, 0015), currency, WhatsApp phone |
 | `categories` | Yes | Store-made, name unique ignoring case; deleting one in use is refused (`category_in_use`); audited (ADR 0024) |
 | `attributes`, `attribute_values`, `item_attribute_values`, `kit_attribute_values` | Yes | Template-style fields such as "Serve em" as ordered value lists; values keep their ids across edits; items and kits point at values |
 | `items` | Yes | `sourcing_mode`, `price_cents`, `currency`, `production_days`, `ready_days` (the main supplier's lead time or `production_days`, kept by the catalog repository so the store page never reads supplier tables), `published` ("No portal"), `archived_at` (items are archived, never deleted), `version`. No cost here (ADR 0025) |
@@ -531,7 +531,7 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `order_messages` | Yes, staff-only | Every `wa.me` link made for the order: `kind` (tracking_link, created, date_changed, changed), the customer's phone, the text, the `https://wa.me/` url, who and when. The text never holds a tracking link (ADR 0030, Amendments). Not audited. `staff_only`, no client policy |
 | `supplier_orders`, `purchase_lines` | Yes | A line points to one order item, or to a restock (`order_item_id` null); expected and promised dates; status |
 | `receipts`, `receipt_photos` | Yes | `ok` / `defective` per line; item photo and invoice photo |
-| `production_jobs`, `production_stages`, `production_capacity` | Yes | One job per in-house item; ordered stages; weekly capacity |
+| `production_jobs`, `production_stages` | Yes | One job per in-house item, written on its first write (the queue is read from orders); the store's ordered stage list. The weekly capacity is `tenant_settings.weekly_capacity`, in units, because orders read it and never depend on production (ADR 0032) |
 | `templates` | No | Global niche presets: categories, attributes, default sourcing per category, sample kits, wording, suggested status workflow; read-only to tenants |
 | `storefronts`, `storefront_sections` | Yes | Template id, logo, brand color, cover photo; sections on/off (Kits prontos, Monte o seu, Acompanhar pedido) |
 | `idempotency_keys` | Yes | `(tenant_id, key)` primary key, a SHA-256 of the user id, method, path and body, the `resource_id` the first call created, `expires_at` (24 hours). Written in the same transaction as the write it guards (ADR 0030); a replay answers the resource as it is now. `tenant_isolation`, not audited |
