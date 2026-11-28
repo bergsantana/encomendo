@@ -22,7 +22,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
 
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Menu principal' })).toBeHidden()
-    await expect(page.getByRole('region', { name: 'Prévia da página da loja' })).toBeHidden()
+    await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
     await expect(page.getByText('Alta RPM').first()).toBeVisible()
     for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
     await expectNoSideScroll(page)
@@ -48,9 +48,9 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expectThumbSized(48, page.getByLabel('Azul'), page.getByLabel('Enviar logo'), page.getByRole('button', { name: 'Salvar' }))
 
     await page.getByRole('tab', { name: 'Seções' }).click()
-    await expect(page.getByLabel('Kits prontos')).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: 'Kits prontos' })).toBeVisible()
     await expectNoSideScroll(page)
-    await expectThumbSized(48, page.getByLabel('Kits prontos'), page.getByLabel('Monte o seu'), page.getByLabel('Acompanhar pedido'), page.getByLabel('Filtro da página'), page.getByRole('button', { name: 'Salvar' }))
+    await expectThumbSized(48, page.getByRole('checkbox', { name: 'Kits prontos' }), page.getByRole('checkbox', { name: 'Monte o seu' }), page.getByRole('checkbox', { name: 'Acompanhar pedido' }), page.getByLabel('Filtro da página'), page.getByRole('button', { name: 'Salvar' }))
 
     await page.getByRole('tab', { name: 'Informações' }).click()
     await page.getByRole('button', { name: 'Adicionar informação' }).click()

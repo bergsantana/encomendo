@@ -100,8 +100,10 @@ function removeExtra(index: number): void {
         v-for="(field, index) in model.extra"
         :key="index"
         class="extra"
-        :aria-label="`Informação ${index + 1}`"
       >
+        <legend class="enc-visually-hidden">
+          {{ `Informação ${index + 1}` }}
+        </legend>
         <BaseInput
           :model-value="field.title"
           label="Título"

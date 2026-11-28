@@ -1,6 +1,7 @@
 export { default as AboutStore } from './components/AboutStore.vue'
 export { default as CartBar } from './components/CartBar.vue'
 export { default as FitsStep } from './components/FitsStep.vue'
+export { default as HomeSections } from './components/HomeSections.vue'
 export { default as ItemCard } from './components/ItemCard.vue'
 export { default as KitCard } from './components/KitCard.vue'
 export { default as KitDetail } from './components/KitDetail.vue'

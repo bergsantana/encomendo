@@ -20,6 +20,8 @@ defineProps<{
   currentKey: string
   busy: boolean
   suggested: SuggestedWorkflow | null
+  /** canSettings shows the link to Configurações, which only the owner opens. */
+  canSettings: boolean
 }>()
 
 const emit = defineEmits<{
@@ -88,6 +90,7 @@ function confirm(): void {
     >
       Este modelo sugere a lista de status {{ suggested.name }}. Você pode trocar em Configurações.
       <RouterLink
+        v-if="canSettings"
         :to="{ name: 'settings' }"
         class="link-button"
       >

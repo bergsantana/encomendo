@@ -1,5 +1,5 @@
 import type { Order, OrderSummary, Permission } from '@encomendo/api'
-import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,6 +32,15 @@ const signedInAs = (role: Role) => server.use(http.post('*/auth/refresh', () => 
 
 
 beforeEach(() => signedInAs('admin'))
+
+/** storeBlock is the section of the order screen named "Pedido da loja", found by its heading. */
+function storeBlock(wrapper: VueWrapper) {
+  const found = wrapper.findAll('section').find((section) => section.find('h2')?.text() === 'Pedido da loja')
+  if (found === undefined) throw new Error('no store block')
+  return found
+}
+
+const hasStoreBlock = (wrapper: VueWrapper) => wrapper.findAll('h2').some((heading) => heading.text() === 'Pedido da loja')
 
 describe('"Da loja" on the order list', () => {
   const fromStore = orderSummary(encomendaMontagem, 'aguardando_sinal', { id: '0190f3c4-5e1a-7b2c-8d3e-000000000270', number: 'P-0270', origin: 'store' })
@@ -109,7 +118,7 @@ describe('the order made on the store page', () => {
   it('says when it was made, as whom, the e-mail and the note of the client', async () => {
     const { wrapper } = await openOrder(storeOrder())
 
-    const block = wrapper.get('[aria-label="Pedido da loja"]')
+    const block = storeBlock(wrapper)
     expect(block.text()).toContain('Feito pela página da loja em 28/11/2026')
     expect(block.text()).toContain('Pedido feito como Ana Souza')
     expect(block.text()).toContain('ana@exemplo.com.br')
@@ -120,7 +129,7 @@ describe('the order made on the store page', () => {
   it('leaves out the name when it is the customer\'s, and the e-mail and note when none was given', async () => {
     const { wrapper } = await openOrder(storeOrder({ contact: { name: 'João Pereira', differsFromCustomer: false } }))
 
-    const block = wrapper.get('[aria-label="Pedido da loja"]')
+    const block = storeBlock(wrapper)
     expect(block.text()).toContain('Feito pela página da loja em')
     expect(block.text()).not.toContain('Pedido feito como')
     expect(block.text()).not.toContain('Observação do cliente')
@@ -130,7 +139,7 @@ describe('the order made on the store page', () => {
   it('shows no store block for an order the team made that no account holds', async () => {
     const { wrapper } = await openOrder(newOrderState(orderAsAdmin(encomendaMontagem, 'aguardando_sinal', { origin: 'admin' })))
 
-    expect(wrapper.find('[aria-label="Pedido da loja"]').exists()).toBe(false)
+    expect(hasStoreBlock(wrapper)).toBe(false)
   })
 
   it('says supplier and cost are fixed at the sinal, until the team saves it', async () => {
@@ -179,7 +188,7 @@ describe('"Desvincular da conta do cliente"', () => {
     const { wrapper } = await openOrder(linked(), 'staff')
 
     expect(wrapper.text()).toContain('Na conta do cliente')
-    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Desvincular da conta do cliente')
+    expect(() => button(wrapper, 'Desvincular da conta do cliente')).toThrow('no button')
   })
 
   it('says nothing about an account when none holds the order', async () => {
@@ -219,21 +228,25 @@ describe('"Desvincular da conta do cliente"', () => {
     expect(send.attributes('href')).toBe(newLink)
     expect(send.attributes('target')).toBe('_blank')
     expect(send.attributes('rel')).toBe('noopener')
+    // Like "Abrir o WhatsApp", it opens through the one wa.me path, so the Android shell opens it outside.
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    await send.trigger('click')
+    expect(open).toHaveBeenCalledWith(newLink, '_blank', 'noopener')
     expect(wrapper.text()).not.toContain('Na conta do cliente')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
   })
 
-  it('does not offer a link that is not a wa.me one', async () => {
+  it.each(['https://outro.example/x', 'https://wa.me@outro.example/x', 'https://wa.me:8443/x'])('does not offer %s, which is not a wa.me link', async (whatsappUrl) => {
     const state = linked()
     const { wrapper } = await openOrder(state)
-    serveUnlink(state, () => HttpResponse.json({ order: { ...state.order, clientLinked: false }, trackingUrl: 'https://altarpm.encomendo.com.br/p/novo', whatsappUrl: 'https://outro.example/x' }))
+    serveUnlink(state, () => HttpResponse.json({ order: { ...state.order, clientLinked: false }, trackingUrl: 'https://altarpm.encomendo.com.br/p/novo', whatsappUrl }))
 
     await button(wrapper, 'Desvincular da conta do cliente').trigger('click')
     await button(wrapper.get('[role=dialog]'), 'Desvincular').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('Pedido desvinculado.')
-    expect(wrapper.findAll('a').map((a) => a.text())).not.toContain('Enviar pelo WhatsApp')
+    expect(() => link(wrapper, 'Enviar pelo WhatsApp')).toThrow('no link')
   })
 
   it('says so when another person saved first, with Recarregar', async () => {

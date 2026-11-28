@@ -1,5 +1,6 @@
 import type { Permission, StoreWords } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import { closeApps, link, openApp } from './testing/app'
 import { authSession } from './testing/fixtures'
 import { encomendaMontagem, orderAsAdmin, settingsUsing, workflows } from './testing/orders'
 import { todayHandler } from './testing/today'
+import { genericWords, useWordsStore } from './words'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -115,5 +117,33 @@ describe('the store words', () => {
     const { wrapper } = await openApp('/configuracoes')
 
     await vi.waitFor(() => expect(wrapper.text()).toContain('Dias de Montagem'))
+  })
+})
+
+describe('the words store', () => {
+  it('starts a store switch from Genérico, so one store never shows the words of another', async () => {
+    setActivePinia(createPinia())
+    const answers = [motos, generic]
+    server.use(http.get('*/api/v1/admin/store-words', () => HttpResponse.json(answers.shift())))
+    const store = useWordsStore()
+
+    await store.load('loja-a')
+    expect(store.words).toEqual(motos)
+
+    const second = store.load('loja-b')
+    expect(store.words).toEqual(genericWords)
+    await second
+    expect(store.words).toEqual(generic)
+  })
+
+  it('does not read again for the same store', async () => {
+    setActivePinia(createPinia())
+    const reads = serveWords(() => HttpResponse.json(motos))
+    const store = useWordsStore()
+
+    await store.load('loja-a')
+    await store.load('loja-a')
+
+    expect(reads.count).toBe(1)
   })
 })

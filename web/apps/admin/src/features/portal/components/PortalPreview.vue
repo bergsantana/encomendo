@@ -2,14 +2,13 @@
 /**
  * PortalPreview is the store page as clients would see it, at phone width
  * (390 px) inside a phone frame, built from the same components as the store
- * app (`@encomendo/storefront`). It shows the published catalog under the form
- * as it stands, saved or not. It is a picture: nothing in it can be clicked or
- * reached with the keyboard, so a "Falar com a loja" in it never leaves the
- * builder.
+ * app (`@encomendo/storefront`), the home's wording included. It shows the
+ * published catalog under the form as it stands, saved or not. It is a
+ * picture, named as an image: nothing in it can be clicked or reached with the
+ * keyboard, so a "Falar com a loja" in it never leaves the builder.
  */
 import type { StoreCatalog, StorePage } from '@encomendo/api'
-import { AboutStore, FitsStep, ItemCard, KitCard, StoreHeader, brandStyle } from '@encomendo/storefront'
-import { BaseButton } from '@encomendo/ui'
+import { AboutStore, brandStyle, FitsStep, HomeSections, ItemCard, KitCard, StoreHeader } from '@encomendo/storefront'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -27,15 +26,16 @@ const style = computed(() => brandStyle(props.page.colour))
 </script>
 
 <template>
-  <div
-    class="preview"
-    role="region"
-    aria-label="Prévia da página da loja"
-  >
+  <div class="preview">
     <p class="hint">
       Prévia: mostra só o que está marcado No portal.
     </p>
-    <div class="frame">
+    <!-- A picture of the page: its content is inert, so it is named as an image instead of being read as controls. -->
+    <div
+      class="frame"
+      role="img"
+      aria-label="Prévia da página da loja"
+    >
       <div
         class="screen enc-density-store"
         :style="style"
@@ -55,19 +55,10 @@ const style = computed(() => brandStyle(props.page.colour))
             :filter="page.filter"
             :selected="null"
           />
-          <div
-            v-if="sections.kits && sections.build"
-            class="choices"
-          >
-            <div class="choice">
-              <strong>Kits prontos</strong>
-              <span>Escolha um kit montado pela loja.</span>
-            </div>
-            <div class="choice">
-              <strong>Monte o seu</strong>
-              <span>Escolha {{ page.words.item }} por {{ page.words.item }}.</span>
-            </div>
-          </div>
+          <HomeSections
+            :sections="sections"
+            :words="page.words"
+          />
           <template v-if="sections.kits">
             <h2 v-if="!sections.build">
               Kits prontos
@@ -102,14 +93,6 @@ const style = computed(() => brandStyle(props.page.colour))
               :quantity="0"
             />
           </template>
-          <section
-            v-if="sections.tracking"
-            class="tracking"
-          >
-            <h2>Acompanhar pedido</h2>
-            <p>Tem o link do pedido? Cole aqui.</p>
-            <BaseButton>Abrir</BaseButton>
-          </section>
           <AboutStore
             v-if="page.info"
             :info="page.info"
@@ -154,35 +137,14 @@ const style = computed(() => brandStyle(props.page.colour))
   gap: 16px;
   padding: 16px;
 }
-.choices {
-  display: grid;
-  gap: 8px;
-}
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
-}
 h2 {
   margin: 0;
   font-size: 18px;
 }
-.empty,
-.tracking p {
+.empty {
   margin: 0;
   color: var(--enc-ink-secondary);
 }
-.tracking {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
 @media (max-width: 640px) {
   .frame {
     width: 100%;

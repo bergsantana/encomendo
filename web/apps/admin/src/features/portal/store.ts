@@ -5,8 +5,6 @@ import {
   getStorefront,
   listAttributes,
   listTemplates,
-  PhotoFileError,
-  PhotoUploadError,
   type PortalPhotoSlot,
   previewStorefront,
   publishStorefront,
@@ -29,6 +27,7 @@ import { api } from '../../api'
 import { copyText } from '../../clipboard'
 import { errorMessage, issuesByField } from '../../errorMessage'
 import { useWordsStore } from '../../words'
+import { photoMessage } from '../catalogo/photoMessage'
 import {
   checkInfo,
   checkPix,
@@ -50,18 +49,17 @@ import {
   type SuggestedWorkflow,
 } from './form'
 
-const notSent = 'A foto não foi enviada. Tente de novo.'
+/** portalPhotoLimitMb is the largest logo or cover (`uploadPortalPhoto` checks it before any request). */
+const portalPhotoLimitMb = 5
 
 /**
  * photoRefusal is what a failed logo or cover upload says, or null when the
- * person cancelled it. The wording is Catálogo's, with the portal's 5 MB limit.
+ * person cancelled it: Catálogo's wording with the portal's 5 MB limit, and
+ * the page's own words for a version conflict.
  */
 export function photoRefusal(failure: unknown): string | null {
-  if (failure instanceof PhotoFileError) return failure.code === 'photo_too_large' ? 'Esta foto passa de 5 MB.' : 'Use uma foto JPEG, PNG ou WebP.'
-  if (failure instanceof PhotoUploadError) return notSent
-  if (failure instanceof DOMException && failure.name === 'AbortError') return null
-  if (!(failure instanceof ApiError)) throw failure
-  return errorMessage(failure, { photo_invalid: 'Use uma foto JPEG, PNG ou WebP de até 5 MB.', photo_not_uploaded: notSent, version_conflict: conflictMessage })
+  if (failure instanceof ApiError && failure.code === 'version_conflict') return conflictMessage
+  return photoMessage(failure, 'item', portalPhotoLimitMb)
 }
 
 /**

@@ -10,6 +10,7 @@
  */
 import type { Order } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
+import { useId } from 'vue'
 
 import { formatDate } from '../../../format'
 
@@ -24,14 +25,22 @@ defineProps<{
 const emit = defineEmits<{
   unlink: []
 }>()
+
+const titleId = useId()
 </script>
 
 <template>
   <section
     v-if="order.origin === 'store' || order.clientLinked"
     class="store-block"
-    aria-label="Pedido da loja"
+    :aria-labelledby="titleId"
   >
+    <h2
+      :id="titleId"
+      class="enc-visually-hidden"
+    >
+      Pedido da loja
+    </h2>
     <template v-if="order.origin === 'store'">
       <p>Feito pela página da loja em {{ formatDate(order.createdAt, timeZone) }}</p>
       <p v-if="order.contact?.differsFromCustomer">

@@ -5,9 +5,10 @@
  * "Aparência", "Seções", "Informações" and "Pagamento", each saved with its
  * own "Salvar", and "Publicar" or "Tirar do ar" at the top, both asking first.
  * On a desktop the preview sits on the right; on a phone it is a "Ver prévia"
- * button that opens it full screen. The page's address opens outside the app
+ * button that opens it full screen, as it does below 900 px. The page's address opens outside the app
  * (in the Android shell too).
  */
+import { safeUrl } from '@encomendo/storefront'
 import { BaseButton, BaseDialog, IconCheck, IconX } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -42,6 +43,8 @@ onBeforeUnmount(() => store.stop())
 // A message belongs to the tab it came from.
 watch(tab, () => store.dismissMessages())
 
+/** address is the store page's address when it is a safe `https` link; the API makes it, and this only guards the `href`. */
+const address = computed(() => (storefront.value === null ? undefined : safeUrl(storefront.value.address)))
 const host = computed(() => (storefront.value === null ? '' : new URL(storefront.value.address).host))
 const whatsapp = computed(() => (whatsappPhone.value === null ? null : formatWhatsapp(whatsappPhone.value)))
 
@@ -95,8 +98,9 @@ async function confirmed(): Promise<void> {
         </div>
         <div class="buttons">
           <a
+            v-if="address"
             class="link-button"
-            :href="storefront.address"
+            :href="address"
             target="_blank"
             rel="noopener"
           >Abrir</a>
@@ -180,6 +184,7 @@ async function confirmed(): Promise<void> {
               :current-key="storefront.template.key"
               :busy="busy"
               :suggested="suggested"
+              :can-settings="canSettings"
               @use="store.useTemplate($event)"
             />
             <LookTab
@@ -388,11 +393,12 @@ p {
   gap: 16px;
 }
 
-/* Phone: one column; the preview is behind "Ver prévia", and every action is a full-width row. */
-@media (max-width: 640px) {
-  .portal {
-    align-items: stretch;
-  }
+/*
+ * Below 900 px the preview no longer fits beside the form (a 390 px frame and
+ * its border): it moves behind "Ver prévia", as on the phone. This is the one
+ * screen with a second breakpoint, for a tablet or a narrow window.
+ */
+@media (max-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -401,6 +407,13 @@ p {
   }
   .preview-button {
     display: inline-block;
+  }
+}
+
+/* Phone: every action is a full-width row. */
+@media (max-width: 640px) {
+  .portal {
+    align-items: stretch;
   }
   .buttons {
     flex-direction: column;

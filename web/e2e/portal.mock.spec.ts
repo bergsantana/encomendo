@@ -23,17 +23,31 @@ test.describe('Página da loja with the API mocked', () => {
     for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
 
     // At desktop width the preview sits to the right of the form, at phone width, and there is no "Ver prévia" button.
-    const preview = page.getByRole('region', { name: 'Prévia da página da loja' })
+    const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
     await expect(preview.getByText('Kit Scrambler')).toBeVisible()
-    await expect(preview.getByText('Prévia: mostra só o que está marcado No portal.')).toBeVisible()
+    await expect(page.getByText('Prévia: mostra só o que está marcado No portal.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver prévia' })).toBeHidden()
     const form = await page.getByRole('tabpanel').boundingBox()
-    const frame = await preview.locator('.frame').boundingBox()
+    const frame = await preview.boundingBox()
     expect(frame?.x ?? 0).toBeGreaterThan((form?.x ?? 0) + (form?.width ?? 0) - 1)
     expect(frame?.width).toBeGreaterThanOrEqual(390)
 
     await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('target', '_blank')
     await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('rel', 'noopener')
+  })
+
+  test('below 900 px the preview moves behind "Ver prévia", as on the phone', async ({ page }) => {
+    await mockPortal(page)
+    await page.setViewportSize({ width: 800, height: 900 })
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
+    await page.getByRole('button', { name: 'Ver prévia' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Prévia da página' })
+    await expect(sheet.getByText('Kit Scrambler')).toBeVisible()
+    await sheet.getByRole('button', { name: 'Fechar' }).click()
+    await expect(sheet).toBeHidden()
   })
 
   test('Modelo asks first, then puts the words of the template everywhere', async ({ page }) => {
@@ -74,7 +88,7 @@ test.describe('Página da loja with the API mocked', () => {
     await page.getByRole('tab', { name: 'Informações' }).click()
 
     await page.getByLabel('Descrição curta').fill('Bancos e guidões feitos sob medida')
-    await expect(page.getByRole('region', { name: 'Prévia da página da loja' }).getByText('Bancos e guidões feitos sob medida')).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Prévia da página da loja' }).getByText('Bancos e guidões feitos sob medida')).toBeVisible()
     await page.getByLabel('Horário').fill('x'.repeat(121))
     await page.getByRole('button', { name: 'Salvar' }).click()
     await expect(page.getByText('Use até 120 caracteres.')).toBeVisible()

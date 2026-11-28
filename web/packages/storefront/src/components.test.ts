@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import AboutStore from './components/AboutStore.vue'
 import CartBar from './components/CartBar.vue'
 import FitsStep from './components/FitsStep.vue'
+import HomeSections from './components/HomeSections.vue'
 import ItemCard from './components/ItemCard.vue'
 import KitCard from './components/KitCard.vue'
 import KitDetail from './components/KitDetail.vue'
@@ -520,7 +521,7 @@ describe('OrderSummary', () => {
     const wrapper = mount(OrderSummary, { props: { quote: null, handover: 'pickup', sections: { kits: true, build: false, tracking: false } } })
 
     expect(wrapper.text()).toContain('Seu pedido está vazio.')
-    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Ver kits'])
+    expect(wrapper.findAll('button').map((button) => read(button))).toEqual(['Ver kits'])
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('showKits')).toHaveLength(1)
 
@@ -689,5 +690,59 @@ describe('AboutStore', () => {
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.find('b').exists()).toBe(false)
     expect(wrapper.get('dd').text()).toBe('<script>alert(1)</script><b>x</b>')
+  })
+})
+
+describe('HomeSections', () => {
+  const on = { kits: true, build: true, tracking: true }
+
+  it('offers the two big choices with the store\'s words, and the tracking box', () => {
+    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
+
+    expect(wrapper.findAll('button').map((button) => read(button))).toEqual([
+      'Kits prontos Escolha um kit montado pela loja.',
+      'Monte o seu Escolha peça por peça.',
+      'Abrir',
+    ])
+    expect(wrapper.get('h2').text()).toBe('Acompanhar pedido')
+    expect(wrapper.get('label').text()).toBe('Tem o link do pedido? Cole aqui.')
+  })
+
+  it('uses Genérico\'s words when that is the store\'s template', () => {
+    const wrapper = mount(HomeSections, { props: { sections: on, words: generic } })
+
+    expect(wrapper.text()).toContain('Escolha item por item.')
+  })
+
+  it('emits the section the client chose', async () => {
+    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
+
+    await wrapper.findAll('button')[1]?.trigger('click')
+
+    expect(wrapper.emitted('choose')).toEqual([['build']])
+  })
+
+  it('shows no choice with one section on, since the page opens it directly', () => {
+    const wrapper = mount(HomeSections, { props: { sections: { kits: true, build: false, tracking: false }, words: motos } })
+
+    expect(wrapper.text()).toBe('')
+  })
+
+  it('hides the tracking box when that section is off, and keeps the choices', () => {
+    const wrapper = mount(HomeSections, { props: { sections: { ...on, tracking: false }, words: motos } })
+
+    expect(wrapper.text()).not.toContain('Acompanhar pedido')
+    expect(wrapper.text()).toContain('Kits prontos')
+  })
+
+  it('emits what was pasted, trimmed, and nothing for an empty box', async () => {
+    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
+
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('track')).toBeUndefined()
+
+    await wrapper.get('input').setValue('  https://loja.encomendo.com.br/p/abc  ')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('track')).toEqual([['https://loja.encomendo.com.br/p/abc']])
   })
 })

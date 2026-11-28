@@ -18,6 +18,7 @@ import { RouterLink, useRoute } from 'vue-router'
 
 import { usePermission } from '../../../composables/usePermission'
 import { formatMoney, storeDay } from '../../../format'
+import { isWhatsappUrl } from '../../../openLink'
 import AdvanceButtons from '../components/AdvanceButtons.vue'
 import DateDialog from '../components/DateDialog.vue'
 import DeadlineTimeline from '../components/DeadlineTimeline.vue'
@@ -119,7 +120,7 @@ async function done(finished: Promise<boolean>): Promise<void> {
 }
 
 /** unlinkedLink is the wa.me message of the new tracking link, only when it is one (the API makes it; this only guards the link). */
-const unlinkedLink = computed(() => (unlinkedUrl.value?.startsWith('https://wa.me/') === true ? unlinkedUrl.value : null))
+const unlinkedLink = computed(() => (unlinkedUrl.value !== null && isWhatsappUrl(unlinkedUrl.value) ? unlinkedUrl.value : null))
 
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 </script>
@@ -202,6 +203,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           :href="unlinkedLink"
           target="_blank"
           rel="noopener"
+          @click.prevent="store.openUnlinkedLink()"
         >Enviar pelo WhatsApp</a>
       </div>
       <div

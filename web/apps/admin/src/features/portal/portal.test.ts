@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
-import { button, problem } from '../catalogo/testkit'
+import { button, group, problem } from '../catalogo/testkit'
 import { type Backend, motoField, motoWords, page, serve } from './testkit'
 
 const server = setupServer()
@@ -43,6 +43,16 @@ async function tab(wrapper: VueWrapper, name: string) {
   await found.trigger('click')
   await flushPromises()
 }
+
+/** previewOf is the picture of the store page, named as an image. */
+function previewOf(wrapper: VueWrapper) {
+  const found = wrapper.findAll('[role=img]').find((image) => image.attributes('aria-label') === 'Prévia da página da loja')
+  if (found === undefined) throw new Error('no preview')
+  return found
+}
+
+/** extras are the "Mais informações" groups, named "Informação 1", "Informação 2" and so on. */
+const extras = (wrapper: VueWrapper) => wrapper.findAll('fieldset').filter((fieldset) => /^Informação \d$/.test(fieldset.find('legend')?.text() ?? ''))
 
 const dialog = (wrapper: VueWrapper) => wrapper.get('[role=dialog]')
 const alerts = (wrapper: VueWrapper) => wrapper.findAll('[role=alert]').map((alert) => alert.text())
@@ -159,7 +169,20 @@ describe('Modelo', () => {
     expect(wrapper.text()).toContain('Este modelo sugere a lista de status Pronta entrega. Você pode trocar em Configurações.')
     expect(link(wrapper, 'Ir para Configurações').attributes('href')).toBe('/configuracoes')
     // The words reach the preview at once.
-    expect(wrapper.get('[aria-label="Prévia da página da loja"]').text()).toContain('Escolha peça por peça.')
+    expect(previewOf(wrapper).text()).toContain('Escolha peça por peça.')
+  })
+
+  it('offers the suggested status list without the link to Configurações to a role that cannot open it', async () => {
+    signedInAs('admin', builder)
+    use({ words: motoWords })
+    const { wrapper } = await openPortal()
+
+    await button(wrapper, 'Usar este modelo').trigger('click')
+    await button(dialog(wrapper), 'Usar modelo').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Este modelo sugere a lista de status Pronta entrega.')
+    expect(() => link(wrapper, 'Ir para Configurações')).toThrow('no link')
   })
 
   it('says another person saved first, and Recarregar reads the page again', async () => {
@@ -318,7 +341,7 @@ describe('Seções', () => {
     await field(wrapper, 'Filtro da página').setValue(motoField.id)
     expect(wrapper.text()).toContain('O cliente escolhe primeiro: Moto.')
     // The preview asks the question before anything is saved.
-    expect(wrapper.get('[aria-label="Prévia da página da loja"]').text()).toContain('Qual Moto?')
+    expect(previewOf(wrapper).text()).toContain('Qual Moto?')
     await button(wrapper, 'Salvar').trigger('click')
     await flushPromises()
 
@@ -358,7 +381,7 @@ describe('Informações', () => {
     const { wrapper } = await openPortal()
     await tab(wrapper, 'Informações')
 
-    expect(wrapper.findAll('a').map((a) => a.text())).not.toContain('Alterar em Configurações')
+    expect(() => link(wrapper, 'Alterar em Configurações')).toThrow('no link')
   })
 
   it('shows the description in the preview before saving, and saves it trimmed', async () => {
@@ -368,7 +391,7 @@ describe('Informações', () => {
 
     await field(wrapper, 'Descrição curta').setValue('  Bancos e guidões  ')
     await field(wrapper, 'Horário').setValue('Seg a sex, 9h às 18h')
-    expect(wrapper.get('[aria-label="Prévia da página da loja"]').text()).toContain('Bancos e guidões')
+    expect(previewOf(wrapper).text()).toContain('Bancos e guidões')
     await button(wrapper, 'Salvar').trigger('click')
     await flushPromises()
 
@@ -407,7 +430,7 @@ describe('Informações', () => {
     expect(seen.writes).toEqual([])
 
     for (let n = 0; n < 4; n += 1) await button(wrapper, 'Adicionar informação').trigger('click')
-    expect(wrapper.findAll('fieldset.extra')).toHaveLength(5)
+    expect(extras(wrapper)).toHaveLength(5)
     expect(button(wrapper, 'Adicionar informação').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Use até 5 informações.')
   })
@@ -418,7 +441,7 @@ describe('Informações', () => {
     await tab(wrapper, 'Informações')
 
     await button(wrapper, 'Adicionar informação').trigger('click')
-    const extra = wrapper.get('[aria-label="Informação 1"]')
+    const extra = group(wrapper, 'Informação 1')
     await field(extra, 'Título').setValue('t'.repeat(31))
     await field(extra, 'Texto').setValue('x'.repeat(301))
     await button(wrapper, 'Salvar').trigger('click')
@@ -434,16 +457,16 @@ describe('Informações', () => {
     await tab(wrapper, 'Informações')
 
     await button(wrapper, 'Adicionar informação').trigger('click')
-    const extra = wrapper.get('[aria-label="Informação 1"]')
+    const extra = group(wrapper, 'Informação 1')
     await field(extra, 'Título').setValue('Garantia')
     await field(extra, 'Texto').setValue('Seis meses')
     await button(wrapper, 'Salvar').trigger('click')
     await flushPromises()
     expect(seen.writes[0]?.body.info).toEqual({ extra: [{ title: 'Garantia', text: 'Seis meses' }] })
-    expect(wrapper.get('[aria-label="Prévia da página da loja"]').text()).toContain('Garantia')
+    expect(previewOf(wrapper).text()).toContain('Garantia')
 
     await button(wrapper, 'Remover informação 1').trigger('click')
-    expect(wrapper.findAll('fieldset.extra')).toHaveLength(0)
+    expect(extras(wrapper)).toHaveLength(0)
   })
 
   it('puts the server message next to the field it is about', async () => {
@@ -613,7 +636,7 @@ describe('the preview', () => {
     use()
     const { wrapper } = await openPortal()
 
-    const preview = wrapper.get('[aria-label="Prévia da página da loja"]')
+    const preview = previewOf(wrapper)
     expect(preview.text()).toContain('Alta RPM')
     expect(preview.text()).toContain('Kit Scrambler')
     expect(preview.text()).toContain('Guidão baixo')

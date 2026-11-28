@@ -29,7 +29,11 @@ export const useWordsStore = defineStore('words', () => {
   let loadedFor: string | null = null
   let read = 0
 
-  /** load reads the words of a store, once: asking again for the same store does nothing. */
+  /**
+   * load reads the words of a store, once: asking again for the same store
+   * does nothing. Asking for another store (a store switch) starts from
+   * Genérico, so one store's words never show in another.
+   */
   async function load(tenantId: string): Promise<void> {
     if (loadedFor === tenantId) return
     loadedFor = tenantId
@@ -51,12 +55,5 @@ export const useWordsStore = defineStore('words', () => {
     words.value = next
   }
 
-  /** reset forgets the store's words, at a store switch. */
-  function reset(): void {
-    read += 1
-    loadedFor = null
-    words.value = genericWords
-  }
-
-  return { words, load, apply, reset }
+  return { words, load, apply }
 })

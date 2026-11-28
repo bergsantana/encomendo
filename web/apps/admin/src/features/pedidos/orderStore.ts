@@ -37,9 +37,9 @@ const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a
 const movedByPurchasingMessage = 'Este item é movido por Compras. Use Compras ou Receber itens.'
 /** movedByProductionMessage is the refusal of a manual move of an in-house item the board moves (`item_moved_by_production`, ADR 0032). */
 const movedByProductionMessage = 'Este item é movido pela Produção. Use o quadro de Produção.'
-/** notReservedMessage is the refusal of "Registrar defeito" on an item that is no longer reserved from stock; not in the design document. */
-/** notLinkedMessage is the refusal of "Desvincular" on an order no client account holds any more (`not_linked`); not in the design document. */
+/** notLinkedMessage is the refusal of "Desvincular" on an order no client account holds any more (`not_linked`; docs/product/design-document.md, Changes to Pedidos). */
 const notLinkedMessage = 'Este pedido não está mais na conta de um cliente. Recarregue para ver a situação atual.'
+/** notReservedMessage is the refusal of "Registrar defeito" on an item that is no longer reserved from stock; not in the design document. */
 const notReservedMessage = 'Este item não está mais reservado do estoque. Recarregue para ver a situação atual.'
 const historySize = 50
 
@@ -484,6 +484,11 @@ export const useOrderStore = defineStore('order', () => {
     return done
   }
 
+  /** openUnlinkedLink opens the wa.me message with the new tracking link, for "Enviar pelo WhatsApp"; it goes through `openWhatsapp`, as every wa.me link does, so the Android shell opens it outside. */
+  function openUnlinkedLink(): void {
+    if (unlinkedUrl.value !== null) openWhatsapp(unlinkedUrl.value)
+  }
+
   /** openWhatsappLink opens the wa.me link of the last action again, for the "Abrir o WhatsApp" button. */
   function openWhatsappLink(): void {
     if (whatsappUrl.value !== null) openWhatsapp(whatsappUrl.value)
@@ -540,6 +545,7 @@ export const useOrderStore = defineStore('order', () => {
     unlink,
     cancel,
     openWhatsappLink,
+    openUnlinkedLink,
     openChat,
     openSupplierChat,
     clearDialogError,
