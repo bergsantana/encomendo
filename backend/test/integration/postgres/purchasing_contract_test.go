@@ -93,7 +93,7 @@ func TestPurchasingRepository_Contract(t *testing.T) {
 			Repo: repo, Tx: tx, NewID: pgtest.NewID, NewStore: w.newStore, NewItem: w.newItem,
 			NewSupplier: func(_ *testing.T, tenant shared.TenantID) shared.SupplierID { return s.Supplier(tenant) },
 			NewStockItem: func(t *testing.T, tenant shared.TenantID, supplier shared.SupplierID, cost *int64) purchasingports.StockSeed {
-				return seedStockItem(t, s, tenant, supplier, cost)
+				return seedRestockItem(t, s, tenant, supplier, cost)
 			},
 			RemoveItem: func(t *testing.T, tenant shared.TenantID, b purchasingports.Bought) {
 				// As the superuser, so the case does not depend on the order

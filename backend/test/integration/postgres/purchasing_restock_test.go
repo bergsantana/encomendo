@@ -21,7 +21,7 @@ import (
 // seedStockItem inserts, past RLS, a stock item of tenant: a catalog item
 // bought from supplier as its main supplier at cost cents (BRL) when cost is
 // not nil, and the stock item itself, which has no choice split.
-func seedStockItem(t testing.TB, s *pgtest.Seeder, tenant shared.TenantID, supplier shared.SupplierID, cost *int64) purchasingports.StockSeed {
+func seedRestockItem(t testing.TB, s *pgtest.Seeder, tenant shared.TenantID, supplier shared.SupplierID, cost *int64) purchasingports.StockSeed {
 	t.Helper()
 	catalog, stock := pgtest.NewID(), pgtest.NewID()
 	exec := func(query string, args ...any) {
@@ -51,7 +51,7 @@ func TestPurchaseLines_SentRestockQuantityIsFrozen(t *testing.T) {
 	user := seedNamedUser(t, s, "Ana Souza")
 	tenant := s.Tenant(user)
 	supplier := s.Supplier(tenant)
-	stock := seedStockItem(t, s, tenant, supplier, nil)
+	stock := seedRestockItem(t, s, tenant, supplier, nil)
 	ctx := appshared.WithScope(t.Context(), appshared.Scope{TenantID: tenant, UserID: user})
 	by, err := shared.NewBackofficePrincipal(user, tenant, shared.RoleOwner)
 	if err != nil {
