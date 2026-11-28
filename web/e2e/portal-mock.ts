@@ -1,0 +1,143 @@
+import type { Page, Route } from '@playwright/test'
+
+// The API of Página da loja for the specs that run against `vite preview`,
+// with no backend (portal.mock.spec.ts and phone-portal.mock.spec.ts). The
+// answers are written from docs/api/openapi.yaml, tag `portal`. The page is
+// kept in memory so a save shows in the next read. The real server is covered
+// by the real-stack specs of milestone 7.
+
+const id = (n: number) => `0190f3c4-5e1a-7b2c-8d3e-${String(n).padStart(12, '0')}`
+const store = { id: id(0), name: 'Alta RPM', slug: 'altarpm' }
+const ana = { id: id(0x9e), name: 'Ana Souza', email: 'ana@altarpm.com.br' }
+
+const genericWords = { item: 'item', items: 'Itens', assembly: 'Montagem', fits: null, fitsQuestion: null }
+const motoWords = { item: 'peça', items: 'Peças', assembly: 'Instalação', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
+const money = (cents: number) => ({ cents, currency: 'BRL' })
+
+interface PageState {
+  template: { key: string; name: string }
+  colour: string
+  sections: { kits: boolean; build: boolean; tracking: boolean }
+  info: { description?: string; hours?: string; pickupAddress?: string; extra: { title: string; text: string }[] }
+  pix?: { kind: string; key: string; receiver?: string }
+  published: boolean
+  address: string
+  version: number
+}
+
+/** Mock is what a spec can look at after the screen called the API. */
+export interface Mock {
+  page: PageState
+  writes: { name: string; body: Record<string, unknown> }[]
+}
+
+const problem = (route: Route, status: number, code: string, title: string, extra: Record<string, unknown> = {}) =>
+  route.fulfill({ status, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title, status, code, ...extra }) })
+
+/** Options changes what the mock refuses, to reach the error messages. */
+export interface Options {
+  /** nothingPublished makes "Publicar" answer `nothing_published`. */
+  nothingPublished?: boolean
+}
+
+/**
+ * mockPortal answers the API for one signed-in owner: the session, the page
+ * (unpublished, Genérico), the templates, the store's fields, the preview and
+ * the saves.
+ */
+export async function mockPortal(page: Page, options: Options = {}): Promise<Mock> {
+  const mock: Mock = {
+    page: {
+      template: { key: 'generico', name: 'Genérico' },
+      colour: 'grafite',
+      sections: { kits: true, build: true, tracking: true },
+      info: { extra: [] },
+      published: false,
+      address: 'https://altarpm.encomendo.com.br',
+      version: 1,
+    },
+    writes: [],
+  }
+  const session = {
+    accessToken: 'e2e-access',
+    tokenType: 'Bearer',
+    expiresIn: 900,
+    user: ana,
+    tenant: store,
+    role: 'owner',
+    permissions: ['order:read', 'catalog:read', 'portal:write', 'settings:read', 'settings:write'],
+    memberships: [{ tenant: store, role: 'owner', status: 'active' }],
+  }
+  const templates = [
+    { key: 'generico', name: 'Genérico', words: genericWords, categories: [] },
+    { key: 'motos', name: 'Motos', words: motoWords, categories: ['Bancos'], field: { name: 'Moto', values: ['CB 500X'] } },
+  ]
+  const preview = () => ({
+    page: { published: mock.page.published, name: 'Alta RPM', words: genericWords, colour: mock.page.colour },
+    catalog: {
+      categories: [],
+      items: [{ id: id(0x501), name: 'Guidão baixo com um nome bem comprido de proposito', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [] }],
+      kits: [{ id: id(0x601), name: 'Kit Scrambler', price: money(90000), singleItemsTotal: money(95000), discount: money(5000), swapDiscount: 'keep', totalDays: 12, items: [], fitsValueIds: [], photos: [] }],
+    },
+  })
+
+  await page.route('**/auth/refresh', (route) => route.fulfill({ json: session }))
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace('/api/v1/admin', '')
+    const method = request.method()
+    const body = request.postData() === null ? {} : (JSON.parse(request.postData() ?? '{}') as Record<string, unknown>)
+    /** save records a write and answers the page with the version moved on. */
+    const save = (name: string, change: Partial<PageState>) => {
+      mock.writes.push({ name, body })
+      Object.assign(mock.page, change, { version: mock.page.version + 1 })
+      return route.fulfill({ json: mock.page })
+    }
+
+    if (path === '/settings') {
+      return route.fulfill({
+        json: {
+          stockEnabled: false,
+          productionEnabled: false,
+          purchaseBeforeDeposit: false,
+          depositPercent: 50,
+          assemblyDays: 3,
+          safetyMarginDays: 2,
+          whatsappPhone: '5592991234567',
+          timeZone: 'America/Sao_Paulo',
+          currency: 'BRL',
+          statusWorkflow: { id: id(1), version: 1, name: 'Encomenda com montagem', statuses: [] },
+          version: 1,
+        },
+      })
+    }
+    if (path === '/store-words') return route.fulfill({ json: mock.page.template.key === 'motos' ? motoWords : genericWords })
+    if (path === '/portal' && method === 'GET') return route.fulfill({ json: mock.page })
+    if (path === '/portal/templates') return route.fulfill({ json: { items: templates } })
+    if (path === '/catalog/attributes') return route.fulfill({ json: { items: [] } })
+    if (path === '/portal/preview') return route.fulfill({ json: preview() })
+    if (path === '/portal/template') {
+      const chosen = templates.find((template) => template.key === body.key) ?? templates[0]
+      mock.writes.push({ name: 'template', body })
+      Object.assign(mock.page, { template: { key: chosen?.key ?? 'generico', name: chosen?.name ?? 'Genérico' }, version: mock.page.version + 1 })
+      return route.fulfill({ json: { storefront: mock.page } })
+    }
+    if (path === '/portal/look') return save('look', { colour: String(body.colour) })
+    if (path === '/portal/sections') return save('sections', { sections: body.sections as PageState['sections'] })
+    if (path === '/portal/info') return save('info', { info: body.info as PageState['info'] })
+    if (path === '/portal/pix') {
+      const pix = body.pix as PageState['pix'] | null
+      if (pix !== null && pix !== undefined && pix.kind === 'cpf') {
+        return problem(route, 400, 'invalid', 'Confira os campos destacados.', { errors: [{ field: 'pix.key', message: 'Confira o CPF.' }] })
+      }
+      return save('pix', pix === null || pix === undefined ? {} : { pix })
+    }
+    if (path === '/portal/publish') {
+      if (options.nothingPublished === true) return problem(route, 409, 'nothing_published', 'Nada publicado')
+      return save('publish', { published: true })
+    }
+    if (path === '/portal/unpublish') return save('unpublish', { published: false })
+    return problem(route, 404, 'not_found', 'Não achei')
+  })
+  return mock
+}

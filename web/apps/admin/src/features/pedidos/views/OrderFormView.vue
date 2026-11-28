@@ -12,7 +12,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
 
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
 import DiscardQuestion from '../../catalogo/components/DiscardQuestion.vue'
 import CatalogPicker from '../components/CatalogPicker.vue'
 import ChangeSummary from '../components/ChangeSummary.vue'
@@ -21,6 +21,8 @@ import LineEditor from '../components/LineEditor.vue'
 import QuoteSummary from '../components/QuoteSummary.vue'
 import TermsFields from '../components/TermsFields.vue'
 import { useOrderFormStore } from '../formStore'
+
+const { words } = storeToRefs(useWordsStore())
 
 const store = useOrderFormStore()
 const {
@@ -74,7 +76,7 @@ watch(() => route.fullPath, () => void start())
 const closedMessage = computed(() => {
   const phase = order.value?.status.phase
   if (phase === 'handed_over' || phase === 'cancelled') return 'Este pedido já foi entregue ou cancelado.'
-  return `Este pedido já está em ${niche.montagem} e não pode mais ser alterado.`
+  return `Este pedido já está em ${words.value.assembly} e não pode mais ser alterado.`
 })
 
 /**

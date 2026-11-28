@@ -4,7 +4,7 @@
  * item × deadline timeline, "Itens" with their manual moves, "Próximo
  * status", "Pagamentos" and "Histórico". Every role that reads orders opens
  * it; each button needs its own right (`order:write`, `order:manage` for
- * "Alterar data", cancelling, the backup supplier and changing a paid or
+ * "Alterar data", cancelling, "Desvincular da conta do cliente", the backup supplier and changing a paid or
  * discounted order, `order:override` for voiding and releasing, `purchase:write`
  * and `receiving:write` for the links into Compras and Receber itens). The buttons
  * only hide what a role cannot do; the API refuses it again. Cost and margin
@@ -18,6 +18,7 @@ import { RouterLink, useRoute } from 'vue-router'
 
 import { usePermission } from '../../../composables/usePermission'
 import { formatMoney, storeDay } from '../../../format'
+import { isWhatsappUrl } from '../../../openLink'
 import AdvanceButtons from '../components/AdvanceButtons.vue'
 import DateDialog from '../components/DateDialog.vue'
 import DeadlineTimeline from '../components/DeadlineTimeline.vue'
@@ -32,12 +33,14 @@ import PaymentsPanel from '../components/PaymentsPanel.vue'
 import ReasonDialog from '../components/ReasonDialog.vue'
 import ReleaseDialog from '../components/ReleaseDialog.vue'
 import StockDefectDialog from '../components/StockDefectDialog.vue'
+import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
+import UnlinkDialog from '../components/UnlinkDialog.vue'
 import type { Handover } from '../labels'
 import { useOrderStore } from '../orderStore'
 
 const store = useOrderStore()
-const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
+const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, unlinkedUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
   storeToRefs(store)
 const canWrite = usePermission('order:write')
 const canManage = usePermission('order:manage')
@@ -55,7 +58,7 @@ watch(orderId, (id) => id !== '' && void store.open(id))
 // A conflict leaves the dialog's stale form behind: close it, so "Recarregar" above is the way out.
 watch(conflict, (stale) => stale && close())
 
-type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect'
+type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink'
 const dialog = ref<Dialog | null>(null)
 const target = ref<string | null>(null)
 
@@ -116,6 +119,9 @@ async function done(finished: Promise<boolean>): Promise<void> {
   if (await finished) close()
 }
 
+/** unlinkedLink is the wa.me message of the new tracking link, only when it is one (the API makes it; this only guards the link). */
+const unlinkedLink = computed(() => (unlinkedUrl.value !== null && isWhatsappUrl(unlinkedUrl.value) ? unlinkedUrl.value : null))
+
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 </script>
 
@@ -170,6 +176,14 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         />
       </OrderHeader>
 
+      <StoreOrderBlock
+        :order="order"
+        :time-zone="timeZone"
+        :can-unlink="canManage"
+        :busy="busy"
+        @unlink="show('unlink')"
+      />
+
       <div
         v-if="notice"
         class="notice"
@@ -183,6 +197,14 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         >
           Abrir o WhatsApp
         </BaseButton>
+        <a
+          v-if="unlinkedLink"
+          class="link-button"
+          :href="unlinkedLink"
+          target="_blank"
+          rel="noopener"
+          @click.prevent="store.openUnlinkedLink()"
+        >Enviar pelo WhatsApp</a>
       </div>
       <div
         v-if="error"
@@ -217,6 +239,12 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :order="order"
         :today="today"
       />
+      <p
+        v-if="order.sourcingPending"
+        class="muted"
+      >
+        Fornecedor e custo são fixados no sinal.
+      </p>
       <ItemsTable
         :items="order.items"
         :can-move="open && canWrite"
@@ -281,6 +309,13 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :error="dialogError"
         :busy="busy"
         @submit="(note) => done(store.recordDefect(defectItem?.id ?? '', note))"
+        @close="close"
+      />
+      <UnlinkDialog
+        v-if="dialog === 'unlink'"
+        :error="dialogError"
+        :busy="busy"
+        @confirm="done(store.unlink())"
         @close="close"
       />
       <ReleaseDialog

@@ -43,7 +43,7 @@ function filterForTab(tab: string): OrderListFilter {
 /**
  * usePedidosStore backs the order list: the tabs (one per status of the
  * store's current list, so their words come from the workflow), the search,
- * "Só com alerta" and paging. Alerts and dates come from the API as they are.
+ * "Só com alerta", "Da loja" and paging. Alerts and dates come from the API as they are.
  */
 export const usePedidosStore = defineStore('pedidos', () => {
   const items = shallowRef<OrderSummary[]>([])
@@ -57,6 +57,8 @@ export const usePedidosStore = defineStore('pedidos', () => {
   const tab = ref(activeTab)
   const query = ref('')
   const alertOnly = ref(false)
+  /** storeOnly keeps the orders made on the store page ("Da loja"). */
+  const storeOnly = ref(false)
   /** phase narrows the list to one phase, as a link from Hoje does ("Aguardando sinal"); choosing a tab drops it. */
   const phase = ref<OrderPhase | undefined>(undefined)
   let listRead = 0
@@ -96,6 +98,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
         limit: pageSize,
         q: text === '' ? undefined : text,
         alert: alertOnly.value,
+        origin: storeOnly.value ? 'store' : undefined,
       })
       // A newer read started meanwhile: its answer is the one to show.
       if (read !== listRead) return
@@ -136,12 +139,14 @@ export const usePedidosStore = defineStore('pedidos', () => {
     tab?: string
     phase?: OrderPhase
     alertOnly?: boolean
+    storeOnly?: boolean
   }
 
   /** open presets the filters, reads the status list and the first page. */
   async function open(filters: Filters = {}): Promise<void> {
     tab.value = filters.tab ?? activeTab
     alertOnly.value = filters.alertOnly ?? false
+    storeOnly.value = filters.storeOnly ?? false
     phase.value = filters.phase
     query.value = ''
     loaded.value = false
@@ -184,6 +189,7 @@ export const usePedidosStore = defineStore('pedidos', () => {
     tab,
     query,
     alertOnly,
+    storeOnly,
     phase,
     phaseLabel,
     clearPhase,

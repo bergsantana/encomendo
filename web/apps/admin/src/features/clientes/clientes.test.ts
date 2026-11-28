@@ -661,6 +661,9 @@ describe("the customer's orders", () => {
     const { wrapper } = await openClientes()
 
     const dialog = await openCustomer(wrapper)
+    // The pages come over the network, one after the other: wait for the last one instead of counting ticks.
+    await vi.waitFor(() => expect(cursors).toHaveLength(5))
+    await flushPromises()
 
     expect(cursors).toEqual([null, 'o2', 'o3', 'o4', 'o5'])
     expect(dialog.text()).toContain('Mostrando os 500 pedidos com entrega mais próxima.')

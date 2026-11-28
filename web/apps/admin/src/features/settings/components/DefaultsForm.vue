@@ -7,12 +7,15 @@
  */
 import type { ProductionStageList, TenantSettings } from '@encomendo/api'
 import { BaseButton, BaseInput } from '@encomendo/ui'
+import { storeToRefs } from 'pinia'
 import { reactive, ref, useId } from 'vue'
 
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
 import { type DefaultsDraft, draftFromSettings, timeZoneChoices } from '../defaultsForm'
 import { type StageDraft, type StageIssues, stagesFromList } from '../stagesForm'
 import StagesEditor from './StagesEditor.vue'
+
+const { words } = storeToRefs(useWordsStore())
 
 const props = defineProps<{
   settings: TenantSettings
@@ -76,7 +79,7 @@ const zoneHintId = useId()
       />
       <BaseInput
         v-model="draft.assemblyDays"
-        :label="`Dias de ${niche.montagem}`"
+        :label="`Dias de ${words.assembly}`"
         inputmode="numeric"
         :error="fieldErrors.assemblyDays ?? null"
       />

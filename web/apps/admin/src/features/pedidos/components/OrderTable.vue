@@ -3,7 +3,8 @@
  * OrderTable is the order list: the number (a link to the order, in mono),
  * the customer, the status with its alert on top, "Itens prontos" as "a de
  * b", "Entrega prevista" and the total. The status words come from the
- * order's own workflow, the badge color from its phase. On the phone each
+ * order's own workflow, the badge color from its phase. An order made on the
+ * store page carries the tag "Da loja" beside its number. On the phone each
  * order is a card: number and status first, then the other lines.
  */
 import type { OrderSummary } from '@encomendo/api'
@@ -64,6 +65,10 @@ defineProps<{
           >
             {{ order.number }}
           </RouterLink>
+          <span
+            v-if="order.origin === 'store'"
+            class="from-store"
+          >Da loja</span>
         </th>
         <td data-label="Cliente">
           {{ order.customer.name }}
@@ -130,6 +135,15 @@ tbody th {
   font-family: var(--enc-font-mono);
   font-weight: 600;
 }
+.from-store {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-badge);
+  background: var(--enc-status-neutral-fill);
+  color: var(--enc-status-neutral-text);
+  font-weight: 600;
+}
 .badges {
   display: inline-flex;
   flex-wrap: wrap;
@@ -150,6 +164,10 @@ tbody th {
   }
   .number {
     text-align: left;
+  }
+  tbody th {
+    display: flex;
+    align-items: center;
   }
   .code {
     display: flex;

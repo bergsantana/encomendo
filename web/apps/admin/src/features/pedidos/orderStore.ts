@@ -18,6 +18,7 @@ import {
   recordStockDefect,
   releaseOrder,
   sendTrackingLink,
+  unlinkOrderClient,
   useBackupSupplier,
   voidPayment,
 } from '@encomendo/api'
@@ -36,6 +37,8 @@ const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a
 const movedByPurchasingMessage = 'Este item é movido por Compras. Use Compras ou Receber itens.'
 /** movedByProductionMessage is the refusal of a manual move of an in-house item the board moves (`item_moved_by_production`, ADR 0032). */
 const movedByProductionMessage = 'Este item é movido pela Produção. Use o quadro de Produção.'
+/** notLinkedMessage is the refusal of "Desvincular" on an order no client account holds any more (`not_linked`; docs/product/design-document.md, Changes to Pedidos). */
+const notLinkedMessage = 'Este pedido não está mais na conta de um cliente. Recarregue para ver a situação atual.'
 /** notReservedMessage is the refusal of "Registrar defeito" on an item that is no longer reserved from stock; not in the design document. */
 const notReservedMessage = 'Este item não está mais reservado do estoque. Recarregue para ver a situação atual.'
 const historySize = 50
@@ -74,6 +77,8 @@ export const useOrderStore = defineStore('order', () => {
    * "Abrir o WhatsApp" until the next action.
    */
   const whatsappUrl = ref<string | null>(null)
+  /** unlinkedUrl is the wa.me link that sends the client the order's new tracking link, after "Desvincular"; shown as "Enviar pelo WhatsApp" until the next action. */
+  const unlinkedUrl = ref<string | null>(null)
   /** error is the refusal of an action done from the page; `dialogError` is that of an action done in a dialog. */
   const error = ref<string | null>(null)
   const dialogError = ref<string | null>(null)
@@ -154,6 +159,7 @@ export const useOrderStore = defineStore('order', () => {
     loadError.value = null
     notice.value = null
     whatsappUrl.value = null
+    unlinkedUrl.value = null
     error.value = null
     dialogError.value = null
     guardMessage.value = null
@@ -216,6 +222,7 @@ export const useOrderStore = defineStore('order', () => {
     busy.value = true
     error.value = null
     whatsappUrl.value = null
+    unlinkedUrl.value = null
     dialogError.value = null
     guardMessage.value = null
     conflict.value = false
@@ -453,6 +460,35 @@ export const useOrderStore = defineStore('order', () => {
     return done
   }
 
+  /**
+   * unlink takes the order out of its client's account ("Desvincular da conta
+   * do cliente"; owner and admin). The old tracking link stops working, and
+   * the answer carries the new one as a wa.me message the team sends.
+   */
+  async function unlink(): Promise<boolean> {
+    const current = currentOrder()
+    notice.value = null
+    let link: string | null = null
+    const done = await act(
+      () => unlinkOrderClient(api, current.id, { version: current.version }),
+      (answer) => {
+        link = answer.whatsappUrl
+        return answer.order
+      },
+      { inDialog: true, own: { not_linked: notLinkedMessage }, stale: ['not_linked'] },
+    )
+    if (done) {
+      notice.value = 'Pedido desvinculado. Envie o link novo ao cliente.'
+      unlinkedUrl.value = link
+    }
+    return done
+  }
+
+  /** openUnlinkedLink opens the wa.me message with the new tracking link, for "Enviar pelo WhatsApp"; it goes through `openWhatsapp`, as every wa.me link does, so the Android shell opens it outside. */
+  function openUnlinkedLink(): void {
+    if (unlinkedUrl.value !== null) openWhatsapp(unlinkedUrl.value)
+  }
+
   /** openWhatsappLink opens the wa.me link of the last action again, for the "Abrir o WhatsApp" button. */
   function openWhatsappLink(): void {
     if (whatsappUrl.value !== null) openWhatsapp(whatsappUrl.value)
@@ -482,6 +518,7 @@ export const useOrderStore = defineStore('order', () => {
     busy,
     notice,
     whatsappUrl,
+    unlinkedUrl,
     error,
     dialogError,
     guardMessage,
@@ -505,8 +542,10 @@ export const useOrderStore = defineStore('order', () => {
     release,
     changeDate,
     sendTracking,
+    unlink,
     cancel,
     openWhatsappLink,
+    openUnlinkedLink,
     openChat,
     openSupplierChat,
     clearDialogError,

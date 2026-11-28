@@ -132,6 +132,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'finance:read' },
       },
       {
+        path: 'pagina-da-loja',
+        name: 'portal',
+        component: () => import('../features/portal/views/PortalView.vue'),
+        meta: { permission: 'portal:write' },
+      },
+      {
         path: 'equipe',
         name: 'members',
         component: () => import('../features/members/views/MembersView.vue'),

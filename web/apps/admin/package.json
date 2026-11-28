@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@encomendo/api": "workspace:*",
+    "@encomendo/storefront": "workspace:*",
     "@encomendo/ui": "workspace:*",
     "pinia": "catalog:",
     "vue": "catalog:",

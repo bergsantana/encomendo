@@ -6,10 +6,13 @@
  * says so. "Margem" shows only when the API sent it, which is to the owner.
  */
 import type { Kit } from '@encomendo/api'
+import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 
 import { formatDays, formatMargin, formatMoney } from '../../../format'
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
+
+const { words } = storeToRefs(useWordsStore())
 
 const props = defineProps<{
   /** kit is the kit as last saved, or null for one that was never saved. */
@@ -50,7 +53,7 @@ const margin = computed(() => {
       </p>
       <p>
         Prazo calculado: <strong class="enc-number">{{ formatDays(kit.days.total) }}</strong>
-        (item mais lento {{ kit.days.slowestItem }} + {{ niche.montagem }} {{ kit.days.assembly }} + margem de segurança {{ kit.days.safetyMargin }})
+        (item mais lento {{ kit.days.slowestItem }} + {{ words.assembly }} {{ kit.days.assembly }} + margem de segurança {{ kit.days.safetyMargin }})
       </p>
       <p
         v-if="kit.discount.cents < 0"

@@ -4,7 +4,7 @@
  * and "Novo pedido". Every role that reads orders (`order:read`) opens it;
  * "Novo pedido" needs `order:write`. A link can preset the list (Hoje's
  * cards do): `?status={key}`, `?scope=handed_over` or `cancelled`, and
- * `?phase={phase}` and `?alert=true`; the address follows the tab and the alert filter, so a reload
+ * `?phase={phase}`, `?alert=true` and `?origin=store`; the address follows the tab and the alert filter, so a reload
  * lands on the same list.
  */
 import { BaseButton, isPhase } from '@encomendo/ui'
@@ -19,7 +19,7 @@ import StatusTabs from '../components/StatusTabs.vue'
 import { activeTab, cancelledTab, handedOverTab, statusTabId, tabElementId, usePedidosStore } from '../store'
 
 const store = usePedidosStore()
-const { items, tabs, hasMore, loading, loaded, loadFailed, error, tab, query, alertOnly, phase, phaseLabel } = storeToRefs(store)
+const { items, tabs, hasMore, loading, loaded, loadFailed, error, tab, query, alertOnly, storeOnly, phase, phaseLabel } = storeToRefs(store)
 const canWrite = usePermission('order:write')
 const route = useRoute()
 const router = useRouter()
@@ -46,11 +46,12 @@ function queryForState(): Record<string, string> {
   else if (tab.value === handedOverTab || tab.value === cancelledTab) query.scope = tab.value
   if (phase.value !== undefined) query.phase = phase.value
   if (alertOnly.value) query.alert = 'true'
+  if (storeOnly.value) query.origin = 'store'
   return query
 }
 
 async function openFromAddress(): Promise<void> {
-  await store.open({ tab: tabFromQuery(), phase: phaseFromQuery(), alertOnly: route.query.alert === 'true' || route.query.alert === '1' })
+  await store.open({ tab: tabFromQuery(), phase: phaseFromQuery(), alertOnly: route.query.alert === 'true' || route.query.alert === '1', storeOnly: route.query.origin === 'store' })
 }
 
 onMounted(openFromAddress)
@@ -79,7 +80,7 @@ const selectedTab = computed({
   },
 })
 
-const noFilter = (): boolean => query.value.trim() === '' && !alertOnly.value && phase.value === undefined && tab.value === activeTab
+const noFilter = (): boolean => query.value.trim() === '' && !alertOnly.value && !storeOnly.value && phase.value === undefined && tab.value === activeTab
 const empty = computed(() => loaded.value && items.value.length === 0 && !error.value && noFilter())
 
 async function clearPhase(): Promise<void> {
@@ -99,6 +100,7 @@ function newOrder(): void {
     <OrdersToolbar
       v-model:query="query"
       v-model:alert-only="alertOnly"
+      v-model:store-only="storeOnly"
       :can-write="canWrite && !empty"
       @search="refresh"
       @new-order="newOrder"

@@ -8,10 +8,11 @@
  */
 import type { Attribute, Category, ItemSummary, Kit, Photo } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
+import { storeToRefs } from 'pinia'
 import { computed, nextTick, reactive, ref, useId, useTemplateRef, watch } from 'vue'
 
 import { formatDays } from '../../../format'
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
 import { draftFromKit, emptyKitDraft, type KitDraft, type SwapDiscount } from '../kitForm'
 import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
@@ -19,6 +20,8 @@ import KitItemsEditor from './KitItemsEditor.vue'
 import KitTotals from './KitTotals.vue'
 import PhotosEditor from './PhotosEditor.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
+
+const { words } = storeToRefs(useWordsStore())
 
 const props = defineProps<{
   /** kit is the kit being edited as last saved, or null for a new one. */
@@ -210,7 +213,7 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
 
         <BaseInput
           v-model="draft.assemblyDays"
-          :label="`Dias de ${niche.montagem}`"
+          :label="`Dias de ${words.assembly}`"
           inputmode="numeric"
           :hint="defaultHint(defaultAssemblyDays)"
           :error="fieldErrors.assemblyDays ?? null"

@@ -12,6 +12,7 @@ export default defineConfig({
   preview: { port: 4173 },
   test: {
     environment: 'jsdom',
+    setupFiles: ['src/testing/setup.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,vue}'],
