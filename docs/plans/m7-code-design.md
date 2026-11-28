@@ -412,6 +412,29 @@ CREATE VIEW client_order_payments … -- order_id, kind, sum(amount_cents) FILTE
   - a client scope reads zero rows of `orders`, `order_items` and `payments` directly.
 - **`tenants` through the views:** the account sees only stores where it has an order.
 
+**Amendments (step 7.5).** Building `0021` found these; the migration follows them.
+
+- **The fence names `encomendo_app`.** Written without a role, the restrictive `not_store` policies also bind `encomendo_store_fn`, so every store function and client view would read nothing in the store scope it serves. Each fence policy is `TO encomendo_app`, the only role that sets `app.store`.
+- **`audit_log` is on the allow-list, for insert.** The audit trigger runs as the caller, so the store page's order insert writes audit rows. A restrictive `store_own_order` policy lets the store scope write only `insert` rows of `orders`, `order_lines` and `order_items`, with no actor, for an order that passes `store_order_is_new`. Residue: a store scope could write a forged audit row about its own new order.
+- **`idempotency_keys` is read, insert and delete,** not update: a recall deletes an expired key (0014) and never updates one. A restrictive `store_expired_only` keeps live keys.
+- **`freight_cents = 0`,** not `IS NULL`: the column is `NOT NULL DEFAULT 0`, and the domain stores a store order's "a combinar" freight as zero. `tenant_insert` also requires no `released_by`, no hand-over, no hand-moved promise, version 1, and `orders_store_contact` holds a JSON object.
+- **`store_order_is_new` survives savepoints and claims.**
+  - A row written inside a savepoint carries the savepoint's xid, so `xmin = pg_current_xact_id()` fails there. The function instead widens `xmin` to the xid8 nearest the transaction's own and asks `pg_xact_status` for `in progress`: the only visible rows whose writer is still running are this transaction's.
+  - `store_claim_order` rewrites an old order's row in a store scope, which gives it this transaction's `xmin`. So the function also needs `client_account_id IS NULL`: lines, items and the `created` entry go in before a claim at checkout (7.11's `InsertFromStore`, then `Claim`).
+  - It returns false outside a store scope instead of raising, because the RLS policies call it.
+- **History in a store scope** also needs `by_user IS NULL`, for both kinds.
+- **`member_stores` on `tenants` names `encomendo_app`.** Its subquery reads `memberships`, and a policy's subquery is checked against the reader's grants, so the client views (which join `tenants` as `encomendo_store_fn`) failed with `permission denied for table memberships`. It only ever served the store picker.
+- **More columns for `encomendo_store_fn`.** `store_started_units` sums `order_items.quantity` (the progress row has no quantity). Each function guards its arguments with `22023`, and its scope with `42501`. `tracking_token_hash(text)` is one plain helper that the two token functions share: it takes only the canonical 43-character spelling, the same rule as `shared.ParseSecret`. `store_customer` makes a UUIDv7 in SQL. The store functions' new customer, claim and unlink write their audit rows as `encomendo_store_fn`, which holds `INSERT` on `audit_log`.
+- **The views carry the join columns** their readers need, and nothing internal:
+  - `client_orders` adds `origin` (the freight "a combinar"), `currency`, `created_at` (the list order), and `store_name`, `store_slug`, `store_logo_key` and `store_pickup_address`, the last read from `storefronts.info ->> 'pickupAddress'`, so 7.11 stores `info` with that key;
+  - `client_order_items` is `id, tenant_id, order_id, line_id, line_position, kit_name, position, name, quantity, options ([{name, label}]), client_state`;
+  - `client_order_payments` lists only kinds with a payment that is not voided.
+  - The `storefronts.store_fn_read` policy covers the client scope; in a store scope `tenant_read` already applies.
+- **The `orders` SELECT grant stays table-wide.** `models.Order` reads `tracking_token_hash` to restore an order, so the column grant waits for 7.11 to stop selecting it.
+- **The new reserved slugs** are the full `domain/tenancy` list, including the mail and sign-in hosts from the review of PR B.
+- **The customer contract changes.** `customerports`' "a scope with no user" case now expects nothing to be visible, and the fake's `sees` needs a user too, because `customers` is staff-only.
+- **`client_login_attempts`** is `(id identity, email citext ASCII, ip_pseudonym 64-hex, at)`, indexed on `(email, at DESC)` and on `at` (for the purge). There is no partial index.
+
 ---
 
 ## 3. Application layer
