@@ -158,6 +158,10 @@ type writeCtx struct {
 	// preview is set by Quote: the call computes what a write would do and
 	// stores nothing, not even a customer's new address.
 	preview bool
+	// stockBefore is set by Change when the order held a stock item before
+	// it: removing the last one must still release its reservation (review
+	// of PR D).
+	stockBefore bool
 }
 
 // read returns the read side of w: who, the store's facts and its day.

@@ -499,3 +499,24 @@ func TestStockUndecided(t *testing.T) {
 		t.Errorf("after settling: %v, want none", got)
 	}
 }
+
+// TestRestore_WithoutProgressKeepsAReservedItemReserved: a store page or a
+// client cannot read the items' progress; a reserved item still restores as
+// reserved, from its status (security review of PR D).
+func TestRestore_WithoutProgressKeepsAReservedItemReserved(t *testing.T) {
+	t.Parallel()
+	o, id := reservedOrder(t)
+	r := o.Record()
+	r.Lines[0].Items[0].Stock = ""
+	if _, err := order.Restore(r, o.Workflow()); !errors.Is(err, order.ErrInvalidRecord) {
+		t.Fatalf("progress read but missing: err = %v, want ErrInvalidRecord", err)
+	}
+	r.ProgressUnread = true
+	got, err := order.Restore(r, o.Workflow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemOf(t, got, id); it.Stock() != order.StockReserved || it.Bought() {
+		t.Errorf("item = %s, bought %v; want reserved, off the shelf", it.Stock(), it.Bought())
+	}
+}

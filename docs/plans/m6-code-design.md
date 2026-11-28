@@ -972,4 +972,7 @@ Validation stays `400 invalid` with field errors in the design document's wordin
   - never read `order_item_progress`, `order_alert_marks` or `production_jobs`;
   - store page settings and catalog DTOs leave out `weekly_capacity`, `stock_enabled`, `production_enabled`, `splitsStock`, and the snapshot's `ChosenOption.SplitsStock`.
 - **M7, product question for the tracking page.** `reserved` counts as arrived, so a stock item shows as ready from the release day, and goes back to "on its way" after a write-off. M7 confirms the client wording.
+- **M7, a store page quote plans with no units started this week.** In a store page scope `StartedUnits` reads no progress (system_or_staff) and returns 0, so the Monte o seu preview could promise earlier than staff see. Run the plan's reads in a scope that sees progress, or accept the gap on purpose (security review of PR D, N3).
+- **M7, client and store page reads of orders** come back with `Record.ProgressUnread`: a reserved item restores as reserved from its status, and every other stock state and start day is empty. Such an order is for reading, never for a staff write.
+- **The start day moves.** `started_on` is cleared when an item goes back to Na fila and moves to today on a restart, so a week's started units can go down or move. That is the board's rule ("Voltar etapa" undoes a start). It is not tamper-proof capacity accounting, and 0017's comment about no DELETE only guards against losing it by accident.
 - **M8, the outbox relay** (ADR 0032), built with its first handler.

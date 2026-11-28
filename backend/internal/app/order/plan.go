@@ -3,6 +3,7 @@ package order
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
@@ -25,10 +26,12 @@ func (s *Service) prepare(ctx context.Context, orders []*order.Order, r readCtx)
 // applyPlan runs the store's capacity plan over its queue and gives each of
 // orders' queued in-house items its start day. The queue is the stored one,
 // with orders' own items as they are in memory: an item that left the
-// queue is dropped, one that joined (a new order, a quote, a release in
-// this write) waits at its end. Without Produção or a capacity, nothing
-// changes: an item counts its production days from the release, as before
-// milestone 6.
+// queue is dropped, one already in it keeps its place with its quantity
+// now. An order with items not in the stored queue (a draft, a quote, a
+// release in this write) is planned alone behind it, so it gets the same
+// dates in a list as on its own screen (review of PR D). Without Produção
+// or a capacity, nothing changes: an item counts its production days from
+// the release, as before milestone 6.
 func (s *Service) applyPlan(ctx context.Context, orders []*order.Order, r readCtx) error {
 	if !r.facts.ProductionEnabled || r.facts.WeeklyCapacity <= 0 || !hasQueued(orders) {
 		return nil
@@ -43,28 +46,38 @@ func (s *Service) applyPlan(ctx context.Context, orders []*order.Order, r readCt
 	if err != nil {
 		return fmt.Errorf("units started this week: %w", err)
 	}
-	queue := mergeQueue(stored, orders)
-	keys := make([]schedule.Queued, len(queue))
-	for i, q := range queue {
-		keys[i] = schedule.Queued{Key: q.Item.String(), Units: q.Units}
-	}
-	starts := schedule.PlanStarts(schedule.Capacity{Limit: r.facts.WeeklyCapacity, Today: r.today, StartedThisWeek: started}, keys)
-	byItem := make(map[shared.OrderItemID]shared.CivilDate, len(queue))
-	for _, q := range queue {
-		byItem[q.Item] = starts[q.Item.String()]
-	}
+	c := schedule.Capacity{Limit: r.facts.WeeklyCapacity, Today: r.today, StartedThisWeek: started}
+	queue, placed := keepQueued(stored, orders)
+	base := plan(c, queue)
 	for _, o := range orders {
-		o.ApplyProductionStarts(byItem, r.today)
+		starts := base
+		if extra := unplaced(o, placed); len(extra) > 0 {
+			starts = plan(c, append(slices.Clone(queue), extra...))
+		}
+		o.ApplyProductionStarts(starts, r.today)
 	}
 	return nil
 }
 
-// mergeQueue returns the stored queue with orders' items as they are now:
-// stored entries of those orders keep their place while their item is still
-// queued, with its quantity now; their other queued items go last, in
-// order. An order not yet released has no place in the stored queue, so
-// its items are planned as if released now.
-func mergeQueue(stored []QueuedItem, orders []*order.Order) []QueuedItem {
+// plan runs the capacity plan over queue, by item.
+func plan(c schedule.Capacity, queue []QueuedItem) map[shared.OrderItemID]shared.CivilDate {
+	keys := make([]schedule.Queued, len(queue))
+	for i, q := range queue {
+		keys[i] = schedule.Queued{Key: q.Item.String(), Units: q.Units}
+	}
+	starts := schedule.PlanStarts(c, keys)
+	out := make(map[shared.OrderItemID]shared.CivilDate, len(queue))
+	for _, q := range queue {
+		out[q.Item] = starts[q.Item.String()]
+	}
+	return out
+}
+
+// keepQueued returns the stored queue with orders' items as they are now:
+// an entry of one of orders keeps its place while its item is still
+// queued, with its quantity now, and goes when it is not. placed names the
+// items kept.
+func keepQueued(stored []QueuedItem, orders []*order.Order) ([]QueuedItem, map[shared.OrderItemID]bool) {
 	mine := map[shared.OrderID]bool{}
 	now := map[shared.OrderItemID]int{}
 	for _, o := range orders {
@@ -73,7 +86,7 @@ func mergeQueue(stored []QueuedItem, orders []*order.Order) []QueuedItem {
 			now[it.ID()] = it.Snapshot().Quantity
 		}
 	}
-	out := make([]QueuedItem, 0, len(stored)+len(now))
+	out := make([]QueuedItem, 0, len(stored))
 	placed := map[shared.OrderItemID]bool{}
 	for _, q := range stored {
 		if !mine[q.Order] {
@@ -85,11 +98,16 @@ func mergeQueue(stored []QueuedItem, orders []*order.Order) []QueuedItem {
 			placed[q.Item] = true
 		}
 	}
-	for _, o := range orders {
-		for _, it := range queuedItems(o) {
-			if !placed[it.ID()] {
-				out = append(out, QueuedItem{Order: o.ID(), Item: it.ID(), Units: it.Snapshot().Quantity})
-			}
+	return out, placed
+}
+
+// unplaced returns o's queued items the stored queue does not hold, in
+// order: they wait at its end.
+func unplaced(o *order.Order, placed map[shared.OrderItemID]bool) []QueuedItem {
+	var out []QueuedItem
+	for _, it := range queuedItems(o) {
+		if !placed[it.ID()] {
+			out = append(out, QueuedItem{Order: o.ID(), Item: it.ID(), Units: it.Snapshot().Quantity})
 		}
 	}
 	return out

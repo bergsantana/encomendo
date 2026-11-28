@@ -276,3 +276,114 @@ func TestStock_NotWiredBuysAsBefore(t *testing.T) {
 		t.Errorf("defect: err = %v, want ErrInvalidItemMove", err)
 	}
 }
+
+// TestStock_HandoverConsumesTheRestAndHoldsNothing: a handed-over order
+// consumes what it still had reserved, and holds nothing after; with no
+// spare stock the handover still goes through (review of PR D).
+func TestStock_HandoverConsumesTheRestAndHoldsNothing(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 2)
+	v := h.createOf(h.owner(t), t, id, 2)
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	item := v.Items[0].ID
+	v, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "ready", Version: v.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = h.pay(h.staff(t), t, v, order.PaymentBalance, v.BalanceDue.Cents())
+	pickup := order.HandoverPickup
+	if _, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &pickup, Version: v.Version}); err != nil {
+		t.Fatalf("handover with no spare stock: %v", err)
+	}
+	if consumed, _ := h.stock.Consumed(item); consumed != 2 {
+		t.Errorf("consumed %d, want 2", consumed)
+	}
+	if n, held := h.stock.Held(item); held {
+		t.Errorf("still holds %d after the handover", n)
+	}
+}
+
+// TestStock_RemovingTheLastStockItemReleasesIt (review of PR D).
+func TestStock_RemovingTheLastStockItemReleasesIt(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 5)
+	v := h.createOf(h.owner(t), t, id, 2)
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	item := v.Items[0].ID
+	if _, err := h.svc.Change(h.admin(t), apporder.ChangeInput{Order: v.ID, Version: v.Version, CustomerApproved: true,
+		Lines: []apporder.LineRequest{h.bancoLine()}, Terms: apporder.TermsInput{Handover: order.HandoverPickup}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, held := h.stock.Held(item); held {
+		t.Errorf("a removed item still holds %d", n)
+	}
+}
+
+// TestStock_AChangeOfQuantityHoldsAgain: more units are asked again, whole.
+func TestStock_AChangeOfQuantityHoldsAgain(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 3)
+	v := h.createOf(h.owner(t), t, id, 2)
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	got, err := h.svc.Change(h.admin(t), apporder.ChangeInput{Order: v.ID, Version: v.Version, CustomerApproved: true,
+		Lines: []apporder.LineRequest{{Item: id, Quantity: 3}}, Terms: apporder.TermsInput{Handover: order.HandoverPickup}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := itemView(t, got.Order)
+	if n, held := h.stock.Held(it.ID); !held || n != 3 || it.Status != order.ItemReserved {
+		t.Errorf("held %d (%v), status %s; want 3 reserved", n, held, it.Status)
+	}
+	got, err = h.svc.Change(h.admin(t), apporder.ChangeInput{Order: v.ID, Version: got.Order.Version, CustomerApproved: true,
+		Lines: []apporder.LineRequest{{Item: id, Quantity: 4}}, Terms: apporder.TermsInput{Handover: order.HandoverPickup}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemView(t, got.Order); it.Status != order.ItemToBuy || it.Stock != order.StockOutOfStock {
+		t.Errorf("4 of 3: %s %s, want bought whole", it.Status, it.Stock)
+	}
+}
+
+// TestStock_ADepositVoidedAndPaidAgainHoldsOnce.
+func TestStock_ADepositVoidedAndPaidAgainHoldsOnce(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 2)
+	v := h.createOf(h.owner(t), t, id, 2)
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	v, err := h.svc.VoidPayment(h.owner(t), apporder.VoidPaymentInput{Order: v.ID, Payment: v.Payments[0].ID, Reason: "Errado", Version: v.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	if n, held := h.stock.Held(v.Items[0].ID); !held || n != 2 || itemView(t, v).Status != order.ItemReserved {
+		t.Errorf("held %d (%v); want the same 2, reserved once", n, held)
+	}
+}
+
+// TestStock_APurchasingWriteKeepsTheReservation: Compras saves the order
+// too, and the reserved item stays held (review of PR D).
+func TestStock_APurchasingWriteKeepsTheReservation(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 5)
+	v := h.create(h.owner(t), t, func(in *apporder.CreateInput) {
+		in.Lines = []apporder.LineRequest{h.bancoLine(), {Item: id, Quantity: 2}}
+	}).Order
+	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
+	var banco, dobradica shared.OrderItemID
+	for _, it := range v.Items {
+		if it.CatalogItem == id {
+			dobradica = it.ID
+		} else {
+			banco = it.ID
+		}
+	}
+	err := h.svc.MovePurchased(h.admin(t), []apporder.PurchaseMoveInput{
+		{Order: v.ID, Move: order.PurchaseMove{Item: banco, To: order.ItemSentToSupplier, Ref: "C-0001"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, held := h.stock.Held(dobradica); !held || n != 2 {
+		t.Errorf("after a purchasing write: held %d (%v), want 2", n, held)
+	}
+}

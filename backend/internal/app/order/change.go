@@ -57,11 +57,14 @@ func (s *Service) Change(ctx context.Context, in ChangeInput) (ChangedView, erro
 }
 
 func (s *Service) change(ctx context.Context, o *order.Order, in ChangeInput, w writeCtx) (ChangedView, error) {
-	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
-		return ChangedView{}, err
-	}
+	w.stockBefore = hasStockItem(o)
 	res, err := s.applyChange(ctx, o, in, w)
 	if err != nil {
+		return ChangedView{}, err
+	}
+	// The plan and the shelf date the changed items before they are stored
+	// (review of PR D): the new items had neither when Change redated them.
+	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
 		return ChangedView{}, err
 	}
 	err = s.save(ctx, o, w, []appshared.Event{order.Changed{Order: o.ID(), Added: res.Added, Removed: res.Removed}})

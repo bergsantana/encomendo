@@ -15,33 +15,46 @@ import (
 // stockSync holds and releases o's stock before o is saved, in the same
 // transaction (ADR 0032):
 //   - a cancelled order releases every reservation;
-//   - an item installed from stock, and once handed over every item still
-//     reserved, is consumed: it left the shelf;
+//   - an item installed from stock is consumed: it left the shelf; once the
+//     order is handed over, every item still reserved is consumed and
+//     nothing is held any more;
 //   - every other reserved item is held again, so a change of quantity or
 //     choices is reserved again or bought whole;
 //   - the undecided stock items of an order whose purchases may start are
 //     held now, or with Estoque off marked as not using it.
 //
-// Nothing happens without a reserver (Estoque not wired yet) or for an
-// order that has no stock item.
+// Nothing happens without a reserver (Estoque not wired yet), for an order
+// that has and had no stock item, or when nothing is held or asked.
 func (s *Service) stockSync(ctx context.Context, o *order.Order, w writeCtx) error {
-	if s.d.Stock == nil || !hasStockItem(o) {
+	if s.d.Stock == nil || (!hasStockItem(o) && !w.stockBefore) {
 		return nil
 	}
-	if o.Phase() == workflow.PhaseCancelled {
-		if _, err := s.d.Stock.Hold(ctx, o.ID(), nil); err != nil {
-			return fmt.Errorf("release the stock of order %s: %w", o.ID(), err)
+	switch o.Phase() {
+	case workflow.PhaseCancelled:
+		return s.release(ctx, o)
+	case workflow.PhaseHandedOver:
+		// Consumed, the reservations are closed: holding them again would
+		// reserve units already gone (review of PR D).
+		if err := s.consume(ctx, o); err != nil {
+			return err
 		}
-		return nil
+		return s.release(ctx, o)
 	}
 	if err := s.consume(ctx, o); err != nil {
 		return err
 	}
-	holds, items, err := s.holds(o, w)
-	if err != nil {
+	if err := s.skipUnusedStock(o, w); err != nil {
 		return err
 	}
-	held, err := s.d.Stock.Hold(ctx, o.ID(), holds)
+	items := s.holdItems(o, w)
+	if len(items) == 0 && !w.stockBefore && !o.Purchasable(w.facts.PurchaseBeforeDeposit) {
+		return nil // a draft holds nothing and had nothing to release
+	}
+	reqs := make([]StockRequest, len(items))
+	for i, it := range items {
+		reqs[i] = stockRequest(it)
+	}
+	held, err := s.d.Stock.Hold(ctx, o.ID(), reqs)
 	if err != nil {
 		return fmt.Errorf("hold the stock of order %s: %w", o.ID(), err)
 	}
@@ -51,6 +64,28 @@ func (s *Service) stockSync(ctx context.Context, o *order.Order, w writeCtx) err
 		}
 		if err := o.SettleStock(it.ID(), held[i], w.today, w.now); err != nil {
 			return fmt.Errorf("settle the stock of item %s: %w", it.ID(), err)
+		}
+	}
+	return nil
+}
+
+// release ends every reservation of o.
+func (s *Service) release(ctx context.Context, o *order.Order) error {
+	if _, err := s.d.Stock.Hold(ctx, o.ID(), nil); err != nil {
+		return fmt.Errorf("release the stock of order %s: %w", o.ID(), err)
+	}
+	return nil
+}
+
+// skipUnusedStock marks the candidates as not using stock while the store
+// has Estoque off (ADR 0032).
+func (s *Service) skipUnusedStock(o *order.Order, w writeCtx) error {
+	if w.facts.StockEnabled {
+		return nil
+	}
+	for _, it := range o.StockCandidates(w.facts.PurchaseBeforeDeposit) {
+		if err := o.SkipStock(it.ID()); err != nil {
+			return fmt.Errorf("skip the stock of item %s: %w", it.ID(), err)
 		}
 	}
 	return nil
@@ -76,30 +111,17 @@ func (s *Service) consume(ctx context.Context, o *order.Order) error {
 	return nil
 }
 
-// holds returns what o asks the stock to hold, and the items asked, in
-// order: every item still reserved, then the candidates. With Estoque off
-// the candidates are marked as not using it instead of asked.
-func (s *Service) holds(o *order.Order, w writeCtx) ([]StockRequest, []order.Item, error) {
+// holdItems returns the items o asks the stock to hold, in order: every
+// item still reserved, then the candidates (with Estoque on; with it off
+// skipUnusedStock already marked them).
+func (s *Service) holdItems(o *order.Order, w writeCtx) []order.Item {
 	var items []order.Item
 	for _, it := range o.Items() {
 		if it.Status() == order.ItemReserved {
 			items = append(items, it)
 		}
 	}
-	for _, it := range o.StockCandidates(w.facts.PurchaseBeforeDeposit) {
-		if !w.facts.StockEnabled {
-			if err := o.SkipStock(it.ID()); err != nil {
-				return nil, nil, fmt.Errorf("skip the stock of item %s: %w", it.ID(), err)
-			}
-			continue
-		}
-		items = append(items, it)
-	}
-	reqs := make([]StockRequest, len(items))
-	for i, it := range items {
-		reqs[i] = stockRequest(it)
-	}
-	return reqs, items, nil
+	return append(items, o.StockCandidates(w.facts.PurchaseBeforeDeposit)...)
 }
 
 func stockRequest(it order.Item) StockRequest {

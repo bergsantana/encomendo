@@ -72,12 +72,17 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 			return nil, wrap("read order item sourcing", err)
 		}
 	}
-	// The progress is read in every scope: its policy shows its rows to a
-	// staff user and to the worker's system scope, and to no other (0017).
-	err := db.Where("tenant_id = ? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id = ? AND order_id IN ?)",
-		t, t, ids).Find(&progress).Error
-	if err != nil {
-		return nil, wrap("read order item progress", err)
+	// The progress is staff and worker data (0017's system_or_staff): read
+	// only for a staff user or the system scope, as the staff-only tables
+	// are read only after hasStaff (ADR 0027), so a looser policy could
+	// never hand it to a store page or a client (security review of PR D).
+	readProgress := hasStaff(ctx) || txScope(ctx).System
+	if readProgress {
+		err := db.Where("tenant_id = ? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id = ? AND order_id IN ?)",
+			t, t, ids).Find(&progress).Error
+		if err != nil {
+			return nil, wrap("read order item progress", err)
+		}
 	}
 	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
@@ -88,6 +93,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 			// errors match shared.ErrInvalid, which would answer it as bad input.
 			return nil, fmt.Errorf("stored order %s is invalid: %s", r.Order.ID, err.Error())
 		}
+		rec.ProgressUnread = !readProgress
 		out = append(out, rec)
 	}
 	return out, nil

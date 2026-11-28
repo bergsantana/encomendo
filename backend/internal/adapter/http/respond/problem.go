@@ -71,6 +71,10 @@ const (
 	// CodeItemMovedByPurchasing: a bought item moves through Compras and
 	// Receber itens, not the order screen (ADR 0031).
 	CodeItemMovedByPurchasing = "item_moved_by_purchasing"
+	// CodeItemMovedByProduction: with Produção on, an in-house item moves
+	// on the production board; on the order only ready → installed (ADR
+	// 0032).
+	CodeItemMovedByProduction = "item_moved_by_production"
 	CodeItemUnavailable       = "item_unavailable"
 	CodePhoneTaken            = "phone_taken"
 	CodeWorkflowNotFound      = "workflow_not_found"
@@ -285,6 +289,8 @@ func orderRefusalFor(err error) (Problem, bool) {
 		return refuse(CodeOrderClosed, "Este pedido já foi entregue ou cancelado.")
 	case errors.Is(err, order.ErrItemMovedByPurchasing):
 		return refuse(CodeItemMovedByPurchasing, "Este item é movido por Compras. Use Compras ou Receber itens.")
+	case errors.Is(err, order.ErrItemMovedByProduction):
+		return refuse(CodeItemMovedByProduction, "Este item é movido pela Produção. Use o quadro de Produção.")
 	case errors.Is(err, order.ErrInvalidItemMove):
 		return refuse(CodeInvalidItemMove, "Este item não pode ir para esta situação.")
 	case errors.Is(err, order.ErrNoBackupSupplier):

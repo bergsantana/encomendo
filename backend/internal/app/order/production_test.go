@@ -176,3 +176,48 @@ func TestForProduction_BoardOrderAndStates(t *testing.T) {
 		t.Errorf("board = %+v", board.Items)
 	}
 }
+
+// TestPlan_AListAgreesWithTheOrder: two drafts each wait behind the stored
+// queue alone, so Pedidos and the order screen give the same date (review
+// of PR D).
+func TestPlan_AListAgreesWithTheOrder(t *testing.T) {
+	t.Parallel()
+	h, id := madeHarness(t, 1)
+	h.paidMade(t, id, 1)
+	h.createOf(h.owner(t), t, id, 1)
+	second := h.createOf(h.owner(t), t, id, 1)
+	one, err := h.svc.Get(h.staff(t), second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := h.svc.List(h.staff(t), apporder.ListFilter{}, shared.PageRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range page.Items {
+		if s.ID == second.ID && s.DeliveryDate != one.DeliveryDate {
+			t.Errorf("list says %v, the order %v", s.DeliveryDate, one.DeliveryDate)
+		}
+	}
+}
+
+// TestChange_StoresTheDatesWithTheWait: a changed draft is stored with the
+// plan's dates, not only answered with them (review of PR D).
+func TestChange_StoresTheDatesWithTheWait(t *testing.T) {
+	t.Parallel()
+	h, id := madeHarness(t, 1)
+	h.paidMade(t, id, 1)
+	v := h.createOf(h.owner(t), t, id, 1)
+	if _, err := h.svc.Change(h.owner(t), apporder.ChangeInput{Order: v.ID, Version: v.Version,
+		Lines: []apporder.LineRequest{{Item: id, Quantity: 2}}, Terms: apporder.TermsInput{Handover: order.HandoverPickup}}); err != nil {
+		t.Fatal(err)
+	}
+	stored, ok := h.repo.Stored(h.store, v.ID)
+	if !ok {
+		t.Fatal("not stored")
+	}
+	// Next Monday 12-07, 4 production days, 3 assembly and 2 margin.
+	if stored.Promise != testDay(t, "2026-12-16") || stored.Lines[0].Items[0].Expected != testDay(t, "2026-12-11") {
+		t.Errorf("stored promise %v, expected %v; want 2026-12-16 and 2026-12-11", stored.Promise, stored.Lines[0].Items[0].Expected)
+	}
+}

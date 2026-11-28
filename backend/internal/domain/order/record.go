@@ -42,6 +42,13 @@ type Record struct {
 	CreatedAt time.Time
 	CreatedBy shared.UserID
 	Version   int
+
+	// ProgressUnread says the scope that read the record cannot see the
+	// items' progress (a store page or a client; ADR 0032), so every item's
+	// Stock and StartedOn are empty though a reserved item says reserved.
+	// Restore then skips the checks that need them (security review of PR
+	// D); such an order is for reading, never for a staff write.
+	ProgressUnread bool
 }
 
 // LineRecord is a stored line.
@@ -146,7 +153,7 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 		o.cancelledFrom, o.status = status, workflow.Cancelled
 		o.cancelledAt, o.cancelReason = r.CancelledAt, r.CancelReason
 	}
-	if err := o.restoreLines(r.Lines); err != nil {
+	if err := o.restoreLines(r.Lines, r.ProgressUnread); err != nil {
 		return nil, err
 	}
 	for _, p := range r.Payments {
@@ -155,10 +162,14 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 	return o, nil
 }
 
-func (o *Order) restoreLines(lines []LineRecord) error {
+func (o *Order) restoreLines(lines []LineRecord, progressUnread bool) error {
 	for _, lr := range lines {
 		l := Line{id: lr.ID, kit: clonePtr(lr.Kit), price: lr.Price, assemblyDays: clonePtr(lr.AssemblyDays), marginDays: clonePtr(lr.SafetyMarginDays)}
 		for _, ir := range lr.Items {
+			if progressUnread && ir.Status == ItemReserved {
+				// The status says what the scope could not read.
+				ir.Stock = StockReserved
+			}
 			if err := checkItemRecord(ir); err != nil {
 				return err
 			}
