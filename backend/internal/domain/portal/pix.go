@@ -57,7 +57,7 @@ func (p PixKey) Zero() bool { return p.Kind == "" && p.Value == "" }
 //   - random: a UUID in lower case.
 //
 // The receiver is trimmed, optional, up to 60 characters on one line. It
-// returns a ValidationError on "pix.kind", "pix.value" and "pix.receiver"
+// returns a ValidationError on "pix.kind", "pix.key" and "pix.receiver"
 // listing every field that is wrong.
 func ParsePixKey(kind, value, receiver string) (PixKey, error) {
 	receiver = strings.TrimSpace(receiver)
@@ -72,7 +72,7 @@ func ParsePixKey(kind, value, receiver string) (PixKey, error) {
 	k := PixKind(kind)
 	normal, ok := normalizePix(k, value)
 	if !ok {
-		field, msg := "pix.value", pixMessage(k)
+		field, msg := "pix.key", pixMessage(k)
 		if msg == "" {
 			field, msg = "pix.kind", msgPixKind
 		}
