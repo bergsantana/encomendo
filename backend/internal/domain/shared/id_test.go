@@ -159,6 +159,11 @@ func TestTypedIDs_ParseFormatAndZero(t *testing.T) {
 	t.Run("SupplierOrderID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseSupplierOrderID) })
 	t.Run("PurchaseLineID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParsePurchaseLineID) })
 	t.Run("ReceiptID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseReceiptID) })
+	t.Run("StockItemID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseStockItemID) })
+	t.Run("MovementID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseMovementID) })
+	t.Run("ReservationID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseReservationID) })
+	t.Run("ProductionJobID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseProductionJobID) })
+	t.Run("StageID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseStageID) })
 }
 
 func TestTypedIDs_RoundTripThroughJSON(t *testing.T) {
@@ -222,6 +227,11 @@ func TestTypedIDs_UnmarshalRejectsMalformed(t *testing.T) {
 		"SupplierOrderID":  new(SupplierOrderID),
 		"PurchaseLineID":   new(PurchaseLineID),
 		"ReceiptID":        new(ReceiptID),
+		"StockItemID":      new(StockItemID),
+		"MovementID":       new(MovementID),
+		"ReservationID":    new(ReservationID),
+		"ProductionJobID":  new(ProductionJobID),
+		"StageID":          new(StageID),
 	}
 	for name, dst := range targets {
 		if err := json.Unmarshal([]byte(`"not-an-id"`), dst); !errors.Is(err, ErrInvalidID) {
