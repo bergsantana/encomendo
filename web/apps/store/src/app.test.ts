@@ -3,8 +3,8 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
-import { buttonNamed, link, openStore, problem, serveStore, settle } from './testing/app'
-import { filter, ids, seatKit, storeCatalog, storePage } from './testing/fixtures'
+import { buttonNamed, link, openStore, problem, serveSession, serveStore, settle, signOutEverywhere } from './testing/app'
+import { filter, ids, seatKit, storeCatalog, storePage, storeTracking } from './testing/fixtures'
 
 const server = setupServer()
 
@@ -12,6 +12,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   sessionStorage.clear()
+  signOutEverywhere()
 })
 afterAll(() => server.close())
 enableAutoUnmount(afterEach)
@@ -183,9 +184,12 @@ describe('the other hosts', () => {
   })
 
   it('opens only Minhas encomendas and Entrar on the conta host', async () => {
+    serveSession(server)
+    server.use(http.get('*/api/v1/me/orders', () => HttpResponse.json({ items: [] })))
     const { wrapper, router } = await openStore('/', { kind: 'account' })
+    await settle()
     expect(router.currentRoute.value.path).toBe('/minhas-encomendas')
-    expect(wrapper.get('h1').text()).toBe('Minhas encomendas')
+    expect(wrapper.get('h2').text()).toBe('Minhas encomendas')
 
     await router.push('/monte')
     expect(router.currentRoute.value.path).toBe('/minhas-encomendas')
@@ -193,12 +197,17 @@ describe('the other hosts', () => {
     expect(router.currentRoute.value.path).toBe('/entrar')
   })
 
-  it('opens the tracking placeholder even while the page is not published', async () => {
-    server.use(http.get('*/api/v1/store/page', () => HttpResponse.json(storePage({ published: false }))))
+  it('opens the tracking page even while the page is not published', async () => {
+    server.use(
+      http.get('*/api/v1/store/page', () => HttpResponse.json(storePage({ published: false }))),
+      http.get('*/api/v1/store/track/tok_abc123', () => HttpResponse.json(storeTracking())),
+    )
     const { wrapper, router } = await openStore('/p/tok_abc123')
+    await settle()
 
     expect(router.currentRoute.value.name).toBe('acompanhar')
-    expect(wrapper.text()).toContain('Acompanhar pedido')
+    expect(wrapper.text()).toContain('Pedido P-0231')
+    expect(wrapper.text()).not.toContain('Loja em preparação')
   })
 
   it('opens the menu with its three entries', async () => {
