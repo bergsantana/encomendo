@@ -20,6 +20,14 @@ type Item struct {
 	promised  shared.CivilDate // the supplier's promised date; staff-only
 	stock     StockState       // what the stock gave a stock item at release; staff-only
 	startedOn shared.CivilDate // the day an in-house item's production started; staff-only
+	// plannedStart is the capacity plan's start day for a queued in-house
+	// item: read-time only, never stored (ADR 0032), set by
+	// ApplyProductionStarts so a release dates the item with the wait.
+	plannedStart shared.CivilDate
+	// onShelf is read-time only too: an undecided stock item the stock
+	// could hold now, so a quote, a creation and a release date it ready
+	// with no lead time (ADR 0032). The reservation decides at release.
+	onShelf bool
 }
 
 // ID returns the item's id.
@@ -68,6 +76,13 @@ func (i Item) Stock() StockState { return i.stock }
 // StartedOn returns the day an in-house item's production started, and
 // false while it has not (or after it went back to Na fila). Staff data.
 func (i Item) StartedOn() (shared.CivilDate, bool) { return i.startedOn, !i.startedOn.IsZero() }
+
+// PlannedStart returns the capacity plan's start day of a queued in-house
+// item, and false when no plan dated it (no capacity, or not queued). It
+// is read-time only (ApplyProductionStarts).
+func (i Item) PlannedStart() (shared.CivilDate, bool) {
+	return i.plannedStart, !i.plannedStart.IsZero()
+}
 
 // Arrived reports whether the item is ready to be assembled: received or
 // made and checked ok, reserved from stock, or installed.

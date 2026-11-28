@@ -125,6 +125,10 @@ func (u orderReached) UseBackupSupplier(context.Context, apporder.ItemVersionInp
 	return apporder.View{}, u.hit()
 }
 
+func (u orderReached) RecordStockDefect(context.Context, apporder.ItemNoteInput) (apporder.View, error) {
+	return apporder.View{}, u.hit()
+}
+
 func (u orderReached) ChangeDeliveryDate(context.Context, apporder.DateInput) (apporder.MessagedView, error) {
 	return apporder.MessagedView{}, u.hit()
 }

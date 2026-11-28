@@ -75,6 +75,9 @@ func (s *Service) Quote(ctx context.Context, in QuoteInput) (QuoteView, error) {
 		if err != nil {
 			return err
 		}
+		if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
+			return err
+		}
 		out = quoteView(o, w)
 		return nil
 	})

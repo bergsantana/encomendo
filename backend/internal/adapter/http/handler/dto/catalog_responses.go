@@ -145,16 +145,17 @@ type Choice struct {
 
 // Option is the CustomizationOption schema.
 type Option struct {
-	ID       shared.OptionID `json:"id"`
-	Name     string          `json:"name"`
-	Required bool            `json:"required"`
-	Choices  []Choice        `json:"choices"`
+	ID          shared.OptionID `json:"id"`
+	Name        string          `json:"name"`
+	Required    bool            `json:"required"`
+	SplitsStock bool            `json:"splitsStock"`
+	Choices     []Choice        `json:"choices"`
 }
 
 func newOptions(in []appcatalog.OptionView) []Option {
 	out := make([]Option, 0, len(in))
 	for _, o := range in {
-		opt := Option{ID: o.ID, Name: o.Name, Required: o.Required, Choices: make([]Choice, 0, len(o.Choices))}
+		opt := Option{ID: o.ID, Name: o.Name, Required: o.Required, SplitsStock: o.SplitsStock, Choices: make([]Choice, 0, len(o.Choices))}
 		for _, c := range o.Choices {
 			opt.Choices = append(opt.Choices, Choice{ID: c.ID, Label: c.Label, ExtraPrice: c.ExtraPrice, ExtraDays: c.ExtraDays})
 		}

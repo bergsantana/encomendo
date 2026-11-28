@@ -54,6 +54,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	var items []models.OrderItem
 	var payments []models.Payment
 	var sourcing []models.OrderItemSourcing
+	var progress []models.OrderItemProgress
 	t := tenant.String()
 	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, position").Find(&lines).Error; err != nil {
 		return nil, wrap("read order lines", err)
@@ -71,7 +72,19 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 			return nil, wrap("read order item sourcing", err)
 		}
 	}
-	rows := groupRows(heads, lines, items, sourcing, payments)
+	// The progress is staff and worker data (0017's system_or_staff): read
+	// only for a staff user or the system scope, as the staff-only tables
+	// are read only after hasStaff (ADR 0027), so a looser policy could
+	// never hand it to a store page or a client (security review of PR D).
+	readProgress := hasStaff(ctx) || txScope(ctx).System
+	if readProgress {
+		err := db.Where("tenant_id = ? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id = ? AND order_id IN ?)",
+			t, t, ids).Find(&progress).Error
+		if err != nil {
+			return nil, wrap("read order item progress", err)
+		}
+	}
+	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
 	for _, r := range rows {
 		rec, err := r.ToRecord()
@@ -80,6 +93,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 			// errors match shared.ErrInvalid, which would answer it as bad input.
 			return nil, fmt.Errorf("stored order %s is invalid: %s", r.Order.ID, err.Error())
 		}
+		rec.ProgressUnread = !readProgress
 		out = append(out, rec)
 	}
 	return out, nil
@@ -88,7 +102,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 // groupRows splits what the queries read by order, keeping the order of heads
 // and each table's own order.
 func groupRows(heads []models.Order, lines []models.OrderLine, items []models.OrderItem,
-	sourcing []models.OrderItemSourcing, payments []models.Payment,
+	sourcing []models.OrderItemSourcing, progress []models.OrderItemProgress, payments []models.Payment,
 ) []models.OrderRows {
 	at := make(map[string]int, len(heads))
 	out := make([]models.OrderRows, len(heads))
@@ -108,6 +122,10 @@ func groupRows(heads []models.Order, lines []models.OrderLine, items []models.Or
 	for _, s := range sourcing {
 		i := itemOrder[s.OrderItemID]
 		out[i].Sourcing = append(out[i].Sourcing, s)
+	}
+	for _, p := range progress {
+		i := itemOrder[p.OrderItemID]
+		out[i].Progress = append(out[i].Progress, p)
 	}
 	for _, p := range payments {
 		out[at[p.OrderID]].Payments = append(out[at[p.OrderID]].Payments, p)

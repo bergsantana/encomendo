@@ -38,6 +38,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 		{"active", activeCases},
 		{"payments", paymentCases},
 		{"handed over", handedOverCases},
+		{"stock progress and the in-house queue", progressCases},
 		{"messages and transactions", messageCases},
 		{"isolation", isolationCases},
 	}

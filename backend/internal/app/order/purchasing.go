@@ -133,6 +133,9 @@ func (s *Service) ToBuy(ctx context.Context) (ToBuyView, error) {
 		if err != nil {
 			return err
 		}
+		if err := s.prepare(ctx, orders, readCtx{by: by, facts: w.facts, now: w.now, today: w.today}); err != nil {
+			return err
+		}
 		out = ToBuyView{Items: boughtToBuy(orders, w.facts.PurchaseBeforeDeposit, identity.SeesCosts(by.Role())), Truncated: truncated}
 		return nil
 	})
@@ -175,6 +178,9 @@ func (s *Service) PurchaseOrders(ctx context.Context, ids []shared.OrderID) ([]P
 		for _, id := range unique(ids) {
 			o, err := s.load(ctx, r.by.TenantID(), id)
 			if err != nil {
+				return err
+			}
+			if err := s.prepare(ctx, []*order.Order{o}, r); err != nil {
 				return err
 			}
 			out = append(out, purchaseOrderView(o, r.today))
@@ -303,11 +309,14 @@ func (s *Service) eachOrder(ctx context.Context, by shared.Principal, ids []shar
 			if err != nil {
 				return err
 			}
+			if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
+				return err
+			}
 			events, err := change(o, w)
 			if err != nil {
 				return err
 			}
-			if err := s.save(ctx, o, events); err != nil {
+			if err := s.save(ctx, o, w, events); err != nil {
 				return err
 			}
 		}

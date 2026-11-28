@@ -316,6 +316,31 @@ func TestUpdateSettings_OmittedTimeZoneKeepsTheStoredOne(t *testing.T) {
 	}
 }
 
+// "Capacidade por semana" has no zero to say "leave it": KeepWeeklyCapacity
+// keeps the stored value, and without it 0 clears it.
+func TestUpdateSettings_WeeklyCapacityKeptOrCleared(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	store, owner := h.newStore(t, "altarpm")
+	ctx := as(t, owner, store, shared.RoleOwner)
+	set := tenancy.Editable{DepositPercent: 50, WeeklyCapacity: 40}
+	if _, err := h.svc.UpdateSettings(ctx, apptenancy.UpdateSettingsInput{Settings: set, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, err := h.svc.UpdateSettings(ctx, apptenancy.UpdateSettingsInput{
+		Settings: tenancy.Editable{DepositPercent: 40, WeeklyCapacity: 7}, KeepWeeklyCapacity: true, Version: 2,
+	})
+	if err != nil || kept.Editable.WeeklyCapacity != 40 || kept.Editable.DepositPercent != 40 {
+		t.Fatalf("kept = %+v, %v; want the capacity 40 and the deposit 40", kept.Editable, err)
+	}
+
+	cleared, err := h.svc.UpdateSettings(ctx, apptenancy.UpdateSettingsInput{Settings: tenancy.Editable{DepositPercent: 40}, Version: 3})
+	if err != nil || cleared.Editable.WeeklyCapacity != 0 {
+		t.Errorf("cleared = %+v, %v; want no limit", cleared.Editable, err)
+	}
+}
+
 // ---- Status workflow choice ----
 
 // otherPreset publishes a second preset the owner can choose.

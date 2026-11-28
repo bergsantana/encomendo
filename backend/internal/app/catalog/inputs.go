@@ -108,7 +108,10 @@ type OptionInput struct {
 	ID       shared.OptionID
 	Name     string
 	Required bool
-	Choices  []ChoiceInput
+	// SplitsStock is "Separa o estoque" (ADR 0032); the domain refuses it on
+	// an item that is not of origin Estoque.
+	SplitsStock bool
+	Choices     []ChoiceInput
 }
 
 // ItemInput is the contract's ItemInput: everything about an item but its

@@ -529,3 +529,10 @@ func (r *Orders) StaffNames(ctx context.Context, ids []shared.UserID) (map[share
 	}
 	return out, nil
 }
+
+// Edit changes the store's facts, as the owner's Configurações would.
+func (s *Store) Edit(change func(*apporder.StoreFacts)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(&s.facts)
+}

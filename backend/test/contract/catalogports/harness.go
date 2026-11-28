@@ -86,6 +86,9 @@ type itemSpec struct {
 	values    []shared.AttributeValueID
 	published bool
 	archived  bool
+	// splitsStock makes the item one of origin Estoque whose option has
+	// "Separa o estoque".
+	splitsStock bool
 }
 
 // buildItem returns a valid item of tn: to_order from a new supplier at 7
@@ -94,13 +97,17 @@ type itemSpec struct {
 func (h Harness) buildItem(t *testing.T, tn tenant, spec itemSpec) *catalog.Item {
 	t.Helper()
 	src := catalog.SourcingInput{Mode: catalog.ModeInHouse, ProductionDays: 5, ProductionCost: catalog.SetCost(brl(t, 1200))}
+	mode := catalog.ModeToOrder
+	if spec.splitsStock {
+		mode = catalog.ModeStock
+	}
 	if !spec.inHouse {
 		main := spec.supplier
 		if main.IsZero() {
 			main = h.NewSupplier(t, tn.id)
 		}
 		src = catalog.SourcingInput{
-			Mode:   catalog.ModeToOrder,
+			Mode:   mode,
 			Main:   &catalog.SupplierLink{Supplier: main, LeadDays: 7, Cost: catalog.SetCost(brl(t, 4000))},
 			Backup: &catalog.SupplierLink{Supplier: h.NewSupplier(t, tn.id), LeadDays: 9, Cost: catalog.ClearCost()},
 		}
@@ -110,7 +117,7 @@ func (h Harness) buildItem(t *testing.T, tn tenant, spec itemSpec) *catalog.Item
 		ItemDetails: catalog.ItemDetails{
 			Name: spec.name, Description: "Couro legítimo", Category: spec.category, Price: brl(t, 10000),
 			AttributeValues: spec.values,
-			Options:         []catalog.OptionInput{{ID: shared.OptionID(h.NewID()), Name: "Cor da costura", Required: true, Choices: []catalog.ChoiceInput{choice}}},
+			Options:         []catalog.OptionInput{{ID: shared.OptionID(h.NewID()), Name: "Cor da costura", Required: true, SplitsStock: spec.splitsStock, Choices: []catalog.ChoiceInput{choice}}},
 		},
 		Sourcing: src,
 	})

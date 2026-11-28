@@ -50,12 +50,14 @@ The whole milestone runs in **one session, without stopping to ask**. Every prod
 | A | 6.1 code design and contract | `feat/m6-contract` | Opus |
 | B | 6.2–6.4 domain | `feat/m6-domain` | 6.2 and 6.3 as Sonnet subagents in parallel; 6.4 on Opus |
 | C | 6.5 migrations and RLS | `feat/m6-migrations` | Opus |
-| D | 6.6–6.9 app layer | `feat/m6-app` | 6.6 Opus; 6.7, 6.8, 6.9 Sonnet (6.7 and 6.8 in parallel) |
-| E | 6.10–6.11 adapters, HTTP, wiring | `feat/m6-adapters-http` | Sonnet, with Opus review of the inproc ports and wiring |
+| D | 6.6 and the order side of 6.10 | `feat/m6-order-app` | 6.6 Opus; the order-side adapters (progress, the queue reads, `splitsStock`, `weeklyCapacity`) as a Sonnet subagent |
+| E | 6.7–6.9, the rest of 6.10, 6.11 | `feat/m6-adapters-http` | 6.7, 6.8 Sonnet in parallel, then 6.9; adapters and HTTP Sonnet, with Opus review of the inproc ports and wiring |
 | F | 6.12 worker and deploy | `feat/m6-worker` | Opus |
 | G | 6.14–6.15 web API and Estoque | `feat/m6-web-estoque` | Sonnet subagent, started once A is merged, alongside B–F |
 | H | 6.16–6.17 web Produção and the other screens | `feat/m6-web-producao` | Sonnet subagent, after G |
 | I | 6.18 real stack, phone, close | `feat/m6-close` | Opus, with a Sonnet subagent for the Playwright specs |
+
+**Regrouped while building (2026-11-28).** A method added to `app/order.Repository` breaks the Postgres adapter's build, so 6.6 cannot merge without the order side of 6.10. PR D carries both. Until E wires the reserver, `Deps.Stock` may be nil: stock items then stay undecided and are bought, as before milestone 6.
 
 G and H build against MSW from the contract, so they don't wait for the backend; I checks them against the real stack. A web PR that sends a field the server does not take yet (`splitsStock`, `weeklyCapacity`, `restockLineIds`, `keepInStock`) merges only after E, since the backend's DTOs refuse unknown fields; G (Estoque, new endpoints only) may merge before it.
 

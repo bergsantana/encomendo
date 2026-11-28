@@ -104,6 +104,9 @@ func (s *Service) Today(ctx context.Context) (TodayView, error) {
 		if err != nil {
 			return err
 		}
+		if err := s.prepare(ctx, orders, r); err != nil {
+			return err
+		}
 		out = TodayView{Today: r.today, Truncated: truncated}
 		var needs []need
 		for i, o := range orders {

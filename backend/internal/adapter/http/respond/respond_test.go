@@ -141,6 +141,7 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"invalid item move", order.ErrInvalidItemMove, 409, CodeInvalidItemMove},
 		{"no backup supplier", order.ErrNoBackupSupplier, 409, CodeNoBackupSupplier},
 		{"item moved by purchasing", order.ErrItemMovedByPurchasing, 409, CodeItemMovedByPurchasing},
+		{"item moved by production", order.ErrItemMovedByProduction, 409, CodeItemMovedByProduction},
 		{"phone taken", appcustomer.ErrPhoneTaken, 409, CodePhoneTaken},
 		{"workflow not found", tenancy.ErrWorkflowNotFound, 404, CodeWorkflowNotFound},
 		{"key required", apporder.ErrIdempotencyKeyRequired, 400, CodeIdempotencyKeyMissing},

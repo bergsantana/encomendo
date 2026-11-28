@@ -477,6 +477,47 @@ func TestCatalog_PassesInput(t *testing.T) {
 	})
 }
 
+// splitsStock is optional on an option ("Separa o estoque"; left out is
+// false) and must be a boolean (ADR 0032).
+func TestCatalog_OptionSplitsStock(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, field string
+		want        bool
+		code        int
+	}{
+		{"left out is false", ``, false, 201},
+		{"true", `"splitsStock":true,`, true, 201},
+		{"false", `"splitsStock":false,`, false, 201},
+		{"not a boolean", `"splitsStock":"sim",`, false, 400},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newCtFixture(t)
+			sent := strings.Replace(ctItemBody, `{"name":"Cor"`, `{`+c.field+`"name":"Cor"`, 1) + `}`
+			rec := f.call(t, "POST", "/api/v1/admin/catalog/items", sent)
+			if rec.Code != c.code {
+				t.Fatalf("answered %d %s, want %d", rec.Code, rec.Body.String(), c.code)
+			}
+			if c.code != 201 {
+				return
+			}
+			in, ok := f.catalog.got.(appcatalog.ItemInput)
+			if !ok || len(in.Options) != 1 || in.Options[0].SplitsStock != c.want {
+				t.Errorf("use case got %#v, want splitsStock %v", f.catalog.got, c.want)
+			}
+			// The fixture's item view splits stock: the answer carries it.
+			opts, _ := body(t, rec)["options"].([]any)
+			first, _ := opts[0].(map[string]any)
+			if first["splitsStock"] != true {
+				t.Errorf("the answer's first option = %v, want splitsStock true", first)
+			}
+		})
+	}
+}
+
 // A PUT reaches the use case with every field of its body and the version.
 // The Replace requests embed their base request, which is safe only while
 // the base has no UnmarshalJSON: a promoted one would swallow version or the
@@ -492,7 +533,7 @@ func TestCatalog_ReplaceReachesTheUseCaseWhole(t *testing.T) {
 			`"mainSupplier":{"supplierId":%q,"leadDays":7,"costCents":4000},`+
 			`"backupSupplier":{"supplierId":%q,"leadDays":9,"costCents":null},`+
 			`"attributeValueIds":[%q],`+
-			`"options":[{"id":%q,"name":"Cor","required":true,"choices":[{"id":%q,"label":"Preta","extraPriceCents":300,"extraDays":2}]}],`+
+			`"options":[{"id":%q,"name":"Cor","required":true,"splitsStock":true,"choices":[{"id":%q,"label":"Preta","extraPriceCents":300,"extraDays":2}]}],`+
 			`"published":true,"version":7}`,
 			ctCategory.String(), ctSupplier.String(), ctSupplier.String(), ctValue.String(), ctOption.String(), ctChoice.String())
 		f := newCtFixture(t)
@@ -510,7 +551,7 @@ func TestCatalog_ReplaceReachesTheUseCaseWhole(t *testing.T) {
 			MainSupplier:      &appcatalog.SupplierInput{SupplierID: ctSupplier, LeadDays: 7, Cost: appcatalog.SetCost(4000)},
 			BackupSupplier:    &appcatalog.SupplierInput{SupplierID: ctSupplier, LeadDays: 9, Cost: appcatalog.ClearCost()},
 			AttributeValueIDs: []shared.AttributeValueID{ctValue},
-			Options: []appcatalog.OptionInput{{ID: ctOption, Name: "Cor", Required: true, Choices: []appcatalog.ChoiceInput{
+			Options: []appcatalog.OptionInput{{ID: ctOption, Name: "Cor", Required: true, SplitsStock: true, Choices: []appcatalog.ChoiceInput{
 				{ID: ctChoice, Label: "Preta", ExtraPriceCents: 300, ExtraDays: 2},
 			}}},
 			Published: true,

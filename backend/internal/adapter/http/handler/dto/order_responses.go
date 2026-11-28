@@ -105,6 +105,7 @@ type OrderItem struct {
 	Supplier       *ItemSupplier        `json:"supplier,omitempty"`
 	BackupSupplier *ItemSupplier        `json:"backupSupplier,omitempty"`
 	Cost           *Owned[shared.Money] `json:"cost,omitempty"`
+	StockState     order.StockState     `json:"stockState,omitempty"`
 }
 
 func newOrderItem(i apporder.ItemView, sees bool) OrderItem {
@@ -114,6 +115,7 @@ func newOrderItem(i apporder.ItemView, sees bool) OrderItem {
 		Check: i.Check, ExpectedDate: i.Expected, ArrivedOn: i.ArrivedOn, Arrived: i.Arrived,
 		Alerts: make([]string, 0, len(i.Alerts)), NextMoves: append([]order.ItemStatus{}, i.NextMoves...),
 		Supplier: newItemSupplier(i.Supplier), BackupSupplier: newItemSupplier(i.Backup),
+		StockState: i.Stock,
 	}
 	for _, a := range i.Alerts {
 		out.Alerts = append(out.Alerts, string(a))

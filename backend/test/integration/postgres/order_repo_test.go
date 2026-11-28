@@ -182,6 +182,7 @@ func TestOrdersRepository_ScopesWithoutStaffReadNoSourcing(t *testing.T) {
 		t.Fatalf("staff read no sourcing: %+v", staff.Lines[0].Items[0].Sourcing)
 	}
 	withoutSourcing := staff
+	withoutSourcing.ProgressUnread = true
 	withoutSourcing.Lines = append([]order.LineRecord(nil), staff.Lines...)
 	for i := range withoutSourcing.Lines {
 		withoutSourcing.Lines[i].Items = append([]order.ItemRecord(nil), staff.Lines[i].Items...)
@@ -425,5 +426,60 @@ func TestOrdersRepository_HandedOverStopsAtTheCap(t *testing.T) {
 	}
 	if got[0].Number != 1 || got[len(got)-1].Number != order.Number(apporder.HandedOverCap) {
 		t.Errorf("the cap kept orders %d to %d, want the oldest 1 to %d", got[0].Number, got[len(got)-1].Number, apporder.HandedOverCap)
+	}
+}
+
+// TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem: a store page
+// and a client account read no item progress, yet an order with a reserved
+// stock item restores from what they read, reserved (security review of
+// PR D: before, Restore refused it, so every such order would fail to load
+// on the tracking page).
+func TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem(t *testing.T) {
+	e := newOrderEnv(t)
+	o := e.insert()
+	account := e.seed.ClientAccount()
+	db := e.seed.DB()
+	item := o.Items()[0].ID().String()
+	for q, args := range map[string][]any{
+		`UPDATE orders SET client_account_id = $2, release_date = current_date WHERE tenant_id = $1`: {e.tenant.String(), account.String()},
+		`UPDATE order_items SET sourcing_mode = 'stock', status = 'reserved',
+		snapshot = jsonb_set(snapshot, '{sourcingMode}', '"stock"') WHERE tenant_id = $1 AND id = $2`: {e.tenant.String(), item},
+		`INSERT INTO order_item_progress (tenant_id, order_item_id, stock_state) VALUES ($1, $2, 'reserved')`: {e.tenant.String(), item},
+	} {
+		if _, err := db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for name, c := range map[string]struct {
+		scope  appshared.Scope
+		unread bool
+	}{
+		"staff":            {e.staff(), false},
+		"a store page":     {e.storePage(), true},
+		"a client account": {appshared.Scope{ClientAccountID: account}, true},
+	} {
+		err := e.run(c.scope, func(ctx context.Context) error {
+			r, err := e.repo.ByID(ctx, e.tenant, o.ID())
+			if err != nil {
+				return err
+			}
+			if r.ProgressUnread != c.unread {
+				t.Errorf("%s: ProgressUnread = %v, want %v", name, r.ProgressUnread, c.unread)
+			}
+			if got := r.Lines[0].Items[0].Stock; c.unread && got != "" {
+				t.Errorf("%s: read the stock state %q it may not see", name, got)
+			}
+			restored, err := order.Restore(r, e.wf)
+			if err != nil {
+				return err
+			}
+			if it := restored.Items()[0]; it.Stock() != order.StockReserved || it.Bought() {
+				t.Errorf("%s: item %s, bought %v; want reserved", name, it.Stock(), it.Bought())
+			}
+			return nil
+		})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

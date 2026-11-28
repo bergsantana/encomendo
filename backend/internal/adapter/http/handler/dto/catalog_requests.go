@@ -103,10 +103,12 @@ type ChoiceRequest struct {
 
 // OptionRequest is the CustomizationOptionInput schema.
 type OptionRequest struct {
-	ID       *string         `json:"id"`
-	Name     *string         `json:"name"`
-	Required *bool           `json:"required"`
-	Choices  []ChoiceRequest `json:"choices"`
+	ID       *string `json:"id"`
+	Name     *string `json:"name"`
+	Required *bool   `json:"required"`
+	// SplitsStock is optional: left out is false.
+	SplitsStock *bool           `json:"splitsStock"`
+	Choices     []ChoiceRequest `json:"choices"`
 }
 
 func (r OptionRequest) input(f *fields, path string) appcatalog.OptionInput {
@@ -114,6 +116,7 @@ func (r OptionRequest) input(f *fields, path string) appcatalog.OptionInput {
 	if r.ID != nil {
 		o.ID = parseID[shared.OptionID](f, *r.ID, path+".id")
 	}
+	o.SplitsStock = r.SplitsStock != nil && *r.SplitsStock
 	for i, c := range needList(f, r.Choices, path+".choices") {
 		cp := fmt.Sprintf("%s.choices[%d]", path, i)
 		ci := appcatalog.ChoiceInput{

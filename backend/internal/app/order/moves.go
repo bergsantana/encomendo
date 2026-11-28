@@ -44,17 +44,22 @@ func (s *Service) RecordPayment(ctx context.Context, in PaymentInput) (View, err
 		if err := o.CheckVersion(in.Version); err != nil {
 			return err
 		}
+		// A deposit releases the order: it is dated and promised with the
+		// stock on the shelf and the wait for capacity (ADR 0032).
+		if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
+			return err
+		}
 		id, events, err := s.pay(o, in, w)
 		if err != nil {
 			return err
 		}
-		if err := s.save(ctx, o, events); err != nil {
+		if err := s.save(ctx, o, w, events); err != nil {
 			return err
 		}
 		if err := s.d.Idempotency.Remember(ctx, in.Idempotency, id.String(), idempotencyTTL); err != nil {
 			return fmt.Errorf("remember idempotency key: %w", err)
 		}
-		out, err = s.savedView(ctx, o, by, w.today)
+		out, err = s.savedView(ctx, o, w.read())
 		return err
 	})
 	return out, err
@@ -73,7 +78,7 @@ func (s *Service) replayPayment(ctx context.Context, o *order.Order, in PaymentI
 	if err != nil || !slices.ContainsFunc(o.Payments(), func(p order.Payment) bool { return p.ID() == id }) {
 		return View{}, false, appshared.ErrIdempotencyKeyReused
 	}
-	v, err := s.view(ctx, o, w.by, w.today)
+	v, err := s.view(ctx, o, w.read())
 	return v, true, err
 }
 
@@ -136,13 +141,18 @@ func (s *Service) Advance(ctx context.Context, in AdvanceInput) (View, error) {
 }
 
 // MoveItem moves one item by hand (order:write): an in-house item along
-// its lifecycle until milestone 6, a bought one only from received to
-// installed. Any other move of a bought item is
-// order.ErrItemMovedByPurchasing, since purchasing moves it
-// (MovePurchased; ADR 0031).
+// its lifecycle while the store has Produção off, a bought one only from
+// received to installed, a reserved one to installed (which takes it out of
+// the stock). Any other move of a bought item is
+// order.ErrItemMovedByPurchasing, since purchasing moves it (MovePurchased;
+// ADR 0031); of an in-house item while Produção is on,
+// order.ErrItemMovedByProduction, since the board moves it (ADR 0032).
 func (s *Service) MoveItem(ctx context.Context, in MoveItemInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderWrite, order: in.Order, version: in.Version,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
+			if it, ok := itemByID(o, in.Item); ok && it.MovedByProduction(w.facts.ProductionEnabled, in.To) {
+				return nil, order.ErrItemMovedByProduction
+			}
 			if err := o.MoveItem(in.Item, in.To, in.Check, w.today, w.now, w.by); err != nil {
 				return nil, err
 			}
@@ -166,7 +176,8 @@ func (s *Service) UseBackupSupplier(ctx context.Context, in ItemVersionInput) (V
 
 // Cancel cancels the order (order:manage). Payments stay as recorded.
 // Purchasing reads cancelled orders and flags their sent lines (ADR 0031).
-// Milestone 6 releases the order's stock from order.cancelled.
+// Saving it releases the order's stock in the same transaction (stockSync;
+// ADR 0032).
 func (s *Service) Cancel(ctx context.Context, in CancelInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderManage, order: in.Order, version: in.Version,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {

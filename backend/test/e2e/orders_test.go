@@ -15,7 +15,7 @@ import (
 type ordersStore struct {
 	owner    *session
 	item     string // bought: moves through purchasing (ADR 0031)
-	made     string // in-house: moves by hand until milestone 6
+	made     string // in-house: the board moves it with Produção on (ADR 0032)
 	customer string
 	email    string
 }
@@ -157,6 +157,15 @@ func TestOrders_FromQuoteToHandover(t *testing.T) {
 		t.Fatalf("advance before the items arrive = %d %v, want 409 guard_failed items_not_ready", early.Status, early.Body)
 	}
 	itemID := o["items"].([]any)[0].(map[string]any)["id"].(string)
+	// With Produção on, the production board moves in-house items (ADR
+	// 0032): a move by hand is refused. This M4 path then moves the item by
+	// hand, as a store with Produção off does; the board's own path is in
+	// the production e2e (step 6.11).
+	byHand := call(t, "POST", "/api/v1/admin/orders/"+id+"/items/"+itemID+"/move", map[string]any{"to": "in_production", "version": version(o)}, s.owner.access)
+	if byHand.Status != 409 || byHand.str("code") != "item_moved_by_production" {
+		t.Fatalf("a move by hand with Produção on = %d %v, want 409 item_moved_by_production", byHand.Status, byHand.Body)
+	}
+	s.setProduction(t, false)
 	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/items/"+itemID+"/move", map[string]any{"to": "in_production", "version": version(o)}, s.owner.access), 200, "start making the item").Body
 	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/items/"+itemID+"/move", map[string]any{"to": "ready", "check": "ok", "version": version(o)}, s.owner.access), 200, "the item is made").Body
 	if it := o["items"].([]any)[0].(map[string]any); it["arrived"] != true || it["check"] != "ok" {
@@ -287,4 +296,16 @@ func TestOrders_BoughtItemsMoveOnlyThroughPurchasing(t *testing.T) {
 	if got.Status != 409 || got.str("code") != "item_moved_by_purchasing" {
 		t.Errorf("receive a bought item on the order = %d %v, want 409 item_moved_by_purchasing", got.Status, got.Body)
 	}
+}
+
+// setProduction turns "Usar Produção própria" on or off, keeping every
+// other setting.
+func (s *ordersStore) setProduction(t *testing.T, on bool) {
+	t.Helper()
+	settings := must(t, call(t, "GET", "/api/v1/admin/settings", nil, s.owner.access), 200, "read settings")
+	edit := map[string]any{"productionEnabled": on, "version": settings.Body["version"]}
+	for _, k := range []string{"stockEnabled", "purchaseBeforeDeposit", "depositPercent", "assemblyDays", "safetyMarginDays", "whatsappPhone", "timeZone"} {
+		edit[k] = settings.Body[k]
+	}
+	must(t, call(t, "PUT", "/api/v1/admin/settings", edit, s.owner.access), 200, "set Produção")
 }

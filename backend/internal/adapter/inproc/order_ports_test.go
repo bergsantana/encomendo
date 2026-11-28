@@ -95,7 +95,7 @@ func TestOrderCatalog_MapsSnapshotsAndStaffSourcingApart(t *testing.T) {
 		Price: money(t, 250_000), AssemblyDays: &days,
 		Items: []appcatalog.OrderItem{{
 			Item: item, Name: "Banco", SourcingMode: catalog.ModeToOrder, UnitPrice: money(t, 120_000), Quantity: 1, ReadyDays: 15,
-			Options:        []appcatalog.ChosenOption{{Name: "Cor", Label: "Vermelha", ExtraPrice: money(t, 5_000), ExtraDays: 2}},
+			Options:        []appcatalog.ChosenOption{{Name: "Cor", Label: "Vermelha", ExtraPrice: money(t, 5_000), ExtraDays: 2, SplitsStock: true}},
 			MainSupplier:   &appcatalog.SupplierFact{ID: main, Name: "Couros", LeadDays: 15, Cost: &cost},
 			BackupSupplier: &appcatalog.SupplierFact{ID: backup, Name: "Rio", LeadDays: 6},
 			Cost:           &cost,
@@ -110,7 +110,7 @@ func TestOrderCatalog_MapsSnapshotsAndStaffSourcingApart(t *testing.T) {
 		t.Errorf("line = %+v", l)
 	}
 	it := l.Items[0]
-	if it.Snapshot.Name != "Banco" || it.Snapshot.LeadDays != 15 || len(it.Snapshot.Options) != 1 || it.Snapshot.Options[0].ExtraDays != 2 {
+	if it.Snapshot.Name != "Banco" || it.Snapshot.LeadDays != 15 || len(it.Snapshot.Options) != 1 || it.Snapshot.Options[0].ExtraDays != 2 || !it.Snapshot.Options[0].SplitsStock {
 		t.Errorf("snapshot = %+v", it.Snapshot)
 	}
 	if it.Sourcing.Supplier != main || it.Sourcing.SupplierName != "Couros" || it.Sourcing.Cost == nil || it.Sourcing.Backup == nil || it.Sourcing.Backup.LeadDays != 6 {
@@ -132,12 +132,14 @@ func TestOrderStore_FactsWithTheStoresZone(t *testing.T) {
 	port := inproc.NewOrderStore(storeDefaultsStub{apptenancy.StoreDefaultsView{
 		Currency: "BRL", AssemblyDays: 3, SafetyMarginDays: 2, DepositPercent: 50, TimeZone: tenancy.ZoneManaus,
 		Slug: "altarpm", StoreName: "Alta RPM", WhatsAppPhone: "5592991234567",
+		StockEnabled: true, ProductionEnabled: true, WeeklyCapacity: 40,
 	}})
 	f, err := port.Facts(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Name != "Alta RPM" || f.Slug != "altarpm" || f.DepositPercent != 50 || f.Location == nil || f.Location.String() != "America/Manaus" {
+	if f.Name != "Alta RPM" || f.Slug != "altarpm" || f.DepositPercent != 50 || f.Location == nil || f.Location.String() != "America/Manaus" ||
+		!f.StockEnabled || !f.ProductionEnabled || f.WeeklyCapacity != 40 {
 		t.Errorf("facts = %+v", f)
 	}
 }

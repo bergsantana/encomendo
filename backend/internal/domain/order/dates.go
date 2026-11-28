@@ -37,20 +37,35 @@ func (o *Order) base(today shared.CivilDate) shared.CivilDate {
 // the shelf (ADR 0032). A short stock item counts its supplier's lead time.
 func timing(i Item) schedule.Timing {
 	t := schedule.Timing{LeadDays: i.snapshot.LeadDays, ExtraDays: i.snapshot.extraDays(), Promised: i.promised}
-	if i.stock == StockReserved {
+	if i.stock == StockReserved || (i.stock == "" && i.onShelf) {
 		t.LeadDays = 0
 	}
 	return t
 }
 
+// followForecast applies the promise rule to a read-time forecast: before
+// the release, unless someone changed it by hand, the promise follows the
+// forecast (ADR 0030). After the release a read-time input never moves it.
+func (o *Order) followForecast(today shared.CivilDate) {
+	if o.releaseDate.IsZero() && !o.promiseByHand {
+		o.promise = o.forecast(today)
+	}
+}
+
 // countFrom returns the day an item's forecast counts from, given the
 // order's base day: the day production started for an in-house item that
-// started, the base day otherwise.
+// started; for a queued one with a planned start (the capacity plan, ADR
+// 0032), that day when it is later than the base day; the base day
+// otherwise.
 func (i Item) countFrom(base shared.CivilDate) shared.CivilDate {
-	if !i.startedOn.IsZero() {
+	switch {
+	case !i.startedOn.IsZero():
 		return i.startedOn
+	case !i.plannedStart.IsZero() && i.plannedStart.After(base):
+		return i.plannedStart
+	default:
+		return base
 	}
-	return base
 }
 
 // redate recomputes every item's expected date from the base day. Items

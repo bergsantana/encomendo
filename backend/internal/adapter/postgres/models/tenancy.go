@@ -54,8 +54,10 @@ type Settings struct {
 	Currency              string  `gorm:"column:currency"`
 	WhatsAppPhone         *string `gorm:"column:whatsapp_phone"`
 	TimeZone              string  `gorm:"column:time_zone"`
-	Version               int     `gorm:"column:version"`
-	WorkflowName          string  `gorm:"->;column:workflow_name"`
+	// WeeklyCapacity is NULL for no limit (the domain's 0).
+	WeeklyCapacity *int   `gorm:"column:weekly_capacity"`
+	Version        int    `gorm:"column:version"`
+	WorkflowName   string `gorm:"->;column:workflow_name"`
 }
 
 // TableName returns tenant_settings.
@@ -72,6 +74,9 @@ func SettingsFromDomain(s *tenancy.Settings) Settings {
 	}
 	if e.WhatsAppPhone != "" {
 		m.WhatsAppPhone = &e.WhatsAppPhone
+	}
+	if e.WeeklyCapacity != 0 {
+		m.WeeklyCapacity = &e.WeeklyCapacity
 	}
 	return m
 }
@@ -92,6 +97,9 @@ func (m Settings) ToDomain() (*tenancy.Settings, error) {
 	}
 	if m.WhatsAppPhone != nil {
 		e.WhatsAppPhone = *m.WhatsAppPhone
+	}
+	if m.WeeklyCapacity != nil {
+		e.WeeklyCapacity = *m.WeeklyCapacity
 	}
 	return tenancy.RestoreSettings(tenancy.SettingsRecord{
 		Tenant: tenant, Workflow: tenancy.WorkflowRef{ID: wf, Version: m.StatusWorkflowVersion, Name: m.WorkflowName},

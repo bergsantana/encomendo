@@ -159,8 +159,10 @@ type Option struct {
 	ItemID   string `gorm:"column:item_id"`
 	Name     string `gorm:"column:name"`
 	Required bool   `gorm:"column:required"`
-	Position int    `gorm:"column:position"`
-	Choices  []byte `gorm:"column:choices;type:jsonb"`
+	// SplitsStock is "Separa o estoque" (0017).
+	SplitsStock bool   `gorm:"column:splits_stock"`
+	Position    int    `gorm:"column:position"`
+	Choices     []byte `gorm:"column:choices;type:jsonb"`
 }
 
 // TableName returns customization_options.
@@ -188,7 +190,7 @@ func OptionFromDomain(tenant shared.TenantID, item shared.ItemID, o catalog.Cust
 	}
 	return Option{
 		TenantID: tenant.String(), ID: o.ID().String(), ItemID: item.String(), Name: o.Name(),
-		Required: o.Required(), Position: position, Choices: raw,
+		Required: o.Required(), SplitsStock: o.SplitsStock(), Position: position, Choices: raw,
 	}, nil
 }
 
@@ -202,7 +204,7 @@ func (m Option) ToInput(currency string) (catalog.OptionInput, error) {
 	if err := json.Unmarshal(m.Choices, &stored); err != nil {
 		return catalog.OptionInput{}, fmt.Errorf("decode choices of option %v: %w", id, err)
 	}
-	in := catalog.OptionInput{ID: id, Name: m.Name, Required: m.Required}
+	in := catalog.OptionInput{ID: id, Name: m.Name, Required: m.Required, SplitsStock: m.SplitsStock}
 	for _, c := range stored {
 		cid, err := parseID[shared.ChoiceID](c.ID)
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -42,6 +43,11 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 		{Kind: order.HistoryChanged, By: by, At: at, OldDate: d1, NewDate: d2, Amount: money, CustomerApproved: true},
 		{Kind: order.HistoryTrackingLink, At: at},
 		{Kind: order.HistoryCancelled, By: by, At: at, From: from, To: workflow.Cancelled, Reason: "Cliente desistiu"},
+		{Kind: order.HistoryStockReserved, At: at, Item: item},
+		{Kind: order.HistoryOutOfStock, At: at, Item: item},
+		{Kind: order.HistoryStockDefect, By: by, At: at, Item: item, Reason: "Costura aberta"},
+		{Kind: order.HistoryProductionStage, By: by, At: at, Item: item, Stage: "Corte"},
+		{Kind: order.HistoryAlert, At: at, Item: item, Alert: schedule.AlertAtRisk},
 	}
 	for _, e := range entries {
 		t.Run(string(e.Kind), func(t *testing.T) {

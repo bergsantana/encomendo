@@ -46,6 +46,34 @@ func TestOrderLines_LooseItemWithOptionAndSourcing(t *testing.T) {
 	}
 }
 
+// A chosen option snapshots "Separa o estoque" only for the options the
+// item's StockSplitting lists (ADR 0032).
+func TestOrderLines_ChosenOptionCarriesSplitsStock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.defaults.Set(h.store1, appcatalog.Defaults{Currency: "BRL", AssemblyDays: 3, StockEnabled: true})
+	in := h.suppliedInput("Banco")
+	in.SourcingMode = catalog.ModeStock
+	in.Options = []appcatalog.OptionInput{
+		{Name: "Tamanho", Required: true, SplitsStock: true, Choices: []appcatalog.ChoiceInput{{Label: "P"}, {Label: "M"}}},
+		{Name: "Cor da costura", Required: true, Choices: []appcatalog.ChoiceInput{{Label: "Preta"}}},
+	}
+	item := h.createItem(t, in)
+	var picks []appcatalog.OptionChoice
+	for _, o := range item.Options {
+		picks = append(picks, appcatalog.OptionChoice{Item: item.ID, Option: o.ID, Choice: o.Choices[0].ID})
+	}
+
+	lines, err := h.svc.OrderLines(h.staff(t), []appcatalog.OrderLineRequest{{Item: item.ID, Quantity: 1, Options: picks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := lines[0].Items[0].Options
+	if len(opts) != 2 || opts[0].Name != "Tamanho" || !opts[0].SplitsStock || opts[1].SplitsStock {
+		t.Errorf("options = %+v, want only Tamanho to split the stock", opts)
+	}
+}
+
 func TestOrderLines_ReadsCostsForAnyOrderWriter(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -204,6 +204,9 @@ func (s *Service) appendSummaries(ctx context.Context, out *shared.Page[SummaryV
 	if err != nil {
 		return err
 	}
+	if err := s.prepare(ctx, orders, r); err != nil {
+		return err
+	}
 	for _, o := range orders {
 		if f.Alert && len(o.Alerts(r.today)) == 0 {
 			continue

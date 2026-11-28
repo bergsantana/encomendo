@@ -7,6 +7,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -211,6 +212,9 @@ type chosenOptionJSON struct {
 	Label           string `json:"label"`
 	ExtraPriceCents int64  `json:"extraPriceCents"`
 	ExtraDays       int    `json:"extraDays"`
+	// SplitsStock is omitted when false, so snapshots written before
+	// "Separa o estoque" (ADR 0032) read back as false.
+	SplitsStock bool `json:"splitsStock,omitempty"`
 }
 
 func marshalItemSnapshot(s order.ItemSnapshot) ([]byte, error) {
@@ -221,7 +225,7 @@ func marshalItemSnapshot(s order.ItemSnapshot) ([]byte, error) {
 	for _, o := range s.Options {
 		j.Options = append(j.Options, chosenOptionJSON{
 			Option: o.Option.String(), Choice: o.Choice.String(), Name: o.Name, Label: o.Label,
-			ExtraPriceCents: o.ExtraPrice.Cents(), ExtraDays: o.ExtraDays,
+			ExtraPriceCents: o.ExtraPrice.Cents(), ExtraDays: o.ExtraDays, SplitsStock: o.SplitsStock,
 		})
 	}
 	return json.Marshal(j)
@@ -259,6 +263,7 @@ func unmarshalItemSnapshot(raw []byte, currency string) (order.ItemSnapshot, err
 		}
 		s.Options = append(s.Options, order.ChosenOption{
 			Option: opt, Choice: choice, Name: o.Name, Label: o.Label, ExtraPrice: extra, ExtraDays: o.ExtraDays,
+			SplitsStock: o.SplitsStock,
 		})
 	}
 	return s, nil
@@ -310,7 +315,9 @@ type historyDetailJSON struct {
 	NewDate          string      `json:"newDate,omitempty"`
 	Reason           string      `json:"reason,omitempty"`
 	CustomerApproved bool        `json:"customerApproved,omitempty"`
-	Ref              string      `json:"ref,omitempty"` // the pedido de compra of a purchasing move
+	Ref              string      `json:"ref,omitempty"`   // the pedido de compra of a purchasing move
+	Stage            string      `json:"stage,omitempty"` // the production stage of a board move
+	Alert            string      `json:"alert,omitempty"` // the alert an "alert" entry notes (staff data)
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -319,7 +326,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		ItemFrom: string(e.ItemFrom), ItemTo: string(e.ItemTo), Check: string(e.Check),
 		PaymentKind: string(e.PaymentKind), PaymentMethod: string(e.PaymentMethod),
 		OldDate: e.OldDate.String(), NewDate: e.NewDate.String(), Reason: e.Reason,
-		CustomerApproved: e.CustomerApproved, Ref: e.Ref,
+		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -349,6 +356,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Handover, e.ItemFrom, e.ItemTo = order.Handover(j.Handover), order.ItemStatus(j.ItemFrom), order.ItemStatus(j.ItemTo)
 	e.Check, e.PaymentKind, e.PaymentMethod = order.Check(j.Check), order.PaymentKind(j.PaymentKind), order.PaymentMethod(j.PaymentMethod)
 	e.Reason, e.CustomerApproved, e.Ref = j.Reason, j.CustomerApproved, j.Ref
+	e.Stage, e.Alert = j.Stage, schedule.Alert(j.Alert)
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err

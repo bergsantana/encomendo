@@ -22,10 +22,13 @@ type CreateTenantInput struct {
 
 // UpdateSettingsInput replaces the editable settings, with the version read
 // (PUT /api/v1/admin/settings). An empty Settings.TimeZone, from a client
-// that leaves it out, keeps the stored zone.
+// that leaves it out, keeps the stored zone. KeepWeeklyCapacity does the
+// same for "Capacidade por semana", where 0 already means "no limit": true
+// keeps the stored value and ignores Settings.WeeklyCapacity.
 type UpdateSettingsInput struct {
-	Settings tenancy.Editable
-	Version  int
+	Settings           tenancy.Editable
+	KeepWeeklyCapacity bool
+	Version            int
 }
 
 // ChooseWorkflowInput picks the status workflow new orders take (PUT
