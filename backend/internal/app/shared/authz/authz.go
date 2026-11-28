@@ -22,6 +22,10 @@ var (
 	// such as a store page middleware running on a staff request or on a
 	// client area route (ADR 0009).
 	ErrScopeMismatch = fmt.Errorf("authz: request scope does not match the caller: %w", shared.ErrForbidden)
+	// ErrNotSystem means a use case that only a platform job may run (the
+	// daily deadline check, ADR 0032) was called by anyone else: a staff
+	// user, a client account, or nobody.
+	ErrNotSystem = fmt.Errorf("authz: not a platform job: %w", shared.ErrForbidden)
 )
 
 type principalKey struct{}
@@ -29,6 +33,8 @@ type principalKey struct{}
 // WithPrincipal returns a copy of ctx that carries p and the Scope that
 // matches it, so RLS never sees more than the caller may:
 //   - a staff principal replaces the scope with its own tenant and user;
+//   - a system principal (a platform job in one store, ADR 0032) replaces
+//     it with its store and System set, which RLS tells from a store page;
 //   - a client principal on a store page (the scope already has the store's
 //     tenant, set by the store page middleware, which runs first) leaves the
 //     scope alone: the account never joins a tenant scope;
@@ -42,6 +48,9 @@ func WithPrincipal(ctx context.Context, p shared.Principal) context.Context {
 		return ctx
 	}
 	ctx = context.WithValue(ctx, principalKey{}, p)
+	if p.Audience() == shared.AudienceSystem {
+		return appshared.WithScope(ctx, systemScope(p))
+	}
 	if p.Audience() != shared.AudienceClient {
 		return appshared.WithScope(ctx, staffScope(p))
 	}
@@ -53,6 +62,31 @@ func WithPrincipal(ctx context.Context, p shared.Principal) context.Context {
 
 func staffScope(p shared.Principal) appshared.Scope {
 	return appshared.Scope{TenantID: p.TenantID(), UserID: p.UserID()}
+}
+
+func systemScope(p shared.Principal) appshared.Scope {
+	return appshared.Scope{TenantID: p.TenantID(), System: true}
+}
+
+// RequireSystem returns the caller when it is a system principal whose RLS
+// scope is exactly its own store with System set: the use cases only
+// cmd/worker runs call it first (ADR 0032). It returns
+// shared.ErrUnauthenticated without a caller, ErrNotSystem for any other
+// caller, and ErrScopeMismatch when the scope is not the principal's own
+// store, so a job never acts on a store it was not built for (security
+// review of 6.1, L2).
+func RequireSystem(ctx context.Context) (shared.Principal, error) {
+	p, ok := PrincipalFrom(ctx)
+	if !ok {
+		return shared.Principal{}, shared.ErrUnauthenticated
+	}
+	if p.Audience() != shared.AudienceSystem || !p.HasTenant() {
+		return shared.Principal{}, ErrNotSystem
+	}
+	if appshared.ScopeFrom(ctx) != systemScope(p) {
+		return shared.Principal{}, ErrScopeMismatch
+	}
+	return p, nil
 }
 
 // PrincipalFrom returns the caller in ctx and whether there is one.

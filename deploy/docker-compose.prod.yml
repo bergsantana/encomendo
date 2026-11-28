@@ -93,6 +93,25 @@ services:
       redis:
         condition: service_healthy
 
+  # The daily Pode atrasar / Atrasada check (ADR 0032). encomendo_platform
+  # needs its role created once in a database made before milestone 6: see
+  # deploy/README.md.
+  worker:
+    image: ${IMAGE_REPO}/api:${VERSION}
+    restart: unless-stopped
+    entrypoint: ["/worker"]
+    environment:
+      LOG_FORMAT: json
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://encomendo_app:${ENCOMENDO_APP_PASSWORD}@postgres:5432/encomendo?sslmode=disable
+      PLATFORM_DATABASE_URL: postgres://encomendo_platform:${ENCOMENDO_PLATFORM_PASSWORD:?}@postgres:5432/encomendo?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   web:
     image: ${IMAGE_REPO}/web:${VERSION}
     restart: unless-stopped

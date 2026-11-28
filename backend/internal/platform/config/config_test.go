@@ -272,3 +272,26 @@ func TestLoadMigrate_RequiresOwnerURL(t *testing.T) {
 		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
 	}
 }
+
+func TestLoadWorker(t *testing.T) {
+	t.Parallel()
+
+	if _, err := LoadWorker(env(nil)); err == nil {
+		t.Fatal("LoadWorker returned no error without its URLs")
+	}
+	cfg, err := LoadWorker(env(map[string]string{
+		"DATABASE_URL": "postgres://app@db/encomendo", "PLATFORM_DATABASE_URL": "postgres://platform@db/encomendo",
+		"REDIS_URL": "redis://redis:6379/0",
+	}))
+	if err != nil {
+		t.Fatalf("LoadWorker: %v", err)
+	}
+	if cfg.PlatformDatabase.URL != "postgres://platform@db/encomendo" || cfg.Interval != time.Hour {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if _, err := LoadWorker(env(map[string]string{
+		"DATABASE_URL": "x", "PLATFORM_DATABASE_URL": "y", "REDIS_URL": "z", "WORKER_INTERVAL": "10s",
+	})); err == nil {
+		t.Error("a 10s interval was accepted")
+	}
+}

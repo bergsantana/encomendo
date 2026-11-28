@@ -107,6 +107,26 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  # The daily Pode atrasar / Atrasada check (ADR 0032): the store list as
+  # encomendo_platform, each store's check as encomendo_app in its own scope.
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    entrypoint: ["/worker"]
+    environment:
+      LOG_FORMAT: text
+      LOG_LEVEL: debug
+      DATABASE_URL: postgres://encomendo_app:encomendo_app_dev@postgres:5432/encomendo?sslmode=disable
+      PLATFORM_DATABASE_URL: postgres://encomendo_platform:encomendo_platform_dev@postgres:5432/encomendo?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      WORKER_INTERVAL: ${WORKER_INTERVAL:-1h}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   mailpit:
     image: axllent/mailpit:v1.34
     ports:

@@ -33,6 +33,7 @@ type Orders struct {
 	rows     map[orderKey]order.Record
 	numbers  map[shared.TenantID]order.Number
 	history  map[orderKey][]order.HistoryEntry
+	marks    map[shared.TenantID][]apporder.AlertMark
 	messages []apporder.Message
 	fail     error
 	raceNext bool // see ConcurrentWriteBeforeNextUpdate
@@ -46,7 +47,10 @@ var _ apporder.Repository = (*Orders)(nil)
 
 // NewOrders returns an empty repository.
 func NewOrders() *Orders {
-	return &Orders{rows: map[orderKey]order.Record{}, numbers: map[shared.TenantID]order.Number{}, history: map[orderKey][]order.HistoryEntry{}}
+	return &Orders{
+		rows: map[orderKey]order.Record{}, numbers: map[shared.TenantID]order.Number{}, history: map[orderKey][]order.HistoryEntry{},
+		marks: map[shared.TenantID][]apporder.AlertMark{},
+	}
 }
 
 // ConcurrentWriteBeforeNextUpdate makes the next Update find that someone
