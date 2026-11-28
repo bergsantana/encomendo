@@ -159,7 +159,7 @@ func weeksOf(board OrderBoard) WeeksView {
 	loads := schedule.Loads(planOf(board), queue, weeksShown)
 	out := WeeksView{Today: board.Today, Limit: board.Capacity, Truncated: board.Truncated, Weeks: make([]WeekView, len(loads))}
 	for i, l := range loads {
-		w := WeekView{Start: l.Start, Used: l.Used}
+		w := WeekView{Start: l.Start, Used: l.Used, Items: startedIn(board, l.Start)}
 		for _, key := range l.Keys {
 			it := byKey[key]
 			w.Items = append(w.Items, WeekItemView{
@@ -167,6 +167,22 @@ func weeksOf(board OrderBoard) WeeksView {
 			})
 		}
 		out.Weeks[i] = w
+	}
+	return out
+}
+
+// startedIn returns the items of board started in the week from monday,
+// in board order: they count in the week's units, so they are listed with
+// it ("its jobs", docs/product/design-document.md, Milestone 6 screens).
+func startedIn(board OrderBoard, monday shared.CivilDate) []WeekItemView {
+	var out []WeekItemView
+	for _, it := range board.Items {
+		if it.StartedOn.IsZero() || it.StartedOn.Before(monday) || !it.StartedOn.Before(monday.AddDays(7)) {
+			continue
+		}
+		out = append(out, WeekItemView{
+			Order: it.Order, Number: it.Number.String(), OrderItem: it.Item, Name: it.Name, Quantity: it.Quantity, Start: it.StartedOn,
+		})
 	}
 	return out
 }
@@ -203,9 +219,11 @@ func (s *Service) Today(ctx context.Context) (TodayView, error) {
 }
 
 // OrderJobs returns the jobs of the items of one order, for the order
-// screen (order:read). An in-house item in production with no job is not
-// listed: the screen shows it in the first stage. With Produção off it
-// answers none.
+// screen (order:read), in the board's item order. An item in Na fila with
+// no job row yet is listed as queued, version 0, so the screen says "Na
+// fila" (docs/product/design-document.md, Milestone 6 screens). An in-house
+// item in production with no job is not listed: the screen shows it in the
+// first stage. With Produção off it answers none.
 func (s *Service) OrderJobs(ctx context.Context, id shared.OrderID) ([]JobView, error) {
 	by, err := authz.Require(ctx, identity.PermOrderRead)
 	if err != nil {
@@ -232,8 +250,42 @@ func (s *Service) OrderJobs(ctx context.Context, id shared.OrderID) ([]JobView, 
 		if err != nil {
 			return err
 		}
-		out = append(out, views...)
+		board, err := s.d.Orders.Production(ctx)
+		if err != nil {
+			return fmt.Errorf("read the board: %w", err)
+		}
+		out = withQueued(id, views, board)
 		return nil
 	})
 	return out, err
+}
+
+// withQueued returns the jobs of order id in the board's item order, with a
+// queued view for each of its items in Na fila that has no job row yet;
+// jobs of items not on the board (a closed order) follow.
+func withQueued(id shared.OrderID, jobs []JobView, board OrderBoard) []JobView {
+	byItem := make(map[shared.OrderItemID]JobView, len(jobs))
+	for _, j := range jobs {
+		byItem[j.OrderItem] = j
+	}
+	out := []JobView{}
+	for _, it := range board.Items {
+		if it.Order != id {
+			continue
+		}
+		j, ok := byItem[it.Item]
+		switch {
+		case ok:
+			out = append(out, j)
+			delete(byItem, it.Item)
+		case it.Status == order.ItemPlanned:
+			out = append(out, JobView{Order: id, OrderItem: it.Item, State: production.JobQueued})
+		}
+	}
+	for _, j := range jobs {
+		if _, left := byItem[j.OrderItem]; left {
+			out = append(out, j)
+		}
+	}
+	return out
 }

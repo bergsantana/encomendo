@@ -213,6 +213,11 @@ func TestProduction_BoardToMontagem(t *testing.T) {
 		queued[0].(map[string]any)["orderNumber"] != "P-0001" {
 		t.Fatalf("board = %v, want the item in Na fila at version 0", board)
 	}
+	// The order screen reads it as Na fila too.
+	queuedJobs := must(t, call(t, "GET", base+"/orders/"+id+"/jobs", nil, token), 200, "the order's jobs").Body["jobs"].([]any)
+	if len(queuedJobs) != 1 || queuedJobs[0].(map[string]any)["orderItemId"] != itemID || queuedJobs[0].(map[string]any)["state"] != "queued" {
+		t.Fatalf("order jobs = %v, want the item queued", queuedJobs)
+	}
 
 	// Two people may not both move it blind: a stale version is refused.
 	stale := call(t, "POST", base+"/jobs/"+itemID+"/start", map[string]any{"version": 3}, token)

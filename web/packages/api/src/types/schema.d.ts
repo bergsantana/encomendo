@@ -2274,7 +2274,9 @@ export interface paths {
          * The jobs of one order's in-house items, for the order screen.
          * @description Needs `order:read`. The order screen calls it beside the order, for
          *     each in-house item's stage and responsável: orders never read
-         *     production (ADR 0032). Produção off answers an empty list.
+         *     production (ADR 0032). An item in Na fila with no job yet is listed
+         *     as `queued`, version 0, so the screen says "Na fila". Produção off
+         *     answers an empty list.
          */
         get: operations["getOrderProductionJobs"];
         put?: never;
