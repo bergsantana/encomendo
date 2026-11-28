@@ -63,6 +63,7 @@ func orOps() []orOp {
 		{"POST " + base + "/{orderId}/release", `{"version":3}`, 200},
 		{"POST " + base + "/{orderId}/items/{itemId}/move", `{"to":"received","check":"ok","version":3}`, 200},
 		{"POST " + base + "/{orderId}/items/{itemId}/use-backup-supplier", `{"version":3}`, 200},
+		{"POST " + base + "/{orderId}/items/{itemId}/stock-defect", `{"note":"Veio torto","version":3}`, 200},
 		{"POST " + base + "/{orderId}/payments", `{"kind":"deposit","amountCents":63500,"method":"pix","version":3}`, 201},
 		{"POST " + base + "/{orderId}/payments/{paymentId}/void", `{"reason":"Valor errado","version":3}`, 200},
 		{"PUT " + base + "/{orderId}/delivery-date", `{"date":"2026-12-28","reason":"Atraso","version":3}`, 200},
@@ -78,8 +79,8 @@ func TestOrders_ServeEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := orOps()
-	if len(ops) != 22 {
-		t.Fatalf("%d operations listed, the contract has 22 besides choosing the workflow", len(ops))
+	if len(ops) != 23 {
+		t.Fatalf("%d operations listed, the contract has 23 besides choosing the workflow", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {
@@ -372,6 +373,10 @@ func TestOrders_MapErrorsToProblems(t *testing.T) {
 		{"approval required", "PUT", o, orChangeBody, order.ErrApprovalRequired, 400, respond.CodeApprovalRequired},
 		{"payment exceeds due", "POST", o + "/payments", `{"kind":"balance","amountCents":1,"method":"pix","version":3}`, order.ErrPaymentExceedsDue, 400, respond.CodePaymentExceedsDue},
 		{"invalid item move", "POST", o + "/items/" + orItem.String() + "/move", `{"to":"installed","version":3}`, order.ErrInvalidItemMove, 409, respond.CodeInvalidItemMove},
+		{"stock defect on an item that is not reserved", "POST", o + "/items/" + orItem.String() + "/stock-defect", `{"note":"Torto","version":3}`, order.ErrInvalidItemMove, 409, respond.CodeInvalidItemMove},
+		{"stock defect without a note", "POST", o + "/items/" + orItem.String() + "/stock-defect", `{"note":"","version":3}`,
+			shared.NewValidationError(shared.FieldError{Field: "note", Message: "Conte o que houve."}), 400, respond.CodeInvalid},
+		{"stock defect by a role without order:manage", "POST", o + "/items/" + orItem.String() + "/stock-defect", `{"note":"Torto","version":3}`, shared.ErrForbidden, 403, respond.CodeForbidden},
 		{"no backup supplier", "POST", o + "/items/" + orItem.String() + "/use-backup-supplier", `{"version":3}`, order.ErrNoBackupSupplier, 409, respond.CodeNoBackupSupplier},
 		{"item archived on create", "POST", base, orCreateBody, refusal(catalog.ErrItemArchived), 409, respond.CodeItemUnavailable},
 		{"item archived on change", "PUT", o, orChangeBody, refusal(catalog.ErrItemArchived), 409, respond.CodeItemUnavailable},

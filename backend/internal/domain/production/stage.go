@@ -159,7 +159,7 @@ func checkInUse(current StageList, in []StageInput, inUse map[shared.StageID]boo
 	}
 	for _, s := range current.stages {
 		if !kept[s.ID] && inUse[s.ID] {
-			return refuse(ErrStageInUse, "stages", fmt.Sprintf(msgStageInUse, s.Name))
+			return &StageInUseError{Stage: s.ID, Name: s.Name}
 		}
 	}
 	return nil

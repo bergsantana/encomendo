@@ -97,8 +97,9 @@ func (dbClock) GormValue(context.Context, *gorm.DB) clause.Expr {
 	return clause.Expr{SQL: "clock_timestamp()"}
 }
 
-// PurchaseLine maps purchase_lines (0016). A line's costs are in
-// purchase_line_costs, apart, and a counter line has no supplier order.
+// PurchaseLine maps purchase_lines (0016, 0017). A line's costs are in
+// purchase_line_costs, apart, and a counter line or a pending restock line has
+// no supplier order.
 //
 // The unit costs are never on this row; LineRead joins them.
 type PurchaseLine struct {
@@ -106,8 +107,9 @@ type PurchaseLine struct {
 	ID              string     `gorm:"column:id;primaryKey"`
 	SupplierOrderID *string    `gorm:"column:supplier_order_id"`
 	SupplierID      string     `gorm:"column:supplier_id"`
-	OrderID         string     `gorm:"column:order_id"`
+	OrderID         *string    `gorm:"column:order_id"` // null for a restock line (0017)
 	OrderItemID     *string    `gorm:"column:order_item_id"`
+	StockItemID     *string    `gorm:"column:stock_item_id"` // set for a restock line only
 	CatalogItemID   string     `gorm:"column:catalog_item_id"`
 	Name            string     `gorm:"column:name"`
 	Quantity        int        `gorm:"column:quantity"`
@@ -171,7 +173,8 @@ func PurchaseLineFromRecord(tenant shared.TenantID, l purchasing.LineRecord, pos
 	}
 	return PurchaseLine{
 		TenantID: tenant.String(), ID: l.ID.String(), SupplierOrderID: optID(l.SupplierOrder),
-		SupplierID: l.Supplier.String(), OrderID: l.Item.Order.String(), OrderItemID: optID(l.Item.OrderItem),
+		SupplierID: l.Supplier.String(), OrderID: optID(l.Item.Order), OrderItemID: optID(l.Item.OrderItem),
+		StockItemID:   optID(l.Item.StockItem),
 		CatalogItemID: l.Item.CatalogItem.String(), Name: l.Item.Name, Quantity: l.Item.Quantity, Choices: choices,
 		Status: string(l.Status), PromisedDate: dateOrNil(l.Promised), CheckNote: l.CheckNote,
 		CancelReason: optString(string(l.CancelReason)), ReceivedOn: dateOrNil(l.ReceivedOn), Position: position,
@@ -187,6 +190,16 @@ func PurchaseLineUpdate(l purchasing.LineRecord) map[string]any {
 		"cancel_reason": nilable(optString(string(l.CancelReason))), "received_on": nilable(dateOrNil(l.ReceivedOn)),
 		"updated_at": gorm.Expr("now()"),
 	}
+}
+
+// RestockLineUpdate returns the columns of a pending restock line that an
+// update may change, the ones 0017 grants on top of 0016's: its quantity
+// (while pending), and its removal or receipt at the counter. The supplier,
+// item and snapshot never change.
+func RestockLineUpdate(l purchasing.LineRecord) map[string]any {
+	m := PurchaseLineUpdate(l)
+	m["quantity"] = l.Item.Quantity
+	return m
 }
 
 // LineRead is a purchase line as read: the row, its costs from
@@ -221,7 +234,10 @@ func (m LineRead) ToRecord() (purchasing.LineRecord, error) {
 	if l.Supplier, err = parseID[shared.SupplierID](m.SupplierID); err != nil {
 		return l, err
 	}
-	if l.Item.Order, err = parseID[shared.OrderID](m.OrderID); err != nil {
+	if l.Item.Order, err = parseOptID[shared.OrderID](m.OrderID); err != nil {
+		return l, err
+	}
+	if l.Item.StockItem, err = parseOptID[shared.StockItemID](m.StockItemID); err != nil {
 		return l, err
 	}
 	if l.Item.OrderItem, err = parseOptID[shared.OrderItemID](m.OrderItemID); err != nil {

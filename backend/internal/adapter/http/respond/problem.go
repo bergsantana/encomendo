@@ -12,14 +12,18 @@ import (
 
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
+	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/production"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
@@ -86,6 +90,21 @@ const (
 	CodeItemNotToBuy          = "item_not_to_buy"
 	CodeSupplierOrderReceived = "supplier_order_received"
 	CodeLineClosed            = "line_closed"
+	// The codes of restock lines and "Guardar no estoque" (ADR 0032).
+	CodeRestockPending    = "restock_pending"
+	CodeNoMainSupplier    = "no_main_supplier"
+	CodeCannotKeepInStock = "cannot_keep_in_stock"
+
+	// The codes of Estoque and Produção (ADR 0032).
+	CodeStockDisabled      = "stock_disabled"
+	CodeProductionDisabled = "production_disabled"
+	CodeNotEnoughStock     = "not_enough_stock"
+	CodeStockMoved         = "stock_moved"
+	CodeStageInUse         = "stage_in_use"
+	CodeAlreadyAssigned    = "already_assigned"
+	CodeNotAssignee        = "not_assignee"
+	CodeLastStage          = "last_stage"
+	CodeNotLastStage       = "not_last_stage"
 )
 
 // StatusClientClosedRequest is the status logged for a request whose client
@@ -244,10 +263,22 @@ func problemFor(err error) Problem {
 	case errors.Is(err, tenancy.ErrTenantSuspended):
 		// The wording the user chose (docs/product/design-document.md).
 		return Problem{Status: http.StatusForbidden, Code: CodeTenantSuspended, Title: "Esta loja está suspensa. Fale com o suporte do Encomendo."}
+	case errors.Is(err, production.ErrNotAssignee):
+		// It matches ErrForbidden, but the caller may produce: the refusal is
+		// about this job's state (it is someone else's), so it is a 409 that
+		// comes before the generic 403 (docs/api/openapi.yaml, ProductionConflict).
+		return Problem{Status: http.StatusConflict, Code: CodeNotAssignee, Title: "Só quem é o responsável pode largar este trabalho."}
 	case errors.Is(err, shared.ErrForbidden):
 		return Problem{Status: http.StatusForbidden, Code: CodeForbidden, Title: "Acesso negado"}
 	case errors.Is(err, shared.ErrConflict):
+		if p, ok := stockConflictFor(err); ok {
+			return p
+		}
 		return conflictFor(err)
+	case errors.Is(err, production.ErrStageInUse):
+		// It matches ErrInvalid (and carries the field message), but the
+		// contract makes it a 409 about the state of the board.
+		return stageInUseFor(err)
 	case errors.Is(err, shared.ErrInvalid):
 		return invalidFor(err)
 	case errors.Is(err, tenancy.ErrWorkflowNotFound):
@@ -364,6 +395,71 @@ func conflictFor(err error) Problem {
 	return p
 }
 
+// stockReferencesOf lists the stock items a refused Contagem names. The error
+// carries their ids only, so the name is empty, which the contract allows.
+func stockReferencesOf(err error) []Reference {
+	var moved *appinventory.StockMoved
+	if !errors.As(err, &moved) {
+		return nil
+	}
+	out := make([]Reference, 0, len(moved.IDs))
+	for _, id := range moved.IDs {
+		out = append(out, Reference{ID: id.String()})
+	}
+	return out
+}
+
+// stageInUseFor answers a stage list that drops a stage holding jobs.
+func stageInUseFor(err error) Problem {
+	p := Problem{Status: http.StatusConflict, Code: CodeStageInUse, Title: "Há trabalhos nesta etapa. Mova-os antes de remover a etapa."}
+	var inUse *production.StageInUseError
+	if errors.As(err, &inUse) {
+		p.References = []Reference{{ID: inUse.Stage.String(), Name: inUse.Name}}
+	}
+	var ve *shared.ValidationError
+	if errors.As(err, &ve) {
+		for _, f := range ve.Fields {
+			p.Errors = append(p.Errors, FieldIssue{Field: f.Field, Message: f.Message})
+		}
+	}
+	return p
+}
+
+// stockConflictFor maps the conflicts of Estoque and Produção (ADR 0032),
+// each of which also matches shared.ErrConflict. The second result is false
+// for any other error.
+func stockConflictFor(err error) (Problem, bool) {
+	p := Problem{Status: http.StatusConflict}
+	switch {
+	case errors.Is(err, appinventory.ErrStockDisabled):
+		p.Code, p.Title = CodeStockDisabled, "O Estoque está desligado nesta loja. Ligue em Configurações."
+	case errors.Is(err, appproduction.ErrProductionDisabled):
+		p.Code, p.Title = CodeProductionDisabled, "A Produção própria está desligada nesta loja. Ligue em Configurações."
+	case errors.Is(err, apppurchasing.ErrRestockPending):
+		p.Code, p.Title = CodeRestockPending, "Este item já tem uma reposição em A comprar."
+	case errors.Is(err, apppurchasing.ErrNoMainSupplier):
+		p.Code, p.Title = CodeNoMainSupplier, "Este item não tem fornecedor principal. Escolha um fornecedor no catálogo."
+	case errors.Is(err, apppurchasing.ErrCannotKeepInStock):
+		p.Code, p.Title = CodeCannotKeepInStock, "Este item não pode ser guardado no estoque."
+	case errors.Is(err, inventory.ErrNotEnoughStock):
+		p.Code, p.Title = CodeNotEnoughStock, "Não há essa quantidade em estoque."
+	case errors.Is(err, appinventory.ErrStockMoved):
+		p.Code, p.Title = CodeStockMoved, "O estoque mudou desde que você contou. Recarregue e confira de novo."
+		p.References = stockReferencesOf(err)
+	case errors.Is(err, production.ErrLastStage):
+		p.Code, p.Title = CodeLastStage, "Este trabalho já está na última etapa. Conclua o trabalho."
+	case errors.Is(err, production.ErrNotLastStage):
+		p.Code, p.Title = CodeNotLastStage, "Só a última etapa pode ser concluída."
+	case errors.Is(err, production.ErrAlreadyAssigned):
+		p.Code, p.Title = CodeAlreadyAssigned, "Outra pessoa já pegou este trabalho."
+	case errors.Is(err, production.ErrInvalidMove):
+		p.Code, p.Title = CodeInvalidItemMove, "Este item não pode ir para esta situação."
+	default:
+		return Problem{}, false
+	}
+	return p, true
+}
+
 // referencesOf lists the rows an appcatalog.RefusalError names, nil for an
 // error that names none.
 func referencesOf(err error) []Reference {
@@ -427,7 +523,8 @@ func orderInvalidFor(err error) (Problem, bool) {
 		return refuse(CodeApprovalRequired, "Confirme que o cliente aprovou a mudança.")
 	case errors.Is(err, order.ErrPaymentExceedsDue):
 		return refuse(CodePaymentExceedsDue, "O valor passa do que falta pagar.")
-	case errors.Is(err, apporder.ErrIdempotencyKeyRequired), errors.Is(err, apppurchasing.ErrIdempotencyKeyRequired):
+	case errors.Is(err, apporder.ErrIdempotencyKeyRequired), errors.Is(err, apppurchasing.ErrIdempotencyKeyRequired),
+		errors.Is(err, appinventory.ErrIdempotencyKeyRequired):
 		return refuse(CodeIdempotencyKeyMissing, "Falta o cabeçalho Idempotency-Key.")
 	}
 	return Problem{}, false

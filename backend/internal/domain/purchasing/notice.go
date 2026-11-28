@@ -29,9 +29,11 @@ type OrderSide struct {
 // still is, or when the line is not open: a closed line needs no notice.
 // An order cancelled comes first, then an item removed (the line's own
 // order item is zero once it was), then an item changed: its quantity
-// differs, or its set of (option, choice) pairs does, in any order.
+// differs, or its set of (option, choice) pairs does, in any order. A
+// restock line is for the stock, which no order can take back, so it is
+// never a notice.
 func NoticeOf(l Line, now OrderSide) (NoticeReason, bool) {
-	if !l.status.Open() {
+	if !l.status.Open() || l.Restock() {
 		return "", false
 	}
 	switch {

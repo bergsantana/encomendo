@@ -975,4 +975,12 @@ Validation stays `400 invalid` with field errors in the design document's wordin
 - **M7, a store page quote plans with no units started this week.** In a store page scope `StartedUnits` reads no progress (system_or_staff) and returns 0, so the Monte o seu preview could promise earlier than staff see. Run the plan's reads in a scope that sees progress, or accept the gap on purpose (security review of PR D, N3).
 - **M7, client and store page reads of orders** come back with `Record.ProgressUnread`: a reserved item restores as reserved from its status, and every other stock state and start day is empty. Such an order is for reading, never for a staff write.
 - **The start day moves.** `started_on` is cleared when an item goes back to Na fila and moves to today on a restart, so a week's started units can go down or move. That is the board's rule ("Voltar etapa" undoes a start). It is not tamper-proof capacity accounting, and 0017's comment about no DELETE only guards against losing it by accident.
+- **M7, the reserver refuses a store page scope.** `Available` and `Hold` need `order:write`, and the inventory repository needs a staff user. A store page Preview or order that reaches the reserver fails closed: it is refused, and nothing leaks. M7 picks the read above before the store page quotes stock items (security review of PR E).
+- **M7, `appcatalog.StockFacts` carries the main supplier's name** to every role with `catalog:read`. Today only staff purchasing and Estoque surfaces read it. A store page or client view must never use it, and builds its own view type instead (security review of PR E).
+- **A replay of "Guardar no estoque" omits the kept line from `toStock` and `backToBuy`.** Nothing stored says a line was kept, and storing it would need a migration. The entry and its check are in the replay, and the movement was written once (review of PR E).
+- **Smaller follow-ups from the review of PR E:**
+  - Estoque names who made a movement through its own `StaffNames` join, while Produção asks `apptenancy.Team` through a port. Move Estoque to the port.
+  - `StockFacts` reads one item per query.
+  - Every board move reads the whole board (up to 500 orders). An item of an order past the cap answers 404.
+  - The purchasing `Stock` fake and the production `Orders` and `Members` fakes have no contract suite.
 - **M8, the outbox relay** (ADR 0032), built with its first handler.

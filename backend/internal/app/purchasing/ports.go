@@ -116,6 +116,54 @@ type ItemCost struct {
 	Cost  shared.Money
 }
 
+// Stock is purchasing's view of Estoque (adapter/inproc over app/inventory's
+// ForPurchasing; ADR 0032). Every method joins the caller's transaction and
+// needs purchase:write or receiving:write. Suggest and Accepts answer whether
+// or not Estoque is on; Item, which "Repor estoque" reads, and Receive need it
+// and return an error matching shared.ErrConflict with it off.
+//
+// A nil Stock in Deps means Estoque is not wired: no restock line can be
+// made, and no line is offered "Guardar no estoque".
+type Stock interface {
+	// Item returns the facts a restock line shows and sends for a stock
+	// item, or an error matching shared.ErrNotFound.
+	Item(ctx context.Context, id shared.StockItemID) (StockItem, error)
+	// Suggest returns the quantity to restock: the minimum less what is
+	// available, at least 1.
+	Suggest(ctx context.Context, id shared.StockItemID) (int, error)
+	// Accepts reports whether a catalog item with choices may go into the
+	// stock now: Estoque is on and the item is of origin Estoque.
+	Accepts(ctx context.Context, item shared.ItemID, choices []shared.ChoiceID) (bool, error)
+	// Receive writes a receipt movement of in.Quantity units to the stock
+	// item of the catalog item and the choices that split its stock, and
+	// returns it.
+	Receive(ctx context.Context, in StockReceipt) (shared.StockItemID, error)
+}
+
+// StockItem is what purchasing needs of a stock item: the catalog item and
+// the choices that split its stock (with their option and choice ids, so the
+// line keeps what Receive needs), its display name, and the catalog item's
+// main supplier, zero when it has none.
+type StockItem struct {
+	ID           shared.StockItemID
+	CatalogItem  shared.ItemID
+	Name         string
+	Choices      []purchasing.Choice
+	Supplier     shared.SupplierID
+	SupplierName string
+}
+
+// StockReceipt is units that arrived for the stock: the catalog item, all the
+// choices of the received line (only those of options that split the stock
+// decide the stock item), the quantity and the pedido de compra, "C-0012"
+// ("" for a line received at the counter).
+type StockReceipt struct {
+	CatalogItem shared.ItemID
+	Choices     []shared.ChoiceID
+	Quantity    int
+	Ref         string
+}
+
 // Suppliers reads the store's suppliers (inproc over app/supplier).
 type Suppliers interface {
 	// Contact returns the supplier's name and WhatsApp, or an error
@@ -238,6 +286,11 @@ type UseCases interface {
 	OrderLines(ctx context.Context, id shared.OrderID) ([]OrderLineView, error)
 	// Today is Hoje's purchasing entries (purchase:write).
 	Today(ctx context.Context) (TodayView, error)
+	// AddRestockLine is "Repor estoque": a pending line for a stock item in
+	// "A comprar" (purchase:write), with an Idempotency-Key.
+	AddRestockLine(ctx context.Context, in RestockInput) (RestockLineView, error)
+	// RemoveRestockLine cancels a restock line still pending (purchase:write).
+	RemoveRestockLine(ctx context.Context, line shared.PurchaseLineID) error
 }
 
 // Repository stores supplier orders, their lines, counter lines and
@@ -268,7 +321,11 @@ type Repository interface {
 	// the wa.me url. It returns ErrOpenLine (a shared.ErrConflict), storing
 	// nothing, when any line's order item already has an open (sent or in
 	// transit) line, and another shared.ErrConflict when the id, the number
-	// or a line id is taken.
+	// or a line id is taken. A line that buys for the stock is a pending
+	// restock line already stored: it moves onto the supplier order (sent,
+	// with its position) instead of being made, keeping its cost, and
+	// ErrOpenLine says it is no longer pending (sent or removed by someone
+	// else first).
 	InsertSupplierOrder(ctx context.Context, o *purchasing.SupplierOrder, text, url string) error
 	// UpdateSupplierOrder stores what changes on a supplier order: its
 	// promised date, in-transit and undone marks, and for each line its
@@ -315,6 +372,24 @@ type Repository interface {
 	InsertReceipt(ctx context.Context, r *purchasing.Receipt) error
 	// Receipt returns a stored receipt, or ErrReceiptNotFound.
 	Receipt(ctx context.Context, tenant shared.TenantID, id shared.ReceiptID) (StoredReceipt, error)
+	// InsertRestockLine stores a pending restock line (no supplier order),
+	// copying its unit cost in SQL from the supplier's item for (catalog
+	// item, supplier). It returns ErrRestockPending, storing nothing, when
+	// the stock item already has a pending line, and another
+	// shared.ErrConflict when the id is taken.
+	InsertRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error
+	// RestockLine returns a restock line in any status, or
+	// purchasing.ErrLineNotFound for an unknown id and for a line that buys
+	// for an order.
+	RestockLine(ctx context.Context, tenant shared.TenantID, id shared.PurchaseLineID) (StoredLine, error)
+	// PendingRestockLines returns the pending restock lines, oldest first.
+	PendingRestockLines(ctx context.Context, tenant shared.TenantID) ([]StoredLine, error)
+	// UpdateRestockLine stores what changes on a restock line that is still
+	// pending, from the line l now holds: its quantity, and its removal or
+	// its receipt at the counter. It returns purchasing.ErrLineClosed for a
+	// line no longer pending (the quantity of any other line never changes)
+	// and purchasing.ErrLineNotFound for an unknown one.
+	UpdateRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error
 	// StaffNames returns the names of the users in ids who are members of
 	// tenant; any other id, a user of another store included, is left out
 	// (security review of 5.6–5.8: never a read of users by id alone).

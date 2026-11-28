@@ -43,6 +43,18 @@ type counterRow struct {
 	rec    purchasing.LineRecord
 }
 
+// stockLink is what the supplier's item gives a restock line of a stock item:
+// the store the stock item belongs to and the unit cost, when known.
+type stockLink struct {
+	tenant shared.TenantID
+	cost   *shared.Money
+}
+
+type stockKey struct {
+	item     shared.StockItemID
+	supplier shared.SupplierID
+}
+
 type receiptRow struct {
 	tenant shared.TenantID
 	id     shared.ReceiptID
@@ -59,6 +71,8 @@ type Repository struct {
 	orders   map[orderKey]orderRow
 	counters map[shared.TenantID]purchasing.Number
 	counter  map[lineKey]counterRow
+	restock  map[lineKey]counterRow // restock lines on no supplier order: pending, removed, or received at the counter
+	stocks   map[stockKey]stockLink
 	seq      map[lineKey]int // the order lines were written in
 	nextSeq  int
 	receipts map[shared.ReceiptID]receiptRow
@@ -76,7 +90,7 @@ var _ apppurchasing.Repository = (*Repository)(nil)
 func NewRepository() *Repository {
 	return &Repository{
 		orders: map[orderKey]orderRow{}, counters: map[shared.TenantID]purchasing.Number{},
-		counter: map[lineKey]counterRow{}, seq: map[lineKey]int{}, receipts: map[shared.ReceiptID]receiptRow{},
+		counter: map[lineKey]counterRow{}, restock: map[lineKey]counterRow{}, stocks: map[stockKey]stockLink{}, seq: map[lineKey]int{}, receipts: map[shared.ReceiptID]receiptRow{},
 		received: map[lineKey]bool{}, owners: map[shared.OrderItemID]shared.TenantID{}, photos: map[string]bool{}, names: map[shared.TenantID]map[shared.UserID]string{},
 	}
 }
@@ -97,6 +111,17 @@ func (r *Repository) KnowItem(tenant shared.TenantID, item shared.OrderItemID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.owners[item] = tenant
+}
+
+// KnowStockItem tells the repository a stock item of tenant bought from
+// supplier, and the unit cost of the supplier's item, which Postgres copies
+// in SQL into a new restock line (nil: no cost recorded). A restock line of a
+// stock item known to belong to another store is refused, as the composite
+// foreign key refuses it; one never told about is not checked.
+func (r *Repository) KnowStockItem(tenant shared.TenantID, item shared.StockItemID, supplier shared.SupplierID, cost *shared.Money) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stocks[stockKey{item, supplier}] = stockLink{tenant: tenant, cost: cost}
 }
 
 // checkOwners refuses a supplier order with a line of an item known to
@@ -205,16 +230,48 @@ func (r *Repository) InsertSupplierOrder(ctx context.Context, o *purchasing.Supp
 	if err := r.checkNew(rec); err != nil {
 		return err
 	}
+	pending, err := r.takePending(rec)
+	if err != nil {
+		return err
+	}
 	for i := range rec.Lines {
+		if pl, ok := pending[rec.Lines[i].ID]; ok {
+			rec.Lines[i].Cost = pl.Cost
+			continue
+		}
 		rec.Lines[i].Cost = r.costOf(rec.Lines[i].Item.OrderItem)
 	}
 	k := orderKey{rec.Tenant, rec.ID}
 	sharedfake.KeepOnRollback(ctx, &r.mu, r.orders, k)
 	r.orders[k] = orderRow{rec: rec, text: text, url: url}
 	for _, l := range rec.Lines {
+		if _, ok := pending[l.ID]; ok {
+			sharedfake.KeepOnRollback(ctx, &r.mu, r.restock, l.ID)
+			delete(r.restock, l.ID)
+			continue
+		}
 		r.track(ctx, l.ID)
 	}
 	return nil
+}
+
+// takePending finds the stored pending line of every restock line of rec,
+// as Postgres moves it onto the supplier order. A line that is gone, no
+// longer pending or another supplier's is apppurchasing.ErrOpenLine. The
+// caller holds the lock.
+func (r *Repository) takePending(rec purchasing.Record) (map[lineKey]purchasing.LineRecord, error) {
+	out := map[lineKey]purchasing.LineRecord{}
+	for _, l := range rec.Lines {
+		if !l.Item.Restock() {
+			continue
+		}
+		row, ok := r.restock[l.ID]
+		if !ok || row.tenant != rec.Tenant || row.rec.Status != purchasing.LinePending || row.rec.Supplier != rec.Supplier {
+			return nil, fmt.Errorf("fake: restock line %s: %w", l.ID, apppurchasing.ErrOpenLine)
+		}
+		out[l.ID] = row.rec
+	}
+	return out, nil
 }
 
 // checkNew refuses a supplier order whose id, number, line id or open item
@@ -229,14 +286,24 @@ func (r *Repository) checkNew(rec purchasing.Record) error {
 		}
 		for _, have := range row.rec.Lines {
 			for _, l := range rec.Lines {
-				if have.ID == l.ID {
-					return fmt.Errorf("fake: line %s taken: %w", l.ID, shared.ErrConflict)
-				}
-				if k.tenant == rec.Tenant && have.Status.Open() && !l.Item.OrderItem.IsZero() && have.Item.OrderItem == l.Item.OrderItem {
-					return fmt.Errorf("fake: item %s: %w", l.Item.OrderItem, apppurchasing.ErrOpenLine)
+				if err := lineClash(k.tenant == rec.Tenant, have, l); err != nil {
+					return err
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// lineClash refuses a new line l that takes the id of a stored line have, or
+// a second open line for its order item. A restock line is meant to exist
+// already: takePending judges it.
+func lineClash(sameStore bool, have, l purchasing.LineRecord) error {
+	if have.ID == l.ID && !l.Item.Restock() {
+		return fmt.Errorf("fake: line %s taken: %w", l.ID, shared.ErrConflict)
+	}
+	if sameStore && have.Status.Open() && !l.Item.OrderItem.IsZero() && have.Item.OrderItem == l.Item.OrderItem {
+		return fmt.Errorf("fake: item %s: %w", l.Item.OrderItem, apppurchasing.ErrOpenLine)
 	}
 	return nil
 }
@@ -494,6 +561,9 @@ func (r *Repository) lineTaken(id lineKey) bool {
 	if _, ok := r.counter[id]; ok {
 		return true
 	}
+	if _, ok := r.restock[id]; ok {
+		return true
+	}
 	for _, row := range r.orders {
 		if slices.ContainsFunc(row.rec.Lines, func(l purchasing.LineRecord) bool { return l.ID == id }) {
 			return true
@@ -507,6 +577,9 @@ func (r *Repository) lineRecord(tenant shared.TenantID, id lineKey) (purchasing.
 	if row, ok := r.counter[id]; ok && row.tenant == tenant {
 		return row.rec, true
 	}
+	if row, ok := r.restock[id]; ok && row.tenant == tenant {
+		return row.rec, true
+	}
 	for k, row := range r.orders {
 		if k.tenant != tenant {
 			continue
@@ -518,6 +591,114 @@ func (r *Repository) lineRecord(tenant shared.TenantID, id lineKey) (purchasing.
 		}
 	}
 	return purchasing.LineRecord{}, false
+}
+
+// InsertRestockLine implements apppurchasing.Repository.
+func (r *Repository) InsertRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error {
+	if err := r.enter(ctx, tenant); err != nil {
+		return err
+	}
+	defer r.mu.Unlock()
+	rec := l.Record()
+	if rec.Status != purchasing.LinePending || !rec.Item.Restock() || !rec.SupplierOrder.IsZero() {
+		return fmt.Errorf("fake: a new restock line is pending with no supplier order: %w", shared.ErrInvalid)
+	}
+	link, known := r.stocks[stockKey{rec.Item.StockItem, rec.Supplier}]
+	if known && link.tenant != tenant {
+		return fmt.Errorf("fake: stock item %s is not of store %s: %w", rec.Item.StockItem, tenant, shared.ErrInvalid)
+	}
+	if r.lineTaken(rec.ID) {
+		return fmt.Errorf("fake: line %s taken: %w", rec.ID, shared.ErrConflict)
+	}
+	for _, row := range r.restock {
+		if row.tenant == tenant && row.rec.Status == purchasing.LinePending && row.rec.Item.StockItem == rec.Item.StockItem {
+			return fmt.Errorf("fake: stock item %s: %w", rec.Item.StockItem, apppurchasing.ErrRestockPending)
+		}
+	}
+	rec.Cost = link.cost
+	sharedfake.KeepOnRollback(ctx, &r.mu, r.restock, rec.ID)
+	r.restock[rec.ID] = counterRow{tenant: tenant, rec: rec}
+	r.track(ctx, rec.ID)
+	return nil
+}
+
+// RestockLine implements apppurchasing.Repository.
+func (r *Repository) RestockLine(ctx context.Context, tenant shared.TenantID, id shared.PurchaseLineID) (apppurchasing.StoredLine, error) {
+	if err := r.enter(ctx, tenant); err != nil {
+		return apppurchasing.StoredLine{}, err
+	}
+	defer r.mu.Unlock()
+	if row, ok := r.restock[id]; ok && row.tenant == tenant {
+		return apppurchasing.StoredLine{LineRecord: cloneLine(row.rec)}, nil
+	}
+	for k, row := range r.orders {
+		for _, l := range row.rec.Lines {
+			if k.tenant == tenant && l.ID == id && l.Item.Restock() {
+				return storedLine(row.rec, l), nil
+			}
+		}
+	}
+	return apppurchasing.StoredLine{}, purchasing.ErrLineNotFound
+}
+
+// PendingRestockLines implements apppurchasing.Repository.
+func (r *Repository) PendingRestockLines(ctx context.Context, tenant shared.TenantID) ([]apppurchasing.StoredLine, error) {
+	if err := r.enter(ctx, tenant); err != nil {
+		return nil, err
+	}
+	defer r.mu.Unlock()
+	var out []apppurchasing.StoredLine
+	for _, row := range r.restock {
+		if row.tenant == tenant && row.rec.Status == purchasing.LinePending {
+			out = append(out, apppurchasing.StoredLine{LineRecord: cloneLine(row.rec)})
+		}
+	}
+	slices.SortFunc(out, func(a, b apppurchasing.StoredLine) int { return cmp.Compare(r.seq[a.ID], r.seq[b.ID]) })
+	return out, nil
+}
+
+// UpdateRestockLine implements apppurchasing.Repository. Like the column
+// grants and the trigger of 0017 it writes the quantity, status, note,
+// cancel reason, received day and promised date of a pending line, and
+// never the cost or the rest.
+func (r *Repository) UpdateRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error {
+	if err := r.enter(ctx, tenant); err != nil {
+		return err
+	}
+	defer r.mu.Unlock()
+	rec := l.Record()
+	row, ok := r.restock[rec.ID]
+	if !ok || row.tenant != tenant {
+		if _, _, found := r.orderLine(tenant, rec.ID); found {
+			return fmt.Errorf("fake: line %s is on a supplier order: %w", rec.ID, purchasing.ErrLineClosed)
+		}
+		return purchasing.ErrLineNotFound
+	}
+	if row.rec.Status != purchasing.LinePending {
+		return fmt.Errorf("fake: line %s: %w", rec.ID, purchasing.ErrLineClosed)
+	}
+	stored := cloneLine(row.rec)
+	stored.Item.Quantity, stored.Status, stored.CheckNote = rec.Item.Quantity, rec.Status, rec.CheckNote
+	stored.CancelReason, stored.ReceivedOn, stored.Promised = rec.CancelReason, rec.ReceivedOn, rec.Promised
+	sharedfake.KeepOnRollback(ctx, &r.mu, r.restock, rec.ID)
+	r.restock[rec.ID] = counterRow{tenant: tenant, rec: stored}
+	return nil
+}
+
+// orderLine finds a line on a supplier order of tenant. The caller holds
+// the lock.
+func (r *Repository) orderLine(tenant shared.TenantID, id lineKey) (purchasing.Record, purchasing.LineRecord, bool) {
+	for k, row := range r.orders {
+		if k.tenant != tenant {
+			continue
+		}
+		for _, l := range row.rec.Lines {
+			if l.ID == id {
+				return row.rec, l, true
+			}
+		}
+	}
+	return purchasing.Record{}, purchasing.LineRecord{}, false
 }
 
 // InsertReceipt implements apppurchasing.Repository.
@@ -613,6 +794,19 @@ func (r *Repository) CounterLines() []purchasing.LineRecord {
 	defer r.mu.Unlock()
 	var out []purchasing.LineRecord
 	for _, row := range r.counter {
+		out = append(out, cloneLine(row.rec))
+	}
+	slices.SortFunc(out, func(a, b purchasing.LineRecord) int { return cmp.Compare(r.seq[a.ID], r.seq[b.ID]) })
+	return out
+}
+
+// RestockLines returns the restock lines on no supplier order, whatever
+// their status, oldest first, for assertions.
+func (r *Repository) RestockLines() []purchasing.LineRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []purchasing.LineRecord
+	for _, row := range r.restock {
 		out = append(out, cloneLine(row.rec))
 	}
 	slices.SortFunc(out, func(a, b purchasing.LineRecord) int { return cmp.Compare(r.seq[a.ID], r.seq[b.ID]) })

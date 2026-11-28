@@ -174,6 +174,26 @@ func (h *Orders) MoveItem(w http.ResponseWriter, r *http.Request) {
 	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewOrder(v, seesCosts(r)) })
 }
 
+// RecordStockDefect is POST
+// /api/v1/admin/orders/{orderId}/items/{itemId}/stock-defect: "Com defeito"
+// on an item reserved from stock (order:manage, which the use case checks).
+func (h *Orders) RecordStockDefect(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.orderID(w, r)
+	if !ok {
+		return
+	}
+	item, ok := idParam[shared.OrderItemID](w, r, h.log, "itemId")
+	if !ok {
+		return
+	}
+	in, ok := decode(w, r, h.log, func(req dto.StockDefectRequest) (apporder.ItemNoteInput, error) { return req.Input(id, item) })
+	if !ok {
+		return
+	}
+	v, err := h.uc.RecordStockDefect(r.Context(), in)
+	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewOrder(v, seesCosts(r)) })
+}
+
 // UseBackupSupplier is POST
 // /api/v1/admin/orders/{orderId}/items/{itemId}/use-backup-supplier.
 func (h *Orders) UseBackupSupplier(w http.ResponseWriter, r *http.Request) {

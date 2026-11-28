@@ -43,6 +43,15 @@ func TestFakeRepository_Contract(t *testing.T) {
 				repo.KnowItem(tenant, b.Item)
 				return b
 			},
+			NewStockItem: func(t *testing.T, tenant shared.TenantID, supplier shared.SupplierID, cost *int64) StockSeed {
+				seed := StockSeed{Item: shared.StockItemID(ids.NewID()), Catalog: shared.ItemID(ids.NewID())}
+				var unit *shared.Money
+				if cost != nil {
+					unit = ptr(brl(t, *cost))
+				}
+				repo.KnowStockItem(tenant, seed.Item, supplier, unit)
+				return seed
+			},
 			RemoveItem: func(_ *testing.T, _ shared.TenantID, b Bought) {
 				items.RemoveItem(b.Order, b.Item)
 				repo.ForgetItem(b.Item)

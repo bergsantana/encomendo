@@ -52,12 +52,41 @@ type ToBuyItem struct {
 	Cost          *shared.Money      `json:"cost,omitempty"`
 }
 
+// RestockLine is the RestockLine schema: a pending restock line in "A
+// comprar" (badge "Estoque"). It names no order and no client, and its cost
+// is the owner's.
+type RestockLine struct {
+	LineID        shared.PurchaseLineID `json:"lineId"`
+	StockItemID   shared.StockItemID    `json:"stockItemId"`
+	CatalogItemID shared.ItemID         `json:"catalogItemId"`
+	Name          string                `json:"name"`
+	Quantity      int                   `json:"quantity"`
+	Choices       []PurchaseChoice      `json:"choices"`
+	SupplierID    shared.SupplierID     `json:"supplierId"`
+	SupplierName  string                `json:"supplierName"`
+	Cost          *shared.Money         `json:"cost,omitempty"`
+}
+
+// NewRestockLine maps a pending restock line; sees is whether the caller is
+// the owner, who alone gets its cost.
+func NewRestockLine(l apppurchasing.RestockLineView, sees bool) RestockLine {
+	out := RestockLine{
+		LineID: l.Line, StockItemID: l.StockItem, CatalogItemID: l.CatalogItem, Name: l.Name, Quantity: l.Quantity,
+		Choices: newChoices(l.Choices), SupplierID: l.Supplier, SupplierName: l.SupplierName,
+	}
+	if sees {
+		out.Cost = l.Cost
+	}
+	return out
+}
+
 // ToBuySupplier is the ToBuySupplier schema.
 type ToBuySupplier struct {
 	SupplierID    shared.SupplierID `json:"supplierId"`
 	SupplierName  string            `json:"supplierName"`
 	WhatsAppPhone string            `json:"whatsappPhone,omitempty"`
 	Items         []ToBuyItem       `json:"items"`
+	RestockLines  []RestockLine     `json:"restockLines"`
 }
 
 // ToBuy is the ToBuy schema: "A comprar".
@@ -70,7 +99,13 @@ type ToBuy struct {
 func NewToBuy(v apppurchasing.ToBuyView, sees bool) ToBuy {
 	out := ToBuy{Suppliers: make([]ToBuySupplier, 0, len(v.Suppliers)), Truncated: v.Truncated}
 	for _, s := range v.Suppliers {
-		row := ToBuySupplier{SupplierID: s.Supplier, SupplierName: s.Name, WhatsAppPhone: s.Phone, Items: make([]ToBuyItem, 0, len(s.Items))}
+		row := ToBuySupplier{
+			SupplierID: s.Supplier, SupplierName: s.Name, WhatsAppPhone: s.Phone, Items: make([]ToBuyItem, 0, len(s.Items)),
+			RestockLines: make([]RestockLine, 0, len(s.RestockLines)),
+		}
+		for _, l := range s.RestockLines {
+			row.RestockLines = append(row.RestockLines, NewRestockLine(l, sees))
+		}
 		for _, i := range s.Items {
 			it := ToBuyItem{
 				OrderID: i.Order, OrderNumber: i.OrderNumber, OrderItemID: i.OrderItem, CatalogItemID: i.CatalogItem, Name: i.Name,
@@ -134,6 +169,35 @@ func newPurchaseLine(l apppurchasing.PurchaseLineView, sees bool) PurchaseLine {
 	return out
 }
 
+// PurchaseRestockLine is the PurchaseRestockLine schema: a line of a pedido
+// de compra bought for the stock. It names no order and no client; its cost
+// and price paid are the owner's.
+type PurchaseRestockLine struct {
+	ID            shared.PurchaseLineID `json:"id"`
+	StockItemID   shared.StockItemID    `json:"stockItemId"`
+	CatalogItemID shared.ItemID         `json:"catalogItemId"`
+	Name          string                `json:"name"`
+	Quantity      int                   `json:"quantity"`
+	Choices       []PurchaseChoice      `json:"choices"`
+	Status        purchasing.LineStatus `json:"status"`
+	PromisedDate  *shared.CivilDate     `json:"promisedDate"`
+	CheckNote     string                `json:"checkNote"`
+	Cost          *shared.Money         `json:"cost,omitempty"`
+	PaidCost      *Owned[shared.Money]  `json:"paidCost,omitempty"`
+}
+
+func newPurchaseRestockLine(l apppurchasing.PurchaseRestockLineView, sees bool) PurchaseRestockLine {
+	out := PurchaseRestockLine{
+		ID: l.ID, StockItemID: l.StockItem, CatalogItemID: l.CatalogItem, Name: l.Name, Quantity: l.Quantity,
+		Choices: newChoices(l.Choices), Status: l.Status, PromisedDate: dateOrNull(l.Promised), CheckNote: l.CheckNote,
+	}
+	if sees {
+		out.Cost = l.Cost
+		out.PaidCost = Own(l.Paid)
+	}
+	return out
+}
+
 // SupplierOrderSummary is the SupplierOrderSummary schema: a row of
 // "Enviadas".
 type SupplierOrderSummary struct {
@@ -164,8 +228,10 @@ type SupplierOrder struct {
 	SentBy      Actor          `json:"sentBy"`
 	WhatsAppURL string         `json:"whatsappUrl"`
 	Lines       []PurchaseLine `json:"lines"`
-	CanUndo     bool           `json:"canUndo"`
-	Version     int            `json:"version"`
+	// RestockLines are the lines bought for the stock, badge "Estoque".
+	RestockLines []PurchaseRestockLine `json:"restockLines"`
+	CanUndo      bool                  `json:"canUndo"`
+	Version      int                   `json:"version"`
 }
 
 // NewSupplierOrder maps a pedido de compra; sees is whether the caller is
@@ -174,7 +240,11 @@ func NewSupplierOrder(v apppurchasing.SupplierOrderView, sees bool) SupplierOrde
 	out := SupplierOrder{
 		SupplierOrderSummary: NewSupplierOrderSummary(v.SupplierOrderSummary),
 		SentBy:               Actor{ID: v.SentBy.ID, Name: v.SentBy.Name}, WhatsAppURL: v.WhatsAppURL,
-		Lines: make([]PurchaseLine, 0, len(v.Lines)), CanUndo: v.CanUndo, Version: v.Version,
+		Lines: make([]PurchaseLine, 0, len(v.Lines)), RestockLines: make([]PurchaseRestockLine, 0, len(v.RestockLines)),
+		CanUndo: v.CanUndo, Version: v.Version,
+	}
+	for _, l := range v.RestockLines {
+		out.RestockLines = append(out.RestockLines, newPurchaseRestockLine(l, sees))
 	}
 	for _, l := range v.Lines {
 		out.Lines = append(out.Lines, newPurchaseLine(l, sees))
@@ -203,6 +273,10 @@ type ToReceiveLine struct {
 	Name        string                 `json:"name"`
 	Quantity    int                    `json:"quantity"`
 	Choices     []PurchaseChoice       `json:"choices"`
+	// Notice is why the line was flagged "Avisar o fornecedor", and
+	// KeepInStockAllowed offers "Guardar no estoque" for it.
+	Notice             purchasing.NoticeReason `json:"notice,omitempty"`
+	KeepInStockAllowed bool                    `json:"keepInStockAllowed,omitempty"`
 }
 
 func newToReceiveLines(in []apppurchasing.ToReceiveLineView) []ToReceiveLine {
@@ -210,11 +284,30 @@ func newToReceiveLines(in []apppurchasing.ToReceiveLineView) []ToReceiveLine {
 	for _, l := range in {
 		row := ToReceiveLine{
 			OrderID: l.Order, OrderNumber: l.OrderNumber, OrderItemID: l.OrderItem, Name: l.Name, Quantity: l.Quantity, Choices: newChoices(l.Choices),
+			Notice: l.Notice, KeepInStockAllowed: l.KeepInStockAllowed,
 		}
 		if !l.Line.IsZero() {
 			row.LineID = &l.Line
 		}
 		out = append(out, row)
+	}
+	return out
+}
+
+// ToReceiveRestockLine is the ToReceiveRestockLine schema: a restock line
+// Receber itens can check, "Para o estoque". It has no cost.
+type ToReceiveRestockLine struct {
+	LineID      shared.PurchaseLineID `json:"lineId"`
+	StockItemID shared.StockItemID    `json:"stockItemId"`
+	Name        string                `json:"name"`
+	Quantity    int                   `json:"quantity"`
+	Choices     []PurchaseChoice      `json:"choices"`
+}
+
+func newToReceiveRestockLines(in []apppurchasing.ToReceiveRestockLineView) []ToReceiveRestockLine {
+	out := make([]ToReceiveRestockLine, 0, len(in))
+	for _, l := range in {
+		out = append(out, ToReceiveRestockLine{LineID: l.Line, StockItemID: l.StockItem, Name: l.Name, Quantity: l.Quantity, Choices: newChoices(l.Choices)})
 	}
 	return out
 }
@@ -225,21 +318,27 @@ type ToReceiveGroup struct {
 	Number          string                 `json:"number"`
 	SupplierName    string                 `json:"supplierName"`
 	Lines           []ToReceiveLine        `json:"lines"`
+	RestockLines    []ToReceiveRestockLine `json:"restockLines"`
 }
 
 // PurchaseToReceive is the ToReceive schema. It has no cost field, for any role.
 type PurchaseToReceive struct {
-	Groups    []ToReceiveGroup `json:"groups"`
-	ToBuy     []ToReceiveLine  `json:"toBuy"`
-	Truncated bool             `json:"truncated"`
+	Groups       []ToReceiveGroup       `json:"groups"`
+	ToBuy        []ToReceiveLine        `json:"toBuy"`
+	RestockToBuy []ToReceiveRestockLine `json:"restockToBuy"`
+	Truncated    bool                   `json:"truncated"`
 }
 
 // NewToReceive maps what Receber itens lists.
 func NewToReceive(v apppurchasing.ToReceiveView) PurchaseToReceive {
-	out := PurchaseToReceive{Groups: make([]ToReceiveGroup, 0, len(v.Groups)), ToBuy: newToReceiveLines(v.ToBuy), Truncated: v.Truncated}
+	out := PurchaseToReceive{
+		Groups: make([]ToReceiveGroup, 0, len(v.Groups)), ToBuy: newToReceiveLines(v.ToBuy),
+		RestockToBuy: newToReceiveRestockLines(v.RestockToBuy), Truncated: v.Truncated,
+	}
 	for _, g := range v.Groups {
 		out.Groups = append(out.Groups, ToReceiveGroup{
 			SupplierOrderID: g.SupplierOrder, Number: g.Number.String(), SupplierName: g.SupplierName, Lines: newToReceiveLines(g.Lines),
+			RestockLines: newToReceiveRestockLines(g.RestockLines),
 		})
 	}
 	return out
@@ -277,13 +376,30 @@ type BackToBuy struct {
 	Name        string             `json:"name"`
 }
 
+// ReceiptRestockEntry is one checked restock line of the Receipt schema.
+type ReceiptRestockEntry struct {
+	LineID      shared.PurchaseLineID `json:"lineId"`
+	StockItemID shared.StockItemID    `json:"stockItemId"`
+	Name        string                `json:"name"`
+	Check       purchasing.Check      `json:"check"`
+}
+
+// ToStock is what went into the stock ("{qtd}× {item} entrou no estoque.").
+type ToStock struct {
+	StockItemID shared.StockItemID `json:"stockItemId"`
+	Name        string             `json:"name"`
+	Quantity    int                `json:"quantity"`
+}
+
 // Receipt is the Receipt schema.
 type Receipt struct {
-	ID              shared.ReceiptID `json:"id"`
-	ReceivedAt      time.Time        `json:"receivedAt"`
-	Entries         []ReceiptEntry   `json:"entries"`
-	CompletedOrders []OrderRef       `json:"completedOrders"`
-	BackToBuy       []BackToBuy      `json:"backToBuy"`
+	ID              shared.ReceiptID      `json:"id"`
+	ReceivedAt      time.Time             `json:"receivedAt"`
+	Entries         []ReceiptEntry        `json:"entries"`
+	RestockEntries  []ReceiptRestockEntry `json:"restockEntries"`
+	ToStock         []ToStock             `json:"toStock"`
+	CompletedOrders []OrderRef            `json:"completedOrders"`
+	BackToBuy       []BackToBuy           `json:"backToBuy"`
 }
 
 // NewReceipt maps a saved receipt. It has no cost field, for any role.
@@ -291,6 +407,13 @@ func NewReceipt(v apppurchasing.ReceiptView) Receipt {
 	out := Receipt{
 		ID: v.ID, ReceivedAt: v.ReceivedAt.UTC(), Entries: make([]ReceiptEntry, 0, len(v.Entries)),
 		CompletedOrders: make([]OrderRef, 0, len(v.CompletedOrders)), BackToBuy: make([]BackToBuy, 0, len(v.BackToBuy)),
+		RestockEntries: make([]ReceiptRestockEntry, 0, len(v.RestockEntries)), ToStock: make([]ToStock, 0, len(v.ToStock)),
+	}
+	for _, e := range v.RestockEntries {
+		out.RestockEntries = append(out.RestockEntries, ReceiptRestockEntry{LineID: e.Line, StockItemID: e.StockItem, Name: e.Name, Check: e.Check})
+	}
+	for _, s := range v.ToStock {
+		out.ToStock = append(out.ToStock, ToStock{StockItemID: s.StockItem, Name: s.Name, Quantity: s.Quantity})
 	}
 	for _, e := range v.Entries {
 		out.Entries = append(out.Entries, ReceiptEntry{

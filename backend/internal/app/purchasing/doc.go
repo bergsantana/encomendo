@@ -11,6 +11,13 @@
 // bought item goes back to the order context through the same port, in the
 // caller's transaction, so the lines and the order commit together.
 //
+// Restock lines (ADR 0032) go through the same flow: "Repor estoque" adds a
+// pending line for the stock item's main supplier, Send puts it on a pedido
+// de compra with the order lines, and receiving it writes the stock through
+// the Stock port in the same transaction ("Tudo certo") or buys it again
+// ("Com defeito"). A line flagged "Avisar o fornecedor" may be kept in stock
+// instead of going back to its order ("Guardar no estoque").
+//
 // Rules this package enforces:
 //   - a purchase goes out only after the deposit, unless the store buys
 //     before it (the order context decides which items are to buy);

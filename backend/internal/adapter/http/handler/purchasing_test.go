@@ -9,8 +9,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
+	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -18,6 +20,7 @@ import (
 
 var (
 	puPick    = fmt.Sprintf(`{"supplierId":%q,"orderItemIds":[%q]}`, puSupplier.String(), orItem.String())
+	puRestock = fmt.Sprintf(`{"stockItemId":%q,"quantity":6}`, stStockItem.String())
 	puReceive = fmt.Sprintf(`{"entries":[{"lineId":%q,"check":"ok"},{"orderItemId":%q,"check":"defective","note":"Rasgado","photoKeys":["t/x/receipts/y"]}],`+
 		`"invoicePhotoKeys":["t/x/receipts/z"]}`, puLine.String(), orKitItem.String())
 )
@@ -54,6 +57,8 @@ func puOps() []puOp {
 		{"POST " + base + "/notices/{lineId}/resolve", "", 204},
 		{"GET " + base + "/orders/{orderId}/lines", "", 200},
 		{"GET " + base + "/today", "", 200},
+		{"POST " + base + "/restock-lines", puRestock, 201},
+		{"DELETE " + base + "/restock-lines/{lineId}", "", 204},
 	}
 }
 
@@ -61,8 +66,8 @@ func TestPurchasing_ServesEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := puOps()
-	if len(ops) != 16 {
-		t.Fatalf("%d operations listed, the tag purchasing has 16", len(ops))
+	if len(ops) != 18 {
+		t.Fatalf("%d operations listed, the tag purchasing has 18", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {
@@ -149,6 +154,17 @@ func TestPurchasing_ProblemCodes(t *testing.T) {
 		{"receipt: a line already received", "POST receipts", purchasing.ErrLineClosed, 409, respond.CodeLineClosed},
 		{"receipt: a photo that was never uploaded", "POST receipts", fmt.Errorf("photo: %w", purchasing.ErrPhotoKey), 400, respond.CodePhotoNotUploaded},
 		{"resolve: no longer a notice", "POST notices/{lineId}/resolve", purchasing.ErrLineClosed, 409, respond.CodeLineClosed},
+		{"restock: one already pending", "POST restock-lines", apppurchasing.ErrRestockPending, 409, respond.CodeRestockPending},
+		{"restock: no main supplier", "POST restock-lines", apppurchasing.ErrNoMainSupplier, 409, respond.CodeNoMainSupplier},
+		{"restock: Estoque off", "POST restock-lines", appinventory.ErrStockDisabled, 409, respond.CodeStockDisabled},
+		{"restock: unknown item de estoque", "POST restock-lines", inventory.ErrStockItemNotFound, 404, respond.CodeNotFound},
+		{"restock: the replay of a sent line", "POST restock-lines", purchasing.ErrLineClosed, 409, respond.CodeLineClosed},
+		{"restock: the key was used for another request", "POST restock-lines", appshared.ErrIdempotencyKeyReused, 422, respond.CodeIdempotencyKeyReused},
+		{"remove restock: already sent", "DELETE restock-lines/{lineId}", purchasing.ErrLineClosed, 409, respond.CodeLineClosed},
+		{"remove restock: unknown line", "DELETE restock-lines/{lineId}", purchasing.ErrLineNotFound, 404, respond.CodeNotFound},
+		{"remove restock: not purchase:write", "DELETE restock-lines/{lineId}", shared.ErrForbidden, 403, respond.CodeForbidden},
+		{"receipt: keep in stock where it cannot be", "POST receipts", apppurchasing.ErrCannotKeepInStock, 409, respond.CodeCannotKeepInStock},
+		{"receipt: Estoque off for a restock line", "POST receipts", appinventory.ErrStockDisabled, 409, respond.CodeStockDisabled},
 		{"to buy: forbidden", "GET to-buy", shared.ErrForbidden, 403, respond.CodeForbidden},
 		{"to buy: the store is down", "GET to-buy", shared.ErrUnavailable, 503, respond.CodeNotReady},
 	}
@@ -184,7 +200,7 @@ func TestPurchasing_ProblemCodes(t *testing.T) {
 func TestPurchasing_IdempotencyKey(t *testing.T) {
 	t.Parallel()
 
-	for _, op := range []puOp{puOps()[3], puOps()[11]} {
+	for _, op := range []puOp{puOps()[3], puOps()[11], puOps()[16]} {
 		t.Run(op.pattern, func(t *testing.T) {
 			t.Parallel()
 
@@ -211,6 +227,8 @@ func TestPurchasing_IdempotencyKey(t *testing.T) {
 			case apppurchasing.SendInput:
 				key = in.Idempotency.Key
 			case apppurchasing.ReceiptInput:
+				key = in.Idempotency.Key
+			case apppurchasing.RestockInput:
 				key = in.Idempotency.Key
 			}
 			if key != "key-1" {
@@ -258,6 +276,12 @@ func TestPurchasing_RefusesBadBodies(t *testing.T) {
 		{"in transit with version zero", "POST", puPaths.Replace(base + "/supplier-orders/{supplierOrderId}/in-transit"), `{"version":0}`, "version"},
 		{"paid prices with no prices", "PUT", puPaths.Replace(base + "/supplier-orders/{supplierOrderId}/paid-prices"), `{"version":1,"prices":[]}`, "prices"},
 		{"paid prices without cents", "PUT", puPaths.Replace(base + "/supplier-orders/{supplierOrderId}/paid-prices"), fmt.Sprintf(`{"version":1,"prices":[{"lineId":%q}]}`, line), "prices[0].cents"},
+		{"restock without an item de estoque", "POST", base + "/restock-lines", `{"quantity":2}`, "stockItemId"},
+		{"restock with a bad item de estoque id", "POST", base + "/restock-lines", `{"stockItemId":"x","quantity":2}`, "stockItemId"},
+		{"restock without a quantity", "POST", base + "/restock-lines", fmt.Sprintf(`{"stockItemId":%q}`, stStockItem.String()), "quantity"},
+		{"restock with quantity zero", "POST", base + "/restock-lines", fmt.Sprintf(`{"stockItemId":%q,"quantity":0}`, stStockItem.String()), "quantity"},
+		{"restock with too many units", "POST", base + "/restock-lines", fmt.Sprintf(`{"stockItemId":%q,"quantity":10000}`, stStockItem.String()), "quantity"},
+		{"send with a bad restock line id", "POST", base + "/supplier-orders", fmt.Sprintf(`{"supplierId":%q,"orderItemIds":[],"restockLineIds":["x"]}`, puSupplier.String()), "restockLineIds[0]"},
 		{"photo upload without a content type", "POST", base + "/receipt-photo-uploads", `{}`, "contentType"},
 		{"receipt without entries", "POST", base + "/receipts", `{}`, "entries"},
 		{"receipt entry with both targets", "POST", base + "/receipts", fmt.Sprintf(`{"entries":[{"lineId":%q,"orderItemId":%q,"check":"ok"}]}`, line, item), "entries[0]"},
@@ -295,6 +319,48 @@ func TestPurchasing_PassesTheInputsOn(t *testing.T) {
 		in := f.uc.got.(apppurchasing.SendInput)
 		if in.Supplier != puSupplier || len(in.OrderItems) != 1 || in.OrderItems[0] != orItem {
 			t.Errorf("input = %+v", in)
+		}
+	})
+	t.Run("send with restock lines", func(t *testing.T) {
+		t.Parallel()
+		f := newPuFixture(t)
+		body := fmt.Sprintf(`{"supplierId":%q,"orderItemIds":[],"restockLineIds":[%q]}`, puSupplier.String(), puRestockLine.String())
+		for _, path := range []string{"/api/v1/admin/purchasing/supplier-orders", "/api/v1/admin/purchasing/supplier-orders/preview"} {
+			if rec := f.call(t, "POST", path, body); rec.Code != 200 && rec.Code != 201 {
+				t.Fatalf("%s answered %d %s", path, rec.Code, rec.Body.String())
+			}
+			var pick apppurchasing.PickInput
+			switch in := f.uc.got.(type) {
+			case apppurchasing.SendInput:
+				pick = in.PickInput
+			case apppurchasing.PickInput:
+				pick = in
+			}
+			if pick.Supplier != puSupplier || len(pick.OrderItems) != 0 || len(pick.RestockLines) != 1 || pick.RestockLines[0] != puRestockLine {
+				t.Errorf("%s input = %+v, want only the restock line", path, pick)
+			}
+		}
+	})
+	t.Run("restock line", func(t *testing.T) {
+		t.Parallel()
+		f := newPuFixture(t)
+		f.call(t, "POST", "/api/v1/admin/purchasing/restock-lines", puRestock)
+		if in := f.uc.got.(apppurchasing.RestockInput); in.StockItem != stStockItem || in.Quantity != 6 {
+			t.Errorf("input = %+v", in)
+		}
+		f.call(t, "DELETE", "/api/v1/admin/purchasing/restock-lines/"+puRestockLine.String(), "")
+		if id := f.uc.got.(shared.PurchaseLineID); id != puRestockLine {
+			t.Errorf("removed %v, want the restock line", id)
+		}
+	})
+	t.Run("keep in stock", func(t *testing.T) {
+		t.Parallel()
+		f := newPuFixture(t)
+		body := fmt.Sprintf(`{"entries":[{"lineId":%q,"check":"ok","keepInStock":true},{"lineId":%q,"check":"ok"}]}`, puLine.String(), puLine2.String())
+		f.call(t, "POST", "/api/v1/admin/purchasing/receipts", body)
+		in := f.uc.got.(apppurchasing.ReceiptInput)
+		if len(in.Entries) != 2 || !in.Entries[0].KeepInStock || in.Entries[1].KeepInStock {
+			t.Errorf("input = %+v, want keepInStock on the first entry only", in.Entries)
 		}
 	})
 	t.Run("promised date", func(t *testing.T) {

@@ -20,6 +20,14 @@
 //   - A defect needs a note of 1 to 500 characters. A receipt holds 1 to 200
 //     entries, one per line, up to 4 invoice photos and up to 2 photos per
 //     entry.
+//   - A restock line buys for the stock, not for an order (ADR 0032). It is
+//     the one line stored before it is sent: pending, with a stock item and
+//     no supplier order, one per stock item, until Send moves it onto a
+//     pedido de compra or it is received at the counter. It is 1 to 9999
+//     units where an order line is 1 to 99, never a notice, and a defect
+//     adds its quantity to the pending line of the stock item (the only
+//     quantity that ever changes). It is removed by cancelling it, never by
+//     deleting it.
 //   - A notice is an open line whose order was cancelled, whose item was
 //     removed, or whose quantity or choices changed. It is read, never
 //     stored.

@@ -18,6 +18,10 @@ type LineStatus string
 
 // The line statuses.
 const (
+	// LinePending: a restock line waiting in "A comprar", on no supplier
+	// order yet (ADR 0032). An order's items wait in the order context, so
+	// only a restock line is ever pending.
+	LinePending LineStatus = "pending"
 	// LineSent: the supplier order was sent and nothing came back yet.
 	LineSent LineStatus = "sent"
 	// LineInTransit: the supplier said it is on its way.
@@ -34,10 +38,10 @@ const (
 // transit. Only open lines are received, redated or become notices.
 func (s LineStatus) Open() bool { return s == LineSent || s == LineInTransit }
 
-// Valid reports whether s is one of the five statuses.
+// Valid reports whether s is one of the six statuses.
 func (s LineStatus) Valid() bool {
 	switch s {
-	case LineSent, LineInTransit, LineReceived, LineDefective, LineCancelled:
+	case LinePending, LineSent, LineInTransit, LineReceived, LineDefective, LineCancelled:
 		return true
 	default:
 		return false
@@ -53,6 +57,8 @@ const (
 	CancelUndone CancelReason = "undone"
 	// CancelResolved: the line was a notice and the owner marked it resolved.
 	CancelResolved CancelReason = "resolved"
+	// CancelRemoved: a pending restock line was removed from "A comprar".
+	CancelRemoved CancelReason = "removed"
 )
 
 // Check is the result of looking at what arrived. Its values equal
@@ -79,28 +85,50 @@ type Choice struct {
 	Name, Label string
 }
 
-// Item is what a line buys, copied from the order item when it is sent. It
-// has no field for the client's name, phone, address or order number, so no
-// caller can put one in a supplier message.
+// Quantity bounds: an order line buys 1 to 99 of an order item, a restock
+// line 1 to 9999 for the stock (the purchase_lines CHECK, 0017).
+const (
+	maxOrderQuantity   = 99
+	maxRestockQuantity = 9999
+)
+
+// Item is what a line buys, copied from the order item when it is sent, or
+// from the stock item for a restock line. It has no field for the client's
+// name, phone, address or order number, so no caller can put one in a
+// supplier message.
+//
+// An item is for an order (Order, and OrderItem until it is removed) or for
+// the stock (StockItem), never both.
 type Item struct {
 	Order       shared.OrderID
-	OrderItem   shared.OrderItemID // zero once removed from the order
+	OrderItem   shared.OrderItemID // zero once removed from the order, and for a restock line
+	StockItem   shared.StockItemID // set for a restock line only
 	CatalogItem shared.ItemID
 	Name        string
-	Quantity    int // 1..99
+	Quantity    int // 1..99; 1..9999 for a restock line
 	Choices     []Choice
 }
+
+// Restock reports whether the item is bought for the stock.
+func (it Item) Restock() bool { return !it.StockItem.IsZero() }
 
 // validate checks an item for a new line. A stored line may have lost its
 // order item, so only a new one needs it.
 func (it Item) validate(field string, needOrderItem bool) error {
-	if it.Order.IsZero() || it.CatalogItem.IsZero() || (needOrderItem && it.OrderItem.IsZero()) {
+	if it.CatalogItem.IsZero() || it.Restock() == !it.Order.IsZero() ||
+		(it.Restock() && !it.OrderItem.IsZero()) || (!it.Restock() && needOrderItem && it.OrderItem.IsZero()) {
 		return fmt.Errorf("item %q: %w", it.Name, errMissing)
 	}
 	if strings.TrimSpace(it.Name) == "" {
 		return fieldError(field+".name", msgItemName)
 	}
-	if it.Quantity < 1 || it.Quantity > 99 {
+	if it.Restock() {
+		if it.Quantity < 1 || it.Quantity > maxRestockQuantity {
+			return fieldError(field+".quantity", msgRestockQuantity)
+		}
+		return nil
+	}
+	if it.Quantity < 1 || it.Quantity > maxOrderQuantity {
 		return fieldError(field+".quantity", msgQuantity)
 	}
 	return nil
@@ -141,8 +169,11 @@ type Line struct {
 // ID returns the line's id.
 func (l Line) ID() shared.PurchaseLineID { return l.id }
 
+// Restock reports whether the line buys for the stock, not for an order.
+func (l Line) Restock() bool { return l.item.Restock() }
+
 // SupplierOrder returns the supplier order the line is on; zero for a line
-// received at the counter.
+// received at the counter and for a pending restock line.
 func (l Line) SupplierOrder() shared.SupplierOrderID { return l.supplierOrder }
 
 // Supplier returns the supplier the item was bought from.
@@ -259,7 +290,8 @@ func (l Line) Record() LineRecord {
 // RestoreLine rebuilds a stored line. It returns ErrInvalidRecord for a
 // row that no rule could have written: a missing id, an unknown status, a
 // cancelled line with no reason, a received one with no day, a defect with
-// no note.
+// no note, a pending line that is not a restock line or sits on a supplier
+// order.
 func RestoreLine(r LineRecord) (Line, error) {
 	bad := func(why string) (Line, error) {
 		return Line{}, fmt.Errorf("line %v: %s: %w", r.ID, why, ErrInvalidRecord)
@@ -267,6 +299,10 @@ func RestoreLine(r LineRecord) (Line, error) {
 	switch {
 	case r.ID.IsZero() || r.Supplier.IsZero():
 		return bad("missing id or supplier")
+	case r.Status == LinePending && (!r.Item.Restock() || !r.SupplierOrder.IsZero()):
+		return bad("pending without a stock item, or on a supplier order")
+	case r.CancelReason == CancelRemoved && !r.Item.Restock():
+		return bad("an order line removed")
 	case r.Item.validate("item", false) != nil:
 		return bad("invalid item")
 	case !r.Status.Valid():

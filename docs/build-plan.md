@@ -26,10 +26,10 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 3.5 | Android shell | 4 | 6 | In progress: ADR 0029 accepted, every existing admin screen at phone size, and the Capacitor shell built; the release-build check and the device walkthrough remain |
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
-| 6 | Inventory and production | 2 | 9 | Planned: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18) and ADR 0032; the outbox relay moved to milestone 8 |
+| 6 | Inventory and production | 5 | 9 | In progress: the domain, migrations, app layer and every M6 endpoint are merged, with the Estoque screen; the worker, Produção and the M6 parts of the other screens are next (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 0 | 13 | Not started |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **92** | **128** | **about 72%** (71.9%) |
+|   | **All milestones** | **95** | **128** | **about 74%** (74.2%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -266,10 +266,10 @@ Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR
 
 - [x] `domain/inventory` (stock item, append-only movements, reservation) and `domain/production` (job, stage, capacity, assignment) (steps 6.2–6.4: the capacity plan in `domain/schedule/capacity.go`, the stock and board paths in `domain/order`, "Separa o estoque" in `domain/catalog`)
 - [x] Inventory and production migrations, with RLS and tests (step 6.5: `0017_inventory`, `0018_production`, `0019_worker`; stock and production tables staff-only, `order_item_progress`, `order_alert_marks` and `daily_checks` under `system_or_staff`, the `encomendo_platform` role's store list; `test/integration/rls/m6_tables_test.go`)
-- [ ] `app/inventory` (receive, adjust, reserve, release, low-stock alerts) and `app/production` (start job, complete stage, assign, weekly capacity)
-- [ ] `adapter/inproc/stock_reserver.go` implementing `order.StockReserver`
+- [x] `app/inventory` (receive, adjust, reserve, release, low-stock alerts) and `app/production` (start job, complete stage, assign, weekly capacity) (steps 6.7–6.9: restock lines and receiving into stock in `app/purchasing`; repositories and contract suites in 6.10)
+- [x] `adapter/inproc/stock_reserver.go` implementing `order.StockReserver` (steps 6.6, 6.11; the `stockports` contract runs over the fake, the adapter and Postgres)
 - [ ] `cmd/worker`: the daily Pode atrasar / Atrasada check, as order history entries (reworded 2026-11-28: the outbox relay moved to milestone 8, ADR 0032)
-- [ ] HTTP handlers and OpenAPI; Produção and Estoque hidden when the tenant setting is off
+- [x] HTTP handlers and OpenAPI; Produção and Estoque hidden when the tenant setting is off (step 6.11: every M6 operation served, `stock_disabled` / `production_disabled` when off; e2e in `test/e2e/stock_test.go` and `restock_test.go`)
 
 ### Web
 

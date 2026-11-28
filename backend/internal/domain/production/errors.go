@@ -48,6 +48,24 @@ var (
 	errMissing = errors.New("production: a required argument is missing")
 )
 
+// StageInUseError is the error of a stage list that leaves out a stage that
+// holds jobs: it names the first such stage, so the owner reads "A etapa
+// Corte tem trabalhos". It matches ErrStageInUse, and so shared.ErrInvalid,
+// and is a *shared.ValidationError on "stages".
+type StageInUseError struct {
+	Stage shared.StageID
+	Name  string
+}
+
+// Error implements error.
+func (e *StageInUseError) Error() string { return ErrStageInUse.Error() }
+
+// Unwrap lets errors.Is find ErrStageInUse and errors.As the field error on
+// "stages" with the owner's message.
+func (e *StageInUseError) Unwrap() []error {
+	return []error{ErrStageInUse, shared.NewValidationError(shared.FieldError{Field: "stages", Message: fmt.Sprintf(msgStageInUse, e.Name)})}
+}
+
 // fieldRefusal is a sentinel error that is also a ValidationError on one
 // field, so callers match the rule with errors.Is and the HTTP adapter
 // still answers invalid with the field's pt-BR message.

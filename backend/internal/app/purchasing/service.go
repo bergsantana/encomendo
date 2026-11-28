@@ -15,9 +15,12 @@ import (
 // idempotencyTTL is how long a key is remembered (ADR 0030).
 const idempotencyTTL = 24 * time.Hour
 
-// Deps are the Service's ports. Every one is required. Purchasing
-// publishes no events in milestone 5, so there is no publisher.
+// Deps are the Service's ports. Every one is required but Stock.
+// Purchasing publishes no events, so there is no publisher.
 type Deps struct {
+	// Stock is Estoque. Nil means it is not wired yet: no restock line can
+	// be made and "Guardar no estoque" is never offered.
+	Stock       Stock
 	Repo        Repository
 	Orders      OrderItems
 	Suppliers   Suppliers
@@ -75,12 +78,13 @@ func owner(by shared.Principal) bool { return identity.SeesCosts(by.Role()) }
 // orderFacts are the orders purchasing read for one call, by id.
 type orderFacts map[shared.OrderID]OrderFacts
 
-// facts reads the orders of ids, each once. An order the store does not
-// have is an error matching shared.ErrNotFound.
+// facts reads the orders of ids, each once; a zero id (the line of a
+// restock) names no order and is left out. An order the store does not have
+// is an error matching shared.ErrNotFound.
 func (s *Service) facts(ctx context.Context, ids ...shared.OrderID) (orderFacts, error) {
 	var uniq []shared.OrderID
 	for _, id := range ids {
-		if !slices.Contains(uniq, id) {
+		if !id.IsZero() && !slices.Contains(uniq, id) {
 			uniq = append(uniq, id)
 		}
 	}

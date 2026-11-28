@@ -30,7 +30,8 @@ var (
 	// matches shared.ErrNotFound.
 	ErrLineNotFound = fmt.Errorf("purchasing: line not found: %w", shared.ErrNotFound)
 	// ErrLineClosed means the line is no longer open (received, defective
-	// or cancelled), so the change is refused. It matches shared.ErrConflict.
+	// or cancelled), so the change is refused; for a restock line it also
+	// means it is no longer pending. It matches shared.ErrConflict.
 	ErrLineClosed = fmt.Errorf("purchasing: line closed: %w", shared.ErrConflict)
 	// ErrDateInPast means a promised date is before today in the store's
 	// time zone. It is also a *shared.ValidationError on "date" or
@@ -86,24 +87,25 @@ func fieldError(field, message string) error {
 // pt-BR field messages, from docs/product/design-document.md (Milestone 5
 // screens).
 const (
-	msgNoLines       = "Escolha ao menos um item."
-	msgPickedTwice   = "Este item já está na lista."
-	msgQuantity      = "Use uma quantidade de 1 a 99."
-	msgItemName      = "Informe o nome do item."
-	msgSupplierName  = "Informe o nome do fornecedor."
-	msgReceiptPhotos = "Use até 20 fotos por recebimento."
-	msgNegative      = "Use um valor de zero ou mais."
-	msgAmountTooHigh = "Use um valor de até R$ 1.000.000.000,00."
-	msgDateFromToday = "Escolha uma data a partir de hoje."
-	msgDateRequired  = "Informe a data."
-	msgNoEntries     = "Marque ao menos um item como recebido."
-	msgTooManyLines  = "Use até 200 itens por recebimento."
-	msgLineTwice     = "Este item já está no recebimento."
-	msgCheck         = "Escolha Tudo certo ou Com defeito."
-	msgDefectNote    = "Descreva o defeito em até 500 caracteres."
-	msgInvoicePhotos = "Use até 4 fotos da nota."
-	msgEntryPhotos   = "Use até 2 fotos por item."
-	msgPhoto         = "Use uma foto JPEG, PNG ou WebP de até 10 MB."
+	msgNoLines         = "Escolha ao menos um item."
+	msgPickedTwice     = "Este item já está na lista."
+	msgQuantity        = "Use uma quantidade de 1 a 99."
+	msgRestockQuantity = "Use uma quantidade de 1 a 9999."
+	msgItemName        = "Informe o nome do item."
+	msgSupplierName    = "Informe o nome do fornecedor."
+	msgReceiptPhotos   = "Use até 20 fotos por recebimento."
+	msgNegative        = "Use um valor de zero ou mais."
+	msgAmountTooHigh   = "Use um valor de até R$ 1.000.000.000,00."
+	msgDateFromToday   = "Escolha uma data a partir de hoje."
+	msgDateRequired    = "Informe a data."
+	msgNoEntries       = "Marque ao menos um item como recebido."
+	msgTooManyLines    = "Use até 200 itens por recebimento."
+	msgLineTwice       = "Este item já está no recebimento."
+	msgCheck           = "Escolha Tudo certo ou Com defeito."
+	msgDefectNote      = "Descreva o defeito em até 500 caracteres."
+	msgInvoicePhotos   = "Use até 4 fotos da nota."
+	msgEntryPhotos     = "Use até 2 fotos por item."
+	msgPhoto           = "Use uma foto JPEG, PNG ou WebP de até 10 MB."
 )
 
 // maxAmountCents is the largest cost or price paid a line takes: the

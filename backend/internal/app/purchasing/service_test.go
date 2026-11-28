@@ -80,6 +80,11 @@ func useCasesOf(w *world, svc apppurchasing.UseCases, sent apppurchasing.Supplie
 		{"ResolveNotice", purchase, func(ctx context.Context) error { return svc.ResolveNotice(ctx, line) }},
 		{"OrderLines", reading, func(ctx context.Context) error { _, err := svc.OrderLines(ctx, ord); return err }},
 		{"Today", purchase, func(ctx context.Context) error { _, err := svc.Today(ctx); return err }},
+		{"AddRestockLine", purchase, func(ctx context.Context) error {
+			_, err := svc.AddRestockLine(ctx, apppurchasing.RestockInput{StockItem: shared.StockItemID(w.ids.NewID()), Quantity: 1, Idempotency: w.key()})
+			return err
+		}},
+		{"RemoveRestockLine", purchase, func(ctx context.Context) error { return svc.RemoveRestockLine(ctx, line) }},
 	}
 }
 
@@ -88,8 +93,8 @@ func TestService_EveryUseCaseChecksItsPermission(t *testing.T) {
 	s := sendTwo(w, w.owner)
 	_, toBuy := w.order(240, bought{name: "Pedal", qty: 1})
 	calls := useCasesOf(w, w.svc, s.view, toBuy[0], s.order1)
-	if len(calls) != 16 {
-		t.Fatalf("%d use cases in the table, want the 16 of UseCases", len(calls))
+	if len(calls) != 18 {
+		t.Fatalf("%d use cases in the table, want the 18 of UseCases", len(calls))
 	}
 	client, err := shared.NewClientPrincipal(shared.ClientAccountID(w.ids.NewID()))
 	if err != nil {

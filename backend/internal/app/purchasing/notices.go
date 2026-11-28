@@ -43,15 +43,26 @@ func (s *Service) noticesAmong(ctx context.Context, open []StoredLine) ([]notice
 	}
 	var out []notice
 	for _, sl := range open {
-		l, err := purchasing.RestoreLine(sl.LineRecord)
+		reason, ok, err := noticeReason(sl, f)
 		if err != nil {
-			return nil, fmt.Errorf("restore line %s: %w", sl.ID, err)
+			return nil, err
 		}
-		if reason, ok := purchasing.NoticeOf(l, sideOf(l, f[sl.Item.Order])); ok {
+		if ok {
 			out = append(out, notice{line: sl, reason: reason, orderNumber: f[sl.Item.Order].Number})
 		}
 	}
 	return out, nil
+}
+
+// noticeReason says why the open line sl is no longer needed by the order
+// facts f, and false when it still is. A restock line never is a notice.
+func noticeReason(sl StoredLine, f orderFacts) (purchasing.NoticeReason, bool, error) {
+	l, err := purchasing.RestoreLine(sl.LineRecord)
+	if err != nil {
+		return "", false, fmt.Errorf("restore line %s: %w", sl.ID, err)
+	}
+	reason, ok := purchasing.NoticeOf(l, sideOf(l, f[sl.Item.Order]))
+	return reason, ok, nil
 }
 
 // Notices lists the sent lines the store no longer needs, each with a

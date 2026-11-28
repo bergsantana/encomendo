@@ -21,10 +21,11 @@ import (
 // Constraints whose violation means more than "already exists" (0016).
 const (
 	openItemIndex     = "purchase_lines_open_item_idx"
+	pendingRestockKey = "purchase_lines_one_pending_restock"
 	receiptLineKey    = "receipt_lines_tenant_id_line_id_key"
 	receiptPhotoKey   = "receipt_photos_object_key_key"
 	receiptPhotoPK    = "receipt_photos_pkey"
-	purchaseLineCols  = "pl.tenant_id, pl.id, pl.supplier_order_id, pl.supplier_id, pl.order_id, pl.order_item_id, pl.catalog_item_id, pl.name, pl.quantity, pl.choices, pl.status, pl.promised_date, pl.check_note, pl.cancel_reason, pl.received_on, pl.position"
+	purchaseLineCols  = "pl.tenant_id, pl.id, pl.supplier_order_id, pl.supplier_id, pl.order_id, pl.order_item_id, pl.stock_item_id, pl.catalog_item_id, pl.name, pl.quantity, pl.choices, pl.status, pl.promised_date, pl.check_note, pl.cancel_reason, pl.received_on, pl.position"
 	purchaseLineJoins = `purchase_lines pl
 		LEFT JOIN purchase_line_costs c ON c.tenant_id = pl.tenant_id AND c.line_id = pl.id
 		LEFT JOIN supplier_orders so ON so.tenant_id = pl.tenant_id AND so.id = pl.supplier_order_id`
@@ -69,7 +70,8 @@ func begin(ctx context.Context) (*gorm.DB, error) {
 }
 
 // wrapPurchasing maps the unique violations purchasing gives a name to:
-// a second open line for an item is apppurchasing.ErrOpenLine, a line in two
+// a second open line for an item is apppurchasing.ErrOpenLine, a second
+// pending restock line for a stock item is apppurchasing.ErrRestockPending, a line in two
 // receipts is purchasing.ErrLineClosed, and a photo key already stored
 // matches catalog.ErrPhotoNotUploaded as well as shared.ErrConflict (the
 // upload was promoted by the first receipt and is gone). Any other error is
@@ -80,6 +82,8 @@ func wrapPurchasing(doing string, err error) error {
 		switch pgErr.ConstraintName {
 		case openItemIndex:
 			return fmt.Errorf("%s: %w (%w)", doing, apppurchasing.ErrOpenLine, err)
+		case pendingRestockKey:
+			return fmt.Errorf("%s: %w (%w)", doing, apppurchasing.ErrRestockPending, err)
 		case receiptLineKey:
 			return fmt.Errorf("%s: %w: %w", doing, purchasing.ErrLineClosed, err)
 		case receiptPhotoKey, receiptPhotoPK:
@@ -141,16 +145,48 @@ func (*Purchasing) InsertSupplierOrder(ctx context.Context, o *purchasing.Suppli
 	if err := db.Create(&head).Error; err != nil {
 		return wrapPurchasing("insert supplier order", err)
 	}
-	rows := make([]models.PurchaseLine, len(rec.Lines))
+	var rows []models.PurchaseLine
 	for i, l := range rec.Lines {
-		if rows[i], err = models.PurchaseLineFromRecord(o.Tenant(), l, i); err != nil {
+		if l.Item.Restock() {
+			if err := sendPending(db, rec, l, i); err != nil {
+				return err
+			}
+			continue
+		}
+		row, err := models.PurchaseLineFromRecord(o.Tenant(), l, i)
+		if err != nil {
 			return err
 		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		return nil
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		return wrapPurchasing("insert purchase lines", err)
 	}
 	return copyCosts(db, o.Tenant(), rows)
+}
+
+// sendPending moves a pending restock line onto the new supplier order, as
+// its position-th line. It keeps the cost copied when the line was added. A
+// line that is gone, no longer pending (sent or removed by someone else
+// first) or another supplier's is apppurchasing.ErrOpenLine.
+func sendPending(db *gorm.DB, rec purchasing.Record, l purchasing.LineRecord, position int) error {
+	res := db.Table("purchase_lines").
+		Where(`tenant_id = ? AND id = ? AND supplier_id = ? AND stock_item_id IS NOT NULL AND status = 'pending'`,
+			rec.Tenant.String(), l.ID.String(), rec.Supplier.String()).
+		Updates(map[string]any{
+			"supplier_order_id": rec.ID.String(), "status": string(purchasing.LineSent), "position": position,
+			"updated_at": gorm.Expr("now()"),
+		})
+	if res.Error != nil {
+		return wrapPurchasing("send a restock line", res.Error)
+	}
+	if res.RowsAffected != 1 {
+		return fmt.Errorf("send restock line %s: %w", l.ID, apppurchasing.ErrOpenLine)
+	}
+	return nil
 }
 
 // copyCosts writes the costs row of each new line: the unit cost of its
@@ -516,6 +552,108 @@ func (*Purchasing) InsertCounterLine(ctx context.Context, tenant shared.TenantID
 		return wrapPurchasing("insert counter line", err)
 	}
 	return copyCosts(db, tenant, []models.PurchaseLine{row})
+}
+
+// InsertRestockLine implements apppurchasing.Repository. The unit cost is
+// copied from the supplier's item in SQL; a supplier no longer linked to the
+// item (a replacement after a change of supplier) leaves it null, in the
+// catalog item's currency.
+func (*Purchasing) InsertRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error {
+	db, err := begin(ctx)
+	if err != nil {
+		return err
+	}
+	rec := l.Record()
+	if rec.Status != purchasing.LinePending || !rec.Item.Restock() || !rec.SupplierOrder.IsZero() {
+		return fmt.Errorf("insert restock line: a new restock line is pending with no supplier order: %w", shared.ErrInvalid)
+	}
+	row, err := models.PurchaseLineFromRecord(tenant, rec, 0)
+	if err != nil {
+		return err
+	}
+	if err := db.Create(&row).Error; err != nil {
+		return wrapPurchasing("insert restock line", err)
+	}
+	res := db.Exec(`INSERT INTO purchase_line_costs (tenant_id, line_id, currency, cost_cents)
+		SELECT pl.tenant_id, pl.id, COALESCE(si.currency, i.currency), si.cost_cents
+		FROM purchase_lines pl
+		JOIN items i ON i.tenant_id = pl.tenant_id AND i.id = pl.catalog_item_id
+		LEFT JOIN supplier_items si ON si.tenant_id = pl.tenant_id AND si.item_id = pl.catalog_item_id AND si.supplier_id = pl.supplier_id
+		WHERE pl.tenant_id = ? AND pl.id = ?`, tenant.String(), rec.ID.String())
+	if res.Error != nil {
+		return wrap("copy the supplier's cost to the restock line", res.Error)
+	}
+	if res.RowsAffected != 1 {
+		return fmt.Errorf("copy the supplier's cost to the restock line: no catalog item: %w", shared.ErrInvalid)
+	}
+	return nil
+}
+
+// RestockLine implements apppurchasing.Repository.
+func (*Purchasing) RestockLine(ctx context.Context, tenant shared.TenantID, id shared.PurchaseLineID) (apppurchasing.StoredLine, error) {
+	db, err := begin(ctx)
+	if err != nil {
+		return apppurchasing.StoredLine{}, err
+	}
+	var rows []models.LineRead
+	err = lineSelect(db).Where("pl.tenant_id = ? AND pl.id = ? AND pl.stock_item_id IS NOT NULL", tenant.String(), id.String()).
+		Scan(&rows).Error
+	if err != nil {
+		return apppurchasing.StoredLine{}, wrap("read a restock line", err)
+	}
+	if len(rows) == 0 {
+		return apppurchasing.StoredLine{}, purchasing.ErrLineNotFound
+	}
+	stored, err := storedOf(rows)
+	if err != nil {
+		return apppurchasing.StoredLine{}, err
+	}
+	return stored[0], nil
+}
+
+// PendingRestockLines implements apppurchasing.Repository.
+func (*Purchasing) PendingRestockLines(ctx context.Context, tenant shared.TenantID) ([]apppurchasing.StoredLine, error) {
+	db, err := begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.LineRead
+	err = lineSelect(db).Where("pl.tenant_id = ? AND pl.status = 'pending'", tenant.String()).
+		Order("pl.created_at, pl.id").Scan(&rows).Error
+	if err != nil {
+		return nil, wrap("read pending restock lines", err)
+	}
+	return storedOf(rows)
+}
+
+// UpdateRestockLine implements apppurchasing.Repository. Only a pending line
+// is written: the trigger of 0017 refuses a quantity change on any other, and
+// this guard answers it as ErrLineClosed before.
+func (*Purchasing) UpdateRestockLine(ctx context.Context, tenant shared.TenantID, l purchasing.Line) error {
+	db, err := begin(ctx)
+	if err != nil {
+		return err
+	}
+	rec := l.Record()
+	res := db.Model(&models.PurchaseLine{}).
+		Where("tenant_id = ? AND id = ? AND stock_item_id IS NOT NULL AND status = 'pending'", tenant.String(), rec.ID.String()).
+		Updates(models.RestockLineUpdate(rec))
+	if res.Error != nil {
+		return wrap("update restock line", res.Error)
+	}
+	if res.RowsAffected == 1 {
+		return nil
+	}
+	var n int64
+	err = db.Table("purchase_lines").Where("tenant_id = ? AND id = ? AND stock_item_id IS NOT NULL", tenant.String(), rec.ID.String()).
+		Count(&n).Error
+	if err != nil {
+		return wrap("find the restock line", err)
+	}
+	if n == 0 {
+		return purchasing.ErrLineNotFound
+	}
+	return fmt.Errorf("update restock line %s: %w", rec.ID, purchasing.ErrLineClosed)
 }
 
 // InsertReceipt implements apppurchasing.Repository. Receipts are
