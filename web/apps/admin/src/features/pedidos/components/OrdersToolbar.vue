@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * OrdersToolbar is the row above the order list: the search box ("Buscar por
- * número ou cliente"), "Só com alerta" and "Novo pedido" (only for roles that
+ * número ou cliente"), "Só com alerta", "Da loja" (orders made on the store page) and "Novo pedido" (only for roles that
  * write orders). Typing waits a moment before asking for a new page; Enter
  * asks at once.
  */
@@ -14,6 +14,7 @@ defineProps<{
 
 const query = defineModel<string>('query', { required: true })
 const alertOnly = defineModel<boolean>('alertOnly', { required: true })
+const storeOnly = defineModel<boolean>('storeOnly', { required: true })
 
 const emit = defineEmits<{
   /** search asks the parent to read the first page again. */
@@ -39,6 +40,12 @@ function searchNow(): void {
 function toggleAlert(event: Event): void {
   if (!(event.target instanceof HTMLInputElement)) return
   alertOnly.value = event.target.checked
+  emit('search')
+}
+
+function toggleStore(event: Event): void {
+  if (!(event.target instanceof HTMLInputElement)) return
+  storeOnly.value = event.target.checked
   emit('search')
 }
 
@@ -68,6 +75,14 @@ onBeforeUnmount(() => clearTimeout(timer))
         @change="toggleAlert"
       >
       Só com alerta
+    </label>
+    <label class="enc-check">
+      <input
+        type="checkbox"
+        :checked="storeOnly"
+        @change="toggleStore"
+      >
+      Da loja
     </label>
     <BaseButton
       v-if="canWrite"

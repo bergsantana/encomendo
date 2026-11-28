@@ -10,11 +10,14 @@
  */
 import type { Address } from '@encomendo/api'
 import { BaseInput, BaseSelect } from '@encomendo/ui'
+import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 
 import AddressFields from '../../clientes/components/AddressFields.vue'
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
 import { newAddressChoice, type TermsDraft } from '../orderForm'
+
+const { words } = storeToRefs(useWordsStore())
 
 const props = defineProps<{
   /** addresses are the customer's own, to choose from; a customer made with the order has none. */
@@ -124,7 +127,7 @@ function hintDays(days: number | undefined): string | null {
       />
       <BaseInput
         :model-value="terms.assemblyDays"
-        :label="`Dias de ${niche.montagem}`"
+        :label="`Dias de ${words.assembly}`"
         inputmode="numeric"
         :hint="hintDays(defaults?.assemblyDays)"
         :error="errors.assemblyDays ?? null"

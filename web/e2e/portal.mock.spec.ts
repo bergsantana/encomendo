@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test'
+
+import { mockPortal } from './portal-mock'
+
+// Página da loja at desktop size, against `vite preview` with the API mocked
+// (e2e/portal-mock.ts, written from docs/api/openapi.yaml), so this spec runs
+// in CI with no stack. The phone sizes are in phone-portal.mock.spec.ts; the
+// real stack is covered by the milestone 7 close.
+const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
+
+test.describe('Página da loja with the API mocked', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('the owner finds it in the menu and sees the tabs, the address and the preview beside the form', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    const menu = page.getByRole('navigation', { name: 'Menu principal' })
+    await expect(menu.getByRole('link', { name: 'Página da loja', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
+    await expect(page.getByText('altarpm.encomendo.com.br')).toBeVisible()
+    await expect(page.getByText('Fora do ar', { exact: true })).toBeVisible()
+    for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
+
+    // At desktop width the preview sits to the right of the form, at phone width, and there is no "Ver prévia" button.
+    const preview = page.getByRole('region', { name: 'Prévia da página da loja' })
+    await expect(preview.getByText('Kit Scrambler')).toBeVisible()
+    await expect(preview.getByText('Prévia: mostra só o que está marcado No portal.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ver prévia' })).toBeHidden()
+    const form = await page.getByRole('tabpanel').boundingBox()
+    const frame = await preview.locator('.frame').boundingBox()
+    expect(frame?.x ?? 0).toBeGreaterThan((form?.x ?? 0) + (form?.width ?? 0) - 1)
+    expect(frame?.width).toBeGreaterThanOrEqual(390)
+
+    await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('target', '_blank')
+    await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('rel', 'noopener')
+  })
+
+  test('Modelo asks first, then puts the words of the template everywhere', async ({ page }) => {
+    const mock = await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByText('Em uso')).toBeVisible()
+    await page.getByRole('button', { name: 'Usar este modelo' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Usar o modelo Motos?' })
+    await expect(dialog).toContainText('As palavras da loja passam a ser Peças, Moto e Instalação.')
+    await dialog.getByRole('button', { name: 'Voltar' }).click()
+    expect(mock.writes).toHaveLength(0)
+
+    await page.getByRole('button', { name: 'Usar este modelo' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Usar modelo' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Modelo Motos em uso.' })).toBeVisible()
+    expect(mock.writes.map((write) => write.name)).toEqual(['template'])
+  })
+
+  test('Aparência paints the preview with the swatch before saving, then saves it', async ({ page }) => {
+    const mock = await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+    await page.getByRole('tab', { name: 'Aparência' }).click()
+
+    await expect(page.getByRole('radio')).toHaveCount(10)
+    await page.getByLabel('Vinho').check()
+    await expect(page.locator('.screen')).toHaveCSS('--enc-brand', '#7A1F34')
+    expect(mock.writes).toHaveLength(0)
+
+    await page.getByRole('button', { name: 'Salvar' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Página da loja salva.' })).toBeVisible()
+    expect(mock.writes[0]).toMatchObject({ name: 'look', body: { colour: 'vinho', version: 1 } })
+  })
+
+  test('Informações show in the preview as they are typed', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+    await page.getByRole('tab', { name: 'Informações' }).click()
+
+    await page.getByLabel('Descrição curta').fill('Bancos e guidões feitos sob medida')
+    await expect(page.getByRole('region', { name: 'Prévia da página da loja' }).getByText('Bancos e guidões feitos sob medida')).toBeVisible()
+    await page.getByLabel('Horário').fill('x'.repeat(121))
+    await page.getByRole('button', { name: 'Salvar' }).click()
+    await expect(page.getByText('Use até 120 caracteres.')).toBeVisible()
+    await expect(page.getByText('(92) 99123-4567')).toBeVisible()
+  })
+
+  test('Pagamento shows what the server says about the key next to it', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+    await page.getByRole('tab', { name: 'Pagamento' }).click()
+
+    await expect(page.getByText('Prefira uma chave aleatória ou o CNPJ.')).toBeVisible()
+    await page.getByLabel('Tipo').selectOption('cpf')
+    await page.getByLabel('Chave', { exact: true }).fill('123')
+    await page.getByRole('button', { name: 'Salvar' }).click()
+    await expect(page.getByText('Confira o CPF.')).toBeVisible()
+  })
+
+  test('Publicar asks first, then the page is Publicada and can be taken down', async ({ page }) => {
+    const mock = await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Publicar a página da loja?' })
+    await expect(dialog).toContainText('Ela fica aberta para qualquer pessoa em altarpm.encomendo.com.br.')
+    await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Página publicada.' })).toBeVisible()
+    await expect(page.getByText('Publicada', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Tirar do ar', exact: true }).click()
+    const down = page.getByRole('dialog', { name: 'Tirar a página do ar?' })
+    await expect(down).toContainText('Os links de pedidos continuam funcionando.')
+    await down.getByRole('button', { name: 'Tirar do ar', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Página fora do ar.' })).toBeVisible()
+    expect(mock.writes.map((write) => write.name)).toEqual(['publish', 'unpublish'])
+  })
+
+  test('Publicar with nothing marked No portal says so and leads to Catálogo', async ({ page }) => {
+    await mockPortal(page, { nothingPublished: true })
+    await page.goto('/pagina-da-loja')
+
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
+
+    await expect(page.getByRole('alert')).toContainText('Marque ao menos um item ou kit No portal antes de publicar.')
+    await page.getByRole('link', { name: 'Ir para Catálogo' }).click()
+    await expect(page).toHaveURL(/\/catalogo$/)
+  })
+})

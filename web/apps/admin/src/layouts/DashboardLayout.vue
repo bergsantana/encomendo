@@ -3,7 +3,7 @@
  * DashboardLayout is the management shell: menu on the left, page on the
  * right. Menu order follows the product: Hoje · Pedidos · Compras (or Receber
  * itens, for a role that receives but does not buy) · Produção ·
- * Estoque · Catálogo · Clientes · Financeiro. Each feature adds its entry
+ * Estoque · Catálogo · Clientes · Financeiro · Página da loja. Each feature adds its entry
  * when it ships; Produção and Estoque show only when the tenant turns them on.
  * Equipe comes after them, for the roles that manage the team, then
  * Configurações for the owner. The foot of
@@ -25,6 +25,7 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
 import { useStoreFeaturesStore } from '../stores/storeFeatures'
+import { useWordsStore } from '../words'
 
 interface MenuItem {
   label: string
@@ -51,6 +52,7 @@ const items: MenuItem[] = [
   { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read' },
   { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read' },
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
+  { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
   { label: 'Configurações', to: { name: 'settings' }, permission: 'settings:write' },
 ]
@@ -71,11 +73,15 @@ const menu = computed(() =>
 const auth = useAuthStore()
 const { loggingOut, logOutError } = storeToRefs(auth)
 
-// The store's settings, once per store: the menu shows Produção and Estoque only when they are on.
+// The store's settings and niche words, once per store: the menu shows Produção and Estoque only when they are on.
+// The words never block the page: Genérico stands in until they arrive.
+const wordsStore = useWordsStore()
 watch(
   () => session.tenant?.id,
   (id) => {
-    if (id !== undefined) void features.load()
+    if (id === undefined) return
+    void features.load()
+    void wordsStore.load(id)
   },
   { immediate: true },
 )

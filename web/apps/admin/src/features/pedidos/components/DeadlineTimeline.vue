@@ -9,12 +9,15 @@
  * of items with their dates.
  */
 import type { Order } from '@encomendo/api'
+import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 
 import AlertBadge from '../../../components/AlertBadge.vue'
 import { formatCivilDate } from '../../../format'
-import { niche } from '../../../niche'
+import { useWordsStore } from '../../../words'
 import { bandPosition, latestDay } from '../timeline'
+
+const { words } = storeToRefs(useWordsStore())
 
 const props = defineProps<{
   order: Order
@@ -53,7 +56,7 @@ function barWidth(day: string): string {
     <ul class="legend">
       <li>Hoje: <span class="enc-number">{{ formatCivilDate(today) }}</span></li>
       <li>Precisa chegar até: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }}</span></li>
-      <li>{{ niche.montagem }}: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }} a {{ formatCivilDate(order.deliveryDate) }}</span></li>
+      <li>{{ words.assembly }}: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }} a {{ formatCivilDate(order.deliveryDate) }}</span></li>
       <li>Entrega: <span class="enc-number">{{ formatCivilDate(order.deliveryDate) }}</span></li>
     </ul>
 
