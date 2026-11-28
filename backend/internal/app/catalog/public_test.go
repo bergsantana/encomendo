@@ -112,9 +112,12 @@ func TestPublicCatalog_PublishedRowsWithoutInternalData(t *testing.T) {
 }
 
 // forbiddenKeys are the JSON keys no store page value may hold, at any
-// depth (docs/product/design-document.md, System rules; ADR 0025).
+// depth (docs/product/design-document.md, System rules; ADR 0025). The
+// stock and production keys are the store's own workings (ADR 0032; review
+// of milestone 6).
 var forbiddenKeys = []string{
 	"cost", "margin", "productionCost", "supplier", "supplierName", "supplierId", "leadDays", "mainSupplier", "backupSupplier", "atRisk",
+	"splitsStock", "stockEnabled", "productionEnabled", "weeklyCapacity",
 }
 
 // walkKeys calls fn with every object key in v, at any depth.

@@ -7,6 +7,7 @@ import (
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -53,6 +54,7 @@ func Run(t *testing.T, newHarness func(t *testing.T) Harness) {
 		{"Consume takes held units off the shelf, once", case4},
 		{"WriteOff keeps the hold while the shelf covers it, else releases", case5},
 		{"a failed transaction keeps nothing", case6},
+		{"a Visualizador reads what is available but holds nothing", case7},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.run(t, newHarness) })
 	}
@@ -205,4 +207,36 @@ func case6(t *testing.T, newHarness func(t *testing.T) Harness) {
 		t.Error("a rolled back hold was kept")
 	}
 
+}
+
+// case7: Available serves the reads every role makes (an order, the list,
+// Hoje, the board), so a Visualizador may ask it; holding, consuming and
+// writing off stay order writes (review of milestone 6).
+func case7(t *testing.T, newHarness func(t *testing.T) Harness) {
+	h := newHarness(t)
+	ctx := h.Context(t)
+	item := h.NewItem(t, ctx)
+	h.Stock(t, ctx, item, nil, 3)
+	order, items := h.NewOrderItem(t, ctx, 1)
+	staff, ok := authz.PrincipalFrom(ctx)
+	if !ok {
+		t.Fatal("the harness context has no principal")
+	}
+	p, err := shared.NewBackofficePrincipal(staff.UserID(), staff.TenantID(), shared.RoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := authz.WithPrincipal(ctx, p)
+	req := []apporder.StockRequest{{Item: items[0], CatalogItem: item, Quantity: 2}}
+	got := within(viewer, t, h, func(ctx context.Context) ([]bool, error) { return h.Reserver.Available(ctx, req) })
+	if len(got) != 1 || !got[0] {
+		t.Errorf("a Visualizador's Available = %v, want [true]", got)
+	}
+	err = h.Tx.WithinTx(viewer, func(ctx context.Context) error {
+		_, err := h.Reserver.Hold(ctx, order, req)
+		return err
+	})
+	if !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a Visualizador's Hold: err = %v, want forbidden", err)
+	}
 }

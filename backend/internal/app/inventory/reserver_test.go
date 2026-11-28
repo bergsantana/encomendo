@@ -315,3 +315,23 @@ func TestWriteOff_OtherOrdersItemIsLeftAlone(t *testing.T) {
 		t.Errorf("the wrong order's write-off changed the stock: %+v", got)
 	}
 }
+
+// TestAvailable_EveryRoleReadsIt: an order, the list, Hoje and the board
+// ask Available for each role that reads them, a Visualizador included, so
+// it is order:read; holding stays an order write (review of milestone 6).
+func TestAvailable_EveryRoleReadsIt(t *testing.T) {
+	w := newWorld(t)
+	w.entry(w.luva, 3)
+	order, items := w.orderItems(1)
+	got, err := within(w, w.viewer, func(ctx context.Context) ([]bool, error) {
+		return w.svc.Available(ctx, []appinventory.StockRequest{req(items[0], w.luva, 2)})
+	})
+	if err != nil || !equalBools(got, []bool{true}) {
+		t.Errorf("a Visualizador's Available = %v, %v; want [true]", got, err)
+	}
+	if _, err := within(w, w.viewer, func(ctx context.Context) ([]bool, error) {
+		return w.svc.Hold(ctx, order, []appinventory.StockRequest{req(items[0], w.luva, 2)})
+	}); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a Visualizador's Hold: err = %v, want forbidden", err)
+	}
+}

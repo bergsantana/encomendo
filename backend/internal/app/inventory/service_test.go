@@ -83,7 +83,7 @@ func permissionCalls() []call {
 				return w.svc.Available(ctx, []appinventory.StockRequest{req(shared.OrderItemID(w.id()), w.luva, 1)})
 			})
 			return err
-		}, orderWriters},
+		}, reads},
 		{"Hold", func(w *world, who shared.Principal, _ appinventory.StockItemView) error {
 			_, err := within(w, who, func(ctx context.Context) ([]bool, error) { return w.svc.Hold(ctx, shared.OrderID(w.id()), nil) })
 			return err

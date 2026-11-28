@@ -8,7 +8,9 @@ import (
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -84,9 +86,15 @@ func (f *StockReserver) Consumed(item shared.OrderItemID) (consumed, writtenOff 
 }
 
 // enter checks the call runs in a transaction and takes the lock.
-func (f *StockReserver) enter(ctx context.Context) error {
+// enter checks the call as the real reserver does (app/inventory): in a
+// transaction, by a caller with perm. Available is order:read, since every
+// role's order reads ask it; the rest are order writes.
+func (f *StockReserver) enter(ctx context.Context, perm identity.Permission) error {
 	if !sharedfake.InTx(ctx) {
 		return appshared.ErrNoTransaction
+	}
+	if _, err := authz.Require(ctx, perm); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	if f.fail != nil {
@@ -108,7 +116,7 @@ func (f *StockReserver) availableLocked(k stockKey) int {
 
 // Available implements apporder.StockReserver.
 func (f *StockReserver) Available(ctx context.Context, reqs []apporder.StockRequest) ([]bool, error) {
-	if err := f.enter(ctx); err != nil {
+	if err := f.enter(ctx, identity.PermOrderRead); err != nil {
 		return nil, err
 	}
 	defer f.mu.Unlock()
@@ -132,7 +140,7 @@ func (f *StockReserver) Available(ctx context.Context, reqs []apporder.StockRequ
 
 // Hold implements apporder.StockReserver.
 func (f *StockReserver) Hold(ctx context.Context, order shared.OrderID, holds []apporder.StockRequest) ([]bool, error) {
-	if err := f.enter(ctx); err != nil {
+	if err := f.enter(ctx, identity.PermOrderWrite); err != nil {
 		return nil, err
 	}
 	defer f.mu.Unlock()
@@ -164,7 +172,7 @@ func (f *StockReserver) Hold(ctx context.Context, order shared.OrderID, holds []
 
 // Consume implements apporder.StockReserver.
 func (f *StockReserver) Consume(ctx context.Context, order shared.OrderID, items []shared.OrderItemID, _ string) error {
-	if err := f.enter(ctx); err != nil {
+	if err := f.enter(ctx, identity.PermOrderWrite); err != nil {
 		return err
 	}
 	defer f.mu.Unlock()
@@ -183,7 +191,7 @@ func (f *StockReserver) Consume(ctx context.Context, order shared.OrderID, items
 
 // WriteOff implements apporder.StockReserver.
 func (f *StockReserver) WriteOff(ctx context.Context, order shared.OrderID, item shared.OrderItemID, _, _ string) (bool, error) {
-	if err := f.enter(ctx); err != nil {
+	if err := f.enter(ctx, identity.PermOrderWrite); err != nil {
 		return false, err
 	}
 	defer f.mu.Unlock()

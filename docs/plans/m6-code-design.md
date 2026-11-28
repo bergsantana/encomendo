@@ -711,8 +711,9 @@ type UseCases interface {
     SetMinimum(ctx, in MinimumInput) (StockItemView, error)      // inventory:adjust, version
     Today(ctx) (TodayView, error)                                // inventory:adjust; low stock
 }
-// ForOrders is the surface stock_reserver.go wraps (order:write): Available,
-// Hold, Consume, WriteOff. ForPurchasing is the one purchasing_stock.go
+// ForOrders is the surface stock_reserver.go wraps: Available (order:read,
+// since every role's order reads ask it; review of milestone 6), and Hold,
+// Consume, WriteOff (order:write). ForPurchasing is the one purchasing_stock.go
 // wraps (purchase:write or receiving:write): Item (facts and main supplier),
 // Suggest (minimum − available, at least 1), Accepts (a catalog item and
 // choices that may go into stock), Receive (a receipt movement, creating
