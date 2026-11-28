@@ -10,11 +10,10 @@
  */
 import { BaseButton } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { onMounted, watch } from 'vue'
+import { onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { formatLongDay } from '../../../format'
-import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import NeedsYou from '../components/NeedsYou.vue'
 import SummaryCards from '../components/SummaryCards.vue'
 import UpcomingList from '../components/UpcomingList.vue'
@@ -22,14 +21,8 @@ import { useHojeStore } from '../store'
 
 const store = useHojeStore()
 const { today, purchasing, production, lowStock, loading, loadError } = storeToRefs(store)
-const features = useStoreFeaturesStore()
 
 onMounted(() => store.open())
-// The store's settings may arrive after Hoje opened (a reload on this screen): then Produção's and Estoque's parts are read.
-watch(
-  () => [features.productionEnabled, features.stockEnabled],
-  () => void store.refreshExtras(),
-)
 </script>
 
 <template>

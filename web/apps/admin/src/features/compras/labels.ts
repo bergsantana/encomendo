@@ -163,19 +163,22 @@ export function removeRestockQuestion(quantity: number, name: string): string {
 /** restockRemoved is the notice after a restock line was removed from Compras. */
 export const restockRemoved = 'Removido de Compras.'
 
+/** outOfStockBadge is the badge next to the order of a stock item the stock could not give. */
+export const outOfStockBadge = 'Sem estoque'
+
 /** stockBadge is the badge of a restock line in Compras, in place of "Pedido P-0231". */
 export const stockBadge = 'Estoque'
 
 /**
- * receiptStockMessages are the lines a receipt says about the stock. A unit
- * that went into the stock is "entrou no estoque" when it came from a restock
- * line checked ok, and "guardado no estoque" otherwise (an item kept with
- * "Guardar no estoque"); a defective restock line "voltou para Compras".
+ * receiptStockMessages are the lines a receipt says about the stock. Each
+ * entry of `toStock` says where it came from: `kept` is an item kept with
+ * "Guardar no estoque" ("guardado no estoque"), otherwise it is a restock line
+ * checked ok ("entrou no estoque"). A defective restock line "voltou para
+ * Compras".
  */
 export function receiptStockMessages(receipt: Pick<Receipt, 'restockEntries' | 'toStock'>): string[] {
   const restock = receipt.restockEntries ?? []
-  const fromRestock = new Set(restock.filter((entry) => entry.check === 'ok').map((entry) => entry.stockItemId))
-  const entered = (receipt.toStock ?? []).map((unit) => (fromRestock.has(unit.stockItemId) ? enteredStockMessage(unit.quantity, unit.name) : keptInStockMessage(unit.quantity, unit.name)))
+  const entered = (receipt.toStock ?? []).map((unit) => (unit.kept ? keptInStockMessage(unit.quantity, unit.name) : enteredStockMessage(unit.quantity, unit.name)))
   const back = restock.filter((entry) => entry.check === 'defective').map((entry) => restockBackToBuyMessage(entry.name))
   return [...entered, ...back]
 }

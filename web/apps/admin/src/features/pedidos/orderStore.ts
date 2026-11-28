@@ -28,7 +28,7 @@ import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
 import { formatCivilDate, formatMoney } from '../../format'
 import type { PaymentKind, PaymentMethod } from '../../paymentLabels'
-import { type Handover, type ItemCheck, type ItemStatus, itemStatusLabel, stockDefectReserved, stockDefectToBuy } from './labels'
+import { type Handover, type ItemCheck, type ItemStatus, defectNoteMessage, itemStatusLabel, stockDefectReserved, stockDefectToBuy } from './labels'
 import { openWhatsapp } from '../../openLink'
 
 const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'
@@ -208,7 +208,11 @@ export const useOrderStore = defineStore('order', () => {
    * `own` is the screen's wording for the codes it expects. It resolves
    * whether the write worked.
    */
-  async function act<T>(write: () => Promise<T>, take: (answer: T) => Order, options: { inDialog?: boolean; own?: Partial<Record<string, string>> } = {}): Promise<boolean> {
+  async function act<T>(
+    write: () => Promise<T>,
+    take: (answer: T) => Order,
+    options: { inDialog?: boolean; own?: Partial<Record<string, string>>; stale?: readonly string[] } = {},
+  ): Promise<boolean> {
     busy.value = true
     error.value = null
     whatsappUrl.value = null
@@ -224,7 +228,7 @@ export const useOrderStore = defineStore('order', () => {
       return true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
-      conflict.value = failure.code === 'version_conflict'
+      conflict.value = failure.code === 'version_conflict' || (options.stale?.includes(failure.code) ?? false)
       const message = errorMessage(failure, { version_conflict: conflictMessage, ...options.own })
       // A conflict is shown on the page with "Recarregar", even from a dialog: every retry would send the same stale version.
       if (options.inDialog === true && !conflict.value) dialogError.value = message
@@ -303,7 +307,9 @@ export const useOrderStore = defineStore('order', () => {
     notice.value = null
     const done = await act(() => recordStockDefect(api, current.id, itemId, { note, version: current.version }), (answer) => answer, {
       inDialog: true,
-      own: { invalid_item_move: notReservedMessage, invalid: 'Conte o que houve.' },
+      own: { invalid_item_move: notReservedMessage, invalid: defectNoteMessage(current.items.find((candidate) => candidate.id === itemId)?.name ?? 'o item') },
+      // The item is no longer where the screen says: the same way out as a stale version, "Recarregar".
+      stale: ['invalid_item_move'],
     })
     if (!done) return false
     const item = order.value?.items.find((candidate) => candidate.id === itemId)

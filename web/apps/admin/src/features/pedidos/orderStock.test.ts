@@ -128,7 +128,7 @@ describe('an item reserved from stock', () => {
     expect(situation(wrapper)).toContain('Sem estoque')
   })
 
-  it('keeps the dialog open with what the API refused', async () => {
+  it('closes the dialog when the item is no longer reserved, and offers "Recarregar" with the message', async () => {
     const state = reserved()
     state.answers.defect = () => problem(409, 'invalid_item_move', 'x')
     const { wrapper } = await openOrder(state)
@@ -138,7 +138,22 @@ describe('an item reserved from stock', () => {
     await wrapper.get('[role=dialog] form').trigger('submit')
     await flushPromises()
 
-    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Este item não está mais reservado do estoque. Recarregue para ver a situação atual.')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.get('.alert').text()).toContain('Este item não está mais reservado do estoque. Recarregue para ver a situação atual.')
+    expect(button(wrapper.get('.alert'), 'Recarregar').exists()).toBe(true)
+  })
+
+  it('names the item when the API says the note is invalid', async () => {
+    const state = reserved()
+    state.answers.defect = () => problem(400, 'invalid', 'x')
+    const { wrapper } = await openOrder(state)
+
+    await button(actionsOf(wrapper), 'Com defeito').trigger('click')
+    await wrapper.get('[role=dialog] textarea').setValue('Veio rachada')
+    await wrapper.get('[role=dialog] form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Conte o que houve com Banco de couro Scrambler.')
   })
 
   it('closes the dialog with "Voltar" and sends nothing', async () => {

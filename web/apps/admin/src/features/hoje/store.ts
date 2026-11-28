@@ -1,6 +1,6 @@
 import { ApiError, getToday, inventoryToday, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 
 import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
@@ -105,5 +105,11 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
-  return { today, purchasing, production, lowStock, loading, loadError, open, refreshExtras }
+  // The store's settings may arrive after Hoje opened (a reload on this screen): then Produção's and Estoque's parts are read.
+  watch(
+    () => [features.productionEnabled, features.stockEnabled],
+    () => void refreshExtras(),
+  )
+
+  return { today, purchasing, production, lowStock, loading, loadError, open }
 })

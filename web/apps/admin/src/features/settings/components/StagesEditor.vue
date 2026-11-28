@@ -15,6 +15,8 @@ const props = defineProps<{
   issues: StageIssues
   /** error is a refusal of the whole save, such as a stage that has work in it. */
   error: string | null
+  /** notice says what was saved although the stage list was not: "As outras configurações foram salvas.". */
+  notice?: string | null
   /** conflict offers "Recarregar" beside the error. */
   conflict: boolean
 }>()
@@ -66,6 +68,14 @@ const message = computed(() => props.error ?? props.issues.general)
         Recarregar
       </BaseButton>
     </div>
+
+    <p
+      v-if="notice && message"
+      role="status"
+      class="saved"
+    >
+      {{ notice }}
+    </p>
 
     <ol class="rows">
       <li
@@ -148,6 +158,10 @@ legend {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+.saved {
+  margin: 0;
+  font-weight: 600;
 }
 .alert p {
   margin: 0;

@@ -175,8 +175,11 @@ describe('Quadro', () => {
 
     expect(wrapper.findAll('[role=tablist][aria-label="Colunas do quadro"] [role=tab]').map((tab) => tab.attributes('aria-selected'))).toEqual(['false', 'false', 'true', 'false'])
     expect(wrapper.findAll('section.column').map((section) => section.attributes('data-selected'))).toEqual(['false', 'false', 'true', 'false'])
-    // The tab controls the column it names.
-    expect(tabs[2]?.attributes('aria-controls')).toBe(wrapper.findAll('section.column')[2]?.attributes('id'))
+    // The tab controls the column it names, which is a tab panel named by its tab.
+    const panel = wrapper.findAll('section.column')[2]
+    expect(tabs[2]?.attributes('aria-controls')).toBe(panel?.attributes('id'))
+    expect(panel?.attributes('role')).toBe('tabpanel')
+    expect(panel?.attributes('aria-labelledby')).toBe(tabs[2]?.attributes('id'))
   })
 
   it('moves between the column tabs with the arrow keys', async () => {

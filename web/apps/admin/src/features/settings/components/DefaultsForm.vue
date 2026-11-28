@@ -21,6 +21,8 @@ const props = defineProps<{
   stageIssues: StageIssues
   /** stagesError and stagesConflict are the refusal of the stage list's own save. */
   stagesError: string | null
+  /** stagesNotice is "As outras configurações foram salvas.", with the stage refusal. */
+  stagesNotice: string | null
   stagesConflict: boolean
   saving: boolean
   /** error is the message above the form; `fieldErrors` the ones next to the fields. */
@@ -144,6 +146,7 @@ const zoneHintId = useId()
       v-model="stageRows"
       :issues="stageIssues"
       :error="stagesError"
+      :notice="stagesNotice"
       :conflict="stagesConflict"
       @reload="emit('reload')"
     />

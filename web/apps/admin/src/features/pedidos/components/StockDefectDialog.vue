@@ -9,6 +9,8 @@
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 import { ref, useId } from 'vue'
 
+import { defectNoteMessage } from '../labels'
+
 const props = defineProps<{
   /** name is the item the defect is about. */
   name: string
@@ -67,7 +69,7 @@ function submit(): void {
           role="alert"
           class="error"
         >
-          Conte o que houve com {{ props.name }}.
+          {{ defectNoteMessage(props.name) }}
         </p>
       </div>
       <div class="buttons enc-sheet-actions">

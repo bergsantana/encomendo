@@ -337,7 +337,8 @@ describe('Etapas da produção', () => {
     expect(group(wrapper, 'Etapas da produção').get('[role=alert]').text()).toBe('A etapa Acabamento tem trabalhos. Mova-os antes de remover a etapa.')
     // The settings were saved, and the edit stays so it can be undone.
     expect(calls.settings).toHaveLength(1)
-    expect(wrapper.find('[role=status]').exists()).toBe(false)
+    expect(group(wrapper, 'Etapas da produção').get('[role=status]').text()).toBe('As outras configurações foram salvas.')
+    expect(wrapper.text()).not.toContain('Configurações salvas.')
     expect(stageNames(wrapper)).toEqual(['Pintura'])
   })
 

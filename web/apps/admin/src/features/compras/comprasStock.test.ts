@@ -126,7 +126,8 @@ describe('restock lines in "A comprar"', () => {
     await wrapper.get('button[aria-label="Remover 6× Camiseta"]').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
 
-    expect(plain(dialog.text())).toContain('Remover 6× Camiseta de Compras?')
+    expect(plain(dialog.get('h2').text())).toBe('Remover 6× Camiseta de Compras?')
+    expect(plain(dialog.text()).match(/Remover 6× Camiseta de Compras\?/g)).toHaveLength(1)
     expect(dialog.findAll('button').map((b) => b.text())).toEqual(['Remover', 'Voltar'])
     await button(dialog, 'Voltar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -241,6 +242,32 @@ describe('restock lines in "A comprar"', () => {
   })
 })
 
+describe('"Sem estoque" in "A comprar"', () => {
+  function withShortItem(outOfStock: boolean): ToBuy {
+    const answer = toBuyAnswer()
+    const [first, ...rest] = answer.suppliers
+    const [item, ...others] = first?.items ?? []
+    if (first === undefined || item === undefined) throw new Error('no supplier')
+    return { ...answer, suppliers: [{ ...first, items: [{ ...item, outOfStock }, ...others] }, ...rest] }
+  }
+
+  it('shows the badge next to the order of a stock item the stock could not give', async () => {
+    const { wrapper } = await openCompras(withShortItem(true))
+
+    const line = lineOf(card(wrapper, 'Couros Paulista'), 'Banco de couro CB 500X')
+    expect(plain(line.text()).replace(/\s+/g, ' ')).toContain('Pedido P-0231 Sem estoque')
+    expect(line.text()).toContain('Precisa chegar até')
+    // The other items of the card are not marked.
+    expect(lineOf(card(wrapper, 'Couros Paulista'), 'Capa de banco').text()).not.toContain('Sem estoque')
+  })
+
+  it('shows no badge when the stock was not short', async () => {
+    const { wrapper } = await openCompras(withShortItem(false))
+
+    expect(wrapper.text()).not.toContain('Sem estoque')
+  })
+})
+
 describe('a pedido de compra with restock lines', () => {
   it('shows "Estoque" in the "Pedido" column, and no order or deadline for the line', async () => {
     const order = supplierOrderAnswer(false, {
@@ -337,7 +364,7 @@ describe('restock lines in Receber itens', () => {
         { lineId: id(2101), stockItemId: id(3101), name: 'Camiseta', check: 'ok' },
         { lineId: id(2102), stockItemId: id(3102), name: 'Caneca', check: 'defective' },
       ],
-      toStock: [{ stockItemId: id(3101), name: 'Camiseta', quantity: 6 }],
+      toStock: [{ stockItemId: id(3101), name: 'Camiseta', quantity: 6, kept: false }],
     })
     const { wrapper } = await openReceber()
 
@@ -355,6 +382,26 @@ describe('restock lines in Receber itens', () => {
     expect(result).toContain('Recebimento salvo.')
     expect(result).toContain('6× Camiseta entrou no estoque.')
     expect(result).toContain('Caneca voltou para Compras.')
+  })
+
+  it('words each unit from its own `kept` flag, even for a restock line and a kept line of the same stock item', async () => {
+    const state = receiveWithStock(answer())
+    state.receipt = savedReceipt({
+      restockEntries: [{ lineId: id(2101), stockItemId: id(3101), name: 'Camiseta', check: 'ok' }],
+      toStock: [
+        { stockItemId: id(3101), name: 'Camiseta', quantity: 6, kept: false },
+        { stockItemId: id(3101), name: 'Camiseta', quantity: 2, kept: true },
+      ],
+    })
+    const { wrapper } = await openReceber()
+
+    await button(lineRow(wrapper, 'Camiseta'), 'Tudo certo').trigger('click')
+    await button(wrapper, 'Salvar recebimento').trigger('click')
+    await flushPromises()
+
+    const result = plain(wrapper.get('.result').text())
+    expect(result).toContain('6× Camiseta entrou no estoque.')
+    expect(result).toContain('2× Camiseta guardado no estoque.')
   })
 
   it('asks for the note of a defective restock line, like any line', async () => {
@@ -391,7 +438,7 @@ describe('"Guardar no estoque"', () => {
 
   it('sends keepInStock with check ok, and says "{qtd}× {item} guardado no estoque."', async () => {
     const state = receiveWithStock(answer())
-    state.receipt = savedReceipt({ toStock: [{ stockItemId: id(3301), name: 'Banco de couro CB 500X', quantity: 2 }] })
+    state.receipt = savedReceipt({ toStock: [{ stockItemId: id(3301), name: 'Banco de couro CB 500X', quantity: 2, kept: true }] })
     const { wrapper } = await openReceber()
 
     await button(lineRow(wrapper, 'Banco de couro CB 500X'), 'Guardar no estoque').trigger('click')

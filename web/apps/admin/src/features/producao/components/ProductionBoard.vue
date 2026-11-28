@@ -92,8 +92,9 @@ function onKeydown(event: KeyboardEvent, index: number): void {
         :id="columnId(column)"
         :key="column.id"
         class="column"
+        role="tabpanel"
         :data-selected="selected === column.id"
-        :aria-labelledby="`${columnId(column)}-title`"
+        :aria-labelledby="tabId(column)"
       >
         <h2 :id="`${columnId(column)}-title`">
           {{ column.title }}

@@ -91,7 +91,8 @@ function boardOrStockMove(who: string, entry: HistoryEntry, items: Order['items'
   const item = entry.itemName ?? 'um item'
   const mode = items.find((candidate) => candidate.id === entry.itemId)?.sourcingMode ?? 'to_order'
   if (mode === 'stock') return entry.itemTo === 'installed' ? `${who} marcou ${item} como instalada (estoque)` : null
-  if (mode !== 'in_house' || (entry.stage === undefined && entry.itemTo !== 'planned')) return null
+  // Only the board moves with a stage, or takes a job out of production; the order screen's own moves keep the plain "marcou … como …".
+  if (mode !== 'in_house' || (entry.stage === undefined && entry.itemFrom !== 'in_production')) return null
   if (entry.itemTo === 'planned') return `${who} voltou ${item} para Na fila`
   if (entry.itemTo === 'ready') return `${who} marcou ${item} como pronto`
   if (entry.itemTo !== 'in_production') return null

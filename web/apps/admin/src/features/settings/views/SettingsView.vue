@@ -20,6 +20,7 @@ const {
   stageIssues,
   stagesError,
   stagesConflict,
+  stagesNotice,
   loadError,
   formKey,
   choosingId,
@@ -85,6 +86,7 @@ onMounted(() => store.open())
         :stages="stages"
         :stage-issues="stageIssues"
         :stages-error="stagesError"
+        :stages-notice="stagesNotice"
         :stages-conflict="stagesConflict"
         :saving="saving"
         :error="defaultsError"

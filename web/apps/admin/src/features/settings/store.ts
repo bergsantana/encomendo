@@ -58,6 +58,8 @@ export const useSettingsStore = defineStore('settings', () => {
   /** stagesError is why the last save of the stages was refused, shown on the stage list. */
   const stagesError = ref<string | null>(null)
   const stagesConflict = ref(false)
+  /** stagesNotice says the rest of the settings were saved when the stage list was refused after them; not in the design document. */
+  const stagesNotice = ref<string | null>(null)
   /** loadError is why the last read failed, when the screen offers "Tentar de novo". */
   const loadError = ref<string | null>(null)
   /** formKey changes when the defaults form must start over from the settings, after a read or a save. */
@@ -89,6 +91,7 @@ export const useSettingsStore = defineStore('settings', () => {
     stageIssues.value = noIssues
     stagesError.value = null
     stagesConflict.value = false
+    stagesNotice.value = null
     try {
       const [read, presets, stageList] = await Promise.all([getSettings(api), listStatusWorkflows(api), productionStages(api)])
       settings.value = read
@@ -151,6 +154,7 @@ export const useSettingsStore = defineStore('settings', () => {
       stagesConflict.value = failure.code === 'version_conflict'
       stageIssues.value = issuesFromFields(issuesByField(failure))
       stagesError.value = stageProblem(failure, rows, saved)
+      stagesNotice.value = 'As outras configurações foram salvas.'
       return false
     }
   }
@@ -168,6 +172,7 @@ export const useSettingsStore = defineStore('settings', () => {
     defaultsConflict.value = false
     stagesError.value = null
     stagesConflict.value = false
+    stagesNotice.value = null
     const saved = stages.value
     const withStages = draft.productionEnabled && saved !== null
     stageIssues.value = withStages ? checkStages(rows) : noIssues
@@ -194,6 +199,7 @@ export const useSettingsStore = defineStore('settings', () => {
     stageIssues,
     stagesError,
     stagesConflict,
+    stagesNotice,
     loadError,
     formKey,
     choosingId,

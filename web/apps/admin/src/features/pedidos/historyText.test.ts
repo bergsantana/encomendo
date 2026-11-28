@@ -44,6 +44,7 @@ describe('the board and stock moves of an item (ADR 0032)', () => {
     ['a defect with no note', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'in_production', stage: 'Corte', check: 'defective' }, 'Ana marcou Armário com defeito'],
     ['a move back to a stage', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'ready', itemTo: 'in_production', stage: 'Pintura' }, 'Ana voltou Armário para Pintura'],
     ['a move back to the queue', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'planned' }, 'Ana voltou Armário para Na fila'],
+    ['a move to planned that did not come from production, with no stage', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'ready', itemTo: 'planned' }, 'Ana marcou Armário como planejado'],
   ])('words %s', (_, entry, text) => {
     expect(historyText(entry, items)).toBe(text)
   })

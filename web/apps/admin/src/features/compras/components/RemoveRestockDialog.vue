@@ -24,7 +24,7 @@ const emit = defineEmits<{
 
 <template>
   <BaseDialog
-    title="Remover"
+    :title="removeRestockQuestion(line.quantity, line.name)"
     @close="emit('close')"
   >
     <div class="body">
@@ -34,7 +34,6 @@ const emit = defineEmits<{
       >
         {{ error }}
       </p>
-      <p>{{ removeRestockQuestion(line.quantity, line.name) }}</p>
       <div class="buttons enc-sheet-actions">
         <BaseButton
           variant="primary"

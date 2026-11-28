@@ -14,7 +14,7 @@ import { RouterLink } from 'vue-router'
 
 import { formatCivilDate, formatMoney } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
-import { choicesText, itemsCount, stockBadge } from '../labels'
+import { choicesText, itemsCount, outOfStockBadge, stockBadge } from '../labels'
 import type { Preview } from '../store'
 
 const props = defineProps<{
@@ -98,7 +98,12 @@ const pickedCount = computed(
             :to="{ name: 'order', params: { orderId: item.orderId } }"
           >
             {{ item.orderNumber }}
-          </RouterLink>
+          </RouterLink>{{ ' ' }}
+          <StatusBadge
+            v-if="item.outOfStock"
+            :label="outOfStockBadge"
+            phase="sourcing"
+          />
         </p>
         <p class="muted">
           Precisa chegar até {{ formatCivilDate(item.arrivalLimit) }}

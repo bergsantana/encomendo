@@ -76,6 +76,11 @@ export function stockDefectToBuy(name: string): string {
   return `${name}: uma unidade com defeito saiu do estoque. Sem estoque, o item foi para Compras.`
 }
 
+/** defectNoteMessage asks for the "O que houve?" of "Com defeito" on a reserved item. */
+export function defectNoteMessage(name: string): string {
+  return `Conte o que houve com ${name}.`
+}
+
 /** outOfStockLabel is the badge of a stock item the stock could not give when its order was released. */
 export const outOfStockLabel = 'Sem estoque'
 
