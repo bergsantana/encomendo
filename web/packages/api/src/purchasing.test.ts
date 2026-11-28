@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ApiError, createHttpClient } from './http'
 import { newIdempotencyKey } from './idempotency'
 import {
+  addRestockLine,
   markInTransit,
   notices,
   orderPurchases,
@@ -12,6 +13,7 @@ import {
   purchasingToday,
   recordPaidPrices,
   recordPromisedDate,
+  removeRestockLine,
   resolveNotice,
   sendSupplierOrder,
   supplierOrder,
@@ -49,7 +51,7 @@ function problem(status: number, code: string): Response {
 }
 
 /** record answers a route and keeps what the call sent: the body and two headers. */
-function record(method: 'get' | 'post' | 'put', path: string, answer: unknown, status = 200) {
+function record(method: 'get' | 'post' | 'put' | 'delete', path: string, answer: unknown, status = 200) {
   const seen: { url: URL; body: unknown; authorization: string | null; key: string | null }[] = []
   server.use(
     http[method](`${admin}${path}`, async ({ request }) => {
@@ -251,6 +253,60 @@ describe('orderPurchases and purchasingToday', () => {
     const answer = { toSend: 2, needs: [] }
     record('get', '/purchasing/today', answer)
     await expect(purchasingToday(client)).resolves.toEqual(answer)
+  })
+})
+
+describe('addRestockLine', () => {
+  const stockItemId = '0190f3c4-5e1a-7b2c-8d3e-0000000000e1'
+  const body = { stockItemId, quantity: 6 }
+  const line = { lineId, stockItemId, catalogItemId: orderItemId, name: 'Camiseta', quantity: 6, choices: [], supplierId, supplierName: 'Couros Paulista', version: 1 }
+
+  it('posts the item and the quantity with the idempotency key and returns the pending line', async () => {
+    const seen = record('post', '/purchasing/restock-lines', line, 201)
+    const key = newIdempotencyKey()
+
+    await expect(addRestockLine(client, body, key)).resolves.toEqual(line)
+    expect(at(seen)).toMatchObject({ body, key, authorization: 'Bearer access-1' })
+  })
+
+  it('keeps the same key on a retry after a lost answer', async () => {
+    const keys: (string | null)[] = []
+    server.use(
+      http.post(`${admin}/purchasing/restock-lines`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        return keys.length === 1 ? HttpResponse.error() : HttpResponse.json(line, { status: 201 })
+      }),
+    )
+    const key = newIdempotencyKey()
+
+    await expect(addRestockLine(client, body, key)).rejects.toMatchObject({ status: 0 })
+    await expect(addRestockLine(client, body, key)).resolves.toEqual(line)
+    expect(keys).toEqual([key, key])
+  })
+
+  it.each([
+    [409, 'restock_pending'],
+    [409, 'no_main_supplier'],
+    [409, 'stock_disabled'],
+    [409, 'line_closed'],
+    [404, 'not_found'],
+    [422, 'idempotency_key_reused'],
+  ])('maps %s %s to ApiError', async (status, code) => {
+    server.use(http.post(`${admin}/purchasing/restock-lines`, () => problem(status, code)))
+    await expect(addRestockLine(client, body, newIdempotencyKey())).rejects.toMatchObject({ status, code })
+  })
+})
+
+describe('removeRestockLine', () => {
+  it('deletes the line and answers nothing', async () => {
+    const seen = record('delete', `/purchasing/restock-lines/${lineId}`, undefined, 204)
+    await expect(removeRestockLine(client, lineId)).resolves.toBeUndefined()
+    expect(at(seen)).toMatchObject({ body: undefined, authorization: 'Bearer access-1' })
+  })
+
+  it('throws line_closed for a line already sent or removed', async () => {
+    server.use(http.delete(`${admin}/purchasing/restock-lines/${lineId}`, () => problem(409, 'line_closed')))
+    await expect(removeRestockLine(client, lineId)).rejects.toMatchObject({ status: 409, code: 'line_closed' })
   })
 })
 

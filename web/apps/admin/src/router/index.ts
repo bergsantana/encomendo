@@ -93,6 +93,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'receiving:write' },
       },
       {
+        // Every role reads the stock; `inventory:adjust` shows the actions. Estoque off is its own state on the screen.
+        path: 'estoque',
+        name: 'stock',
+        component: () => import('../features/estoque/views/EstoquePage.vue'),
+        meta: { permission: 'order:read' },
+      },
+      {
         path: 'catalogo',
         name: 'catalog',
         component: () => import('../features/catalogo/views/CatalogoView.vue'),

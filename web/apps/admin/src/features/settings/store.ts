@@ -1,10 +1,11 @@
 import { ApiError, chooseStatusWorkflow, getSettings, listStatusWorkflows, type StatusWorkflow, type TenantSettings, updateSettings } from '@encomendo/api'
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 
 import { api } from '../../api'
 import { useForm } from '../../composables/useForm'
 import { errorMessage } from '../../errorMessage'
+import { useStoreFeaturesStore } from '../../stores/storeFeatures'
 import { type DefaultsDraft, defaultsChecks, toUpdateRequest } from './defaultsForm'
 
 const conflictMessage = 'Outra pessoa alterou as configurações. Recarregue para ver a versão atual.'
@@ -20,6 +21,11 @@ const presetGoneMessage = 'Esta lista de status não está mais disponível. Rec
  */
 export const useSettingsStore = defineStore('settings', () => {
   const settings = shallowRef<TenantSettings | null>(null)
+  // What the owner just saved reaches the menu at once, so turning Estoque on shows its entry without a reload.
+  const features = useStoreFeaturesStore()
+  watch(settings, (saved) => {
+    if (saved !== null) features.apply(saved)
+  })
   const workflows = shallowRef<StatusWorkflow[]>([])
   /** loadError is why the last read failed, when the screen offers "Tentar de novo". */
   const loadError = ref<string | null>(null)

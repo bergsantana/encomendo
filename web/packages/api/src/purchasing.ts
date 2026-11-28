@@ -51,6 +51,10 @@ export type OrderPurchase = Schemas['OrderPurchase']
 export type PurchasingToday = Schemas['PurchasingToday']
 /** PurchasingNeed is one purchasing entry of "Precisa de você". */
 export type PurchasingNeed = Schemas['PurchasingNeed']
+/** RestockLineRequest is "Repor estoque": the item de estoque and how many to buy. */
+export type RestockLineRequest = Schemas['RestockLineRequest']
+/** RestockLine is a pending restock line in "A comprar" (badge "Estoque"); it names no order and no client. Its `cost` is the owner's only. */
+export type RestockLine = Schemas['RestockLine']
 
 /** SupplierOrderFilter narrows "Enviadas": `open` (the default) is sent or in transit, `all` is every pedido de compra. */
 export interface SupplierOrderFilter extends PageRequest {
@@ -144,4 +148,21 @@ export function orderPurchases(client: HttpClient, orderId: string): Promise<Ord
 /** purchasingToday calls GET …/today: Hoje's purchasing entries, for `purchase:write` only. */
 export function purchasingToday(client: HttpClient): Promise<PurchasingToday> {
   return client.get<PurchasingToday>(`${purchasing}/today`)
+}
+
+/**
+ * addRestockLine calls POST …/restock-lines ("Adicionar a Compras"): a line
+ * for the item de estoque goes to its catalog item's main supplier, in "A
+ * comprar". `idempotencyKey` is made once per tap and sent again, unchanged,
+ * on a retry. A second pending line for the same item throws
+ * `restock_pending`; an item without a main supplier throws
+ * `no_main_supplier`; Estoque off throws `stock_disabled`.
+ */
+export function addRestockLine(client: HttpClient, body: RestockLineRequest, idempotencyKey: string): Promise<RestockLine> {
+  return client.post<RestockLine>(`${purchasing}/restock-lines`, body, { headers: idempotencyHeaders(idempotencyKey) })
+}
+
+/** removeRestockLine calls DELETE …/restock-lines/{lineId} ("Remover"); a line already sent or removed throws `line_closed`. */
+export async function removeRestockLine(client: HttpClient, lineId: string): Promise<void> {
+  await client.delete<unknown>(`${purchasing}/restock-lines/${encodeURIComponent(lineId)}`)
 }

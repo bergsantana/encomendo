@@ -167,11 +167,12 @@ describe('Lista de status', () => {
   })
 
   it('says someone saved first and reads everything again on "Recarregar"', async () => {
+    // The first read is the menu's (which store features are on), the second the screen's, the third "Recarregar".
     let reads = 0
     server.use(
       http.get('*/api/v1/admin/settings', () => {
         reads += 1
-        return HttpResponse.json(settingsUsing(encomendaMontagem, { version: reads === 1 ? 7 : 9 }))
+        return HttpResponse.json(settingsUsing(encomendaMontagem, { version: reads <= 2 ? 7 : 9 }))
       }),
       http.put('*/api/v1/admin/settings/status-workflow', () => orderProblem('version_conflict')),
     )
@@ -184,7 +185,7 @@ describe('Lista de status', () => {
     await button(wrapper, 'Recarregar').trigger('click')
     await flushPromises()
 
-    expect(reads).toBe(2)
+    expect(reads).toBe(3)
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 
@@ -442,5 +443,20 @@ describe('the phone layout', () => {
       expect(wrapper.find(`label[for="${control.attributes('id')}"]`).exists()).toBe(true)
     }
     expect(button(wrapper, 'Salvar').attributes('type')).toBe('submit')
+  })
+})
+
+describe('the menu after a save', () => {
+  it('offers Estoque as soon as the owner turns it on, without a reload', async () => {
+    server.use(http.put('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem, { version: 8, stockEnabled: true }))))
+    const { wrapper } = await openSettings()
+    const entries = () => wrapper.findAll('nav a.menu-link').map((a) => a.text())
+    expect(entries()).not.toContain('Estoque')
+
+    await field(wrapper, 'Usar Estoque').setValue(true)
+    await button(wrapper, 'Salvar').trigger('submit')
+    await flushPromises()
+
+    await vi.waitFor(() => expect(entries()).toContain('Estoque'))
   })
 })
