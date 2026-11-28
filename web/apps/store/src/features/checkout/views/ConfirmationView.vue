@@ -17,7 +17,7 @@ import { useStoreSlug } from '../../../siteContext'
 import { useCartStore } from '../../../stores/cart'
 import { type ClaimOutcome, useClientStore } from '../../../stores/client'
 import { usePageStore } from '../../../stores/page'
-import { takeClaimNext, tokenOfTrackingUrl } from '../../tracking/claimNext'
+import { tokenOfTrackingUrl, writeClaimIntent } from '../../tracking/claimIntent'
 
 const cart = useCartStore()
 const page = usePageStore()
@@ -45,12 +45,15 @@ const copyFailed = ref(false)
 /** claim is how adding the order to the account ended, after Entrar sent the client back here to do it. */
 const claim = ref<ClaimOutcome | null>(null)
 
-/** claimAfterSignIn adds this order to the account at once, with the token the confirmation already holds. */
+/** claimAfterSignIn adds this order to the account at once, with the token the confirmation already holds, when Entrar sent the client back with a claim intent for this page. */
 async function claimAfterSignIn(): Promise<void> {
   const token = tokenOfTrackingUrl(link.value)
-  if (token === null || !takeClaimNext(slug)) return
-  await client.ensureRestored()
-  if (client.signedIn) claim.value = await client.claimOrder(token)
+  if (token !== null) claim.value = await client.claimAfterSignIn(token, slug, '/pedido-feito')
+}
+
+/** askToSignIn records that the client is signing in to add this order. The Entrar URL carries nothing of it. */
+function askToSignIn(): void {
+  if (tokenOfTrackingUrl(link.value) !== null) writeClaimIntent(slug, '/pedido-feito')
 }
 
 onMounted(() => {
@@ -155,7 +158,8 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       <p>Quer ver todos os seus pedidos num lugar só?</p>
       <RouterLink
         class="done__enter"
-        :to="{ path: '/entrar', query: { volta: '/pedido-feito' } }"
+        :to="{ name: 'entrar' }"
+        @click="askToSignIn"
       >
         Entrar
       </RouterLink>

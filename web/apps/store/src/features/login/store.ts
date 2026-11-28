@@ -150,8 +150,12 @@ export const useLoginStore = defineStore('login', () => {
       return
     }
     const message = storeErrorMessage(error, codeErrors)
-    if (error.code === 'code_expired' || error.code === 'code_attempts') codeError.value = message
-    else formError.value = message
+    if (error.code === 'code_expired' || error.code === 'code_attempts') {
+      // The code is dead: the client must be able to ask for a new one now, not after the wait.
+      codeError.value = message
+      stopCountdown()
+      resendIn.value = 0
+    } else formError.value = message
   }
 
   /** useOtherEmail is "Usar outro e-mail": back to the first step, forgetting the code and any Google link bound to the old address. */
@@ -180,7 +184,7 @@ export const useLoginStore = defineStore('login', () => {
   async function loginWithGoogle(idToken: string): Promise<void> {
     clearErrors()
     const used = nonce.value
-    if (used === null) return
+    if (used === null || busy.value) return
     busy.value = true
     try {
       client.signIn(await loginClientWithGoogle(api, { idToken, nonce: used }))
@@ -209,6 +213,26 @@ export const useLoginStore = defineStore('login', () => {
     formError.value = googleRefused
   }
 
+  /** googleUnavailable leaves the Google button out: Google's script could not be loaded. */
+  function googleUnavailable(): void {
+    googleReady.value = false
+  }
+
+  /** reset forgets everything typed or held, for "Sair": the next client on this device must not find an address, a code or a Google link. */
+  function reset(): void {
+    stopCountdown()
+    resendIn.value = 0
+    step.value = 'email'
+    email.value = ''
+    code.value = ''
+    clearErrors()
+    notice.value = null
+    googleLink.value = undefined
+    nonce.value = null
+    googleReady.value = true
+    busy.value = false
+  }
+
   /** dispose stops the resend countdown when the screen goes away. */
   function dispose(): void {
     stopCountdown()
@@ -234,6 +258,8 @@ export const useLoginStore = defineStore('login', () => {
     useOtherEmail,
     prepareGoogle,
     loginWithGoogle,
+    googleUnavailable,
+    reset,
     dispose,
   }
 })

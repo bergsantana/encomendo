@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useClientStore } from '../../../stores/client'
 import { useTrackingStore } from '../../tracking/store'
+import { useSessionGuard } from '../useSessionGuard'
 import TrackingDetail from '../../tracking/TrackingDetail.vue'
 
 const route = useRoute()
@@ -29,6 +30,12 @@ async function start(): Promise<void> {
   if (!client.restoreFailed) await router.replace({ name: 'entrar', query: { volta: `/minhas-encomendas/${id.value}` } })
 }
 tracking.reset()
+useSessionGuard(() => `/minhas-encomendas/${id.value}`)
+
+async function retry(): Promise<void> {
+  await client.retryRestore()
+  await start()
+}
 void start()
 </script>
 
@@ -41,8 +48,19 @@ void start()
       Minhas encomendas
     </RouterLink>
 
+    <section
+      v-if="client.restoreFailed && !client.signedIn"
+      class="one__failed"
+    >
+      <p role="alert">
+        Sem conexão com o servidor. Confira a internet e tente de novo.
+      </p>
+      <BaseButton @click="retry">
+        Tentar de novo
+      </BaseButton>
+    </section>
     <p
-      v-if="tracking.status === 'loading' || tracking.status === 'idle'"
+      v-else-if="tracking.status === 'loading' || tracking.status === 'idle'"
       role="status"
     >
       Carregando o pedido…

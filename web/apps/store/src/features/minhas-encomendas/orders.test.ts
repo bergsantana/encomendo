@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { clientSession } from '../../api'
 import { button, buttonNamed, field, link, openStore, problem, say, serveSession, serveStore, settle, signOutEverywhere } from '../../testing/app'
 import { clientProfile, clientSessionOf, money, orderSummary, storeTracking } from '../../testing/fixtures'
+import { useLoginStore } from '../login/store'
 import { logoSrc } from '../tracking/storeLogo'
 
 const server = setupServer()
@@ -193,6 +194,45 @@ describe('Minhas encomendas', () => {
     expect(router.currentRoute.value.query.volta).toBe(`/minhas-encomendas/${second}`)
   })
 
+  it('says the connection failed on one order too, and reads it after "Tentar de novo"', async () => {
+    serveStore(server)
+    server.use(http.post('*/auth/client/refresh', () => problem(503, 'unavailable')))
+    const { wrapper, router } = await openStore(`/minhas-encomendas/${second}`)
+    await settle()
+
+    expect(router.currentRoute.value.name).toBe('minhas-encomenda')
+    expect(wrapper.text()).toContain('Sem conexão com o servidor. Confira a internet e tente de novo.')
+
+    serveSession(server)
+    server.use(http.get('*/api/v1/me/orders/:id', () => HttpResponse.json(storeTracking())))
+    await button(wrapper, 'Tentar de novo').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('Pedido P-0231')
+  })
+
+  it('sends the client to Entrar when the session ends while the list is open', async () => {
+    serveStore(server)
+    let refreshes = 0
+    server.use(
+      // The cookie is alive at load and refused the next time: another device signed out.
+      http.post('*/auth/client/refresh', () => {
+        refreshes += 1
+        return refreshes === 1 ? HttpResponse.json(clientSessionOf()) : problem(401, 'unauthenticated')
+      }),
+      http.get('*/api/v1/me/orders', ({ request }) =>
+        new URL(request.url).searchParams.get('cursor') === null ? HttpResponse.json({ items: [orderSummary()], nextCursor: 'c2' }) : problem(401, 'unauthenticated'),
+      ),
+    )
+    const { wrapper, router } = await openStore('/minhas-encomendas')
+    await settle()
+
+    await button(wrapper, 'Carregar mais').trigger('click')
+    await settle()
+
+    expect(router.currentRoute.value.name).toBe('entrar')
+    expect(router.currentRoute.value.query.volta).toBe('/minhas-encomendas')
+  })
+
   it('opens the same screens on the conta host, with no store header', async () => {
     serveSession(server)
     serveOrders({ '': { items: [orderSummary()] } })
@@ -233,6 +273,23 @@ describe('Seu nome', () => {
     await button(wrapper, 'Salvar').trigger('click')
     await settle()
     expect(bodies[1]).toEqual({ name: 'Ana M.', version: 2 })
+  })
+
+  it('stops saying "Nome salvo." as soon as the client types again', async () => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [] } })
+    server.use(http.put('*/api/v1/me', () => HttpResponse.json(clientProfile({ name: 'Ana Maria', version: 2 }))))
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+    await field(wrapper, 'Seu nome').setValue('Ana Maria')
+    await button(wrapper, 'Salvar').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('Nome salvo.')
+
+    await field(wrapper, 'Seu nome').setValue('Ana Maria S')
+
+    expect(wrapper.text()).not.toContain('Nome salvo.')
   })
 
   it('says the name changed elsewhere on a version conflict, and shows the account as it is now', async () => {
@@ -281,6 +338,26 @@ describe('Sair', () => {
     expect(link(wrapper, 'Entrar').exists()).toBe(true)
   })
 
+  it('forgets what was typed in Entrar, so the next client on this device finds nothing', async () => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [] } })
+    server.use(http.post('*/auth/client/logout', () => new HttpResponse(null, { status: 204 })))
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+    const login = useLoginStore()
+    login.email = 'bia@example.com'
+    login.step = 'code'
+    login.googleLink = 'link-opaque-1'
+
+    await button(wrapper, 'Sair').trigger('click')
+    await settle()
+
+    expect(login.email).toBe('')
+    expect(login.step).toBe('email')
+    expect(login.googleLink).toBeUndefined()
+  })
+
   it('keeps the client signed in, and says so, when the server cannot be reached', async () => {
     serveStore(server)
     serveSession(server)
@@ -304,6 +381,10 @@ describe('the logo of an order of another store', () => {
     expect(logoSrc({ ...otherStore, logo }, 'altarpm')).toBe('http://solarnorte.encomendo.com.br/api/v1/store/photos/abc')
     expect(logoSrc({ ...otherStore, logo }, 'solarnorte')).toBe('/api/v1/store/photos/abc')
     expect(logoSrc({ ...otherStore, logo }, '')).toBe('http://solarnorte.encomendo.com.br/api/v1/store/photos/abc')
+  })
+
+  it.each(['xn--altrpm-dua', 'a', 'ALTA', 'alta.evil', 'alta_rpm', '-alta', 'alta--rpm', 'a'.repeat(41)])('is left out for the slug %j, which is no store address', (slug) => {
+    expect(logoSrc({ name: 'X', slug, logo: { url: '/api/v1/store/photos/abc' } }, 'altarpm')).toBeUndefined()
   })
 
   it('is left out when the URL is not a plain path or an https URL', () => {

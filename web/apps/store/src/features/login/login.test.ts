@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { leave } from '../../navigation'
 import { button, field, link, openStore, placedOrderKept, problem, say, serveSession, serveStore, settle, signOutEverywhere } from '../../testing/app'
 import { clientSessionOf, placedOrder, storeTracking } from '../../testing/fixtures'
+import { writeClaimIntent } from '../tracking/claimIntent'
 import { resendAfterSeconds } from './store'
 
 const config = vi.hoisted(() => ({ googleClientId: '' }))
@@ -197,6 +198,40 @@ describe('Entrar with an e-mail code', () => {
     expect(field(wrapper, 'E-mail').element).toBeTruthy()
   })
 
+  it('moves the keyboard to the field that was refused, and back to the e-mail with "Usar outro e-mail"', async () => {
+    serveAuth({ verify: () => problem(400, 'invalid_code', { attemptsLeft: 2 }) })
+    serveStore(server)
+    serveSession(server, null)
+    const { wrapper } = await openStore('/entrar')
+    await settle()
+
+    await enterEmail(wrapper, 'ana')
+    expect(document.activeElement).toBe(field(wrapper, 'E-mail').element)
+    await enterEmail(wrapper, 'ana@example.com')
+    await enterCode(wrapper, '123456')
+    expect(document.activeElement).toBe(field(wrapper, 'Código').element)
+    await button(wrapper, 'Usar outro e-mail').trigger('click')
+    await settle()
+    expect(document.activeElement).toBe(field(wrapper, 'E-mail').element)
+  })
+
+  it.each(['code_expired', 'code_attempts'])('lets the client ask for a new code at once when the code is dead (%s)', async (code) => {
+    const { posts } = serveAuth({ verify: () => problem(400, code) })
+    serveStore(server)
+    serveSession(server, null)
+    const { wrapper } = await openStore('/entrar')
+    await settle()
+    await enterEmail(wrapper, 'ana@example.com')
+    expect(button(wrapper, 'Reenviar em 60 s').attributes('disabled')).toBeDefined()
+
+    await enterCode(wrapper, '123456')
+    expect(button(wrapper, 'Reenviar código').attributes('disabled')).toBeUndefined()
+    await button(wrapper, 'Reenviar código').trigger('click')
+    await settle()
+
+    expect(posts.filter((post) => post.url === '/auth/client/email-code')).toHaveLength(2)
+  })
+
   it('goes back to the e-mail with "Usar outro e-mail"', async () => {
     serveAuth()
     serveStore(server)
@@ -239,7 +274,8 @@ describe('Entrar with an e-mail code', () => {
       }),
     )
     placedOrderKept(placedOrder())
-    const { wrapper, router } = await openStore('/entrar?volta=/pedido-feito')
+    writeClaimIntent('altarpm', '/pedido-feito')
+    const { wrapper, router } = await openStore('/entrar')
     await settle()
     await enterEmail(wrapper, 'ana@example.com')
 
@@ -250,7 +286,7 @@ describe('Entrar with an e-mail code', () => {
     expect(wrapper.text()).toContain('Pedido adicionado às suas encomendas.')
   })
 
-  it('goes back to a /p/ link of this store, which adds the order to the account at once', async () => {
+  it('goes back to the /p/ page that asked, which adds the order to the account at once', async () => {
     serveAuth()
     serveStore(server)
     serveSession(server, null)
@@ -262,7 +298,8 @@ describe('Entrar with an e-mail code', () => {
         return HttpResponse.json({ result: 'claimed' })
       }),
     )
-    const { wrapper, router } = await openStore('/entrar?volta=/p/tok_abc123')
+    writeClaimIntent('altarpm', '/p/tok_abc123')
+    const { wrapper, router } = await openStore('/entrar')
     await settle()
     await enterEmail(wrapper, 'ana@example.com')
 
@@ -321,21 +358,46 @@ describe('Google on a store page', () => {
     serveAuth()
     serveStore(server)
     serveSession(server, null)
-    const { wrapper } = await openStore('/entrar?volta=/pedido-feito')
+    // A claim intent is waiting in this tab, as "Adicionar às minhas encomendas" leaves it.
+    writeClaimIntent('altarpm', '/p/tok_abc123')
+    const { wrapper } = await openStore('/entrar')
     await settle()
 
-    const href = new URL(link(wrapper, 'Continuar com o Google').attributes('href') ?? '')
+    const raw = link(wrapper, 'Continuar com o Google').attributes('href') ?? ''
+    const href = new URL(raw)
     expect(href.hostname).toBe('conta.encomendo.com.br')
     expect(href.pathname).toBe('/entrar')
-    expect(href.searchParams.get('volta')).toBe(`${window.location.origin}/pedido-feito`)
-    expect(href.searchParams.get('loja')).toBe('Alta RPM')
+    // It comes back to this store's Entrar, which reads the intent from this tab: no path, no token, no store name.
+    expect(href.searchParams.get('volta')).toBe(`${window.location.origin}/entrar`)
+    expect([...href.searchParams.keys()]).toEqual(['volta'])
+    expect(decodeURIComponent(raw)).not.toContain('/p/')
+    expect(wrapper.html()).not.toContain('tok_abc123')
     expect(wrapper.text()).toContain('ou')
     expect(document.head.querySelector('script')).toBeNull()
+  })
 
-    // jsdom cannot leave the document: stop the navigation the link would start.
-    document.addEventListener('click', (event) => event.preventDefault(), { once: true })
-    await link(wrapper, 'Continuar com o Google').trigger('click')
-    expect(sessionStorage.getItem('encomendo:store:altarpm:claim-next')).toBe('true')
+  it('goes back to the page that asked after Google, with the intent still waiting', async () => {
+    config.googleClientId = 'test-client'
+    serveAuth()
+    serveStore(server)
+    serveSession(server)
+    writeClaimIntent('altarpm', '/p/tok_abc123')
+    server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json(storeTracking())))
+    const { router } = await openStore('/entrar')
+    await settle()
+
+    expect(router.currentRoute.value.path).toBe('/p/tok_abc123')
+  })
+
+  it('ignores an intent older than 15 minutes when it goes back', async () => {
+    serveAuth()
+    serveStore(server)
+    serveSession(server)
+    writeClaimIntent('altarpm', '/p/tok_abc123', Date.now() - 16 * 60_000)
+    const { router } = await openStore('/entrar')
+    await settle()
+
+    expect(router.currentRoute.value.path).toBe('/minhas-encomendas')
   })
 
   it('is not offered when the app has no Google client', async () => {
@@ -397,7 +459,7 @@ describe('Google on the conta host', () => {
     const seen = serveGoogle()
     serveAuth()
     serveSession(server, null)
-    const { wrapper } = await openStore('/entrar?volta=https%3A%2F%2Faltarpm.encomendo.com.br%2Fpedido-feito&loja=Alta%20RPM', { kind: 'account' })
+    const { wrapper } = await openStore('/entrar?volta=https%3A%2F%2Faltarpm.encomendo.com.br%2Fentrar', { kind: 'account' })
     await settle()
 
     expect(stub.initialized).toEqual([{ nonce: 'nonce-1' }])
@@ -405,8 +467,8 @@ describe('Google on the conta host', () => {
     await settle()
 
     expect(seen.logins).toEqual([{ idToken: 'id-token', nonce: 'nonce-1' }])
-    expect(leave).toHaveBeenCalledWith('https://altarpm.encomendo.com.br/pedido-feito')
-    expect(wrapper.text()).toContain('Voltando para Alta RPM…')
+    expect(leave).toHaveBeenCalledWith('https://altarpm.encomendo.com.br/entrar')
+    expect(wrapper.text()).toContain('Voltando para a loja…')
   })
 
   it('loads the Google script on this host only, when it is not there yet', async () => {
@@ -453,6 +515,23 @@ describe('Google on the conta host', () => {
     expect(wrapper.text()).toContain('Para entrar com o Google, confirme este e-mail com o código.')
     await enterCode(wrapper, '654321')
     expect(posts.find((post) => post.url.endsWith('/verify'))?.body).toEqual({ email: 'ana@example.com', code: '654321', googleLink: 'link-opaque-1' })
+  })
+
+  it('sends one Google sign-in at a time', async () => {
+    config.googleClientId = 'test-client'
+    googleStub()
+    const seen = serveGoogle()
+    serveAuth()
+    serveSession(server, null)
+    const { wrapper } = await openStore('/entrar', { kind: 'account' })
+    await settle()
+
+    const pressed = button(wrapper, 'Continuar com o Google')
+    await pressed.trigger('click')
+    await pressed.trigger('click')
+    await settle()
+
+    expect(seen.logins).toHaveLength(1)
   })
 
   it('forgets the Google link when the client uses another e-mail', async () => {

@@ -86,6 +86,7 @@ test.describe('client sign-in and Minhas encomendas, with the API mocked', () =>
     const google = page.getByRole('link', { name: 'Continuar com o Google' })
     const href = await google.getAttribute('href')
     expect(href).toMatch(new RegExp(`^${conta}/entrar\\?volta=`))
+    expect(decodeURIComponent(href ?? '')).toContain('volta=http://altarpm.localhost:4174/entrar')
     // The store page itself never loads the Google script.
     await expect(page.locator('script[src*="accounts.google.com"]')).toHaveCount(0)
 
@@ -98,10 +99,10 @@ test.describe('client sign-in and Minhas encomendas, with the API mocked', () =>
     await expectThumbSized(44, button)
     await button.click()
 
-    await expect(page).toHaveURL('http://altarpm.localhost:4174/')
+    // Back on the store's Entrar, which sees the session and goes on to Minhas encomendas.
+    await expect(page).toHaveURL('http://altarpm.localhost:4174/minhas-encomendas')
     expect(client.googleLogins).toEqual([{ idToken: 'e2e-id-token', nonce: 'e2e-nonce' }])
-    // The shared cookie gives the store page its session.
-    await page.goto('/minhas-encomendas')
+    // The shared cookie gave the store page its session.
     await expect(page.locator('a.card')).toHaveCount(2)
   })
 

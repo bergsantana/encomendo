@@ -56,7 +56,7 @@ test.describe('tracking an order, with the API mocked', () => {
     await page.goto('/p/tok_abc123')
 
     await page.getByRole('button', { name: 'Adicionar às minhas encomendas' }).click()
-    await expect(page).toHaveURL(/\/entrar\?volta=\/p\/tok_abc123$/)
+    await expect(page).toHaveURL(/\/entrar$/)
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
     await expectNoSideScroll(page)
 
@@ -78,6 +78,27 @@ test.describe('tracking an order, with the API mocked', () => {
     expect(client.codesAsked).toEqual(['ana@example.com'])
     expect(await page.evaluate(() => Object.keys(localStorage).length)).toBe(0)
     await expectNoSideScroll(page)
+  })
+
+  test('Google keeps the order to add through the trip to conta, and no URL on the way holds the token', async ({ page }) => {
+    await mockStore(page)
+    const client = await mockClient(page)
+    const visited: string[] = []
+    page.on('framenavigated', (frame) => visited.push(frame.url()))
+    await page.goto('/p/tok_abc123')
+
+    await page.getByRole('button', { name: 'Adicionar às minhas encomendas' }).click()
+    await expect(page).toHaveURL(/\/entrar$/)
+    const href = (await page.getByRole('link', { name: 'Continuar com o Google' }).getAttribute('href')) ?? ''
+    expect(decodeURIComponent(href)).not.toContain('/p/')
+    await page.goto(href)
+    await page.getByRole('button', { name: 'Continuar com o Google' }).click()
+
+    await expect(page).toHaveURL(/\/p\/tok_abc123$/)
+    await expect(page.getByText('Pedido adicionado às suas encomendas.')).toBeVisible()
+    expect(client.claims).toEqual(['tok_abc123'])
+    expect(visited.filter((url) => url.includes('/p/') && !/^http:\/\/altarpm\.localhost:4174\/p\/tok_abc123$/.test(url))).toEqual([])
+    expect(visited.filter((url) => url.includes('conta.localhost')).every((url) => !url.includes('tok_'))).toBe(true)
   })
 
   test('a signed-in client adds the order with one tap, and hears when it is in another account', async ({ page }) => {

@@ -614,7 +614,8 @@ describe('Pedido feito', () => {
     serveStore(server)
     const anonymous = await openStore('/pedido-feito')
     expect(say(anonymous.wrapper)).toContain('Quer ver todos os seus pedidos num lugar só?')
-    expect(link(anonymous.wrapper, 'Entrar').attributes('href')).toMatch(/^\/entrar\?volta=(\/|%2F)pedido-feito$/)
+    // Nothing about the order is in the address: a claim intent waits in this tab instead.
+    expect(link(anonymous.wrapper, 'Entrar').attributes('href')).toBe('/entrar')
     anonymous.wrapper.unmount()
 
     keepConfirmation(placedOrder(), { signedIn: true })

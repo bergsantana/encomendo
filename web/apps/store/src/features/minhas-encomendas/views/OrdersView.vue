@@ -15,16 +15,24 @@ import { useRouter } from 'vue-router'
 import StoreMark from '../../../components/StoreMark.vue'
 import { useStoreSlug } from '../../../siteContext'
 import { useClientStore } from '../../../stores/client'
+import { useTrackingStore } from '../../tracking/store'
 import { logoSrc } from '../../tracking/storeLogo'
+import { useLoginStore } from '../../login/store'
 import { useOrdersStore } from '../store'
+import { useSessionGuard } from '../useSessionGuard'
 
 const client = useClientStore()
 const orders = useOrdersStore()
+const login = useLoginStore()
+const tracking = useTrackingStore()
 const router = useRouter()
 const slug = useStoreSlug()
 
 const name = ref(client.profile?.name ?? '')
 const leftMessage = ref(false)
+/** leaving is true from "Sair" on, so the guard does not send a client who just left to Entrar. */
+const leaving = ref(false)
+useSessionGuard(() => '/minhas-encomendas', () => leaving.value)
 const leaveError = ref<string | null>(null)
 const email = computed(() => client.emails[0])
 
@@ -52,9 +60,16 @@ async function retry(): Promise<void> {
 }
 
 async function leave(): Promise<void> {
+  leaving.value = true
   leaveError.value = await client.signOut()
-  if (leaveError.value !== null) return
+  if (leaveError.value !== null) {
+    leaving.value = false
+    return
+  }
+  // The next client on this device finds no list, no order and no half-typed sign-in.
   orders.reset()
+  tracking.reset()
+  login.reset()
   leftMessage.value = true
 }
 
@@ -141,7 +156,7 @@ function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; delive
             type="button"
             class="mine__chip"
             :aria-pressed="orders.storeFilter === null"
-            @click="orders.storeFilter = null"
+            @click="orders.filterBy(null)"
           >
             Todas
           </button>
@@ -151,7 +166,7 @@ function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; delive
             type="button"
             class="mine__chip"
             :aria-pressed="orders.storeFilter === store.slug"
-            @click="orders.storeFilter = store.slug"
+            @click="orders.filterBy(store.slug)"
           >
             {{ store.name }}
           </button>
@@ -212,6 +227,7 @@ function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; delive
           label="Seu nome"
           autocomplete="name"
           :error="orders.nameError"
+          @input="orders.nameEdited()"
         />
         <BaseButton type="submit">
           Salvar

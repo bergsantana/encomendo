@@ -102,6 +102,16 @@ export const useOrdersStore = defineStore('minhas-encomendas', () => {
     }
   }
 
+  /** filterBy picks a store chip by its slug, or all stores with null. */
+  function filterBy(slug: string | null): void {
+    storeFilter.value = slug
+  }
+
+  /** nameEdited clears "Nome salvo." once the client types again, so it never describes a name that was not saved. */
+  function nameEdited(): void {
+    nameSaved.value = false
+  }
+
   /** reset forgets the list, for "Sair": the next client must not see it. */
   function reset(): void {
     status.value = 'idle'
@@ -113,5 +123,5 @@ export const useOrdersStore = defineStore('minhas-encomendas', () => {
     nameSaved.value = false
   }
 
-  return { status, orders, nextCursor, loadingMore, error, storeFilter, nameError, nameSaved, stores, visible, load, loadMore, rename, reset }
+  return { status, orders, nextCursor, loadingMore, error, storeFilter, nameError, nameSaved, stores, visible, load, loadMore, rename, filterBy, nameEdited, reset }
 })

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
 import { api, clientSession } from '../api'
+import { takeClaimIntent } from '../features/tracking/claimIntent'
 import { storeErrorMessage } from '../errors'
 
 /** ClaimOutcome is how "Adicionar às minhas encomendas" ended, with the sentence the client reads. */
@@ -117,5 +118,18 @@ export const useClientStore = defineStore('client', () => {
     }
   }
 
-  return { session, profile, restored, restoreFailed, signedIn, emails, sync, ensureRestored, retryRestore, signIn, setProfile, signOut, claimOrder }
+  /**
+   * claimAfterSignIn adds the order of `token` when the client came back from
+   * Entrar to do exactly that: only a claim intent written for `path` (this
+   * page) and still good counts, and it is used up. It returns null when
+   * there was no such intent or the client is not signed in. It never reads a
+   * `volta`.
+   */
+  async function claimAfterSignIn(token: string, slug: string, path: string): Promise<ClaimOutcome | null> {
+    if (!takeClaimIntent(slug, path)) return null
+    await ensureRestored()
+    return signedIn.value ? claimOrder(token) : null
+  }
+
+  return { session, profile, restored, restoreFailed, signedIn, emails, sync, ensureRestored, retryRestore, signIn, setProfile, signOut, claimOrder, claimAfterSignIn }
 })

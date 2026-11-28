@@ -10,14 +10,14 @@
  */
 import { safeWhatsappUrl } from '@encomendo/storefront'
 import { BaseButton } from '@encomendo/ui'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BackLink from '../../../components/BackLink.vue'
 import { useStoreSlug } from '../../../siteContext'
 import { useClientStore } from '../../../stores/client'
 import { usePageStore } from '../../../stores/page'
-import { takeClaimNext } from '../claimNext'
+import { writeClaimIntent } from '../claimIntent'
 import { useTrackingStore } from '../store'
 import TrackingDetail from '../TrackingDetail.vue'
 import { useNoReferrer } from '../useNoReferrer'
@@ -39,26 +39,43 @@ const talkUrl = computed(() => safeWhatsappUrl(page.page?.whatsappUrl))
 const working = ref(false)
 const outcome = ref<{ ok: boolean; message: string } | null>(null)
 
+const mine = useTemplateRef<{ $el: HTMLElement }>('mine')
+
+/** show keeps the outcome and, when the order was added, moves focus to the way on, so a screen reader hears it and a keyboard lands on it. */
+async function show(result: { ok: boolean; message: string }): Promise<void> {
+  outcome.value = result
+  if (!result.ok) return
+  await nextTick()
+  mine.value?.$el.focus()
+}
+
 async function claim(): Promise<void> {
   working.value = true
-  outcome.value = await client.claimOrder(token.value)
+  await show(await client.claimOrder(token.value))
   working.value = false
 }
 
 async function add(): Promise<void> {
+  if (client.restoreFailed) await client.retryRestore()
   await client.ensureRestored()
+  if (client.restoreFailed && !client.signedIn) {
+    // Still no answer from the server: do not send a client who may be signed in to Entrar.
+    outcome.value = { ok: false, message: 'Sem conexão com o servidor. Confira a internet e tente de novo.' }
+    return
+  }
   if (!client.signedIn) {
-    await router.push({ name: 'entrar', query: { volta: `/p/${token.value}` } })
+    // The intent holds only this page's path, in this tab; the token never goes into the Entrar URL.
+    writeClaimIntent(slug, `/p/${token.value}`)
+    await router.push({ name: 'entrar' })
     return
   }
   await claim()
 }
 
-/** claimAfterSignIn adds the order at once when the client came back from Entrar to do exactly that. */
+/** claimAfterSignIn adds the order at once when Entrar sent the client back with a claim intent for this page. */
 async function claimAfterSignIn(): Promise<void> {
-  if (!takeClaimNext(slug)) return
-  await client.ensureRestored()
-  if (client.signedIn) await claim()
+  const result = await client.claimAfterSignIn(token.value, slug, `/p/${token.value}`)
+  if (result !== null) await show(result)
 }
 
 // Started in setup, not on mount, so an order read before never shows for a frame.
@@ -137,6 +154,7 @@ watch(token, (next, before) => {
         </BaseButton>
         <RouterLink
           v-else
+          ref="mine"
           class="track__mine"
           :to="{ name: 'minhas-encomendas' }"
         >

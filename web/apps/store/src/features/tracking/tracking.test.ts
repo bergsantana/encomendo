@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { button, field, link, openStore, placedOrderKept, problem, say, serveSession, serveStore, settle, signOutEverywhere } from '../../testing/app'
 import { clientSessionOf, money, placedOrder, storeTracking } from '../../testing/fixtures'
+import { claimIntentMinutes, writeClaimIntent } from './claimIntent'
 
 const server = setupServer()
 
@@ -104,16 +105,13 @@ describe('Acompanhar pedido', () => {
     expect(text).toContain('Nome: Alta RPM Ltda')
   })
 
-  it('sets no-referrer while the tracking page is open and removes it after', async () => {
+  it('sets no-referrer as the tracking page opens, before anything on it can load', async () => {
     serveTracking()
-    const { wrapper, router } = await openStore('/p/tok_abc123')
-    await settle()
-    expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer')
+    await openStore('/p/tok_abc123')
 
-    await router.push('/')
-    await settle()
-    expect(document.head.querySelector('meta[name="referrer"]')).toBeNull()
-    expect(wrapper.exists()).toBe(true)
+    // Set while the screen is set up, so not even a script that loads on mount sends a Referer.
+    expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer')
+    expect(document.head.querySelectorAll('meta[name="referrer"]')).toHaveLength(1)
   })
 
   it('calls an old link "Este link não vale mais", with a way to talk to the store', async () => {
@@ -160,7 +158,7 @@ describe('Acompanhar pedido', () => {
 })
 
 describe('Adicionar às minhas encomendas', () => {
-  it('sends an anonymous client to Entrar and back to this link', async () => {
+  it('sends an anonymous client to Entrar with no token in the URL, and keeps a claim intent in this tab', async () => {
     serveTracking()
     serveSession(server, null)
     const { wrapper, router } = await openStore('/p/tok_abc123')
@@ -170,7 +168,34 @@ describe('Adicionar às minhas encomendas', () => {
     await settle()
 
     expect(router.currentRoute.value.name).toBe('entrar')
-    expect(router.currentRoute.value.query.volta).toBe('/p/tok_abc123')
+    expect(router.currentRoute.value.fullPath).toBe('/entrar')
+    expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:claim-intent') ?? 'null')).toMatchObject({ path: '/p/tok_abc123' })
+  })
+
+  it('asks again for the session before sending a client to Entrar, and does not send one who could not be asked', async () => {
+    serveTracking()
+    let asked = 0
+    server.use(
+      http.post('*/auth/client/refresh', () => {
+        asked += 1
+        return problem(503, 'unavailable')
+      }),
+    )
+    const { wrapper, router } = await openStore('/p/tok_abc123')
+    await settle()
+
+    await button(wrapper, 'Adicionar às minhas encomendas').trigger('click')
+    await settle()
+    expect(asked).toBe(1)
+
+    // The first answer failed, so the next tap asks again before it decides anything.
+    await button(wrapper, 'Adicionar às minhas encomendas').trigger('click')
+    await settle()
+
+    expect(asked).toBe(2)
+    expect(router.currentRoute.value.name).toBe('acompanhar')
+    expect(wrapper.text()).toContain('Sem conexão com o servidor. Confira a internet e tente de novo.')
+    expect(sessionStorage.getItem('encomendo:store:altarpm:claim-intent')).toBeNull()
   })
 
   it('adds the order with the restored session and says so', async () => {
@@ -228,19 +253,61 @@ describe('Adicionar às minhas encomendas', () => {
   it('adds the order at once when Entrar sent the client back to do it', async () => {
     const claims = serveTracking()
     serveSession(server)
-    sessionStorage.setItem('encomendo:store:altarpm:claim-next', 'true')
+    writeClaimIntent('altarpm', '/p/tok_abc123')
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
     expect(claims).toHaveLength(1)
     expect(wrapper.text()).toContain('Pedido adicionado às suas encomendas.')
-    expect(sessionStorage.getItem('encomendo:store:altarpm:claim-next')).toBeNull()
+    expect(sessionStorage.getItem('encomendo:store:altarpm:claim-intent')).toBeNull()
+    // Focus goes to the way on, so a screen reader and a keyboard both land on the result.
+    expect(document.activeElement?.textContent?.trim()).toBe('Ver minhas encomendas')
+  })
+
+  it('claims only once for one intent: a second visit to the page asks the client to tap', async () => {
+    const claims = serveTracking()
+    serveSession(server)
+    writeClaimIntent('altarpm', '/p/tok_abc123')
+    const { router } = await openStore('/p/tok_abc123')
+    await settle()
+    await router.push('/')
+    await router.push('/p/tok_abc123')
+    await settle()
+
+    expect(claims).toHaveLength(1)
+  })
+
+  it('never claims from a volta: /entrar?volta=/p/{token} while signed in only opens the page', async () => {
+    const claims = serveTracking()
+    serveSession(server)
+    const { router } = await openStore('/entrar?volta=/p/tok_abc123')
+    await settle()
+
+    expect(router.currentRoute.value.path).toBe('/p/tok_abc123')
+    expect(claims).toHaveLength(0)
+  })
+
+  it('never claims from an intent for another page, or one older than the time it is good for', async () => {
+    const claims = serveTracking()
+    serveSession(server)
+    writeClaimIntent('altarpm', '/p/tok_other')
+    const first = await openStore('/p/tok_abc123')
+    await settle()
+    expect(claims).toHaveLength(0)
+    first.wrapper.unmount()
+
+    sessionStorage.clear()
+    writeClaimIntent('altarpm', '/p/tok_abc123', Date.now() - (claimIntentMinutes * 60_000 + 1000))
+    await openStore('/p/tok_abc123')
+    await settle()
+    expect(claims).toHaveLength(0)
+    expect(sessionStorage.getItem('encomendo:store:altarpm:claim-intent')).toBeNull()
   })
 
   it('does not claim after Entrar when the client is still anonymous', async () => {
     const claims = serveTracking()
     serveSession(server, null)
-    sessionStorage.setItem('encomendo:store:altarpm:claim-next', 'true')
+    writeClaimIntent('altarpm', '/p/tok_abc123')
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
@@ -261,7 +328,7 @@ describe('Pedido feito after Entrar', () => {
       }),
     )
     placedOrderKept(placedOrder())
-    sessionStorage.setItem('encomendo:store:altarpm:claim-next', 'true')
+    writeClaimIntent('altarpm', '/pedido-feito')
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
@@ -275,10 +342,25 @@ describe('Pedido feito after Entrar', () => {
     serveSession(server)
     server.use(http.post('*/api/v1/store/track/:token/claim', () => problem(409, 'claimed_by_other')))
     placedOrderKept(placedOrder())
-    sessionStorage.setItem('encomendo:store:altarpm:claim-next', 'true')
+    writeClaimIntent('altarpm', '/pedido-feito')
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
     expect(wrapper.text()).toContain('Este pedido já está em outra conta.')
+  })
+
+  it('offers Entrar with no token or path in the link, and keeps a claim intent in this tab when it is tapped', async () => {
+    serveStore(server)
+    serveSession(server, null)
+    placedOrderKept(placedOrder())
+    const { wrapper, router } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(link(wrapper, 'Entrar').attributes('href')).toBe('/entrar')
+    await link(wrapper, 'Entrar').trigger('click')
+    await settle()
+
+    expect(router.currentRoute.value.fullPath).toBe('/entrar')
+    expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:claim-intent') ?? 'null')).toMatchObject({ path: '/pedido-feito' })
   })
 })
