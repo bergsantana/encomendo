@@ -1,0 +1,108 @@
+import type { StoreCatalog, StorePage, StoreQuote } from '@encomendo/api'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { http, HttpResponse } from 'msw'
+import type { SetupServer } from 'msw/node'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory } from 'vue-router'
+import { expect, vi } from 'vitest'
+
+import App from '../App.vue'
+import { createStoreRouter } from '../router'
+import type { Site } from '../site'
+import { storeCatalog, storePage } from './fixtures'
+
+/** Seen is one request a test server answered. */
+export interface Seen {
+  url: URL
+  body: unknown
+  key: string | null
+}
+
+/** problem answers with a closed problem+json, as the store routes do. */
+export function problem(status: number, code: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): Response {
+  return HttpResponse.json({ type: 'about:blank', title: 'Problema', status, code, ...extra }, { status, headers: { 'Content-Type': 'application/problem+json', ...headers } })
+}
+
+/**
+ * serveStore answers the page, the catalog and the quote of a store, and
+ * records what each call carried. A test replaces a route with `server.use`.
+ */
+export function serveStore(
+  server: SetupServer,
+  options: { page?: StorePage; catalog?: StoreCatalog; quote?: StoreQuote | ((body: unknown) => StoreQuote) } = {},
+): { catalog: Seen[]; quotes: Seen[]; orders: Seen[] } {
+  const seen = { catalog: [] as Seen[], quotes: [] as Seen[], orders: [] as Seen[] }
+  const record = async (list: Seen[], request: Request): Promise<unknown> => {
+    const text = await request.clone().text()
+    const body: unknown = text === '' ? undefined : JSON.parse(text)
+    list.push({ url: new URL(request.url), body, key: request.headers.get('Idempotency-Key') })
+    return body
+  }
+  server.use(
+    http.get('*/api/v1/store/page', () => HttpResponse.json(options.page ?? storePage())),
+    http.get('*/api/v1/store/catalog', async ({ request }) => {
+      await record(seen.catalog, request)
+      return HttpResponse.json(options.catalog ?? storeCatalog())
+    }),
+    http.post('*/api/v1/store/quote', async ({ request }) => {
+      const body = await record(seen.quotes, request)
+      const quote = options.quote
+      return HttpResponse.json(typeof quote === 'function' ? quote(body) : (quote ?? { lines: [], total: { cents: 0, currency: 'BRL' }, deposit: { cents: 0, currency: 'BRL' }, depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }))
+    }),
+  )
+  return seen
+}
+
+/** openStore loads the store app at a path, as a reload or a pasted link does. */
+export async function openStore(path: string, site: Site = { kind: 'store', slug: 'altarpm' }): Promise<{ wrapper: VueWrapper; router: ReturnType<typeof createStoreRouter> }> {
+  // jsdom has no scrolling; the router's scroll behaviour would only log it.
+  window.scrollTo = () => undefined
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createStoreRouter(site, createMemoryHistory())
+  await router.push(path)
+  const wrapper = mount(App, { props: { site }, global: { plugins: [pinia, router] }, attachTo: document.body })
+  await flushPromises()
+  if (site.kind === 'store') await vi.waitFor(() => expect(wrapper.text()).not.toContain('Carregando a loja…'))
+  return { wrapper, router }
+}
+
+/** settle lets the calls in flight finish: MSW answers on a later turn than flushPromises reaches. */
+export async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await flushPromises()
+}
+
+/** button finds a button by its visible text. */
+export function button(wrapper: VueWrapper, name: string) {
+  const found = wrapper.findAll('button').find((candidate) => candidate.text() === name)
+  if (found === undefined) throw new Error(`no button ${name}`)
+  return found
+}
+
+/** buttonNamed finds a button by its accessible name (its aria-label, else its text). */
+export function buttonNamed(wrapper: VueWrapper, name: string) {
+  const found = wrapper.findAll('button').find((candidate) => (candidate.attributes('aria-label') ?? candidate.text()) === name)
+  if (found === undefined) throw new Error(`no button named ${name}`)
+  return found
+}
+
+/** field finds an input by its visible label. */
+export function field(wrapper: VueWrapper, label: string) {
+  const found = wrapper.findAll('label').find((candidate) => candidate.text() === label)
+  if (found === undefined) throw new Error(`no field labelled ${label}`)
+  const id = found.attributes('for')
+  return id === undefined ? found.get('input') : wrapper.get(`#${id}`)
+}
+
+/** link finds a link by its visible text. */
+export function link(wrapper: VueWrapper, name: string) {
+  const found = wrapper.findAll('a').find((candidate) => candidate.text() === name)
+  if (found === undefined) throw new Error(`no link ${name}`)
+  return found
+}
+
+/** say is what a person reads in the wrapper: its text, with the no-break spaces of "R$ 80,00" as plain spaces. */
+export function say(wrapper: { text(): string }): string {
+  return wrapper.text().replace(/\u00a0/g, ' ')
+}

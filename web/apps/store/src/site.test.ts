@@ -1,7 +1,5 @@
-import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
-import App from './App.vue'
 import { resolveSite } from './site'
 
 describe('resolveSite', () => {
@@ -23,22 +21,5 @@ describe('resolveSite', () => {
 
   it('works with the local base domain', () => {
     expect(resolveSite('altarpm.localhost:5174', 'localhost')).toEqual({ kind: 'store', slug: 'altarpm' })
-  })
-})
-
-describe('App', () => {
-  it('shows the store page for a store', () => {
-    const wrapper = mount(App, { props: { site: { kind: 'store', slug: 'altarpm' } } })
-    expect(wrapper.get('h1').text()).toBe('Loja altarpm')
-  })
-
-  it('shows the client area on conta', () => {
-    const wrapper = mount(App, { props: { site: { kind: 'account' } } })
-    expect(wrapper.get('h1').text()).toBe('Minhas encomendas')
-  })
-
-  it('shows not found for anything else', () => {
-    const wrapper = mount(App, { props: { site: { kind: 'unknown' } } })
-    expect(wrapper.get('h1').text()).toBe('Loja não encontrada')
   })
 })

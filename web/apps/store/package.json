@@ -6,13 +6,17 @@
     "dev": "vite",
     "build": "vue-tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
+    "e2e:preview": "VITE_STORE_BASE_DOMAIN=localhost vite build --outDir dist-e2e && vite preview --outDir dist-e2e --host 127.0.0.1 --strictPort",
     "typecheck": "vue-tsc -p tsconfig.json",
     "test": "vitest run --coverage"
   },
   "dependencies": {
     "@encomendo/api": "workspace:*",
+    "@encomendo/storefront": "workspace:*",
     "@encomendo/ui": "workspace:*",
-    "vue": "catalog:"
+    "pinia": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "catalog:",
@@ -20,6 +24,7 @@
     "@vue/test-utils": "catalog:",
     "@vue/tsconfig": "catalog:",
     "jsdom": "catalog:",
+    "msw": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

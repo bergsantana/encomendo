@@ -1,0 +1,172 @@
+<script setup lang="ts">
+/**
+ * ConfirmationView is "Pedido feito" at `/pedido-feito`: the number, the link
+ * to follow the order, the sinal with the store's PIX key and "Pronto até".
+ * What it shows comes from the confirmation the cart kept in sessionStorage,
+ * so a reload still shows the link. A retried order has no link in its answer
+ * (the server shows it once): then the page says to ask the store for it, and
+ * still shows the sinal and the PIX key.
+ */
+import { formatWeekdayDate, PaymentBlock, safeUrl, safeWhatsappUrl } from '@encomendo/storefront'
+import { BaseButton } from '@encomendo/ui'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { copyText } from '../../../clipboard'
+import { useCartStore } from '../../../stores/cart'
+import { usePageStore } from '../../../stores/page'
+
+const cart = useCartStore()
+const page = usePageStore()
+const router = useRouter()
+
+const confirmation = computed(() => cart.confirmation)
+const placed = computed(() => confirmation.value?.placed)
+/** link is the order's `/p/{token}` link, only in the first answer. */
+const link = computed(() => placed.value?.trackingUrl)
+const replayed = computed(() => placed.value !== undefined && link.value === undefined)
+const linkHref = computed(() => safeUrl(link.value))
+const talkUrl = computed(() => safeWhatsappUrl(placed.value?.whatsappUrl ?? page.page?.whatsappUrl))
+// Without a PIX key the payment block already says "Falar com a loja"; a second link would only repeat it.
+const paymentTalks = computed(
+  () => placed.value !== undefined && placed.value.pix === undefined && placed.value.deposit.cents > 0 && safeWhatsappUrl(placed.value.whatsappUrl) !== undefined,
+)
+const showEmail = computed(() => placed.value?.confirmationEmail === true && (confirmation.value?.email ?? '') !== '')
+
+const linkCopied = ref(false)
+const keyCopied = ref(false)
+const copyFailed = ref(false)
+
+onMounted(() => {
+  // Nothing was ordered in this tab: there is no confirmation to show.
+  if (cart.confirmation === null) void router.replace('/')
+})
+
+async function copy(text: string, what: 'link' | 'key'): Promise<void> {
+  const worked = await copyText(text)
+  if (what === 'link') linkCopied.value = worked
+  else keyCopied.value = worked
+  copyFailed.value = !worked
+}
+</script>
+
+<template>
+  <div v-if="placed">
+    <h2 class="done__title">
+      Pedido <span class="enc-code">{{ placed.number }}</span> feito!
+    </h2>
+
+    <section
+      v-if="link"
+      class="done__block"
+    >
+      <p>Guarde o link do seu pedido para acompanhar.</p>
+      <p class="done__link">
+        <a
+          v-if="linkHref"
+          :href="linkHref"
+        >{{ link }}</a>
+        <template v-else>
+          {{ link }}
+        </template>
+      </p>
+      <BaseButton @click="copy(link, 'link')">
+        Copiar link
+      </BaseButton>
+      <p
+        v-if="linkCopied"
+        role="status"
+      >
+        Link copiado.
+      </p>
+    </section>
+    <section
+      v-else-if="replayed"
+      class="done__block"
+    >
+      <p>Seu pedido {{ placed.number }} já foi feito. Peça o link do pedido à loja pelo WhatsApp.</p>
+      <a
+        v-if="talkUrl && !paymentTalks"
+        :href="talkUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Falar com a loja</a>
+    </section>
+    <p
+      v-if="copyFailed"
+      role="alert"
+    >
+      Não foi possível copiar. Selecione o texto e copie.
+    </p>
+
+    <PaymentBlock
+      :deposit="placed.deposit"
+      :pix="placed.pix"
+      :whatsapp-url="placed.whatsappUrl"
+      :copied="keyCopied"
+      @copy-key="copy($event, 'key')"
+    />
+
+    <p class="done__ready">
+      Pronto até {{ formatWeekdayDate(placed.readyBy) }}, se o sinal for pago hoje.
+    </p>
+    <p v-if="showEmail">
+      Enviamos a confirmação para {{ confirmation?.email }}.
+    </p>
+
+    <section
+      v-if="confirmation?.signedIn"
+      class="done__block"
+    >
+      <p>Este pedido está em Minhas encomendas.</p>
+    </section>
+    <section
+      v-else
+      class="done__block"
+    >
+      <p>Quer ver todos os seus pedidos num lugar só?</p>
+      <RouterLink
+        class="done__enter"
+        :to="{ path: '/entrar', query: { volta: '/pedido-feito' } }"
+      >
+        Entrar
+      </RouterLink>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.done__title {
+  margin: 12px 0;
+  font-size: 1.5rem;
+}
+.done__block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+.done__block p {
+  margin: 0;
+}
+.done__link {
+  overflow-wrap: anywhere;
+}
+.done__enter {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--enc-control-height);
+  padding: 0 14px;
+  border: 1px solid var(--enc-secondary-border);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  color: var(--enc-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+</style>

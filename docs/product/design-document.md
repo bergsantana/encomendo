@@ -812,6 +812,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - **Two big choices** under it, when both sections are on: "Kits prontos" ("Escolha um kit montado pela loja.") and "Monte o seu" ("Escolha {peça} por {peça}."). With one section on, the page opens it directly.
 - **Sobre a loja:** "Horário" (the opening hours), "Retirada" (the pickup address), then the store's own fields (up to five), each its title and text. Empty fields are not shown.
 - While loading: "Carregando a loja…". The store is not published: "Loja em preparação. Volte em breve." with "Falar com a loja" when it has a WhatsApp. The store is suspended or the address is unknown: "Loja não encontrada." with "Ir para Minhas encomendas".
+- A read that fails shows its message (the general ones) with "Tentar de novo". Every inner screen (a kit, Monte o seu, Seu pedido, Finalizar) starts with "Voltar", which goes to the page or to the step before. The menu has "Fechar menu" as its last entry, for a phone has no Escape key.
 
 ### Kits prontos
 
@@ -822,6 +823,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
   - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit passa a custar a soma das {peças}: R$ {soma}."
   - The client options of each item ("Cor da costura") as required choices, with "+ R$ {extra}" and "+ {n} dias" when they add them. "Escolha {opção}."
   - Button "Adicionar ao pedido". After it: "Kit adicionado ao pedido." with "Ver pedido".
+  - A link to a kit the store no longer offers: "Este kit não está mais disponível."
 
 ### Monte o seu
 
@@ -847,21 +849,24 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 
 - "Seus dados": "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567. A loja fala com você por ele."), "E-mail" (hint "Opcional. Enviamos a confirmação e o link do pedido.").
   - Logged in: the e-mail is the account's, shown as "Confirmação para {email}"; the name is filled from the account's name ("Seu nome"), editable. The WhatsApp is always typed.
-- "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF") with "Frete a combinar com a loja".
+- "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF", whose list starts with "Escolha") with "Frete a combinar com a loja".
 - "Observação para a loja" (optional, up to 500 characters).
 - The summary again (total, sinal, "Pronto até").
 - Button "Fazer pedido". While it sends: "Enviando seu pedido…".
 - Errors: "Informe seu nome.", "Informe seu WhatsApp.", "Confira o número: use DDD e 8 ou 9 dígitos.", "Confira o e-mail.", the address messages of Clientes, "Use uma observação de até 500 caracteres.".
-- The cart changed on the server (a price, a date, an item gone): "Algo mudou no seu pedido. Confira o resumo e envie de novo." and the summary shows the new values.
+- Fields to fix: "Confira os campos destacados." above the button.
+- The cart changed on the server (a price, a date, an item gone): "Algo mudou no seu pedido. Confira o resumo e envie de novo." and the summary shows the new values. With an item gone the summary names it ("{peça} não está mais disponível. Remova para continuar.") and "Voltar ao pedido" leads to where it is removed; "Fazer pedido" waits until it is.
+- The same order still being sent (the first try has not finished): "Seu pedido ainda está sendo enviado. Tente de novo em instantes." Another refusal of the key: "Não foi possível enviar o pedido. Tente de novo."
+- While the total cannot be updated, "Fazer pedido" is off: the page never sends the total of an earlier order.
 - Too many orders from this connection or this number (429): "Muitos pedidos em pouco tempo. Tente de novo em {wait} ou fale com a loja."
 
 ### Pedido feito (confirmation)
 
-- Title "Pedido P-0231 feito!". "Guarde o link do seu pedido para acompanhar." with the link and "Copiar link" ("Link copiado.").
+- Title "Pedido P-0231 feito!". "Guarde o link do seu pedido para acompanhar." with the link and "Copiar link" ("Link copiado."). When the browser refuses to copy: "Não foi possível copiar. Selecione o texto e copie."
 - **"Pague o sinal para confirmar"**: "R$ {sinal}". With a PIX key: "Chave PIX ({tipo}): {chave}" with "Copiar chave" ("Chave copiada."), and "Nome: {nome do recebedor}" when the store set one. Then "Enviar o comprovante pelo WhatsApp" (opens `wa.me` to the store: "Olá! Fiz o pedido P-0231 pela página da loja. Segue o comprovante do sinal de R$ {sinal}."). Without a PIX key: "Combine o pagamento do sinal com a loja." and "Falar com a loja" with the same text less the receipt sentence.
 - "Pronto até {data}, se o sinal for pago hoje."
 - With an e-mail: "Enviamos a confirmação para {email}."
-- When the same order is sent twice (a retry after the connection dropped), the second answer has no link: "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja".
+- When the same order is sent twice (a retry after the connection dropped), the second answer has no link: "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja". The sinal and the PIX key show as above.
 - Not logged in: "Quer ver todos os seus pedidos num lugar só?" with "Entrar" (after login the order is added to the account at once). Logged in: "Este pedido está em Minhas encomendas."
 
 ### Acompanhar pedido (`/p/{token}`)

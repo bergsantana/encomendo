@@ -26,6 +26,7 @@ backend/coverage/
 # Web
 node_modules/
 web/**/dist/
+web/**/dist-e2e/
 web/**/coverage/
 web/playwright-report/
 web/test-results/
