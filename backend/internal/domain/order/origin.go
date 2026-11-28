@@ -1,0 +1,137 @@
+package order
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
+)
+
+// Origin is where an order was made. The values are part of the API
+// contract and of the orders.origin column.
+type Origin string
+
+// The origins.
+const (
+	OriginAdmin Origin = "admin" // "Novo pedido", made by the team (ADR 0030)
+	OriginStore Origin = "store" // a Pedido da loja, placed on the store page (ADR 0033)
+)
+
+// Valid reports whether o is a known origin.
+func (o Origin) Valid() bool { return o == OriginAdmin || o == OriginStore }
+
+const maxContactNote = 500
+
+// PlacedContact is what the client typed on the store page. The customer was
+// found by WhatsApp phone only and keeps its own stored name: everything a
+// client is shown uses this contact, never the customer, so typing a
+// stranger's phone reveals nothing the store knows (ADR 0033).
+type PlacedContact struct {
+	Name  identity.PersonName
+	Email identity.Email // zero when not given
+	Note  string         // "Observação para a loja"; staff only, never in an email
+}
+
+// NewPlacedContact checks what the client typed. It returns a
+// *shared.ValidationError on contact.name, contact.email or contact.note.
+func NewPlacedContact(name, email, note string) (PlacedContact, error) {
+	var errs []error
+	c := PlacedContact{Note: strings.TrimSpace(note)}
+	if strings.TrimSpace(name) == "" {
+		errs = append(errs, fieldError("contact.name", "Informe seu nome."))
+	} else if n, err := identity.ParsePersonName(name); err != nil {
+		errs = append(errs, fieldError("contact.name", "Use um nome de até 100 caracteres."))
+	} else {
+		c.Name = n
+	}
+	if strings.TrimSpace(email) != "" {
+		e, err := identity.ParseEmail(email)
+		if err != nil {
+			errs = append(errs, fieldError("contact.email", "Confira o e-mail."))
+		}
+		c.Email = e
+	}
+	if len([]rune(c.Note)) > maxContactNote {
+		errs = append(errs, fieldError("contact.note", "Use uma observação de até 500 caracteres."))
+	}
+	if err := shared.MergeValidation(errs...); err != nil {
+		return PlacedContact{}, err
+	}
+	return c, nil
+}
+
+// checkStoreSpec returns shared.ErrInvalid for a store page order that
+// breaks what the store page may ask (ADR 0033): a staff author, no contact,
+// a freight or a discount (the client sends no terms; the freight is "a
+// combinar"), or a sourcing snapshot (a store page scope reads no supplier
+// or cost). An admin order needs a staff author and no contact.
+func (s NewSpec) checkOrigin() error {
+	switch s.origin() {
+	case OriginStore:
+		switch {
+		case !s.By.IsZero():
+			return fmt.Errorf("order: a store page order has no staff author: %w", shared.ErrInvalid)
+		case s.Contact == nil || s.Contact.Name.IsZero():
+			return fmt.Errorf("order: a store page order needs the client's contact: %w", shared.ErrInvalid)
+		case !s.Terms.Freight.IsZero() || !s.Terms.Discount.IsZero():
+			return fmt.Errorf("order: a store page order has no freight or discount: %w", shared.ErrInvalid)
+		}
+		for _, l := range s.Lines {
+			for _, i := range l.Items {
+				if !sourcingEmpty(i.Sourcing) {
+					return fmt.Errorf("order: a store page order is placed without a sourcing snapshot: %w", shared.ErrInvalid)
+				}
+			}
+		}
+	case OriginAdmin:
+		if s.Contact != nil {
+			return fmt.Errorf("order: only a store page order has a placed contact: %w", shared.ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("order: origin %q: %w", s.Origin, shared.ErrInvalid)
+	}
+	return nil
+}
+
+// origin is the spec's origin, admin when unset (every caller before M7).
+func (s NewSpec) origin() Origin {
+	if s.Origin == "" {
+		return OriginAdmin
+	}
+	return s.Origin
+}
+
+// firstStatus is where a new order starts: its workflow's draft for an
+// admin order, and the first status of phase awaiting_deposit for a store
+// page order, which always waits for the sinal whatever "Liberar compras
+// antes do sinal" says (ADR 0033, the user's answer Q2). Every preset has
+// that phase.
+func firstStatus(wf workflow.Workflow, origin Origin) (workflow.Status, error) {
+	if origin != OriginStore {
+		return wf.First(), nil
+	}
+	for _, st := range wf.Statuses() {
+		if st.Phase == workflow.PhaseAwaitingDeposit {
+			return st, nil
+		}
+	}
+	return workflow.Status{}, fmt.Errorf("order: workflow %s has no awaiting_deposit status: %w", wf.Key(), shared.ErrInvalid)
+}
+
+func sourcingEmpty(s Sourcing) bool {
+	return s.Supplier.IsZero() && s.SupplierName == "" && s.Cost == nil && s.Backup == nil && s.PaidCost == nil
+}
+
+// Origin returns where the order was made.
+func (o *Order) Origin() Origin { return o.origin }
+
+// Contact returns what the client typed on the store page, and false for an
+// order made by the team.
+func (o *Order) Contact() (PlacedContact, bool) {
+	if o.contact == nil {
+		return PlacedContact{}, false
+	}
+	return *o.contact, true
+}

@@ -33,6 +33,11 @@ const (
 	HistoryStockDefect     HistoryKind = "stock_defect"     // a defective reserved unit, with its note
 	HistoryProductionStage HistoryKind = "production_stage" // a move between stages of the board
 	HistoryAlert           HistoryKind = "alert"            // the daily check noted an alert; no user
+
+	// The milestone 7 kinds (ADR 0033). Neither names an account, an email
+	// or a name.
+	HistoryClientLinked   HistoryKind = "client_linked"   // the client added the order to their account; no user
+	HistoryClientUnlinked HistoryKind = "client_unlinked" // the team took it out of the account
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the
@@ -41,8 +46,11 @@ const (
 // policy and leaks nothing if a staff screen shows it whole.
 type HistoryEntry struct {
 	Kind HistoryKind
-	By   shared.UserID // zero for a store page order (M7)
+	By   shared.UserID // zero for a store page order and for the client's own claim
 	At   time.Time
+	// Origin is where a "created" entry's order was made; empty for any
+	// other kind.
+	Origin Origin
 
 	From, To workflow.Status // status moves and cancel
 	Handover Handover        // a move into handed_over

@@ -131,9 +131,14 @@ func (o *Order) Redate(today shared.CivilDate) { o.redate(today) }
 //
 // Product rule: a purchase only goes out after the deposit is paid, unless
 // the owner changed this (docs/product/design-document.md, System rules).
+// A store page order always waits for the deposit or a release, whatever
+// the setting says: anyone can place one (ADR 0033, the user's answer Q2).
 func (o *Order) Purchasable(beforeDeposit bool) bool {
 	if o.Closed() {
 		return false
+	}
+	if o.origin == OriginStore {
+		beforeDeposit = false
 	}
 	return !o.releaseDate.IsZero() || (beforeDeposit && o.Phase() != workflow.PhaseDraft)
 }
