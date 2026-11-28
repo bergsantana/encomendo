@@ -91,6 +91,11 @@ func (h *harness) useCases(t *testing.T) []useCase {
 		{"RestoreKit", true, func(ctx context.Context) error {
 			return ignore(h.svc.RestoreKit(ctx, appcatalog.KitVersionInput{ID: k.ID, Version: 1}))
 		}},
+		{"HasPublished", false, func(ctx context.Context) error { return ignore(h.svc.HasPublished(ctx)) }},
+		{"EnsureCategories", true, func(ctx context.Context) error { return h.svc.EnsureCategories(ctx, []string{"Capas"}) }},
+		{"EnsureField", true, func(ctx context.Context) error {
+			return ignore(h.svc.EnsureField(ctx, "Material", []string{"Couro"}))
+		}},
 	}
 }
 

@@ -18,8 +18,10 @@ type Harness struct {
 	Attributes appcatalog.Attributes
 	Items      appcatalog.Items
 	Kits       appcatalog.Kits
-	Tx         appshared.TxManager
-	NewID      func() shared.ID
+	// Photos records the photos the published-item checks read back.
+	Photos appcatalog.Photos
+	Tx     appshared.TxManager
+	NewID  func() shared.ID
 	// NewTenant returns a store rows may belong to. The Postgres harness
 	// seeds a tenants row; the fake needs none.
 	NewTenant func(t *testing.T) shared.TenantID

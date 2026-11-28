@@ -515,6 +515,16 @@ type ForStorefront interface {
 // ForClients gives Minhas encomendas each store's name, slug and logo (client scope, client_read).
 ```
 
+- **As built (step 7.7):** the code differs from the sketch above in these ways, and the code wins:
+  - the writes take input types that carry the version (`UseTemplateInput`, `LookInput`, `SectionsInput`, `InfoInput`, `PixInput`, `PhotoInput`); `PixInput.Pix` nil removes the key;
+  - `ConfirmPhoto` and `RemovePhoto` are one `SetPhoto(PhotoInput{Slot, Key *string, Version})`, as `setPortalPhoto` is;
+  - `ForStorefront` gains `Photo(ctx, id)` (the logo and cover keys, from the cached page); `ForClients` is `Stores(ctx, ids)`;
+  - the portal's `Catalog` port also has `Field(ctx, id)` (validates the filter, and fills the page's filter name and values on every read, so they are never cached); `Tenancy` has `SetNiche`, `StoreFacts` and `Stores`; `Workflows` has `Preset(ctx, key)`; `Repository` also has `Logos`;
+  - `Repository.Save` returns the stored version; the first save creates the row at version 2;
+  - `PhotoStore` has the portal's own `ObjectInfo`, `SignedUpload`, `ErrObjectMissing` and `ErrObjectChanged`, so `adapter/inproc` or `adapter/storage` adapts them (7.11);
+  - `SavePix` publishes `portal.pix_changed` (who, never the key) for the contract's "audited";
+  - after `UseTemplate` commits the portal drops `t:{tenant}:catalog` too, because the catalog's own drop runs inside the shared transaction;
+  - catalog: `ItemFacts` gains `SourcingMode` and `Options` (filled by `PublicFacts`), `PublishedItem` gains `Photos`, `StoreKitItem` gains `Options`, and `StoreQueries` gains `StorePhoto`; `HasPublished` reads `Items.Published` and `Kits.Published`, so the repositories need no new method.
 - **Ports:**
   - `Repository`: `Get`, `Save` (optimistic version), `Template`, `Templates`;
   - `Catalog`: `HasPublished(ctx) (bool, error)`, `EnsureCategories(ctx, names []string) error` and `EnsureField(ctx, name string, values []string) (shared.AttributeID, error)`, all through `appcatalog` in the caller's staff scope;
