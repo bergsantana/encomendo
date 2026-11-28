@@ -804,6 +804,26 @@ The order screen reads its in-house items' stages from `OrderJobs` (`GET /admin/
   - otherwise it calls `Alerts.MarkAlerts` (the `ForSchedule` port through inproc) and stores today.
 - Tests: `TestCheckStore_OncePerLocalDay`, `TestCheckStore_Before6Skips`, `TestCheckStore_RequiresSystem`, `TestRequireSystem_*`.
 
+### 3.6 As built in 6.12
+
+- **`ForSchedule` became `apporder.AlertChecker`**, a small type apart from `Service`. It runs only for the system principal. Its ports are an `AlertStore` (the order repository's `Active`, the queue reads, and the marks and history, which need the system scope), the workflow versions and the store's facts.
+  - The worker cannot build the whole order service: the service needs the photo store, mail and token keys, and its other contexts' reads ask for a staff caller.
+  - The capacity plan and the restore are shared functions (`applyPlanWith`, `restoreWith`), so the check dates in-house items as staff see them.
+- **`app/schedule.Checker.CheckStore`** runs once per local day from `CheckHour` (06:00). It records the day in the same transaction as the marks, so a failed check runs again on the next wake.
+- **`apptenancy.Defaults`** answers `StoreDefaults` alone, over the stores repository. The worker uses it instead of the whole tenancy service.
+- **`authz.WithPrincipal`** gives a system principal `{TenantID, System: true}`. **`authz.RequireSystem`** checks the audience, the store and the exact scope.
+- **`cmd/worker`:**
+  - two pools (`DATABASE_URL`, `PLATFORM_DATABASE_URL`) and Redis for the workflow cache;
+  - `WORKER_INTERVAL` (1h by default, at least 1m);
+  - `postgres.PlatformStores` lists the active stores;
+  - each due store is checked in its own system scope, and a failure or a panic in one store is logged without stopping the others;
+  - at startup it refuses a pool that is not connected as its own role (`encomendo_app`, `encomendo_platform`), and it logs how many stores each round listed.
+- **Stock the worker cannot read** (security review of 6.12, N3). With Estoque on, the check passes over a stock item whose stock is not decided yet, which only a released order from before Estoque was wired has. Staff date such an item from the shelf through the stock's reads, which ask for a staff caller. The item's date settles when it is decided, and the next check marks it then.
+- **Accepted from the same review:**
+  - Only `authz.WithPrincipal` sets `Scope.System`. This is held by review and grep, not by a guard test (N1).
+  - A store suspended between the list and its check is still checked once. The check writes only marks and staff-only history (N4).
+- **Deploy:** the `/worker` binary is in the API image, with a `worker` service in `docker-compose.yml` (and so in the dev stack) and in `docker-compose.prod.yml`.
+
 ## 4. Adapters
 
 ### 4.1 `adapter/postgres` (step 6.10)

@@ -93,3 +93,47 @@ func (r *Orders) Saves() int {
 	defer r.mu.Unlock()
 	return r.saves
 }
+
+// Alerts is an appschedule.Alerts that counts its calls and answers what
+// it is told.
+type Alerts struct {
+	mu              sync.Mutex
+	Calls           int
+	Marked, Cleared int
+	Err             error
+}
+
+// MarkAlerts implements appschedule.Alerts.
+func (a *Alerts) MarkAlerts(context.Context) (int, int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.Calls++
+	return a.Marked, a.Cleared, a.Err
+}
+
+// Checks is an in-memory appschedule.Checks; a failed transaction undoes a
+// recorded day.
+type Checks struct {
+	mu   sync.Mutex
+	days map[shared.TenantID]shared.CivilDate
+}
+
+// NewChecks returns a store list with no check recorded.
+func NewChecks() *Checks { return &Checks{days: map[shared.TenantID]shared.CivilDate{}} }
+
+// CheckedOn implements appschedule.Checks.
+func (c *Checks) CheckedOn(_ context.Context, tenant shared.TenantID) (shared.CivilDate, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d, ok := c.days[tenant]
+	return d, ok, nil
+}
+
+// MarkChecked implements appschedule.Checks.
+func (c *Checks) MarkChecked(ctx context.Context, tenant shared.TenantID, day shared.CivilDate) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sharedfake.KeepOnRollback(ctx, &c.mu, c.days, tenant)
+	c.days[tenant] = day
+	return nil
+}

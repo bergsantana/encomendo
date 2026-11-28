@@ -41,6 +41,11 @@ func TestStoreDefaults_AStorePageScopeReadsThem(t *testing.T) {
 	if staff, err := h.svc.StoreDefaults(as(t, owner, store, shared.RoleViewer)); err != nil || staff != want {
 		t.Errorf("a staff scope = %+v, %v; want the same defaults", staff, err)
 	}
+	// The worker's reader gives the same answer in its system scope.
+	system := appshared.WithScope(context.Background(), appshared.Scope{TenantID: store, System: true})
+	if got, err := apptenancy.NewDefaults(h.store, h.tx).StoreDefaults(system); err != nil || got != want {
+		t.Errorf("Defaults in the system scope = %+v, %v; want %+v", got, err, want)
+	}
 }
 
 func TestStoreDefaults_NeedsATenantInTheScope(t *testing.T) {

@@ -238,3 +238,67 @@ func TestWithPrincipal_IgnoresTheZeroPrincipal(t *testing.T) {
 		t.Errorf("scope = %+v, want zero", got)
 	}
 }
+
+func system(t *testing.T, store shared.TenantID) shared.Principal {
+	t.Helper()
+	p, err := shared.NewSystemPrincipal(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestWithPrincipal_SetsTheSystemScope: a platform job's scope is its store
+// with System set, which RLS tells from a store page's (ADR 0032).
+func TestWithPrincipal_SetsTheSystemScope(t *testing.T) {
+	t.Parallel()
+	ctx := WithPrincipal(context.Background(), system(t, tenant))
+	if got, want := appshared.ScopeFrom(ctx), (appshared.Scope{TenantID: tenant, System: true}); got != want {
+		t.Errorf("scope = %+v, want %+v", got, want)
+	}
+}
+
+func TestRequireSystem(t *testing.T) {
+	t.Parallel()
+	if p, err := RequireSystem(WithPrincipal(context.Background(), system(t, tenant))); err != nil || p.TenantID() != tenant {
+		t.Fatalf("RequireSystem = %v, %v; want the system principal", p, err)
+	}
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		want error
+	}{
+		"nobody":           {context.Background(), shared.ErrUnauthenticated},
+		"a staff owner":    {WithPrincipal(context.Background(), staff(t, shared.RoleOwner)), ErrNotSystem},
+		"a client":         {WithPrincipal(context.Background(), client(t)), ErrNotSystem},
+		"a store page":     {appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}), shared.ErrUnauthenticated},
+		"a replaced scope": {appshared.WithScope(WithPrincipal(context.Background(), system(t, tenant)), appshared.Scope{TenantID: tenant}), ErrScopeMismatch},
+	} {
+		if _, err := RequireSystem(c.ctx); !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
+	}
+}
+
+// TestRequireSystem_ScopeOfAnotherTenant: a job built for one store never
+// runs in another's scope (security review of 6.1, L2).
+func TestRequireSystem_ScopeOfAnotherTenant(t *testing.T) {
+	t.Parallel()
+	other := shared.TenantID(shared.NewV7(9, [10]byte{9}))
+	ctx := appshared.WithScope(WithPrincipal(context.Background(), system(t, tenant)), appshared.Scope{TenantID: other, System: true})
+	if _, err := RequireSystem(ctx); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("err = %v, want ErrScopeMismatch", err)
+	}
+}
+
+// TestStaffUseCases_RefuseTheSystemPrincipal: a platform job holds no
+// role, so no permission check passes for it.
+func TestStaffUseCases_RefuseTheSystemPrincipal(t *testing.T) {
+	t.Parallel()
+	ctx := WithPrincipal(context.Background(), system(t, tenant))
+	if _, err := Require(ctx, identity.PermOrderRead); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("Require = %v, want forbidden", err)
+	}
+	if _, err := RequireClient(ctx); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("RequireClient = %v, want forbidden", err)
+	}
+}

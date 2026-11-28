@@ -33,16 +33,29 @@ func (s *Service) prepare(ctx context.Context, orders []*order.Order, r readCtx)
 // or a capacity, nothing changes: an item counts its production days from
 // the release, as before milestone 6.
 func (s *Service) applyPlan(ctx context.Context, orders []*order.Order, r readCtx) error {
+	return applyPlanWith(ctx, s.d.Repo, orders, r)
+}
+
+// queueReader is what the capacity plan reads: the Repository's queue and
+// the week's started units.
+type queueReader interface {
+	InHouseQueue(ctx context.Context, tenant shared.TenantID, beforeDeposit bool) ([]QueuedItem, error)
+	StartedUnits(ctx context.Context, tenant shared.TenantID, from, to shared.CivilDate) (int, error)
+}
+
+// applyPlanWith is applyPlan over any queue reader, for the order service
+// and the alert checker alike.
+func applyPlanWith(ctx context.Context, repo queueReader, orders []*order.Order, r readCtx) error {
 	if !r.facts.ProductionEnabled || r.facts.WeeklyCapacity <= 0 || !hasQueued(orders) {
 		return nil
 	}
 	tenant := r.by.TenantID()
-	stored, err := s.d.Repo.InHouseQueue(ctx, tenant, r.facts.PurchaseBeforeDeposit)
+	stored, err := repo.InHouseQueue(ctx, tenant, r.facts.PurchaseBeforeDeposit)
 	if err != nil {
 		return fmt.Errorf("production queue: %w", err)
 	}
 	week := schedule.Week(r.today)
-	started, err := s.d.Repo.StartedUnits(ctx, tenant, week, week.AddDays(7))
+	started, err := repo.StartedUnits(ctx, tenant, week, week.AddDays(7))
 	if err != nil {
 		return fmt.Errorf("units started this week: %w", err)
 	}

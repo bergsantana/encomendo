@@ -177,7 +177,9 @@ func TestAccessTokens_RefuseSignedTokensThatBreakARule(t *testing.T) {
 		"both audiences":               func(_ *fixture, m jwt.MapClaims) { m["aud"] = []string{"backoffice", "client"} },
 		"audience as a one-item array": func(_ *fixture, m jwt.MapClaims) { m["aud"] = []string{"backoffice"} },
 		"no audience":                  func(_ *fixture, m jwt.MapClaims) { delete(m, "aud") },
-		"no issuer":                    func(_ *fixture, m jwt.MapClaims) { delete(m, "iss") },
+		// A platform job's principal is never a token's (ADR 0032).
+		"the system audience": func(_ *fixture, m jwt.MapClaims) { m["aud"] = "system" },
+		"no issuer":           func(_ *fixture, m jwt.MapClaims) { delete(m, "iss") },
 		"not valid yet": func(f *fixture, m jwt.MapClaims) {
 			m["nbf"] = f.clock.Now().Add(identity.AccessTokenLeeway + time.Second).Unix()
 		},
@@ -240,7 +242,7 @@ func TestAccessTokens_KeepStaffAndClientsApart(t *testing.T) {
 
 	mustRefuse(t, f.tokens, staff, shared.AudienceClient)
 	mustRefuse(t, f.tokens, clientToken, shared.AudienceBackoffice)
-	for _, aud := range []shared.Audience{"", "admin"} {
+	for _, aud := range []shared.Audience{"", "admin", shared.AudienceSystem} {
 		got, err := f.tokens.Verify(context.Background(), staff, aud)
 		if err == nil || errors.Is(err, shared.ErrUnauthenticated) || got != (appidentity.AccessClaims{}) {
 			t.Errorf("Verify for audience %q = %+v, %v; want an error that is not a 401", aud, got, err)

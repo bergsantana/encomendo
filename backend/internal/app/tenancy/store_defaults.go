@@ -42,18 +42,40 @@ type StoreDefaultsView struct {
 // area request, without starting a transaction. Every store has settings, so
 // a missing row is a bug (500).
 func (s *Service) StoreDefaults(ctx context.Context) (StoreDefaultsView, error) {
+	return storeDefaults(ctx, s.tenants, s.tx)
+}
+
+// Defaults answers StoreDefaults alone, over the stores repository: what
+// cmd/worker builds instead of the whole Service, which needs the mailer
+// and the identity directory it never uses (ADR 0032).
+type Defaults struct {
+	tenants Tenants
+	tx      appshared.TxManager
+}
+
+// NewDefaults returns the store defaults reader over tenants and tx.
+func NewDefaults(tenants Tenants, tx appshared.TxManager) *Defaults {
+	return &Defaults{tenants: tenants, tx: tx}
+}
+
+// StoreDefaults works as Service.StoreDefaults.
+func (d *Defaults) StoreDefaults(ctx context.Context) (StoreDefaultsView, error) {
+	return storeDefaults(ctx, d.tenants, d.tx)
+}
+
+func storeDefaults(ctx context.Context, tenants Tenants, tx appshared.TxManager) (StoreDefaultsView, error) {
 	tenant := appshared.ScopeFrom(ctx).TenantID
 	if tenant.IsZero() {
 		return StoreDefaultsView{}, authz.ErrTenantRequired
 	}
 	var st *tenancy.Settings
 	var store *tenancy.Tenant
-	err := s.tx.WithinTx(ctx, func(ctx context.Context) error {
-		read, err := s.tenants.SettingsOf(ctx, tenant)
+	err := tx.WithinTx(ctx, func(ctx context.Context) error {
+		read, err := tenants.SettingsOf(ctx, tenant)
 		if err != nil {
 			return mustExist("read store defaults", err)
 		}
-		t, err := s.tenants.TenantByID(ctx, tenant)
+		t, err := tenants.TenantByID(ctx, tenant)
 		if err != nil {
 			return mustExist("read store", err)
 		}

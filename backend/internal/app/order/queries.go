@@ -103,6 +103,11 @@ func (s *Service) read(ctx context.Context, perm identity.Permission, fn func(ct
 // restoreAll rebuilds orders from their records, loading each workflow
 // version once.
 func (s *Service) restoreAll(ctx context.Context, recs []order.Record) ([]*order.Order, error) {
+	return restoreWith(ctx, s.d.Workflows, recs)
+}
+
+// restoreWith is restoreAll over any workflow source.
+func restoreWith(ctx context.Context, workflows Workflows, recs []order.Record) ([]*order.Order, error) {
 	type version struct {
 		id shared.WorkflowID
 		n  int
@@ -114,7 +119,7 @@ func (s *Service) restoreAll(ctx context.Context, recs []order.Record) ([]*order
 		wf, ok := known[k]
 		if !ok {
 			var err error
-			if wf, err = s.d.Workflows.Get(ctx, r.WorkflowID, r.WorkflowVersion); err != nil {
+			if wf, err = workflows.Get(ctx, r.WorkflowID, r.WorkflowVersion); err != nil {
 				return nil, fmt.Errorf("workflow of order %s: %w", r.ID, err)
 			}
 			known[k] = wf

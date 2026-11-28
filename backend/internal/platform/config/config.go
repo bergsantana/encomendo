@@ -194,6 +194,40 @@ func Load(getenv func(string) string) (Config, error) {
 	return cfg, r.err()
 }
 
+// Worker is the configuration of cmd/worker, the daily deadline check (ADR
+// 0032): the application role's database for each store's check, the
+// platform role's for the store list, Redis for the workflow cache, and how
+// often it wakes.
+type Worker struct {
+	Log      Log
+	Database Database
+	// PlatformDatabase is encomendo_platform's connection: it lists the
+	// stores and reads nothing else.
+	PlatformDatabase Database
+	Redis            Redis
+	// Interval is how often the worker wakes; each store is checked once a
+	// day from 06:00 in its own time zone, whatever the interval.
+	Interval time.Duration
+}
+
+// LoadWorker reads the configuration of cmd/worker.
+func LoadWorker(getenv func(string) string) (Worker, error) {
+	r := reader{getenv: getenv}
+	db := func(urlKey string) Database {
+		return Database{
+			URL: r.required(urlKey), MaxOpenConns: 2, MaxIdleConns: 1, ConnMaxLifetime: 30 * time.Minute,
+			StatementTimeout:   r.duration("DATABASE_STATEMENT_TIMEOUT", 30*time.Second),
+			SlowQueryThreshold: r.duration("DATABASE_SLOW_QUERY_THRESHOLD", time.Second),
+		}
+	}
+	cfg := Worker{
+		Log: r.log(), Database: db("DATABASE_URL"), PlatformDatabase: db("PLATFORM_DATABASE_URL"),
+		Redis: Redis{URL: r.required("REDIS_URL")}, Interval: r.duration("WORKER_INTERVAL", time.Hour),
+	}
+	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)
+	return cfg, r.err()
+}
+
 // LoadMigrate reads the configuration of cmd/migrate.
 func LoadMigrate(getenv func(string) string) (Migrate, error) {
 	r := reader{getenv: getenv}

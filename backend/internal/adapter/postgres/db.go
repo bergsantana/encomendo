@@ -77,6 +77,16 @@ func (db *DB) Ping(ctx context.Context) error {
 	return nil
 }
 
+// CurrentUser returns the role the pool connects as, so a command can
+// refuse a URL meant for another role.
+func (db *DB) CurrentUser(ctx context.Context) (string, error) {
+	var name string
+	if err := db.sql.QueryRowContext(ctx, "SELECT current_user").Scan(&name); err != nil {
+		return "", fmt.Errorf("read current_user: %w", err)
+	}
+	return name, nil
+}
+
 // Close closes the connection pool.
 func (db *DB) Close() error {
 	if err := db.sql.Close(); err != nil {
