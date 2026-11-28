@@ -48,14 +48,15 @@ func (id RefreshTokenID) IsZero() bool { return shared.ID(id).IsZero() }
 // String returns the canonical form.
 func (id RefreshTokenID) String() string { return shared.ID(id).String() }
 
-// RefreshFamily is one login of a staff user, shared by every token that
-// login rotated through. Revoking it ends the login on every device at once,
-// and every rotation locks it first (ADR 0013). Client account families come
-// with milestone 7.
+// RefreshFamily is one login, shared by every token that login rotated
+// through: a staff user's (User set) or a client account's (ClientAccount
+// set, ADR 0033), never both. Revoking it ends the login on every device at
+// once, and every rotation locks it first (ADR 0013).
 type RefreshFamily struct {
-	ID        FamilyID
-	User      shared.UserID
-	RevokedAt time.Time // zero while the family is live
+	ID            FamilyID
+	User          shared.UserID
+	ClientAccount shared.ClientAccountID
+	RevokedAt     time.Time // zero while the family is live
 }
 
 // NewRefreshFamily returns a live family. It returns ErrInvalidRefreshToken
@@ -65,6 +66,24 @@ func NewRefreshFamily(id FamilyID, user shared.UserID) (RefreshFamily, error) {
 		return RefreshFamily{}, fmt.Errorf("new refresh family %v of %v: %w", id, user, ErrInvalidRefreshToken)
 	}
 	return RefreshFamily{ID: id, User: user}, nil
+}
+
+// NewClientRefreshFamily returns a live family of a client account's login
+// (ADR 0033). It returns ErrInvalidRefreshToken for a zero id or account.
+func NewClientRefreshFamily(id FamilyID, account shared.ClientAccountID) (RefreshFamily, error) {
+	if id.IsZero() || account.IsZero() {
+		return RefreshFamily{}, fmt.Errorf("new client refresh family %v: %w", id, ErrInvalidRefreshToken)
+	}
+	return RefreshFamily{ID: id, ClientAccount: account}, nil
+}
+
+// Audience is whose login the family is: backoffice for a staff user,
+// client for a client account.
+func (f RefreshFamily) Audience() shared.Audience {
+	if !f.ClientAccount.IsZero() {
+		return shared.AudienceClient
+	}
+	return shared.AudienceBackoffice
 }
 
 // Revoked reports whether the family was revoked (reuse, logout or a

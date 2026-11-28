@@ -95,6 +95,7 @@ func TestScope_Validate(t *testing.T) {
 		{UserID: user},
 		{ClientAccountID: account},
 		{TenantID: tenantA, System: true},
+		{TenantID: tenantA, Store: true},
 	}
 	for _, s := range valid {
 		if err := s.Validate(); err != nil {
@@ -119,6 +120,11 @@ func TestScope_Validate(t *testing.T) {
 		"system with a user":   {TenantID: tenantA, UserID: user, System: true},
 		"system with a client": {ClientAccountID: account, System: true},
 		"system with no store": {System: true},
+		// The store page scope is one store and nobody (ADR 0033).
+		"store with a user":   {TenantID: tenantA, UserID: user, Store: true},
+		"store with a client": {ClientAccountID: account, Store: true},
+		"store with no store": {Store: true},
+		"store and system":    {TenantID: tenantA, System: true, Store: true},
 	} {
 		if err := s.Validate(); !errors.Is(err, ErrInvalidScope) {
 			t.Errorf("Validate(%s) = %v, want ErrInvalidScope", name, err)

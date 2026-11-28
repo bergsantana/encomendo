@@ -16,7 +16,11 @@ const (
 // reservedSlugs are refused as store addresses whatever the configuration.
 // web/apps/store/src/site.ts holds the same list, and a test keeps the two
 // in step (ADR 0011). 0004_tenancy refuses them in SQL too.
-var reservedSlugs = []string{"www", "api", "admin", "app", "conta", "mail", "static"}
+var reservedSlugs = []string{
+	"www", "api", "admin", "app", "conta", "mail", "static",
+	// Hosts milestone 7 may use beside the store pages (ADR 0033).
+	"ajuda", "blog", "cdn", "docs", "fotos", "loja", "lojas", "status", "suporte", "www2",
+}
 
 // ReservedSlugs returns the fixed reserved labels, as a new slice.
 func ReservedSlugs() []string { return slices.Clone(reservedSlugs) }

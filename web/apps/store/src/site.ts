@@ -10,7 +10,7 @@ export type Site =
   | { kind: 'unknown' }
 
 /** Subdomains that can never be a store slug. */
-const reserved = new Set(['www', 'api', 'admin', 'app', 'conta', 'mail', 'static'])
+const reserved = new Set(['www', 'api', 'admin', 'app', 'conta', 'mail', 'static', 'ajuda', 'blog', 'cdn', 'docs', 'fotos', 'loja', 'lojas', 'status', 'suporte', 'www2'])
 
 const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 

@@ -302,3 +302,73 @@ func TestStaffUseCases_RefuseTheSystemPrincipal(t *testing.T) {
 		t.Errorf("RequireClient = %v, want forbidden", err)
 	}
 }
+
+// storePage is the scope the store page middleware sets (ADR 0033).
+func storePage() context.Context {
+	return appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true})
+}
+
+func TestRequireStore(t *testing.T) {
+	t.Parallel()
+
+	system, err := shared.NewSystemPrincipal(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("anonymous on a store page", func(t *testing.T) {
+		t.Parallel()
+		got, err := RequireStore(storePage())
+		if err != nil || got != (StoreCaller{Tenant: tenant}) {
+			t.Errorf("RequireStore = %+v, %v", got, err)
+		}
+	})
+	t.Run("a client on a store page", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithPrincipal(storePage(), client(t))
+		got, err := RequireStore(ctx)
+		if err != nil || got != (StoreCaller{Tenant: tenant, Client: account}) {
+			t.Errorf("RequireStore = %+v, %v", got, err)
+		}
+		if scope := appshared.ScopeFrom(ctx); scope != (appshared.Scope{TenantID: tenant, Store: true}) {
+			t.Errorf("the client changed the scope to %+v", scope)
+		}
+	})
+	refused := map[string]context.Context{
+		"a staff token on a store page":   WithPrincipal(storePage(), staff(t, shared.RoleOwner)),
+		"a platform job on a store page":  WithPrincipal(storePage(), system),
+		"a tenant scope without the mark": appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}),
+		"the client area":                 WithPrincipal(context.Background(), client(t)),
+		"a staff scope":                   WithPrincipal(context.Background(), staff(t, shared.RoleOwner)),
+		"no scope":                        context.Background(),
+		"a broken store scope":            appshared.WithScope(context.Background(), appshared.Scope{Store: true}),
+	}
+	for name, ctx := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := RequireStore(ctx); !errors.Is(err, ErrNotStore) || !errors.Is(err, shared.ErrForbidden) {
+				t.Errorf("RequireStore = %v, want ErrNotStore", err)
+			}
+		})
+	}
+}
+
+// A staff or system token that reached a store page keeps the store page
+// scope, so no staff or platform use case runs on it (ADR 0033).
+func TestWithPrincipal_StaffOnAStorePageFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	ctx := WithPrincipal(storePage(), staff(t, shared.RoleOwner))
+	if scope := appshared.ScopeFrom(ctx); scope != (appshared.Scope{TenantID: tenant, Store: true}) {
+		t.Errorf("scope = %+v, want the store page's", scope)
+	}
+	if _, err := Require(ctx, identity.PermOrderRead); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("Require = %v, want ErrScopeMismatch", err)
+	}
+	system, err := shared.NewSystemPrincipal(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequireSystem(WithPrincipal(storePage(), system)); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("RequireSystem = %v, want ErrScopeMismatch", err)
+	}
+}
