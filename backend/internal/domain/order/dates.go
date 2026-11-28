@@ -33,10 +33,24 @@ func (o *Order) base(today shared.CivilDate) shared.CivilDate {
 
 // timing returns what an item's readiness depends on: the supplier's
 // promised date replaces the lead time once purchasing records one (ADR
-// 0031); until milestone 6, stock items count their supplier's lead time
-// (ADR 0030).
+// 0031), and an item reserved from stock has no lead time, since it is on
+// the shelf (ADR 0032). A short stock item counts its supplier's lead time.
 func timing(i Item) schedule.Timing {
-	return schedule.Timing{LeadDays: i.snapshot.LeadDays, ExtraDays: i.snapshot.extraDays(), Promised: i.promised}
+	t := schedule.Timing{LeadDays: i.snapshot.LeadDays, ExtraDays: i.snapshot.extraDays(), Promised: i.promised}
+	if i.stock == StockReserved {
+		t.LeadDays = 0
+	}
+	return t
+}
+
+// countFrom returns the day an item's forecast counts from, given the
+// order's base day: the day production started for an in-house item that
+// started, the base day otherwise.
+func (i Item) countFrom(base shared.CivilDate) shared.CivilDate {
+	if !i.startedOn.IsZero() {
+		return i.startedOn
+	}
+	return base
 }
 
 // redate recomputes every item's expected date from the base day. Items
@@ -49,7 +63,7 @@ func (o *Order) redate(today shared.CivilDate) {
 			if it.Arrived() && !it.expected.IsZero() {
 				continue
 			}
-			it.expected = schedule.ExpectedDate(timing(*it), b)
+			it.expected = schedule.ExpectedDate(timing(*it), it.countFrom(b))
 		}
 	}
 }

@@ -108,3 +108,20 @@ func TestPrincipal_ZeroValue(t *testing.T) {
 		t.Errorf("zero principal = %+v", p)
 	}
 }
+
+func TestNewSystemPrincipal(t *testing.T) {
+	t.Parallel()
+
+	p, err := NewSystemPrincipal(someTenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A platform job acts in one store with no user and no role, so no
+	// permission check passes for it (ADR 0032).
+	if p.Audience() != AudienceSystem || p.TenantID() != someTenant || !p.UserID().IsZero() || p.Role() != "" {
+		t.Errorf("principal = %+v", p)
+	}
+	if _, err := NewSystemPrincipal(TenantID{}); !errors.Is(err, ErrInvalidPrincipal) {
+		t.Errorf("zero tenant: %v, want ErrInvalidPrincipal", err)
+	}
+}

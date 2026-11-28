@@ -137,7 +137,8 @@ type AccessClaims struct {
 }
 
 // ErrIncompleteAccessClaims means claims an issuer must refuse to sign: no
-// principal, no jti, or a lifetime that is not more than zero and at most
+// principal, a principal of neither the backoffice nor the client audience
+// (a system principal is never a token's, ADR 0032), no jti, or a lifetime that is not more than zero and at most
 // identity.AccessTokenLifetime. It matches no sentinel: only a bug builds
 // such claims, and the denylist's window holds only if no access token
 // lives longer (identity.DenylistWindow).
@@ -149,6 +150,9 @@ var ErrIncompleteAccessClaims = errors.New("identity: access claims need a princ
 func CheckAccessClaims(c AccessClaims) error {
 	lifetime := c.ExpiresAt.Sub(c.IssuedAt)
 	if c.Principal.IsZero() || c.JTI.IsZero() || lifetime <= 0 || lifetime > identity.AccessTokenLifetime {
+		return ErrIncompleteAccessClaims
+	}
+	if aud := c.Principal.Audience(); aud != shared.AudienceBackoffice && aud != shared.AudienceClient {
 		return ErrIncompleteAccessClaims
 	}
 	return nil

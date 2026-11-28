@@ -10,14 +10,20 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
-// isBought reports whether items of mode m are bought from a supplier:
-// to_order, and stock until milestone 6 adds reservation (ADR 0030, ADR
-// 0031). Purchasing moves them; in-house items are made.
-func isBought(m catalog.SourcingMode) bool { return m != catalog.ModeInHouse }
-
 // Bought reports whether the item is bought from a supplier, so purchasing
-// moves it (ADR 0031).
-func (i Item) Bought() bool { return isBought(i.snapshot.SourcingMode) }
+// moves it (ADR 0031): a to_order item, or a stock item the stock did not
+// hold (short, not used, or not decided yet; ADR 0032). In-house items are
+// made, and a reserved stock item comes off the shelf.
+func (i Item) Bought() bool {
+	switch i.snapshot.SourcingMode {
+	case catalog.ModeInHouse:
+		return false
+	case catalog.ModeStock:
+		return i.stock != StockReserved
+	default:
+		return true
+	}
+}
 
 // PurchaseMove is a move purchasing makes on a bought item: to
 // sent_to_supplier (sent), in_transit, received with its check (received
@@ -46,7 +52,7 @@ func (o *Order) MovePurchased(m PurchaseMove, today shared.CivilDate, now time.T
 		return err
 	}
 	mode := it.snapshot.SourcingMode
-	if !isBought(mode) || m.To == ItemInstalled {
+	if !it.Bought() || m.To == ItemInstalled {
 		return ErrInvalidItemMove
 	}
 	if !undo(it.status, m.To, m.Check) {
@@ -77,7 +83,7 @@ func (o *Order) RecordPromisedDate(item shared.OrderItemID, date shared.CivilDat
 	if err != nil {
 		return err
 	}
-	if !isBought(it.snapshot.SourcingMode) || (it.status != ItemSentToSupplier && it.status != ItemInTransit) {
+	if !it.Bought() || (it.status != ItemSentToSupplier && it.status != ItemInTransit) {
 		return ErrInvalidItemMove
 	}
 	if date.IsZero() || date.Before(today) {
@@ -100,7 +106,7 @@ func (o *Order) RecordPaidCost(item shared.OrderItemID, cost shared.Money) error
 	if it == nil {
 		return ErrItemNotFound
 	}
-	if !isBought(it.snapshot.SourcingMode) {
+	if !it.Bought() {
 		return ErrInvalidItemMove
 	}
 	// An order's amounts share one currency; the freight always has it.

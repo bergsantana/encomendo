@@ -1,6 +1,10 @@
 package order
 
-import "github.com/bergsantana/encomendo/backend/internal/domain/shared"
+import (
+	"slices"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
 
 // Item is one item of an order: its snapshot, where it stands and when it
 // is expected.
@@ -14,6 +18,8 @@ type Item struct {
 	expected  shared.CivilDate
 	arrivedOn shared.CivilDate
 	promised  shared.CivilDate // the supplier's promised date; staff-only
+	stock     StockState       // what the stock gave a stock item at release; staff-only
+	startedOn shared.CivilDate // the day an in-house item's production started; staff-only
 }
 
 // ID returns the item's id.
@@ -54,15 +60,26 @@ func (i Item) ArrivedOn() (shared.CivilDate, bool) {
 // staff-only sourcing table and no client view carries it (ADR 0031).
 func (i Item) Promised() (shared.CivilDate, bool) { return i.promised, !i.promised.IsZero() }
 
+// Stock returns what the stock gave a stock item when its order was
+// released, and "" before that or for any other mode (ADR 0032). Staff
+// data: no client view carries it.
+func (i Item) Stock() StockState { return i.stock }
+
+// StartedOn returns the day an in-house item's production started, and
+// false while it has not (or after it went back to Na fila). Staff data.
+func (i Item) StartedOn() (shared.CivilDate, bool) { return i.startedOn, !i.startedOn.IsZero() }
+
 // Arrived reports whether the item is ready to be assembled: received or
-// made and checked ok, or installed.
+// made and checked ok, reserved from stock, or installed.
 func (i Item) Arrived() bool { return arrived(i.status) }
 
 // NextMoves returns the statuses MoveItem accepts for the item now: for a
 // bought item only installed, once received, since purchasing makes every
-// other move (ADR 0031).
+// other move (ADR 0031); for a reserved item, installed. While the
+// production board drives in-house items, the app layer narrows them with
+// MovedByProduction.
 func (i Item) NextMoves() []ItemStatus {
-	if isBought(i.snapshot.SourcingMode) {
+	if i.Bought() {
 		if i.status == ItemReceived {
 			return []ItemStatus{ItemInstalled}
 		}
@@ -76,13 +93,30 @@ func (i Item) NextMoves() []ItemStatus {
 // change. The expected date is kept only while the item's timing (lead days
 // and option days) is the same, so a redone item keeps its later date and
 // its alert (review of PR B).
+//
+// A reserved item whose quantity or stock-splitting choices changed comes
+// back undecided: what the stock held is no longer what the order asks, so
+// it is reserved again, or bought whole, when its stock is decided next
+// (ADR 0032: "a change reserves again"; review of PR B).
 func (i Item) keepState(prev Item) Item {
 	if prev.id != i.id || prev.snapshot.SourcingMode != i.snapshot.SourcingMode {
 		return i
 	}
+	if prev.status == ItemReserved && reservationChanged(prev, i) {
+		return i
+	}
 	i.status, i.check, i.arrivedOn, i.promised = prev.status, clonePtr(prev.check), prev.arrivedOn, prev.promised
+	i.stock, i.startedOn = prev.stock, prev.startedOn
 	if timing(prev) == timing(i) {
 		i.expected = prev.expected
 	}
 	return i
+}
+
+// reservationChanged reports whether next asks the stock for something else
+// than prev held: another quantity, or other choices of the options that
+// split the stock.
+func reservationChanged(prev, next Item) bool {
+	return prev.snapshot.Quantity != next.snapshot.Quantity ||
+		!slices.Equal(prev.snapshot.StockChoices(), next.snapshot.StockChoices())
 }

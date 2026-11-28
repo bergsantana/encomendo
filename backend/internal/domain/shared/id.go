@@ -527,3 +527,93 @@ func (id ReceiptID) MarshalText() ([]byte, error) { return marshalTyped(id) }
 
 // UnmarshalText works as ID.UnmarshalText.
 func (id *ReceiptID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// StockItemID identifies an item de estoque: a catalog item plus the choices that split its stock (ADR 0032).
+type StockItemID ID
+
+// ParseStockItemID parses a stock item id; see ParseID for the errors.
+func ParseStockItemID(s string) (StockItemID, error) { return parseTyped[StockItemID](s) }
+
+// String returns the canonical form.
+func (id StockItemID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id StockItemID) IsZero() bool { return id == StockItemID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id StockItemID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *StockItemID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// MovementID identifies one append-only stock movement.
+type MovementID ID
+
+// ParseMovementID parses a movement id; see ParseID for the errors.
+func ParseMovementID(s string) (MovementID, error) { return parseTyped[MovementID](s) }
+
+// String returns the canonical form.
+func (id MovementID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id MovementID) IsZero() bool { return id == MovementID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id MovementID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *MovementID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ReservationID identifies an order item's hold on a stock item.
+type ReservationID ID
+
+// ParseReservationID parses a reservation id; see ParseID for the errors.
+func ParseReservationID(s string) (ReservationID, error) { return parseTyped[ReservationID](s) }
+
+// String returns the canonical form.
+func (id ReservationID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ReservationID) IsZero() bool { return id == ReservationID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ReservationID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ReservationID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ProductionJobID identifies the production board's job for one in-house order item.
+type ProductionJobID ID
+
+// ParseProductionJobID parses a production job id; see ParseID for the errors.
+func ParseProductionJobID(s string) (ProductionJobID, error) { return parseTyped[ProductionJobID](s) }
+
+// String returns the canonical form.
+func (id ProductionJobID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ProductionJobID) IsZero() bool { return id == ProductionJobID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ProductionJobID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ProductionJobID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// StageID identifies one stage of a store's production board.
+type StageID ID
+
+// ParseStageID parses a stage id; see ParseID for the errors.
+func ParseStageID(s string) (StageID, error) { return parseTyped[StageID](s) }
+
+// String returns the canonical form.
+func (id StageID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id StageID) IsZero() bool { return id == StageID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id StageID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *StageID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }

@@ -388,7 +388,8 @@ This session is the only milestone 6 session. It owns `backend/cmd/api/main.go`,
   - restock lines in `ToBuy` (badge "Estoque") and in the supplier message, summed like the rest;
   - receiving a restock line `ok` calls inventory's `Receive`, and `defective` leaves a new pending restock line;
   - a notice line received with `keepInStock` calls `Receive` (Estoque on, item of origin Estoque);
-  - the `Stock` port and its fake.
+  - the `Stock` port and its fake;
+  - `app/purchasing/fake`'s order items learn `reserved` and `Bought()` by state (review of PR B), checked by the `OrderItems` contract suite.
   Ticks: none alone; it serves "Restock" in ADR 0032 and the Compras parts of the web steps.
 - **Model:** sonnet.
 - **Files:** `backend/internal/app/purchasing/`.
@@ -463,6 +464,7 @@ This session is the only milestone 6 session. It owns `backend/cmd/api/main.go`,
     - a check in one store writes nothing in another;
     - the platform connection reads no order;
     - the system scope reads no staff-only table it was not meant to.
+  - `TestVerify_RefusesSystemAudience` in `adapter/auth`, and `TestRequireSystem_*` (review of PR B: `NewSystemPrincipal` exists from 6.4, but nothing may build one before `RequireSystem` and the system scope in `WithPrincipal` land here).
   - a worker smoke run in the compose stack.
 - **Reviewers:** `tenancy-security-reviewer`, `go-reviewer`.
 - **Depends on:** 6.11.

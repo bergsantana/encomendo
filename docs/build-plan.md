@@ -26,10 +26,10 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 3.5 | Android shell | 4 | 6 | In progress: ADR 0029 accepted, every existing admin screen at phone size, and the Capacitor shell built; the release-build check and the device walkthrough remain |
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
-| 6 | Inventory and production | 0 | 9 | Planned: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18) and ADR 0032; the outbox relay moved to milestone 8 |
+| 6 | Inventory and production | 1 | 9 | Planned: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18) and ADR 0032; the outbox relay moved to milestone 8 |
 | 7 | Store page | 0 | 13 | Not started |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **90** | **128** | **about 70%** (70.3%) |
+|   | **All milestones** | **91** | **128** | **about 71%** (71.1%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -264,7 +264,7 @@ Plan: `docs/plans/m6-inventory-production.md` (steps 6.1–6.18). Decisions: ADR
 
 ### Backend
 
-- [ ] `domain/inventory` (stock item, append-only movements, reservation) and `domain/production` (job, stage, capacity, assignment)
+- [x] `domain/inventory` (stock item, append-only movements, reservation) and `domain/production` (job, stage, capacity, assignment) (steps 6.2–6.4: the capacity plan in `domain/schedule/capacity.go`, the stock and board paths in `domain/order`, "Separa o estoque" in `domain/catalog`)
 - [ ] Inventory and production migrations, with RLS and tests
 - [ ] `app/inventory` (receive, adjust, reserve, release, low-stock alerts) and `app/production` (start job, complete stage, assign, weekly capacity)
 - [ ] `adapter/inproc/stock_reserver.go` implementing `order.StockReserver`

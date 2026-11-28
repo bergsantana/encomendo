@@ -42,9 +42,13 @@ const (
 	PermCatalogWrite    Permission = "catalog:write"
 	PermInventoryAdjust Permission = "inventory:adjust"
 	PermProductionWrite Permission = "production:write"
-	PermFinanceRead     Permission = "finance:read"
-	PermMembersManage   Permission = "members:manage"
-	PermPortalWrite     Permission = "portal:write"
+	// PermProductionAssign chooses who makes a production job (Dono,
+	// Admin). A Funcionário with PermProductionWrite may only take a job
+	// with no responsável, or drop their own (ADR 0032).
+	PermProductionAssign Permission = "production:assign"
+	PermFinanceRead      Permission = "finance:read"
+	PermMembersManage    Permission = "members:manage"
+	PermPortalWrite      Permission = "portal:write"
 	// PermSettingsRead lets every role read the store settings, because the
 	// apps hide Produção and Estoque when the store turned them off.
 	PermSettingsRead  Permission = "settings:read"
@@ -66,14 +70,14 @@ func grantsOf(role shared.Role) []Permission {
 		return []Permission{
 			PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
-			PermPortalWrite, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
+			PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
 			PermSettingsRead, PermSettingsWrite,
 		}
 	case shared.RoleAdmin:
 		return []Permission{
 			PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
-			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionWrite,
-			PermPurchaseWrite, PermReceivingWrite, PermSettingsRead,
+			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
+			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead,
 		}
 	case shared.RoleStaff:
 		return []Permission{

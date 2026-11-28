@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -62,6 +63,8 @@ type ItemRecord struct {
 	Expected  shared.CivilDate
 	ArrivedOn shared.CivilDate
 	Promised  shared.CivilDate // the supplier's promised date; zero when none
+	Stock     StockState       // stock items only; "" before release (ADR 0032)
+	StartedOn shared.CivilDate // in-house items in production; zero otherwise
 }
 
 // PaymentRecord is a stored payment.
@@ -97,6 +100,7 @@ func (o *Order) Record() Record {
 			lr.Items = append(lr.Items, ItemRecord{
 				ID: i.id, Snapshot: cloneSnapshot(i.snapshot), Sourcing: cloneSourcing(i.sourcing),
 				Status: i.status, Check: clonePtr(i.check), Expected: i.expected, ArrivedOn: i.arrivedOn, Promised: i.promised,
+				Stock: i.stock, StartedOn: i.startedOn,
 			})
 		}
 		r.Lines = append(r.Lines, lr)
@@ -155,15 +159,44 @@ func (o *Order) restoreLines(lines []LineRecord) error {
 	for _, lr := range lines {
 		l := Line{id: lr.ID, kit: clonePtr(lr.Kit), price: lr.Price, assemblyDays: clonePtr(lr.AssemblyDays), marginDays: clonePtr(lr.SafetyMarginDays)}
 		for _, ir := range lr.Items {
-			if !validItemStatus(ir.Snapshot.SourcingMode, ir.Status) {
-				return fmt.Errorf("%w: item %v has status %q", ErrInvalidRecord, ir.ID, ir.Status)
+			if err := checkItemRecord(ir); err != nil {
+				return err
 			}
 			l.items = append(l.items, Item{
 				id: ir.ID, line: lr.ID, snapshot: cloneSnapshot(ir.Snapshot), sourcing: cloneSourcing(ir.Sourcing),
 				status: ir.Status, check: clonePtr(ir.Check), expected: ir.Expected, arrivedOn: ir.ArrivedOn, promised: ir.Promised,
+				stock: ir.Stock, startedOn: ir.StartedOn,
 			})
 		}
 		o.lines = append(o.lines, l)
+	}
+	return nil
+}
+
+// checkItemRecord returns ErrInvalidRecord for a stored item whose state
+// breaks a rule a stored item always keeps: a status outside its mode's
+// lifecycles; a stock state on an item that is not stock, or an unknown
+// one; reserved without the stock state that says so, or that stock state
+// on an item in another status but installed (the two live in different
+// tables, so no CHECK ties them, ADR 0032); a start day on an item that is
+// not in-house, or on one back in Na fila. An item in production may have
+// no start day: it was moved by hand before milestone 6.
+func checkItemRecord(ir ItemRecord) error {
+	mode := ir.Snapshot.SourcingMode
+	switch {
+	case !validItemStatus(mode, ir.Status):
+		return fmt.Errorf("%w: item %v has status %q", ErrInvalidRecord, ir.ID, ir.Status)
+	case !ir.Stock.Valid() || (ir.Stock != "" && mode != catalog.ModeStock):
+		return fmt.Errorf("%w: item %v has stock state %q", ErrInvalidRecord, ir.ID, ir.Stock)
+	case ir.Status == ItemReserved && ir.Stock != StockReserved:
+		return fmt.Errorf("%w: item %v is reserved without its stock state", ErrInvalidRecord, ir.ID)
+	case ir.Stock == StockReserved && ir.Status != ItemReserved && ir.Status != ItemInstalled:
+		// A reserved item is off the shelf: it never takes the bought path.
+		return fmt.Errorf("%w: item %v has stock reserved in status %q", ErrInvalidRecord, ir.ID, ir.Status)
+	case !ir.StartedOn.IsZero() && ir.Status == ItemPlanned:
+		return fmt.Errorf("%w: item %v is queued with a start day", ErrInvalidRecord, ir.ID)
+	case !ir.StartedOn.IsZero() && mode != catalog.ModeInHouse:
+		return fmt.Errorf("%w: item %v has a start day", ErrInvalidRecord, ir.ID)
 	}
 	return nil
 }

@@ -44,6 +44,8 @@ func TestEditable_Validate(t *testing.T) {
 		{DepositPercent: 0, AssemblyDays: 0, SafetyMarginDays: 0, TimeZone: ZoneNoronha},
 		{DepositPercent: 100, AssemblyDays: 365, SafetyMarginDays: 365, WhatsAppPhone: "5592991234567", TimeZone: ZoneRioBranco},
 		{DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, WhatsAppPhone: "551133334444", TimeZone: ZoneManaus},
+		{TimeZone: ZoneManaus, WeeklyCapacity: 1},
+		{TimeZone: ZoneManaus, WeeklyCapacity: 100000},
 	}
 	for _, e := range ok {
 		if err := e.Validate(); err != nil {
@@ -51,7 +53,7 @@ func TestEditable_Validate(t *testing.T) {
 		}
 	}
 
-	bad := Editable{DepositPercent: 101, AssemblyDays: -1, SafetyMarginDays: 366, WhatsAppPhone: "(92) 99123-4567", TimeZone: "UTC"}
+	bad := Editable{DepositPercent: 101, AssemblyDays: -1, SafetyMarginDays: 366, WhatsAppPhone: "(92) 99123-4567", TimeZone: "UTC", WeeklyCapacity: 100001}
 	err := bad.Validate()
 	var ve *shared.ValidationError
 	if !errors.As(err, &ve) {
@@ -64,7 +66,7 @@ func TestEditable_Validate(t *testing.T) {
 			t.Errorf("%s has no message", f.Field)
 		}
 	}
-	want := []string{"depositPercent", "assemblyDays", "safetyMarginDays", "whatsappPhone", "timeZone"}
+	want := []string{"depositPercent", "assemblyDays", "safetyMarginDays", "whatsappPhone", "weeklyCapacity", "timeZone"}
 	if len(fields) != len(want) {
 		t.Fatalf("fields = %v, want %v", fields, want)
 	}
@@ -189,5 +191,14 @@ func TestRestoreSettings_Refuses(t *testing.T) {
 		if _, err := RestoreSettings(r); !errors.Is(err, ErrInvalidSettings) {
 			t.Errorf("%s: %v, want ErrInvalidSettings", name, err)
 		}
+	}
+}
+
+func TestEditable_ValidateNegativeCapacity(t *testing.T) {
+	t.Parallel()
+	err := Editable{TimeZone: ZoneManaus, WeeklyCapacity: -1}.Validate()
+	var ve *shared.ValidationError
+	if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Field != "weeklyCapacity" {
+		t.Fatalf("Validate = %v, want weeklyCapacity only", err)
 	}
 }

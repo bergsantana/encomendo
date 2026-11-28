@@ -47,7 +47,15 @@ func RunAccessTokenIssuerContract(t *testing.T, newHarness func(t *testing.T) Is
 		}
 	})
 	for name, edit := range map[string]func(*appidentity.AccessClaims){
-		"no principal":          func(c *appidentity.AccessClaims) { c.Principal = shared.Principal{} },
+		"no principal": func(c *appidentity.AccessClaims) { c.Principal = shared.Principal{} },
+		"a system principal": func(c *appidentity.AccessClaims) {
+			// A job the platform runs in one store is never a token's (ADR 0032).
+			p, err := shared.NewSystemPrincipal(c.Principal.TenantID())
+			if err != nil {
+				panic(err) // the staff claims always carry a store
+			}
+			c.Principal = p
+		},
 		"no jti":                func(c *appidentity.AccessClaims) { c.JTI = shared.ID{} },
 		"expires when issued":   func(c *appidentity.AccessClaims) { c.ExpiresAt = c.IssuedAt },
 		"expires before issued": func(c *appidentity.AccessClaims) { c.ExpiresAt = c.IssuedAt.Add(-time.Minute) },

@@ -101,7 +101,7 @@ func (o *Order) redateAfterChange(today shared.CivilDate) {
 		for ii := range o.lines[li].items {
 			it := &o.lines[li].items[ii]
 			if it.expected.IsZero() {
-				it.expected = schedule.ExpectedDate(timing(*it), shared.Latest(o.releaseDate, today))
+				it.expected = schedule.ExpectedDate(timing(*it), it.countFrom(shared.Latest(o.releaseDate, today)))
 			}
 		}
 	}

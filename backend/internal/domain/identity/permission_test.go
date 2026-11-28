@@ -10,22 +10,23 @@ import (
 // The whole role map, written out so a change to who may do what shows up
 // as a changed line in review (docs/architecture.md section 5.4).
 var wantGrants = map[Permission][]shared.Role{
-	PermOrderRead:       {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
-	PermOrderWrite:      {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
-	PermOrderManage:     {shared.RoleOwner, shared.RoleAdmin},
-	PermOrderOverride:   {shared.RoleOwner},
-	PermCustomerWrite:   {shared.RoleOwner, shared.RoleAdmin},
-	PermPurchaseWrite:   {shared.RoleOwner, shared.RoleAdmin},
-	PermReceivingWrite:  {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
-	PermCatalogRead:     {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
-	PermCatalogWrite:    {shared.RoleOwner, shared.RoleAdmin},
-	PermInventoryAdjust: {shared.RoleOwner, shared.RoleAdmin},
-	PermProductionWrite: {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
-	PermFinanceRead:     {shared.RoleOwner},
-	PermMembersManage:   {shared.RoleOwner, shared.RoleAdmin},
-	PermPortalWrite:     {shared.RoleOwner, shared.RoleAdmin},
-	PermSettingsRead:    {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
-	PermSettingsWrite:   {shared.RoleOwner},
+	PermOrderRead:        {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
+	PermOrderWrite:       {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
+	PermOrderManage:      {shared.RoleOwner, shared.RoleAdmin},
+	PermOrderOverride:    {shared.RoleOwner},
+	PermCustomerWrite:    {shared.RoleOwner, shared.RoleAdmin},
+	PermPurchaseWrite:    {shared.RoleOwner, shared.RoleAdmin},
+	PermReceivingWrite:   {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
+	PermCatalogRead:      {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
+	PermCatalogWrite:     {shared.RoleOwner, shared.RoleAdmin},
+	PermInventoryAdjust:  {shared.RoleOwner, shared.RoleAdmin},
+	PermProductionWrite:  {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff},
+	PermProductionAssign: {shared.RoleOwner, shared.RoleAdmin},
+	PermFinanceRead:      {shared.RoleOwner},
+	PermMembersManage:    {shared.RoleOwner, shared.RoleAdmin},
+	PermPortalWrite:      {shared.RoleOwner, shared.RoleAdmin},
+	PermSettingsRead:     {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
+	PermSettingsWrite:    {shared.RoleOwner},
 }
 
 var allRoles = []shared.Role{shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer}
@@ -141,5 +142,20 @@ func TestAllPermissions_SortedAndUnique(t *testing.T) {
 	all := AllPermissions()
 	if !slices.IsSorted(all) || len(slices.Compact(slices.Clone(all))) != len(all) {
 		t.Errorf("AllPermissions() = %v", all)
+	}
+}
+
+// TestGrantsOf_WritersAlsoWriteOrders pins an invariant milestone 6 relies
+// on: Compras, Receber itens and the production board save orders, and
+// saving an order may hold or release stock, which asks for order:write
+// (docs/plans/m6-code-design.md, section 1.2).
+func TestGrantsOf_WritersAlsoWriteOrders(t *testing.T) {
+	t.Parallel()
+	for _, role := range allRoles {
+		for _, perm := range []Permission{PermProductionWrite, PermReceivingWrite, PermPurchaseWrite} {
+			if Allows(role, perm) && !Allows(role, PermOrderWrite) {
+				t.Errorf("%s holds %s but not %s", role, perm, PermOrderWrite)
+			}
+		}
 	}
 }
