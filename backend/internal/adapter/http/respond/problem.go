@@ -90,6 +90,10 @@ const (
 	CodeItemNotToBuy          = "item_not_to_buy"
 	CodeSupplierOrderReceived = "supplier_order_received"
 	CodeLineClosed            = "line_closed"
+	// The codes of restock lines and "Guardar no estoque" (ADR 0032).
+	CodeRestockPending    = "restock_pending"
+	CodeNoMainSupplier    = "no_main_supplier"
+	CodeCannotKeepInStock = "cannot_keep_in_stock"
 
 	// The codes of Estoque and Produção (ADR 0032).
 	CodeStockDisabled      = "stock_disabled"
@@ -408,6 +412,10 @@ func stockReferencesOf(err error) []Reference {
 // stageInUseFor answers a stage list that drops a stage holding jobs.
 func stageInUseFor(err error) Problem {
 	p := Problem{Status: http.StatusConflict, Code: CodeStageInUse, Title: "Há trabalhos nesta etapa. Mova-os antes de remover a etapa."}
+	var inUse *production.StageInUseError
+	if errors.As(err, &inUse) {
+		p.References = []Reference{{ID: inUse.Stage.String(), Name: inUse.Name}}
+	}
 	var ve *shared.ValidationError
 	if errors.As(err, &ve) {
 		for _, f := range ve.Fields {
@@ -427,6 +435,12 @@ func stockConflictFor(err error) (Problem, bool) {
 		p.Code, p.Title = CodeStockDisabled, "O Estoque está desligado nesta loja. Ligue em Configurações."
 	case errors.Is(err, appproduction.ErrProductionDisabled):
 		p.Code, p.Title = CodeProductionDisabled, "A Produção própria está desligada nesta loja. Ligue em Configurações."
+	case errors.Is(err, apppurchasing.ErrRestockPending):
+		p.Code, p.Title = CodeRestockPending, "Este item já tem uma reposição em A comprar."
+	case errors.Is(err, apppurchasing.ErrNoMainSupplier):
+		p.Code, p.Title = CodeNoMainSupplier, "Este item não tem fornecedor principal. Escolha um fornecedor no catálogo."
+	case errors.Is(err, apppurchasing.ErrCannotKeepInStock):
+		p.Code, p.Title = CodeCannotKeepInStock, "Este item não pode ser guardado no estoque."
 	case errors.Is(err, inventory.ErrNotEnoughStock):
 		p.Code, p.Title = CodeNotEnoughStock, "Não há essa quantidade em estoque."
 	case errors.Is(err, appinventory.ErrStockMoved):

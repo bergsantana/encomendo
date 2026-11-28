@@ -23,6 +23,7 @@ var (
 	puLine2         = shared.PurchaseLineID(ctID(303))
 	puReceipt       = shared.ReceiptID(ctID(304))
 	puSupplier      = shared.SupplierID(ctID(305))
+	puRestockLine   = shared.PurchaseLineID(ctID(309))
 )
 
 // puPaths fills the path parameters of a purchasing route with fixture ids.
@@ -32,6 +33,33 @@ var puPaths = strings.NewReplacer(
 
 func puChoices() []apppurchasing.ChoiceView {
 	return []apppurchasing.ChoiceView{{Name: "Cor da costura", Label: "Vermelha"}}
+}
+
+// puRestockView is a pending restock line of the fixture supplier, with the
+// unit cost the use case gives the owner only.
+func puRestockView(costs bool) apppurchasing.RestockLineView {
+	cost := ctMoney(8000)
+	v := apppurchasing.RestockLineView{
+		Line: puRestockLine, StockItem: stStockItem, CatalogItem: ctItem, Name: "Capacete", Quantity: 6,
+		Choices: []apppurchasing.ChoiceView{{Name: "Tamanho", Label: "M"}}, Supplier: puSupplier, SupplierName: "Couros Paulista",
+	}
+	if costs {
+		v.Cost = &cost
+	}
+	return v
+}
+
+// puPurchaseRestock is a line of the pedido de compra bought for the stock.
+func puPurchaseRestock(costs bool) apppurchasing.PurchaseRestockLineView {
+	cost, paid := ctMoney(8000), ctMoney(7500)
+	v := apppurchasing.PurchaseRestockLineView{
+		ID: puRestockLine, StockItem: stStockItem, CatalogItem: ctItem, Name: "Capacete", Quantity: 6,
+		Choices: []apppurchasing.ChoiceView{{Name: "Tamanho", Label: "M"}}, Status: purchasing.LineSent, Promised: orDate(18),
+	}
+	if costs {
+		v.Cost, v.Paid = &cost, &paid
+	}
+	return v
 }
 
 // puLines are the two lines of the fixture pedido de compra: one with a
@@ -64,7 +92,7 @@ func puSupplierOrderView(costs bool) apppurchasing.SupplierOrderView {
 			Promised: orDate(18), Received: 1, Total: 2, State: purchasing.StateSent,
 		},
 		SentBy: apppurchasing.ActorView{ID: orUser, Name: "Ana Souza"}, WhatsAppURL: "https://wa.me/5511987654321",
-		Lines: puLines(costs), CanUndo: false, Version: 3,
+		Lines: puLines(costs), RestockLines: []apppurchasing.PurchaseRestockLineView{puPurchaseRestock(costs)}, CanUndo: false, Version: 3,
 	}
 }
 
@@ -78,7 +106,10 @@ func puToBuyView(costs bool) apppurchasing.ToBuyView {
 		item.Cost = &cost
 	}
 	return apppurchasing.ToBuyView{Suppliers: []apppurchasing.ToBuySupplierView{
-		{Supplier: puSupplier, Name: "Couros Paulista", Phone: "5511987654321", Items: []apppurchasing.ToBuyItemView{item}},
+		{
+			Supplier: puSupplier, Name: "Couros Paulista", Phone: "5511987654321", Items: []apppurchasing.ToBuyItemView{item},
+			RestockLines: []apppurchasing.RestockLineView{puRestockView(costs)},
+		},
 		{Supplier: shared.SupplierID(ctID(306)), Name: "Sem telefone", Items: nil},
 	}}
 }
@@ -156,6 +187,15 @@ func (u *purchasingCases) RecordPaidPrices(_ context.Context, in apppurchasing.P
 func puToReceiveLine(line shared.PurchaseLineID) apppurchasing.ToReceiveLineView {
 	return apppurchasing.ToReceiveLineView{
 		Line: line, Order: orOrder, OrderNumber: "P-0231", OrderItem: orItem, Name: "Banco de couro", Quantity: 2, Choices: puChoices(),
+		Notice: purchasing.NoticeItemChanged, KeepInStockAllowed: true,
+	}
+}
+
+// puToReceiveRestock is a restock line Receber itens can check.
+func puToReceiveRestock() apppurchasing.ToReceiveRestockLineView {
+	return apppurchasing.ToReceiveRestockLineView{
+		Line: puRestockLine, StockItem: stStockItem, Name: "Capacete", Quantity: 6,
+		Choices: []apppurchasing.ChoiceView{{Name: "Tamanho", Label: "M"}},
 	}
 }
 
@@ -164,8 +204,10 @@ func (u *purchasingCases) ToReceive(context.Context) (apppurchasing.ToReceiveVie
 	return apppurchasing.ToReceiveView{
 		Groups: []apppurchasing.ToReceiveGroupView{{
 			SupplierOrder: puSupplierOrder, Number: 12, SupplierName: "Couros Paulista", Lines: []apppurchasing.ToReceiveLineView{puToReceiveLine(puLine)},
+			RestockLines: []apppurchasing.ToReceiveRestockLineView{puToReceiveRestock()},
 		}},
-		ToBuy: []apppurchasing.ToReceiveLineView{puToReceiveLine(shared.PurchaseLineID{})},
+		ToBuy:        []apppurchasing.ToReceiveLineView{puToReceiveLine(shared.PurchaseLineID{})},
+		RestockToBuy: []apppurchasing.ToReceiveRestockLineView{puToReceiveRestock()},
 	}, u.err
 }
 
@@ -188,6 +230,10 @@ func (u *purchasingCases) Receive(_ context.Context, in apppurchasing.ReceiptInp
 			{Line: puLine, Order: orOrder, OrderNumber: "P-0231", OrderItem: orItem, Name: "Banco de couro", Check: purchasing.CheckOK},
 			{Line: puLine2, Order: orOrder, OrderNumber: "P-0231", OrderItem: shared.OrderItemID(ctID(308)), Name: "Capa", Check: purchasing.CheckDefective},
 		},
+		RestockEntries: []apppurchasing.ReceiptRestockEntryView{
+			{Line: puRestockLine, StockItem: stStockItem, Name: "Capacete", Check: purchasing.CheckOK},
+		},
+		ToStock:         []apppurchasing.ToStockView{{StockItem: stStockItem, Name: "Capacete", Quantity: 6}},
 		CompletedOrders: []apppurchasing.OrderRefView{{Order: orOrder, Number: "P-0231"}},
 		BackToBuy:       []apppurchasing.BackToBuyView{{OrderItem: shared.OrderItemID(ctID(308)), Name: "Capa"}},
 	}, u.err
@@ -218,10 +264,12 @@ func (u *purchasingCases) OrderLines(_ context.Context, id shared.OrderID) ([]ap
 	}, u.err
 }
 
-// The restock routes are built with the HTTP of milestone 6 (step 6.11).
 func (u *purchasingCases) AddRestockLine(_ context.Context, in apppurchasing.RestockInput) (apppurchasing.RestockLineView, error) {
 	u.record(in)
-	return apppurchasing.RestockLineView{}, u.err
+	if u.err == nil && in.Idempotency.IsZero() {
+		return apppurchasing.RestockLineView{}, apppurchasing.ErrIdempotencyKeyRequired
+	}
+	return puRestockView(u.costs), u.err
 }
 
 func (u *purchasingCases) RemoveRestockLine(_ context.Context, line shared.PurchaseLineID) error {
@@ -243,6 +291,8 @@ func puRoutes(p *handler.Purchasing) map[string]http.HandlerFunc {
 	const base = "/api/v1/admin/purchasing"
 	return map[string]http.HandlerFunc{
 		"GET " + base + "/to-buy":                                          p.ToBuy,
+		"POST " + base + "/restock-lines":                                  p.AddRestockLine,
+		"DELETE " + base + "/restock-lines/{lineId}":                       p.RemoveRestockLine,
 		"POST " + base + "/supplier-orders/preview":                        p.PreviewSupplierOrder,
 		"GET " + base + "/supplier-orders":                                 p.ListSupplierOrders,
 		"POST " + base + "/supplier-orders":                                p.SendSupplierOrder,
@@ -326,7 +376,7 @@ func (f *puFixture) callAs(t *testing.T, role shared.Role, method, path, body st
 
 // puKeyFor gives the two creating calls the Idempotency-Key they require.
 func puKeyFor(method, path string) map[string]string {
-	if method == "POST" && (strings.HasSuffix(path, "/supplier-orders") || strings.HasSuffix(path, "/receipts")) {
+	if method == "POST" && (strings.HasSuffix(path, "/supplier-orders") || strings.HasSuffix(path, "/receipts") || strings.HasSuffix(path, "/restock-lines")) {
 		return map[string]string{"Idempotency-Key": "key-1"}
 	}
 	return nil

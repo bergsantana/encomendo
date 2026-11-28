@@ -18,6 +18,9 @@ const maxPicked = 200
 type SupplierOrderRequest struct {
 	SupplierID   *string  `json:"supplierId"`
 	OrderItemIDs []string `json:"orderItemIds"`
+	// RestockLineIDs are the pending restock lines of the supplier; the key
+	// may be left out.
+	RestockLineIDs []string `json:"restockLineIds"`
 }
 
 // Input returns the picked items, or a ValidationError. An empty pick and an
@@ -30,6 +33,10 @@ func (r SupplierOrderRequest) Input() (apppurchasing.PickInput, error) {
 		f.add("orderItemIds", "Use até 200 itens por vez.")
 	}
 	in.OrderItems = parseIDs[shared.OrderItemID](&f, ids, "orderItemIds")
+	if len(r.RestockLineIDs) > maxPicked {
+		f.add("restockLineIds", "Use até 200 itens por vez.")
+	}
+	in.RestockLines = parseIDs[shared.PurchaseLineID](&f, r.RestockLineIDs, "restockLineIds")
 	return in, f.err()
 }
 
@@ -37,6 +44,26 @@ func (r SupplierOrderRequest) Input() (apppurchasing.PickInput, error) {
 func (r SupplierOrderRequest) SendInput(key appshared.IdempotencyKey) (apppurchasing.SendInput, error) {
 	pick, err := r.Input()
 	return apppurchasing.SendInput{PickInput: pick, Idempotency: key}, err
+}
+
+// RestockLineRequest is POST /restock-lines.
+type RestockLineRequest struct {
+	StockItemID *string `json:"stockItemId"`
+	Quantity    *int    `json:"quantity"`
+}
+
+// Input returns the use case's input with the call's Idempotency-Key, or a
+// ValidationError. The contract's quantity is 1 to 9999: the 0 the use case
+// reads as "take the suggestion" is never sent over the wire, the screen
+// asks for the suggestion itself.
+func (r RestockLineRequest) Input(key appshared.IdempotencyKey) (apppurchasing.RestockInput, error) {
+	var f fields
+	in := apppurchasing.RestockInput{StockItem: needID[shared.StockItemID](&f, r.StockItemID, "stockItemId"), Idempotency: key}
+	in.Quantity = need(&f, r.Quantity, "quantity")
+	if r.Quantity != nil && (in.Quantity < 1 || in.Quantity > 9999) {
+		f.add("quantity", "Use uma quantidade de 1 a 9999.")
+	}
+	return in, f.err()
 }
 
 // PromisedDateRequest is PUT /supplier-orders/{supplierOrderId}/promised-date.
@@ -143,6 +170,9 @@ type ReceiptEntryRequest struct {
 	Check       *string  `json:"check"`
 	Note        string   `json:"note"`
 	PhotoKeys   []string `json:"photoKeys"`
+	// KeepInStock is "Guardar no estoque", for a line flagged "Avisar o
+	// fornecedor"; the use case refuses it anywhere else.
+	KeepInStock bool `json:"keepInStock"`
 }
 
 // ReceiptRequest is POST /receipts.
@@ -170,6 +200,7 @@ func (r ReceiptRequest) Input(key appshared.IdempotencyKey) (apppurchasing.Recei
 func (e ReceiptEntryRequest) input(f *fields, i int) apppurchasing.ReceiptEntryInput {
 	out := apppurchasing.ReceiptEntryInput{
 		Check: purchasing.Check(need(f, e.Check, fmt.Sprintf("entries[%d].check", i))), Note: e.Note, PhotoKeys: e.PhotoKeys,
+		KeepInStock: e.KeepInStock,
 	}
 	// Exactly one target: the contract's oneOf of two entry shapes.
 	if (e.LineID == nil) == (e.OrderItemID == nil) {

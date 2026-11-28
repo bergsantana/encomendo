@@ -265,7 +265,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring) (services, err
 		return services{}, err
 	}
 	inventory, orders, production := side.inventory, side.orders, side.production
-	purchasing, err := buildPurchasing(base, purchasingContexts{tenancy: tenancySvc, suppliers: suppliers, orders: orders, photos: photos})
+	purchasing, err := buildPurchasing(base, purchasingContexts{tenancy: tenancySvc, suppliers: suppliers, orders: orders, stock: inventory, photos: photos})
 	if err != nil {
 		return services{}, err
 	}
@@ -370,6 +370,7 @@ type purchasingContexts struct {
 	tenancy   *apptenancy.Service
 	suppliers *appsupplier.Service
 	orders    *apporder.Service
+	stock     appinventory.ForPurchasing
 	photos    *storage.S3
 }
 
@@ -382,6 +383,7 @@ func buildPurchasing(base basePorts, c purchasingContexts) (*apppurchasing.Servi
 	return apppurchasing.NewService(apppurchasing.Deps{
 		Repo: postgres.NewPurchasing(), Orders: inproc.NewPurchasingOrders(c.orders),
 		Suppliers: inproc.NewPurchasingSuppliers(c.suppliers), Store: inproc.NewPurchasingStore(c.tenancy, base.clock),
+		Stock: inproc.NewPurchasingStock(c.stock),
 		Links: notify.NewWhatsAppLinks(), Photos: storage.NewReceiptStore(c.photos),
 		Idempotency: postgres.NewIdempotency(), Tx: base.tx, Clock: base.clock, IDs: base.ids,
 	})

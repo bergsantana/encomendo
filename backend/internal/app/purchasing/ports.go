@@ -118,9 +118,9 @@ type ItemCost struct {
 
 // Stock is purchasing's view of Estoque (adapter/inproc over app/inventory's
 // ForPurchasing; ADR 0032). Every method joins the caller's transaction and
-// needs purchase:write or receiving:write. Item, Suggest and Accepts answer
-// whether or not Estoque is on, so Compras still shows a restock line; Receive
-// needs it and returns an error matching shared.ErrConflict with it off.
+// needs purchase:write or receiving:write. Suggest and Accepts answer whether
+// or not Estoque is on; Item, which "Repor estoque" reads, and Receive need it
+// and return an error matching shared.ErrConflict with it off.
 //
 // A nil Stock in Deps means Estoque is not wired: no restock line can be
 // made, and no line is offered "Guardar no estoque".

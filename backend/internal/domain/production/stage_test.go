@@ -190,7 +190,8 @@ func TestNewStageList_InUseCannotGo(t *testing.T) {
 		t.Parallel()
 		in := []StageInput{{ID: stageID(1), Name: "Corte"}, {ID: stageID(3), Name: "Embalagem"}}
 		_, err := NewStageList(current, in, inUse, &seqIDs{})
-		if !errors.Is(err, ErrStageInUse) || !errors.Is(err, shared.ErrInvalid) {
+		var inUse *StageInUseError
+		if !errors.Is(err, ErrStageInUse) || !errors.Is(err, shared.ErrInvalid) || !errors.As(err, &inUse) || inUse.Name == "" || inUse.Stage.IsZero() {
 			t.Fatalf("err = %v, want ErrStageInUse", err)
 		}
 		want := "A etapa Pintura tem trabalhos. Mova-os antes de remover a etapa."

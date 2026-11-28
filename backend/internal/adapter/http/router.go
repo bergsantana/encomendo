@@ -230,7 +230,7 @@ func supplierRoutes(s *handler.Suppliers) map[string]http.HandlerFunc {
 	}
 }
 
-// purchasingRoutes are the sixteen purchasing operations of the contract.
+// purchasingRoutes are the eighteen purchasing operations of the contract.
 // POST /supplier-orders/preview is its own path: the mux prefers the
 // literal word to /supplier-orders/{supplierOrderId}, and an id is never a
 // word, as with /orders/quote.
@@ -238,6 +238,8 @@ func purchasingRoutes(p *handler.Purchasing) map[string]http.HandlerFunc {
 	const base = "/api/v1/admin/purchasing"
 	return map[string]http.HandlerFunc{
 		"GET " + base + "/to-buy":                                          p.ToBuy,
+		"POST " + base + "/restock-lines":                                  p.AddRestockLine,
+		"DELETE " + base + "/restock-lines/{lineId}":                       p.RemoveRestockLine,
 		"POST " + base + "/supplier-orders/preview":                        p.PreviewSupplierOrder,
 		"GET " + base + "/supplier-orders":                                 p.ListSupplierOrders,
 		"POST " + base + "/supplier-orders":                                p.SendSupplierOrder,

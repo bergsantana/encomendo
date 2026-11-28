@@ -175,7 +175,7 @@ func TestInventory_DisabledRefuses(t *testing.T) {
 	w.store.SetStockEnabled(false)
 	for _, c := range permissionCalls() {
 		switch c.name {
-		case "Today", "Available", "Hold", "Consume", "WriteOff", "Item", "Suggest", "Accepts":
+		case "Today", "Available", "Hold", "Consume", "WriteOff", "Suggest", "Accepts":
 			continue // not refused: see below
 		}
 		if err := c.run(w, w.owner, stock); !errors.Is(err, appinventory.ErrStockDisabled) || !errors.Is(err, shared.ErrConflict) {
@@ -201,8 +201,10 @@ func TestInventory_DisabledRefuses(t *testing.T) {
 	}); err != nil {
 		t.Errorf("Consume with Estoque off: %v", err)
 	}
-	if _, err := within(w, w.owner, func(ctx context.Context) (appinventory.PurchasingItem, error) { return w.svc.Item(ctx, stock.ID) }); err != nil {
-		t.Errorf("Item with Estoque off: %v", err)
+	// "Repor estoque" reads Item, so it is refused: a restock line already in
+	// Compras keeps its own facts.
+	if _, err := within(w, w.owner, func(ctx context.Context) (appinventory.PurchasingItem, error) { return w.svc.Item(ctx, stock.ID) }); !errors.Is(err, appinventory.ErrStockDisabled) {
+		t.Errorf("Item with Estoque off: %v, want ErrStockDisabled", err)
 	}
 	if _, err := within(w, w.owner, func(ctx context.Context) (int, error) { return w.svc.Suggest(ctx, stock.ID) }); err != nil {
 		t.Errorf("Suggest with Estoque off: %v", err)

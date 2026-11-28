@@ -186,6 +186,10 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"not on the board", fmt.Errorf("item: %w", appproduction.ErrNotOnBoard), 404, CodeNotFound},
 		{"job not found", appproduction.ErrJobNotFound, 404, CodeNotFound},
 		{"assignee cannot produce", production.ErrAssigneeCannotProduce, 400, CodeInvalid},
+		{"restock pending", fmt.Errorf("add: %w", apppurchasing.ErrRestockPending), 409, CodeRestockPending},
+		{"no main supplier", apppurchasing.ErrNoMainSupplier, 409, CodeNoMainSupplier},
+		{"cannot keep in stock", fmt.Errorf("receive: %w", apppurchasing.ErrCannotKeepInStock), 409, CodeCannotKeepInStock},
+		{"a removed line stays line_closed", purchasing.ErrLineClosed, 409, CodeLineClosed},
 		{"stock call without a key", appinventory.ErrIdempotencyKeyRequired, 400, CodeIdempotencyKeyMissing},
 		{"stock item not found", inventory.ErrStockItemNotFound, 404, CodeNotFound},
 		{"not an item of Estoque", inventory.ErrNotStockItem, 400, CodeInvalid},
@@ -514,14 +518,25 @@ func TestError_StockMovedNamesTheItems(t *testing.T) {
 	}
 }
 
-func TestError_StageInUseKeepsTheFieldMessage(t *testing.T) {
+func TestError_StageInUseNamesTheStageAndKeepsTheFieldMessage(t *testing.T) {
 	t.Parallel()
 
+	stage := shared.StageID{9}
 	w := httptest.NewRecorder()
-	// The domain's refusal is also a ValidationError on "stages".
-	err := fmt.Errorf("save: %w", production.ErrStageInUse)
+	err := fmt.Errorf("save: %w", &production.StageInUseError{Stage: stage, Name: "Corte"})
 	Error(w, httptest.NewRequest(http.MethodPut, "/", nil), discardLogger(), err)
-	if w.Code != 409 {
-		t.Fatalf("status = %d, want 409", w.Code)
+
+	var p Problem
+	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 409 || p.Code != CodeStageInUse {
+		t.Fatalf("answer %d %s, want 409 stage_in_use", w.Code, p.Code)
+	}
+	if len(p.References) != 1 || p.References[0].ID != stage.String() || p.References[0].Name != "Corte" {
+		t.Errorf("references = %+v, want the stage Corte", p.References)
+	}
+	if len(p.Errors) != 1 || p.Errors[0].Field != "stages" || !strings.Contains(p.Errors[0].Message, "Corte") {
+		t.Errorf("errors = %+v, want the owner's message on stages", p.Errors)
 	}
 }

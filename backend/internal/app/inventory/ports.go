@@ -86,12 +86,14 @@ type StockRequest struct {
 
 // ForPurchasing is what purchasing uses for restock lines and leftovers
 // (adapter/inproc/purchasing_stock.go; ADR 0032). Every method joins the
-// caller's transaction and needs purchase:write or receiving:write. Item,
-// Suggest and Accepts are answered whether or not Estoque is on, so Compras
-// can still show a restock line; only Receive needs it.
+// caller's transaction and needs purchase:write or receiving:write. Suggest
+// and Accepts are answered whether or not Estoque is on; Item and Receive
+// need it, so "Repor estoque" is refused while it is off (a restock line
+// already in Compras keeps its own facts).
 type ForPurchasing interface {
 	// Item returns the facts purchasing shows and sends for a stock item,
-	// or an error matching inventory.ErrStockItemNotFound.
+	// ErrStockDisabled with Estoque off, or an error matching
+	// inventory.ErrStockItemNotFound.
 	Item(ctx context.Context, id shared.StockItemID) (PurchasingItem, error)
 	// Suggest returns the quantity to restock: the minimum less what is
 	// available, at least 1 (1 with no minimum).

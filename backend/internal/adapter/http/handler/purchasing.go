@@ -57,6 +57,29 @@ func (h *Purchasing) ToBuy(w http.ResponseWriter, r *http.Request) {
 	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewToBuy(v, seesCosts(r)) })
 }
 
+// AddRestockLine is POST /api/v1/admin/purchasing/restock-lines: "Repor
+// estoque", 201, also for a replay of the same Idempotency-Key and body. A
+// missing key is 400 idempotency_key_required, after the permission check.
+func (h *Purchasing) AddRestockLine(w http.ResponseWriter, r *http.Request) {
+	in, ok := decodeKeyed(w, r, h.log, dto.RestockLineRequest.Input)
+	if !ok {
+		return
+	}
+	v, err := h.uc.AddRestockLine(r.Context(), in)
+	reply(w, r, h.log, http.StatusCreated, err, func() any { return dto.NewRestockLine(v, seesCosts(r)) })
+}
+
+// RemoveRestockLine is DELETE
+// /api/v1/admin/purchasing/restock-lines/{lineId}: 204. The line is
+// cancelled, never deleted; one already sent or removed is 409 line_closed.
+func (h *Purchasing) RemoveRestockLine(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam[shared.PurchaseLineID](w, r, h.log, "lineId")
+	if !ok {
+		return
+	}
+	reply(w, r, h.log, http.StatusNoContent, h.uc.RemoveRestockLine(r.Context(), id), nil)
+}
+
 // PreviewSupplierOrder is POST /api/v1/admin/purchasing/supplier-orders/preview:
 // nothing is saved and no number is taken.
 func (h *Purchasing) PreviewSupplierOrder(w http.ResponseWriter, r *http.Request) {

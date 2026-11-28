@@ -2336,7 +2336,8 @@ export interface components {
              * @description With `item_in_kit` and `item_archived`, the rows the refusal
              *     names (the kits, or the archived items). With
              *     `item_unavailable`, the archived items or kits of the order.
-             *     With `stock_moved`, the items de estoque that moved.
+             *     With `stock_moved`, the items de estoque that moved. With
+             *     `stage_in_use`, the stage that still holds jobs, with its name.
              */
             references?: components["schemas"]["Reference"][];
             /**

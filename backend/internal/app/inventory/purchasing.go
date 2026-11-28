@@ -11,13 +11,17 @@ import (
 )
 
 // Item returns the facts purchasing shows and sends for a stock item: its
-// catalog item, name, choices with their labels and the catalog item's main
-// supplier (purchase:write or receiving:write). It needs no Estoque setting,
-// so Compras still shows a restock line after the store turned Estoque off.
-// It returns an error matching inventory.ErrStockItemNotFound.
+// catalog item, name, choices with their ids and labels and the catalog
+// item's main supplier (purchase:write or receiving:write). It is what "Repor
+// estoque" reads, so it returns ErrStockDisabled with Estoque off: a restock
+// line already in Compras keeps its own facts and needs no call. It returns
+// an error matching inventory.ErrStockItemNotFound.
 func (s *Service) Item(ctx context.Context, id shared.StockItemID) (PurchasingItem, error) {
 	by, err := requireAny(ctx, identity.PermPurchaseWrite, identity.PermReceivingWrite)
 	if err != nil {
+		return PurchasingItem{}, err
+	}
+	if err := s.stockOn(ctx); err != nil {
 		return PurchasingItem{}, err
 	}
 	si, err := s.d.Repo.StockItem(ctx, by.TenantID(), id)

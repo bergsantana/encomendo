@@ -17,6 +17,8 @@ import (
 // `purchasing`, with an id in every path parameter.
 var purchasingAdminPaths = []struct{ method, path string }{
 	{"GET", "/api/v1/admin/purchasing/to-buy"},
+	{"POST", "/api/v1/admin/purchasing/restock-lines"},
+	{"DELETE", "/api/v1/admin/purchasing/restock-lines/" + sampleID},
 	{"POST", "/api/v1/admin/purchasing/supplier-orders/preview"},
 	{"GET", "/api/v1/admin/purchasing/supplier-orders"},
 	{"POST", "/api/v1/admin/purchasing/supplier-orders"},
@@ -46,6 +48,8 @@ func newPurchasingBody(method, path string) string {
 		return `{"version":1}`
 	case strings.HasSuffix(path, "/paid-prices"):
 		return fmt.Sprintf(`{"version":1,"prices":[{"lineId":%q,"cents":100}]}`, sampleID)
+	case strings.HasSuffix(path, "/restock-lines"):
+		return fmt.Sprintf(`{"stockItemId":%q,"quantity":2}`, sampleID)
 	case strings.HasSuffix(path, "/receipt-photo-uploads"):
 		return `{"contentType":"image/jpeg"}`
 	case strings.HasSuffix(path, "/purchasing/receipts"):
@@ -164,12 +168,16 @@ func TestRouter_PurchasingRoutesAnswer405ToAnotherMethod(t *testing.T) {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			t.Parallel()
 
+			other := "DELETE"
+			if rt.method == other {
+				other = "PATCH" // the one route that is a DELETE
+			}
 			uc := &tenancyReached{}
 			rec := httptest.NewRecorder()
-			adminRouter(t, uc).ServeHTTP(rec, adminRequest("DELETE", rt.path, "staff"))
+			adminRouter(t, uc).ServeHTTP(rec, adminRequest(other, rt.path, "staff"))
 			if rec.Code != http.StatusMethodNotAllowed || uc.calls != 0 || !strings.Contains(rec.Header().Get("Allow"), rt.method) {
-				t.Errorf("DELETE answered %d (Allow %q) after %d use-case calls, want 405 allowing %s",
-					rec.Code, rec.Header().Get("Allow"), uc.calls, rt.method)
+				t.Errorf("%s answered %d (Allow %q) after %d use-case calls, want 405 allowing %s",
+					other, rec.Code, rec.Header().Get("Allow"), uc.calls, rt.method)
 			}
 		})
 	}

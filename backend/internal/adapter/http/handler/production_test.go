@@ -169,7 +169,7 @@ func TestProduction_ProblemCodes(t *testing.T) {
 		{"take: someone took it first", "POST jobs/{orderItemId}/take", production.ErrAlreadyAssigned, 409, respond.CodeAlreadyAssigned},
 		{"drop: it is someone else's, though a 403 by sentinel", "POST jobs/{orderItemId}/drop", production.ErrNotAssignee, 409, respond.CodeNotAssignee},
 		{"drop: nobody has it", "POST jobs/{orderItemId}/drop", production.ErrNotAssigned, 409, respond.CodeConflict},
-		{"stages: one still holds a job", "PUT stages", production.ErrStageInUse, 409, respond.CodeStageInUse},
+		{"stages: one still holds a job", "PUT stages", &production.StageInUseError{Stage: prStageCut, Name: "Corte"}, 409, respond.CodeStageInUse},
 		{"stages: someone saved first", "PUT stages", shared.ErrVersionConflict, 409, respond.CodeVersionConflict},
 		{"stages: no name", "PUT stages", shared.NewValidationError(shared.FieldError{Field: "stages[1].name", Message: "Informe o nome da etapa."}), 400, respond.CodeInvalid},
 		{"order jobs: unknown order", "GET orders/{orderId}/jobs", shared.ErrNotFound, 404, respond.CodeNotFound},
@@ -195,6 +195,25 @@ func TestProduction_ProblemCodes(t *testing.T) {
 				t.Errorf("answer %d %s, want %d %s", rec.Code, rec.Body.String(), tt.wantStatus, tt.wantCode)
 			}
 		})
+	}
+}
+
+// A stage list that drops a stage with jobs is 409 stage_in_use naming the
+// stage, so the screen can say "A etapa Corte tem trabalhos".
+func TestProduction_StageInUseNamesTheStage(t *testing.T) {
+	t.Parallel()
+
+	f := newPrFixture(t)
+	f.uc.err = fmt.Errorf("save: %w", &production.StageInUseError{Stage: prStageCut, Name: "Corte"})
+	op := prOps()[10]
+	rec := f.call(t, op.method(), op.path(), op.body)
+	var p respond.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 409 || p.Code != respond.CodeStageInUse || len(p.References) != 1 ||
+		p.References[0].ID != prStageCut.String() || p.References[0].Name != "Corte" {
+		t.Errorf("answer %d %+v, want 409 stage_in_use with the stage Corte", rec.Code, p)
 	}
 }
 
