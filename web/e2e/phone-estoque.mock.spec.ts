@@ -7,10 +7,9 @@ import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from 
 // playwright.config.ts: 390 x 844, touch. Like estoque.mock.spec.ts it runs
 // against `vite preview` with the API mocked (e2e/estoque-mock.ts), so it needs
 // no stack; phone-estoque-producao.spec.ts runs the same sizes against the real
-// stack. Every screen
-// must fit the width, every control a thumb hits must be 48 px tall (56 px in
-// Contagem, the workshop screen), the sheets are full-screen with their buttons
-// on screen, and the table is a list of cards.
+// stack. Every screen must fit the width, every control a thumb hits must be
+// 48 px tall (56 px in Contagem, the workshop screen), the sheets are
+// full-screen with their buttons on screen, and the table is a list of cards.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const camiseta = 'Camiseta com um nome bem comprido de proposito'

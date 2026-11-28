@@ -7,8 +7,9 @@ import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from 
 // playwright.config.ts: 390 x 844, touch. Like producao.mock.spec.ts it runs
 // against `vite preview` with the API mocked (e2e/producao-mock.ts), so it
 // needs no stack; phone-estoque-producao.spec.ts runs the same sizes against
-// the real stack. The board is a workshop screen: 18 px text, 56 px targets and a 64 px main move.
-// One column shows at a time, the columns are tabs, and nothing scrolls sideways.
+// the real stack. The board is a workshop screen: 18 px text, 56 px targets
+// and a 64 px main move. One column shows at a time, the columns are tabs, and
+// nothing scrolls sideways.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const mesa = 'Mesa de jantar com um nome bem comprido de proposito'

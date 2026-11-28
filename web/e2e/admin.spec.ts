@@ -9,7 +9,7 @@ import { createStore, latestEmail, logOut, mailpitUrl, password, signUp, unique 
 // E2E_BASE_URL the suite runs against `vite preview`, which has no API, so only
 // the smoke tests at the top run and the real-stack tests skip.
 //
-// One run of the whole suite signs up fourteen accounts (three here, two in
+// One run of the whole suite signs up sixteen accounts (three here, two in
 // catalogo.spec.ts, two in phone.spec.ts and one each in phone-catalogo.spec.ts,
 // pedidos.spec.ts, phone-pedidos.spec.ts, compras.spec.ts, phone-compras.spec.ts,
 // estoque.spec.ts, producao.spec.ts, pedido-misto.spec.ts and

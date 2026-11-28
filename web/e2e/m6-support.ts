@@ -43,7 +43,7 @@ export async function seedSupplier(api: Api, name: string): Promise<string> {
   return (await api.send<{ id: string }>('POST', '/api/v1/admin/suppliers', { name, whatsappPhone: '5511987654321' })).id
 }
 
-/** ItemKind is how a seeded item is obtained. */
+/** ItemSpec is what a seeded catalog item is called, costs and offers; how it is obtained is the seed function's. */
 export interface ItemSpec {
   name: string
   priceCents: number
@@ -60,7 +60,7 @@ function optionInputs(options: ItemSpec['options']): unknown[] {
   }))
 }
 
-/** seedBoughtCatalogItem makes a made-to-order item from `supplierId`, `leadDays` away. */
+/** seedToOrderItem makes a made-to-order item from `supplierId`, `leadDays` away. */
 export async function seedToOrderItem(api: Api, supplierId: string, spec: ItemSpec, leadDays: number): Promise<CatalogItem> {
   return api.send<CatalogItem>('POST', '/api/v1/admin/catalog/items', {
     name: spec.name,

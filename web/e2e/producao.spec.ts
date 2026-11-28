@@ -100,8 +100,9 @@ test.describe('Produção against the real stack', () => {
     await page.getByRole('tab', { name: 'Semanas' }).click()
     await expect(page.getByText('Esta semana', { exact: true })).toHaveCount(1)
     await expect(page.locator('section.week')).toHaveCount(6)
-    await expect(page.getByText('2 de 5 unidades').first()).toBeVisible()
-    await expect(page.getByText(`2× ${mesa} · P-0001`)).toBeVisible()
+    const thisWeek = page.locator('section.week', { hasText: 'Esta semana' })
+    await expect(thisWeek.getByText('2 de 5 unidades')).toBeVisible()
+    await expect(thisWeek.getByText(`2× ${mesa} · P-0001`)).toBeVisible()
     await page.getByRole('tab', { name: 'Quadro' }).click()
 
     // Iniciar: the first stage.
@@ -112,8 +113,8 @@ test.describe('Produção against the real stack', () => {
 
     // Started, the units still count this week and the week still lists the job.
     await page.getByRole('tab', { name: 'Semanas' }).click()
-    await expect(page.getByText('2 de 5 unidades').first()).toBeVisible()
-    await expect(page.getByText(`2× ${mesa} · P-0001`)).toBeVisible()
+    await expect(thisWeek.getByText('2 de 5 unidades')).toBeVisible()
+    await expect(thisWeek.getByText(`2× ${mesa} · P-0001`)).toBeVisible()
     await page.getByRole('tab', { name: 'Quadro' }).click()
 
     // The order screen shows the stage the board put the item in.

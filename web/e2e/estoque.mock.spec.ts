@@ -4,7 +4,8 @@ import { mockEstoque } from './estoque-mock'
 
 // Estoque at desktop size, against `vite preview` with the API mocked
 // (e2e/estoque-mock.ts, written from docs/api/openapi.yaml), so this spec runs
-// in CI with no stack; estoque.spec.ts runs the flow against the real stack. The phone sizes are in phone-estoque.mock.spec.ts.
+// in CI with no stack; estoque.spec.ts runs the flow against the real stack.
+// The phone sizes are in phone-estoque.mock.spec.ts.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const camiseta = 'Camiseta com um nome bem comprido de proposito'
