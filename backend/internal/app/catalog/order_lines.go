@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
@@ -38,6 +39,9 @@ type ChosenOption struct {
 	Label      string
 	ExtraPrice shared.Money
 	ExtraDays  int
+	// SplitsStock is true when the option splits its item's stock
+	// ("Separa o estoque"; Item.StockSplitting, ADR 0032).
+	SplitsStock bool
 }
 
 // SupplierFact is one of an item's suppliers at order time: staff data.
@@ -254,6 +258,7 @@ func (s *Service) supplierFacts(ctx context.Context, it *catalog.Item, out *Orde
 func chosenOptions(path string, it *catalog.Item, choices []OptionChoice) ([]ChosenOption, error) {
 	var out []ChosenOption
 	var errs []error
+	splitting := it.StockSplitting()
 	for k, o := range it.Options() {
 		picked := choicesFor(choices, it.ID(), o.ID())
 		field := fmt.Sprintf("%s.options[%d]", path, k)
@@ -274,6 +279,7 @@ func chosenOptions(path string, it *catalog.Item, choices []OptionChoice) ([]Cho
 		}
 		out = append(out, ChosenOption{
 			Option: o.ID(), Choice: c.ID(), Name: o.Name(), Label: c.Label(), ExtraPrice: c.ExtraPrice(), ExtraDays: c.ExtraDays(),
+			SplitsStock: slices.Contains(splitting, o.ID()),
 		})
 	}
 	return out, shared.MergeValidation(errs...)

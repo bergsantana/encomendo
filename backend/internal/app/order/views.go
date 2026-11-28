@@ -58,9 +58,12 @@ type ItemView struct {
 	Arrived      bool
 	Alerts       []schedule.Alert
 	NextMoves    []order.ItemStatus
-	Supplier     *SupplierView
-	Backup       *SupplierView // while "Usar o fornecedor reserva" is possible
-	Cost         *shared.Money // owner only
+	// Stock is what the stock gave a stock item at its order's release
+	// (ADR 0032); "" before it, and for other modes. Staff data.
+	Stock    order.StockState
+	Supplier *SupplierView
+	Backup   *SupplierView // while "Usar o fornecedor reserva" is possible
+	Cost     *shared.Money // owner only
 }
 
 // LineView is one line of an order.
@@ -137,7 +140,8 @@ type View struct {
 
 // toView builds the staff view of o for by, today. It is the only builder
 // of View: costs and margins follow identity.SeesCosts(by.Role()).
-func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, by shared.Principal, today shared.CivilDate) View {
+func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, r readCtx) View {
+	by := r.by
 	owner := identity.SeesCosts(by.Role())
 	terms := o.Terms()
 	v := View{
@@ -158,7 +162,7 @@ func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, by 
 	}
 	v.CancelReason, _ = o.CancelReason()
 	v.Lines = lineViews(o)
-	v.Items = itemViews(o, today, owner)
+	v.Items = itemViews(o, r, owner)
 	v.Payments = paymentViews(o, staff)
 	if owner {
 		if cost, ok := o.Cost(); ok {
@@ -210,15 +214,16 @@ func lineViews(o *order.Order) []LineView {
 	return out
 }
 
-func itemViews(o *order.Order, today shared.CivilDate, owner bool) []ItemView {
-	alerts := o.Alerts(today)
+func itemViews(o *order.Order, r readCtx, owner bool) []ItemView {
+	alerts := o.Alerts(r.today)
 	var out []ItemView
 	for _, i := range o.Items() {
 		snap, src := i.Snapshot(), i.Sourcing()
 		v := ItemView{
 			ID: i.ID(), Line: i.Line(), CatalogItem: snap.CatalogItem, Name: snap.Name, SourcingMode: snap.SourcingMode,
 			Quantity: snap.Quantity, UnitPrice: snap.UnitPrice, Options: snap.Options, Status: i.Status(),
-			Expected: i.Expected(), Arrived: i.Arrived(), Alerts: alerts[i.ID()], NextMoves: i.NextMoves(),
+			Expected: i.Expected(), Arrived: i.Arrived(), Alerts: alerts[i.ID()], NextMoves: nextMoves(i, r.facts),
+			Stock: i.Stock(),
 		}
 		if c, ok := i.Check(); ok {
 			v.Check = &c
@@ -262,6 +267,19 @@ func staffIDs(o *order.Order) []shared.UserID {
 		out = append(out, by)
 		if vby, _, _, ok := p.Void(); ok {
 			out = append(out, vby)
+		}
+	}
+	return out
+}
+
+// nextMoves is what the order screen may ask MoveItem for: the item's own
+// next moves, less those the production board drives while the store has
+// Produção on (ADR 0032).
+func nextMoves(i order.Item, facts StoreFacts) []order.ItemStatus {
+	var out []order.ItemStatus
+	for _, to := range i.NextMoves() {
+		if !i.MovedByProduction(facts.ProductionEnabled, to) {
+			out = append(out, to)
 		}
 	}
 	return out

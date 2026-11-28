@@ -51,7 +51,9 @@ type OptionView struct {
 	ID       shared.OptionID
 	Name     string
 	Required bool
-	Choices  []ChoiceView
+	// SplitsStock is "Separa o estoque" (ADR 0032).
+	SplitsStock bool
+	Choices     []ChoiceView
 }
 
 // PhotoView is a photo with a signed read URL (the Photo schema).
@@ -209,7 +211,7 @@ func optionViews(options []catalog.CustomizationOption) []OptionView {
 	out := make([]OptionView, 0, len(options))
 	for _, o := range options {
 		choices := o.Choices()
-		v := OptionView{ID: o.ID(), Name: o.Name(), Required: o.Required(), Choices: make([]ChoiceView, 0, len(choices))}
+		v := OptionView{ID: o.ID(), Name: o.Name(), Required: o.Required(), SplitsStock: o.SplitsStock(), Choices: make([]ChoiceView, 0, len(choices))}
 		for _, c := range choices {
 			v.Choices = append(v.Choices, ChoiceView{ID: c.ID(), Label: c.Label(), ExtraPrice: c.ExtraPrice(), ExtraDays: c.ExtraDays()})
 		}

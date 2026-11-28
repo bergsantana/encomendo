@@ -175,7 +175,37 @@ func saveParts(db *gorm.DB, rows models.OrderRows) error {
 	if err := upsertSourcing(db, rows.Sourcing); err != nil {
 		return err
 	}
+	if err := saveProgress(db, rows); err != nil {
+		return err
+	}
 	return savePayments(db, rows)
+}
+
+// saveProgress upserts the progress of the items that have a stock state or a
+// start day, and nulls the stored progress of the items that have neither:
+// encomendo_app has no DELETE on the table (0017), so a row that is no longer
+// needed stays as a row of NULLs. The caller has checked for a staff scope.
+func saveProgress(db *gorm.DB, rows models.OrderRows) error {
+	if len(rows.Progress) > 0 {
+		err := db.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "tenant_id"}, {Name: "order_item_id"}},
+			DoUpdates: append(
+				clause.AssignmentColumns([]string{"stock_state", "started_on"}),
+				clause.Assignment{Column: clause.Column{Name: "updated_at"}, Value: gorm.Expr("now()")},
+			),
+		}).Create(&rows.Progress).Error
+		if err != nil {
+			return wrap("save order item progress", err)
+		}
+	}
+	if len(rows.ClearedProgress) == 0 {
+		return nil
+	}
+	err := db.Model(&models.OrderItemProgress{}).
+		Where("tenant_id = ? AND order_item_id IN ? AND (stock_state IS NOT NULL OR started_on IS NOT NULL)",
+			rows.Order.TenantID, rows.ClearedProgress).
+		Updates(map[string]any{"stock_state": nil, "started_on": nil, "updated_at": gorm.Expr("now()")}).Error
+	return wrap("clear order item progress", err)
 }
 
 // upsertRows inserts rows or updates the ones whose id exists with the same

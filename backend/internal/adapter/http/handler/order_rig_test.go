@@ -155,6 +155,8 @@ type orderCases struct {
 	calls int
 	got   any
 	costs bool
+	// stock is the stock state the first item of the order Get answers has.
+	stock order.StockState
 }
 
 var _ apporder.UseCases = (*orderCases)(nil)
@@ -234,6 +236,11 @@ func (u *orderCases) UseBackupSupplier(_ context.Context, in apporder.ItemVersio
 	return orView(u.costs), u.err
 }
 
+func (u *orderCases) RecordStockDefect(_ context.Context, in apporder.ItemNoteInput) (apporder.View, error) {
+	u.record(in)
+	return orView(u.costs), u.err
+}
+
 func (u *orderCases) ChangeDeliveryDate(_ context.Context, in apporder.DateInput) (apporder.MessagedView, error) {
 	u.record(in)
 	return apporder.MessagedView{Order: orView(u.costs), WhatsAppURL: "https://wa.me/5592981234567?text=Nova+data"}, u.err
@@ -251,7 +258,9 @@ func (u *orderCases) Cancel(_ context.Context, in apporder.CancelInput) (apporde
 
 func (u *orderCases) Get(_ context.Context, id shared.OrderID) (apporder.View, error) {
 	u.record(id)
-	return orView(u.costs), u.err
+	v := orView(u.costs)
+	v.Items[0].Stock = u.stock
+	return v, u.err
 }
 
 func (u *orderCases) List(_ context.Context, f apporder.ListFilter, p shared.PageRequest) (shared.Page[apporder.SummaryView], error) {

@@ -25,11 +25,13 @@ type StoreDefaultsView struct {
 	// PurchaseBeforeDeposit is "Liberar compras antes do sinal" (ADR 0031).
 	PurchaseBeforeDeposit bool
 	DepositPercent        int
-	TimeZone              tenancy.TimeZone
-	Slug                  string
-	StoreName             string
-	WhatsAppPhone         string
-	Workflow              tenancy.WorkflowRef
+	// WeeklyCapacity is "Capacidade por semana", in units; 0 for no limit.
+	WeeklyCapacity int
+	TimeZone       tenancy.TimeZone
+	Slug           string
+	StoreName      string
+	WhatsAppPhone  string
+	Workflow       tenancy.WorkflowRef
 }
 
 // StoreDefaults returns the defaults of the store in the request's scope. It
@@ -65,7 +67,7 @@ func (s *Service) StoreDefaults(ctx context.Context) (StoreDefaultsView, error) 
 	return StoreDefaultsView{
 		Currency: st.Currency(), AssemblyDays: e.AssemblyDays, SafetyMarginDays: e.SafetyMarginDays,
 		StockEnabled: e.StockEnabled, ProductionEnabled: e.ProductionEnabled, PurchaseBeforeDeposit: e.PurchaseBeforeDeposit,
-		DepositPercent: e.DepositPercent, TimeZone: e.TimeZone, Slug: store.Slug().String(), StoreName: store.Name().String(),
+		DepositPercent: e.DepositPercent, WeeklyCapacity: e.WeeklyCapacity, TimeZone: e.TimeZone, Slug: store.Slug().String(), StoreName: store.Name().String(),
 		WhatsAppPhone: e.WhatsAppPhone, Workflow: st.Workflow(),
 	}, nil
 }

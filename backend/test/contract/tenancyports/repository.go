@@ -193,7 +193,7 @@ func settingsUpdate(t *testing.T, h Harness) {
 		}
 		next := tenancy.Editable{
 			ProductionEnabled: true, DepositPercent: 0, AssemblyDays: 0, SafetyMarginDays: 7, WhatsAppPhone: "5592991234567",
-			TimeZone: tenancy.ZoneRioBranco,
+			TimeZone: tenancy.ZoneRioBranco, WeeklyCapacity: 40,
 		}
 		if err := s.Change(next, 1); err != nil {
 			return err
@@ -215,8 +215,25 @@ func settingsUpdate(t *testing.T, h Harness) {
 		if err := h.Tenants.UpdateSettings(ctx, s); !errors.Is(err, shared.ErrVersionConflict) {
 			t.Errorf("a stale update: %v, want ErrVersionConflict", err)
 		}
+		clearWeeklyCapacity(ctx, t, h, tn.ID(), got)
 		return nil
 	})
+}
+
+// clearWeeklyCapacity: "no limit" is 0 in the domain and NULL in storage, and
+// it must read back as 0.
+func clearWeeklyCapacity(ctx context.Context, t *testing.T, h Harness, tenant shared.TenantID, s *tenancy.Settings) {
+	t.Helper()
+	if err := s.Change(tenancy.Editable{TimeZone: tenancy.ZoneRioBranco}, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Tenants.UpdateSettings(ctx, s); err != nil {
+		t.Errorf("UpdateSettings clearing the weekly capacity: %v", err)
+	}
+	cleared, err := h.Tenants.SettingsOf(ctx, tenant)
+	if err != nil || cleared.Editable().WeeklyCapacity != 0 || cleared.Version() != 3 {
+		t.Errorf("after clearing the capacity: %+v, %v; want 0 at version 3", cleared, err)
+	}
 }
 
 func membersKeys(t *testing.T, h Harness) {

@@ -88,11 +88,15 @@ func (i Item) MovedByProduction(boardOn bool, to ItemStatus) bool {
 	return i.status != ItemReady || to != ItemInstalled
 }
 
-// ApplyProductionStarts sets the forecast of the queued in-house items
-// (planned, not started) that starts names: its start day plus production
-// days plus its options' days. It is read-time data (ADR 0032): the plan
-// depends on the whole store's queue, so nothing relies on the stored value.
-func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.CivilDate) {
+// ApplyProductionStarts gives the queued in-house items (planned, not
+// started) that starts names the capacity plan's start day, and dates them
+// from it: start plus production days plus options' days, never before the
+// order's base day. The start is read-time data (ADR 0032): the plan
+// depends on the whole store's queue, so it is never stored, and the app
+// layer applies it before a write too, so a release dates and promises
+// with the wait. today is the store's day.
+func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.CivilDate, today shared.CivilDate) {
+	base := o.base(today)
 	for li := range o.lines {
 		for ii := range o.lines[li].items {
 			it := &o.lines[li].items[ii]
@@ -100,7 +104,9 @@ func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.Civil
 			if !ok || it.snapshot.SourcingMode != catalog.ModeInHouse || it.status != ItemPlanned {
 				continue
 			}
-			it.expected = schedule.ExpectedDate(timing(*it), start)
+			it.plannedStart = start
+			it.expected = schedule.ExpectedDate(timing(*it), it.countFrom(base))
 		}
 	}
+	o.followForecast(today)
 }

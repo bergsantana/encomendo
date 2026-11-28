@@ -32,6 +32,8 @@ type tenancyCases struct {
 	err  error
 	got  any
 	page shared.PageRequest
+	// capacity is the "Capacidade por semana" the settings answer carries.
+	capacity int
 }
 
 func (u *tenancyCases) CreateTenant(_ context.Context, in apptenancy.CreateTenantInput) (apptenancy.TenantView, error) {
@@ -40,7 +42,9 @@ func (u *tenancyCases) CreateTenant(_ context.Context, in apptenancy.CreateTenan
 }
 
 func (u *tenancyCases) Settings(context.Context) (apptenancy.SettingsView, error) {
-	return settingsView(), u.err
+	v := settingsView()
+	v.Editable.WeeklyCapacity = u.capacity
+	return v, u.err
 }
 
 func (u *tenancyCases) UpdateSettings(_ context.Context, in apptenancy.UpdateSettingsInput) (apptenancy.SettingsView, error) {
@@ -291,6 +295,58 @@ func TestTenancy_UpdateSettingsTimeZoneIsOptional(t *testing.T) {
 	}
 	if in, _ := f.uc.got.(apptenancy.UpdateSettingsInput); in.Settings.TimeZone != tenancy.ZoneRioBranco {
 		t.Errorf("timeZone = %q, want America/Rio_Branco", in.Settings.TimeZone)
+	}
+}
+
+// weeklyCapacity is optional in the request: left out keeps the stored value,
+// null clears it, a number sets it (ADR 0032); 0 is not a number the
+// contract accepts, because "no limit" is null.
+func TestTenancy_UpdateSettingsWeeklyCapacity(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, field string
+		keep        bool
+		want        int
+		code        int
+	}{
+		{"left out keeps", ``, true, 0, 200},
+		{"null clears", `,"weeklyCapacity":null`, false, 0, 200},
+		{"a number sets", `,"weeklyCapacity":40`, false, 40, 200},
+		{"zero is refused", `,"weeklyCapacity":0`, false, 0, 400},
+		{"a string is refused", `,"weeklyCapacity":"40"`, false, 0, 400},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newTenancyFixture(t)
+			sent := strings.Replace(settingsBody, `"version":3`, `"version":3`+c.field, 1)
+			rec := f.call(t, staffIn(t, shared.RoleOwner), "PUT", "/api/v1/admin/settings", sent)
+			if rec.Code != c.code {
+				t.Fatalf("answer %d %s, want %d", rec.Code, rec.Body.String(), c.code)
+			}
+			if c.code != 200 {
+				return
+			}
+			in, _ := f.uc.got.(apptenancy.UpdateSettingsInput)
+			if in.KeepWeeklyCapacity != c.keep || in.Settings.WeeklyCapacity != c.want {
+				t.Errorf("use case got keep=%v capacity=%d, want keep=%v capacity=%d", in.KeepWeeklyCapacity, in.Settings.WeeklyCapacity, c.keep, c.want)
+			}
+		})
+	}
+}
+
+// The settings answer sends the capacity as null for no limit.
+func TestTenancy_SettingsAnswerWeeklyCapacity(t *testing.T) {
+	t.Parallel()
+
+	f := newTenancyFixture(t)
+	if got, ok := body(t, f.call(t, staffIn(t, shared.RoleOwner), "GET", "/api/v1/admin/settings", ""))["weeklyCapacity"]; !ok || got != nil {
+		t.Errorf("weeklyCapacity = %v (present %v), want null", got, ok)
+	}
+	f.uc.capacity = 40
+	if got := body(t, f.call(t, staffIn(t, shared.RoleOwner), "GET", "/api/v1/admin/settings", ""))["weeklyCapacity"]; got != float64(40) {
+		t.Errorf("weeklyCapacity = %v, want 40", got)
 	}
 }
 

@@ -122,8 +122,9 @@ type build struct {
 	number    order.Number
 	lead      int
 	now       time.Time
-	anonymous bool // made with no user, as a store page order is (milestone 7)
-	rich      bool // a kit with swaps, options, a backup supplier, delivery
+	anonymous bool             // made with no user, as a store page order is (milestone 7)
+	rich      bool             // a kit with swaps, options, a backup supplier, delivery
+	lines     []order.LineSpec // when set, the order's lines, in place of the default
 }
 
 // buildOpt changes a build.
@@ -133,6 +134,7 @@ func withCustomer(id shared.CustomerID) buildOpt { return func(b *build) { b.cus
 func withLead(days int) buildOpt                 { return func(b *build) { b.lead = days } }
 func anonymous() buildOpt                        { return func(b *build) { b.anonymous = true } }
 func rich() buildOpt                             { return func(b *build) { b.rich = true } }
+func withLines(l ...order.LineSpec) buildOpt     { return func(b *build) { b.lines = l } }
 
 // itemSpec returns an item of the given mode with a supplier, a cost and,
 // when backup is set, a backup supplier.
@@ -216,6 +218,9 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 		DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2,
 	}
 	lines := []order.LineSpec{h.looseLine(t, h.itemSpec(t, catalog.ModeToOrder, "Peça avulsa", b.lead, false))}
+	if b.lines != nil {
+		lines = b.lines
+	}
 	if b.rich {
 		lines = h.richLines(t, b.lead)
 		terms.Handover, terms.Freight, terms.Discount = order.HandoverDelivery, brl(t, 2500), brl(t, 1000)

@@ -62,7 +62,7 @@ func ctItemView() appcatalog.ItemView {
 		ReadyDays: 7, MainSupplier: &appcatalog.SupplierItemView{SupplierID: ctSupplier, SupplierName: "Couros Paulista", LeadDays: 7},
 		BackupSupplier:    &appcatalog.SupplierItemView{SupplierID: ctSupplier, SupplierName: "Couros Paulista", LeadDays: 9},
 		AttributeValueIDs: []shared.AttributeValueID{ctValue},
-		Options: []appcatalog.OptionView{{ID: ctOption, Name: "Cor", Required: true, Choices: []appcatalog.ChoiceView{
+		Options: []appcatalog.OptionView{{ID: ctOption, Name: "Cor", Required: true, SplitsStock: true, Choices: []appcatalog.ChoiceView{
 			{ID: ctChoice, Label: "Preta", ExtraPrice: ctMoney(0)},
 		}}},
 		Photos: []appcatalog.PhotoView{ctPhotoView()}, Version: 1,

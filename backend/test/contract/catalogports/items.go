@@ -33,6 +33,8 @@ func RunItemsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("PublicFacts never gives a cost, in any scope", func(t *testing.T) { itemPublicFacts(t, newHarness(t)) })
 	t.Run("an archived item cannot be inserted", func(t *testing.T) { itemArchivedInsert(t, newHarness(t)) })
 	t.Run("field values come back in the store's field order", func(t *testing.T) { itemFieldOrder(t, newHarness(t)) })
+	t.Run("\"Separa o estoque\" is stored and cleared", func(t *testing.T) { itemSplitsStock(t, newHarness(t)) })
+	t.Run("\"Separa o estoque\" reads back on the store page", func(t *testing.T) { itemSplitsStockOnStorePage(t, newHarness(t)) })
 }
 
 func sameMoney(a, b *shared.Money) bool {
@@ -68,7 +70,7 @@ func sameItem(got, want *catalog.Item, version int) string {
 	}
 	go1, wo := got.Options(), want.Options()
 	for i := range go1 {
-		if go1[i].ID() != wo[i].ID() || go1[i].Name() != wo[i].Name() || !slices.Equal(go1[i].Choices(), wo[i].Choices()) {
+		if go1[i].ID() != wo[i].ID() || go1[i].Name() != wo[i].Name() || go1[i].SplitsStock() != wo[i].SplitsStock() || !slices.Equal(go1[i].Choices(), wo[i].Choices()) {
 			return "options"
 		}
 	}

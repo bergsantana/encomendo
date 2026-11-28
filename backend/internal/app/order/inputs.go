@@ -178,3 +178,12 @@ type ListFilter struct {
 	// with a next cursor.
 	Alert bool
 }
+
+// ItemNoteInput is "Com defeito" on an order item, with its note ("O que
+// houve?") and the order's version.
+type ItemNoteInput struct {
+	Order   shared.OrderID
+	Item    shared.OrderItemID
+	Note    string
+	Version int
+}

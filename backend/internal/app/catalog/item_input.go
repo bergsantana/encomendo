@@ -79,7 +79,7 @@ func (s *Service) optionInputs(in []OptionInput, current []catalog.Customization
 			id = shared.OptionID(s.ids.NewID())
 		}
 		delete(known, o.ID) // a second use of the same id is a new option
-		opt := catalog.OptionInput{ID: id, Name: o.Name, Required: o.Required, Choices: make([]catalog.ChoiceInput, 0, len(o.Choices))}
+		opt := catalog.OptionInput{ID: id, Name: o.Name, Required: o.Required, SplitsStock: o.SplitsStock, Choices: make([]catalog.ChoiceInput, 0, len(o.Choices))}
 		for _, c := range o.Choices {
 			extra, err := shared.NewMoney(c.ExtraPriceCents, currency)
 			if err != nil {

@@ -98,6 +98,39 @@ func TestOrders_ServeEveryOperation(t *testing.T) {
 }
 
 // A path id that is not an id names nothing: 404, and no use case runs.
+// An item's stockState is in the answer once the stock gave it one, and
+// absent before (ADR 0032; the contract's OrderItem.stockState).
+func TestOrders_ItemStockStateIsOmittedWhenEmpty(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name  string
+		state order.StockState
+		want  any
+	}{
+		{"empty is omitted", "", nil},
+		{"reserved", order.StockReserved, "reserved"},
+		{"out of stock", order.StockOutOfStock, "out_of_stock"},
+		{"not used", order.StockNotUsed, "not_used"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newOrHandlers(t)
+			h.orders.stock = c.state
+			rec := h.call(t, "GET", "/api/v1/admin/orders/"+orOrder.String(), "")
+			if rec.Code != 200 {
+				t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
+			}
+			items, _ := body(t, rec)["items"].([]any)
+			first, _ := items[0].(map[string]any)
+			if got := first["stockState"]; got != c.want {
+				t.Errorf("stockState = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestOrders_MalformedPathIDIsNotFound(t *testing.T) {
 	t.Parallel()
 

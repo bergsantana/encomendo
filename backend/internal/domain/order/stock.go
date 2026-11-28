@@ -59,7 +59,7 @@ func (o *Order) StockCandidates(beforeDeposit bool) []Item {
 //   - An undecided item that was held is reserved, expected on the release
 //     day plus its options' days.
 //   - An undecided item that was not held stays to buy, Sem estoque, with
-//     its supplier's lead time as before.
+//     its supplier's lead time from the release day.
 //   - A reserved item no longer held (a change asked more than is
 //     available) goes back to buy, Sem estoque, expected again from today.
 //
@@ -82,7 +82,10 @@ func (o *Order) SettleStock(item shared.OrderItemID, held bool, today shared.Civ
 		it.expected = schedule.ExpectedDate(timing(*it), o.base(today))
 		o.addHistory(HistoryEntry{Kind: HistoryStockReserved, At: now, Item: item, ItemFrom: ItemToBuy, ItemTo: ItemReserved})
 	case it.stock == "" && it.status == ItemToBuy:
-		it.stock = StockOutOfStock
+		// Bought whole: from the base day with the supplier's lead time,
+		// whatever a quote had read off the shelf (ApplyStockAvailability).
+		it.stock, it.onShelf = StockOutOfStock, false
+		it.expected = schedule.ExpectedDate(timing(*it), o.base(today))
 		o.addHistory(HistoryEntry{Kind: HistoryOutOfStock, At: now, Item: item})
 	case it.stock == StockReserved && it.status == ItemReserved && held:
 		return nil
@@ -160,4 +163,38 @@ func defectNote(note, item string) (string, error) {
 		return "", fieldError("note", fmt.Sprintf(msgDefectNote, item))
 	}
 	return note, nil
+}
+
+// ApplyStockAvailability tells the order which of its undecided stock items
+// the stock could hold now (the reserver's Available; no hold), and dates
+// those ready on the base day plus their options' days. It is read-time
+// data, like the capacity plan: a quote, a creation and a release date and
+// promise with it, and SettleStock decides for good when the order's
+// purchases may start (ADR 0032). Before the release the promise follows.
+func (o *Order) ApplyStockAvailability(available map[shared.OrderItemID]bool, today shared.CivilDate) {
+	base := o.base(today)
+	for li := range o.lines {
+		for ii := range o.lines[li].items {
+			it := &o.lines[li].items[ii]
+			on, asked := available[it.id]
+			if !asked || it.snapshot.SourcingMode != catalog.ModeStock || it.stock != "" || it.status != ItemToBuy {
+				continue
+			}
+			it.onShelf = on
+			it.expected = schedule.ExpectedDate(timing(*it), base)
+		}
+	}
+	o.followForecast(today)
+}
+
+// StockUndecided returns the stock items whose stock is not decided yet,
+// still to buy: what a quote or a release asks the stock about.
+func (o *Order) StockUndecided() []Item {
+	var out []Item
+	for _, it := range o.Items() {
+		if it.snapshot.SourcingMode == catalog.ModeStock && it.stock == "" && it.status == ItemToBuy {
+			out = append(out, it)
+		}
+	}
+	return out
 }

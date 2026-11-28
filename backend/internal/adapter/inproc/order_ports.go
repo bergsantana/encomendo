@@ -77,6 +77,7 @@ func itemSnapshot(it appcatalog.OrderItem) order.ItemSnapshot {
 	for _, o := range it.Options {
 		snap.Options = append(snap.Options, order.ChosenOption{
 			Option: o.Option, Choice: o.Choice, Name: o.Name, Label: o.Label, ExtraPrice: o.ExtraPrice, ExtraDays: o.ExtraDays,
+			SplitsStock: o.SplitsStock,
 		})
 	}
 	return snap
@@ -181,5 +182,6 @@ func (s *OrderStore) Facts(ctx context.Context) (apporder.StoreFacts, error) {
 		Name: v.StoreName, Slug: v.Slug, WhatsApp: v.WhatsAppPhone, Currency: v.Currency,
 		DepositPercent: v.DepositPercent, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
 		Location: loc, PurchaseBeforeDeposit: v.PurchaseBeforeDeposit,
+		StockEnabled: v.StockEnabled, ProductionEnabled: v.ProductionEnabled, WeeklyCapacity: v.WeeklyCapacity,
 	}, nil
 }

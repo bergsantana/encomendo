@@ -454,3 +454,48 @@ func TestRestore_RefusesReservedStockOnTheBoughtPath(t *testing.T) {
 		t.Errorf("queued with a start day: err = %v, want ErrInvalidRecord", err)
 	}
 }
+
+func TestApplyStockAvailability_DatesAQuoteReady(t *testing.T) {
+	t.Parallel()
+	o := testkit.NewOrder().WithItem(testkit.ItemOpts{Mode: catalog.ModeStock, LeadDays: 10}).Build(t)
+	id := o.Items()[0].ID()
+	if got := o.Promise(); got != date(t, "2026-12-16") {
+		t.Fatalf("promise before = %v, want 10 + 3 + 2 days", got)
+	}
+	o.ApplyStockAvailability(map[shared.OrderItemID]bool{id: true}, date(t, "2026-12-01"))
+	if it := itemOf(t, o, id); it.Expected() != date(t, "2026-12-01") || it.Status() != order.ItemToBuy || it.Stock() != "" {
+		t.Errorf("item = %s, %q, expected %v; want undecided, ready today", it.Status(), it.Stock(), it.Expected())
+	}
+	if got := o.Promise(); got != date(t, "2026-12-06") {
+		t.Errorf("promise = %v, want 2026-12-06 with the stock on the shelf", got)
+	}
+	// The release keeps the stock's date, and the promise with it.
+	if err := o.Release(owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.Promise(); got != date(t, "2026-12-06") {
+		t.Errorf("promise after the release = %v, want 2026-12-06", got)
+	}
+	if err := o.SettleStock(id, false, date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	// It ran out meanwhile: bought whole, and the promise stays, so the item
+	// shows Pode atrasar (ADR 0032).
+	if got, al := itemOf(t, o, id).Expected(), o.Alerts(date(t, "2026-12-01")); got != date(t, "2026-12-11") || len(al[id]) == 0 {
+		t.Errorf("short: expected %v, alerts %v; want 2026-12-11 and Pode atrasar", got, al[id])
+	}
+}
+
+func TestStockUndecided(t *testing.T) {
+	t.Parallel()
+	o, id := releasedStockOrder(t)
+	if got := o.StockUndecided(); len(got) != 1 || got[0].ID() != id {
+		t.Errorf("undecided = %v", got)
+	}
+	if err := o.SettleStock(id, true, date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.StockUndecided(); len(got) != 0 {
+		t.Errorf("after settling: %v, want none", got)
+	}
+}

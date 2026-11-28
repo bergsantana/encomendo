@@ -16,7 +16,7 @@ import (
 func optionInputs(options []catalog.CustomizationOption) []catalog.OptionInput {
 	out := make([]catalog.OptionInput, 0, len(options))
 	for _, o := range options {
-		in := catalog.OptionInput{ID: o.ID(), Name: o.Name(), Required: o.Required()}
+		in := catalog.OptionInput{ID: o.ID(), Name: o.Name(), Required: o.Required(), SplitsStock: o.SplitsStock()}
 		for _, c := range o.Choices() {
 			in.Choices = append(in.Choices, catalog.ChoiceInput{ID: c.ID(), Label: c.Label(), ExtraPrice: c.ExtraPrice(), ExtraDays: c.ExtraDays()})
 		}

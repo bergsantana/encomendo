@@ -80,7 +80,7 @@ func (s *Service) replayCreate(ctx context.Context, k appshared.IdempotencyKey, 
 	if err != nil {
 		return CreatedView{}, false, err
 	}
-	v, err := s.view(ctx, o, w.by, w.today)
+	v, err := s.view(ctx, o, w.read())
 	return CreatedView{Order: v}, true, err
 }
 
@@ -96,6 +96,11 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 	if err != nil {
 		return CreatedView{}, err
 	}
+	// A new order is promised with the stock on the shelf and the wait for
+	// capacity, as its quote was (ADR 0032).
+	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
+		return CreatedView{}, err
+	}
 	if err := s.d.Repo.Insert(ctx, o); err != nil {
 		return CreatedView{}, fmt.Errorf("insert order: %w", err)
 	}
@@ -109,7 +114,7 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 	if err != nil {
 		return CreatedView{}, fmt.Errorf("tracking url: %w", err)
 	}
-	v, err := s.viewWith(ctx, o, c, w.by, w.today)
+	v, err := s.viewWith(ctx, o, c, w.read())
 	if err != nil {
 		return CreatedView{}, err
 	}

@@ -38,7 +38,31 @@ type UpdateSettingsRequest struct {
 	// TimeZone is optional: an older client that leaves it out keeps the
 	// stored zone (the use case reads an empty one that way).
 	TimeZone *string `json:"timeZone"`
-	Version  *int    `json:"version"`
+	// WeeklyCapacity is optional: left out keeps the stored value, null
+	// clears it ("no limit"), a number sets it (ADR 0032).
+	WeeklyCapacity nullableInt `json:"weeklyCapacity"`
+	Version        *int        `json:"version"`
+}
+
+// nullableInt tells a JSON null from a missing field, like nullableString.
+type nullableInt struct {
+	set   bool
+	value *int
+}
+
+// UnmarshalJSON records that the field was sent, null or not.
+func (n *nullableInt) UnmarshalJSON(b []byte) error {
+	n.set = true
+	if string(b) == "null" {
+		n.value = nil
+		return nil
+	}
+	var v int
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	n.value = &v
+	return nil
 }
 
 // nullableString tells a JSON null from a missing field.
@@ -79,8 +103,17 @@ func (r UpdateSettingsRequest) Input() (apptenancy.UpdateSettingsInput, error) {
 	need(r.SafetyMarginDays != nil, "safetyMarginDays")
 	need(r.WhatsAppPhone.set, "whatsappPhone")
 	need(r.Version != nil, "version")
+	// The contract's minimum is 1: 0 is the domain's "no limit", which the
+	// API spells null.
+	if r.WeeklyCapacity.value != nil && *r.WeeklyCapacity.value < 1 {
+		missing = append(missing, shared.FieldError{Field: "weeklyCapacity", Message: "Use de 1 a 100000 unidades."})
+	}
 	if len(missing) > 0 {
 		return apptenancy.UpdateSettingsInput{}, shared.NewValidationError(missing...)
+	}
+	capacity := 0
+	if r.WeeklyCapacity.value != nil {
+		capacity = *r.WeeklyCapacity.value
 	}
 	phone := ""
 	if r.WhatsAppPhone.value != nil {
@@ -95,8 +128,10 @@ func (r UpdateSettingsRequest) Input() (apptenancy.UpdateSettingsInput, error) {
 			StockEnabled: *r.StockEnabled, ProductionEnabled: *r.ProductionEnabled,
 			PurchaseBeforeDeposit: *r.PurchaseBeforeDeposit, DepositPercent: *r.DepositPercent,
 			AssemblyDays: *r.AssemblyDays, SafetyMarginDays: *r.SafetyMarginDays, WhatsAppPhone: phone, TimeZone: zone,
+			WeeklyCapacity: capacity,
 		},
-		Version: *r.Version,
+		KeepWeeklyCapacity: !r.WeeklyCapacity.set,
+		Version:            *r.Version,
 	}, nil
 }
 
@@ -110,6 +145,7 @@ type TenantSettings struct {
 	SafetyMarginDays      int               `json:"safetyMarginDays"`
 	WhatsAppPhone         *string           `json:"whatsappPhone"`
 	TimeZone              string            `json:"timeZone"`
+	WeeklyCapacity        *int              `json:"weeklyCapacity"`
 	Currency              string            `json:"currency"`
 	StatusWorkflow        StatusWorkflowRef `json:"statusWorkflow"`
 	Version               int               `json:"version"`
@@ -181,8 +217,13 @@ func NewTenantSettings(s apptenancy.SettingsView) TenantSettings {
 		p := s.Editable.WhatsAppPhone
 		phone = &p
 	}
+	var capacity *int
+	if c := s.Editable.WeeklyCapacity; c != 0 {
+		capacity = &c
+	}
 	return TenantSettings{
-		StockEnabled: s.Editable.StockEnabled, ProductionEnabled: s.Editable.ProductionEnabled,
+		WeeklyCapacity: capacity,
+		StockEnabled:   s.Editable.StockEnabled, ProductionEnabled: s.Editable.ProductionEnabled,
 		PurchaseBeforeDeposit: s.Editable.PurchaseBeforeDeposit, DepositPercent: s.Editable.DepositPercent,
 		AssemblyDays: s.Editable.AssemblyDays, SafetyMarginDays: s.Editable.SafetyMarginDays,
 		WhatsAppPhone: phone, TimeZone: string(s.Editable.TimeZone), Currency: s.Currency,

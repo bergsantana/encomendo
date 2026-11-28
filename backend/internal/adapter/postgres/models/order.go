@@ -137,6 +137,21 @@ type OrderItemSourcing struct {
 // TableName returns order_item_sourcing.
 func (OrderItemSourcing) TableName() string { return "order_item_sourcing" }
 
+// OrderItemProgress maps order_item_progress (0017, 0018), the staff and
+// worker data of an item's progress: what the stock gave a stock item and the
+// day an in-house item's production started. A row exists only while an item
+// has one of them; there is no DELETE grant, so a row that loses both is
+// updated to NULLs.
+type OrderItemProgress struct {
+	TenantID    string     `gorm:"column:tenant_id;primaryKey"`
+	OrderItemID string     `gorm:"column:order_item_id;primaryKey"`
+	StockState  *string    `gorm:"column:stock_state"`
+	StartedOn   *time.Time `gorm:"column:started_on;type:date"`
+}
+
+// TableName returns order_item_progress.
+func (OrderItemProgress) TableName() string { return "order_item_progress" }
+
 // Payment maps payments.
 type Payment struct {
 	TenantID    string     `gorm:"column:tenant_id"`
@@ -157,13 +172,17 @@ type Payment struct {
 func (Payment) TableName() string { return "payments" }
 
 // OrderRows is every row one order is stored as. Sourcing has one row per
-// item.
+// item. Progress has one row per item that has a stock state or a start day;
+// ClearedProgress lists the ids of the items that have neither, whose stored
+// row, if any, the repository nulls.
 type OrderRows struct {
-	Order    Order
-	Lines    []OrderLine
-	Items    []OrderItem
-	Sourcing []OrderItemSourcing
-	Payments []Payment
+	Order           Order
+	Lines           []OrderLine
+	Items           []OrderItem
+	Sourcing        []OrderItemSourcing
+	Progress        []OrderItemProgress
+	ClearedProgress []string
+	Payments        []Payment
 }
 
 // OrderRowsFromRecord returns the rows of r. Items are numbered from 1
@@ -189,6 +208,11 @@ func OrderRowsFromRecord(r order.Record) (OrderRows, error) {
 			}
 			rows.Items = append(rows.Items, item)
 			rows.Sourcing = append(rows.Sourcing, sourcingFromRecord(tenant, it))
+			if p, ok := progressFromRecord(tenant, it); ok {
+				rows.Progress = append(rows.Progress, p)
+			} else {
+				rows.ClearedProgress = append(rows.ClearedProgress, item.ID)
+			}
 		}
 	}
 	for _, p := range r.Payments {
@@ -275,6 +299,18 @@ func sourcingFromRecord(tenant string, it order.ItemRecord) OrderItemSourcing {
 	return m
 }
 
+// progressFromRecord returns the item's progress row, and false when it has
+// neither a stock state nor a start day.
+func progressFromRecord(tenant string, it order.ItemRecord) (OrderItemProgress, bool) {
+	if it.Stock == "" && it.StartedOn.IsZero() {
+		return OrderItemProgress{}, false
+	}
+	return OrderItemProgress{
+		TenantID: tenant, OrderItemID: it.ID.String(), StockState: optString(string(it.Stock)),
+		StartedOn: dateOrNil(it.StartedOn),
+	}, true
+}
+
 func paymentFromRecord(tenant, orderID, currency string, p order.PaymentRecord) Payment {
 	return Payment{
 		TenantID: tenant, ID: p.ID.String(), OrderID: orderID, Kind: string(p.Kind), AmountCents: p.Amount.Cents(),
@@ -284,8 +320,9 @@ func paymentFromRecord(tenant, orderID, currency string, p order.PaymentRecord) 
 }
 
 // ToRecord rebuilds the order's record. Lines and items must come in
-// position order. Sourcing may be empty (a scope with no staff user reads
-// none): the items then carry the zero order.Sourcing.
+// position order. Sourcing and progress may be empty (a scope with no staff
+// user reads none): the items then carry the zero order.Sourcing, no stock
+// state and no start day.
 func (rows OrderRows) ToRecord() (order.Record, error) {
 	r, err := rows.Order.toRecord()
 	if err != nil {
@@ -295,6 +332,10 @@ func (rows OrderRows) ToRecord() (order.Record, error) {
 	sourcing := make(map[string]OrderItemSourcing, len(rows.Sourcing))
 	for _, s := range rows.Sourcing {
 		sourcing[s.OrderItemID] = s
+	}
+	progress := make(map[string]OrderItemProgress, len(rows.Progress))
+	for _, p := range rows.Progress {
+		progress[p.OrderItemID] = p
 	}
 	byLine := make(map[string]int, len(rows.Lines))
 	for _, l := range rows.Lines {
@@ -310,7 +351,7 @@ func (rows OrderRows) ToRecord() (order.Record, error) {
 		if !ok {
 			return order.Record{}, fmt.Errorf("order item %s belongs to line %s, which the order lacks", it.ID, it.LineID)
 		}
-		ir, err := it.toRecord(cur, sourcing[it.ID])
+		ir, err := it.toRecord(cur, sourcing[it.ID], progress[it.ID])
 		if err != nil {
 			return order.Record{}, err
 		}
@@ -412,7 +453,7 @@ func (m OrderLine) toRecord(currency string) (order.LineRecord, error) {
 	return l, nil
 }
 
-func (m OrderItem) toRecord(currency string, s OrderItemSourcing) (order.ItemRecord, error) {
+func (m OrderItem) toRecord(currency string, s OrderItemSourcing, p OrderItemProgress) (order.ItemRecord, error) {
 	id, err := parseID[shared.OrderItemID](m.ID)
 	if err != nil {
 		return order.ItemRecord{}, err
@@ -438,6 +479,10 @@ func (m OrderItem) toRecord(currency string, s OrderItemSourcing) (order.ItemRec
 		return order.ItemRecord{}, fmt.Errorf("order item %s sourcing: %w", m.ID, err)
 	}
 	it.Promised = dateOf(s.PromisedDate)
+	if p.StockState != nil {
+		it.Stock = order.StockState(*p.StockState)
+	}
+	it.StartedOn = dateOf(p.StartedOn)
 	return it, nil
 }
 

@@ -22,6 +22,7 @@ type UseCases interface {
 	MoveItem(ctx context.Context, in MoveItemInput) (View, error)
 	UseBackupSupplier(ctx context.Context, in ItemVersionInput) (View, error)
 	ChangeDeliveryDate(ctx context.Context, in DateInput) (MessagedView, error)
+	RecordStockDefect(ctx context.Context, in ItemNoteInput) (View, error)
 	SendTrackingLink(ctx context.Context, id shared.OrderID) (LinkView, error)
 	Cancel(ctx context.Context, in CancelInput) (View, error)
 	Get(ctx context.Context, id shared.OrderID) (View, error)
@@ -76,6 +77,24 @@ type Repository interface {
 	// HandedOver returns the orders handed over in [from, to), by hand-over
 	// time ascending, up to HandedOverCap of them.
 	HandedOver(ctx context.Context, tenant shared.TenantID, from, to time.Time) ([]order.Record, error)
+	// InHouseQueue returns "Na fila": the in-house items still planned of
+	// the store's open orders whose purchases may start (released, or past
+	// draft when beforeDeposit is on; ADR 0031, ADR 0032), first released
+	// first made: by the day the order was released (its creation day when
+	// it was not, under beforeDeposit), then order number, then the item's
+	// position in the order.
+	InHouseQueue(ctx context.Context, tenant shared.TenantID, beforeDeposit bool) ([]QueuedItem, error)
+	// StartedUnits returns the units of in-house items whose production
+	// started in [from, to), whatever their order's state now: what the
+	// weekly capacity has spent (ADR 0032).
+	StartedUnits(ctx context.Context, tenant shared.TenantID, from, to shared.CivilDate) (int, error)
+}
+
+// QueuedItem is one in-house item waiting in "Na fila".
+type QueuedItem struct {
+	Order shared.OrderID
+	Item  shared.OrderItemID
+	Units int // the item's quantity
 }
 
 // ActiveOrder is a stored order that is neither handed over nor cancelled,
@@ -185,6 +204,49 @@ type StoreFacts struct {
 	// PurchaseBeforeDeposit is "Liberar compras antes do sinal": bought
 	// items show in "A comprar" once their order leaves its draft (ADR 0031).
 	PurchaseBeforeDeposit bool
+	// StockEnabled is "Usar Estoque": stock items are reserved when their
+	// order's purchases may start (ADR 0032).
+	StockEnabled bool
+	// ProductionEnabled is "Usar Produção própria": the board drives
+	// in-house items (ADR 0032).
+	ProductionEnabled bool
+	// WeeklyCapacity is "Capacidade por semana", in units; 0 for no limit.
+	WeeklyCapacity int
+}
+
+// StockReserver holds stock for order items (adapter/inproc/stock_reserver.go
+// over app/inventory; architecture section 4.3; ADR 0032). Every method
+// joins the caller's transaction. Hold, Consume and WriteOff lock the stock
+// items they touch, so two orders never hold the same unit; Available takes
+// no lock, so a quote never makes a reservation wait. It acts for an order
+// write: it needs the caller's order:write, never inventory:adjust.
+type StockReserver interface {
+	// Available reports, per request in order, whether its whole quantity
+	// is available now; requests of the same stock item count together.
+	// Nothing is held (the quote's "pronto hoje").
+	Available(ctx context.Context, reqs []StockRequest) ([]bool, error)
+	// Hold makes the order's active reservations exactly holds: a
+	// reservation of an item not in holds is released; one with the same
+	// stock item and quantity is kept; any other is made again, whole or
+	// not at all. It answers per hold, in order, whether it is held.
+	Hold(ctx context.Context, order shared.OrderID, holds []StockRequest) ([]bool, error)
+	// Consume turns the active reservations of items into consumption
+	// movements, with ref the order number ("P-0231"). An item with no
+	// active reservation is skipped.
+	Consume(ctx context.Context, order shared.OrderID, items []shared.OrderItemID, ref string) error
+	// WriteOff writes one unit of the item's reservation off as defective,
+	// with the note and ref, and reports whether the reservation still holds
+	// whole; when it does not, it was released.
+	WriteOff(ctx context.Context, order shared.OrderID, item shared.OrderItemID, note, ref string) (bool, error)
+}
+
+// StockRequest is one order item's ask of the stock: its catalog item, the
+// choices that split its stock (from the order's snapshot) and its quantity.
+type StockRequest struct {
+	Item        shared.OrderItemID
+	CatalogItem shared.ItemID
+	Choices     []shared.ChoiceID
+	Quantity    int
 }
 
 // TrackingURLs builds the tracking page URL of a token on a store's page.

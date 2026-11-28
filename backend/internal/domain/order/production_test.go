@@ -139,7 +139,7 @@ func TestApplyProductionStarts_OnlyQueued(t *testing.T) {
 	start := date(t, "2026-12-14")
 	o.ApplyProductionStarts(map[shared.OrderItemID]shared.CivilDate{
 		items[0].ID(): start, items[1].ID(): start, items[2].ID(): start,
-	})
+	}, date(t, "2026-12-02"))
 	got := o.Items()
 	if got[0].Expected() != date(t, "2026-12-18") {
 		t.Errorf("queued: expected %v, want the plan's start plus 4", got[0].Expected())
@@ -158,5 +158,30 @@ func TestMoveMade_NeverInstalls(t *testing.T) {
 	o = restoreAt(t, o, o.Status().Key, func(r *order.Record) { setItems(r, order.ItemReady) })
 	if err := made(o, id, order.ItemInstalled, nil, "", "", "2026-12-08", t); !errors.Is(err, order.ErrInvalidItemMove) {
 		t.Errorf("err = %v, want ErrInvalidItemMove: installing stays on the order", err)
+	}
+}
+
+// TestApplyProductionStarts_ReleaseDatesWithTheWait: the planned start
+// reaches the release, so the promise counts the wait for capacity (ADR
+// 0032), and a start before the release day never dates it earlier.
+func TestApplyProductionStarts_ReleaseDatesWithTheWait(t *testing.T) {
+	t.Parallel()
+	o := testkit.NewOrder().WithItem(testkit.ItemOpts{Mode: catalog.ModeInHouse, LeadDays: 4}).Build(t)
+	id := o.Items()[0].ID()
+	o.ApplyProductionStarts(map[shared.OrderItemID]shared.CivilDate{id: date(t, "2026-12-14")}, date(t, "2026-12-01"))
+	if err := o.Release(owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	// 12-14 + 4 production days, then 3 assembly and 2 margin.
+	if got := itemOf(t, o, id).Expected(); got != date(t, "2026-12-18") {
+		t.Errorf("expected = %v, want 2026-12-18 from the planned start", got)
+	}
+	if got := o.Promise(); got != date(t, "2026-12-23") {
+		t.Errorf("promise = %v, want 2026-12-23 with the wait", got)
+	}
+	early := testkit.NewOrder().WithItem(testkit.ItemOpts{Mode: catalog.ModeInHouse, LeadDays: 4}).Build(t)
+	early.ApplyProductionStarts(map[shared.OrderItemID]shared.CivilDate{early.Items()[0].ID(): date(t, "2026-11-20")}, date(t, "2026-12-01"))
+	if got := early.Items()[0].Expected(); got != date(t, "2026-12-05") {
+		t.Errorf("a start before today: expected = %v, want from today", got)
 	}
 }

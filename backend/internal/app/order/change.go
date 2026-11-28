@@ -57,15 +57,18 @@ func (s *Service) Change(ctx context.Context, in ChangeInput) (ChangedView, erro
 }
 
 func (s *Service) change(ctx context.Context, o *order.Order, in ChangeInput, w writeCtx) (ChangedView, error) {
+	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
+		return ChangedView{}, err
+	}
 	res, err := s.applyChange(ctx, o, in, w)
 	if err != nil {
 		return ChangedView{}, err
 	}
-	err = s.save(ctx, o, []appshared.Event{order.Changed{Order: o.ID(), Added: res.Added, Removed: res.Removed}})
+	err = s.save(ctx, o, w, []appshared.Event{order.Changed{Order: o.ID(), Added: res.Added, Removed: res.Removed}})
 	if err != nil {
 		return ChangedView{}, err
 	}
-	v, err := s.savedView(ctx, o, w.by, w.today)
+	v, err := s.savedView(ctx, o, w.read())
 	if err != nil {
 		return ChangedView{}, err
 	}

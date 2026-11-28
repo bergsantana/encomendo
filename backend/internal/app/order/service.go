@@ -15,8 +15,12 @@ import (
 // idempotencyTTL is how long a key is remembered (ADR 0030).
 const idempotencyTTL = 24 * time.Hour
 
-// Deps are the Service's ports. Every one is required.
+// Deps are the Service's ports. Every one is required but Stock.
 type Deps struct {
+	// Stock holds stock for stock items. Nil means Estoque is not wired yet
+	// (milestone 6 wires it in step 6.11): stock items then stay undecided
+	// and are bought, as before milestone 6.
+	Stock       StockReserver
 	Repo        Repository
 	Catalog     Catalog
 	Customers   Customers
@@ -78,18 +82,22 @@ func (s *Service) load(ctx context.Context, tenant shared.TenantID, id shared.Or
 	return o, nil
 }
 
-// view builds the staff view of o for by, with its customer.
-func (s *Service) view(ctx context.Context, o *order.Order, by shared.Principal, today shared.CivilDate) (View, error) {
+// view builds the staff view of o for r.by, with its customer.
+func (s *Service) view(ctx context.Context, o *order.Order, r readCtx) (View, error) {
 	c, err := s.customerOf(ctx, o)
 	if err != nil {
 		return View{}, err
 	}
-	return s.viewWith(ctx, o, c, by, today)
+	return s.viewWith(ctx, o, c, r)
 }
 
 // viewWith builds the staff view of o with its customer c, naming the staff
-// who recorded and voided its payments.
-func (s *Service) viewWith(ctx context.Context, o *order.Order, c CustomerFacts, by shared.Principal, today shared.CivilDate) (View, error) {
+// who recorded and voided its payments. The in-house forecast follows the
+// store's capacity plan and stock (prepare; ADR 0032).
+func (s *Service) viewWith(ctx context.Context, o *order.Order, c CustomerFacts, r readCtx) (View, error) {
+	if err := s.prepare(ctx, []*order.Order{o}, r); err != nil {
+		return View{}, err
+	}
 	staff := map[shared.UserID]string{}
 	if ids := staffIDs(o); len(ids) > 0 {
 		var err error
@@ -97,7 +105,7 @@ func (s *Service) viewWith(ctx context.Context, o *order.Order, c CustomerFacts,
 			return View{}, fmt.Errorf("staff names of order %s: %w", o.ID(), err)
 		}
 	}
-	v := toView(o, c, staff, by, today)
+	v := toView(o, c, staff, r)
 	// The link has no text: it only opens the chat. The client never builds
 	// a wa.me link (CLAUDE.md, rule 8).
 	link, err := s.d.WhatsApp.Link(c.Phone, "")
@@ -152,6 +160,11 @@ type writeCtx struct {
 	preview bool
 }
 
+// read returns the read side of w: who, the store's facts and its day.
+func (w writeCtx) read() readCtx {
+	return readCtx{by: w.by, facts: w.facts, now: w.now, today: w.today}
+}
+
 // writeCtx reads the store's facts and the clock once for a call, so every
 // date it computes falls on the same store day.
 func (s *Service) writeCtx(ctx context.Context, by shared.Principal) (writeCtx, error) {
@@ -184,14 +197,20 @@ func (s *Service) write(ctx context.Context, w write) (View, error) {
 				return err
 			}
 		}
-		events, err := w.change(ctx, o, writeCtx{by: by, facts: facts, now: now, today: today})
+		wc := writeCtx{by: by, facts: facts, now: now, today: today}
+		// The capacity plan's start days reach the write, so a release dates
+		// and promises in-house items with the wait (ADR 0032).
+		if err := s.prepare(ctx, []*order.Order{o}, wc.read()); err != nil {
+			return err
+		}
+		events, err := w.change(ctx, o, wc)
 		if err != nil {
 			return err
 		}
-		if err := s.save(ctx, o, events); err != nil {
+		if err := s.save(ctx, o, wc, events); err != nil {
 			return err
 		}
-		out, err = s.savedView(ctx, o, by, today)
+		out, err = s.savedView(ctx, o, wc.read())
 		return err
 	})
 	return out, err
@@ -199,14 +218,18 @@ func (s *Service) write(ctx context.Context, w write) (View, error) {
 
 // savedView is view after Update: the repository stored the next version,
 // so the answer carries it for the caller's next write.
-func (s *Service) savedView(ctx context.Context, o *order.Order, by shared.Principal, today shared.CivilDate) (View, error) {
-	v, err := s.view(ctx, o, by, today)
+func (s *Service) savedView(ctx context.Context, o *order.Order, r readCtx) (View, error) {
+	v, err := s.view(ctx, o, r)
 	v.Version = o.Version() + 1
 	return v, err
 }
 
-// save stores o and publishes its events in the caller's transaction.
-func (s *Service) save(ctx context.Context, o *order.Order, events []appshared.Event) error {
+// save holds or releases o's stock (stockSync), stores o and publishes its
+// events in the caller's transaction.
+func (s *Service) save(ctx context.Context, o *order.Order, w writeCtx, events []appshared.Event) error {
+	if err := s.stockSync(ctx, o, w); err != nil {
+		return err
+	}
 	if err := s.d.Repo.Update(ctx, o); err != nil {
 		return fmt.Errorf("save order %s: %w", o.ID(), err)
 	}
@@ -243,12 +266,12 @@ func (s *Service) Get(ctx context.Context, id shared.OrderID) (View, error) {
 		if err != nil {
 			return fmt.Errorf("store facts: %w", err)
 		}
-		_, today := s.now(facts)
+		now, today := s.now(facts)
 		o, err := s.load(ctx, by.TenantID(), id)
 		if err != nil {
 			return err
 		}
-		out, err = s.view(ctx, o, by, today)
+		out, err = s.view(ctx, o, readCtx{by: by, facts: facts, now: now, today: today})
 		return err
 	})
 	return out, err

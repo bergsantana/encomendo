@@ -45,6 +45,9 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (S
 	if check.TimeZone == "" {
 		check.TimeZone = tenancy.ZoneSaoPaulo // a placeholder: the stored zone is used below
 	}
+	if in.KeepWeeklyCapacity {
+		check.WeeklyCapacity = 0 // the stored value was valid when it was saved
+	}
 	if err := check.Validate(); err != nil {
 		return SettingsView{}, err
 	}
@@ -57,6 +60,9 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (S
 		next := in.Settings
 		if next.TimeZone == "" {
 			next.TimeZone = st.Editable().TimeZone
+		}
+		if in.KeepWeeklyCapacity {
+			next.WeeklyCapacity = st.Editable().WeeklyCapacity
 		}
 		if err := st.Change(next, in.Version); err != nil {
 			return err
