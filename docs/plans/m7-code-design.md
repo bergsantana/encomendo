@@ -472,6 +472,7 @@ RenameClient(ctx, name string, version int) (ClientProfileView, error)
   - With the right code and the `googleLink`, `VerifyEmailCode` creates the account if needed, then links.
 - **Emails:** sign-in parses with `identity.ParseClientEmail` (ASCII only), never `ParseEmail`.
 - **Audience:** `rotateLocked`, `RefreshClient` and both logouts refuse a family whose `Audience()` is not the route's, before any write (security review of PR B).
+- **Send limit:** a `CodeSendLimiter` port in `ClientDeps` (`Allow(ctx, email) error`, rate-limited past 5 an hour per email), checked by `sendCode` on both paths, the Google one included. 7.10 builds it over the Redis limiter and 7.12 wires it (open finding of the 7.6 security review).
 - **Code budgets:** wrong attempts are counted per (email, IP pseudonym), at most 10 in 24 hours, and per email from any IP, at most 50 (`LoginCodes.WrongAttemptsSince(email, ip)`).
 - **Fakes:** `fake.ClientAccounts`, `fake.LoginCodes`, `fake.GoogleVerifier`, `fake.LoginCodeMailer`, `fake.OneTimeTokens`; `fake.Store.IgnoreAudience` stands for an adapter that forgot its audience condition. Contract suites `RunClientAccountsContract`, `RunLoginCodesContract`, `RunOneTimeTokensContract` and `RunClientRefreshContract` run against the fakes; 7.10 runs them against Postgres and Redis.
 - **Tests:**
