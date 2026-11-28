@@ -137,28 +137,29 @@ func (r *Reservation) Consume(onHand int, s MovementSpec) (Movement, error) {
 	return m, nil
 }
 
-// WriteOff takes one defective held unit out of the stock ("Com defeito").
-// The rest stays reserved: the reservation keeps its units less one, and
-// closes as consumed only when that was its last. It returns
-// ErrReservationClosed when the reservation is not active, and
+// WriteOff takes one defective held unit out of the stock ("Com defeito"),
+// given the stock item's level before it (l.Reserved counts this
+// reservation). The order item still needs its whole quantity, so another
+// unit takes the defective one's place (ADR 0032): the reservation keeps its
+// quantity and reports held while what is on hand still covers every
+// reservation. When it no longer does, the reservation is released and
+// held is false, and the order item goes to be bought whole. It returns
+// ErrReservationClosed when the reservation is not active and
 // ErrNotEnoughStock when nothing is on hand; in both cases nothing changes.
-func (r *Reservation) WriteOff(onHand int, s MovementSpec) (Movement, error) {
+func (r *Reservation) WriteOff(l Level, s MovementSpec) (m Movement, held bool, err error) {
 	if !r.Active() {
-		return Movement{}, ErrReservationClosed
+		return Movement{}, false, ErrReservationClosed
 	}
-	m, err := NewWriteOff(r.bind(s), onHand)
+	m, err = NewWriteOff(r.bind(s), l.OnHand)
 	if err != nil {
-		return Movement{}, err
+		return Movement{}, false, err
 	}
-	if r.quantity == 1 {
-		// The table keeps quantity at 1 or more, so the last unit closes the
-		// reservation instead of taking it to zero.
-		r.state = ReservationConsumed
-		r.closedAt = s.At
-		return m, nil
+	if l.OnHand-1 >= l.Reserved {
+		return m, true, nil
 	}
-	r.quantity--
-	return m, nil
+	r.state = ReservationReleased
+	r.closedAt = s.At
+	return m, false, nil
 }
 
 // bind gives s the reservation's own tenant, stock item and order refs, so a

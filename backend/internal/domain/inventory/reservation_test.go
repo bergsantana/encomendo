@@ -96,12 +96,12 @@ func TestReservation_OnceOnly(t *testing.T) {
 		"release": func(r *inventory.Reservation) error { return r.Release(at) },
 		"consume": func(r *inventory.Reservation) error { _, err := r.Consume(10, mspec()); return err },
 		"write-off": func(r *inventory.Reservation) error {
-			_, err := r.WriteOff(10, mspec())
+			// The last unit on hand: no other can take its place, so the
+			// write-off releases the reservation.
+			_, _, err := r.WriteOff(inventory.Level{OnHand: 1, Reserved: 1}, mspec())
 			return err
 		},
 	}
-	// A write-off closes a reservation of one unit, so every closer is tried
-	// on one.
 	for first, closeFirst := range closers {
 		for second, closeSecond := range closers {
 			t.Run(first+" then "+second, func(t *testing.T) {
@@ -158,34 +158,35 @@ func TestReservation_Consume(t *testing.T) {
 
 func TestReservation_WriteOff(t *testing.T) {
 	t.Parallel()
-	t.Run("takes one unit and leaves the rest reserved", func(t *testing.T) {
+	t.Run("another unit takes the defective one's place", func(t *testing.T) {
 		t.Parallel()
 		r := reserve(t, 3)
-		m, err := r.WriteOff(5, mspec())
+		m, held, err := r.WriteOff(inventory.Level{OnHand: 5, Reserved: 3}, mspec())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if m.Kind() != inventory.MoveWriteOff || m.Quantity() != -1 {
 			t.Errorf("movement = %+v", m.Record())
 		}
-		if !r.Active() || r.Quantity() != 2 {
-			t.Errorf("reservation = %+v, want active with 2", r.Record())
+		if !held || !r.Active() || r.Quantity() != 3 {
+			t.Errorf("held %v, reservation %+v; want active with 3", held, r.Record())
 		}
 	})
-	t.Run("the last unit closes the reservation", func(t *testing.T) {
+	t.Run("no unit left to take its place releases it", func(t *testing.T) {
 		t.Parallel()
-		r := reserve(t, 1)
-		if _, err := r.WriteOff(1, mspec()); err != nil {
+		r := reserve(t, 2)
+		_, held, err := r.WriteOff(inventory.Level{OnHand: 2, Reserved: 2}, mspec())
+		if err != nil {
 			t.Fatal(err)
 		}
-		if r.State() != inventory.ReservationConsumed || r.Quantity() != 1 || r.Record().ClosedAt.IsZero() {
-			t.Errorf("reservation = %+v", r.Record())
+		if held || r.State() != inventory.ReservationReleased || r.Record().ClosedAt.IsZero() {
+			t.Errorf("held %v, reservation %+v; want released", held, r.Record())
 		}
 	})
 	t.Run("nothing on hand changes nothing", func(t *testing.T) {
 		t.Parallel()
 		r := reserve(t, 2)
-		if _, err := r.WriteOff(0, mspec()); !errors.Is(err, inventory.ErrNotEnoughStock) {
+		if _, _, err := r.WriteOff(inventory.Level{OnHand: 0, Reserved: 2}, mspec()); !errors.Is(err, inventory.ErrNotEnoughStock) {
 			t.Fatalf("err = %v", err)
 		}
 		if !r.Active() || r.Quantity() != 2 {
