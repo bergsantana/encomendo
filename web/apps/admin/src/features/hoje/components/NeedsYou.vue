@@ -42,6 +42,8 @@ function sentence(need: Need): string {
       return `Pronto há ${formatDays(need.days ?? 0)} e ainda não entregue.`
     case 'refund_due':
       return need.amount === undefined ? 'Valor a devolver.' : `Valor a devolver: ${formatMoney(need.amount.cents, need.amount.currency)}.`
+    case 'store_order':
+      return 'Pedido da loja, aguardando o sinal.'
   }
 }
 /** purchasingSentence is the product's wording for a purchasing need (docs/product/design-document.md, Changes to Hoje). */

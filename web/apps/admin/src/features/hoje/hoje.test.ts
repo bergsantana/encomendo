@@ -47,6 +47,7 @@ const needs: Need[] = [
   { kind: 'awaiting_deposit', order: orderSummary(prontaEntrega, 'pagar_sinal', { id: id(204), number: 'P-0250' }), days: 4 },
   { kind: 'ready_not_handed_over', order: pronta, days: 1 },
   { kind: 'refund_due', order: orderSummary(encomendaMontagem, 'pronto', { id: id(205), number: 'P-0260' }), amount: brl(25050) },
+  { kind: 'store_order', order: orderSummary(prontaEntrega, 'pagar_sinal', { id: id(206), number: 'P-0270' }) },
 ]
 
 const busyDay: Today = {
@@ -158,8 +159,9 @@ describe('Hoje', () => {
       'P-0250 João Pereira Aguardando o sinal há 4 dias.',
       'P-0198 Maria Souza Pronto há 1 dia e ainda não entregue.',
       'P-0260 João Pereira Valor a devolver: R$ 250,50.',
+      'P-0270 João Pereira Pedido da loja, aguardando o sinal.',
     ])
-    expect(entries.map((entry) => entry.attributes('href'))).toEqual([id(203), id(201), id(204), id(202), id(205)].map((order) => `/pedidos/${order}`))
+    expect(entries.map((entry) => entry.attributes('href'))).toEqual([id(203), id(201), id(204), id(202), id(205), id(206)].map((order) => `/pedidos/${order}`))
   })
 
   it('says nothing needs the owner when the list is empty', async () => {

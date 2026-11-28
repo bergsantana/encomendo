@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Encomendo API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     The contract between the Go backend and the web and Android clients.
     Written by hand; backend HTTP tests validate responses against it, and the
@@ -87,8 +87,41 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. No operation is marked now: milestone 6 serves them
-    all.
+    checks both halves. The milestone 7 operations (tags `store`,
+    `client-auth`, `me` and `portal`, and `unlinkOrderClient`) are marked
+    `x-unserved` with the step that serves them. The fields milestone 7
+    adds to operations already served (an order's `origin`, `contact`,
+    `clientLinked` and `sourcingPending`; `listOrders`'s `origin`; the
+    `store_order` need; the `client_linked` and `client_unlinked` history
+    kinds) are optional until step 7.13 serves them.
+
+    ## Store page and client accounts (ADR 0033)
+
+    - **The store comes from the Host.** Store page routes
+      (`/api/v1/store/*`) are called on the store's own host,
+      `{slug}.encomendo.com.br`, which routes `/api` and `/auth` like the
+      admin host. A Host that names no store, a reserved name or a
+      suspended store is `404 store_not_found`; tracking still works for a
+      suspended store. An unpublished page answers only `getStorePage`
+      (`published: false`), tracking, claims and branding photos.
+    - **No account is needed** to order or track. A client may sign in with
+      an emailed code, or with Google on `conta.encomendo.com.br`; one
+      sign-in holds on every store page through the client refresh cookie.
+      Store page routes read a client bearer when one is sent; any other
+      bearer is `401`. Client tokens are refused on admin routes, and staff
+      tokens on `/api/v1/me/*`.
+    - **Client routes check the origin strictly.** `/auth/client/*` and the
+      writes of `/api/v1/me/*` and `claimStoreOrder` need exactly one
+      `Origin`, equal to the host's own (a store host or `conta`), and
+      `Sec-Fetch-Site: same-origin` when sent.
+    - **What clients receive.** Store page, tracking and client area
+      answers never carry a supplier, a cost, a margin, an alert, an
+      expected date, a check, a staff name, the history, the store's
+      assembly days or safety margin, or what the store knows about a
+      customer (docs/architecture.md section 2, rule 7). Their schemas are
+      closed (`additionalProperties: false`).
+    - **Tracking tokens are secrets.** They appear only in `/p/{token}` and
+      `/api/v1/store/track/{token}` and are stored only as hashes.
 
     ## Costs and margins (ADR 0025)
 
@@ -164,6 +197,14 @@ tags:
     description: Estoque — items de estoque per item and choice, append-only movements, Contagem, the minimum (ADR 0032).
   - name: production
     description: Produção — the board (Na fila, the store's stages, Pronto), assignment, the weekly capacity plan (ADR 0032).
+  - name: store
+    description: The store page at `{slug}.encomendo.com.br` — Kits prontos, Monte o seu, checkout, tracking (ADR 0033). Public.
+  - name: client-auth
+    description: Optional client accounts — the emailed code and Google (ADR 0033).
+  - name: me
+    description: Minhas encomendas — the client account and its orders from every store.
+  - name: portal
+    description: Página da loja — template, look, sections, information, PIX key, publishing (ADR 0033).
 
 paths:
   /healthz:
@@ -2185,6 +2226,7 @@ paths:
         - $ref: "#/components/parameters/CustomerFilter"
         - $ref: "#/components/parameters/OrderSearch"
         - $ref: "#/components/parameters/AlertFilter"
+        - $ref: "#/components/parameters/OriginFilter"
       responses:
         "200":
           description: One page of orders.
@@ -4150,6 +4192,1014 @@ paths:
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
+  /api/v1/store/page:
+    get:
+      tags: [store]
+      operationId: getStorePage
+      x-unserved: "7.13"
+      summary: The store page's settings, words and information.
+      description: |
+        Public; the store comes from the Host (see "Store page and client
+        accounts"). Answers for a published and an unpublished store: an
+        unpublished one has `published: false` and only `name`, `words`,
+        `colour`, the photos and `whatsappUrl` ("Loja em preparação").
+        Cached for 5 minutes and dropped by every Página da loja save.
+      security:
+        - {}
+        - clientBearer: []
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePage"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/catalog:
+    get:
+      tags: [store]
+      operationId: getStoreCatalog
+      x-unserved: "7.13"
+      summary: Kits prontos and Monte o seu items, published only.
+      description: |
+        Public. Only items and kits marked "No portal" and not archived,
+        and only alternatives that are themselves published (ADR 0027).
+        `fits` keeps only kits and items with that "Serve em" value.
+        `404 store_not_published` while the page is unpublished.
+      security:
+        - {}
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/FitsFilter"
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreCatalog"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/kits/{kitId}:
+    get:
+      tags: [store]
+      operationId: getStoreKit
+      x-unserved: "7.13"
+      summary: One published kit, for a link to it.
+      security:
+        - {}
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/KitId"
+      responses:
+        "200":
+          description: The kit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreKit"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/quote:
+    post:
+      tags: [store]
+      operationId: quoteStoreOrder
+      x-unserved: "7.13"
+      summary: Monte o seu's live total, sinal and ready-by date.
+      description: |
+        Public; saves nothing. The terms are the store's: its deposit
+        percent, assembly days and safety margin. The client sends none, and
+        never sees the days apart, only `readyBy`, counted as if the sinal
+        were paid today. A delivery shows `freightToAgree` ("Frete a
+        combinar"); the frete is never in the total or the sinal. A stock
+        item available now for the line's quantity has `readyNow`
+        ("Pronta entrega"). Rate-limited per IP (ADR 0033).
+      security:
+        - {}
+        - clientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreQuoteRequest"
+      responses:
+        "200":
+          description: The quote.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreQuote"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/orders:
+    post:
+      tags: [store]
+      operationId: placeStoreOrder
+      x-unserved: "7.13"
+      summary: '"Fazer pedido": place an order on the store page, no account needed.'
+      description: |
+        Public. The order starts at the first "awaiting the sinal" status of
+        the store's list and waits for staff to record the sinal, whatever
+        "Liberar compras antes do sinal" says (ADR 0033). The customer is
+        found by WhatsApp phone or created; the answer never carries what
+        the store knows about that customer.
+
+        - `expected` is the total and date the client saw. When either
+          changed, nothing is saved and the answer is `409
+          store_quote_changed` with the new `quote`.
+        - With a client bearer, the order goes to that account ("Minhas
+          encomendas") at once.
+        - `trackingUrl` is in the first answer only. A replay (the same
+          `Idempotency-Key` and body) answers `201` with `replayed: true`
+          and no `trackingUrl`: the link can't be shown again.
+        - One confirmation email goes to `contact.email` when given (3 an
+          hour per address).
+        - `website` is a field people never see; a request that fills it is
+          `400 invalid`.
+        - Rate-limited per IP and per phone (ADR 0033).
+      security:
+        - {}
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreOrderRequest"
+      responses:
+        "201":
+          description: The order, placed now or earlier with the same key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePlacedOrder"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "409":
+          $ref: "#/components/responses/StoreOrderConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/track/{token}:
+    get:
+      tags: [store]
+      operationId: getStoreTracking
+      x-unserved: "7.13"
+      summary: '"Acompanhar pedido": the client view of one order, by its link.'
+      description: |
+        Public; works whether the page is published or not, and for a
+        suspended store. Every failure (an unknown, old, malformed or other
+        store's token) is the same `404 tracking_not_found`. The token is a
+        secret: never log it or put it anywhere but this path and `/p/`.
+        `pix` is present while the sinal is due and the store has a key.
+      security:
+        - {}
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      responses:
+        "200":
+          description: The order as the client sees it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreTracking"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/track/{token}/claim:
+    post:
+      tags: [store]
+      operationId: claimStoreOrder
+      x-unserved: "7.13"
+      summary: '"Adicionar às minhas encomendas".'
+      description: |
+        Needs a client bearer. The first claim wins (ADR 0033): an order
+        already in this account is `200 already_yours`; in another account,
+        `409 claimed_by_other`. Rate-limited per account.
+      security:
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: The order is in the account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResult"
+        "401":
+          $ref: "#/components/responses/StoreUnauthenticated"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "409":
+          $ref: "#/components/responses/ClaimConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/photos/{photoId}:
+    get:
+      tags: [store]
+      operationId: getStorePhoto
+      x-unserved: "7.13"
+      summary: A store page photo, by redirect.
+      description: |
+        Public. `302` to a signed URL valid for an hour, with
+        `Cache-Control: public, max-age=600`. Only a photo of a published,
+        unarchived item or kit of this store (while the page is published),
+        or the store's logo or cover (always). Everything else is `404`. A
+        photo that stops qualifying can stay reachable for up to about 70
+        minutes (ADR 0033).
+      security:
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/PhotoId"
+      responses:
+        "302":
+          description: Where the photo is.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/head:
+    get:
+      tags: [store]
+      operationId: getStoreHead
+      x-unserved: "7.13"
+      summary: The store's `<title>` and Open Graph tags, as an HTML fragment.
+      description: |
+        Called by nginx's SSI include in the store app's `index.html`, so
+        links shared on WhatsApp and Instagram show the store (ADR 0023).
+        Every value is HTML-escaped. An unknown or unpublished store, a rate
+        limit or a failure answers Encomendo's own tags, never an error.
+        `og:url` comes from the resolved slug, never from the raw Host.
+      security:
+        - {}
+      responses:
+        "200":
+          description: The tags.
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /auth/client/email-code:
+    post:
+      tags: [client-auth]
+      operationId: requestClientEmailCode
+      x-unserved: "7.12"
+      security: [] # public
+      summary: '"Receber código": email a 6-digit sign-in code.'
+      description: |
+        Always `202` for a valid email, whether it has an account or not.
+        The code lasts 10 minutes. Rate-limited per IP and per email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientEmailCodeRequest"
+      responses:
+        "202":
+          description: A code was sent if the email can receive one.
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /auth/client/email-code/verify:
+    post:
+      tags: [client-auth]
+      operationId: verifyClientEmailCode
+      x-unserved: "7.12"
+      security: [] # public
+      summary: '"Entrar" with the emailed code.'
+      description: |
+        Starts a client session, creating the account on the first sign-in.
+        `googleLink`, from a `google_needs_email_code` answer, also links
+        that Google account once the code is right.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientVerifyCodeRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/ClientSession"
+        "400":
+          $ref: "#/components/responses/ClientCodeRefused"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /auth/client/google/nonce:
+    post:
+      tags: [client-auth]
+      operationId: getClientGoogleNonce
+      x-unserved: "7.12"
+      security: [] # public
+      summary: A single-use nonce for Google Identity Services.
+      description: Valid 10 minutes. Served on `conta.{base}` only, where the Google button renders.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: The nonce.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleNonce"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /auth/client/google:
+    post:
+      tags: [client-auth]
+      operationId: loginClientWithGoogle
+      x-unserved: "7.12"
+      security: [] # public
+      summary: '"Continuar com o Google".'
+      description: |
+        Served on `conta.{base}` only. The ID token must name this app, carry
+        the nonce from `getClientGoogleNonce` and a verified email. An email
+        Google does not vouch for (not `@gmail.com`, no `hd`) that already
+        has an account answers `409 google_needs_email_code`: a code was
+        sent there, and `verifyClientEmailCode` with `googleLink` finishes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientGoogleRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/ClientSession"
+        "400":
+          $ref: "#/components/responses/GoogleRefused"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "409":
+          $ref: "#/components/responses/GoogleNeedsEmailCode"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /auth/client/refresh:
+    post:
+      tags: [client-auth]
+      operationId: refreshClientSession
+      x-unserved: "7.12"
+      summary: Trade the client refresh cookie for a new client session.
+      description: |
+        The store app calls it on load and once after a 401. Rotated and
+        reused as staff refresh tokens are (ADR 0013). A staff refresh token
+        is never accepted.
+      security:
+        - clientRefreshCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/ClientSession"
+        "401":
+          description: "`unauthenticated`: no cookie, or an unknown, expired, revoked or reused token. Show Entrar."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /auth/client/logout:
+    post:
+      tags: [client-auth]
+      operationId: logoutClient
+      x-unserved: "7.12"
+      summary: '"Sair": end the client session on every store page.'
+      security:
+        - clientRefreshCookie: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "204":
+          description: Signed out; the cookie is cleared.
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/me:
+    get:
+      tags: [me]
+      operationId: getClientProfile
+      x-unserved: "7.12"
+      summary: The client account.
+      security:
+        - clientBearer: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientProfile"
+        "401":
+          $ref: "#/components/responses/ClientUnauthenticated"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [me]
+      operationId: renameClient
+      x-unserved: "7.12"
+      summary: '"Seu nome".'
+      security:
+        - clientBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameClientRequest"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientProfile"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/ClientUnauthenticated"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/me/orders:
+    get:
+      tags: [me]
+      operationId: listClientOrders
+      x-unserved: "7.12"
+      summary: Minhas encomendas, from every store, newest first.
+      description: |
+        Only orders linked to the account, at checkout or by "Adicionar às
+        minhas encomendas". A store never sees a client's orders at another
+        store, and this never shows what a store knows about the client.
+      security:
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientOrderPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/ClientUnauthenticated"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/me/orders/{orderId}:
+    get:
+      tags: [me]
+      operationId: getClientOrder
+      x-unserved: "7.12"
+      summary: One of the account's orders.
+      description: An order not linked to the account is `404 not_found`, the same as one that does not exist.
+      security:
+        - clientBearer: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: The order as the client sees it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientOrder"
+        "401":
+          $ref: "#/components/responses/ClientUnauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal:
+    get:
+      tags: [portal]
+      operationId: getStorefront
+      x-unserved: "7.13"
+      summary: Página da loja's settings.
+      description: Needs `portal:write` (owner, admin). A store that never saved its page answers the defaults (Genérico, Grafite, every section on, unpublished).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/templates:
+    get:
+      tags: [portal]
+      operationId: listTemplates
+      x-unserved: "7.13"
+      summary: The niche templates ("Modelo").
+      description: Needs `portal:write`. Global presets, the same for every store.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The templates, in their order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/template:
+    put:
+      tags: [portal]
+      operationId: useTemplate
+      x-unserved: "7.13"
+      summary: '"Usar este modelo".'
+      description: |
+        Needs `portal:write`. Sets the store's words at once, and adds the
+        template's categories and its "Serve em" field only where they are
+        missing, by name ignoring case. Nothing is renamed or removed (ADR
+        0033). The filter becomes that field when none was set. The status
+        list is only suggested: `suggestedWorkflow` when it differs from the
+        store's.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UseTemplateRequest"
+      responses:
+        "200":
+          description: The template in use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateApplied"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/look:
+    put:
+      tags: [portal]
+      operationId: saveStorefrontLook
+      x-unserved: "7.13"
+      summary: '"Cor da loja".'
+      description: Needs `portal:write`. The logo and cover go through `requestPortalPhotoUpload` and `setPortalPhoto`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalLookRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/sections:
+    put:
+      tags: [portal]
+      operationId: saveStorefrontSections
+      x-unserved: "7.13"
+      summary: '"Seções" and "Filtro da página".'
+      description: Needs `portal:write`. Kits prontos or Monte o seu must stay on. The filter is one of the store's item fields, or `null`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalSectionsRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/info:
+    put:
+      tags: [portal]
+      operationId: saveStorefrontInfo
+      x-unserved: "7.13"
+      summary: '"Informações": description, hours, pickup address and up to five of the store''s own.'
+      description: Needs `portal:write`. The WhatsApp number stays in settings.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalInfoRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/pix:
+    put:
+      tags: [portal]
+      operationId: saveStorefrontPix
+      x-unserved: "7.13"
+      summary: '"Pagamento": the PIX key shown after a store page order.'
+      description: |
+        Needs `portal:write`. `pix: null` removes it. Encomendo never takes a
+        payment: staff record the sinal on the order (ADR 0023). Audited.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalPixRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/photo-uploads:
+    post:
+      tags: [portal]
+      operationId: requestPortalPhotoUpload
+      x-unserved: "7.13"
+      summary: A short-lived URL to upload the logo or the cover.
+      description: Needs `portal:write`. As `requestPhotoUpload` (ADR 0028), with the same limits; confirm with `setPortalPhoto`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalPhotoUploadRequest"
+      responses:
+        "201":
+          description: Where and how to upload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotoUpload"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/photos/{slot}:
+    put:
+      tags: [portal]
+      operationId: setPortalPhoto
+      x-unserved: "7.13"
+      summary: Confirm an uploaded logo or cover, or remove it (`key` null).
+      description: Needs `portal:write`. The photo it replaces is deleted. A key that was not uploaded is `400 photo_not_uploaded`; a file that is not a photo, `400 photo_invalid`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PortalPhotoSlot"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortalPhotoRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/PhotoRefused"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/publish:
+    post:
+      tags: [portal]
+      operationId: publishStorefront
+      x-unserved: "7.13"
+      summary: '"Publicar".'
+      description: Needs `portal:write`. At least one item or kit must be "No portal" and not archived, otherwise `409 nothing_published`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/PortalConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/unpublish:
+    post:
+      tags: [portal]
+      operationId: unpublishStorefront
+      x-unserved: "7.13"
+      summary: '"Tirar do ar".'
+      description: Needs `portal:write`. The page shows "Loja em preparação"; tracking links keep working.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Storefront"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/portal/preview:
+    get:
+      tags: [portal]
+      operationId: previewStorefront
+      x-unserved: "7.13"
+      summary: What the store page shows, for the builder's preview.
+      description: Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The page and its catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePreview"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/store-words:
+    get:
+      tags: [portal]
+      operationId: getStoreWords
+      x-unserved: "7.13"
+      summary: The store's niche words, from its template.
+      description: Needs `order:read` (every staff role). Genérico's words when the store has no template.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The words.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreWords"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/unlink-client:
+    post:
+      tags: [orders]
+      operationId: unlinkOrderClient
+      x-unserved: "7.13"
+      summary: '"Desvincular da conta do cliente".'
+      description: |
+        Needs `order:manage`. The order leaves the client's Minhas
+        encomendas; its tracking link keeps working. An order in no account
+        is `409 conflict`. The history records who did it.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/OrderConflict"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4167,6 +5217,25 @@ components:
         Web only. HttpOnly; Secure; SameSite=Strict; Path=/; host-only; 30
         days. Named `encomendo_refresh`, without Secure, on a local stack over
         plain HTTP.
+
+    clientBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token from a `ClientSession`, audience `client`, no store
+        (ADR 0033). Accepted on `/api/v1/me/*` and, where it matters, on
+        store page routes. A staff token on those routes is `401`, and a
+        client token on admin routes is `401`.
+    clientRefreshCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-encomendo_client
+      description: |
+        Web only. HttpOnly; Secure; SameSite=Strict; Path=/auth/client;
+        `Domain` is the base domain, so one sign-in holds on every store page
+        and on `conta`; 30 days. On a local stack over plain HTTP it is
+        `encomendo_client`, without Secure and host-only.
 
   headers:
     SetRefreshCookie:
@@ -4410,6 +5479,34 @@ components:
       schema:
         $ref: "#/components/schemas/CivilDate"
 
+    TrackingToken:
+      name: token
+      in: path
+      required: true
+      description: The order's tracking token, from its `/p/{token}` link. A secret.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    FitsFilter:
+      name: fits
+      in: query
+      description: Only kits and items with this "Serve em" value (the page filter).
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    PortalPhotoSlot:
+      name: slot
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/PortalPhotoSlot"
+    OriginFilter:
+      name: origin
+      in: query
+      description: Only orders made in the admin (`admin`) or on the store page (`store`). Served from step 7.13.
+      schema:
+        $ref: "#/components/schemas/OrderOrigin"
+
   responses:
     AuthSession:
       description: A new session.
@@ -4635,6 +5732,116 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
 
+    StoreNotFound:
+      description: |
+        `store_not_found`: the Host names no store, or a suspended one.
+        `store_not_published`: the page is unpublished (catalog, quote,
+        order). `tracking_not_found`: no such order link. `not_on_store`: an
+        item or kit of the request is no longer offered (`errors` names the
+        lines). `not_found`: no such kit or photo.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StoreUnauthenticated:
+      description: |
+        `unauthenticated`: a bearer was sent and it is not a valid client
+        token (a staff token included). Store page routes never read a staff
+        token. With no bearer, the call is anonymous.
+      headers:
+        WWW-Authenticate:
+          $ref: "#/components/headers/WWWAuthenticate"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StoreOrderConflict:
+      description: |
+        `store_quote_changed`: the total or the date changed since the
+        client saw them; `quote` has the new ones, and nothing was saved.
+        `conflict`: a retry while the first call is still running.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ClaimConflict:
+      description: "`claimed_by_other`: the order is in another client account. The store can unlink it."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ClientCrossOrigin:
+      description: |
+        `forbidden`: the call did not come from the page's own origin. Client
+        routes need exactly one `Origin`, equal to the host's own (a store
+        host or `conta`), and `Sec-Fetch-Site: same-origin` when sent. A
+        call with no `Origin` is refused.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ClientSession:
+      description: A new client session.
+      headers:
+        Set-Cookie:
+          description: The client refresh cookie with the new token.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ClientSession"
+    ClientCodeRefused:
+      description: |
+        `invalid_code`: the code is wrong; `attemptsLeft` says how many
+        tries the code has left. `code_expired`: older than 10 minutes, used,
+        or never sent; ask for a new one. `code_attempts`: five wrong tries
+        on this code, or too many on this email today. `invalid`: a field
+        issue.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    GoogleRefused:
+      description: |
+        `google_invalid`: the ID token is not valid for this app (signature,
+        issuer, audience, time, nonce). `google_email_unverified`: Google has
+        not verified its email.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    GoogleNeedsEmailCode:
+      description: |
+        `google_needs_email_code`: the account exists, and Google does not
+        vouch for this email. A code was sent to `email`; send it to
+        `verifyClientEmailCode` with `googleLink`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ClientUnauthenticated:
+      description: "`unauthenticated`: no client token, or an expired, tampered or staff one. Refresh once, then show Entrar."
+      headers:
+        WWW-Authenticate:
+          $ref: "#/components/headers/WWWAuthenticate"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Storefront:
+      description: Página da loja's settings.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Storefront"
+    PortalConflict:
+      description: "`nothing_published`: nothing is No portal yet. `version_conflict`: someone saved first."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
   schemas:
     Status:
       type: object
@@ -4720,6 +5927,18 @@ components:
             - restock_pending
             - no_main_supplier
             - cannot_keep_in_stock
+            - store_not_found
+            - store_not_published
+            - tracking_not_found
+            - not_on_store
+            - store_quote_changed
+            - claimed_by_other
+            - nothing_published
+            - code_expired
+            - code_attempts
+            - google_invalid
+            - google_email_unverified
+            - google_needs_email_code
         detail:
           type: string
         instance:
@@ -4742,6 +5961,19 @@ components:
           type: string
           enum: [deposit_unpaid, items_not_ready, balance_unpaid]
           description: With `guard_failed` only, the guard that did not hold.
+        attemptsLeft:
+          type: integer
+          minimum: 0
+          description: With `invalid_code` on a client code, the tries the code has left.
+        quote:
+          $ref: "#/components/schemas/StoreQuote"
+          description: With `store_quote_changed`, the new quote.
+        email:
+          $ref: "#/components/schemas/Email"
+          description: With `google_needs_email_code`, where the code went.
+        googleLink:
+          type: string
+          description: With `google_needs_email_code`, to send with the code.
     FieldIssue:
       type: object
       required: [field, message]
@@ -7027,7 +8259,7 @@ components:
         - editable
         - createdAt
         - version
-      description: An order as staff see it. The client's view is `TrackingOrder`, a separate shape.
+      description: An order as staff see it. The client's view is `ClientOrder`, a separate shape.
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -7145,6 +8377,18 @@ components:
         createdAt:
           type: string
           format: date-time
+        origin:
+          $ref: "#/components/schemas/OrderOrigin"
+          description: Optional until step 7.13; `admin` when absent.
+        contact:
+          $ref: "#/components/schemas/PlacedContact"
+          description: A store page order's typed contact.
+        clientLinked:
+          type: boolean
+          description: '"Na conta do cliente". Optional until step 7.13.'
+        sourcingPending:
+          type: boolean
+          description: '"Fornecedor e custo são fixados no sinal": a store page order no one on the team has saved yet. Its items carry no supplier or cost until then.'
         cost:
           description: Owner only; absent for every other role. Null when an item's cost is unknown.
           oneOf:
@@ -7195,6 +8439,9 @@ components:
           description: Today's alerts; empty for orders handed over or cancelled.
           items:
             $ref: "#/components/schemas/Alert"
+        origin:
+          $ref: "#/components/schemas/OrderOrigin"
+          description: '"Da loja" when `store`. Optional until step 7.13.'
     OrderPage:
       type: object
       required: [items]
@@ -7208,7 +8455,7 @@ components:
           description: Absent on the last page.
     HistoryKind:
       type: string
-      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert]
+      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked]
     HistoryEntry:
       type: object
       required: [kind, at]
@@ -7301,11 +8548,13 @@ components:
 
     NeedKind:
       type: string
-      enum: [late, at_risk, awaiting_deposit, ready_not_handed_over, refund_due]
+      enum: [late, at_risk, awaiting_deposit, ready_not_handed_over, refund_due, store_order]
       description: |
         Why an order is in "Precisa de você", in this order: an item late, an
         item at risk, awaiting the deposit for more than 3 days, ready and
-        not handed over for more than 2 days, money to give back.
+        not handed over for more than 2 days, money to give back. From step
+        7.13, `store_order`: a store page order awaiting the sinal for 3 days
+        or less (after that it is `awaiting_deposit`).
     Need:
       type: object
       required: [kind, order]
@@ -7464,13 +8713,13 @@ components:
 
     TrackingOrder:
       type: object
+      deprecated: true
       x-served-from: M7
       additionalProperties: false
       required: [store, number, steps, cancelled, deliveryDate, items, total, paid, balanceDue, handover]
       description: |
-        What the client sees on the tracking page (milestone 7 serves it; it
-        is defined now so the client-visibility test checks the view type
-        against it). It never carries a supplier, a cost, a margin, an
+        Replaced by `ClientOrder` (ADR 0033); removed in step 7.13 with the
+        M4 view type it describes. What the client sees on the tracking page. It never carries a supplier, a cost, a margin, an
         alert, a staff name or the history (docs/architecture.md section
         2, rule 8), and no property may be added that could.
       properties:
@@ -8848,3 +10097,948 @@ components:
         cost:
           $ref: "#/components/schemas/Money"
           description: Unit cost from the supplier's item. The owner's only; absent for every other role.
+
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      description: "`{}`. Client auth and claim calls send a JSON body so the origin check applies."
+    OrderOrigin:
+      type: string
+      enum: [admin, store]
+      description: Where the order was made. `store` is a Pedido da loja (ADR 0033).
+    PlacedContact:
+      type: object
+      additionalProperties: false
+      required: [name, differsFromCustomer]
+      description: What the client typed on the store page. The customer was matched by phone only.
+      properties:
+        name:
+          type: string
+        email:
+          $ref: "#/components/schemas/Email"
+        note:
+          type: string
+          maxLength: 500
+        differsFromCustomer:
+          type: boolean
+          description: '"Pedido feito como {nome}": the typed name is not the customer''s stored name.'
+    StoreWords:
+      type: object
+      additionalProperties: false
+      required: [item, items, assembly]
+      description: The niche words of the store's template. Never hard-code them.
+      properties:
+        item:
+          type: string
+          example: peça
+        items:
+          type: string
+          example: Peças
+        assembly:
+          type: string
+          example: Montagem
+        fits:
+          type: [string, "null"]
+          description: The "Serve em" field's name, such as "Moto"; null for none.
+        fitsQuestion:
+          type: [string, "null"]
+          example: Qual a sua moto?
+    PaletteColour:
+      type: string
+      enum: [grafite, azul, verde, vinho, laranja, petroleo, roxo, marrom, oliva, indigo]
+      description: '"Cor da loja": a named swatch, AA with white text. The apps hold the colour values.'
+    StoreSections:
+      type: object
+      additionalProperties: false
+      required: [kits, build, tracking]
+      properties:
+        kits:
+          type: boolean
+          description: Kits prontos.
+        build:
+          type: boolean
+          description: Monte o seu.
+        tracking:
+          type: boolean
+          description: The "Acompanhar pedido" box. Tracking links work either way.
+    StoreInfoField:
+      type: object
+      additionalProperties: false
+      required: [title, text]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 30
+        text:
+          type: string
+          minLength: 1
+          maxLength: 300
+    StoreInfo:
+      type: object
+      additionalProperties: false
+      required: [extra]
+      properties:
+        description:
+          type: string
+          maxLength: 160
+          description: '"Descrição curta"; also the `og:description`.'
+        hours:
+          type: string
+          maxLength: 120
+        pickupAddress:
+          type: string
+          maxLength: 200
+        extra:
+          type: array
+          maxItems: 5
+          description: '"Mais informações": the store''s own, in order.'
+          items:
+            $ref: "#/components/schemas/StoreInfoField"
+    PixKind:
+      type: string
+      enum: [cpf, cnpj, email, phone, random]
+    Pix:
+      type: object
+      additionalProperties: false
+      required: [kind, key]
+      description: The store's PIX key, shown with the sinal after a store page order. Normalized by the server.
+      properties:
+        kind:
+          $ref: "#/components/schemas/PixKind"
+        key:
+          type: string
+          minLength: 1
+          maxLength: 77
+        receiver:
+          type: string
+          maxLength: 60
+          description: '"Nome de quem recebe".'
+    StorePhoto:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri-reference
+          description: "`/api/v1/store/photos/{id}` on the store's own host. Stable; it redirects."
+    StoreFilter:
+      type: object
+      additionalProperties: false
+      required: [attributeId, name, question, values]
+      description: The "Filtro da página" the page asks first.
+      properties:
+        attributeId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          example: Moto
+        question:
+          type: string
+          example: Qual a sua moto?
+        values:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label]
+            properties:
+              id:
+                $ref: "#/components/schemas/Uuid"
+              label:
+                type: string
+    StorePage:
+      type: object
+      additionalProperties: false
+      required: [published, name, words, colour]
+      description: |
+        The store page's settings. It never carries an internal setting:
+        no stock or production switches, no capacity, no assembly days or
+        safety margin, no "Liberar compras antes do sinal".
+      properties:
+        published:
+          type: boolean
+        name:
+          type: string
+        words:
+          $ref: "#/components/schemas/StoreWords"
+        colour:
+          $ref: "#/components/schemas/PaletteColour"
+        logo:
+          $ref: "#/components/schemas/StorePhoto"
+        cover:
+          $ref: "#/components/schemas/StorePhoto"
+        sections:
+          $ref: "#/components/schemas/StoreSections"
+          description: Absent while unpublished.
+        filter:
+          $ref: "#/components/schemas/StoreFilter"
+        info:
+          $ref: "#/components/schemas/StoreInfo"
+          description: Absent while unpublished.
+        whatsappUrl:
+          type: string
+          format: uri
+          description: '"Falar com a loja": a `wa.me` link with "Olá! Vim pela página da loja.". Absent when the store has no WhatsApp number.'
+    StoreChoice:
+      type: object
+      additionalProperties: false
+      required: [id, label, extraPrice, extraDays]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        label:
+          type: string
+        extraPrice:
+          $ref: "#/components/schemas/Money"
+        extraDays:
+          $ref: "#/components/schemas/Days"
+    StoreOption:
+      type: object
+      additionalProperties: false
+      required: [id, name, required, choices]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        required:
+          type: boolean
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreChoice"
+    StoreCategory:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+    StoreItem:
+      type: object
+      additionalProperties: false
+      required: [id, name, price, readyDays, fitsValueIds, options, photos]
+      description: A published item. No supplier, cost, margin or stock count, ever.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        description:
+          type: string
+        categoryId:
+          $ref: "#/components/schemas/Uuid"
+        price:
+          $ref: "#/components/schemas/Money"
+        readyDays:
+          $ref: "#/components/schemas/Days"
+          description: '"Pronto em até {dias} dias": the item''s own days, never a supplier''s name or date.'
+        fitsValueIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreOption"
+        photos:
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/StorePhoto"
+    StoreKitItem:
+      type: object
+      additionalProperties: false
+      required: [itemId, name, quantity, unitPrice, readyDays, swappable, alternatives, options]
+      properties:
+        itemId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+        readyDays:
+          $ref: "#/components/schemas/Days"
+        swappable:
+          type: boolean
+          description: '"Trocar": true only when at least one published alternative is left.'
+        alternatives:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [itemId, name, unitPrice, readyDays]
+            properties:
+              itemId:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              unitPrice:
+                $ref: "#/components/schemas/Money"
+              readyDays:
+                $ref: "#/components/schemas/Days"
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreOption"
+    StoreKit:
+      type: object
+      additionalProperties: false
+      required: [id, name, price, singleItemsTotal, discount, swapDiscount, totalDays, items, fitsValueIds, photos]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          $ref: "#/components/schemas/Money"
+        singleItemsTotal:
+          $ref: "#/components/schemas/Money"
+          description: '"Separados": the items at single-item prices.'
+        discount:
+          $ref: "#/components/schemas/Money"
+          description: '"Economize": zero when the kit costs its items.'
+        swapDiscount:
+          $ref: "#/components/schemas/SwapDiscount"
+        totalDays:
+          $ref: "#/components/schemas/Days"
+          description: '"Pronto em até {dias} dias", the whole kit. Never split into assembly and margin (ADR 0027).'
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreKitItem"
+        fitsValueIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/Uuid"
+        photos:
+          type: array
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/StorePhoto"
+    StoreCatalog:
+      type: object
+      additionalProperties: false
+      required: [categories, items, kits]
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreCategory"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreItem"
+        kits:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoreKit"
+    StorePreview:
+      type: object
+      additionalProperties: false
+      required: [page, catalog]
+      properties:
+        page:
+          $ref: "#/components/schemas/StorePage"
+        catalog:
+          $ref: "#/components/schemas/StoreCatalog"
+    StoreQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [lines, handover]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/LineRequest"
+        handover:
+          $ref: "#/components/schemas/Handover"
+    StoreQuote:
+      type: object
+      additionalProperties: false
+      required: [lines, total, deposit, depositPercent, readyBy, freightToAgree]
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [price, items]
+            properties:
+              kit:
+                type: object
+                additionalProperties: false
+                required: [id, name]
+                properties:
+                  id:
+                    $ref: "#/components/schemas/Uuid"
+                  name:
+                    type: string
+              price:
+                $ref: "#/components/schemas/Money"
+              items:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [name, quantity, unitPrice, options, readyNow]
+                  properties:
+                    name:
+                      type: string
+                    quantity:
+                      type: integer
+                      minimum: 1
+                    unitPrice:
+                      $ref: "#/components/schemas/Money"
+                    options:
+                      type: array
+                      description: "In words, such as `Cor da costura: Vermelha`."
+                      items:
+                        type: string
+                    readyNow:
+                      type: boolean
+                      description: '"Pronta entrega": a stock item available now for this quantity. Never a count.'
+        total:
+          $ref: "#/components/schemas/Money"
+          description: The lines' total. No frete.
+        deposit:
+          $ref: "#/components/schemas/Money"
+          description: '"Sinal para confirmar".'
+        depositPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        readyBy:
+          $ref: "#/components/schemas/CivilDate"
+          description: '"Pronto até", if the sinal were paid today.'
+        freightToAgree:
+          type: boolean
+          description: '"Frete a combinar com a loja", on a delivery.'
+    StoreAddressInput:
+      type: object
+      additionalProperties: false
+      required: [cep, street, city, state]
+      description: Where to deliver. Kept on the order only, never added to the customer.
+      properties:
+        cep:
+          type: string
+          pattern: "^[0-9]{8}$"
+        street:
+          type: string
+          minLength: 1
+          maxLength: 200
+        number:
+          type: string
+          maxLength: 20
+        complement:
+          type: string
+          maxLength: 100
+        district:
+          type: string
+          maxLength: 100
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        state:
+          $ref: "#/components/schemas/UF"
+    StoreOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [lines, handover, contact, expected]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/LineRequest"
+        handover:
+          $ref: "#/components/schemas/Handover"
+        address:
+          $ref: "#/components/schemas/StoreAddressInput"
+          description: Required for a delivery, refused for a pickup.
+        contact:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name:
+              $ref: "#/components/schemas/PersonName"
+            phone:
+              $ref: "#/components/schemas/CustomerPhone"
+            email:
+              $ref: "#/components/schemas/Email"
+            note:
+              type: string
+              maxLength: 500
+              description: '"Observação para a loja". Staff see it; it is never in an email.'
+        expected:
+          type: object
+          additionalProperties: false
+          required: [totalCents, readyBy]
+          description: The `total` and `readyBy` of the quote the client saw.
+          properties:
+            totalCents:
+              $ref: "#/components/schemas/Cents"
+            readyBy:
+              $ref: "#/components/schemas/CivilDate"
+        website:
+          type: string
+          maxLength: 200
+          description: Never shown to people and never filled by them. Any value is `400 invalid`.
+    StorePlacedOrder:
+      type: object
+      additionalProperties: false
+      required: [number, total, deposit, readyBy, replayed, confirmationEmail]
+      properties:
+        number:
+          type: string
+          example: P-0231
+        total:
+          $ref: "#/components/schemas/Money"
+        deposit:
+          $ref: "#/components/schemas/Money"
+        readyBy:
+          $ref: "#/components/schemas/CivilDate"
+        trackingUrl:
+          type: string
+          format: uri
+          description: The order's `/p/{token}` link. Only in the first answer; absent on a replay.
+        replayed:
+          type: boolean
+        pix:
+          $ref: "#/components/schemas/Pix"
+        whatsappUrl:
+          type: string
+          format: uri
+          description: '"Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal. Absent without a store number.'
+        confirmationEmail:
+          type: boolean
+          description: Whether a confirmation email is on its way.
+    ClientItemState:
+      type: string
+      enum: [waiting, reserved, in_production, ready]
+      description: '"A caminho", "Separado para você", "Em produção", "Pronto" (ADR 0033).'
+    ClientStore:
+      type: object
+      additionalProperties: false
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+        slug:
+          $ref: "#/components/schemas/Slug"
+        logo:
+          $ref: "#/components/schemas/StorePhoto"
+          description: In the client area, an absolute URL on the store's host.
+    ClientOrder:
+      type: object
+      additionalProperties: false
+      required: [store, number, steps, cancelled, awaitingDeposit, handover, items, total, paid, balanceDue, depositDue, linked]
+      description: |
+        The order as its client sees it, on the tracking page and in Minhas
+        encomendas. It never carries a supplier, a cost, a margin, an alert,
+        an expected date, a check, a staff name, the history, an address or
+        what the store knows about the customer, and no property may be
+        added that could (docs/architecture.md section 2, rule 7).
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+          description: In Minhas encomendas only.
+        store:
+          $ref: "#/components/schemas/ClientStore"
+        number:
+          type: string
+          example: P-0231
+        steps:
+          type: array
+          description: The order's statuses by their client labels, in order. A cancelled order shows one step.
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, current]
+            properties:
+              label:
+                type: string
+              current:
+                type: boolean
+        cancelled:
+          type: boolean
+        awaitingDeposit:
+          type: boolean
+          description: '"Aguardando o sinal": the date is set when the store records it.'
+        deliveryDate:
+          $ref: "#/components/schemas/CivilDate"
+          description: The date promised to the client. Absent while awaiting the sinal.
+        handover:
+          $ref: "#/components/schemas/Handover"
+        pickupAddress:
+          type: string
+          description: The store's pickup address, for a pickup.
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, quantity, options]
+            properties:
+              name:
+                type: string
+              quantity:
+                type: integer
+                minimum: 1
+              options:
+                type: array
+                items:
+                  type: string
+              state:
+                $ref: "#/components/schemas/ClientItemState"
+                description: Absent before the sinal.
+        total:
+          $ref: "#/components/schemas/Money"
+        paid:
+          $ref: "#/components/schemas/Money"
+        balanceDue:
+          $ref: "#/components/schemas/Money"
+        depositDue:
+          $ref: "#/components/schemas/Money"
+          description: What is still due of the sinal; zero once paid.
+        linked:
+          type: boolean
+          description: Whether the order is in a client account (never whose).
+    StoreTracking:
+      type: object
+      additionalProperties: false
+      required: [order]
+      properties:
+        order:
+          $ref: "#/components/schemas/ClientOrder"
+        pix:
+          $ref: "#/components/schemas/Pix"
+          description: While the sinal is due and the store has a key.
+        whatsappUrl:
+          type: string
+          format: uri
+          description: '"Falar com a loja", naming the order.'
+    ClaimResult:
+      type: object
+      additionalProperties: false
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [claimed, already_yours]
+    ClientOrderSummary:
+      type: object
+      additionalProperties: false
+      required: [id, store, number, step, cancelled, awaitingDeposit, balanceDue]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        store:
+          $ref: "#/components/schemas/ClientStore"
+        number:
+          type: string
+        step:
+          type: string
+          description: The current status's client label.
+        cancelled:
+          type: boolean
+        awaitingDeposit:
+          type: boolean
+        deliveryDate:
+          $ref: "#/components/schemas/CivilDate"
+        balanceDue:
+          $ref: "#/components/schemas/Money"
+    ClientOrderPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientOrderSummary"
+        nextCursor:
+          type: string
+    ClientProfile:
+      type: object
+      additionalProperties: false
+      required: [id, emails, google, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        emails:
+          type: array
+          items:
+            $ref: "#/components/schemas/Email"
+        google:
+          type: boolean
+          description: Whether a Google account signs in to it.
+        version:
+          type: integer
+          minimum: 1
+    ClientSession:
+      type: object
+      additionalProperties: false
+      required: [accessToken, accessExpiresAt, account]
+      description: A client session. Keep the token in memory only; the refresh token is the cookie.
+      properties:
+        accessToken:
+          type: string
+        accessExpiresAt:
+          type: string
+          format: date-time
+        account:
+          $ref: "#/components/schemas/ClientProfile"
+    ClientEmailCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+    ClientVerifyCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [email, code]
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+        googleLink:
+          type: string
+          maxLength: 128
+          description: From a `google_needs_email_code` answer.
+    GoogleNonce:
+      type: object
+      additionalProperties: false
+      required: [nonce]
+      properties:
+        nonce:
+          type: string
+    ClientGoogleRequest:
+      type: object
+      additionalProperties: false
+      required: [idToken, nonce]
+      properties:
+        idToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        nonce:
+          type: string
+          minLength: 1
+          maxLength: 128
+    RenameClientRequest:
+      type: object
+      additionalProperties: false
+      required: [name, version]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          description: Blank clears it.
+        version:
+          type: integer
+          minimum: 1
+    PortalPhotoSlot:
+      type: string
+      enum: [logo, cover]
+    AdminPortalPhoto:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: A signed URL for the builder. Read it again after `expiresAt`.
+        expiresAt:
+          type: string
+          format: date-time
+    Template:
+      type: object
+      additionalProperties: false
+      required: [key, name, words, categories]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{1,62}$"
+        name:
+          type: string
+          example: Motos
+        words:
+          $ref: "#/components/schemas/StoreWords"
+        categories:
+          type: array
+          items:
+            type: string
+        field:
+          type: object
+          additionalProperties: false
+          required: [name, values]
+          properties:
+            name:
+              type: string
+            values:
+              type: array
+              items:
+                type: string
+        suggestedWorkflow:
+          $ref: "#/components/schemas/StatusWorkflowRef"
+    TemplateList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Template"
+    Storefront:
+      type: object
+      additionalProperties: false
+      required: [template, colour, sections, info, published, address, version]
+      description: Página da loja as the owner and admins edit it.
+      properties:
+        template:
+          type: object
+          additionalProperties: false
+          required: [key, name]
+          properties:
+            key:
+              type: string
+            name:
+              type: string
+        colour:
+          $ref: "#/components/schemas/PaletteColour"
+        logo:
+          $ref: "#/components/schemas/AdminPortalPhoto"
+        cover:
+          $ref: "#/components/schemas/AdminPortalPhoto"
+        sections:
+          $ref: "#/components/schemas/StoreSections"
+        filterAttributeId:
+          $ref: "#/components/schemas/Uuid"
+        info:
+          $ref: "#/components/schemas/StoreInfo"
+        pix:
+          $ref: "#/components/schemas/Pix"
+        published:
+          type: boolean
+        publishedAt:
+          type: string
+          format: date-time
+        address:
+          type: string
+          format: uri
+          description: The store page, `https://{slug}.encomendo.com.br`.
+        version:
+          type: integer
+          minimum: 1
+    TemplateApplied:
+      type: object
+      additionalProperties: false
+      required: [storefront]
+      properties:
+        storefront:
+          $ref: "#/components/schemas/Storefront"
+        suggestedWorkflow:
+          $ref: "#/components/schemas/StatusWorkflowRef"
+          description: Present when the template suggests a list other than the store's.
+    UseTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [key, version]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{1,62}$"
+        version:
+          type: integer
+          minimum: 1
+    PortalLookRequest:
+      type: object
+      additionalProperties: false
+      required: [colour, version]
+      properties:
+        colour:
+          $ref: "#/components/schemas/PaletteColour"
+        version:
+          type: integer
+          minimum: 1
+    PortalSectionsRequest:
+      type: object
+      additionalProperties: false
+      required: [sections, filterAttributeId, version]
+      properties:
+        sections:
+          $ref: "#/components/schemas/StoreSections"
+        filterAttributeId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 1
+    PortalInfoRequest:
+      type: object
+      additionalProperties: false
+      required: [info, version]
+      properties:
+        info:
+          $ref: "#/components/schemas/StoreInfo"
+        version:
+          type: integer
+          minimum: 1
+    PortalPixRequest:
+      type: object
+      additionalProperties: false
+      required: [pix, version]
+      properties:
+        pix:
+          oneOf:
+            - $ref: "#/components/schemas/Pix"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 1
+    PortalPhotoUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [slot, contentType]
+      properties:
+        slot:
+          $ref: "#/components/schemas/PortalPhotoSlot"
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+    PortalPhotoRequest:
+      type: object
+      additionalProperties: false
+      required: [key, version]
+      properties:
+        key:
+          type: [string, "null"]
+          maxLength: 256
+          description: From `requestPortalPhotoUpload`; null removes the photo.
+        version:
+          type: integer
+          minimum: 1

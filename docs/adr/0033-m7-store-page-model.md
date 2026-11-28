@@ -177,7 +177,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - The tracking token can't be shown again. So a replay answers the order's number, totals and the PIX block, without the tracking link.
   - The confirmation then asks the client to get the link from the store. A logged-in client finds the order in Minhas encomendas.
 - **History** gets a `created` entry with `origin: store`, written without `RETURNING`, as 0013 planned. New kinds: `client_linked` and `client_unlinked`.
-- **Hoje** gets a new need, `store_order`: a store order waiting for the sinal. From day 3 it becomes the existing "Aguardando sinal" need.
+- **Hoje** gets a new need, `store_order`: a store order waiting for the sinal. After 3 days it becomes the existing `awaiting_deposit` need ("Aguardando o sinal há {n} dias").
 
 ### Client reads: views the database restricts
 

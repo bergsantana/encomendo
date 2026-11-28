@@ -1075,7 +1075,7 @@ describe('"Histórico"', () => {
     { kind: 'payment_voided', at: '2026-11-27T13:00:00Z', by, amount: brl(30000), reason: 'Erro' },
     { kind: 'released', at: '2026-11-27T12:30:00Z', by },
     { kind: 'backup_supplier', at: '2026-11-27T12:15:00Z', by, itemName: 'Banco de couro Scrambler' },
-    { kind: 'created', at: '2026-11-27T12:00:00Z', by: null },
+    { kind: 'created', at: '2026-11-27T12:00:00Z', by: null }, // only a store page order is created with no author (ADR 0033)
   ]
 
   it('writes each entry as "{quem} {o quê}" with its date and time, newest first', async () => {
@@ -1097,7 +1097,7 @@ describe('"Histórico"', () => {
       'Ana anulou o pagamento de R$ 300,00: Erro',
       'Ana liberou o pedido sem o sinal',
       'Ana usou o fornecedor reserva em Banco de couro Scrambler',
-      'O sistema criou o pedido',
+      'Pedido feito pela página da loja',
     ])
     expect(wrapper.get('.history li time').attributes('datetime')).toBe('2026-11-27T20:00:00Z')
   })

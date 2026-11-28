@@ -19,7 +19,12 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
   const money = entry.amount === undefined ? '' : formatMoney(entry.amount.cents, entry.amount.currency)
   switch (entry.kind) {
     case 'created':
-      return `${who} criou o pedido`
+      // Only a store page order is created with no author (ADR 0033).
+      return (entry.by ?? null) === null ? 'Pedido feito pela página da loja' : `${who} criou o pedido`
+    case 'client_linked':
+      return 'O cliente adicionou o pedido à conta dele'
+    case 'client_unlinked':
+      return `${who} desvinculou o pedido da conta do cliente`
     case 'status':
       return `${who} moveu para ${entry.to?.label ?? ''}`.trim()
     case 'item':
