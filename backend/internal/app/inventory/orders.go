@@ -47,13 +47,18 @@ func (s *Service) resolve(ctx context.Context, tenant shared.TenantID, reqs []St
 }
 
 // Available reports, per request in order, whether its whole quantity is
-// available now (order:write). Requests of one stock item count together,
+// available now (order:read). Requests of one stock item count together,
 // each taking its quantity from what is left, and what a request's own
 // order item already holds counts as free for it, so a quote of an order
 // that holds stock still reads "pronto hoje". It holds nothing and takes no
 // lock.
+//
+// It is order:read because every role's order reads ask it (an order, the
+// list, Hoje, the board), a Visualizador's included, and stock levels are
+// already order:read (Stock). It still needs a staff user, so a store page
+// scope is refused (review of milestone 6).
 func (s *Service) Available(ctx context.Context, reqs []StockRequest) ([]bool, error) {
-	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	by, err := authz.Require(ctx, identity.PermOrderRead)
 	if err != nil {
 		return nil, err
 	}

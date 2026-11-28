@@ -218,8 +218,10 @@ type StoreFacts struct {
 // over app/inventory; architecture section 4.3; ADR 0032). Every method
 // joins the caller's transaction. Hold, Consume and WriteOff lock the stock
 // items they touch, so two orders never hold the same unit; Available takes
-// no lock, so a quote never makes a reservation wait. It acts for an order
-// write: it needs the caller's order:write, never inventory:adjust.
+// no lock, so a quote never makes a reservation wait. Hold, Consume and
+// WriteOff act for an order write: they need the caller's order:write, never
+// inventory:adjust. Available needs only order:read, because every role's
+// order reads ask it (review of milestone 6).
 type StockReserver interface {
 	// Available reports, per request in order, whether its whole quantity
 	// is available now; requests of the same stock item count together.

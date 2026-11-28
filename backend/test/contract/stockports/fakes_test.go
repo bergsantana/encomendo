@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/order/fake"
-	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/testkit"
 )
 
 func TestFakeStockReserver(t *testing.T) {
@@ -18,10 +19,8 @@ func TestFakeStockReserver(t *testing.T) {
 		return Harness{
 			Reserver: r,
 			Tx:       sharedfake.NewTxManager(),
-			Context: func(*testing.T) context.Context {
-				return appshared.WithScope(context.Background(), appshared.Scope{
-					TenantID: shared.TenantID(ids.NewID()), UserID: shared.UserID(ids.NewID()),
-				})
+			Context: func(t *testing.T) context.Context {
+				return authz.WithPrincipal(context.Background(), testkit.Staff(t, shared.TenantID(ids.NewID()), shared.RoleStaff))
 			},
 			NewItem: func(*testing.T, context.Context) shared.ItemID { return shared.ItemID(ids.NewID()) },
 			Stock: func(_ *testing.T, _ context.Context, item shared.ItemID, choices []shared.ChoiceID, units int) {

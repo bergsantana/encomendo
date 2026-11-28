@@ -387,3 +387,21 @@ func TestStock_APurchasingWriteKeepsTheReservation(t *testing.T) {
 		t.Errorf("after a purchasing write: held %d (%v), want 2", n, held)
 	}
 }
+
+// TestStock_AVisualizadorReadsOrdersWithUndecidedStock: a draft's stock
+// item asks the stock on every read, and a Visualizador's reads (the
+// order, the list, Hoje) still answer (review of milestone 6).
+func TestStock_AVisualizadorReadsOrdersWithUndecidedStock(t *testing.T) {
+	t.Parallel()
+	h, id := stockHarness(t, 5)
+	v := h.createOf(h.owner(t), t, id, 2)
+	if _, err := h.svc.Get(h.viewer(t), v.ID); err != nil {
+		t.Errorf("Get: %v", err)
+	}
+	if _, err := h.svc.List(h.viewer(t), apporder.ListFilter{}, shared.PageRequest{}); err != nil {
+		t.Errorf("List: %v", err)
+	}
+	if _, err := h.svc.Today(h.viewer(t)); err != nil {
+		t.Errorf("Today: %v", err)
+	}
+}
