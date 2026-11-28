@@ -42,6 +42,20 @@ describe('the store features', () => {
     expect(features.stockEnabled).toBe(false)
   })
 
+  it('forgets the previous store\'s flags when the next read fails', async () => {
+    const features = useStoreFeaturesStore()
+    features.apply({ stockEnabled: true, productionEnabled: true, timeZone: 'America/Manaus' })
+    server.use(
+      http.get('*/api/v1/admin/settings', () => HttpResponse.json({ status: 500, code: 'internal', title: 'Erro' }, { status: 500, headers: { 'Content-Type': 'application/problem+json' } })),
+    )
+
+    await features.load()
+
+    expect(features.stockEnabled).toBe(false)
+    expect(features.productionEnabled).toBe(false)
+    expect(features.timeZone).toBeUndefined()
+  })
+
   it('stops offering Estoque once a call says it is off', () => {
     const features = useStoreFeaturesStore()
     features.apply({ stockEnabled: true, productionEnabled: true, timeZone: 'America/Sao_Paulo' })

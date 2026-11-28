@@ -40,10 +40,7 @@ export const sameQuantityMessage = 'A quantidade é a mesma de agora.'
 export const minimumSaved = 'Mínimo salvo.'
 
 /** restockPendingMessage is the refusal of a second "Repor estoque" (`restock_pending`); not in the design document. */
-export const restockPendingMessage = 'Este item já tem uma reposição em Compras. Remova-a ou espere a compra para repor de novo.'
-
-/** notEnoughStockMessage is the refusal of a call that would take more than is on hand (`not_enough_stock`); not in the design document. */
-export const notEnoughStockMessage = 'Não há essa quantidade em estoque. Recarregue para ver a quantidade atual.'
+export const restockPendingMessage = 'Este item já tem uma reposição em Compras. Remova-a ou espere a chegada antes de repor de novo.'
 
 /** wholeNumberMessage is a quantity typed as something other than a whole number from 0 to 1000000; not in the design document. */
 export const wholeNumberMessage = 'Use um número inteiro de 0 a 1000000.'
@@ -52,7 +49,7 @@ export const wholeNumberMessage = 'Use um número inteiro de 0 a 1000000.'
 export const chooseItemMessage = 'Escolha o item.'
 
 /** maxQuantityMessage refuses an entry or a restock of more than 9999 units at once; not in the design document. */
-export const maxQuantityMessage = 'Use no máximo 9999 unidades por vez.'
+export const maxQuantityMessage = 'Use de 1 a 9999 unidades.'
 
 /** chooseOption asks for one choice of an option that splits the stock: "Escolha Tamanho." */
 export function chooseOption(optionName: string): string {

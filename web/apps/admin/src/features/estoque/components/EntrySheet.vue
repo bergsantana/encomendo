@@ -20,6 +20,8 @@ const props = defineProps<{
   /** target is the item picked; null while the person is still searching. */
   target: EntryTarget | null
   targetLoading: boolean
+  /** preset is true when a row's "Entrada" opened the sheet on its item, so the item is not changed here. */
+  preset: boolean
   /** presetChoiceIds are the choices a row's "Entrada" starts with. */
   presetChoiceIds: readonly string[]
   error: string | null
@@ -92,7 +94,7 @@ function submit(): void {
         <span class="label">Item</span>
         <strong>{{ target.name }}</strong>
         <BaseButton
-          v-if="presetChoiceIds.length === 0"
+          v-if="!preset"
           @click="emit('change')"
         >
           Trocar item

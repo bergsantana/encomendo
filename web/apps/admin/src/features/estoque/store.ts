@@ -34,7 +34,6 @@ import {
   maxQuantityMessage,
   minimumSaved,
   noMainSupplierMessage,
-  notEnoughStockMessage,
   quantityMessage,
   reasonMessage,
   restockDone,
@@ -199,7 +198,6 @@ export const useEstoqueStore = defineStore('estoque', () => {
     byCode: {
       version_conflict: conflictMessage,
       stock_disabled: stockOffMessage,
-      not_enough_stock: notEnoughStockMessage,
       restock_pending: restockPendingMessage,
       no_main_supplier: noMainSupplierMessage,
     },
@@ -245,9 +243,13 @@ export const useEstoqueStore = defineStore('estoque', () => {
   const entryKeys = keeper()
 
   /**
-   * searchCatalog lists the catalog's Estoque items by name. The API has no
-   * filter by origin, so the page of matches is narrowed here; a search that
-   * names the item always finds it.
+   * searchCatalog lists the catalog's Estoque items by name.
+   *
+   * Known gap: `listItems` has no filter by origin (`sourcingMode`), so this
+   * reads one name search of up to 100 items and filters it on the client. A
+   * store with many items bought to order may hide an Estoque item from a
+   * broad search; a more specific name finds it. Follow-up: a `sourcingMode`
+   * filter on `listItems`, then drop the client-side filter.
    */
   async function searchCatalog(text: string): Promise<void> {
     const read = ++candidatesRead
@@ -287,6 +289,8 @@ export const useEstoqueStore = defineStore('estoque', () => {
   /** openEntry starts "Entrada": from a row it works on that item, otherwise it lists the catalog's Estoque items to pick from. */
   async function openEntry(catalogItemId: string | null): Promise<void> {
     clearSheet()
+    // A key lives for one sheet session: a deliberate second entry with the same values is a new action.
+    entryKeys.forget()
     entryTarget.value = null
     if (catalogItemId === null) await searchCatalog('')
     else await pickCatalogItem(catalogItemId)
@@ -377,6 +381,8 @@ export const useEstoqueStore = defineStore('estoque', () => {
 
   /** openRestock reads the catalog item for its main supplier, so the sheet can say where the line goes, or that there is none. */
   async function openRestock(item: StockItem): Promise<void> {
+    // Same as `openEntry`: closing the sheet ends the action, so a new sheet gets a new key.
+    restockKeys.forget()
     restockInfo.value = { loading: true, supplierName: null, known: false }
     try {
       const catalogItem = await getItem(api, item.catalogItemId)
@@ -447,6 +453,14 @@ export const useEstoqueStore = defineStore('estoque', () => {
     const item = movementsOf.value
     if (item === null || movementsCursor.value === undefined) return
     await readMovements(item, movementsCursor.value, movements.value)
+  }
+
+  /** retryMovements reads again what failed: the first page, or the page "Carregar mais" asked for. */
+  async function retryMovements(): Promise<void> {
+    const item = movementsOf.value
+    if (item === null) return
+    if (movementsLoaded.value) await loadMoreMovements()
+    else await openMovements(item)
   }
 
   /** closeMovements drops the list, and an answer still on its way. */
@@ -615,6 +629,7 @@ export const useEstoqueStore = defineStore('estoque', () => {
     movementsError,
     openMovements,
     loadMoreMovements,
+    retryMovements,
     closeMovements,
     countItems,
     countLoaded,

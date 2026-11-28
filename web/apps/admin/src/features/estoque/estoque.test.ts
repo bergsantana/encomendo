@@ -8,7 +8,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { problem } from '../catalogo/testkit'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
-import { type Backend, camisetaG, camisetaId, camisetaM, canecaId, caneca, serve, sizeChoices } from './testkit'
+import { type Backend, camisetaG, camisetaId, camisetaM, canecaId, caneca, movements, serve, sizeChoices } from './testkit'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -202,6 +202,13 @@ describe('Itens', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('Caneca branca'))
   })
 
+  it('says there is nothing in stock yet on Contagem too, as Itens does', async () => {
+    use({ stock: [] })
+    const { wrapper } = await openEstoque('/estoque?tab=contagem', 'Nenhum item em estoque ainda.')
+
+    expect(wrapper.get('section.count').text()).toContain('Nenhum item em estoque ainda. Use Entrada para registrar o que você tem.')
+  })
+
   it('shows the actions of the roles that change the stock on every row, with names a screen reader can tell apart', async () => {
     use()
     const { wrapper } = await openEstoque()
@@ -298,6 +305,8 @@ describe('Entrada', () => {
     const sheet = dialog(wrapper)
     expect(sheet.text()).toContain('Camiseta')
     expect(field(sheet, 'Tamanho').element).toHaveProperty('value', sizeChoices.G)
+    // The row chose the item: there is nothing to change it to.
+    expect(sheet.findAll('button').map((b) => b.text())).not.toContain('Trocar item')
 
     await field(sheet, 'Quantidade').setValue('2')
     await button(sheet, 'Registrar entrada').trigger('submit')
@@ -570,6 +579,26 @@ describe('Movimentos', () => {
     await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
 
     await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toBe('Não achei'))
+    expect(button(dialog(wrapper), 'Tentar de novo').exists()).toBe(true)
+  })
+
+  it('reads the first page again on "Tentar de novo" after a failed read', async () => {
+    let attempts = 0
+    use(
+      {},
+      http.get('*/api/v1/admin/inventory/stock/:id/movements', () => {
+        attempts += 1
+        return attempts === 1 ? problem(500, 'internal', 'Erro') : HttpResponse.json({ items: movements.slice(0, 1) })
+      }),
+    )
+    const { wrapper } = await openEstoque()
+    await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
+    await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('O servidor não respondeu.'))
+
+    await button(dialog(wrapper), 'Tentar de novo').trigger('click')
+
+    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
+    expect(dialog(wrapper).find('[role=alert]').exists()).toBe(false)
   })
 })
 
@@ -707,7 +736,7 @@ describe('Repor estoque', () => {
 
   it.each([
     ['no_main_supplier', 'Este item não tem fornecedor principal. Escolha um no Catálogo.'],
-    ['restock_pending', 'Este item já tem uma reposição em Compras. Remova-a ou espere a compra para repor de novo.'],
+    ['restock_pending', 'Este item já tem uma reposição em Compras. Remova-a ou espere a chegada antes de repor de novo.'],
     ['stock_disabled', 'O Estoque está desligado nesta loja.'],
   ])('says what the API refused with %s', async (code, message) => {
     use({}, http.post('*/api/v1/admin/purchasing/restock-lines', () => problem(409, code, 'Recusado')))
@@ -738,6 +767,49 @@ describe('Repor estoque', () => {
 
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
+  })
+})
+
+describe('Idempotency keys', () => {
+  it('make a new key for a new Entrada sheet, even with the same values after a failed try', async () => {
+    const keys: (string | null)[] = []
+    use({}, http.post('*/api/v1/admin/inventory/entries', ({ request }) => {
+      keys.push(request.headers.get('Idempotency-Key'))
+      return HttpResponse.error()
+    }))
+    const { wrapper } = await openEstoque()
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await button(row(wrapper, 'Caneca branca'), 'Entrada').trigger('click')
+      await vi.waitFor(() => expect(dialog(wrapper).find('.chosen').exists()).toBe(true))
+      await field(dialog(wrapper), 'Quantidade').setValue('5')
+      await button(dialog(wrapper), 'Registrar entrada').trigger('submit')
+      await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
+      await button(dialog(wrapper), 'Cancelar').trigger('click')
+    }
+
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).not.toBe(keys[1])
+  })
+
+  it('make a new key for a new Repor estoque sheet, even with the same quantity after a failed try', async () => {
+    const keys: (string | null)[] = []
+    use({}, http.post('*/api/v1/admin/purchasing/restock-lines', ({ request }) => {
+      keys.push(request.headers.get('Idempotency-Key'))
+      return HttpResponse.error()
+    }))
+    const { wrapper } = await openEstoque()
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await button(row(wrapper, 'Caneca branca'), 'Repor estoque').trigger('click')
+      await flushPromises()
+      await button(dialog(wrapper), 'Adicionar a Compras').trigger('submit')
+      await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
+      await button(dialog(wrapper), 'Cancelar').trigger('click')
+    }
+
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).not.toBe(keys[1])
   })
 })
 

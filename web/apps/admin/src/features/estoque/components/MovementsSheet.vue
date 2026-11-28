@@ -23,6 +23,7 @@ defineProps<{
 
 const emit = defineEmits<{
   loadMore: []
+  retry: []
   close: []
 }>()
 </script>
@@ -34,12 +35,17 @@ const emit = defineEmits<{
     @close="emit('close')"
   >
     <div class="sheet">
-      <p
+      <div
         v-if="error"
-        role="alert"
+        class="alert"
       >
-        {{ error }}
-      </p>
+        <p role="alert">
+          {{ error }}
+        </p>
+        <BaseButton @click="emit('retry')">
+          Tentar de novo
+        </BaseButton>
+      </div>
 
       <table
         v-if="movements.length > 0"
@@ -139,6 +145,12 @@ p {
 }
 .muted {
   color: var(--enc-ink-secondary);
+}
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 [role='alert'] {
   color: var(--enc-status-alert-text);

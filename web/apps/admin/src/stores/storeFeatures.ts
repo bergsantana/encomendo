@@ -9,9 +9,11 @@ import { api } from '../api'
  * on (Estoque, Produção própria) and its time zone, so the menu can hide what
  * is off (docs/product/design-document.md, "Milestone 6 screens", Menu). It
  * only hides UI: Estoque off is also `409 stock_disabled` on every stock call.
- * Everything is off until the settings are read, so a menu never shows an
- * entry that then leads to a refusal. Configurações tells it about a save, so
- * the owner's change shows without a reload.
+ * Everything is off until the settings are read, and again at the start of
+ * every read, so a failed read after a store switch never keeps the previous
+ * store's flags and a menu never shows an entry that then leads to a refusal.
+ * Configurações tells it about a save, so the owner's change shows without a
+ * reload.
  */
 export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   const stockEnabled = ref(false)
@@ -26,8 +28,16 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
     timeZone.value = settings.timeZone
   }
 
-  /** load reads the settings (every role may); a failed read leaves the features off, and the next page load tries again. */
+  /** reset turns everything off and forgets the time zone. */
+  function reset(): void {
+    stockEnabled.value = false
+    productionEnabled.value = false
+    timeZone.value = undefined
+  }
+
+  /** load reads the settings (every role may). It starts from everything off, so a failed read leaves the features off, and the next page load tries again. */
   async function load(): Promise<void> {
+    reset()
     try {
       apply(await getSettings(api))
     } catch (failure) {

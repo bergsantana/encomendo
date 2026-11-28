@@ -256,6 +256,7 @@ function submitRestock(quantity: string): Promise<void> {
         :search-error="candidatesError"
         :target="entryTarget"
         :target-loading="targetLoading"
+        :preset="sheet.preset !== null"
         :preset-choice-ids="sheet.preset?.choices.map((choice) => choice.choiceId) ?? []"
         :error="sheetError"
         :field-errors="sheetFieldErrors"
@@ -311,6 +312,7 @@ function submitRestock(quantity: string): Promise<void> {
         :has-more="movementsCursor !== undefined"
         :time-zone="timeZone"
         @load-more="store.loadMoreMovements()"
+        @retry="store.retryMovements()"
         @close="closeSheet"
       />
     </template>

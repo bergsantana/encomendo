@@ -13,7 +13,7 @@ import { BaseButton, BaseInput } from '@encomendo/ui'
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { countedValue, difference } from '../count'
-import { choicesText, countHint, diffsText, loadingMessage, noDiffsMessage, noMatchMessage, signedQuantity, wholeNumberMessage } from '../labels'
+import { choicesText, countHint, diffsText, emptyMessage, loadingMessage, noDiffsMessage, noMatchMessage, signedQuantity, wholeNumberMessage } from '../labels'
 import SearchBox from './SearchBox.vue'
 
 const props = defineProps<{
@@ -148,7 +148,7 @@ watch(
       v-else-if="loaded && !loading"
       class="muted"
     >
-      {{ noMatchMessage }}
+      {{ items.length === 0 ? emptyMessage : noMatchMessage }}
     </p>
 
     <div class="save">
