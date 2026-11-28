@@ -31,7 +31,8 @@ func TestMain(m *testing.M) {
 const setScopeSQL = `SELECT set_config('app.tenant_id', $1, true),
 	set_config('app.user_id', $2, true),
 	set_config('app.client_account_id', $3, true),
-	set_config('app.system', $4, true)`
+	set_config('app.system', $4, true),
+	set_config('app.store', $5, true)`
 
 type id interface {
 	IsZero() bool
@@ -46,9 +47,10 @@ func setting(v id) string {
 	return v.String()
 }
 
-// systemSetting is how the TxManager writes app.system (0017).
-func systemSetting(system bool) string {
-	if system {
+// flagSetting is how the TxManager writes app.system (0017) and app.store
+// (0021).
+func flagSetting(on bool) string {
+	if on {
 		return "on"
 	}
 	return ""
@@ -65,7 +67,8 @@ func inScope(t *testing.T, db *sql.DB, s appshared.Scope, fn func(ctx context.Co
 	}
 	defer func() { _ = tx.Rollback() }() // every case rolls back on purpose
 	if _, err := tx.ExecContext(ctx, setScopeSQL,
-		setting(s.TenantID), setting(s.UserID), setting(s.ClientAccountID), systemSetting(s.System)); err != nil {
+		setting(s.TenantID), setting(s.UserID), setting(s.ClientAccountID), flagSetting(s.System),
+		flagSetting(s.Store)); err != nil {
 		t.Fatalf("set scope: %v", err)
 	}
 	return fn(ctx, tx)

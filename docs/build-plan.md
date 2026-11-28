@@ -27,9 +27,9 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
-| 7 | Store page | 1 | 13 | Planned: steps 7.1–7.21, ADR 0033, the code design and the M7 wording (`docs/plans/m7-store-page.md`) |
+| 7 | Store page | 2 | 13 | In progress: steps 7.1–7.5 built, ADR 0033, the code design and the M7 wording (`docs/plans/m7-store-page.md`) |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **98** | **128** | **about 77%** (76.6%) |
+|   | **All milestones** | **99** | **128** | **about 77%** (77.3%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -294,7 +294,7 @@ Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/
 ### Backend
 
 - [x] `domain/portal`: storefront, template, branding, sections, subdomain (reserved words blocked) (steps 7.2–7.3: `domain/portal`; the slug and its reserved words stay in `domain/tenancy`, now with the hosts M7 uses, and 0021 refuses them in SQL too)
-- [ ] Portal migration with the niche template seed (templates are data)
+- [x] Portal migration with the niche template seed (templates are data) (step 7.5: `0020_portal`, with `storefronts`; `0021_store_orders` holds the store page fence, the store functions and the client views)
 - [ ] `app/portal` and `app/storefront`: catalog, kits, Monte o seu preview (price, deposit and date calculated by the backend), place order, track by token
 - [ ] `adapter/http/middleware/storefront.go`: tenant from the Host subdomain, and a test that store page routes attach client principals only, so a staff token on a store page route is never taken for one (security review of steps 3.4 and 3.7)
 - [ ] Client accounts: email code and Google sign-in (`adapter/auth/email_code.go`, `google.go`), `app/clientarea`, `/api/v1/me/*`, SMTP notifier

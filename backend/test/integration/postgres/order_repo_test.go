@@ -56,7 +56,15 @@ func (e *orderEnv) staff() appshared.Scope {
 	return appshared.Scope{TenantID: e.tenant, UserID: e.user}
 }
 
-func (e *orderEnv) storePage() appshared.Scope { return appshared.Scope{TenantID: e.tenant} }
+// storePage is the store page's scope, marked (ADR 0033): the 0021 fence
+// keeps it out of every order table but a new store order's insert.
+func (e *orderEnv) storePage() appshared.Scope {
+	return appshared.Scope{TenantID: e.tenant, Store: true}
+}
+
+// tenantNoUser is a scope with the store and no user that is not the store
+// page, as invitation acceptance runs: it reads orders, as before 0021.
+func (e *orderEnv) tenantNoUser() appshared.Scope { return appshared.Scope{TenantID: e.tenant} }
 
 func (e *orderEnv) run(scope appshared.Scope, fn func(ctx context.Context) error) error {
 	return e.tx.WithinTx(appshared.WithScope(context.Background(), scope), fn)
@@ -161,10 +169,7 @@ func TestOrdersRepository_ScopesWithoutStaffReadNoSourcing(t *testing.T) {
 	e := newOrderEnv(t)
 	o := e.insert()
 	account, other := e.seed.ClientAccount(), e.seed.ClientAccount()
-	if _, err := e.seed.DB().ExecContext(t.Context(), `UPDATE orders SET client_account_id = $1 WHERE id = $2`,
-		account.String(), o.ID().String()); err != nil {
-		t.Fatal(err)
-	}
+	e.seed.LinkOrder(e.tenant, o.ID().String(), account)
 	read := func(scope appshared.Scope) (order.Record, error) {
 		var r order.Record
 		err := e.run(scope, func(ctx context.Context) error {
@@ -190,21 +195,23 @@ func TestOrdersRepository_ScopesWithoutStaffReadNoSourcing(t *testing.T) {
 			withoutSourcing.Lines[i].Items[j].Sourcing = order.Sourcing{}
 		}
 	}
-	for name, scope := range map[string]appshared.Scope{
-		"a client account": {ClientAccountID: account},
-		"a store page":     e.storePage(),
-	} {
-		got, err := read(scope)
-		if err != nil {
-			t.Errorf("%s: ByID err = %v, want the order with no sourcing", name, err)
-			continue
-		}
-		if !reflect.DeepEqual(got, withoutSourcing) {
-			t.Errorf("%s read\n got: %+v\nwant: %+v", name, got, withoutSourcing)
-		}
+	got, err := read(e.tenantNoUser())
+	if err != nil {
+		t.Fatalf("a scope with no user: ByID err = %v, want the order with no sourcing", err)
 	}
-	if _, err := read(appshared.Scope{ClientAccountID: other}); !errors.Is(err, apporder.ErrNotFound) {
-		t.Errorf("another client account: ByID err = %v, want ErrNotFound", err)
+	if !reflect.DeepEqual(got, withoutSourcing) {
+		t.Errorf("a scope with no user read\n got: %+v\nwant: %+v", got, withoutSourcing)
+	}
+	// Since 0021 the store page and clients read orders only through the
+	// client views: the repository restores nothing for them (ADR 0033).
+	for name, scope := range map[string]appshared.Scope{
+		"its client account": {ClientAccountID: account},
+		"another account":    {ClientAccountID: other},
+		"the store page":     e.storePage(),
+	} {
+		if _, err := read(scope); !errors.Is(err, apporder.ErrNotFound) {
+			t.Errorf("%s: ByID err = %v, want ErrNotFound", name, err)
+		}
 	}
 
 	t.Run("those scopes write nothing through the repository", func(t *testing.T) {
@@ -273,9 +280,7 @@ func TestOrdersRepository_NeverWritesTheClientAccount(t *testing.T) {
 		t.Fatalf("a new order is linked to account %s, want none", *got)
 	}
 	account := e.seed.ClientAccount()
-	if _, err := e.seed.DB().ExecContext(t.Context(), `UPDATE orders SET client_account_id = $1 WHERE id = $2`, account.String(), o.ID().String()); err != nil {
-		t.Fatal(err)
-	}
+	e.seed.LinkOrder(e.tenant, o.ID().String(), account)
 	loaded := e.reload(o.ID())
 	loaded.RotateTracking(shared.SecretHash(pgtest.RandomHash()), mustPrincipal(t, e), epochNow())
 	e.must(e.staff(), func(ctx context.Context) error { return e.repo.Update(ctx, loaded) })
@@ -429,19 +434,18 @@ func TestOrdersRepository_HandedOverStopsAtTheCap(t *testing.T) {
 	}
 }
 
-// TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem: a store page
-// and a client account read no item progress, yet an order with a reserved
-// stock item restores from what they read, reserved (security review of
-// PR D: before, Restore refused it, so every such order would fail to load
-// on the tracking page).
+// TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem: a scope with
+// no user reads no item progress, yet an order with a reserved stock item
+// restores from what it reads, reserved (security review of PR D: before,
+// Restore refused it). Since 0021 the store page and clients restore no
+// order at all; they read the client views.
 func TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem(t *testing.T) {
 	e := newOrderEnv(t)
 	o := e.insert()
-	account := e.seed.ClientAccount()
 	db := e.seed.DB()
 	item := o.Items()[0].ID().String()
 	for q, args := range map[string][]any{
-		`UPDATE orders SET client_account_id = $2, release_date = current_date WHERE tenant_id = $1`: {e.tenant.String(), account.String()},
+		`UPDATE orders SET release_date = current_date WHERE tenant_id = $1`: {e.tenant.String()},
 		`UPDATE order_items SET sourcing_mode = 'stock', status = 'reserved',
 		snapshot = jsonb_set(snapshot, '{sourcingMode}', '"stock"') WHERE tenant_id = $1 AND id = $2`: {e.tenant.String(), item},
 		`INSERT INTO order_item_progress (tenant_id, order_item_id, stock_state) VALUES ($1, $2, 'reserved')`: {e.tenant.String(), item},
@@ -454,9 +458,8 @@ func TestOrdersRepository_ScopesWithoutStaffRestoreAReservedItem(t *testing.T) {
 		scope  appshared.Scope
 		unread bool
 	}{
-		"staff":            {e.staff(), false},
-		"a store page":     {e.storePage(), true},
-		"a client account": {appshared.Scope{ClientAccountID: account}, true},
+		"staff":                {e.staff(), false},
+		"a scope with no user": {e.tenantNoUser(), true},
 	} {
 		err := e.run(c.scope, func(ctx context.Context) error {
 			r, err := e.repo.ByID(ctx, e.tenant, o.ID())
