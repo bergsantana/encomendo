@@ -172,7 +172,7 @@ func TestSystemOrStaffPolicies(t *testing.T) {
 		t.Errorf("system_or_staff policies not FOR ALL with USING = WITH CHECK = %s: %v", systemOrStaffQual, loose)
 	}
 	others := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
-		WHERE schemaname = 'public' AND policyname NOT IN ('system_or_staff', 'platform_list') AND tablename = ANY($1)`, want)
+		WHERE schemaname = 'public' AND policyname NOT IN ('system_or_staff', 'platform_list') AND tablename = ANY($1)`+notM7Store, want)
 	if len(others) != 0 {
 		t.Errorf("system_or_staff tables with another policy: %v", others)
 	}

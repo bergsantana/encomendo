@@ -99,6 +99,36 @@ func (s *Seeder) ClientAccount() shared.ClientAccountID {
 	return shared.ClientAccountID(id)
 }
 
+// LinkOrder links the order id of tenant to account, as store_claim_order
+// does: as encomendo_store_fn, the one role the 0021 trigger lets change
+// orders.client_account_id, in the store's scope.
+func (s *Seeder) LinkOrder(tenant shared.TenantID, order string, account shared.ClientAccountID) {
+	s.t.Helper()
+	ctx := s.t.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }() // a no-op after the commit
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant.String()); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `SET LOCAL ROLE encomendo_store_fn`); err != nil {
+		s.t.Fatal(err)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE orders SET client_account_id = $1 WHERE tenant_id = $2 AND id = $3`,
+		account.String(), tenant.String(), order)
+	if err != nil {
+		s.t.Fatalf("link order %s: %v", order, err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		s.t.Fatalf("link order %s: %d rows, want 1", order, n)
+	}
+	if err := tx.Commit(); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // RandomHash returns 32 random bytes, the size of every stored token hash.
 func RandomHash() []byte {
 	b := make([]byte, 32)

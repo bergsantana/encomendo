@@ -141,9 +141,13 @@ func staffOnlyTables() []string {
 	return out
 }
 
-// storePage is the scope of a store page request (milestone 7): its tenant
-// and no user (docs/architecture.md section 5.5, item 5).
-func storePage(w world) appshared.Scope { return appshared.Scope{TenantID: w.a} }
+// storePage is the scope of a store page request (milestone 7): its tenant,
+// no user, and the store mark the 0021 fence reads (ADR 0033).
+func storePage(w world) appshared.Scope { return appshared.Scope{TenantID: w.a, Store: true} }
+
+// noUser is the other scope with a tenant and no user: invitation preview
+// and acceptance, and tenant creation. The fence leaves it as it was.
+func noUser(w world) appshared.Scope { return appshared.Scope{TenantID: w.a} }
 
 // TestStaffOnlyTables runs the sixth case of ADR 0024 on every internal
 // table: a store page scope reads zero rows and writes none, though store
@@ -242,27 +246,28 @@ func TestStaffOnlyTables_RefuseADirectInsert(t *testing.T) {
 	}
 }
 
-// TestAuditLog_StorePageWritesButCannotRead: a scope with a tenant and no
-// user (store page, invitation preview) still writes the audit rows its
+// TestAuditLog_NoUserScopeWritesButCannotRead: a scope with a tenant and no
+// user (invitation preview and acceptance) still writes the audit rows its
 // changes trigger, but reads none, so drafts, roles and invitees' emails
-// never reach it (0010_audit_log_staff_reads).
-func TestAuditLog_StorePageWritesButCannotRead(t *testing.T) {
+// never reach it (0010_audit_log_staff_reads). The store page writes only
+// its own order's rows (TestAuditLog_StorePageWritesOnlyItsOrdersRows).
+func TestAuditLog_NoUserScopeWritesButCannotRead(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
 	app := env.Open(t, pgtest.App)
-	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+	err := inScope(t, app, noUser(w), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log (tenant_id, table_name, action)
 			VALUES ($1, 'items', 'insert')`, w.a.String()); err != nil {
 			return err
 		}
 		n, err := count(ctx, tx, "SELECT count(*) FROM audit_log")
 		if err == nil && n != 0 {
-			t.Errorf("audit_log as a store page: %d rows, want 0", n)
+			t.Errorf("audit_log with no user: %d rows, want 0", n)
 		}
 		return err
 	})
 	if err != nil {
-		t.Fatalf("store page writing its audit row: %v", err)
+		t.Fatalf("a scope with no user writing its audit row: %v", err)
 	}
 	err = inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
 		n, err := count(ctx, tx, "SELECT count(*) FROM audit_log")
@@ -290,10 +295,12 @@ func TestAuditLogPolicies(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("audit_log policies = %v, want %v", got, want)
 	}
-	var restrictive int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_policies
-		WHERE tablename = 'audit_log' AND permissive <> 'PERMISSIVE'`).Scan(&restrictive); err != nil || restrictive != 0 {
-		t.Errorf("restrictive audit_log policies: %d (err %v), want 0", restrictive, err)
+	// The only restrictive ones are the store page's (0021): the fence and
+	// store_own_order, pinned by TestStoreScope_FencePolicies.
+	restrictive := tableNames(t, db, `SELECT policyname FROM pg_policies
+		WHERE tablename = 'audit_log' AND permissive <> 'PERMISSIVE'`)
+	if want := []string{"not_store_delete", "not_store_select", "not_store_update", "store_own_order"}; !slices.Equal(restrictive, want) {
+		t.Errorf("restrictive audit_log policies = %v, want %v", restrictive, want)
 	}
 }
 
@@ -319,7 +326,7 @@ func TestStaffOnlyPolicies(t *testing.T) {
 		t.Errorf("staff_only policies not FOR ALL with USING = WITH CHECK = %s: %v", staffOnlyQual, loose)
 	}
 	others := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
-		WHERE schemaname = 'public' AND policyname <> 'staff_only' AND tablename = ANY($1)`, staffOnlyTables())
+		WHERE schemaname = 'public' AND policyname <> 'staff_only' AND tablename = ANY($1)`+notM7Store, staffOnlyTables())
 	if len(others) != 0 {
 		t.Errorf("internal tables with another policy: %v", others)
 	}

@@ -80,9 +80,11 @@ func (s *Store) enter(ctx context.Context, method string) (appshared.Scope, erro
 	return appshared.ScopeFrom(ctx), nil
 }
 
-// sees reports whether tenant_isolation shows tenant's rows in scope.
+// sees reports whether staff_only (0021) shows tenant's rows in scope: the
+// store and a staff user. A store page or invitation scope, a tenant with no
+// user, sees none (ADR 0033).
 func sees(scope appshared.Scope, tenant shared.TenantID) bool {
-	return !tenant.IsZero() && scope.TenantID == tenant
+	return !tenant.IsZero() && scope.TenantID == tenant && !scope.UserID.IsZero()
 }
 
 func record(c *customer.Customer, clientAccount shared.ClientAccountID) customer.Record {

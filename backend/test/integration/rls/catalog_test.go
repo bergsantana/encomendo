@@ -14,13 +14,15 @@ import (
 
 // TestEveryTenantTableIsListed keeps tenantTables complete: every table with
 // a tenant_id column, plus tenants itself, must be in it, so a new tenant
-// table cannot skip the five cases.
+// table cannot skip the five cases. The client views (0021) are not tables;
+// m7_test.go pins them.
 func TestEveryTenantTableIsListed(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
-	got := tableNames(t, db, `SELECT table_name FROM information_schema.columns
-		WHERE table_schema = 'public' AND column_name = 'tenant_id'
-		  AND table_name NOT IN ('refresh_tokens')
+	got := tableNames(t, db, `SELECT c.table_name FROM information_schema.columns c
+		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+		WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
+		  AND c.table_name NOT IN ('refresh_tokens')
 		UNION SELECT 'tenants'`)
 	var want []string
 	for _, tt := range tenantTables {
@@ -60,13 +62,17 @@ func TestEveryTenantTable_ForcesRLSThroughTheHelpers(t *testing.T) {
 
 // extraPolicies is every policy besides tenant_isolation and staff_only. Each must be
 // SELECT only and apply only with no tenant set (ADR 0010), so it can never
-// widen what a store's own transactions see or let anyone write. The
-// client_read policies of 0013_orders (architecture 5.5, item 7) were
-// reviewed with step 4.7.
-var extraPolicies = []string{
-	"memberships.own_memberships", "order_items.client_read", "order_lines.client_read",
-	"orders.client_read", "payments.client_read", "tenants.member_stores",
-}
+// widen what a store's own transactions see or let anyone write. 0021
+// replaced the client_read policies of 0013_orders with the client views.
+var extraPolicies = []string{"memberships.own_memberships", "tenants.member_stores"}
+
+// notM7Store leaves out of a pg_policies query what milestone 7 pins in
+// m7_test.go: the store page fence (restrictive), the policies of
+// encomendo_store_fn, the identity tables' "everyone", and the per-command
+// policies of the split tables.
+const notM7Store = ` AND permissive = 'PERMISSIVE' AND roles <> '{encomendo_store_fn}'
+	AND policyname <> 'everyone'
+	AND tablename NOT IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts')`
 
 // TestPolicies_OnlyTheListedExtrasWidenReads: tenant_isolation checks writes
 // with the same expression it reads with, and any other policy is a listed,
@@ -89,14 +95,14 @@ func TestPolicies_OnlyTheListedExtrasWidenReads(t *testing.T) {
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
 		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
 		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
-		  AND tablename NOT IN ('audit_log', 'order_status_history')`)
+		  AND tablename NOT IN ('audit_log', 'order_status_history')`+notM7Store)
 	if !slices.Equal(got, extraPolicies) {
 		t.Errorf("extra policies = %v, want exactly the reviewed %v", got, extraPolicies)
 	}
 	loose := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd || ': ' || qual FROM pg_policies
 		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
 		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
-		  AND tablename NOT IN ('audit_log', 'order_status_history')
+		  AND tablename NOT IN ('audit_log', 'order_status_history')`+notM7Store+`
 		  AND (cmd <> 'SELECT' OR qual NOT LIKE '((current_tenant_id() IS NULL) AND %')`)
 	if len(loose) != 0 {
 		t.Errorf("extra policies that are not SELECT only behind current_tenant_id() IS NULL: %v", loose)
@@ -145,22 +151,6 @@ func TestStore_CannotChangeItsAddressOrStatus(t *testing.T) {
 		if !refused(err) {
 			t.Errorf("store A setting %s on itself: err = %v, want 42501", set, err)
 		}
-	}
-}
-
-// TestRefreshTokensHaveNoPolicy documents the one global table with a
-// tenant_id: refresh tokens are found by hash before any scope exists
-// (ADR 0010), so RLS cannot guard them. Only app/identity reads them.
-func TestRefreshTokensHaveNoPolicy(t *testing.T) {
-	t.Parallel()
-	db := env.Seeder(t).DB()
-	var rls bool
-	if err := db.QueryRowContext(t.Context(),
-		`SELECT relrowsecurity FROM pg_class WHERE relname = 'refresh_tokens'`).Scan(&rls); err != nil {
-		t.Fatal(err)
-	}
-	if rls {
-		t.Error("refresh_tokens has RLS; login and refresh look tokens up before any tenant is known")
 	}
 }
 

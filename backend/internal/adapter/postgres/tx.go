@@ -12,14 +12,16 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 )
 
-// setScopeSQL sets the four RLS settings transaction-local, in one round
-// trip. Every transaction sets all four, the unset ones to the empty
+// setScopeSQL sets the five RLS settings transaction-local, in one round
+// trip. Every transaction sets all five, the unset ones to the empty
 // string, so no transaction runs with a value it did not set; the 0005
-// helpers read the empty string as no scope (ADR 0009).
+// helpers read the empty string as no scope (ADR 0009), and
+// current_is_system and current_is_store (0017, 0021) read only 'on'.
 const setScopeSQL = `SELECT set_config('app.tenant_id', ?, true),
 	set_config('app.user_id', ?, true),
 	set_config('app.client_account_id', ?, true),
-	set_config('app.system', ?, true)`
+	set_config('app.system', ?, true),
+	set_config('app.store', ?, true)`
 
 // TxManager implements appshared.TxManager with GORM transactions on the
 // encomendo_app pool. It is what makes RLS see the caller: every transaction
@@ -108,7 +110,7 @@ func (m *TxManager) begin(ctx context.Context, scope appshared.Scope, fn func(ct
 	root := &txRoot{}
 	var fnErr error
 	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(setScopeSQL, setting(scope.TenantID), setting(scope.UserID), setting(scope.ClientAccountID), systemSetting(scope.System)).Error; err != nil {
+		if err := tx.Exec(setScopeSQL, setting(scope.TenantID), setting(scope.UserID), setting(scope.ClientAccountID), flagSetting(scope.System), flagSetting(scope.Store)).Error; err != nil {
 			return fmt.Errorf("set rls scope: %w", err)
 		}
 		fnErr = fn(context.WithValue(ctx, txKey{}, &txConn{db: tx, scope: scope, root: root}))
@@ -171,11 +173,12 @@ func setting(id scopeID) string {
 	return id.String()
 }
 
-// systemSetting is how the TxManager writes app.system: 'on' for the
-// system scope and the empty string otherwise, so a pooled connection never keeps it
-// (current_is_system, 0017).
-func systemSetting(system bool) string {
-	if system {
+// flagSetting is how the TxManager writes app.system and app.store: 'on'
+// for the system or store page scope and the empty string otherwise, so a
+// pooled connection never keeps either (current_is_system, 0017;
+// current_is_store, 0021).
+func flagSetting(on bool) string {
+	if on {
 		return "on"
 	}
 	return ""
