@@ -5,12 +5,13 @@
  * until the next action, in case the browser blocked the automatic opening),
  * "Copiar mensagem" and "Ver pedido de compra".
  */
-import type { ToBuySupplier } from '@encomendo/api'
+import type { RestockLine, ToBuySupplier } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { CardError, CopyStatus, Preview, SentOrder } from '../store'
+import RemoveRestockDialog from './RemoveRestockDialog.vue'
 import SupplierCard from './SupplierCard.vue'
 
 const props = defineProps<{
@@ -29,6 +30,12 @@ const props = defineProps<{
   truncated: boolean
   /** purchaseBeforeDeposit is "Liberar compras antes do sinal": it changes the hint of an empty list. */
   purchaseBeforeDeposit: boolean
+  /** removing is the restock line "Remover" asks about, or null. */
+  removing: RestockLine | null
+  removeBusy: boolean
+  removeError: string | null
+  /** removedNotice is "Removido de Compras.", or null. */
+  removedNotice: string | null
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +45,9 @@ const emit = defineEmits<{
   copy: [text: string, supplierId: string | null]
   openLink: []
   retry: []
+  askRemove: [line: RestockLine]
+  confirmRemove: []
+  cancelRemove: []
 }>()
 
 /** A refusal for a supplier whose card is gone (every item of it left the list) has no card to sit on: it shows at the top. */
@@ -100,6 +110,12 @@ function statusFor(supplierId: string): string | null {
       </div>
     </div>
     <p
+      v-if="removedNotice"
+      role="status"
+    >
+      {{ removedNotice }}
+    </p>
+    <p
       v-if="copyStatus && copyStatus.supplierId === null"
       role="status"
     >
@@ -119,6 +135,16 @@ function statusFor(supplierId: string): string | null {
       @toggle-preview="emit('togglePreview', supplier.supplierId)"
       @send="emit('send', supplier.supplierId)"
       @copy="(text) => emit('copy', text, supplier.supplierId)"
+      @remove="emit('askRemove', $event)"
+    />
+
+    <RemoveRestockDialog
+      v-if="removing"
+      :line="removing"
+      :error="removeError"
+      :busy="removeBusy"
+      @confirm="emit('confirmRemove')"
+      @close="emit('cancelRemove')"
     />
 
     <p

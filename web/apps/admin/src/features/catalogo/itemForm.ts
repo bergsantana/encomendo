@@ -28,6 +28,8 @@ export interface OptionDraft {
   id?: string
   name: string
   required: boolean
+  /** splitsStock is "Separa o estoque": each choice has its own count. It only counts on an item of origin Estoque. */
+  splitsStock: boolean
   choices: ChoiceDraft[]
 }
 
@@ -111,6 +113,7 @@ export function draftFromItem(item: Item): ItemDraft {
       id: option.id,
       name: option.name,
       required: option.required,
+      splitsStock: option.splitsStock === true,
       choices: option.choices.map((choice) => ({
         id: choice.id,
         label: choice.label,
@@ -176,6 +179,8 @@ export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
       ...(option.id === undefined ? {} : { id: option.id }),
       name: option.name.trim(),
       required: option.required,
+      // The API refuses "Separa o estoque" on any other origin, so an item moved away from Estoque sends false.
+      splitsStock: draft.sourcingMode === 'stock' && option.splitsStock,
       choices: option.choices.map((choice) => ({
         ...(choice.id === undefined ? {} : { id: choice.id }),
         label: choice.label.trim(),

@@ -9,6 +9,8 @@ type Schemas = components['schemas']
 export type ToReceive = Schemas['ToReceive']
 /** ToReceiveGroup is one pedido de compra of Receber itens ("C-0012 · {fornecedor}"). */
 export type ToReceiveGroup = Schemas['ToReceiveGroup']
+/** ToReceiveRestockLine is a line bought for the stock ("Para o estoque"); it names no order and is received by its `lineId`. */
+export type ToReceiveRestockLine = Schemas['ToReceiveRestockLine']
 /** ToReceiveLine is one line to receive; it carries no cost. A counter item has no `lineId`. */
 export type ToReceiveLine = Schemas['ToReceiveLine']
 /** ReceiptRequest is "Salvar recebimento": the entries with their checks, and the invoice photos. */

@@ -176,6 +176,7 @@ export type {
   ReceiptRequest,
   ToReceive,
   ToReceiveGroup,
+  ToReceiveRestockLine,
   ToReceiveLine,
 } from './receipts'
 export type {
@@ -188,6 +189,7 @@ export type {
   PromisedDateRequest,
   PurchaseChoice,
   PurchaseLine,
+  PurchaseRestockLine,
   PurchaseLineStatus,
   PurchasingNeed,
   PurchasingToday,
@@ -239,6 +241,7 @@ export {
   orderHistory,
   quoteOrder,
   recordPayment,
+  recordStockDefect,
   releaseOrder,
   sendTrackingLink,
   useBackupSupplier,
@@ -269,6 +272,8 @@ export type {
   Period,
   Quote,
   QuoteRequest,
+  StockDefectRequest,
+  StockState,
   TermsInput,
   Today,
   TrackingLink,

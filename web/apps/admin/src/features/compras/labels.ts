@@ -1,4 +1,4 @@
-import { ApiError, type NoticeReason, PhotoFileError, PhotoUploadError, type PurchaseChoice, type PurchaseLine, type PurchaseLineStatus, type SupplierOrderState } from '@encomendo/api'
+import { ApiError, type NoticeReason, PhotoFileError, PhotoUploadError, type PurchaseChoice, type PurchaseLine, type PurchaseLineStatus, type Receipt, type SupplierOrderState } from '@encomendo/api'
 import type { Phase } from '@encomendo/ui'
 
 import { errorMessage } from '../../errorMessage'
@@ -136,3 +136,46 @@ export function completedOrderMessage(orderNumber: string): string {
  * written like Compras' refusals; the list is read again with it.
  */
 export const receiveClosedMessage = 'Algum item já foi recebido ou o pedido dele foi entregue ou cancelado. A lista foi atualizada; confira e salve de novo.'
+
+/** forStockLabel is the badge of a line bought for the stock in Receber itens. */
+export const forStockLabel = 'Para o estoque'
+
+/** keepInStockMessage is the notice after "Guardar no estoque": "{qtd}× {item} guardado no estoque.". */
+export function keptInStockMessage(quantity: number, name: string): string {
+  return `${quantity}× ${name} guardado no estoque.`
+}
+
+/** enteredStockMessage is the notice after "Tudo certo" on a restock line. */
+export function enteredStockMessage(quantity: number, name: string): string {
+  return `${quantity}× ${name} entrou no estoque.`
+}
+
+/** restockBackToBuyMessage is the notice after "Com defeito" on a restock line. */
+export function restockBackToBuyMessage(name: string): string {
+  return `${name} voltou para Compras.`
+}
+
+/** removeRestockQuestion is the question before "Remover" on a restock line of A comprar. */
+export function removeRestockQuestion(quantity: number, name: string): string {
+  return `Remover ${quantity}× ${name} de Compras?`
+}
+
+/** restockRemoved is the notice after a restock line was removed from Compras. */
+export const restockRemoved = 'Removido de Compras.'
+
+/** stockBadge is the badge of a restock line in Compras, in place of "Pedido P-0231". */
+export const stockBadge = 'Estoque'
+
+/**
+ * receiptStockMessages are the lines a receipt says about the stock. A unit
+ * that went into the stock is "entrou no estoque" when it came from a restock
+ * line checked ok, and "guardado no estoque" otherwise (an item kept with
+ * "Guardar no estoque"); a defective restock line "voltou para Compras".
+ */
+export function receiptStockMessages(receipt: Pick<Receipt, 'restockEntries' | 'toStock'>): string[] {
+  const restock = receipt.restockEntries ?? []
+  const fromRestock = new Set(restock.filter((entry) => entry.check === 'ok').map((entry) => entry.stockItemId))
+  const entered = (receipt.toStock ?? []).map((unit) => (fromRestock.has(unit.stockItemId) ? enteredStockMessage(unit.quantity, unit.name) : keptInStockMessage(unit.quantity, unit.name)))
+  const back = restock.filter((entry) => entry.check === 'defective').map((entry) => restockBackToBuyMessage(entry.name))
+  return [...entered, ...back]
+}

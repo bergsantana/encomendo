@@ -1,4 +1,4 @@
-import type { Alert, HistoryEntry, Order, OrderPhase } from '@encomendo/api'
+import type { Alert, HistoryEntry, Order, OrderPhase, ProductionJobState } from '@encomendo/api'
 
 /** OrderItem is one item of an order as the order screen shows it. */
 export type OrderItem = Order['items'][number]
@@ -64,6 +64,32 @@ export function itemTone(status: ItemStatus): OrderPhase {
 export function sourcingLabel(mode: SourcingMode): string {
   const words: Record<SourcingMode, string> = { to_order: 'Sob encomenda', stock: 'Estoque', in_house: 'Produção própria' }
   return words[mode]
+}
+
+/** stockDefectReserved is the notice after "Registrar defeito" when another unit of the stock was reserved for the item. */
+export function stockDefectReserved(name: string): string {
+  return `${name}: uma unidade com defeito saiu do estoque. Outra foi reservada.`
+}
+
+/** stockDefectToBuy is the notice after "Registrar defeito" when the stock had no other unit, so the item went to Compras. */
+export function stockDefectToBuy(name: string): string {
+  return `${name}: uma unidade com defeito saiu do estoque. Sem estoque, o item foi para Compras.`
+}
+
+/** outOfStockLabel is the badge of a stock item the stock could not give when its order was released. */
+export const outOfStockLabel = 'Sem estoque'
+
+/** outOfStockHint says why an item shows "Sem estoque". */
+export const outOfStockHint = 'Não havia estoque quando o pedido foi liberado.'
+
+/**
+ * jobLabel is a production job's word in "Situação": "Na fila", the stage's
+ * name, or "Pronto". The stage names come from the store's own list.
+ */
+export function jobLabel(job: Pick<ProductionJobState, 'state' | 'stage'>): string {
+  if (job.state === 'queued') return 'Na fila'
+  if (job.state === 'done') return 'Pronto'
+  return job.stage?.name ?? 'Em produção'
 }
 
 /** handoverLabel is "Retirada na loja" or "Entrega". */

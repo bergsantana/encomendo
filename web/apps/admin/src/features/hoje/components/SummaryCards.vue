@@ -5,16 +5,25 @@
  * nothing here adds or compares them. "Entregas nos próximos 7 dias" opens
  * the plain list, because the order list has no delivery-window filter yet.
  * "Compras a enviar" is a fifth card, for the roles that buy: the items in "A
- * comprar", opening Compras.
+ * comprar", opening Compras. "Produção desta semana" is one more, for a store
+ * that uses Produção: the units started against the weekly capacity, opening
+ * Produção.
  */
-import type { Today } from '@encomendo/api'
+import type { ProductionToday, Today } from '@encomendo/api'
+import { computed } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
-defineProps<{
+import { weekUsed } from '../../producao/labels'
+
+const props = defineProps<{
   counts: Today['counts']
   /** toSend is the items in "A comprar", or null for a role that does not buy (no card). */
   toSend: number | null
+  /** production is this week's units, or null while the store does not use Produção (no card). */
+  production: ProductionToday | null
 }>()
+
+const columns = computed(() => 4 + (props.toSend === null ? 0 : 1) + (props.production === null ? 0 : 1))
 
 const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name: 'orders', query })
 </script>
@@ -22,7 +31,7 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
 <template>
   <ul
     class="cards"
-    :class="{ 'cards--five': toSend !== null }"
+    :style="{ '--cards': columns }"
   >
     <li>
       <RouterLink
@@ -69,20 +78,26 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
         <span class="value enc-number">{{ toSend }}</span>
       </RouterLink>
     </li>
+    <li v-if="production !== null">
+      <RouterLink
+        class="card"
+        :to="{ name: 'production' }"
+      >
+        <span class="label">Produção desta semana</span>{{ ' ' }}
+        <span class="value value--text enc-number">{{ weekUsed(production.startedThisWeek ?? 0, production.capacity ?? null) }}</span>
+      </RouterLink>
+    </li>
   </ul>
 </template>
 
 <style scoped>
 .cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cards, 4), minmax(0, 1fr));
   gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.cards--five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .card {
   display: flex;
@@ -104,11 +119,15 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
   font-size: 28px;
   line-height: 32px;
 }
+/* A sentence such as "12 de 40 unidades" is smaller than a count. */
+.value--text {
+  font-size: 18px;
+  line-height: 32px;
+}
 
 /* Phone: two cards a row, each a thumb-sized target. */
 @media (max-width: 640px) {
-  .cards,
-  .cards--five {
+  .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .card {

@@ -31,12 +31,13 @@ import PaymentDialog from '../components/PaymentDialog.vue'
 import PaymentsPanel from '../components/PaymentsPanel.vue'
 import ReasonDialog from '../components/ReasonDialog.vue'
 import ReleaseDialog from '../components/ReleaseDialog.vue'
+import StockDefectDialog from '../components/StockDefectDialog.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
 import type { Handover } from '../labels'
 import { useOrderStore } from '../orderStore'
 
 const store = useOrderStore()
-const { order, purchases, loading, loadError, timeZone, busy, notice, whatsappUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
+const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
   storeToRefs(store)
 const canWrite = usePermission('order:write')
 const canManage = usePermission('order:manage')
@@ -54,7 +55,7 @@ watch(orderId, (id) => id !== '' && void store.open(id))
 // A conflict leaves the dialog's stale form behind: close it, so "Recarregar" above is the way out.
 watch(conflict, (stale) => stale && close())
 
-type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover'
+type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect'
 const dialog = ref<Dialog | null>(null)
 const target = ref<string | null>(null)
 
@@ -97,6 +98,7 @@ const canRelease = computed(() => {
 })
 
 const voidedPayment = computed(() => order.value?.payments.find((payment) => payment.id === target.value))
+const defectItem = computed(() => order.value?.items.find((item) => item.id === target.value))
 const movingTo = computed(() => order.value?.moves.find((move) => move.key === target.value))
 
 /** advance asks how the order was handed over before the move that hands it over; every other move goes at once. */
@@ -222,6 +224,10 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :purchases="purchases"
         :can-buy="canBuy"
         :can-receive="canReceive"
+        :can-defect="open && canManage"
+        :production="production"
+        :jobs="jobs"
+        @defect="show('defect', $event)"
         @move="(itemId, to, check) => store.moveItem(itemId, to, check)"
       />
       <AdvanceButtons
@@ -267,6 +273,14 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :error="dialogError"
         :busy="busy"
         @submit="(reason) => done(store.annul(voidedPayment?.id ?? '', reason))"
+        @close="close"
+      />
+      <StockDefectDialog
+        v-if="dialog === 'defect' && defectItem"
+        :name="defectItem.name"
+        :error="dialogError"
+        :busy="busy"
+        @submit="(note) => done(store.recordDefect(defectItem?.id ?? '', note))"
         @close="close"
       />
       <ReleaseDialog

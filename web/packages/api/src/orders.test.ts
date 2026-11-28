@@ -15,6 +15,7 @@ import {
   getToday,
   listOrders,
   moveOrderItem,
+  recordStockDefect,
   orderHistory,
   quoteOrder,
   recordPayment,
@@ -223,6 +224,13 @@ describe('one order', () => {
     expect(at(cancel).body).toEqual({ reason: 'Desistiu', version: 2 })
     expect(at(move).body).toEqual({ to: 'received', check: 'ok', version: 2 })
     expect(at(backup).body).toEqual({ version: 2 })
+  })
+
+  it('records a defect on a reserved item with the note and the version read', async () => {
+    const seen = record('post', `/orders/${orderId}/items/${itemId}/stock-defect`, order)
+
+    await expect(recordStockDefect(client, orderId, itemId, { note: 'Veio rachada', version: 3 })).resolves.toEqual(order)
+    expect(at(seen).body).toEqual({ note: 'Veio rachada', version: 3 })
   })
 
   it('voids a payment with the reason', async () => {

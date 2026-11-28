@@ -5,14 +5,18 @@
  * order. The sentence depends on the kind; the days and the amount are the
  * server's. Entries for a late or at-risk item carry the same alert tag the
  * order list shows. Purchasing's entries, for the roles that buy, come first
- * in the order the server sent them and each opens Compras.
+ * in the order the server sent them and each opens Compras. For the Dono and
+ * Admin with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})."
+ * comes last: it opens Estoque on "Estoque baixo", and "Repor estoque" next to
+ * it opens that item's restock sheet there.
  */
-import type { PurchasingNeed, Today } from '@encomendo/api'
+import type { PurchasingNeed, StockItem, Today } from '@encomendo/api'
 import { computed } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
 import { formatDays, formatMoney } from '../../../format'
 import AlertBadge from '../../../components/AlertBadge.vue'
+import { stockName } from '../../estoque/labels'
 
 type Need = Today['needsYou'][number]
 
@@ -20,6 +24,8 @@ const props = defineProps<{
   needs: readonly Need[]
   /** purchasing is Compras' entries: notices first, then pedidos de compra with no promised date, then items to send. */
   purchasing: readonly PurchasingNeed[]
+  /** lowStock are the items de estoque below their minimum; empty for a role that does not change the stock. */
+  lowStock: readonly StockItem[]
 }>()
 
 /** sentence is the product's wording for a need (docs/product/design-document.md, Hoje). */
@@ -55,7 +61,12 @@ function purchasingTarget(need: PurchasingNeed): RouteLocationRaw {
   return need.kind === 'no_promised_date' ? { name: 'supplier-order', params: { supplierOrderId: need.supplierOrderId } } : { name: 'purchasing' }
 }
 
-const empty = computed(() => props.needs.length === 0 && props.purchasing.length === 0)
+/** lowStockSentence is "Estoque baixo: Camiseta · Tamanho: M (2 de 5)."; the numbers are the server's. */
+function lowStockSentence(item: StockItem): string {
+  return `Estoque baixo: ${stockName(item)} (${item.available} de ${item.minQuantity ?? 0}).`
+}
+
+const empty = computed(() => props.needs.length === 0 && props.purchasing.length === 0 && props.lowStock.length === 0)
 </script>
 
 <template>
@@ -108,6 +119,25 @@ const empty = computed(() => props.needs.length === 0 && props.purchasing.length
           </span>
         </RouterLink>
       </li>
+      <li
+        v-for="item in lowStock"
+        :key="`low-${item.id}`"
+        class="stock"
+      >
+        <RouterLink
+          class="entry"
+          :to="{ name: 'stock', query: { filter: 'low' } }"
+        >
+          <span class="what">{{ lowStockSentence(item) }}</span>
+        </RouterLink>
+        <RouterLink
+          class="restock"
+          :to="{ name: 'stock', query: { filter: 'low', repor: item.id } }"
+          :aria-label="`Repor estoque: ${stockName(item)}`"
+        >
+          Repor estoque
+        </RouterLink>
+      </li>
     </ul>
   </section>
 </template>
@@ -143,6 +173,30 @@ h2 {
   padding: 8px 0;
   border-bottom: 1px solid var(--enc-hairline);
   color: var(--enc-ink);
+  text-decoration: none;
+}
+.stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  border-bottom: 1px solid var(--enc-hairline);
+}
+.stock .entry {
+  flex: 1 1 auto;
+  border-bottom: 0;
+}
+.restock {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--enc-control-height, 32px);
+  padding: 0 14px;
+  border: 1px solid var(--enc-secondary-border);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  color: var(--enc-ink);
+  font-weight: 600;
   text-decoration: none;
 }
 .who {

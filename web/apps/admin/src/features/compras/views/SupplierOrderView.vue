@@ -196,7 +196,10 @@ async function done(write: Promise<boolean>): Promise<void> {
         <h2 id="supplier-order-items">
           Itens
         </h2>
-        <SupplierOrderLines :lines="detail.lines" />
+        <SupplierOrderLines
+          :lines="detail.lines"
+          :restock-lines="detail.restockLines ?? []"
+        />
       </section>
 
       <PromisedDateDialog

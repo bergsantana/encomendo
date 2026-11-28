@@ -6,15 +6,20 @@
  * and numbers when it saves.
  */
 import { BaseButton, BaseInput } from '@encomendo/ui'
+import { useId } from 'vue'
 
 import type { ChoiceDraft, OptionDraft } from '../itemForm'
 
 defineProps<{
   /** canWrite shows the buttons that add and remove; without it the options only show. */
   canWrite: boolean
+  /** stock is whether the item's Origem is Estoque, the only origin whose options may split the stock. */
+  stock: boolean
   /** errors are the messages next to the fields, by key such as `options.0.name`. */
   errors: Readonly<Record<string, string>>
 }>()
+
+const hintId = useId()
 
 const options = defineModel<OptionDraft[]>({ required: true })
 
@@ -32,8 +37,12 @@ function setRequired(index: number, event: Event): void {
   if (event.target instanceof HTMLInputElement) patchOption(index, { required: event.target.checked })
 }
 
+function setSplits(index: number, event: Event): void {
+  if (event.target instanceof HTMLInputElement) patchOption(index, { splitsStock: event.target.checked })
+}
+
 function addOption(): void {
-  options.value = [...options.value, { name: '', required: false, choices: [{ label: '', extraPrice: '', extraDays: '' }] }]
+  options.value = [...options.value, { name: '', required: false, splitsStock: false, choices: [{ label: '', extraPrice: '', extraDays: '' }] }]
 }
 
 function addChoice(index: number): void {
@@ -77,6 +86,30 @@ function removeChoice(index: number, choiceIndex: number): void {
         >
         Obrigatória
       </label>
+      <template v-if="stock">
+        <label class="enc-check">
+          <input
+            type="checkbox"
+            :checked="option.splitsStock"
+            :disabled="!canWrite"
+            :aria-describedby="`${hintId}-${index}`"
+            @change="(event) => setSplits(index, event)"
+          >
+          Separa o estoque
+        </label>
+        <p
+          :id="`${hintId}-${index}`"
+          class="hint"
+        >
+          Cada escolha tem sua própria contagem, como tamanho ou cor. Deixe desmarcado para opções como gravação.
+        </p>
+      </template>
+      <p
+        v-else
+        class="hint"
+      >
+        Separa o estoque só vale para itens de Estoque.
+      </p>
       <p
         v-if="errors[`options.${index}.choices`]"
         class="error"

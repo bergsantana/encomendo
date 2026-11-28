@@ -361,7 +361,7 @@ describe('the item form', () => {
         mainSupplier: { supplierId: couros.id, leadDays: 12 },
         backupSupplier: null,
         attributeValueIds: [serveEm.values[0]?.id],
-        options: [{ name: 'Cor da costura', required: false, choices: [{ label: 'Vermelha', extraPriceCents: 5000, extraDays: 2 }] }],
+        options: [{ name: 'Cor da costura', required: false, splitsStock: false, choices: [{ label: 'Vermelha', extraPriceCents: 5000, extraDays: 2 }] }],
         published: false,
       },
     ])
@@ -1292,5 +1292,87 @@ describe('archiving and restoring with edits not saved', () => {
     await flushPromises()
 
     expect(restored).toEqual([{ version: 3 }])
+  })
+})
+
+describe('"Separa o estoque" on the options of an Estoque item', () => {
+  const putBodies: Record<string, unknown>[] = []
+  const stockOptions = [
+    { id: '0190f3c4-5e1a-7b2c-8d3e-00000000d001', name: 'Tamanho', required: true, splitsStock: true, choices: [{ id: '0190f3c4-5e1a-7b2c-8d3e-00000000d002', label: 'M', extraPrice: brl(0), extraDays: 0 }] },
+    { id: '0190f3c4-5e1a-7b2c-8d3e-00000000d003', name: 'Gravação', required: false, splitsStock: false, choices: [{ id: '0190f3c4-5e1a-7b2c-8d3e-00000000d004', label: 'Nome', extraPrice: brl(1500), extraDays: 1 }] },
+  ]
+
+  beforeEach(() => {
+    putBodies.length = 0
+    signedInAs('admin', writer)
+    serve({ settings: settings({ stockEnabled: true }) })
+    server.use(
+      http.get(`*/api/v1/admin/catalog/items/${bancoId}`, () => HttpResponse.json(item({ sourcingMode: 'stock', options: stockOptions }))),
+      http.put(`*/api/v1/admin/catalog/items/${bancoId}`, async ({ request }) => {
+        putBodies.push((await request.json()) as Record<string, unknown>)
+        return HttpResponse.json(item({ sourcingMode: 'stock', options: stockOptions }))
+      }),
+    )
+  })
+
+  it('shows the box and its hint on each option, checked where the stock is split', async () => {
+    const { wrapper } = await openCatalog()
+    const drawer = await openItem(wrapper)
+
+    const boxes = drawer.findAll('label').filter((label) => label.text() === 'Separa o estoque')
+    expect(boxes).toHaveLength(2)
+    expect(boxes.map((label) => (label.get('input').element as HTMLInputElement).checked)).toEqual([true, false])
+    expect(drawer.text()).toContain('Cada escolha tem sua própria contagem, como tamanho ou cor. Deixe desmarcado para opções como gravação.')
+    const described = boxes[0]?.get('input').attributes('aria-describedby')
+    expect(drawer.get(`#${CSS.escape(described ?? '')}`).text()).toContain('Cada escolha tem sua própria contagem')
+    expect(drawer.text()).not.toContain('Separa o estoque só vale para itens de Estoque.')
+  })
+
+  it('sends the box as the person left it', async () => {
+    const { wrapper } = await openCatalog()
+    const drawer = await openItem(wrapper)
+
+    await drawer.findAll('label').filter((label) => label.text() === 'Separa o estoque')[1]?.get('input').setValue(true)
+    await drawer.get('form').trigger('submit')
+    await flushPromises()
+
+    expect((putBodies[0]?.options as { splitsStock: boolean }[]).map((option) => option.splitsStock)).toEqual([true, true])
+  })
+
+  it('sends false for every option once the origin changes away from Estoque, and says the box only counts for Estoque', async () => {
+    const { wrapper } = await openCatalog()
+    const drawer = await openItem(wrapper)
+
+    await field(drawer, 'Origem').setValue('to_order')
+
+    expect(drawer.findAll('label').filter((label) => label.text() === 'Separa o estoque')).toHaveLength(0)
+    expect(drawer.text().match(/Separa o estoque só vale para itens de Estoque\./g)).toHaveLength(2)
+    await drawer.get('form').trigger('submit')
+    await flushPromises()
+
+    expect((putBodies[0]?.options as { splitsStock: boolean }[]).map((option) => option.splitsStock)).toEqual([false, false])
+  })
+
+  it('shows the box again, as it was, when the origin goes back to Estoque', async () => {
+    const { wrapper } = await openCatalog()
+    const drawer = await openItem(wrapper)
+
+    await field(drawer, 'Origem').setValue('to_order')
+    await field(drawer, 'Origem').setValue('stock')
+
+    const boxes = drawer.findAll('label').filter((label) => label.text() === 'Separa o estoque')
+    expect(boxes.map((label) => (label.get('input').element as HTMLInputElement).checked)).toEqual([true, false])
+  })
+
+  it('shows the box in a new option of an Estoque item, unchecked', async () => {
+    const { wrapper } = await openCatalog()
+    await button(wrapper, 'Novo item').trigger('click')
+    const drawer = wrapper.get('[role=dialog]')
+    await field(drawer, 'Origem').setValue('stock')
+
+    await button(drawer, 'Nova opção').trigger('click')
+
+    const box = drawer.findAll('label').find((label) => label.text() === 'Separa o estoque')
+    expect((box?.get('input').element as HTMLInputElement).checked).toBe(false)
   })
 })

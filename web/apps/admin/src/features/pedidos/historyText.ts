@@ -23,7 +23,7 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
     case 'status':
       return `${who} moveu para ${entry.to?.label ?? ''}`.trim()
     case 'item':
-      return purchasingMove(who, entry, items) ?? `${who} marcou ${entry.itemName ?? 'um item'}${itemMove(entry, items)}`
+      return purchasingMove(who, entry, items) ?? boardOrStockMove(who, entry, items) ?? `${who} marcou ${entry.itemName ?? 'um item'}${itemMove(entry, items)}`
     case 'backup_supplier':
       return `${who} usou o fornecedor reserva em ${entry.itemName ?? 'um item'}`
     case 'payment':
@@ -75,6 +75,29 @@ function stockOrProduction(who: string, entry: HistoryEntry, kind: M6Kind): stri
       return unreachable
     }
   }
+}
+
+/**
+ * boardOrStockMove words the moves of milestone 6 that read differently from
+ * a plain "marcou … como": a stock item installed ("instalada (estoque)"), and
+ * the board's moves of an in-house item (an entry with a `stage`, or a move
+ * back to "Na fila"): "iniciou a produção de", "marcou … como pronto",
+ * "marcou … com defeito: {nota}" and "voltou … para {etapa}". It is null for
+ * any other move. A board move that goes forward between stages is the
+ * `production_stage` kind, not this one.
+ */
+function boardOrStockMove(who: string, entry: HistoryEntry, items: Order['items']): string | null {
+  if (entry.itemTo === undefined) return null
+  const item = entry.itemName ?? 'um item'
+  const mode = items.find((candidate) => candidate.id === entry.itemId)?.sourcingMode ?? 'to_order'
+  if (mode === 'stock') return entry.itemTo === 'installed' ? `${who} marcou ${item} como instalada (estoque)` : null
+  if (mode !== 'in_house' || (entry.stage === undefined && entry.itemTo !== 'planned')) return null
+  if (entry.itemTo === 'planned') return `${who} voltou ${item} para Na fila`
+  if (entry.itemTo === 'ready') return `${who} marcou ${item} como pronto`
+  if (entry.itemTo !== 'in_production') return null
+  if (entry.check === 'defective') return `${who} marcou ${item} com defeito${entry.reason ? `: ${entry.reason}` : ''}`
+  if (entry.itemFrom === 'planned') return `${who} iniciou a produção de ${item}`
+  return `${who} voltou ${item} para ${entry.stage ?? ''}`.trim()
 }
 
 function itemMove(entry: HistoryEntry, items: Order['items']): string {

@@ -1,10 +1,11 @@
-import { ApiError, getToday, type PurchasingToday, purchasingToday, type Today } from '@encomendo/api'
+import { ApiError, getToday, inventoryToday, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 
 import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
 import { useSessionStore } from '../../stores/session'
+import { useStoreFeaturesStore } from '../../stores/storeFeatures'
 
 /**
  * useHojeStore backs Hoje: the answer of GET /today as the server built it
@@ -12,17 +13,27 @@ import { useSessionStore } from '../../stores/session'
  * Nothing is counted or sorted here, so the screen can never disagree with
  * the server or with the Android shell. The roles that buy (`purchase:write`)
  * also read what purchasing needs today ("Compras a enviar" and its entries
- * of "Precisa de você"); the other roles never call that endpoint.
+ * of "Precisa de você"); the other roles never call that endpoint. With
+ * Produção on, every role also sees "Produção desta semana"; with Estoque on,
+ * the Dono and Admin (`inventory:adjust`) see the items below their minimum in
+ * "Precisa de você". Both are the server's answer, read only for a store that
+ * uses them.
  */
 export const useHojeStore = defineStore('hoje', () => {
   const session = useSessionStore()
+  const features = useStoreFeaturesStore()
   const today = shallowRef<Today | null>(null)
   /** purchasing is Compras' part of Hoje, or null for a role that does not buy or when it could not be read. */
   const purchasing = shallowRef<PurchasingToday | null>(null)
+  /** production is "Produção desta semana", or null when the store does not use Produção or it could not be read. */
+  const production = shallowRef<ProductionToday | null>(null)
+  /** lowStock are the items de estoque below their minimum ("Estoque baixo"), for the roles that change the stock. */
+  const lowStock = shallowRef<StockItem[]>([])
   const loading = ref(false)
   /** loadError is why the last read failed; the screen then offers "Tentar de novo". */
   const loadError = ref<string | null>(null)
   let read = 0
+  let extrasRead = 0
 
   /** readPurchasing reads Compras' part of Hoje; Hoje works without it, so a failed read leaves it out and says nothing. */
   async function readPurchasing(): Promise<PurchasingToday | null> {
@@ -36,6 +47,43 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
+  /** readProduction reads "Produção desta semana"; Hoje works without it, so a failed read leaves it out. */
+  async function readProduction(): Promise<ProductionToday | null> {
+    if (!features.productionEnabled) return null
+    try {
+      const answer = await productionToday(api)
+      return answer.enabled ? answer : null
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return null
+    }
+  }
+
+  /** readLowStock reads the items below their minimum; only `inventory:adjust` calls it, and only with Estoque on. */
+  async function readLowStock(): Promise<StockItem[]> {
+    if (!features.stockEnabled || !session.can('inventory:adjust')) return []
+    try {
+      return (await inventoryToday(api)).low
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return []
+    }
+  }
+
+  /**
+   * refreshExtras reads Produção's and Estoque's parts again. The screen calls
+   * it when the store's settings arrive after Hoje opened, so the cards do not
+   * wait for the next visit.
+   */
+  async function refreshExtras(): Promise<void> {
+    const mine = ++extrasRead
+    const [made, low] = await Promise.all([readProduction(), readLowStock()])
+    // A newer read started meanwhile, perhaps with the settings known: its answer is the one to show.
+    if (mine !== extrasRead) return
+    production.value = made
+    lowStock.value = low
+  }
+
   /** open reads Hoje again. A slower, older read never replaces a newer one. */
   async function open(): Promise<void> {
     const mine = ++read
@@ -47,6 +95,8 @@ export const useHojeStore = defineStore('hoje', () => {
         today.value = answer
         purchasing.value = purchases
       }
+      // After the day itself, so the store's settings have had their chance to arrive first.
+      await refreshExtras()
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
       if (mine === read) loadError.value = errorMessage(failure)
@@ -55,5 +105,5 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
-  return { today, purchasing, loading, loadError, open }
+  return { today, purchasing, production, lowStock, loading, loadError, open, refreshExtras }
 })

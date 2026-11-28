@@ -271,6 +271,7 @@ defineExpose({
         <OptionsEditor
           v-model="draft.options"
           :can-write="canWrite"
+          :stock="draft.sourcingMode === 'stock'"
           :errors="fieldErrors"
         />
       </fieldset>

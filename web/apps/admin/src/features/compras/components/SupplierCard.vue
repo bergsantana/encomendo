@@ -7,14 +7,14 @@
  * sent it, which is the owner's alone. Nothing here is worked out: the
  * message, the dates and the costs are the API's.
  */
-import type { ToBuySupplier } from '@encomendo/api'
+import type { RestockLine, ToBuySupplier } from '@encomendo/api'
 import { BaseButton, StatusBadge } from '@encomendo/ui'
 import { computed, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { formatCivilDate, formatMoney } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
-import { choicesText, itemsCount } from '../labels'
+import { choicesText, itemsCount, stockBadge } from '../labels'
 import type { Preview } from '../store'
 
 const props = defineProps<{
@@ -36,10 +36,14 @@ const emit = defineEmits<{
   togglePreview: []
   send: []
   copy: [text: string]
+  remove: [line: RestockLine]
 }>()
 
 const headingId = useId()
-const pickedCount = computed(() => props.supplier.items.filter((item) => !props.unchecked.has(item.orderItemId)).length)
+const restockLines = computed(() => props.supplier.restockLines ?? [])
+const pickedCount = computed(
+  () => props.supplier.items.filter((item) => !props.unchecked.has(item.orderItemId)).length + restockLines.value.filter((line) => !props.unchecked.has(line.lineId)).length,
+)
 </script>
 
 <template>
@@ -58,7 +62,7 @@ const pickedCount = computed(() => props.supplier.items.filter((item) => !props.
         {{ formatWhatsapp(supplier.whatsappPhone) }}
       </p>
       <p class="muted">
-        {{ itemsCount(supplier.items.length) }}
+        {{ itemsCount(supplier.items.length + restockLines.length) }}
       </p>
     </header>
 
@@ -105,6 +109,43 @@ const pickedCount = computed(() => props.supplier.items.filter((item) => !props.
         >
           Custo (por unidade) <span class="enc-number">{{ formatMoney(item.cost.cents, item.cost.currency) }}</span>
         </p>
+      </li>
+      <li
+        v-for="line in restockLines"
+        :key="line.lineId"
+        class="line"
+      >
+        <label class="enc-check">
+          <input
+            type="checkbox"
+            :checked="!unchecked.has(line.lineId)"
+            @change="emit('pick', line.lineId, ($event.target as HTMLInputElement).checked)"
+          >
+          <span class="enc-number">{{ line.quantity }}× {{ line.name }}</span>
+        </label>
+        <StatusBadge
+          :label="stockBadge"
+          phase="sourcing"
+        />
+        <p
+          v-if="line.choices.length > 0"
+          class="muted"
+        >
+          {{ choicesText(line.choices) }}
+        </p>
+        <p
+          v-if="line.cost"
+          class="muted"
+        >
+          Custo (por unidade) <span class="enc-number">{{ formatMoney(line.cost.cents, line.cost.currency) }}</span>
+        </p>
+        <BaseButton
+          class="remove"
+          :aria-label="`Remover ${line.quantity}× ${line.name}`"
+          @click="emit('remove', line)"
+        >
+          Remover
+        </BaseButton>
       </li>
     </ul>
 
@@ -218,6 +259,9 @@ h2 {
   flex-basis: 100%;
   padding-left: 24px;
 }
+.remove {
+  margin-left: 24px;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -264,6 +308,9 @@ pre {
   }
   .line .muted {
     padding-left: 32px;
+  }
+  .remove {
+    margin-left: 32px;
   }
   .line a {
     display: inline-flex;

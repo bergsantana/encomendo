@@ -27,3 +27,34 @@ describe('an item reserved from stock', () => {
     expect(itemTone('reserved')).toBe('ready')
   })
 })
+
+describe('the board and stock moves of an item (ADR 0032)', () => {
+  const stockId = '0190f3c4-5e1a-7b2c-8d3e-0000000000a1'
+  const houseId = '0190f3c4-5e1a-7b2c-8d3e-0000000000a2'
+  const items = [
+    { id: stockId, sourcingMode: 'stock' },
+    { id: houseId, sourcingMode: 'in_house' },
+  ] as unknown as Parameters<typeof historyText>[1]
+
+  it.each<[string, HistoryEntry, string]>([
+    ['a stock item installed', { kind: 'item', at, by: ana, itemId: stockId, itemName: 'Dobradiça', itemFrom: 'reserved', itemTo: 'installed' }, 'Ana marcou Dobradiça como instalada (estoque)'],
+    ['a start on the board', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'planned', itemTo: 'in_production', stage: 'Corte' }, 'Ana iniciou a produção de Armário'],
+    ['a job made ready', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'ready', stage: 'Pintura', check: 'ok' }, 'Ana marcou Armário como pronto'],
+    ['a defect at the last stage', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'in_production', stage: 'Corte', check: 'defective', reason: 'Rachou' }, 'Ana marcou Armário com defeito: Rachou'],
+    ['a defect with no note', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'in_production', stage: 'Corte', check: 'defective' }, 'Ana marcou Armário com defeito'],
+    ['a move back to a stage', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'ready', itemTo: 'in_production', stage: 'Pintura' }, 'Ana voltou Armário para Pintura'],
+    ['a move back to the queue', { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'in_production', itemTo: 'planned' }, 'Ana voltou Armário para Na fila'],
+  ])('words %s', (_, entry, text) => {
+    expect(historyText(entry, items)).toBe(text)
+  })
+
+  it('keeps the plain wording of an in-house move the order screen made with Produção off', () => {
+    const entry: HistoryEntry = { kind: 'item', at, by: ana, itemId: houseId, itemName: 'Armário', itemFrom: 'planned', itemTo: 'in_production' }
+    expect(historyText(entry, items)).toBe('Ana marcou Armário como em produção')
+  })
+
+  it('keeps the plain wording of a bought item installed', () => {
+    const entry: HistoryEntry = { kind: 'item', at, by: ana, itemId: 'other', itemName: 'Banco', itemFrom: 'received', itemTo: 'installed' }
+    expect(historyText(entry, items)).toBe('Ana marcou Banco como instalada')
+  })
+})
