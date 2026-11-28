@@ -61,11 +61,11 @@ func TestRevokeFamily_DuringARotationAlsoDenylistsTheRotatedAccessToken(t *testi
 		<-rotated
 		var jtis []shared.ID
 		err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
-			if _, err := h.Refresh.LockFamily(ctx, fam.ID); err != nil { // waits for the rotation
+			if _, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, fam.ID); err != nil { // waits for the rotation
 				return err
 			}
 			var err error
-			jtis, err = h.Refresh.RevokeFamily(ctx, fam.ID, now.Add(time.Second), now.Add(-time.Hour))
+			jtis, err = h.Refresh.RevokeFamily(ctx, shared.AudienceBackoffice, fam.ID, now.Add(time.Second), now.Add(-time.Hour))
 			return err
 		})
 		revokeErr <- err
@@ -73,16 +73,16 @@ func TestRevokeFamily_DuringARotationAlsoDenylistsTheRotatedAccessToken(t *testi
 	}()
 
 	err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
-		if _, err := h.Refresh.LockFamily(ctx, fam.ID); err != nil {
+		if _, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, fam.ID); err != nil {
 			return err
 		}
-		if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, first.ID, now); err != nil || !won {
+		if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, first.ID, now); err != nil || !won {
 			t.Errorf("MarkRefreshTokenUsed = %v, %v", won, err)
 		}
-		if err := h.Refresh.InsertRefreshToken(ctx, next); err != nil {
+		if err := h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, next); err != nil {
 			return err
 		}
-		if err := h.Refresh.SetSuccessor(ctx, first.ID, next.ID); err != nil {
+		if err := h.Refresh.SetSuccessor(ctx, shared.AudienceBackoffice, first.ID, next.ID); err != nil {
 			return err
 		}
 		close(rotated)
@@ -117,7 +117,7 @@ func login(t *testing.T, h identityports.RefreshHarness, user shared.UserID, cre
 		if err := h.Refresh.CreateFamily(ctx, fam); err != nil {
 			return err
 		}
-		return h.Refresh.InsertRefreshToken(ctx, tok)
+		return h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, tok)
 	}); err != nil {
 		t.Fatal(err)
 	}

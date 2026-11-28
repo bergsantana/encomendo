@@ -234,7 +234,7 @@ The store page is the first scope anyone on the internet gets, for any store the
     - a ceiling of 50 per email from any IP, so one attacker can't lock the real owner out for a day.
   - Stored in `client_login_codes` as an HMAC keyed by the server's code key over email and code.
   - Asking for a code always answers `202`, at the same speed, so no account can be found by email.
-  - **The residue.** `google_needs_email_code` tells whoever holds a valid Google ID token for an email (nonce, audience and `email_verified` checked) that the email has an account. Only that person learns it, and the code it sends counts against the email's limit.
+  - **No residue left (amended in 7.6).** `google_needs_email_code` answers every email Google doesn't vouch for, with or without an account, so it tells no one whether the email has one. The code it sends counts against the email's limit.
 - **Google.**
   - Google Identity Services accepts no wildcard JavaScript origin, so the Google button renders only on `conta.{base}`.
   - On a store page, "Continuar com o Google" opens `conta.{base}/entrar?volta={store page URL}`. That page signs in and returns. The shared client cookie then gives the store page its session on its next refresh.
@@ -251,8 +251,8 @@ The store page is the first scope anyone on the internet gets, for any store the
     - `email_verified`.
   - The account is found by Google `sub`. With no Google identity yet:
     - **A trusted email links.** An email Google vouches for (`@gmail.com`, or a token with an `hd` claim) that already has an email identity links to that account.
-    - **Any other email asks for a code first.** It needs one email code before linking: the answer is `google_needs_email_code`, and a code is sent to that email.
-    - Otherwise a new account gets both identities.
+    - **Any other email asks for a code first**, whether or not it has an account (security review of 7.6). It needs one email code before anything is linked or created: the answer is `google_needs_email_code`, and a code is sent to that email. Without the code, whoever holds a Google account on an address they no longer control (an old work or ISP mailbox) could sign up first and own the real owner's account from then on.
+    - A trusted email with no account gets a new account with both identities; an untrusted one gets it from `verifyClientEmailCode` with the `googleLink`.
   - The `googleLink` that finishes the linking is an opaque, single-use server token held 10 minutes. It is bound to the Google account and to the email, and is never the Google account's id. Otherwise anyone could verify their own email while naming someone else's Google account (security review of 7.1).
   - Dev and tests verify against a fake JWKS (ADR 0023).
 - **Session.**

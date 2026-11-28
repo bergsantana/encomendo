@@ -33,6 +33,41 @@ func fakeRefresh(t *testing.T) RefreshHarness {
 	return RefreshHarness{UsersHarness: h, Refresh: store, ResetCodes: store, Now: start, Tenant: shared.TenantID(h.NewID())}
 }
 
+func fakeClient(*testing.T) ClientHarness {
+	ids := sharedfake.NewIDs(sharedfake.NewClock(start))
+	var n atomic.Int64
+	return ClientHarness{
+		Accounts: fake.NewClientAccounts(), Codes: fake.NewLoginCodes(), Tx: sharedfake.NewTxManager(),
+		NewEmail: func(*testing.T) string { return fmt.Sprintf("cliente%d@ex.com", n.Add(1)) },
+		NewID:    ids.NewID, Now: start,
+	}
+}
+
+func fakeClientRefresh(t *testing.T) ClientRefreshHarness {
+	h := fakeRefresh(t)
+	return ClientRefreshHarness{
+		RefreshHarness:   h,
+		NewClientAccount: func(*testing.T) shared.ClientAccountID { return shared.ClientAccountID(h.NewID()) },
+	}
+}
+
+func TestFakeClientAccounts_Contract(t *testing.T) { RunClientAccountsContract(t, fakeClient) }
+
+func TestFakeLoginCodes_Contract(t *testing.T) { RunLoginCodesContract(t, fakeClient) }
+
+func TestFakeClientRefresh_Contract(t *testing.T) { RunClientRefreshContract(t, fakeClientRefresh) }
+
+func TestFakeOneTimeTokens_Contract(t *testing.T) {
+	RunOneTimeTokensContract(t, func(*testing.T) OneTimeHarness {
+		clock := sharedfake.NewClock(start)
+		return OneTimeHarness{
+			Tokens: fake.NewOneTimeTokens(clock),
+			Wait:   func(_ *testing.T, d time.Duration) { clock.Advance(d) },
+			NewID:  sharedfake.NewIDs(clock).NewID,
+		}
+	})
+}
+
 func TestFakeUsers_Contract(t *testing.T) { RunUsersContract(t, fakeUsers) }
 
 func TestFakeRefreshTokens_Contract(t *testing.T) { RunRefreshTokensContract(t, fakeRefresh) }

@@ -49,6 +49,27 @@ func TestClientAccount_Rename(t *testing.T) {
 	}
 }
 
+func TestRestoreClientAccount(t *testing.T) {
+	t.Parallel()
+
+	a, err := RestoreClientAccount(ClientAccountRecord{ID: accountID, Name: "Bruno", Version: 4})
+	if err != nil || a.ID() != accountID || a.Name() != "Bruno" || a.Version() != 4 {
+		t.Fatalf("restored = %+v, %v", a, err)
+	}
+	if a, err := RestoreClientAccount(ClientAccountRecord{ID: accountID, Version: 1}); err != nil || a.Name() != "" {
+		t.Errorf("no name: %+v, %v", a, err)
+	}
+	for name, r := range map[string]ClientAccountRecord{
+		"zero id":   {Name: "Bruno", Version: 1},
+		"version 0": {ID: accountID, Version: 0},
+		"bad name":  {ID: accountID, Name: "x\ny", Version: 1},
+	} {
+		if _, err := RestoreClientAccount(r); !errors.Is(err, ErrInvalidClientAccount) || errors.Is(err, shared.ErrInvalid) {
+			t.Errorf("%s: %v, want ErrInvalidClientAccount only", name, err)
+		}
+	}
+}
+
 func TestClientIdentities(t *testing.T) {
 	t.Parallel()
 

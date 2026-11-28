@@ -31,6 +31,8 @@ type Store struct {
 	faults   map[string]error
 	hooks    map[string]func()
 	calls    []string
+	// anyAudience is set by IgnoreAudience.
+	anyAudience bool
 }
 
 // NewStore returns an empty store.

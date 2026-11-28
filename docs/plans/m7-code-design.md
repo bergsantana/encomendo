@@ -444,13 +444,13 @@ Tests:
 
 ### 3.2 `app/identity`: client sign-in (step 7.6)
 
-`UseCases` gains:
+A new driving port, `ClientUseCases`, implemented by `ClientService` (`NewClientService(Deps, ClientDeps)`; amended in 7.6: growing `UseCases` would break every `UseCases` fake of the staff handlers, and the client handlers of 7.12 need only these):
 
 ```go
 RequestEmailCode(ctx, in EmailCodeInput) error                  // always nil to the caller except validation and rate limits
 VerifyEmailCode(ctx, in VerifyCodeInput) (ClientSession, error) // identity.WrongCodeError{Left}, ErrCodeExpired, ErrCodeAttempts
 GoogleNonce(ctx) (string, error)                                // single use, 10 minutes, in Redis
-LoginWithGoogle(ctx, in GoogleInput) (ClientSession, error)      // {IDToken, Nonce}; ErrGoogleNeedsEmailCode{Email} for an untrusted email that has an account
+LoginWithGoogle(ctx, in GoogleInput) (ClientSession, error)      // {IDToken, Nonce}; GoogleNeedsEmailCodeError{Email, Link} for every untrusted email
 RefreshClient(ctx, in RefreshInput) (ClientSession, error)
 LogoutClient(ctx, refresh string) error
 ClientProfile(ctx) (ClientProfileView, error)                   // RequireClient
@@ -458,21 +458,22 @@ RenameClient(ctx, name string, version int) (ClientProfileView, error)
 ```
 
 - **New ports** in `ports.go`:
-  - `ClientAccounts`: `ByEmail`, `ByGoogleSub`, `Insert`, `AddIdentity`, `ByID`, `Update`;
-  - `LoginCodes`: `Insert`, `Newest`, `AddWrongAttempt`, `MarkUsed`, `WrongAttemptsSince`;
-  - `GoogleVerifier`: `Verify(ctx, idToken string) (identity.GoogleClaims, error)`;
+  - `ClientAccounts`: `ByEmail`, `ByGoogleSub`, `Insert`, `AddIdentity`, `ByID`, `Identities` (for the profile's emails and `google`), `Update`;
+  - `LoginCodes`: `Insert`, `LockNewest`, `AddWrongAttempt(id, ip, at)`, `MarkUsed`, `WrongAttemptsSince(email, ip, since) (fromIP, total)`. `LockNewest` takes a transaction-scoped lock on the email's key (an advisory lock), not the code's row: a row lock would let two verifications run at once across a new code and overshoot the budgets (security review of 7.6);
+  - `GoogleVerifier`: `Verify(ctx, idToken, nonce string) (identity.GoogleClaims, error)`; the adapter checks the nonce claim, the app takes the nonce from Redis first;
   - `LoginCodeMailer`: `SendLoginCode(ctx, LoginCodeEmail)`, fire-and-forget like the reset code.
-  - `RefreshTokens` gains `CreateClientFamily`, and `RefreshTokenByHash` takes an audience.
-- `session.go`: `startClientLogin(ctx, account)` issues `aud: client` through `NewClientPrincipal` and a client family. `ClientSession{AccessToken, AccessExpiresAt, Refresh shared.Secret, Account ClientProfileView}`.
+  - `OneTimeTokens`: `Put(ctx, purpose, hash, value, ttl)` and an atomic `Take(ctx, purpose, hash)`, for the nonce and the `googleLink` (Redis in 7.10).
+  - `RefreshTokens` gains `CreateClientFamily`, and every method that reads or changes tokens takes an audience (`RevokeUserFamilies` stays staff only).
+- `session.go`: `startClientLogin(ctx, account)` issues `aud: client` through `NewClientPrincipal` and a client family. `ClientSession{AccessToken, AccessExpiresAt, Refresh shared.Secret, RefreshExpiresAt, Account ClientProfileView}`.
 - **Scopes:** sign-in runs in `publicScope`, like reset. The `client_*` tables get RLS in 0021 only for the store fence, so sign-in reads them as before.
 - **Google linking:** a Google email is trusted only when it ends in `@gmail.com` or the token has `hd`.
-  - A trusted email links to an existing email identity.
-  - An untrusted one that has an account answers `ErrGoogleNeedsEmailCode` and sends a code. The answer carries an opaque `googleLink`: single use, 10 minutes in Redis, bound to the Google `sub` and the email. `VerifyEmailCode` with that email and `googleLink` then links it; a mismatch, an expired or a used link is `ErrGoogleTokenInvalid` and links nothing (security review of 7.1).
-  - An email with no account creates one with both identities.
+  - A trusted email links to an existing email identity, or creates an account with both identities.
+  - An untrusted one, with or without an account, answers `GoogleNeedsEmailCodeError` and sends a code (amended in 7.6: creating an account from Google alone let whoever holds a Google account on an address they no longer control sign up first and own the real owner's account; it also removes the existence residue). The answer carries an opaque `googleLink`: single use, 10 minutes in Redis, bound to the Google `sub` and the email. `VerifyEmailCode` with that email and `googleLink` then links it; a mismatch, an expired or a used link is `ErrGoogleTokenInvalid` and links nothing (security review of 7.1).
+  - With the right code and the `googleLink`, `VerifyEmailCode` creates the account if needed, then links.
 - **Emails:** sign-in parses with `identity.ParseClientEmail` (ASCII only), never `ParseEmail`.
 - **Audience:** `rotateLocked`, `RefreshClient` and both logouts refuse a family whose `Audience()` is not the route's, before any write (security review of PR B).
 - **Code budgets:** wrong attempts are counted per (email, IP pseudonym), at most 10 in 24 hours, and per email from any IP, at most 50 (`LoginCodes.WrongAttemptsSince(email, ip)`).
-- **Fakes:** `fake.ClientAccounts`, `fake.LoginCodes`, `fake.GoogleVerifier`, `fake.LoginCodeMailer`.
+- **Fakes:** `fake.ClientAccounts`, `fake.LoginCodes`, `fake.GoogleVerifier`, `fake.LoginCodeMailer`, `fake.OneTimeTokens`; `fake.Store.IgnoreAudience` stands for an adapter that forgot its audience condition. Contract suites `RunClientAccountsContract`, `RunLoginCodesContract`, `RunOneTimeTokensContract` and `RunClientRefreshContract` run against the fakes; 7.10 runs them against Postgres and Redis.
 - **Tests:**
   - `TestRequestEmailCode_UnknownEmailStillSends`: a code is sent to any email, and accounts are created only on verify;
   - `TestVerifyEmailCode_CreatesAccountOnce`
@@ -487,6 +488,8 @@ RenameClient(ctx, name string, version int) (ClientProfileView, error)
   - `TestRefreshClient_ReuseRevokesFamily`
   - `TestRefreshClient_StaffTokenRefused`
   - `TestClientProfile_StaffRefused`
+  - `TestRefresh_ClientFamilyRefusedBeforeAnyWrite`
+  - `TestLoginWithGoogle_UntrustedNewEmailNeedsCodeToo`
 
 ### 3.3 `app/portal` (step 7.7)
 

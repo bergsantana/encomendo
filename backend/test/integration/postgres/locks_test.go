@@ -155,16 +155,16 @@ func TestRevokeUserFamilies_WaitsForARotationInFlight(t *testing.T) {
 
 	blockedBy(t, appshared.Scope{}, "refresh_families",
 		func(ctx context.Context) error {
-			if _, err := h.Refresh.LockFamily(ctx, fam.ID); err != nil {
+			if _, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, fam.ID); err != nil {
 				return err
 			}
-			if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, first.ID, now); err != nil || !won {
+			if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, first.ID, now); err != nil || !won {
 				t.Errorf("MarkRefreshTokenUsed = %v, %v", won, err)
 			}
-			if err := h.Refresh.InsertRefreshToken(ctx, next); err != nil {
+			if err := h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, next); err != nil {
 				return err
 			}
-			return h.Refresh.SetSuccessor(ctx, first.ID, next.ID)
+			return h.Refresh.SetSuccessor(ctx, shared.AudienceBackoffice, first.ID, next.ID)
 		},
 		func(ctx context.Context) error {
 			var err error
@@ -322,16 +322,16 @@ func TestRefreshTokens_NeverTouchAClientFamily(t *testing.T) {
 	succ := newToken(t, h, identity.FamilyID(famID), h.Now)
 
 	err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
-		if ok, err := h.Refresh.MarkRefreshTokenUsed(ctx, identity.RefreshTokenID(tokID), h.Now); ok || err != nil {
+		if ok, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, identity.RefreshTokenID(tokID), h.Now); ok || err != nil {
 			t.Errorf("MarkRefreshTokenUsed = %v, %v; want false", ok, err)
 		}
-		if ok, err := h.Refresh.SupersedeRefreshToken(ctx, identity.RefreshTokenID(tokID), h.Now); ok || err != nil {
+		if ok, err := h.Refresh.SupersedeRefreshToken(ctx, shared.AudienceBackoffice, identity.RefreshTokenID(tokID), h.Now); ok || err != nil {
 			t.Errorf("SupersedeRefreshToken = %v, %v; want false", ok, err)
 		}
-		if err := h.Refresh.SetSuccessor(ctx, identity.RefreshTokenID(tokID), succ.ID); !errors.Is(err, shared.ErrNotFound) {
+		if err := h.Refresh.SetSuccessor(ctx, shared.AudienceBackoffice, identity.RefreshTokenID(tokID), succ.ID); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("SetSuccessor: %v; want ErrNotFound", err)
 		}
-		if jtis, err := h.Refresh.RevokeFamily(ctx, identity.FamilyID(famID), h.Now, h.Now.Add(-time.Hour)); err != nil || len(jtis) != 0 {
+		if jtis, err := h.Refresh.RevokeFamily(ctx, shared.AudienceBackoffice, identity.FamilyID(famID), h.Now, h.Now.Add(-time.Hour)); err != nil || len(jtis) != 0 {
 			t.Errorf("RevokeFamily = %v, %v; want nothing", jtis, err)
 		}
 		return nil

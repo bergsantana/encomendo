@@ -58,28 +58,42 @@ type Users interface {
 // RefreshTokens stores refresh families and tokens. Its callers follow the
 // lock protocol of ADR 0013: find the token, lock its family, read the token
 // again, decide, then change it only with the conditional methods.
+//
+// Every method that reads or changes a family's tokens names the audience
+// it works on, backoffice for staff and client for client accounts (ADR
+// 0033), and finds, changes and returns nothing of the other: a client
+// token sent to a staff route, or the reverse, is an unknown token. The use
+// cases also check the family's Audience() before any write, so an adapter
+// that forgot the condition still changes nothing.
 type RefreshTokens interface {
-	// CreateFamily stores a new live family.
+	// CreateFamily stores a new live staff family. It refuses any other.
 	CreateFamily(ctx context.Context, f identity.RefreshFamily) error
-	// InsertRefreshToken stores a new token of an existing family.
-	InsertRefreshToken(ctx context.Context, t identity.RefreshToken) error
-	// RefreshTokenByHash finds a staff token by the hash of its secret,
-	// whatever its state, with its family. It is the first read of the
-	// protocol and may be stale by the time the family is locked.
-	RefreshTokenByHash(ctx context.Context, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error)
-	// RefreshTokenByID reads a token again, after its family is locked.
-	RefreshTokenByID(ctx context.Context, id identity.RefreshTokenID) (identity.RefreshToken, error)
-	// LockFamily locks the family row FOR UPDATE until the transaction
-	// ends and returns it as it is then.
-	LockFamily(ctx context.Context, id identity.FamilyID) (identity.RefreshFamily, error)
+	// CreateClientFamily stores a new live client family (ADR 0033). It
+	// refuses any other.
+	CreateClientFamily(ctx context.Context, f identity.RefreshFamily) error
+	// InsertRefreshToken stores a new token of an existing family of
+	// audience aud; a family of another audience is refused, as the
+	// composite key of 0002_identity refuses it. A client token has no
+	// store.
+	InsertRefreshToken(ctx context.Context, aud shared.Audience, t identity.RefreshToken) error
+	// RefreshTokenByHash finds a token of audience aud by the hash of its
+	// secret, whatever its state, with its family. It is the first read of
+	// the protocol and may be stale by the time the family is locked.
+	RefreshTokenByHash(ctx context.Context, aud shared.Audience, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error)
+	// RefreshTokenByID reads a token of audience aud again, after its
+	// family is locked.
+	RefreshTokenByID(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID) (identity.RefreshToken, error)
+	// LockFamily locks the family of audience aud FOR UPDATE until the
+	// transaction ends and returns it as it is then.
+	LockFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID) (identity.RefreshFamily, error)
 	// MarkRefreshTokenUsed sets the token's first use to at, only while it
 	// is neither used nor superseded, and reports whether it did.
-	MarkRefreshTokenUsed(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error)
+	MarkRefreshTokenUsed(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error)
 	// SupersedeRefreshToken marks a token superseded by a retry at at, only
 	// while it is neither used nor superseded, and reports whether it did.
-	SupersedeRefreshToken(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error)
+	SupersedeRefreshToken(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error)
 	// SetSuccessor points a used token at next, a token of its family.
-	SetSuccessor(ctx context.Context, id, next identity.RefreshTokenID) error
+	SetSuccessor(ctx context.Context, aud shared.Audience, id, next identity.RefreshTokenID) error
 	// RevokeFamily revokes the family at at, if it is still live, and
 	// returns the access jtis of its tokens created after issuedSince, for
 	// the denylist. Revoking a revoked family keeps its first revoke time.
@@ -88,10 +102,10 @@ type RefreshTokens interface {
 	// single statement reads with the snapshot it took before waiting for
 	// the lock, and would miss the token of a rotation that committed
 	// meanwhile (ADR 0013).
-	RevokeFamily(ctx context.Context, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error)
-	// RevokeUserFamilies does RevokeFamily for every family of the user:
-	// it locks them all FOR UPDATE first, then revokes them and reads the
-	// jtis in later statements, for the same reason.
+	RevokeFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error)
+	// RevokeUserFamilies does RevokeFamily for every staff family of the
+	// user: it locks them all FOR UPDATE first, then revokes them and reads
+	// the jtis in later statements, for the same reason.
 	RevokeUserFamilies(ctx context.Context, user shared.UserID, at, issuedSince time.Time) ([]shared.ID, error)
 }
 
@@ -252,4 +266,136 @@ type Invitations interface {
 	// tenancy.ErrAlreadyMember when the user already belongs to the store,
 	// leaving the invitation pending.
 	JoinByInvitation(ctx context.Context, j Join) error
+}
+
+// ClientUseCases is the driving port of client sign-in and the client
+// account: what the /auth/client and /api/v1/me handlers call (ADR 0033).
+// Sign-in calls are public and set their own scope; ClientProfile and
+// RenameClient need a client principal.
+type ClientUseCases interface {
+	RequestEmailCode(ctx context.Context, in EmailCodeInput) error
+	VerifyEmailCode(ctx context.Context, in VerifyCodeInput) (ClientSession, error)
+	GoogleNonce(ctx context.Context) (string, error)
+	LoginWithGoogle(ctx context.Context, in GoogleInput) (ClientSession, error)
+	RefreshClient(ctx context.Context, in RefreshInput) (ClientSession, error)
+	LogoutClient(ctx context.Context, refresh string) error
+	ClientProfile(ctx context.Context) (ClientProfileView, error)
+	RenameClient(ctx context.Context, name string, version int) (ClientProfileView, error)
+}
+
+// ClientAccounts stores client accounts and their identities
+// (client_accounts, client_identities). Like the staff tables they are
+// global; a store page scope sees and writes none of their rows (0021's
+// fence). Every method runs inside TxManager.WithinTx; a missing row is
+// shared.ErrNotFound.
+type ClientAccounts interface {
+	// Insert stores a new account with no identity yet.
+	Insert(ctx context.Context, a *identity.ClientAccount) error
+	// AddIdentity stores a new way into an existing account. It returns an
+	// error matching shared.ErrConflict when the email (in any case) or the
+	// Google sub already belongs to an identity, of any account.
+	AddIdentity(ctx context.Context, i identity.ClientIdentity) error
+	// ByEmail returns the account whose email identity is email, ignoring
+	// case.
+	ByEmail(ctx context.Context, email identity.Email) (*identity.ClientAccount, error)
+	// ByGoogleSub returns the account whose Google identity has sub.
+	ByGoogleSub(ctx context.Context, sub string) (*identity.ClientAccount, error)
+	// ByID returns the account with this id.
+	ByID(ctx context.Context, id shared.ClientAccountID) (*identity.ClientAccount, error)
+	// Identities returns the account's identities: emails sorted by their
+	// key, then the Google one. None is an empty list.
+	Identities(ctx context.Context, id shared.ClientAccountID) ([]identity.ClientIdentity, error)
+	// Update stores a's name while the stored version is still
+	// a.Version(), and stores the next version. It returns
+	// shared.ErrVersionConflict otherwise.
+	Update(ctx context.Context, a *identity.ClientAccount) error
+}
+
+// LoginCodes stores client sign-in codes (client_login_codes) and the wrong
+// tries the two budgets count (client_login_attempts, ADR 0033). Every
+// method runs inside TxManager.WithinTx.
+type LoginCodes interface {
+	// Insert stores a new code. It replaces the email's earlier codes
+	// simply by being the newest.
+	Insert(ctx context.Context, c identity.ClientLoginCode) error
+	// LockNewest takes a lock on the email itself, its key in any case,
+	// held until the transaction ends (a transaction-scoped advisory lock
+	// on the key, not the code's row), then returns its newest code. So
+	// verifications of one email run one at a time even when a new code
+	// arrives between them, and none reads the budgets while another is
+	// about to count a wrong try: a row lock on the newest code would let
+	// two run at once across a new code (security review of 7.6). It
+	// returns shared.ErrNotFound when the email was sent none, still
+	// holding the lock.
+	LockNewest(ctx context.Context, email identity.Email) (identity.ClientLoginCode, error)
+	// WrongAttemptsSince counts the email's wrong tries after since, any
+	// case of it: those from the client IP pseudonym ip, and those from any
+	// IP.
+	WrongAttemptsSince(ctx context.Context, email identity.Email, ip string, since time.Time) (fromIP, total int, err error)
+	// AddWrongAttempt counts one wrong try on the code, in one atomic
+	// statement and only while it has fewer than identity.MaxLoginAttempts,
+	// records it at at for the budgets of the code's email and ip, and
+	// reports whether it did.
+	AddWrongAttempt(ctx context.Context, id identity.LoginCodeID, ip string, at time.Time) (bool, error)
+	// MarkUsed uses the code up at at, only while it is unused, unexpired
+	// at at and under identity.MaxLoginAttempts, and reports whether it
+	// did.
+	MarkUsed(ctx context.Context, id identity.LoginCodeID, at time.Time) (bool, error)
+}
+
+// GoogleVerifier checks Google ID tokens (adapter/auth/google.go, ADR 0033).
+type GoogleVerifier interface {
+	// Verify checks idToken's signature against Google's keys, its issuer,
+	// audience (this app's client id), azp, times, and that its nonce claim
+	// is nonce, and returns what it says about its person. It returns
+	// identity.ErrGoogleTokenInvalid for a token that fails any check, and
+	// any other error only when the check could not run (Google's keys
+	// unreachable), never for a bad token. It does not judge
+	// email_verified: the use case does.
+	Verify(ctx context.Context, idToken, nonce string) (identity.GoogleClaims, error)
+}
+
+// LoginCodeEmail is the "Seu código para entrar" message. It names no
+// account: a code goes to any email, with or without one.
+type LoginCodeEmail struct {
+	To   identity.Email
+	Code identity.LoginCode
+}
+
+// LoginCodeMailer sends client sign-in codes (adapter/notify/smtp.go).
+type LoginCodeMailer interface {
+	// SendLoginCode returns at once: delivery happens off the request path,
+	// after the code's transaction committed, so every answer to a valid
+	// email takes the same time, and the adapter logs a failure instead of
+	// returning it (ADR 0033). It must not stop when ctx, the request's
+	// context, ends.
+	SendLoginCode(ctx context.Context, email LoginCodeEmail)
+}
+
+// OneTimePurpose names what a one-time token is for, so a value stored for
+// one purpose is never taken for another.
+type OneTimePurpose string
+
+// The purposes of client sign-in (ADR 0033).
+const (
+	// PurposeGoogleNonce is the nonce of one Google sign-in.
+	PurposeGoogleNonce OneTimePurpose = "google_nonce"
+	// PurposeGoogleLink is a googleLink: a Google account and the email a
+	// code was sent to, waiting for that code.
+	PurposeGoogleLink OneTimePurpose = "google_link"
+)
+
+// OneTimeTokens holds short-lived, single-use values under the hash of a
+// secret the server drew (Redis in step 7.10). It is not transactional: a
+// value taken stays taken even if the caller's transaction rolls back.
+type OneTimeTokens interface {
+	// Put stores value under (purpose, hash) for ttl, which must be more
+	// than zero, replacing an earlier value. It returns an error when the
+	// value could not be stored, and the caller then fails the request.
+	Put(ctx context.Context, purpose OneTimePurpose, hash shared.SecretHash, value string, ttl time.Duration) error
+	// Take returns the value under (purpose, hash) and removes it in one
+	// atomic step: of concurrent Takes of one key, one at most gets the
+	// value. It returns shared.ErrNotFound when there is none or it
+	// expired, and any other error only when the store failed.
+	Take(ctx context.Context, purpose OneTimePurpose, hash shared.SecretHash) (string, error)
 }

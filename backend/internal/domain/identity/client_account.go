@@ -36,6 +36,26 @@ func NewClientAccount(id shared.ClientAccountID, name string) (*ClientAccount, e
 	return a, nil
 }
 
+// ClientAccountRecord is a client account as a repository stores it.
+type ClientAccountRecord struct {
+	ID      shared.ClientAccountID
+	Name    string // "" for none
+	Version int
+}
+
+// RestoreClientAccount rebuilds a stored account. It returns
+// ErrInvalidClientAccount when the record breaks a rule a stored account
+// always keeps: a zero id, a version below 1 or a name NewClientAccount
+// refuses.
+func RestoreClientAccount(r ClientAccountRecord) (*ClientAccount, error) {
+	a, err := NewClientAccount(r.ID, r.Name)
+	if err != nil || r.Version < 1 {
+		return nil, fmt.Errorf("restore client account %v: %w", r.ID, ErrInvalidClientAccount)
+	}
+	a.version = r.Version
+	return a, nil
+}
+
 // ID returns the account id.
 func (a *ClientAccount) ID() shared.ClientAccountID { return a.id }
 
