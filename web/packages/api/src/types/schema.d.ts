@@ -2542,8 +2542,9 @@ export interface paths {
         put?: never;
         /**
          * "Receber código": email a 6-digit sign-in code.
-         * @description Always `202` for a valid email, whether it has an account or not.
-         *     The code lasts 10 minutes. Rate-limited per IP and per email.
+         * @description Always `202` for a valid email, whether it has an account or not,
+         *     and at the same speed: the email is sent after the answer. The code
+         *     lasts 10 minutes. Rate-limited per IP and per email.
          */
         post: operations["requestClientEmailCode"];
         delete?: never;
@@ -2610,6 +2611,9 @@ export interface paths {
          *     Google does not vouch for (not `@gmail.com`, no `hd`) that already
          *     has an account answers `409 google_needs_email_code`: a code was
          *     sent there, and `verifyClientEmailCode` with `googleLink` finishes.
+         *     That code counts against `requestClientEmailCode`'s per-email limit;
+         *     past it, `429`. Only someone holding a valid Google ID token for the
+         *     email learns that it has an account (ADR 0033).
          */
         post: operations["loginClientWithGoogle"];
         delete?: never;
@@ -2706,7 +2710,7 @@ export interface paths {
         };
         /**
          * One of the account's orders.
-         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist.
+         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with the PIX key while the sinal is due and "Falar com a loja".
          */
         get: operations["getClientOrder"];
         put?: never;
@@ -2996,7 +3000,7 @@ export interface paths {
          * "Desvincular da conta do cliente".
          * @description Needs `order:manage`. The order leaves the client's Minhas
          *     encomendas; its tracking link keeps working. An order in no account
-         *     is `409 conflict`. The history records who did it.
+         *     is `409 not_linked`. The history records who did it.
          */
         post: operations["unlinkOrderClient"];
         delete?: never;
@@ -3027,7 +3031,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -3044,13 +3048,13 @@ export interface components {
              * @enum {string}
              */
             guard?: "deposit_unpaid" | "items_not_ready" | "balance_unpaid";
-            /** @description With `invalid_code` on a client code, the tries the code has left. */
+            /** @description With `invalid_code` on a client code, the tries left before `code_attempts`, the smallest of the code's and the email's budgets. */
             attemptsLeft?: number;
             /** @description With `store_quote_changed`, the new quote. */
             quote?: components["schemas"]["StoreQuote"];
             /** @description With `google_needs_email_code`, where the code went. */
             email?: components["schemas"]["Email"];
-            /** @description With `google_needs_email_code`, to send with the code. */
+            /** @description With `google_needs_email_code`, the opaque token to send with the code (see `ClientVerifyCodeRequest`). */
             googleLink?: string;
         };
         FieldIssue: {
@@ -4358,13 +4362,23 @@ export interface components {
          *       move between stages, with `itemId`, `itemName` and `stage`.
          *     - `alert` is the daily check's, with `itemId`, `itemName` and
          *       `alert`, and no `by`. Staff only, like the whole history.
+         *
+         *     The store page entries (ADR 0033), from step 7.13:
+         *
+         *     - `created` has `origin: store` and `by: null` for an order placed on
+         *       the store page.
+         *     - `client_linked` (the client added the order to their account, `by`
+         *       null) and `client_unlinked` (`by` the staff member) carry no
+         *       account id, email or name.
          */
         HistoryEntry: {
             kind: components["schemas"]["HistoryKind"];
             /** Format: date-time */
             at: string;
-            /** @description Null for an order placed on the store page (milestone 7). */
+            /** @description Null for an order placed on the store page and for the client's own claim. */
             by?: components["schemas"]["Actor"] | null;
+            /** @description With `created`, where the order was made. Absent on entries written before step 7.13. */
+            origin?: components["schemas"]["OrderOrigin"];
             from?: components["schemas"]["OrderStatus"];
             to?: components["schemas"]["OrderStatus"];
             /** @description With a move into handed over, how it was handed over. */
@@ -5181,9 +5195,9 @@ export interface components {
             /** @example Montagem */
             assembly: string;
             /** @description The "Serve em" field's name, such as "Moto"; null for none. */
-            fits?: string | null;
+            fits: string | null;
             /** @example Qual a sua moto? */
-            fitsQuestion?: string | null;
+            fitsQuestion: string | null;
         };
         /**
          * @description "Cor da loja": a named swatch, AA with white text. The apps hold the colour values.
@@ -5303,6 +5317,10 @@ export interface components {
                 name: string;
                 unitPrice: components["schemas"]["Money"];
                 readyDays: components["schemas"]["Days"];
+                /** @description The kit's price with this one swap, by the kit's swap mode. The server computes it; the sheet shows the difference to the kit's `price`. */
+                kitPrice: components["schemas"]["Money"];
+                /** @description The kit's days with this one swap. */
+                kitTotalDays: components["schemas"]["Days"];
             }[];
             options: components["schemas"]["StoreOption"][];
         };
@@ -5389,7 +5407,7 @@ export interface components {
                 totalCents: components["schemas"]["Cents"];
                 readyBy: components["schemas"]["CivilDate"];
             };
-            /** @description Never shown to people and never filled by them. Any value is `400 invalid`. */
+            /** @description Never shown to people and never filled by them. Present and not empty is `400 invalid`; absent or empty is fine. */
             website?: string;
         };
         StorePlacedOrder: {
@@ -5407,10 +5425,10 @@ export interface components {
             pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
-             * @description "Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal. Absent without a store number.
+             * @description "Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal; without a PIX key the text leaves the receipt sentence out ("Falar com a loja"). The text uses the typed contact only, never the stored customer. Absent without a store number.
              */
             whatsappUrl?: string;
-            /** @description Whether a confirmation email is on its way. */
+            /** @description Whether a confirmation email is on its way. Always false on a replay, which sends nothing again. */
             confirmationEmail: boolean;
         };
         /**
@@ -5440,7 +5458,11 @@ export interface components {
             /** @description The order's statuses by their client labels, in order. A cancelled order shows one step. */
             steps: {
                 label: string;
-                current: boolean;
+                /**
+                 * @description A check, "Agora", or nothing.
+                 * @enum {string}
+                 */
+                state: "done" | "current" | "upcoming";
             }[];
             cancelled: boolean;
             /** @description "Aguardando o sinal": the date is set when the store records it. */
@@ -5467,11 +5489,11 @@ export interface components {
         };
         StoreTracking: {
             order: components["schemas"]["ClientOrder"];
-            /** @description While the sinal is due and the store has a key. */
+            /** @description While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included. */
             pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
-             * @description "Falar com a loja", naming the order.
+             * @description "Falar com a loja", naming the order. Never the stored customer's name.
              */
             whatsappUrl?: string;
         };
@@ -5515,7 +5537,14 @@ export interface components {
         ClientVerifyCodeRequest: {
             email: components["schemas"]["Email"];
             code: string;
-            /** @description From a `google_needs_email_code` answer. */
+            /**
+             * @description From a `google_needs_email_code` answer. Opaque and single use,
+             *     issued by the server and held 10 minutes, bound to the Google
+             *     account and to the email the code went to; it is never the Google
+             *     account's id. Accepted only with that same email; a mismatch, an
+             *     expired or a used one is `400 google_invalid`, and nothing is
+             *     linked.
+             */
             googleLink?: string;
         };
         GoogleNonce: {
@@ -5614,6 +5643,25 @@ export interface components {
             /** @description From `requestPortalPhotoUpload`; null removes the photo. */
             key: string | null;
             version: number;
+        };
+        /**
+         * @description A problem as store page, tracking, client sign-in and client area
+         *     routes answer it: a closed `Problem`, with no `references` or
+         *     `guard`. Its `title` and `detail` never name internal data.
+         */
+        StoreProblem: {
+            type: string;
+            title: string;
+            status: number;
+            /** @description One of `Problem`'s codes. */
+            code: string;
+            detail?: string;
+            instance?: string;
+            errors?: components["schemas"]["FieldIssue"][];
+            quote?: components["schemas"]["StoreQuote"];
+            attemptsLeft?: number;
+            email?: components["schemas"]["Email"];
+            googleLink?: string;
         };
     };
     responses: {
@@ -5905,15 +5953,17 @@ export interface components {
          * @description `store_not_found`: the Host names no store, or a suspended one.
          *     `store_not_published`: the page is unpublished (catalog, quote,
          *     order). `tracking_not_found`: no such order link. `not_on_store`: an
-         *     item or kit of the request is no longer offered (`errors` names the
-         *     lines). `not_found`: no such kit or photo.
+         *     item or kit of the request is not offered (unpublished, archived,
+         *     another store's or unknown, all alike); `errors` names each line as
+         *     `lines[i]`, zero-based in request order. `not_found`: no such kit or
+         *     photo.
          */
         StoreNotFound: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /**
@@ -5927,7 +5977,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /**
@@ -5940,7 +5990,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /** @description `claimed_by_other`: the order is in another client account. The store can unlink it. */
@@ -5949,7 +5999,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /**
@@ -5963,7 +6013,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /** @description A new client session. */
@@ -5989,7 +6039,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /**
@@ -6002,7 +6052,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /**
@@ -6015,7 +6065,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /** @description `unauthenticated`: no client token, or an expired, tampered or staff one. Refresh once, then show Entrar. */
@@ -6025,7 +6075,7 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": components["schemas"]["Problem"];
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
         /** @description Página da loja's settings. */
@@ -6037,13 +6087,68 @@ export interface components {
                 "application/json": components["schemas"]["Storefront"];
             };
         };
-        /** @description `nothing_published`: nothing is No portal yet. `version_conflict`: someone saved first. */
+        /** @description `nothing_published`: no item or kit is marked No portal yet. `version_conflict`: someone saved first. */
         PortalConflict: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
                 "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `invalid`: the input breaks a rule; `errors` lists the fields. A closed problem (`StoreProblem`). */
+        ClientInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /** @description `rate_limited`: too many attempts. Wait `Retry-After` seconds. A closed problem (`StoreProblem`). */
+        ClientRateLimited: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /** @description `internal` or `not_ready`: the server failed or a dependency is down. Try again. A closed problem (`StoreProblem`). */
+        ClientServerFailure: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /** @description `not_found`: no such thing. A closed problem (`StoreProblem`). */
+        ClientNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /** @description `version_conflict`: someone saved first. Reload and apply the change again. A closed problem (`StoreProblem`). */
+        ClientVersionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /** @description `idempotency_key_reused`: the same key came with another body. A closed problem (`StoreProblem`). */
+        ClientIdempotencyKeyReused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
     };
@@ -6105,7 +6210,7 @@ export interface components {
         PeriodFrom: components["schemas"]["CivilDate"];
         /** @description Last day of the period, included. */
         PeriodTo: components["schemas"]["CivilDate"];
-        /** @description The order's tracking token, from its `/p/{token}` link. A secret. */
+        /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
         TrackingToken: string;
         /** @description Only kits and items with this "Serve em" value (the page filter). */
         FitsFilter: components["schemas"]["Uuid"];
@@ -9771,8 +9876,8 @@ export interface operations {
             };
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStoreCatalog: {
@@ -9796,11 +9901,11 @@ export interface operations {
                     "application/json": components["schemas"]["StoreCatalog"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStoreKit: {
@@ -9825,8 +9930,8 @@ export interface operations {
             };
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     quoteStoreOrder: {
@@ -9851,11 +9956,11 @@ export interface operations {
                     "application/json": components["schemas"]["StoreQuote"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     placeStoreOrder: {
@@ -9887,13 +9992,13 @@ export interface operations {
                     "application/json": components["schemas"]["StorePlacedOrder"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
             409: components["responses"]["StoreOrderConflict"];
-            422: components["responses"]["IdempotencyKeyReused"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            422: components["responses"]["ClientIdempotencyKeyReused"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStoreTracking: {
@@ -9901,7 +10006,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The order's tracking token, from its `/p/{token}` link. A secret. */
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
                 token: components["parameters"]["TrackingToken"];
             };
             cookie?: never;
@@ -9919,8 +10024,8 @@ export interface operations {
             };
             401: components["responses"]["StoreUnauthenticated"];
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     claimStoreOrder: {
@@ -9928,7 +10033,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The order's tracking token, from its `/p/{token}` link. A secret. */
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
                 token: components["parameters"]["TrackingToken"];
             };
             cookie?: never;
@@ -9948,12 +10053,12 @@ export interface operations {
                     "application/json": components["schemas"]["ClaimResult"];
                 };
             };
-            401: components["responses"]["StoreUnauthenticated"];
-            403: components["responses"]["CrossOrigin"];
+            401: components["responses"]["ClientUnauthenticated"];
+            403: components["responses"]["ClientCrossOrigin"];
             404: components["responses"]["StoreNotFound"];
             409: components["responses"]["ClaimConflict"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStorePhoto: {
@@ -9976,8 +10081,8 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["StoreNotFound"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStoreHead: {
@@ -10020,10 +10125,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             403: components["responses"]["ClientCrossOrigin"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     verifyClientEmailCode: {
@@ -10042,8 +10147,8 @@ export interface operations {
             200: components["responses"]["ClientSession"];
             400: components["responses"]["ClientCodeRefused"];
             403: components["responses"]["ClientCrossOrigin"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getClientGoogleNonce: {
@@ -10069,8 +10174,8 @@ export interface operations {
                 };
             };
             403: components["responses"]["ClientCrossOrigin"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     loginClientWithGoogle: {
@@ -10090,8 +10195,8 @@ export interface operations {
             400: components["responses"]["GoogleRefused"];
             403: components["responses"]["ClientCrossOrigin"];
             409: components["responses"]["GoogleNeedsEmailCode"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     refreshClientSession: {
@@ -10118,8 +10223,8 @@ export interface operations {
                 };
             };
             403: components["responses"]["ClientCrossOrigin"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     logoutClient: {
@@ -10143,7 +10248,7 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["ClientCrossOrigin"];
-            "5XX": components["responses"]["ServerFailure"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getClientProfile: {
@@ -10165,7 +10270,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["ClientUnauthenticated"];
-            "5XX": components["responses"]["ServerFailure"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     renameClient: {
@@ -10190,11 +10295,11 @@ export interface operations {
                     "application/json": components["schemas"]["ClientProfile"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["ClientUnauthenticated"];
             403: components["responses"]["ClientCrossOrigin"];
-            409: components["responses"]["VersionConflict"];
-            "5XX": components["responses"]["ServerFailure"];
+            409: components["responses"]["ClientVersionConflict"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     listClientOrders: {
@@ -10219,9 +10324,9 @@ export interface operations {
                     "application/json": components["schemas"]["ClientOrderPage"];
                 };
             };
-            400: components["responses"]["Invalid"];
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["ClientUnauthenticated"];
-            "5XX": components["responses"]["ServerFailure"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getClientOrder: {
@@ -10241,12 +10346,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClientOrder"];
+                    "application/json": components["schemas"]["StoreTracking"];
                 };
             };
             401: components["responses"]["ClientUnauthenticated"];
-            404: components["responses"]["NotFound"];
-            "5XX": components["responses"]["ServerFailure"];
+            404: components["responses"]["ClientNotFound"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
     getStorefront: {

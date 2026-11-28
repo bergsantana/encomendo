@@ -121,7 +121,14 @@ info:
       customer (docs/architecture.md section 2, rule 7). Their schemas are
       closed (`additionalProperties: false`).
     - **Tracking tokens are secrets.** They appear only in `/p/{token}` and
-      `/api/v1/store/track/{token}` and are stored only as hashes.
+      `/api/v1/store/track/{token}` and are stored only as hashes. The store
+      app sends `Referrer-Policy: no-referrer` on `/p/*`, and the logs mask
+      the token in the path and in `Referer`. `tracking_not_found` serves
+      both "Não achamos este pedido" (the box) and "Este link não vale
+      mais" (a `/p/` link): the app picks by where the token came from.
+    - **Store text is plain text.** Names, descriptions and the store
+      information are shown as text, never rendered as HTML: the client
+      cookie is shared across every store host.
 
     ## Costs and margins (ADR 0025)
 
@@ -4219,9 +4226,9 @@ paths:
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/catalog:
     get:
@@ -4247,15 +4254,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/StoreCatalog"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/StoreUnauthenticated"
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/kits/{kitId}:
     get:
@@ -4280,9 +4287,9 @@ paths:
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/quote:
     post:
@@ -4315,15 +4322,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/StoreQuote"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/StoreUnauthenticated"
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/orders:
     post:
@@ -4370,7 +4377,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorePlacedOrder"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/StoreUnauthenticated"
         "404":
@@ -4378,11 +4385,11 @@ paths:
         "409":
           $ref: "#/components/responses/StoreOrderConflict"
         "422":
-          $ref: "#/components/responses/IdempotencyKeyReused"
+          $ref: "#/components/responses/ClientIdempotencyKeyReused"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/track/{token}:
     get:
@@ -4413,9 +4420,9 @@ paths:
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/track/{token}/claim:
     post:
@@ -4445,17 +4452,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClaimResult"
         "401":
-          $ref: "#/components/responses/StoreUnauthenticated"
+          $ref: "#/components/responses/ClientUnauthenticated"
         "403":
-          $ref: "#/components/responses/CrossOrigin"
+          $ref: "#/components/responses/ClientCrossOrigin"
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "409":
           $ref: "#/components/responses/ClaimConflict"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/photos/{photoId}:
     get:
@@ -4486,9 +4493,9 @@ paths:
         "404":
           $ref: "#/components/responses/StoreNotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/store/head:
     get:
@@ -4520,8 +4527,9 @@ paths:
       security: [] # public
       summary: '"Receber código": email a 6-digit sign-in code.'
       description: |
-        Always `202` for a valid email, whether it has an account or not.
-        The code lasts 10 minutes. Rate-limited per IP and per email.
+        Always `202` for a valid email, whether it has an account or not,
+        and at the same speed: the email is sent after the answer. The code
+        lasts 10 minutes. Rate-limited per IP and per email.
       requestBody:
         required: true
         content:
@@ -4532,13 +4540,13 @@ paths:
         "202":
           description: A code was sent if the email can receive one.
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /auth/client/email-code/verify:
     post:
@@ -4565,9 +4573,9 @@ paths:
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /auth/client/google/nonce:
     post:
@@ -4593,9 +4601,9 @@ paths:
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /auth/client/google:
     post:
@@ -4610,6 +4618,9 @@ paths:
         Google does not vouch for (not `@gmail.com`, no `hd`) that already
         has an account answers `409 google_needs_email_code`: a code was
         sent there, and `verifyClientEmailCode` with `googleLink` finishes.
+        That code counts against `requestClientEmailCode`'s per-email limit;
+        past it, `429`. Only someone holding a valid Google ID token for the
+        email learns that it has an account (ADR 0033).
       requestBody:
         required: true
         content:
@@ -4626,9 +4637,9 @@ paths:
         "409":
           $ref: "#/components/responses/GoogleNeedsEmailCode"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /auth/client/refresh:
     post:
@@ -4660,9 +4671,9 @@ paths:
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /auth/client/logout:
     post:
@@ -4685,7 +4696,7 @@ paths:
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/me:
     get:
@@ -4705,7 +4716,7 @@ paths:
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
     put:
       tags: [me]
       operationId: renameClient
@@ -4727,15 +4738,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClientProfile"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "409":
-          $ref: "#/components/responses/VersionConflict"
+          $ref: "#/components/responses/ClientVersionConflict"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/me/orders:
     get:
@@ -4760,11 +4771,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClientOrderPage"
         "400":
-          $ref: "#/components/responses/Invalid"
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/me/orders/{orderId}:
     get:
@@ -4772,7 +4783,7 @@ paths:
       operationId: getClientOrder
       x-unserved: "7.12"
       summary: One of the account's orders.
-      description: An order not linked to the account is `404 not_found`, the same as one that does not exist.
+      description: An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with the PIX key while the sinal is due and "Falar com a loja".
       security:
         - clientBearer: []
       parameters:
@@ -4783,13 +4794,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClientOrder"
+                $ref: "#/components/schemas/StoreTracking"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
         "404":
-          $ref: "#/components/responses/NotFound"
+          $ref: "#/components/responses/ClientNotFound"
         "5XX":
-          $ref: "#/components/responses/ServerFailure"
+          $ref: "#/components/responses/ClientServerFailure"
 
   /api/v1/admin/portal:
     get:
@@ -5169,7 +5180,7 @@ paths:
       description: |
         Needs `order:manage`. The order leaves the client's Minhas
         encomendas; its tracking link keeps working. An order in no account
-        is `409 conflict`. The history records who did it.
+        is `409 not_linked`. The history records who did it.
       security:
         - bearerAuth: []
       parameters:
@@ -5483,11 +5494,9 @@ components:
       name: token
       in: path
       required: true
-      description: The order's tracking token, from its `/p/{token}` link. A secret.
+      description: The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`.
       schema:
         type: string
-        minLength: 1
-        maxLength: 64
     FitsFilter:
       name: fits
       in: query
@@ -5737,12 +5746,14 @@ components:
         `store_not_found`: the Host names no store, or a suspended one.
         `store_not_published`: the page is unpublished (catalog, quote,
         order). `tracking_not_found`: no such order link. `not_on_store`: an
-        item or kit of the request is no longer offered (`errors` names the
-        lines). `not_found`: no such kit or photo.
+        item or kit of the request is not offered (unpublished, archived,
+        another store's or unknown, all alike); `errors` names each line as
+        `lines[i]`, zero-based in request order. `not_found`: no such kit or
+        photo.
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     StoreUnauthenticated:
       description: |
         `unauthenticated`: a bearer was sent and it is not a valid client
@@ -5754,7 +5765,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     StoreOrderConflict:
       description: |
         `store_quote_changed`: the total or the date changed since the
@@ -5763,13 +5774,13 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     ClaimConflict:
       description: "`claimed_by_other`: the order is in another client account. The store can unlink it."
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     ClientCrossOrigin:
       description: |
         `forbidden`: the call did not come from the page's own origin. Client
@@ -5779,7 +5790,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     ClientSession:
       description: A new client session.
       headers:
@@ -5801,7 +5812,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     GoogleRefused:
       description: |
         `google_invalid`: the ID token is not valid for this app (signature,
@@ -5810,7 +5821,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     GoogleNeedsEmailCode:
       description: |
         `google_needs_email_code`: the account exists, and Google does not
@@ -5819,7 +5830,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     ClientUnauthenticated:
       description: "`unauthenticated`: no client token, or an expired, tampered or staff one. Refresh once, then show Entrar."
       headers:
@@ -5828,7 +5839,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: "#/components/schemas/Problem"
+            $ref: "#/components/schemas/StoreProblem"
     Storefront:
       description: Página da loja's settings.
       content:
@@ -5836,11 +5847,51 @@ components:
           schema:
             $ref: "#/components/schemas/Storefront"
     PortalConflict:
-      description: "`nothing_published`: nothing is No portal yet. `version_conflict`: someone saved first."
+      description: "`nothing_published`: no item or kit is marked No portal yet. `version_conflict`: someone saved first."
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+
+    ClientInvalid:
+      description: "`invalid`: the input breaks a rule; `errors` lists the fields. A closed problem (`StoreProblem`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    ClientRateLimited:
+      description: "`rate_limited`: too many attempts. Wait `Retry-After` seconds. A closed problem (`StoreProblem`)."
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    ClientServerFailure:
+      description: "`internal` or `not_ready`: the server failed or a dependency is down. Try again. A closed problem (`StoreProblem`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    ClientNotFound:
+      description: "`not_found`: no such thing. A closed problem (`StoreProblem`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    ClientVersionConflict:
+      description: "`version_conflict`: someone saved first. Reload and apply the change again. A closed problem (`StoreProblem`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    ClientIdempotencyKeyReused:
+      description: "`idempotency_key_reused`: the same key came with another body. A closed problem (`StoreProblem`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
 
   schemas:
     Status:
@@ -5939,6 +5990,7 @@ components:
             - google_invalid
             - google_email_unverified
             - google_needs_email_code
+            - not_linked
         detail:
           type: string
         instance:
@@ -5964,7 +6016,7 @@ components:
         attemptsLeft:
           type: integer
           minimum: 0
-          description: With `invalid_code` on a client code, the tries the code has left.
+          description: With `invalid_code` on a client code, the tries left before `code_attempts`, the smallest of the code's and the email's budgets.
         quote:
           $ref: "#/components/schemas/StoreQuote"
           description: With `store_quote_changed`, the new quote.
@@ -5973,9 +6025,11 @@ components:
           description: With `google_needs_email_code`, where the code went.
         googleLink:
           type: string
-          description: With `google_needs_email_code`, to send with the code.
+          maxLength: 128
+          description: With `google_needs_email_code`, the opaque token to send with the code (see `ClientVerifyCodeRequest`).
     FieldIssue:
       type: object
+      additionalProperties: false
       required: [field, message]
       properties:
         field:
@@ -8481,6 +8535,14 @@ components:
           move between stages, with `itemId`, `itemName` and `stage`.
         - `alert` is the daily check's, with `itemId`, `itemName` and
           `alert`, and no `by`. Staff only, like the whole history.
+
+        The store page entries (ADR 0033), from step 7.13:
+
+        - `created` has `origin: store` and `by: null` for an order placed on
+          the store page.
+        - `client_linked` (the client added the order to their account, `by`
+          null) and `client_unlinked` (`by` the staff member) carry no
+          account id, email or name.
       properties:
         kind:
           $ref: "#/components/schemas/HistoryKind"
@@ -8491,7 +8553,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Actor"
             - type: "null"
-          description: Null for an order placed on the store page (milestone 7).
+          description: Null for an order placed on the store page and for the client's own claim.
+        origin:
+          $ref: "#/components/schemas/OrderOrigin"
+          description: With `created`, where the order was made. Absent on entries written before step 7.13.
         from:
           $ref: "#/components/schemas/OrderStatus"
         to:
@@ -10125,7 +10190,7 @@ components:
     StoreWords:
       type: object
       additionalProperties: false
-      required: [item, items, assembly]
+      required: [item, items, assembly, fits, fitsQuestion]
       description: The niche words of the store's template. Never hard-code them.
       properties:
         item:
@@ -10374,7 +10439,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [itemId, name, unitPrice, readyDays]
+            required: [itemId, name, unitPrice, readyDays, kitPrice, kitTotalDays]
             properties:
               itemId:
                 $ref: "#/components/schemas/Uuid"
@@ -10384,6 +10449,12 @@ components:
                 $ref: "#/components/schemas/Money"
               readyDays:
                 $ref: "#/components/schemas/Days"
+              kitPrice:
+                $ref: "#/components/schemas/Money"
+                description: The kit's price with this one swap, by the kit's swap mode. The server computes it; the sheet shows the difference to the kit's `price`.
+              kitTotalDays:
+                $ref: "#/components/schemas/Days"
+                description: The kit's days with this one swap.
         options:
           type: array
           items:
@@ -10597,7 +10668,7 @@ components:
         website:
           type: string
           maxLength: 200
-          description: Never shown to people and never filled by them. Any value is `400 invalid`.
+          description: Never shown to people and never filled by them. Present and not empty is `400 invalid`; absent or empty is fine.
     StorePlacedOrder:
       type: object
       additionalProperties: false
@@ -10623,10 +10694,10 @@ components:
         whatsappUrl:
           type: string
           format: uri
-          description: '"Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal. Absent without a store number.'
+          description: '"Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal; without a PIX key the text leaves the receipt sentence out ("Falar com a loja"). The text uses the typed contact only, never the stored customer. Absent without a store number.'
         confirmationEmail:
           type: boolean
-          description: Whether a confirmation email is on its way.
+          description: Whether a confirmation email is on its way. Always false on a replay, which sends nothing again.
     ClientItemState:
       type: string
       enum: [waiting, reserved, in_production, ready]
@@ -10668,12 +10739,14 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [label, current]
+            required: [label, state]
             properties:
               label:
                 type: string
-              current:
-                type: boolean
+              state:
+                type: string
+                enum: [done, current, upcoming]
+                description: A check, "Agora", or nothing.
         cancelled:
           type: boolean
         awaitingDeposit:
@@ -10727,11 +10800,11 @@ components:
           $ref: "#/components/schemas/ClientOrder"
         pix:
           $ref: "#/components/schemas/Pix"
-          description: While the sinal is due and the store has a key.
+          description: While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
         whatsappUrl:
           type: string
           format: uri
-          description: '"Falar com a loja", naming the order.'
+          description: '"Falar com a loja", naming the order. Never the stored customer''s name.'
     ClaimResult:
       type: object
       additionalProperties: false
@@ -10825,7 +10898,13 @@ components:
         googleLink:
           type: string
           maxLength: 128
-          description: From a `google_needs_email_code` answer.
+          description: |
+            From a `google_needs_email_code` answer. Opaque and single use,
+            issued by the server and held 10 minutes, bound to the Google
+            account and to the email the code went to; it is never the Google
+            account's id. Accepted only with that same email; a mismatch, an
+            expired or a used one is `400 google_invalid`, and nothing is
+            linked.
     GoogleNonce:
       type: object
       additionalProperties: false
@@ -11042,3 +11121,39 @@ components:
         version:
           type: integer
           minimum: 1
+    StoreProblem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code]
+      description: |
+        A problem as store page, tracking, client sign-in and client area
+        routes answer it: a closed `Problem`, with no `references` or
+        `guard`. Its `title` and `detail` never name internal data.
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: One of `Problem`'s codes.
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldIssue"
+        quote:
+          $ref: "#/components/schemas/StoreQuote"
+        attemptsLeft:
+          type: integer
+          minimum: 0
+        email:
+          $ref: "#/components/schemas/Email"
+        googleLink:
+          type: string
+          maxLength: 128

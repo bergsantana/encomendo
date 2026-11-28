@@ -23,7 +23,8 @@ describe('the milestone 6 history entries (ADR 0032)', () => {
 
 describe('the milestone 7 history entries (ADR 0033)', () => {
   it.each<[string, HistoryEntry, string]>([
-    ['a store page order', { kind: 'created', at, by: null }, 'Pedido feito pela página da loja'],
+    ['a store page order', { kind: 'created', at, by: null, origin: 'store' }, 'Pedido feito pela página da loja'],
+    ['an authorless order from before milestone 7', { kind: 'created', at, by: null }, 'O sistema criou o pedido'],
     ['an order made by staff', { kind: 'created', at, by: ana }, 'Ana criou o pedido'],
     ['a claim by the client', { kind: 'client_linked', at, by: null }, 'O cliente adicionou o pedido à conta dele'],
     ['an unlink', { kind: 'client_unlinked', at, by: ana }, 'Ana desvinculou o pedido da conta do cliente'],
