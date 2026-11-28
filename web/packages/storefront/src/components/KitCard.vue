@@ -50,7 +50,6 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
         Economize {{ formatMoney(kit.discount) }}
       </p>
       <BaseButton
-        variant="primary"
         :aria-label="`Ver kit ${kit.name}`"
         @click="$emit('open', kit.id)"
       >
@@ -95,7 +94,7 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
   color: var(--enc-ink-secondary);
 }
 .kit-card__saving {
-  color: var(--enc-status-ready-text);
+  color: var(--enc-ink);
   font-weight: 600;
 }
 .kit-card__body :deep(.enc-button) {

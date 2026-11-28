@@ -9,7 +9,7 @@
  */
 import type { StoreQuote, StoreSections } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 import { formatMoney, formatWeekdayDate } from '../format'
 
@@ -41,15 +41,17 @@ defineEmits<{
 const lines = computed(() => props.quote?.lines ?? [])
 const empty = computed(() => lines.value.length === 0)
 const blocked = computed(() => props.loading || props.unavailable.length > 0 || empty.value)
+
+const titleId = useId()
 </script>
 
 <template>
   <section
     class="summary"
-    aria-labelledby="summary-title"
+    :aria-labelledby="titleId"
   >
     <h2
-      id="summary-title"
+      :id="titleId"
       class="summary__title"
     >
       Seu pedido
@@ -205,8 +207,9 @@ const blocked = computed(() => props.loading || props.unavailable.length > 0 || 
 .summary__warning {
   padding: 8px 12px;
   border-radius: var(--enc-radius-card);
-  background: var(--enc-status-waiting-fill);
-  color: var(--enc-status-waiting-text);
+  border: 1px solid var(--enc-secondary-border);
+  background: var(--enc-ground);
+  color: var(--enc-ink);
   font-weight: 600;
 }
 .summary__lines,

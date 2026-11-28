@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { countWords, formatDays, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeUrl } from './format'
+import { countWords, formatDays, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeUrl, safeWhatsappUrl } from './format'
 
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 // Intl puts a no-break space after "R$".
@@ -43,17 +43,52 @@ describe('formatDays and countWords', () => {
 })
 
 describe('safeUrl', () => {
-  it('keeps same-host paths and http(s) URLs', () => {
+  it('keeps same-host paths and https URLs', () => {
     expect(safeUrl('/api/v1/store/photos/1')).toBe('/api/v1/store/photos/1')
     expect(safeUrl('https://wa.me/5592991234567?text=Ol%C3%A1')).toBe('https://wa.me/5592991234567?text=Ol%C3%A1')
   })
 
-  it.each(['javascript:alert(1)', 'data:text/html,x', '//evil.example/x', 'vbscript:x', ''])('refuses %s', (url) => {
+  it.each([
+    ['a script', 'javascript:alert(1)'],
+    ['a data URL', 'data:text/html,x'],
+    ['a protocol-relative URL', '//evil.example/x'],
+    ['a backslash path', '/\\evil.example/x'],
+    ['a tab inside the slashes', '/\t/evil.example/x'],
+    ['a newline inside the slashes', '/\n/evil.example/x'],
+    ['a backslash after the slash', '/\\/evil.example'],
+    ['plain http', 'http://example.com/x'],
+    ['another scheme', 'ftp://example.com/x'],
+    ['a relative path', 'photos/1'],
+    ['an empty URL', ''],
+  ])('refuses %s', (_name, url) => {
     expect(safeUrl(url)).toBeUndefined()
   })
 
   it('refuses a missing URL', () => {
     expect(safeUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('safeWhatsappUrl', () => {
+  it('keeps an https wa.me link', () => {
+    expect(safeWhatsappUrl('https://wa.me/5592991234567?text=Ol%C3%A1')).toBe('https://wa.me/5592991234567?text=Ol%C3%A1')
+  })
+
+  it.each([
+    ['another host', 'https://evil.example/5592991234567'],
+    ['a host that only contains wa.me', 'https://wa.me.evil.example/x'],
+    ['credentials in front of wa.me', 'https://wa.me@evil.example/x'],
+    ['a port', 'https://wa.me:8443/x'],
+    ['plain http', 'http://wa.me/5592991234567'],
+    ['a script', 'javascript:alert(1)'],
+    ['a same-host path', '/api/v1/store/photos/1'],
+    ['a backslash', 'https://wa.me\\@evil.example/x'],
+  ])('refuses %s', (_name, url) => {
+    expect(safeWhatsappUrl(url)).toBeUndefined()
+  })
+
+  it('refuses a missing link', () => {
+    expect(safeWhatsappUrl(undefined)).toBeUndefined()
   })
 })
 

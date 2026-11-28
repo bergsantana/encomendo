@@ -10,6 +10,7 @@ import type { ClientItemState, ClientOrder } from '@encomendo/api'
 import { IconCircleCheck, IconPackage, IconTool, IconTruckDelivery } from '@tabler/icons-vue'
 
 import { itemStateWords } from '../itemStates'
+import { useId } from 'vue'
 
 defineProps<{
   items: ClientOrder['items']
@@ -24,16 +25,18 @@ const icons = {
 
 const tones: Record<ClientItemState, string> = {
   waiting: 'waiting',
-  reserved: 'planned',
-  in_production: 'assembly',
+  reserved: 'ready',
+  in_production: 'waiting',
   ready: 'ready',
 }
+
+const titleId = useId()
 </script>
 
 <template>
-  <section aria-labelledby="items-title">
+  <section :aria-labelledby="titleId">
     <h2
-      id="items-title"
+      :id="titleId"
       class="items__title"
     >
       Itens
@@ -110,14 +113,6 @@ const tones: Record<ClientItemState, string> = {
 .items__state--waiting {
   background: var(--enc-status-waiting-fill);
   color: var(--enc-status-waiting-text);
-}
-.items__state--planned {
-  background: var(--enc-status-planned-fill);
-  color: var(--enc-status-planned-text);
-}
-.items__state--assembly {
-  background: var(--enc-status-assembly-fill);
-  color: var(--enc-status-assembly-text);
 }
 .items__state--ready {
   background: var(--enc-status-ready-fill);

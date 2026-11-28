@@ -44,16 +44,53 @@ export function countWords(count: number, words: StoreWords): string {
   return `${count} ${count === 1 ? words.item : words.items.toLocaleLowerCase('pt-BR')}`
 }
 
+// Backslashes and ASCII control characters: browsers drop tabs and newlines
+// and read "\" as "/", so "/\evil.example" and "/\t/evil.example" name another host.
+// eslint-disable-next-line no-control-regex -- the control characters are the point
+const unsafeCharacters = /[\u0000-\u001f\u007f\\]/
+
+const placeholderOrigin = 'https://x.invalid'
+
 /**
  * safeUrl returns the URL when it is safe to put in an `href` or an `src`:
- * a path on the same host, or http(s). It returns undefined for anything
- * else, a `javascript:` or `data:` URL included, so a value that went wrong
- * on the server can never run a script on a store host.
+ * a path that stays on the same host, or an absolute `https:` URL. It returns
+ * undefined for anything else, a `javascript:` or `data:` URL, plain `http:`
+ * and a path that resolves to another host included, so a value that went
+ * wrong on the server can never run a script or leave the store host.
+ * A path is checked by resolving it against a placeholder origin and requiring
+ * the origin to stay unchanged.
  */
 export function safeUrl(url: string | undefined): string | undefined {
-  if (url === undefined) return undefined
-  if (url.startsWith('/') && !url.startsWith('//')) return url
-  return /^https?:\/\//i.test(url) ? url : undefined
+  if (url === undefined || url === '' || unsafeCharacters.test(url)) return undefined
+  if (url.startsWith('/')) {
+    try {
+      return new URL(url, placeholderOrigin).origin === placeholderOrigin ? url : undefined
+    } catch {
+      return undefined
+    }
+  }
+  try {
+    return new URL(url).protocol === 'https:' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * safeWhatsappUrl returns the URL only when it is an `https://wa.me/...` link
+ * with no credentials or port. WhatsApp is always a `wa.me` link the API
+ * returns (docs/architecture.md section 2, rule 8); any other host is refused.
+ */
+export function safeWhatsappUrl(url: string | undefined): string | undefined {
+  const safe = safeUrl(url)
+  if (safe === undefined || url === undefined) return undefined
+  try {
+    const parsed = new URL(url)
+    const plain = parsed.hostname === 'wa.me' && parsed.username === '' && parsed.password === '' && parsed.port === ''
+    return parsed.protocol === 'https:' && plain ? url : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** initials are the first letters of a store's first two words, for a store with no logo. */

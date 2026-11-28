@@ -7,33 +7,31 @@
  */
 import type { ClientOrder } from '@encomendo/api'
 import { IconBan, IconCircle, IconCircleCheck, IconPointFilled } from '@tabler/icons-vue'
-import { computed } from 'vue'
+import { useId } from 'vue'
 
-type Step = ClientOrder['steps'][number]
-
-const props = defineProps<{
-  steps: Step[]
+defineProps<{
+  /** steps are exactly what the API sends: for a cancelled order, one step. Nothing is added here. */
+  steps: ClientOrder['steps']
   cancelled: boolean
 }>()
 
-// A cancelled order always reads "Cancelado", even if the list were empty.
-const shown = computed<Step[]>(() => {
-  if (!props.cancelled) return props.steps
-  return [{ label: props.steps.find((step) => step.state === 'current')?.label ?? 'Cancelado', state: 'current' }]
-})
+const titleId = useId()
 </script>
 
 <template>
-  <section aria-labelledby="steps-title">
+  <section
+    v-if="steps.length > 0"
+    :aria-labelledby="titleId"
+  >
     <h2
-      id="steps-title"
+      :id="titleId"
       class="steps__title"
     >
       Etapas
     </h2>
     <ol class="steps">
       <li
-        v-for="(step, index) in shown"
+        v-for="(step, index) in steps"
         :key="index"
         class="steps__step"
         :class="`steps__step--${cancelled ? 'cancelled' : step.state}`"

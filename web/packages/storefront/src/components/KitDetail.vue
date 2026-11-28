@@ -175,8 +175,9 @@ function add(): void {
   gap: 12px;
   padding: 12px;
   border-radius: var(--enc-radius-card);
-  background: var(--enc-status-ready-fill);
-  color: var(--enc-status-ready-text);
+  border: 1px solid var(--enc-hairline);
+  background: var(--enc-ground);
+  color: var(--enc-ink);
   font-weight: 600;
 }
 .kit-detail__added p {

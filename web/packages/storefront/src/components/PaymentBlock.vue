@@ -9,9 +9,9 @@
  */
 import type { Pix } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
-import { formatMoney, type MoneyValue, safeUrl } from '../format'
+import { formatMoney, type MoneyValue, safeWhatsappUrl } from '../format'
 
 const props = defineProps<{
   /** totals are shown on the tracking page; the confirmation shows only the sinal. */
@@ -36,16 +36,18 @@ const pixKinds: Record<Pix['kind'], string> = {
 }
 
 const due = computed(() => props.deposit !== null && props.deposit !== undefined && props.deposit.cents > 0)
-const whatsapp = computed(() => safeUrl(props.whatsappUrl))
+const whatsapp = computed(() => safeWhatsappUrl(props.whatsappUrl))
+
+const titleId = useId()
 </script>
 
 <template>
   <section
     class="payment"
-    aria-labelledby="payment-title"
+    :aria-labelledby="titleId"
   >
     <h2
-      id="payment-title"
+      :id="titleId"
       class="payment__title"
     >
       {{ totals ? 'Pagamento' : 'Pague o sinal para confirmar' }}
@@ -173,7 +175,7 @@ const whatsapp = computed(() => safeUrl(props.whatsappUrl))
   overflow-wrap: anywhere;
 }
 .payment__copied {
-  color: var(--enc-status-ready-text);
+  color: var(--enc-ink);
   font-weight: 600;
 }
 .payment__link {

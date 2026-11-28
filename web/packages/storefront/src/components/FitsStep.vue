@@ -65,6 +65,7 @@ const chosen = computed(() => props.filter.values.find((value) => value.id === p
       <button
         type="button"
         class="fits__all"
+        :aria-pressed="selected === null"
         @click="$emit('select', null)"
       >
         Ver tudo

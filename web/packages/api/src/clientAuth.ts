@@ -99,17 +99,26 @@ export interface ClientSessionHolder {
  * created before the client that uses its hooks.
  *
  * Concurrent refreshes share one call: the refresh cookie rotates on every
- * use, and two in flight would revoke the family.
+ * use, and two in flight would revoke the family. `set` and `clear` win over
+ * a refresh already in flight: its answer is dropped.
  */
 export function createClientSessionHolder(refresh: () => Promise<ClientSession>): ClientSessionHolder {
   let session: ClientSession | null = null
   let inFlight: Promise<boolean> | null = null
+  // Bumped by set() and clear(): a refresh that started before either must
+  // not undo it. A "Sair" while a refresh is in flight would otherwise sign
+  // the client back in when the refresh lands, and a sign-in would be
+  // overwritten by an older refresh.
+  let generation = 0
 
   async function renew(): Promise<boolean> {
+    const started = generation
     try {
-      session = await refresh()
-      return true
+      const next = await refresh()
+      if (started === generation) session = next
+      return session !== null
     } catch (error) {
+      if (started !== generation) return session !== null
       if (!isRefusal(error)) throw error
       session = null
       return false
@@ -131,9 +140,11 @@ export function createClientSessionHolder(refresh: () => Promise<ClientSession>)
     },
     current: () => session,
     set: (next) => {
+      generation += 1
       session = next
     },
     clear: () => {
+      generation += 1
       session = null
     },
     restore,

@@ -228,6 +228,55 @@ describe('createClientSessionHolder', () => {
     expect(holder.current()?.accessToken).toBe('old')
   })
 
+  /** deferred makes a refresh the test settles by hand. */
+  function deferred() {
+    let resolve: (value: ClientSession) => void = () => undefined
+    let reject: (reason: unknown) => void = () => undefined
+    const promise = new Promise<ClientSession>((done, fail) => {
+      resolve = done
+      reject = fail
+    })
+    return { promise, resolve, reject }
+  }
+
+  it('drops a refresh that lands after clear(): "Sair" is not undone', async () => {
+    const pending = deferred()
+    const holder = createClientSessionHolder(() => pending.promise)
+    holder.set(session('old'))
+
+    const restoring = holder.restore()
+    holder.clear()
+    pending.resolve(session('late'))
+
+    await expect(restoring).resolves.toBe(false)
+    expect(holder.current()).toBeNull()
+    expect(holder.hooks.accessToken()).toBeNull()
+  })
+
+  it('keeps a session set during a restore over the older refresh', async () => {
+    const pending = deferred()
+    const holder = createClientSessionHolder(() => pending.promise)
+
+    const restoring = holder.restore()
+    holder.set(session('signed-in-now'))
+    pending.resolve(session('older-refresh'))
+
+    await expect(restoring).resolves.toBe(true)
+    expect(holder.current()?.accessToken).toBe('signed-in-now')
+  })
+
+  it('ignores a refusal that lands after set() or clear()', async () => {
+    const refused = deferred()
+    const holder = createClientSessionHolder(() => refused.promise)
+
+    const restoring = holder.restore()
+    holder.set(session('signed-in-now'))
+    refused.reject(new ApiError(401, { code: 'unauthenticated' }))
+
+    await expect(restoring).resolves.toBe(true)
+    expect(holder.current()?.accessToken).toBe('signed-in-now')
+  })
+
   it('refreshes once on a 401 and retries the call with the new token', async () => {
     let client = createHttpClient({ baseUrl: base })
     const refresh = vi.fn(() => refreshClientSession(client))

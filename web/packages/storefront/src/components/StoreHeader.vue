@@ -9,12 +9,13 @@ import type { PaletteColour } from '@encomendo/api'
 import { IconBrandWhatsapp, IconMenu2 } from '@tabler/icons-vue'
 import { computed } from 'vue'
 
-import { initials, safeUrl } from '../format'
-import { paletteHex } from '../palette'
+import { initials, safeUrl, safeWhatsappUrl } from '../format'
+import { brandStyle } from '../palette'
 
 const props = defineProps<{
   name: string
-  colour: PaletteColour
+  /** colour is the store's swatch. Left out, the band takes `--enc-brand` from an ancestor (see `brandStyle`). */
+  colour?: PaletteColour
   description?: string
   /** logoUrl is the logo's `/api/v1/store/photos/{id}` URL. */
   logoUrl?: string
@@ -25,10 +26,10 @@ const props = defineProps<{
 
 defineEmits<{ menu: [] }>()
 
-const band = computed(() => ({ background: paletteHex[props.colour] }))
+const band = computed(() => (props.colour === undefined ? undefined : brandStyle(props.colour)))
 const logo = computed(() => safeUrl(props.logoUrl))
 const cover = computed(() => safeUrl(props.coverUrl))
-const whatsapp = computed(() => safeUrl(props.whatsappUrl))
+const whatsapp = computed(() => safeWhatsappUrl(props.whatsappUrl))
 </script>
 
 <template>
@@ -99,6 +100,7 @@ const whatsapp = computed(() => safeUrl(props.whatsappUrl))
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
+  background: var(--enc-brand, var(--enc-primary));
   color: #fff;
 }
 .store-header__logo,

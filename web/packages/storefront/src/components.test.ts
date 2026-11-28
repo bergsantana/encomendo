@@ -1,4 +1,5 @@
 import type { ClientOrder, Pix, StoreFilter, StoreInfo, StoreItem, StoreKit, StoreQuote, StoreWords } from '@encomendo/api'
+import { BaseButton } from '@encomendo/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -125,13 +126,25 @@ describe('StoreHeader', () => {
     expect(wrapper.text()).toContain('AR')
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.find('a').exists()).toBe(false)
-    expect(wrapper.get('.store-header__band').attributes('style')).toContain('rgb(122, 31, 52)')
+    expect(wrapper.html()).toContain('--enc-brand: #7A1F34')
+  })
+
+  it('takes the brand colour from an ancestor when no swatch is given', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta' } })
+
+    expect(wrapper.html()).not.toContain('--enc-brand')
+  })
+
+  it('refuses a link that is not wa.me', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'azul', whatsappUrl: 'https://evil.example/5592991234567' } })
+
+    expect(wrapper.find('a').exists()).toBe(false)
   })
 
   it('shows the cover photo under the band when there is one', () => {
     const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'grafite', coverUrl: '/api/v1/store/photos/cover' } })
 
-    expect(wrapper.get('img.store-header__cover').attributes('src')).toBe('/api/v1/store/photos/cover')
+    expect(wrapper.get('img').attributes('src')).toBe('/api/v1/store/photos/cover')
   })
 
   it('refuses an unsafe link and shows tenant text as text, never as HTML', () => {
@@ -163,6 +176,15 @@ describe('FitsStep', () => {
     expect(wrapper.get('h2').text()).toBe('Qual a sua moto?')
     await wrapper.get('button[aria-pressed="false"]').trigger('click')
     expect(wrapper.emitted('select')).toEqual([['v-1']])
+  })
+
+  it('marks "Ver tudo" as pressed only while nothing is chosen', () => {
+    const none = mount(FitsStep, { props: { filter, selected: null } })
+    const some = mount(FitsStep, { props: { filter, selected: 'v-1' } })
+    const viewAll = (wrapper: typeof none) => wrapper.findAll('button').find((button) => button.text() === 'Ver tudo')
+
+    expect(viewAll(none)?.attributes('aria-pressed')).toBe('true')
+    expect(viewAll(some)?.attributes('aria-pressed')).toBe('false')
   })
 
   it('clears the filter with "Ver tudo"', async () => {
@@ -211,6 +233,29 @@ describe('KitCard', () => {
     expect(text).toContain('2 itens')
     expect(text).toContain('Pronto em até 1 dia')
     expect(text).not.toContain('Economize')
+  })
+})
+
+describe('one primary button per screen', () => {
+  it('keeps the repeated buttons of the lists secondary', () => {
+    const card = mount(KitCard, { props: { kit: kit(), words: motos } })
+    const added = mount(ItemCard, { props: { item: item(), quantity: 0 } })
+    const swap = mount(SwapSheet, { props: { kit: kit(), item: kit().items.slice(0, 1)[0] ?? fail(), words: motos, current: null }, attachTo: document.body })
+
+    expect(card.getComponent(BaseButton).props('variant')).toBe('secondary')
+    expect(added.getComponent(BaseButton).props('variant')).toBe('secondary')
+    for (const button of swap.findAllComponents(BaseButton)) expect(button.props('variant')).toBe('secondary')
+    swap.unmount()
+  })
+
+  it('keeps the screen\'s one main action primary', () => {
+    const bar = mount(CartBar, { props: { count: 1, total: brl(100), words: motos } })
+    const summary = mount(OrderSummary, { props: { quote: quote(), handover: 'pickup' } })
+    const detail = mount(KitDetail, { props: { kit: kit(), words: motos, swaps: [], picks: [] } })
+
+    expect(bar.getComponent(BaseButton).props('variant')).toBe('primary')
+    expect(summary.findAllComponents(BaseButton).filter((button) => button.props('variant') === 'primary')).toHaveLength(1)
+    expect(detail.findAllComponents(BaseButton).filter((button) => button.props('variant') === 'primary')).toHaveLength(1)
   })
 })
 
@@ -520,10 +565,13 @@ describe('TrackingSteps', () => {
 
   it('shows one step, "Cancelado", for a cancelled order', () => {
     const wrapper = mount(TrackingSteps, { props: { steps: [{ label: 'Cancelado', state: 'current' }], cancelled: true } })
-    const empty = mount(TrackingSteps, { props: { steps: [], cancelled: true } })
 
     expect(wrapper.findAll('li').map((li) => read(li))).toEqual(['Cancelado'])
-    expect(empty.findAll('li').map((li) => read(li))).toEqual(['Cancelado'])
+    expect(wrapper.text()).not.toContain('Agora')
+  })
+
+  it('shows only what the API sends: no steps, nothing rendered', () => {
+    expect(mount(TrackingSteps, { props: { steps: [], cancelled: true } }).html()).toBe('<!--v-if-->')
   })
 })
 
@@ -537,13 +585,13 @@ describe('TrackingItems', () => {
     const wrapper = mount(TrackingItems, { props: { items: [{ name: 'Capacete', quantity: 2, options: ['Cor: Preta'], state }] } })
 
     expect(read(wrapper)).toBe(`Itens 2× Capacete Cor: Preta ${word}`)
-    expect(wrapper.find('.items__state svg').exists()).toBe(true)
+    expect(wrapper.get('li').find('svg').exists()).toBe(true)
   })
 
   it('shows no word before the sinal', () => {
     const wrapper = mount(TrackingItems, { props: { items: [{ name: 'Capacete', quantity: 1, options: [] }] } })
 
-    expect(wrapper.find('.items__state').exists()).toBe(false)
+    expect(wrapper.get('li').find('svg').exists()).toBe(false)
     expect(read(wrapper)).toBe('Itens 1× Capacete')
   })
 })

@@ -54,7 +54,6 @@ const photo = computed(() => safeUrl(props.item.photos[0]?.url))
       </p>
       <BaseButton
         v-if="quantity === 0"
-        variant="primary"
         :aria-label="`Adicionar ${item.name}`"
         @click="$emit('add')"
       >

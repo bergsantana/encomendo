@@ -6,7 +6,7 @@
  * owner's plain text, shown as text and never as HTML.
  */
 import type { StoreInfo } from '@encomendo/api'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 const props = defineProps<{
   info: StoreInfo
@@ -20,16 +20,18 @@ const fields = computed(() => {
     ...own,
   ].filter((field) => field.text !== '')
 })
+
+const titleId = useId()
 </script>
 
 <template>
   <section
     v-if="fields.length > 0"
     class="about"
-    aria-labelledby="about-title"
+    :aria-labelledby="titleId"
   >
     <h2
-      id="about-title"
+      :id="titleId"
       class="about__title"
     >
       Sobre a loja

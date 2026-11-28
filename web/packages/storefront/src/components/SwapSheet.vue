@@ -63,7 +63,6 @@ const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && props.
           Com esta troca o kit passa a custar a soma das {{ words.items.toLocaleLowerCase('pt-BR') }}: {{ formatMoney(alternative.kitPrice) }}.
         </p>
         <BaseButton
-          variant="primary"
           :disabled="current === alternative.itemId"
           :aria-label="`Usar esta (${alternative.name})`"
           @click="emit('use', alternative.itemId)"
@@ -116,7 +115,8 @@ const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && props.
   color: var(--enc-ink-secondary);
 }
 .swap__notice {
-  color: var(--enc-status-waiting-text);
+  color: var(--enc-ink);
+  font-weight: 600;
 }
 .swap__actions {
   display: flex;
