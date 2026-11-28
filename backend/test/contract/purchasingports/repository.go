@@ -31,6 +31,12 @@ type Bought struct {
 	Catalog shared.ItemID
 }
 
+// StockSeed is a stock item of a store and its catalog item.
+type StockSeed struct {
+	Item    shared.StockItemID
+	Catalog shared.ItemID
+}
+
 // RepositoryHarness is the purchasing repository with what the suite needs
 // to use it. Orders and their items are seeded by the harness, because
 // Postgres has foreign keys from a line to its order and item, and the cost
@@ -47,6 +53,10 @@ type RepositoryHarness struct {
 	// NewItem returns an order of the store with one bought item, whose
 	// order-time unit cost is cost cents (BRL), or unknown for nil.
 	NewItem func(t *testing.T, tenant shared.TenantID, cost *int64) Bought
+	// NewStockItem returns a stock item of the store whose catalog item has
+	// supplier as its main supplier, at a unit cost of cost cents (BRL), or
+	// with no cost recorded for nil. Restock lines copy that cost.
+	NewStockItem func(t *testing.T, tenant shared.TenantID, supplier shared.SupplierID, cost *int64) StockSeed
 	// RemoveItem removes the item from its order, as a change to the order
 	// does; the lines that held it keep their rows, with no order item.
 	RemoveItem func(t *testing.T, tenant shared.TenantID, b Bought)
@@ -70,6 +80,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Repositor
 		{"numbers", numberCases},
 		{"supplier orders", supplierOrderCases},
 		{"lines", lineCases},
+		{"restock lines", restockCases},
 		{"receipts", receiptCases},
 		{"isolation", isolationCases},
 	}

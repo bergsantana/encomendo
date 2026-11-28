@@ -26,15 +26,33 @@ func (s *Service) supplierOrderView(ctx context.Context, by shared.Principal, so
 	if err != nil {
 		return SupplierOrderView{}, fmt.Errorf("wa.me link of supplier order %s: %w", so.ID(), err)
 	}
-	views := make([]PurchaseLineView, len(lines))
-	for i, l := range lines {
-		views[i] = lineView(so, l, f, owner(by))
-	}
-	return SupplierOrderView{
+	v := SupplierOrderView{
 		SupplierOrderSummary: summaryOf(so),
 		SentBy:               ActorView{ID: so.SentBy(), Name: names[so.SentBy()]},
-		WhatsAppURL:          link, Lines: views, CanUndo: so.CanUndo(), Version: version,
-	}, nil
+		WhatsAppURL:          link, CanUndo: so.CanUndo(), Version: version,
+	}
+	for _, l := range lines {
+		if l.Restock() {
+			v.RestockLines = append(v.RestockLines, restockOrderLineView(so, l, owner(by)))
+			continue
+		}
+		v.Lines = append(v.Lines, lineView(so, l, f, owner(by)))
+	}
+	return v, nil
+}
+
+// restockOrderLineView is one line of so bought for the stock. It reads
+// nothing from the orders: it has none.
+func restockOrderLineView(so *purchasing.SupplierOrder, l purchasing.Line, costs bool) PurchaseRestockLineView {
+	it := l.Item()
+	v := PurchaseRestockLineView{
+		ID: l.ID(), StockItem: it.StockItem, CatalogItem: it.CatalogItem, Name: it.Name, Quantity: it.Quantity,
+		Choices: choiceViews(it.Choices), Status: l.Status(), Promised: so.PromisedFor(l), CheckNote: l.CheckNote(),
+	}
+	if costs {
+		v.Cost, v.Paid = l.Cost(), l.Paid()
+	}
+	return v
 }
 
 // summaryOf is the row of "Enviadas" for so.

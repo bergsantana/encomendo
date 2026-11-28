@@ -24,6 +24,19 @@ var (
 	// into ErrItemNotToBuy; any other conflict (a retryable serialization
 	// failure, a taken id) stays what it is.
 	ErrOpenLine = fmt.Errorf("purchasing: the item already has an open line: %w", shared.ErrConflict)
+	// ErrRestockPending means the stock item already has a pending restock
+	// line, so a second one is refused. It matches shared.ErrConflict; the
+	// API answers 409 restock_pending.
+	ErrRestockPending = fmt.Errorf("purchasing: a restock line is already pending: %w", shared.ErrConflict)
+	// ErrNoMainSupplier means the stock item's catalog item has no main
+	// supplier to buy from. It matches shared.ErrConflict; the API answers
+	// 409 no_main_supplier.
+	ErrNoMainSupplier = fmt.Errorf("purchasing: the item has no main supplier: %w", shared.ErrConflict)
+	// ErrCannotKeepInStock means "Guardar no estoque" was asked for a line
+	// that is no notice, an item the stock does not take, a defect, or an
+	// entry that is not a line of a pedido de compra. It matches
+	// shared.ErrConflict; the API answers 409 cannot_keep_in_stock.
+	ErrCannotKeepInStock = fmt.Errorf("purchasing: the line cannot be kept in stock: %w", shared.ErrConflict)
 	// ErrReceiptNotFound means the store has no receipt with that id. It
 	// matches shared.ErrNotFound.
 	ErrReceiptNotFound = fmt.Errorf("purchasing: receipt not found: %w", shared.ErrNotFound)

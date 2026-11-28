@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
@@ -13,31 +14,77 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// draft is a pick resolved against "A comprar": the items in the order
-// picked, the supplier to send to and the store that sends.
+// draft is a pick resolved against "A comprar": the items and the pending
+// restock lines in the order picked, the supplier to send to and the store
+// that sends.
 type draft struct {
 	items   []ToBuyItem
+	restock []StoredLine
 	contact SupplierContact
 	store   string
 }
 
-// facts returns what the supplier texts may say, for the number n.
+// facts returns what the supplier texts may say, for the number n. Order
+// items come first, then restock lines; the message sums those of the same
+// catalog item and choices, and names no client.
 func (d draft) facts(n purchasing.Number) purchasing.MessageFacts {
-	items := make([]purchasing.Item, len(d.items))
-	for i, it := range d.items {
-		items[i] = it.Item
+	items := make([]purchasing.Item, 0, len(d.items)+len(d.restock))
+	for _, it := range d.items {
+		items = append(items, it.Item)
+	}
+	for _, l := range d.restock {
+		items = append(items, l.Item)
 	}
 	return purchasing.MessageFacts{Store: d.store, Supplier: d.contact.Name, Number: n, Items: items}
 }
 
-// pickItems resolves in against "A comprar": every item must be there for
-// the supplier, once. It returns ErrItemNotToBuy for an item that is not
-// (sent by someone else first, its order cancelled, or another supplier's),
-// purchasing.ErrEmptyPick for no item and purchasing.ErrItemPickedTwice for
-// one picked twice.
-func (s *Service) pickItems(ctx context.Context, in PickInput) ([]ToBuyItem, error) {
+// pickItems resolves in against "A comprar": every item and restock line must
+// be there for the supplier, once. It returns ErrItemNotToBuy for one that is
+// not (sent by someone else first, its order cancelled, removed, or another
+// supplier's), purchasing.ErrEmptyPick for nothing picked and
+// purchasing.ErrItemPickedTwice for one picked twice.
+func (s *Service) pickItems(ctx context.Context, tenant shared.TenantID, in PickInput) ([]ToBuyItem, []StoredLine, error) {
+	if len(in.OrderItems) == 0 && len(in.RestockLines) == 0 {
+		return nil, nil, refuse(purchasing.ErrEmptyPick, "orderItemIds", msgNoItems)
+	}
+	items, err := s.pickOrderItems(ctx, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	restock, err := s.pickRestock(ctx, tenant, in)
+	return items, restock, err
+}
+
+// pickRestock resolves the picked restock lines against the pending ones of
+// the supplier.
+func (s *Service) pickRestock(ctx context.Context, tenant shared.TenantID, in PickInput) ([]StoredLine, error) {
+	if len(in.RestockLines) == 0 {
+		return nil, nil
+	}
+	pending, err := s.d.Repo.PendingRestockLines(ctx, tenant)
+	if err != nil {
+		return nil, fmt.Errorf("read pending restock lines: %w", err)
+	}
+	picked := make([]StoredLine, 0, len(in.RestockLines))
+	seen := make(map[shared.PurchaseLineID]bool, len(in.RestockLines))
+	for i, id := range in.RestockLines {
+		at := slices.IndexFunc(pending, func(l StoredLine) bool { return l.ID == id && l.Supplier == in.Supplier })
+		if at < 0 {
+			return nil, fmt.Errorf("restock line %s: %w", id, ErrItemNotToBuy)
+		}
+		if seen[id] {
+			return nil, refuse(purchasing.ErrItemPickedTwice, fmt.Sprintf("restockLineIds[%d]", i), msgPickedTwice)
+		}
+		seen[id] = true
+		picked = append(picked, pending[at])
+	}
+	return picked, nil
+}
+
+// pickOrderItems resolves the picked order items against "A comprar".
+func (s *Service) pickOrderItems(ctx context.Context, in PickInput) ([]ToBuyItem, error) {
 	if len(in.OrderItems) == 0 {
-		return nil, refuse(purchasing.ErrEmptyPick, "orderItemIds", msgNoItems)
+		return nil, nil
 	}
 	tb, err := s.d.Orders.ToBuy(ctx)
 	if err != nil {
@@ -64,8 +111,8 @@ func (s *Service) pickItems(ctx context.Context, in PickInput) ([]ToBuyItem, err
 }
 
 // draftOf resolves the pick and reads the supplier and the store.
-func (s *Service) draftOf(ctx context.Context, in PickInput) (draft, error) {
-	items, err := s.pickItems(ctx, in)
+func (s *Service) draftOf(ctx context.Context, tenant shared.TenantID, in PickInput) (draft, error) {
+	items, restock, err := s.pickItems(ctx, tenant, in)
 	if err != nil {
 		return draft{}, err
 	}
@@ -77,7 +124,7 @@ func (s *Service) draftOf(ctx context.Context, in PickInput) (draft, error) {
 	if err != nil {
 		return draft{}, fmt.Errorf("store name: %w", err)
 	}
-	return draft{items: items, contact: contact, store: store}, nil
+	return draft{items: items, restock: restock, contact: contact, store: store}, nil
 }
 
 // Preview returns the text a pedido de compra of in would send, with the
@@ -91,7 +138,7 @@ func (s *Service) Preview(ctx context.Context, in PickInput) (string, error) {
 	}
 	var text string
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		d, err := s.draftOf(ctx, in)
+		d, err := s.draftOf(ctx, by.TenantID(), in)
 		if err != nil {
 			return err
 		}
@@ -105,8 +152,9 @@ func (s *Service) Preview(ctx context.Context, in PickInput) (string, error) {
 	return text, err
 }
 
-// Send makes the pedido de compra of the picked items (purchase:write): a
-// supplier order with a line per item, the items moved to sent_to_supplier
+// Send makes the pedido de compra of the picked items and pending restock
+// lines (purchase:write): a supplier order with a line per item, the items
+// moved to sent_to_supplier
 // in the same transaction, and the wa.me link with the message, recorded
 // with it. Nothing is sent by the server. The Idempotency-Key is checked
 // after the permission; a replay answers the supplier order as it is now,
@@ -149,7 +197,7 @@ func (s *Service) Send(ctx context.Context, in SendInput) (SentView, error) {
 
 // send is the write of Send, inside its transaction.
 func (s *Service) send(ctx context.Context, c call, in SendInput) (SentView, error) {
-	d, err := s.draftOf(ctx, in.PickInput)
+	d, err := s.draftOf(ctx, c.by.TenantID(), in.PickInput)
 	if err != nil {
 		return SentView{}, err
 	}
@@ -190,9 +238,12 @@ func (s *Service) send(ctx context.Context, c call, in SendInput) (SentView, err
 }
 
 func (s *Service) newSupplierOrder(c call, supplier shared.SupplierID, n purchasing.Number, d draft) (*purchasing.SupplierOrder, error) {
-	specs := make([]purchasing.LineSpec, len(d.items))
-	for i, it := range d.items {
-		specs[i] = purchasing.LineSpec{ID: shared.PurchaseLineID(s.d.IDs.NewID()), Item: it.Item}
+	specs := make([]purchasing.LineSpec, 0, len(d.items)+len(d.restock))
+	for _, it := range d.items {
+		specs = append(specs, purchasing.LineSpec{ID: shared.PurchaseLineID(s.d.IDs.NewID()), Item: it.Item})
+	}
+	for _, l := range d.restock {
+		specs = append(specs, purchasing.LineSpec{ID: l.ID, Item: l.Item, Pending: true})
 	}
 	return purchasing.Send(purchasing.SendSpec{
 		Tenant: c.by.TenantID(), ID: shared.SupplierOrderID(s.d.IDs.NewID()), Number: n, Supplier: supplier,
@@ -231,10 +282,11 @@ func (s *Service) replaySend(ctx context.Context, by shared.Principal, k appshar
 // supplier order. Items of orders that are closed, or that lost the item,
 // are left where they are (see orderFacts.movable).
 func (s *Service) moveAll(ctx context.Context, so *purchasing.SupplierOrder, to order.ItemStatus) error {
-	lines := so.Lines()
-	items := make([]shared.OrderItemID, len(lines))
-	for i, l := range lines {
-		items[i] = l.Item().OrderItem
+	var items []shared.OrderItemID
+	for _, l := range so.Lines() {
+		if !l.Restock() {
+			items = append(items, l.Item().OrderItem)
+		}
 	}
 	return s.moveItems(ctx, so, items, to)
 }

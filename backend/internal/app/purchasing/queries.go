@@ -15,9 +15,10 @@ import (
 
 // supplierGroup is the items to buy from one supplier.
 type supplierGroup struct {
-	id    shared.SupplierID
-	name  string
-	items []ToBuyItem
+	id      shared.SupplierID
+	name    string
+	items   []ToBuyItem
+	restock []StoredLine // pending restock lines
 }
 
 // groupBySupplier groups items by supplier, suppliers by name (then id),
@@ -35,13 +36,40 @@ func groupBySupplier(items []ToBuyItem) []supplierGroup {
 		}
 		groups[i].items = append(groups[i].items, it)
 	}
+	sortGroups(groups)
+	return groups
+}
+
+// sortGroups puts suppliers by name, then id.
+func sortGroups(groups []supplierGroup) {
 	slices.SortStableFunc(groups, func(a, b supplierGroup) int {
 		return cmp.Or(
 			cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)),
 			strings.Compare(a.id.String(), b.id.String()),
 		)
 	})
-	return groups
+}
+
+// withRestock adds the pending restock lines to their supplier's group,
+// making a group, named as the supplier is, for a supplier with no item to
+// buy, and sorts the groups again.
+func (s *Service) withRestock(ctx context.Context, groups []supplierGroup, pending []StoredLine) ([]supplierGroup, error) {
+	for _, l := range pending {
+		i := slices.IndexFunc(groups, func(g supplierGroup) bool { return g.id == l.Supplier })
+		if i < 0 {
+			c, err := s.d.Suppliers.Contact(ctx, l.Supplier)
+			if err != nil {
+				return nil, fmt.Errorf("supplier %s: %w", l.Supplier, err)
+			}
+			groups = append(groups, supplierGroup{id: l.Supplier, name: c.Name})
+			i = len(groups) - 1
+		}
+		groups[i].restock = append(groups[i].restock, l)
+	}
+	if len(pending) > 0 {
+		sortGroups(groups)
+	}
+	return groups, nil
 }
 
 // ToBuy returns "A comprar", the bought items still to buy by supplier
@@ -66,8 +94,16 @@ func (s *Service) ToBuy(ctx context.Context) (ToBuyView, error) {
 		if err != nil {
 			return fmt.Errorf("read defective items: %w", err)
 		}
+		pending, err := s.d.Repo.PendingRestockLines(ctx, by.TenantID())
+		if err != nil {
+			return fmt.Errorf("read pending restock lines: %w", err)
+		}
+		groups, err := s.withRestock(ctx, groupBySupplier(tb.Items), pending)
+		if err != nil {
+			return err
+		}
 		out = ToBuyView{Truncated: tb.Truncated}
-		for _, g := range groupBySupplier(tb.Items) {
+		for _, g := range groups {
 			sv, err := s.supplierToBuy(ctx, g, defective, owner(by))
 			if err != nil {
 				return err
@@ -95,6 +131,9 @@ func (s *Service) supplierToBuy(ctx context.Context, g supplierGroup, defective 
 			v.Cost = it.Cost
 		}
 		sv.Items = append(sv.Items, v)
+	}
+	for _, l := range g.restock {
+		sv.RestockLines = append(sv.RestockLines, restockView(l, g.name, costs))
 	}
 	return sv, nil
 }
@@ -174,7 +213,18 @@ func (s *Service) ToReceive(ctx context.Context) (ToReceiveView, error) {
 		if err != nil {
 			return err
 		}
-		out = ToReceiveView{Groups: receiveGroups(open, f), Truncated: tb.Truncated}
+		groups, err := s.receiveGroups(ctx, open, f)
+		if err != nil {
+			return err
+		}
+		out = ToReceiveView{Groups: groups, Truncated: tb.Truncated}
+		pending, err := s.d.Repo.PendingRestockLines(ctx, by.TenantID())
+		if err != nil {
+			return fmt.Errorf("read pending restock lines: %w", err)
+		}
+		for _, l := range pending {
+			out.RestockToBuy = append(out.RestockToBuy, receiveRestockLine(l.LineRecord))
+		}
 		for _, it := range tb.Items {
 			out.ToBuy = append(out.ToBuy, ToReceiveLineView{
 				Order: it.Item.Order, OrderNumber: it.Number, OrderItem: it.Item.OrderItem,
@@ -187,8 +237,9 @@ func (s *Service) ToReceive(ctx context.Context) (ToReceiveView, error) {
 }
 
 // receiveGroups groups open lines by supplier order, in the order the
-// repository gave them (oldest send first).
-func receiveGroups(open []StoredLine, f orderFacts) []ToReceiveGroupView {
+// repository gave them (oldest send first). A line flagged "Avisar o
+// fornecedor" is offered "Guardar no estoque" when the stock takes its item.
+func (s *Service) receiveGroups(ctx context.Context, open []StoredLine, f orderFacts) ([]ToReceiveGroupView, error) {
 	var groups []ToReceiveGroupView
 	at := map[shared.SupplierOrderID]int{}
 	for _, l := range open {
@@ -198,12 +249,46 @@ func receiveGroups(open []StoredLine, f orderFacts) []ToReceiveGroupView {
 			at[l.SupplierOrder] = i
 			groups = append(groups, ToReceiveGroupView{SupplierOrder: l.SupplierOrder, Number: l.Number, SupplierName: l.SupplierName})
 		}
-		groups[i].Lines = append(groups[i].Lines, ToReceiveLineView{
+		if l.Item.Restock() {
+			groups[i].RestockLines = append(groups[i].RestockLines, receiveRestockLine(l.LineRecord))
+			continue
+		}
+		v := ToReceiveLineView{
 			Line: l.ID, Order: l.Item.Order, OrderNumber: f[l.Item.Order].Number, OrderItem: l.Item.OrderItem,
 			Name: l.Item.Name, Quantity: l.Item.Quantity, Choices: choiceViews(l.Item.Choices),
-		})
+		}
+		reason, flagged, err := noticeReason(l, f)
+		if err != nil {
+			return nil, err
+		}
+		if flagged {
+			v.Notice = reason
+			if v.KeepInStockAllowed, err = s.stockAccepts(ctx, l.Item); err != nil {
+				return nil, err
+			}
+		}
+		groups[i].Lines = append(groups[i].Lines, v)
 	}
-	return groups
+	return groups, nil
+}
+
+func receiveRestockLine(l purchasing.LineRecord) ToReceiveRestockLineView {
+	return ToReceiveRestockLineView{
+		Line: l.ID, StockItem: l.Item.StockItem, Name: l.Item.Name, Quantity: l.Item.Quantity, Choices: choiceViews(l.Item.Choices),
+	}
+}
+
+// stockAccepts reports whether the stock takes the units of it now. With no
+// Stock wired it takes none.
+func (s *Service) stockAccepts(ctx context.Context, it purchasing.Item) (bool, error) {
+	if s.d.Stock == nil {
+		return false, nil
+	}
+	ok, err := s.d.Stock.Accepts(ctx, it.CatalogItem, choiceIDs(it.Choices))
+	if err != nil {
+		return false, fmt.Errorf("ask the stock about %s: %w", it.CatalogItem, err)
+	}
+	return ok, nil
 }
 
 // OrderLines returns what purchasing knows of the bought items of order id

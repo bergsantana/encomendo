@@ -28,6 +28,9 @@ type OrderItemsHarness struct {
 	Released func(t *testing.T) (shared.OrderID, shared.OrderItemID)
 	// Draft makes an order not yet purchasable, with one bought item.
 	Draft func(t *testing.T) (shared.OrderID, shared.OrderItemID)
+	// Reserved makes a released order whose one item is a stock item the
+	// stock holds (reserved from stock), and returns its ids.
+	Reserved func(t *testing.T) (shared.OrderID, shared.OrderItemID)
 	// Cancel cancels an order.
 	Cancel func(t *testing.T, id shared.OrderID)
 	// As returns a caller of the store with role. Nil for a fake, which
@@ -54,6 +57,7 @@ func RunOrderItemsContract(t *testing.T, newHarness func(t *testing.T) OrderItem
 		{"Orders answers each order once, and an unknown one is not found", ordersOnceAndNotFound},
 		{"staff receive at the counter but never send; only the owner records a price paid", rolesThroughThePort},
 		{"a price paid is recorded for a bought item, also on a closed order, in the order's currency", paidCosts},
+		{"an item reserved from stock is not bought: not to buy, not moved, not priced", reservedIsNotBought},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.run(t, newHarness(t)) })
 	}
@@ -278,5 +282,31 @@ func paidCosts(t *testing.T, h OrderItemsHarness) {
 	h.Cancel(t, o)
 	if err := h.Items.RecordPaidCosts(h.Ctx, []apppurchasing.ItemCost{{Order: o, Item: item, Cost: brl}}); err != nil {
 		t.Errorf("a price paid on a closed order (margins are read after it): %v", err)
+	}
+}
+
+// reservedIsNotBought is ADR 0032's Bought rule: a stock item the stock holds
+// comes off the shelf, so purchasing neither lists nor moves it.
+func reservedIsNotBought(t *testing.T, h OrderItemsHarness) {
+	if h.Reserved == nil {
+		t.Skip("this harness has no stock")
+	}
+	o, item := h.Reserved(t)
+	f := itemOf(t, h, o, item)
+	if f.Bought || f.Status != order.ItemReserved || !f.Arrived {
+		t.Errorf("reserved item facts = %+v, want not bought, reserved and arrived", f)
+	}
+	if _, ok := toBuy(t, h)[item]; ok {
+		t.Error("a reserved item is to buy")
+	}
+	if err := h.Items.Move(h.Ctx, []apppurchasing.ItemMove{{Order: o, Item: item, To: order.ItemSentToSupplier, Ref: "C-0001"}}); !errors.Is(err, order.ErrInvalidItemMove) {
+		t.Errorf("sending a reserved item: err = %v, want ErrInvalidItemMove", err)
+	}
+	brl, err := shared.NewMoney(41_000, "BRL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Items.RecordPaidCosts(h.Ctx, []apppurchasing.ItemCost{{Order: o, Item: item, Cost: brl}}); !errors.Is(err, order.ErrInvalidItemMove) {
+		t.Errorf("a price paid for a reserved item: err = %v, want ErrInvalidItemMove", err)
 	}
 }

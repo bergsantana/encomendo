@@ -122,6 +122,14 @@ func (u purchasingReached) OrderLines(context.Context, shared.OrderID) ([]apppur
 	return nil, u.hit()
 }
 
+func (u purchasingReached) AddRestockLine(context.Context, apppurchasing.RestockInput) (apppurchasing.RestockLineView, error) {
+	return apppurchasing.RestockLineView{}, u.hit()
+}
+
+func (u purchasingReached) RemoveRestockLine(context.Context, shared.PurchaseLineID) error {
+	return u.hit()
+}
+
 func (u purchasingReached) Today(context.Context) (apppurchasing.TodayView, error) {
 	return apppurchasing.TodayView{}, u.hit()
 }

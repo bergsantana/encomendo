@@ -31,12 +31,27 @@ type ToBuyItemView struct {
 	Cost        *shared.Money // unit cost at order time; the owner's only
 }
 
+// RestockLineView is a pending restock line in "A comprar" (badge "Estoque").
+// It names no order and no client.
+type RestockLineView struct {
+	Line         shared.PurchaseLineID
+	StockItem    shared.StockItemID
+	CatalogItem  shared.ItemID
+	Name         string
+	Quantity     int
+	Choices      []ChoiceView
+	Supplier     shared.SupplierID
+	SupplierName string
+	Cost         *shared.Money // unit cost from the supplier's item; the owner's only
+}
+
 // ToBuySupplierView is the items to buy from one supplier.
 type ToBuySupplierView struct {
-	Supplier shared.SupplierID
-	Name     string
-	Phone    string // digits for wa.me
-	Items    []ToBuyItemView
+	Supplier     shared.SupplierID
+	Name         string
+	Phone        string // digits for wa.me
+	Items        []ToBuyItemView
+	RestockLines []RestockLineView
 }
 
 // ToBuyView is "A comprar", by supplier name.
@@ -96,6 +111,22 @@ type PurchaseLineView struct {
 	Paid         *shared.Money // the owner's only
 }
 
+// PurchaseRestockLineView is a line of a pedido de compra bought for the
+// stock. It names no order and no client.
+type PurchaseRestockLineView struct {
+	ID          shared.PurchaseLineID
+	StockItem   shared.StockItemID
+	CatalogItem shared.ItemID
+	Name        string
+	Quantity    int
+	Choices     []ChoiceView
+	Status      purchasing.LineStatus
+	Promised    shared.CivilDate // the supplier's date for this line; zero when none
+	CheckNote   string
+	Cost        *shared.Money // the owner's only
+	Paid        *shared.Money // the owner's only
+}
+
 // SupplierOrderView is a pedido de compra with its lines.
 type SupplierOrderView struct {
 	SupplierOrderSummary
@@ -103,8 +134,10 @@ type SupplierOrderView struct {
 	// WhatsAppURL opens the chat with the supplier, with no text.
 	WhatsAppURL string
 	Lines       []PurchaseLineView
-	CanUndo     bool
-	Version     int
+	// RestockLines are the lines bought for the stock, apart from Lines.
+	RestockLines []PurchaseRestockLineView
+	CanUndo      bool
+	Version      int
 }
 
 // ToReceiveLineView is one line Receber itens can check. Line is zero for
@@ -117,6 +150,22 @@ type ToReceiveLineView struct {
 	Name        string
 	Quantity    int
 	Choices     []ChoiceView
+	// Notice is why the line was flagged "Avisar o fornecedor"; "" when it
+	// was not.
+	Notice purchasing.NoticeReason
+	// KeepInStockAllowed offers "Guardar no estoque": a notice line the
+	// stock takes now.
+	KeepInStockAllowed bool
+}
+
+// ToReceiveRestockLineView is a restock line Receber itens can check, "Para o
+// estoque". Line is the pending line itself when it is bought at the counter.
+type ToReceiveRestockLineView struct {
+	Line      shared.PurchaseLineID
+	StockItem shared.StockItemID
+	Name      string
+	Quantity  int
+	Choices   []ChoiceView
 }
 
 // ToReceiveGroupView is the open lines of one pedido de compra.
@@ -125,13 +174,17 @@ type ToReceiveGroupView struct {
 	Number        purchasing.Number
 	SupplierName  string
 	Lines         []ToReceiveLineView
+	RestockLines  []ToReceiveRestockLineView
 }
 
 // ToReceiveView is what Receber itens lists. It carries no cost.
 type ToReceiveView struct {
-	Groups    []ToReceiveGroupView // oldest send first
-	ToBuy     []ToReceiveLineView  // "Comprados sem pedido de compra"
-	Truncated bool
+	Groups []ToReceiveGroupView // oldest send first
+	ToBuy  []ToReceiveLineView  // "Comprados sem pedido de compra"
+	// RestockToBuy are the restock lines still pending, which can be
+	// received at the counter too.
+	RestockToBuy []ToReceiveRestockLineView
+	Truncated    bool
 }
 
 // PhotoUploadView is where and how to upload one receiving photo. Key goes
@@ -166,13 +219,35 @@ type BackToBuyView struct {
 	Name      string
 }
 
+// ReceiptRestockEntryView is one checked restock line of a receipt. A
+// defect leaves a new restock line in Compras.
+type ReceiptRestockEntryView struct {
+	Line      shared.PurchaseLineID
+	StockItem shared.StockItemID
+	Name      string
+	Check     purchasing.Check
+}
+
+// ToStockView is what went into the stock ("{qtd}× {item} entrou no
+// estoque.").
+type ToStockView struct {
+	StockItem shared.StockItemID
+	Name      string
+	Quantity  int
+}
+
 // ReceiptView is a saved receipt.
 type ReceiptView struct {
 	ID              shared.ReceiptID
 	ReceivedAt      time.Time
 	Entries         []ReceiptEntryView
+	RestockEntries  []ReceiptRestockEntryView
 	CompletedOrders []OrderRefView // orders whose every item has now arrived
 	BackToBuy       []BackToBuyView
+	// ToStock is what went into the stock, from restock lines and "Guardar
+	// no estoque". A replay of the receipt lists the restock lines only: the
+	// "Guardar no estoque" choice is not stored.
+	ToStock []ToStockView
 }
 
 // NoticeView is a sent line no longer needed ("Avisar o fornecedor").

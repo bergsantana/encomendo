@@ -60,9 +60,14 @@ type SendSpec struct {
 // cost: the repository copies the order-time cost from the order's
 // staff-only sourcing in SQL, so a line sent by an admin, who never sees
 // costs, still keeps the owner's (security review of 5.1).
+//
+// A pending restock line is picked by its own id: ID is the stored line's,
+// Item is what it stores (a StockItem and no Order) and Pending is true.
+// Send moves it to the new supplier order instead of making a line.
 type LineSpec struct {
-	ID   shared.PurchaseLineID
-	Item Item
+	ID      shared.PurchaseLineID
+	Item    Item
+	Pending bool
 }
 
 // ItemDate is an order item with the day its supplier promised it.
@@ -79,10 +84,14 @@ type ItemPrice struct {
 	Price shared.Money
 }
 
-// Send makes a supplier order with every line sent. It returns
-// ErrEmptyPick for no lines, ErrItemPickedTwice for one order item twice,
-// and a ValidationError on "lines[i].name" or "lines[i].quantity" for a
-// bad name or quantity, and on "supplierName" for an empty one.
+// Send makes a supplier order with every line sent: a line for each picked
+// order item, and each picked pending restock line moved onto it. It returns
+// ErrEmptyPick for no lines, ErrItemPickedTwice for one order item or
+// restock line twice, and a ValidationError on "lines[i].name" or
+// "lines[i].quantity" for a bad name or quantity, and on "supplierName" for
+// an empty one. A spec that is Pending without a stock item, or a stock
+// item that is not Pending, is a missing-argument error (a bug in the
+// caller).
 func Send(s SendSpec) (*SupplierOrder, error) {
 	if s.Tenant.IsZero() || s.ID.IsZero() || s.Supplier.IsZero() || s.By.UserID().IsZero() || s.Now.IsZero() || !s.Number.Valid() {
 		return nil, fmt.Errorf("send supplier order: %w", errMissing)
@@ -108,16 +117,23 @@ func newLines(s SendSpec) ([]Line, error) {
 	}
 	lines := make([]Line, 0, len(s.Lines))
 	seen := make(map[shared.OrderItemID]bool, len(s.Lines))
+	seenRestock := make(map[shared.PurchaseLineID]bool)
 	for i, ls := range s.Lines {
 		field := fmt.Sprintf("lines[%d]", i)
+		if ls.Pending != ls.Item.Restock() {
+			return nil, fmt.Errorf("%s: pending without a stock item, or the reverse: %w", field, errMissing)
+		}
 		l, err := newLine(ls, s.Supplier, s.ID, LineSent, field)
 		if err != nil {
 			return nil, err
 		}
-		if seen[ls.Item.OrderItem] {
+		switch {
+		case ls.Pending && seenRestock[ls.ID]:
+			return nil, refuse(ErrItemPickedTwice, field+".restockLineId", msgPickedTwice)
+		case !ls.Pending && seen[ls.Item.OrderItem]:
 			return nil, refuse(ErrItemPickedTwice, field+".orderItemId", msgPickedTwice)
 		}
-		seen[ls.Item.OrderItem] = true
+		seen[ls.Item.OrderItem], seenRestock[ls.ID] = true, true
 		lines = append(lines, l)
 	}
 	return lines, nil
@@ -527,6 +543,9 @@ func Restore(r Record) (*SupplierOrder, error) {
 		l, err := RestoreLine(lr)
 		if err != nil {
 			return nil, err
+		}
+		if l.status == LinePending {
+			return nil, fmt.Errorf("supplier order %v: line %v is pending: %w", r.ID, l.id, ErrInvalidRecord)
 		}
 		if l.supplierOrder != r.ID || l.supplier != r.Supplier {
 			return nil, fmt.Errorf("supplier order %v: line %v belongs elsewhere: %w", r.ID, l.id, ErrInvalidRecord)

@@ -6,10 +6,20 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// PickInput is the items picked for one supplier (SupplierOrderRequest).
+// PickInput is the items picked for one supplier (SupplierOrderRequest):
+// order items in "A comprar" and pending restock lines.
 type PickInput struct {
-	Supplier   shared.SupplierID
-	OrderItems []shared.OrderItemID
+	Supplier     shared.SupplierID
+	OrderItems   []shared.OrderItemID
+	RestockLines []shared.PurchaseLineID
+}
+
+// RestockInput is a restock line to add (RestockLineRequest) with its
+// Idempotency-Key. A Quantity of 0 asks for the stock's suggestion.
+type RestockInput struct {
+	StockItem   shared.StockItemID
+	Quantity    int
+	Idempotency appshared.IdempotencyKey
 }
 
 // SendInput is a pick to send, with its Idempotency-Key.
@@ -54,14 +64,19 @@ type PaidPricesInput struct {
 }
 
 // ReceiptEntryInput is the check of one line. Exactly one of Line (an open
-// line of a pedido de compra) and OrderItem (an item still in "A comprar",
-// bought at the counter) is set.
+// line of a pedido de compra, or a pending restock line bought at the
+// counter) and OrderItem (an item still in "A comprar", bought at the
+// counter) is set.
 type ReceiptEntryInput struct {
 	Line      shared.PurchaseLineID
 	OrderItem shared.OrderItemID
 	Check     purchasing.Check
 	Note      string
 	PhotoKeys []string
+	// KeepInStock is "Guardar no estoque": the units of a line flagged
+	// "Avisar o fornecedor" go into the stock, not to the order. Only for
+	// Line with Check ok; else ErrCannotKeepInStock.
+	KeepInStock bool
 }
 
 // ReceiptInput is one save on Receber itens (ReceiptRequest) with its

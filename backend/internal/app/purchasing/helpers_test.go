@@ -60,6 +60,7 @@ type world struct {
 	repo      *fake.Repository
 	suppliers *fake.Suppliers
 	photos    *fake.ReceiptPhotos
+	stock     *fake.Stock
 	tx        *txProbe
 	idem      *sharedfake.Idempotency
 	svc       *apppurchasing.Service
@@ -88,7 +89,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{
 		t: t, clock: clock, ids: ids, tenant: tenant, today: today,
 		items: fake.NewOrderItems(today), repo: fake.NewRepository(), suppliers: fake.NewSuppliers(),
-		photos: fake.NewReceiptPhotos(clock), tx: &txProbe{inner: sharedfake.NewTxManager()},
+		photos: fake.NewReceiptPhotos(clock), stock: fake.NewStock(ids.NewID), tx: &txProbe{inner: sharedfake.NewTxManager()},
 		customers: map[shared.OrderID]customer{}, catalog: map[string]shared.ItemID{}, idem: sharedfake.NewIdempotency(clock),
 		owner: testkit.Staff(t, tenant, shared.RoleOwner), admin: testkit.Staff(t, tenant, shared.RoleAdmin),
 		staff: testkit.Staff(t, tenant, shared.RoleStaff), viewer: testkit.Staff(t, tenant, shared.RoleViewer),
@@ -108,7 +109,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) deps() apppurchasing.Deps {
 	return apppurchasing.Deps{
-		Repo: w.repo, Orders: w.items, Suppliers: w.suppliers,
+		Stock: w.stock, Repo: w.repo, Orders: w.items, Suppliers: w.suppliers,
 		Store: fake.NewStore("Alta RPM", "BRL", storeZone, w.clock), Links: fake.SupplierLinks{}, Photos: w.photos,
 		Idempotency: w.idem, Tx: w.tx, Clock: w.clock, IDs: w.ids,
 	}

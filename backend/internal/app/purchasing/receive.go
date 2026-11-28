@@ -31,6 +31,15 @@ type receiptOutcome struct {
 // received but their items are not moved (ADR 0031). Photos are optional:
 // up to 4 of the invoice, 2 per entry, 20 in all.
 //
+// A restock line (for the stock, ADR 0032) is received like any line, on its
+// pedido de compra or, still pending, at the counter. "Tudo certo" writes a
+// receipt movement to the stock in the same transaction; "Com defeito" adds
+// its quantity to the pending restock line of the stock item, or makes one,
+// so it is bought again. An entry with KeepInStock turns a line flagged
+// "Avisar o fornecedor" into stock instead of an order's item: the stock takes
+// its units, and for a changed item the order's item goes back to "A comprar",
+// as "Marcar como resolvido" does.
+//
 // The Idempotency-Key is checked after the permission. A replay answers the
 // receipt it first made, whatever state the lines are in now, and touches no
 // storage. Photos are checked against storage before the transaction opens,
@@ -40,8 +49,9 @@ type receiptOutcome struct {
 // error although the receipt is saved (a retry replays it).
 //
 // It returns ErrIdempotencyKeyRequired, appshared.ErrIdempotencyKeyReused,
-// ErrItemNotToBuy for a counter item no longer in "A comprar", the domain's
-// refusals (purchasing.ErrEmptyReceipt, ErrLineTwice, ErrPhotoLimit,
+// ErrItemNotToBuy for a counter item no longer in "A comprar",
+// ErrCannotKeepInStock, the stock's own refusal when Estoque is off, the
+// domain's refusals (purchasing.ErrEmptyReceipt, ErrLineTwice, ErrPhotoLimit,
 // ErrPhotoKey, ErrLineClosed, ErrLineNotFound), catalog.ErrPhotoNotUploaded
 // and catalog.ErrPhotoInvalid for a bad photo, and the order context's
 // refusals.
@@ -155,6 +165,9 @@ func (s *Service) planReceipt(ctx context.Context, by shared.Principal, in Recei
 			return receiptPlan{}, invalid(fmt.Sprintf("entries[%d]", i), msgEntryTarget)
 		case e.Line.IsZero() && counters[e.OrderItem]:
 			return receiptPlan{}, refuse(purchasing.ErrLineTwice, fmt.Sprintf("entries[%d].orderItemId", i), msgLineRepeated)
+		case e.KeepInStock && (e.Line.IsZero() || e.Check != purchasing.CheckOK):
+			// Only a line of a pedido de compra, checked "Tudo certo", can be kept.
+			return receiptPlan{}, fmt.Errorf("entry %d: %w", i, ErrCannotKeepInStock)
 		}
 		plan.entries[i] = entryPlan{in: e, line: e.Line}
 		if e.Line.IsZero() {
@@ -255,6 +268,10 @@ func (s *Service) writeReceipt(ctx context.Context, c call, k appshared.Idempote
 	if err := s.d.Repo.InsertReceipt(ctx, receipt); err != nil {
 		return receiptOutcome{}, fmt.Errorf("save receipt %s: %w", receipt.ID(), err)
 	}
+	toStock, err := s.stockEffects(ctx, c, got)
+	if err != nil {
+		return receiptOutcome{}, err
+	}
 	recs := make([]purchasing.LineRecord, len(got))
 	orders := make([]shared.OrderID, len(got))
 	for i, r := range got {
@@ -264,13 +281,17 @@ func (s *Service) writeReceipt(ctx context.Context, c call, k appshared.Idempote
 	if err != nil {
 		return receiptOutcome{}, err
 	}
-	if err := s.moveReceived(ctx, got, f); err != nil {
+	back, err := s.moveReceived(ctx, got, f)
+	if err != nil {
 		return receiptOutcome{}, err
 	}
 	if err := s.d.Idempotency.Remember(ctx, k, receipt.ID().String(), idempotencyTTL); err != nil {
 		return receiptOutcome{}, fmt.Errorf("remember idempotency key: %w", err)
 	}
-	return receiptOutcome{view: receiptView(receipt.ID(), c.now, recs, f), orders: distinct(orders)}, nil
+	v := receiptView(receipt.ID(), c.now, recs, f)
+	v.ToStock = toStock
+	v.BackToBuy = append(v.BackToBuy, back...)
+	return receiptOutcome{view: v, orders: distinct(orders)}, nil
 }
 
 // promote copies every checked photo to its place and returns the keys that
@@ -294,6 +315,10 @@ func (s *Service) promote(ctx context.Context, photos []staged) ([]string, error
 type received struct {
 	line purchasing.Line
 	ref  string
+	// keep says the entry asked "Guardar no estoque" and was allowed; reason
+	// is why the line was a notice.
+	keep   bool
+	reason purchasing.NoticeReason
 }
 
 // applyEntries checks every entry of the plan, in order: an open line of a
@@ -336,6 +361,10 @@ type entryWork struct {
 // supplierLine receives an open line on its supplier order.
 func (w *entryWork) supplierLine(ctx context.Context, e entryPlan) (received, error) {
 	rec, err := w.s.d.Repo.SupplierOrderOfLine(ctx, w.c.by.TenantID(), e.line)
+	if errors.Is(err, purchasing.ErrLineNotFound) {
+		// Not on a pedido de compra: a pending restock line bought at the counter.
+		return w.pendingLine(ctx, e)
+	}
 	if err != nil {
 		return received{}, fmt.Errorf("find supplier order of line %s: %w", e.line, err)
 	}
@@ -347,8 +376,68 @@ func (w *entryWork) supplierLine(ctx context.Context, e entryPlan) (received, er
 		w.orders[rec.ID] = so
 		w.touched = append(w.touched, rec.ID)
 	}
+	reason, err := w.keepReason(ctx, so, e)
+	if err != nil {
+		return received{}, err
+	}
 	l, err := so.Receive(e.line, e.in.Check, e.in.Note, w.c.today)
-	return received{line: l, ref: so.Number().String()}, err
+	return received{line: l, ref: so.Number().String(), keep: e.in.KeepInStock, reason: reason}, err
+}
+
+// keepReason checks that entry e may keep its line in stock and returns why
+// the line is a notice: it is open, flagged "Avisar o fornecedor" now, and
+// the stock takes its item. It returns ErrCannotKeepInStock otherwise, and
+// "" for an entry that does not ask. A line that is not open is left for
+// Receive to refuse as closed.
+func (w *entryWork) keepReason(ctx context.Context, so *purchasing.SupplierOrder, e entryPlan) (purchasing.NoticeReason, error) {
+	if !e.in.KeepInStock {
+		return "", nil
+	}
+	l, ok := so.Line(e.line)
+	if !ok || !l.Status().Open() {
+		return "", nil
+	}
+	if l.Restock() {
+		return "", fmt.Errorf("line %s: %w", e.line, ErrCannotKeepInStock)
+	}
+	f, err := w.s.facts(ctx, l.Item().Order)
+	if err != nil {
+		return "", err
+	}
+	reason, flagged := purchasing.NoticeOf(l, sideOf(l, f[l.Item().Order]))
+	if !flagged {
+		return "", fmt.Errorf("line %s is still needed: %w", e.line, ErrCannotKeepInStock)
+	}
+	accepts, err := w.s.stockAccepts(ctx, l.Item())
+	if err != nil {
+		return "", err
+	}
+	if !accepts {
+		return "", fmt.Errorf("the stock takes no %s now: %w", l.Item().Name, ErrCannotKeepInStock)
+	}
+	return reason, nil
+}
+
+// pendingLine receives a pending restock line bought at the counter, before
+// it was sent in a pedido de compra.
+func (w *entryWork) pendingLine(ctx context.Context, e entryPlan) (received, error) {
+	tenant := w.c.by.TenantID()
+	sl, err := w.s.d.Repo.RestockLine(ctx, tenant, e.line)
+	if err != nil {
+		return received{}, fmt.Errorf("find line %s: %w", e.line, err)
+	}
+	l, err := purchasing.RestoreLine(sl.LineRecord)
+	if err != nil {
+		return received{}, fmt.Errorf("restore line %s: %w", e.line, err)
+	}
+	got, err := purchasing.ReceiveAtCounter(l, e.in.Check, e.in.Note, w.c.today)
+	if err != nil {
+		return received{}, err
+	}
+	if err := w.s.d.Repo.UpdateRestockLine(ctx, tenant, got); err != nil {
+		return received{}, fmt.Errorf("save restock line %s: %w", e.line, err)
+	}
+	return received{line: got}, nil
 }
 
 // counterLine writes the line of an item bought at the counter. The item
@@ -383,24 +472,108 @@ func (w *entryWork) counterLine(ctx context.Context, e entryPlan) (received, err
 
 // moveReceived moves the items of the received lines: "received" with the
 // check, which lands a defect on "A comprar". Items of a cancelled order
-// or of a removed item stay where they are (see orderFacts.movable).
-func (s *Service) moveReceived(ctx context.Context, got []received, f orderFacts) error {
+// or of a removed item stay where they are (see orderFacts.movable), and a
+// restock line has no item. A line kept in stock does not arrive for its
+// order: when its item changed, the item goes back to "A comprar" and is
+// returned as such, else it stays as it is.
+func (s *Service) moveReceived(ctx context.Context, got []received, f orderFacts) ([]BackToBuyView, error) {
 	var moves []ItemMove
+	var back []BackToBuyView
 	for _, r := range got {
 		it := r.line.Item()
 		if !f.movable(it.Order, it.OrderItem) {
 			continue
 		}
-		check := checkOf(r.line.Status())
-		moves = append(moves, ItemMove{
-			Order: it.Order, Item: it.OrderItem, To: order.ItemReceived, Check: &check, Note: r.line.CheckNote(), Ref: r.ref,
-		})
+		switch {
+		case r.keep && r.reason == purchasing.NoticeItemChanged:
+			moves = append(moves, ItemMove{Order: it.Order, Item: it.OrderItem, To: order.ItemToBuy, Ref: r.ref})
+			back = append(back, BackToBuyView{OrderItem: it.OrderItem, Name: it.Name})
+		case r.keep:
+		default:
+			check := checkOf(r.line.Status())
+			moves = append(moves, ItemMove{
+				Order: it.Order, Item: it.OrderItem, To: order.ItemReceived, Check: &check, Note: r.line.CheckNote(), Ref: r.ref,
+			})
+		}
 	}
 	if len(moves) == 0 {
-		return nil
+		return nil, nil
 	}
 	if err := s.d.Orders.Move(ctx, moves); err != nil {
-		return fmt.Errorf("move received items: %w", err)
+		return nil, fmt.Errorf("move received items: %w", err)
+	}
+	return back, nil
+}
+
+// stockEffects turns the received restock lines and the lines kept in stock
+// into stock, in the receipt's transaction: "Tudo certo" writes a receipt
+// movement; a defect is bought again. It returns what went into the stock.
+func (s *Service) stockEffects(ctx context.Context, c call, got []received) ([]ToStockView, error) {
+	var out []ToStockView
+	for _, r := range got {
+		l := r.line
+		switch {
+		case l.Restock() && l.Status() == purchasing.LineDefective:
+			if err := s.replaceRestock(ctx, c, l); err != nil {
+				return nil, err
+			}
+		case l.Restock() || r.keep:
+			v, err := s.intoStock(ctx, l, r.ref)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// intoStock writes the receipt movement of l's units, naming the pedido de
+// compra ref ("" at the counter).
+func (s *Service) intoStock(ctx context.Context, l purchasing.Line, ref string) (ToStockView, error) {
+	if s.d.Stock == nil {
+		return ToStockView{}, errStockNotWired
+	}
+	id, err := s.d.Stock.Receive(ctx, stockReceipt(l, ref))
+	if err != nil {
+		return ToStockView{}, fmt.Errorf("receive %s into the stock: %w", l.Item().Name, err)
+	}
+	it := l.Item()
+	return ToStockView{StockItem: id, Name: it.Name, Quantity: it.Quantity}, nil
+}
+
+// replaceRestock buys a defective restock line again: its quantity joins the
+// pending line of the same stock item, or a new pending line is made for the
+// same supplier (ADR 0032).
+func (s *Service) replaceRestock(ctx context.Context, c call, defective purchasing.Line) error {
+	tenant := c.by.TenantID()
+	it := defective.Item()
+	pending, err := s.d.Repo.PendingRestockLines(ctx, tenant)
+	if err != nil {
+		return fmt.Errorf("read pending restock lines: %w", err)
+	}
+	if i := slices.IndexFunc(pending, func(l StoredLine) bool { return l.Item.StockItem == it.StockItem }); i >= 0 {
+		cur, err := purchasing.RestoreLine(pending[i].LineRecord)
+		if err != nil {
+			return fmt.Errorf("restore restock line %s: %w", pending[i].ID, err)
+		}
+		more, err := purchasing.AddToPending(cur, it.Quantity)
+		if err != nil {
+			return err
+		}
+		if err := s.d.Repo.UpdateRestockLine(ctx, tenant, more); err != nil {
+			return fmt.Errorf("add to restock line %s: %w", more.ID(), err)
+		}
+		return nil
+	}
+	nl, err := purchasing.NewRestockLine(purchasing.RestockSpec{
+		ID: shared.PurchaseLineID(s.d.IDs.NewID()), Supplier: defective.Supplier(), Item: it,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.d.Repo.InsertRestockLine(ctx, tenant, nl); err != nil {
+		return fmt.Errorf("save replacement restock line %s: %w", nl.ID(), err)
 	}
 	return nil
 }
@@ -419,6 +592,15 @@ func receiptView(id shared.ReceiptID, at time.Time, lines []purchasing.LineRecor
 	v := ReceiptView{ID: id, ReceivedAt: at}
 	for _, l := range lines {
 		it := l.Item
+		if it.Restock() {
+			v.RestockEntries = append(v.RestockEntries, ReceiptRestockEntryView{
+				Line: l.ID, StockItem: it.StockItem, Name: it.Name, Check: checkOf(l.Status),
+			})
+			if l.Status == purchasing.LineReceived {
+				v.ToStock = append(v.ToStock, ToStockView{StockItem: it.StockItem, Name: it.Name, Quantity: it.Quantity})
+			}
+			continue
+		}
 		v.Entries = append(v.Entries, ReceiptEntryView{
 			Line: l.ID, Order: it.Order, OrderNumber: f[it.Order].Number, OrderItem: it.OrderItem,
 			Name: it.Name, Check: checkOf(l.Status),
@@ -447,11 +629,12 @@ func (s *Service) completed(ctx context.Context, out receiptOutcome) (ReceiptVie
 	return v, nil
 }
 
-// distinct returns ids without repeats, in order of first appearance.
+// distinct returns ids without repeats, in order of first appearance. The
+// zero id, a restock line's, is left out.
 func distinct(ids []shared.OrderID) []shared.OrderID {
 	var out []shared.OrderID
 	for _, id := range ids {
-		if !slices.Contains(out, id) {
+		if !id.IsZero() && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}

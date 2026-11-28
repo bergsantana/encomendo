@@ -11,6 +11,7 @@ import (
 
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
@@ -37,6 +38,7 @@ type fakeOrder struct {
 	purchasable bool
 	catalog     map[shared.OrderItemID]shared.ItemID
 	costs       map[shared.OrderItemID]shared.Money
+	modes       map[shared.OrderItemID]catalog.SourcingMode // items given a Mode
 }
 
 // NewOrderItems returns an empty fake whose day is today.
@@ -45,10 +47,17 @@ func NewOrderItems(today shared.CivilDate) *OrderItems {
 }
 
 // Item is one item a test adds to an order.
+//
+// With a Mode, the fake works out Bought and the status as the order context
+// does (order.Item.Bought, ADR 0032): an in-house item is not bought, and a
+// stock item is bought unless the stock reserved it (Stock), in which case it
+// is "reserved" and has arrived. Without a Mode, Facts.Bought stands.
 type Item struct {
 	Facts       apppurchasing.OrderItemFacts
 	CatalogItem shared.ItemID
 	Cost        *shared.Money
+	Mode        catalog.SourcingMode
+	Stock       order.StockState
 }
 
 // AddOrder stores an order with items; purchasable says whether its bought
@@ -57,9 +66,16 @@ type Item struct {
 func (f *OrderItems) AddOrder(facts apppurchasing.OrderFacts, purchasable bool, items ...Item) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	o := &fakeOrder{facts: facts, purchasable: purchasable, catalog: map[shared.OrderItemID]shared.ItemID{}, costs: map[shared.OrderItemID]shared.Money{}}
+	o := &fakeOrder{
+		facts: facts, purchasable: purchasable, catalog: map[shared.OrderItemID]shared.ItemID{},
+		costs: map[shared.OrderItemID]shared.Money{}, modes: map[shared.OrderItemID]catalog.SourcingMode{},
+	}
 	o.facts.Items = nil
 	for _, it := range items {
+		if it.Mode != "" {
+			o.modes[it.Facts.Item] = it.Mode
+			it.Facts = settled(it.Facts, it.Mode, it.Stock)
+		}
 		o.facts.Items = append(o.facts.Items, it.Facts)
 		o.catalog[it.Facts.Item] = it.CatalogItem
 		if it.Cost != nil {
@@ -68,6 +84,42 @@ func (f *OrderItems) AddOrder(facts apppurchasing.OrderFacts, purchasable bool, 
 	}
 	f.orders[facts.Order] = o
 	f.order = append(f.order, facts.Order)
+}
+
+// settled gives an item the facts its sourcing mode and stock state imply:
+// the order context's Bought rule, and the reserved status of an item the
+// stock holds.
+func settled(f apppurchasing.OrderItemFacts, mode catalog.SourcingMode, stock order.StockState) apppurchasing.OrderItemFacts {
+	switch {
+	case mode == catalog.ModeInHouse:
+		f.Bought = false
+	case mode == catalog.ModeStock && stock == order.StockReserved:
+		f.Bought, f.Status, f.Arrived = false, order.ItemReserved, true
+	default:
+		f.Bought = true
+		if f.Status == order.ItemReserved { // the stock lost it: bought whole
+			f.Status, f.Arrived = order.ItemToBuy, false
+		}
+	}
+	return f
+}
+
+// SetStock records what the stock gave a stock item of an order, as the
+// order context does when the order is released or a reserved unit is
+// written off: reserved makes it not bought, anything else makes it bought.
+// It does nothing for an item added with no Mode.
+func (f *OrderItems) SetStock(id shared.OrderID, item shared.OrderItemID, state order.StockState) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o := f.orders[id]
+	if o == nil || o.modes[item] == "" {
+		return
+	}
+	for i := range o.facts.Items {
+		if o.facts.Items[i].Item == item {
+			o.facts.Items[i] = settled(o.facts.Items[i], o.modes[item], state)
+		}
+	}
 }
 
 // Cancel cancels an order.

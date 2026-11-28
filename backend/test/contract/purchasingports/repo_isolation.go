@@ -75,9 +75,18 @@ func storePageScopeRefused(t *testing.T, h RepositoryHarness) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stock := h.NewStockItem(t, w.s.Tenant, w.supplier, nil)
+	restock := h.newRestockOf(t, stock, w.supplier, 1)
 	calls := map[string]func(ctx context.Context) error{
-		"NextNumber": func(ctx context.Context) error { _, err := h.Repo.NextNumber(ctx, w.s.Tenant); return err },
-		"PeekNumber": func(ctx context.Context) error { _, err := h.Repo.PeekNumber(ctx, w.s.Tenant); return err },
+		"InsertRestockLine": func(ctx context.Context) error { return h.Repo.InsertRestockLine(ctx, w.s.Tenant, restock) },
+		"RestockLine": func(ctx context.Context) error {
+			_, err := h.Repo.RestockLine(ctx, w.s.Tenant, restock.ID())
+			return err
+		},
+		"PendingRestockLines": func(ctx context.Context) error { _, err := h.Repo.PendingRestockLines(ctx, w.s.Tenant); return err },
+		"UpdateRestockLine":   func(ctx context.Context) error { return h.Repo.UpdateRestockLine(ctx, w.s.Tenant, restock) },
+		"NextNumber":          func(ctx context.Context) error { _, err := h.Repo.NextNumber(ctx, w.s.Tenant); return err },
+		"PeekNumber":          func(ctx context.Context) error { _, err := h.Repo.PeekNumber(ctx, w.s.Tenant); return err },
 		"InsertSupplierOrder": func(ctx context.Context) error {
 			return h.Repo.InsertSupplierOrder(ctx, so, sentText, sentURL)
 		},

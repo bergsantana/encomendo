@@ -218,6 +218,17 @@ func (u *purchasingCases) OrderLines(_ context.Context, id shared.OrderID) ([]ap
 	}, u.err
 }
 
+// The restock routes are built with the HTTP of milestone 6 (step 6.11).
+func (u *purchasingCases) AddRestockLine(_ context.Context, in apppurchasing.RestockInput) (apppurchasing.RestockLineView, error) {
+	u.record(in)
+	return apppurchasing.RestockLineView{}, u.err
+}
+
+func (u *purchasingCases) RemoveRestockLine(_ context.Context, line shared.PurchaseLineID) error {
+	u.record(line)
+	return u.err
+}
+
 func (u *purchasingCases) Today(context.Context) (apppurchasing.TodayView, error) {
 	u.record(nil)
 	return apppurchasing.TodayView{ToSend: 3, Needs: []apppurchasing.NeedView{
