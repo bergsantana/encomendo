@@ -120,7 +120,8 @@ internal/domain/
 │                          transitions.go, tracking_token.go, events.go
 ├── schedule/              deadline.go, readiness.go, alerts.go
 ├── production/            job.go, stage.go, capacity.go, assignment.go
-└── portal/                storefront.go, template.go, branding.go, sections.go, subdomain.go
+└── portal/                storefront.go, template.go, palette.go, sections.go, info.go, pix.go, photo_key.go
+                           (the slug and its reserved words stay in tenancy/slug.go; ADR 0033)
 ```
 
 Each context also has `errors.go` for its sentinel errors and a `_test.go` per file.
@@ -433,7 +434,7 @@ Business users (owners, admins, staff) always log in. Clients may log in, but ne
 4. No tenant set → zero rows (fail closed). The TxManager sets every setting on every transaction, to `''` when unset, and policies read them through the `0005_rls_helpers` functions that turn `''` into NULL: on a pooled connection, `current_setting(…, true)` returns `''` rather than NULL once any earlier transaction set it (ADR 0009).
 5. Store page routes resolve the tenant from the Host subdomain, then set the same variable; public reads expose only published data.
 6. Cross-tenant platform jobs (the deadline check) use a separate `encomendo_platform` role from `cmd/worker`, never from the API.
-7. Client area requests set `app.client_account_id` instead of `app.tenant_id`. The tables a client reads (`orders`, `order_items`, `payments`, `tenants` name only, and the global `status_workflows` / `workflow_statuses` for step names) get a second, `SELECT`-only policy: `current_tenant_id() IS NULL AND client_account_id = current_client_account_id()` (the global workflow tables need no tenant policy). The tenant guard keeps it off in every store scope, like the store picker policies (ADR 0010), and the RLS suite lists every policy besides `tenant_isolation`. No write policy uses it, and supplier, cost and purchasing tables have no client policy at all.
+7. Client area requests set `app.client_account_id` instead of `app.tenant_id`. The tables a client reads (`orders`, `order_items`, `payments`, `tenants` name only, and the global `status_workflows` / `workflow_statuses` for step names) get a second, `SELECT`-only policy: `current_tenant_id() IS NULL AND client_account_id = current_client_account_id()` (the global workflow tables need no tenant policy). The tenant guard keeps it off in every store scope, like the store picker policies (ADR 0010), and the RLS suite lists every policy besides `tenant_isolation`. No write policy uses it, and supplier, cost and purchasing tables have no client policy at all. Since milestone 7 (ADR 0033), clients and the store page read orders only through three column-restricted views owned by `encomendo_store_fn` (`client_orders`, `client_order_items`, `client_order_payments`), the 0013 `client_read` policies on the order tables are dropped, and a store page scope is marked by `app.store` and refused every table outside an allow-list.
 8. **Staff-only tier (ADR 0024).** Internal tables (`item_costs`, `suppliers`, `supplier_items`, `order_item_sourcing`, `order_messages`, and later the purchasing tables) use a `staff_only` policy: a row is visible only with a tenant **and** a staff user set. A store page scope (tenant, no user) reads zero rows from them whatever its query, so a wrong query cannot leak a supplier or a cost. `audit_log` reads are staff-only too, while its inserts keep the tenant check (`0010`). Tables the store page reads (`items`, `kits`, `photos`) keep `tenant_isolation`, and the queries select published rows only.
 
 ```sql
@@ -492,7 +493,7 @@ internal/adapter/postgres/migrations/
     purchasing       supplier_orders, purchase_lines, receipts, receipt_photos
     inventory        stock_items, stock_movements, stock_reservations
     production       production_jobs, production_stages (weekly capacity is a tenant setting, ADR 0032)
-    portal           templates (global), storefronts, storefront_sections
+    portal           templates (global), storefronts (ADR 0033: 0020_portal, then 0021_store_orders)
 ```
 
 Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. Versions stay `1, 2, 3 …` with no gap: a unit test fails otherwise, because goose refuses a file numbered below the database's current version (ADR 0014).
@@ -533,7 +534,7 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `receipts`, `receipt_photos` | Yes | `ok` / `defective` per line; item photo and invoice photo |
 | `production_jobs`, `production_stages` | Yes | One job per in-house item, written on its first write (the queue is read from orders); the store's ordered stage list. The weekly capacity is `tenant_settings.weekly_capacity`, in units, because orders read it and never depend on production (ADR 0032) |
 | `templates` | No | Global niche presets: categories, attributes, default sourcing per category, sample kits, wording, suggested status workflow; read-only to tenants |
-| `storefronts`, `storefront_sections` | Yes | Template id, logo, brand color, cover photo; sections on/off (Kits prontos, Monte o seu, Acompanhar pedido) |
+| `storefronts` | Yes | One row per store: palette colour, logo and cover photo keys, sections on/off in `jsonb` (Kits prontos, Monte o seu, Acompanhar pedido), the "Filtro da página" field, store information in `jsonb`, the PIX key and receiver, `published_at`, `version`; the template is `tenants.niche`. Read by the store page; written by staff; `client_read` for Minhas encomendas (ADR 0033, which drops `storefront_sections`) |
 | `idempotency_keys` | Yes | `(tenant_id, key)` primary key, a SHA-256 of the user id, method, path and body, the `resource_id` the first call created, `expires_at` (24 hours). Written in the same transaction as the write it guards (ADR 0030); a replay answers the resource as it is now. `tenant_isolation`, not audited |
 | `audit_log`, `outbox_events` | Yes | Written by triggers or in the same transaction; append-only for `encomendo_app`, which never reads the outbox. `audit_log` is read by staff only (a scope with a tenant and no user reads nothing, 0010); `item_costs`, `suppliers`, `supplier_items`, `order_item_sourcing` and `order_messages` stay out of the audit because every role reads it and costs and phones are staff-only |
 

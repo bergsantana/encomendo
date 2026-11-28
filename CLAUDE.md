@@ -101,6 +101,13 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Produção, trabalho, Na fila, etapa | `production.Job` (one per in-house order item); "Na fila" is read from orders; the store's `production.StageList` (ADR 0032) |
 | Capacidade por semana | `tenant_settings.weekly_capacity`, units started per week; the forecast is `schedule` capacity planning on read (ADR 0032) |
 | Responsável, pegar / largar | job assignment: `identity.PermProductionAssign` (`production:assign`, owner and admin) assigns anyone; `production:write` takes or drops (ADR 0032) |
+| Página da loja, Publicar / Tirar do ar | `portal.Storefront` and its `Publish` / `Unpublish`; the store page itself is `storefront` (ADR 0033) |
+| Modelo (da loja), palavras da loja | `portal.Template` (a seeded global row, key in `tenants.niche`) and its `portal.Words` (ADR 0033) |
+| Filtro da página | the `catalog.Attribute` the store page asks first ("Qual a sua moto?"), `Storefront` filter (ADR 0033) |
+| Chave PIX, nome de quem recebe | `portal.PixKey`, shown after a store page order; Encomendo never takes the payment (ADR 0033) |
+| Pedido da loja | an order with `order.OriginStore`, placed by `apporder.ForStorefront.Place`; its contact is `order.PlacedContact` (ADR 0033) |
+| Código de acesso (cliente) | `identity.LoginCode`, the client's 6-digit email code (ADR 0033) |
+| Adicionar às minhas encomendas / Desvincular da conta do cliente | the claim (`store_claim_order`, first claim wins) / `Order.UnlinkClient` (ADR 0033) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.
 

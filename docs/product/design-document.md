@@ -800,6 +800,128 @@ Workshop sizes on the board and the job card.
 - A summary card "Produção desta semana" ("{usado} de {capacidade} unidades"; "{usado} unidades" without a limit) for those who see Produção; it opens Produção.
 - **"Precisa de você"** gains, for Dono and Admin with Estoque on: "Estoque baixo: {item} ({disponível} de {mínimo})." It opens Estoque with "Estoque baixo"; "Repor estoque" is next to it.
 
+## Milestone 7 screens
+
+Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the plan's PR (ADR 0033). The store page is the client's: phone first, 16–17 px body, 48 px controls, the light ground of the design system, and only the brand colour the owner picked on the header band and the main button. The messages in "Account and store screens" (no connection, server failure, rate limit, another refusal) apply here too, and so do the date conventions of "Milestone 4 screens". `{Peças}`, `{peça}`, `{Montagem}` and `{Serve em}` are the store's template words ("Peças", "peça", "Montagem", "Moto" for Motos; "Itens", "item", "Montagem", none for Genérico). Status names come from the order's workflow, by their client label. Prices are "R$ 1.234,56". The client never sees a supplier, a cost, a margin, "Pode atrasar", the margem de segurança or the assembly days as a number.
+
+### The store page (`{slug}.encomendo.com.br`)
+
+- **Header:** the logo (or the store's initials on the brand colour), the store name, the short description under it, and "Falar com a loja" (opens `wa.me` to the store's WhatsApp, text "Olá! Vim pela página da loja."). Without a WhatsApp number the button is not shown. A menu button opens "Acompanhar pedido", "Minhas encomendas" and "Sobre a loja".
+- **Cover photo** under the header when the store has one; without it, nothing (no stock photo).
+- **First step, "{Serve em}"** (only when the store marks a field "Filtro da página"): title "Qual {a sua moto}?", the field's values as large chips, and "Ver tudo". The choice shows as a chip at the top, "{valor} ×", and stays while the client moves around the page. Hint under the chips: "Mostramos só o que serve para {valor}." With nothing for that value: "Nada para {valor} ainda. Veja tudo ou fale com a loja."
+- **Two big choices** under it, when both sections are on: "Kits prontos" ("Escolha um kit montado pela loja.") and "Monte o seu" ("Escolha {peça} por {peça}."). With one section on, the page opens it directly.
+- **Sobre a loja:** "Horário" (the opening hours), "Retirada" (the pickup address), then the store's own fields (up to five), each its title and text. Empty fields are not shown.
+- While loading: "Carregando a loja…". The store is not published: "Loja em preparação. Volte em breve." with "Falar com a loja" when it has a WhatsApp. The store is suspended or the address is unknown: "Loja não encontrada." with "Ir para Minhas encomendas".
+
+### Kits prontos
+
+- One card per kit: photo, name, "R$ {preço}", "{n} {peças}", "Pronto em até {dias} dias". When the kit costs less than its items: "Economize R$ {desconto}". Button "Ver kit".
+- Empty: "Nenhum kit no momento." (with the filter on: "Nenhum kit para {valor}.").
+- **Kit (detail):** photos, name, description, its items ("{qtd}× {peça}"), each swappable one with "Trocar". Price block "Kit: R$ {preço}", and when it differs "Separados: R$ {soma}".
+  - **Trocar {peça}** (sheet): the alternatives with their price difference ("+ R$ 120,00", "− R$ 40,00", "Mesmo preço") and "Pronto em até {dias} dias" when it changes the date. Button "Usar esta". "Voltar ao original".
+  - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit passa a custar a soma das {peças}: R$ {soma}."
+  - The client options of each item ("Cor da costura") as required choices, with "+ R$ {extra}" and "+ {n} dias" when they add them. "Escolha {opção}."
+  - Button "Adicionar ao pedido". After it: "Kit adicionado ao pedido." with "Ver pedido".
+
+### Monte o seu
+
+- Category chips ("Todas", then the store's categories), and a search "Buscar {peça}".
+- Each item: photo, name, "R$ {preço}", "Pronto em até {dias} dias", or "Pronta entrega" for a stock item available for the quantity chosen. Button "Adicionar"; once added, "−", the quantity and "+" (1 to 99).
+- An item with options opens a sheet with its options (as in the kit) and "Adicionar".
+- Empty: "Nenhum{a} {peça} no momento." With a filter or a search and nothing: "Nada encontrado."
+
+### O seu pedido (the cart bar and the summary)
+
+- A bar fixed at the bottom while the cart has something: "{n} {peças} · R$ {total}" and "Ver pedido".
+- **Seu pedido** (summary), live as the client changes it:
+  - each line with its quantity, options and price, "Remover";
+  - "Total R$ {total}";
+  - "Sinal para confirmar R$ {sinal} ({p}%)";
+  - "Pronto até {dia da semana}, {data}" with the hint "Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.";
+  - with Entrega chosen: "Frete a combinar com a loja", and the hint "O frete não entra no sinal.".
+  - While it recalculates: "Atualizando o total…". If the price or the date changed since the item was added: "O preço ou o prazo mudou. Confira antes de continuar."
+  - An item no longer offered: "{peça} não está mais disponível. Remova para continuar."
+  - Button "Continuar". Empty: "Seu pedido está vazio." with "Ver kits" / "Monte o seu".
+
+### Finalizar (checkout)
+
+- "Seus dados": "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567. A loja fala com você por ele."), "E-mail" (hint "Opcional. Enviamos a confirmação e o link do pedido.").
+  - Logged in: the e-mail is the account's, shown as "Confirmação para {email}"; name and WhatsApp are filled from the last order made with this account, editable.
+- "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF") with "Frete a combinar com a loja".
+- "Observação para a loja" (optional, up to 500 characters).
+- The summary again (total, sinal, "Pronto até").
+- Button "Fazer pedido". While it sends: "Enviando seu pedido…".
+- Errors: "Informe seu nome.", "Informe seu WhatsApp.", "Confira o número: use DDD e 8 ou 9 dígitos.", "Confira o e-mail.", the address messages of Clientes, "Use uma observação de até 500 caracteres.".
+- The cart changed on the server (a price, a date, an item gone): "Algo mudou no seu pedido. Confira o resumo e envie de novo." and the summary shows the new values.
+- Too many orders from this connection or this number (429): "Muitos pedidos em pouco tempo. Tente de novo em {wait} ou fale com a loja."
+
+### Pedido feito (confirmation)
+
+- Title "Pedido P-0231 feito!". "Guarde o link do seu pedido para acompanhar." with the link and "Copiar link" ("Link copiado.").
+- **"Pague o sinal para confirmar"**: "R$ {sinal}". With a PIX key: "Chave PIX ({tipo}): {chave}" with "Copiar chave" ("Chave copiada."), and "Nome: {nome do recebedor}" when the store set one. Then "Enviar o comprovante pelo WhatsApp" (opens `wa.me` to the store: "Olá! Fiz o pedido P-0231 pela página da loja. Segue o comprovante do sinal de R$ {sinal}."). Without a PIX key: "Combine o pagamento do sinal com a loja." and "Falar com a loja" with the same text less the receipt sentence.
+- "Pronto até {data}, se o sinal for pago hoje."
+- With an e-mail: "Enviamos a confirmação para {email}."
+- When the same order is sent twice (a retry after the connection dropped), the second answer has no link: "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja".
+- Not logged in: "Quer ver todos os seus pedidos num lugar só?" with "Entrar" (after login the order is added to the account at once). Logged in: "Este pedido está em Minhas encomendas."
+
+### Acompanhar pedido (`/p/{token}`)
+
+- Title "Pedido P-0231", the store name and logo.
+- "Entrega prevista: {dia da semana}, {data}" (the promise). Before the sinal: "Aguardando o sinal. A data é confirmada quando a loja recebe o sinal." Retirada: "Retirada na loja" and the pickup address; Entrega: "Entrega no endereço combinado".
+- **Etapas:** the client labels of the order's list, in order, the current one marked "Agora" and the earlier ones with a check. A cancelled order shows one step: "Cancelado".
+- **Itens:** "{qtd}× {nome}", its options, and one word: "A caminho", "Em produção", "Separado para você" or "Pronto". Before the sinal the items show no word.
+- **Pagamento:** "Total R$ {total}", "Pago R$ {pago}", "Falta R$ {saldo}". With the sinal unpaid and a PIX key, the PIX block of the confirmation.
+- "Falar com a loja" (wa.me: "Olá! Sobre o pedido P-0231…").
+- Not logged in: "Adicionar às minhas encomendas" opens Entrar, then adds it. Logged in: "Adicionar às minhas encomendas". After it: "Pedido adicionado às suas encomendas." Already in this account: "Este pedido já está nas suas encomendas." In another account: "Este pedido já está em outra conta. Se foi engano, fale com a loja."
+- **Acompanhar pedido** box on the store page (section on): "Tem o link do pedido? Cole aqui." with "Abrir". A link from another store or an unknown one: "Não achamos este pedido. Confira o link que a loja enviou."
+- A wrong or old link (the store sent a new one): "Este link não vale mais. Peça o link novo à loja." with "Falar com a loja".
+
+### Entrar (client) and Minhas encomendas
+
+- Login never blocks ordering or tracking. Title "Entrar", "Para ver todos os seus pedidos, de todas as lojas Encomendo."
+- "Continuar com o Google", then "ou", "E-mail" and "Receber código". On a store page, "Continuar com o Google" opens the Encomendo account page (`conta.encomendo.com.br`) and comes back to the store page signed in, with "Voltando para {loja}…" while it returns.
+  - After it: "Enviamos um código de 6 dígitos para {email}. Ele vale por 10 minutos." Field "Código", button "Entrar", link "Reenviar código" (after 60 s: "Reenviar em {n} s"), "Usar outro e-mail".
+  - Errors: "Informe seu e-mail.", "Confira o e-mail.", "Informe o código de 6 dígitos.", "Código incorreto. Você tem mais {n} tentativas.", "Código vencido. Peça um novo.", "Muitas tentativas com este código. Peça um novo.".
+  - Google refused: "Não conseguimos entrar com o Google. Tente de novo ou use o e-mail."
+- **Minhas encomendas** (also at `conta.encomendo.com.br`): one card per order, newest first: the store name and logo, "P-0231", the current step by its client label, "Entrega prevista {data}" or "Aguardando o sinal", "Falta R$ {saldo}" when something is due. Tapping opens the tracking view of that order.
+  - Filter chips by store when the account has orders in more than one.
+  - Empty: "Você ainda não tem encomendas aqui. Ao fazer um pedido logado, ou abrir o link de um pedido e tocar em Adicionar às minhas encomendas, ele aparece aqui."
+  - "Seu nome" (editable, "Salvar") and "Sair". After Sair: "Você saiu da sua conta."
+
+### E-mails to clients
+
+- **Código:** subject "Seu código Encomendo: {código}"; body "Use o código {código} para entrar. Ele vale por 10 minutos. Se não foi você, ignore este e-mail."
+- **Pedido feito:** subject "Pedido P-0231 na {loja}"; body: "Recebemos seu pedido P-0231 na {loja}.", the items in plain words, "Total R$ {total}", "Sinal para confirmar R$ {sinal}", the PIX key when the store has one, "Acompanhe seu pedido: {link}", "Pronto até {data}, se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal." Nothing else is ever sent to a client by e-mail.
+
+### Página da loja (portal builder, admin)
+
+Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · Financeiro · **Página da loja** · Equipe · Configurações. "Página da loja" needs `portal:write` (Dono, Admin).
+
+- Title "Página da loja", the address `{slug}.encomendo.com.br` with "Abrir" (opens outside the Android shell) and "Copiar". State badge: "Publicada" or "Fora do ar".
+- Tabs "Modelo", "Aparência", "Seções", "Informações", "Pagamento". On desktop the live preview sits on the right, at phone width; on the phone it is a "Ver prévia" button that opens it full screen. Hint over the preview: "Prévia: mostra só o que está marcado No portal."
+- **Modelo:** one card per template ("Genérico", "Motos", "Energia solar", "Móveis planejados") with its words ("{Peças} · {Serve em} · {Montagem}"). The current one is marked "Em uso". Button "Usar este modelo", then a confirmation: "Usar o modelo {nome}? As palavras da loja passam a ser {Peças}, {Serve em} e {Montagem}. Categorias e o campo {Serve em} que faltam são criados; nada é apagado." "Usar modelo" / "Voltar". After it: "Modelo {nome} em uso." and, when the template suggests another status list: "Este modelo sugere a lista de status {lista}. Você pode trocar em Configurações." with "Ir para Configurações".
+- **Aparência:** "Logo" (square, at least 256 px; JPEG, PNG or WebP up to 5 MB), "Foto de capa" (wide, at least 1200 × 400 px), each with "Enviar", "Trocar", "Remover"; "Cor da loja", the palette swatches by name ("Grafite", "Azul", "Verde", "Vinho", "Laranja queimado", "Petróleo", "Roxo", "Marrom", "Oliva", "Índigo"), the current one marked.
+  - Photo errors: those of Catálogo.
+- **Seções:** switches "Kits prontos", "Monte o seu", "Acompanhar pedido", each with its hint ("Kits montados por você, com preço fechado.", "O cliente escolhe {peça} por {peça}.", "Campo para o cliente abrir o pedido pelo link."). At least one of the first two: "Deixe Kits prontos ou Monte o seu ligado." "Filtro da página": the store's fields, or "Nenhum", hint "O cliente escolhe primeiro: {Serve em}.".
+- **Informações:** "Descrição curta" (hint "Aparece sob o nome e quando o link é compartilhado. Até 160 caracteres."), "Horário" (hint "Como Seg a sex, 9h às 18h."), "Endereço para retirada"; "WhatsApp da loja" shows the number of Configurações with "Alterar em Configurações"; "Mais informações": up to five, each "Título" and "Texto", "Adicionar informação", "Remover".
+  - Errors: "Use até 160 caracteres.", "Use até 120 caracteres.", "Use um endereço de até 200 caracteres.", "Informe o título.", "Use um título de até 30 caracteres.", "Informe o texto.", "Use um texto de até 300 caracteres.", "Use até 5 informações.".
+- **Pagamento:** "Chave PIX" with "Tipo" ("CPF", "CNPJ", "E-mail", "Telefone", "Chave aleatória") and "Chave", and "Nome de quem recebe" (optional). Hint "Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido."
+  - Errors: "Confira o CPF.", "Confira o CNPJ.", "Confira o e-mail.", "Confira o telefone: use DDD e 8 ou 9 dígitos.", "Confira a chave aleatória.", "Use um nome de até 60 caracteres.".
+- Buttons "Salvar" (each tab; after it: "Página da loja salva.") and, at the top, "Publicar" or "Tirar do ar".
+  - "Publicar": "Publicar a página da loja? Ela fica aberta para qualquer pessoa em {slug}.encomendo.com.br." "Publicar" / "Voltar". After it: "Página publicada." Without anything No portal: "Marque ao menos um item ou kit No portal antes de publicar." with "Ir para Catálogo".
+  - "Tirar do ar": "Tirar a página do ar? Os clientes veem Loja em preparação. Os links de pedidos continuam funcionando." "Tirar do ar" / "Voltar". After it: "Página fora do ar."
+- "Outra pessoa alterou a página da loja. Recarregue para ver a versão atual.", with "Recarregar".
+
+### Changes to Pedidos, Pedido and Hoje
+
+- **Pedidos:** a store page order shows the badge "Da loja" beside its number; a filter "Da loja".
+- **Pedido (the order screen):**
+  - Under the customer: "Feito pela página da loja em {data}", and when the client typed a name other than the customer's: "Pedido feito como {nome}". The client's e-mail and "Observação do cliente" when given.
+  - Before the first save by the team: "Fornecedor e custo são fixados no sinal." in place of the supplier and cost lines.
+  - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente. O link do pedido continua valendo." "Desvincular" / "Voltar"; after it: "Pedido desvinculado da conta do cliente.").
+  - **Histórico** gains "Pedido feito pela página da loja", "O cliente adicionou o pedido à conta dele" and "Ana desvinculou o pedido da conta do cliente".
+- **Hoje, "Precisa de você":** "Pedido da loja: P-0231, {cliente}, aguardando o sinal." for each store page order still waiting, newest first; from day 3 it reads "Aguardando sinal há {n} dias." as for any order.
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.
