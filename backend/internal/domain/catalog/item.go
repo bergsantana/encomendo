@@ -75,10 +75,19 @@ func NewItem(tenant shared.TenantID, id shared.ItemID, in ItemInput) (*Item, err
 		return nil, derr
 	}
 	src, serr := buildSourcing(sourcing{}, in.Sourcing, in.Price.Currency())
-	if err := shared.MergeValidation(derr, serr); err != nil {
+	if err := shared.MergeValidation(derr, serr, splitError(derr, serr, d, src)); err != nil {
 		return nil, err
 	}
 	return &Item{tenant: tenant, id: id, details: d, src: src, version: 1}, nil
+}
+
+// splitError checks "Separa o estoque" against the mode once both halves
+// built; with either half invalid there is nothing to check yet.
+func splitError(derr, serr error, d details, src sourcing) error {
+	if derr != nil || serr != nil {
+		return nil
+	}
+	return checkStockSplit(d.options, src.mode)
 }
 
 func isValidation(err error) bool {
@@ -156,6 +165,13 @@ func RestoreItem(r ItemRecord) (*Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An item that left Estoque keeps its options' flags in storage, and
+	// StockSplitting ignores them (ADR 0032): only a write checks the flag
+	// against the mode.
+	keep := make([]bool, len(in.Options))
+	for k := range in.Options {
+		keep[k], in.Options[k].SplitsStock = in.Options[k].SplitsStock, false
+	}
 	i, err := NewItem(r.Tenant, r.ID, in)
 	if err != nil {
 		// The cause is text only: wrapping a ValidationError would make a bad
@@ -167,6 +183,9 @@ func RestoreItem(r ItemRecord) (*Item, error) {
 		return nil, fmt.Errorf("restore item %v: %w: %s", r.ID, ErrInvalidItem, err.Error())
 	}
 	i.photoSet, i.published, i.archived, i.version = photos, r.Published, r.Archived, r.Version
+	for k := range i.options {
+		i.options[k].splitsStock = keep[k]
+	}
 	return i, nil
 }
 
@@ -246,6 +265,22 @@ func (i *Item) AttributeValueIDs() []shared.AttributeValueID { return cloneSlice
 
 // Options returns the customization options, in order. The result is a copy.
 func (i *Item) Options() []CustomizationOption { return cloneSlice(i.options) }
+
+// StockSplitting returns the ids of the options whose choices split the
+// item's stock ("Separa o estoque"), in option order: none unless the item
+// is of origin Estoque (ADR 0032). An order item snapshots it.
+func (i *Item) StockSplitting() []shared.OptionID {
+	if i.src.mode != ModeStock {
+		return nil
+	}
+	var out []shared.OptionID
+	for _, o := range i.options {
+		if o.splitsStock {
+			out = append(out, o.id)
+		}
+	}
+	return out
+}
 
 // Published reports whether the item shows on the store page ("No portal").
 // It is never true for an archived item.
@@ -350,6 +385,9 @@ func (i *Item) Edit(d ItemDetails) error {
 	if !sameCurrency(built.price, i.price.Currency()) {
 		return fmt.Errorf("edit item %v: price currency changed: %w", i.id, ErrInvalidItem)
 	}
+	if err := checkStockSplit(built.options, i.src.mode); err != nil {
+		return err
+	}
 	i.details = built
 	return nil
 }
@@ -395,7 +433,7 @@ func (i *Item) Replace(in ItemInput) error {
 		return fmt.Errorf("replace item %v: price currency changed: %w", i.id, ErrInvalidItem)
 	}
 	src, serr := buildSourcing(i.src, in.Sourcing, i.price.Currency())
-	if err := shared.MergeValidation(derr, serr); err != nil {
+	if err := shared.MergeValidation(derr, serr, splitError(derr, serr, d, src)); err != nil {
 		return err
 	}
 	i.details, i.src = d, src

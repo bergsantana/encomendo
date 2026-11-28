@@ -28,7 +28,10 @@ type OptionInput struct {
 	ID       shared.OptionID
 	Name     string
 	Required bool
-	Choices  []ChoiceInput
+	// SplitsStock is "Separa o estoque": each choice has its own count
+	// (ADR 0032). Only an item of origin Estoque may set it.
+	SplitsStock bool
+	Choices     []ChoiceInput
 }
 
 // Choice is one pick of a customization option: its label, what it adds to
@@ -59,10 +62,11 @@ func (c Choice) ExtraDays() int { return c.extraDays }
 // There are no free-text fields and no rules between options in v1. It is an
 // immutable value.
 type CustomizationOption struct {
-	id       shared.OptionID
-	name     string
-	required bool
-	choices  []Choice
+	id          shared.OptionID
+	name        string
+	required    bool
+	splitsStock bool
+	choices     []Choice
 }
 
 // ID returns the option's id.
@@ -76,6 +80,11 @@ func (o CustomizationOption) Required() bool { return o.required }
 
 // Choices returns the choices in order. The result is a copy.
 func (o CustomizationOption) Choices() []Choice { return cloneSlice(o.choices) }
+
+// SplitsStock reports the option's "Separa o estoque" flag as stored. It
+// splits an item's stock only while the item is of origin Estoque: see
+// Item.StockSplitting.
+func (o CustomizationOption) SplitsStock() bool { return o.splitsStock }
 
 // NewOption returns the option described by in. Names and labels are
 // trimmed. It returns a ValidationError listing every invalid field:
@@ -94,7 +103,7 @@ func NewOption(in OptionInput) (CustomizationOption, error) {
 	if err := shared.MergeValidation(optionRule.check(name), cerr); err != nil {
 		return CustomizationOption{}, err
 	}
-	return CustomizationOption{id: in.ID, name: name, required: in.Required, choices: choices}, nil
+	return CustomizationOption{id: in.ID, name: name, required: in.Required, splitsStock: in.SplitsStock, choices: choices}, nil
 }
 
 func buildChoices(in []ChoiceInput) ([]Choice, error) {
@@ -219,4 +228,20 @@ func AddOptionExtras(base shared.Money, extras []shared.Money, quantity int) (sh
 		}
 	}
 	return base, nil
+}
+
+// checkStockSplit returns a ValidationError on "options[i].splitsStock" for
+// each option that splits stock while mode is not stock: "Separa o
+// estoque" only means something for an item kept in stock (ADR 0032).
+func checkStockSplit(options []CustomizationOption, mode SourcingMode) error {
+	if mode == ModeStock {
+		return nil
+	}
+	var errs []error
+	for i, o := range options {
+		if o.splitsStock {
+			errs = append(errs, fieldError(at(fieldOptions, i)+".splitsStock", msgSplitsStockNotStock))
+		}
+	}
+	return shared.MergeValidation(errs...)
 }
