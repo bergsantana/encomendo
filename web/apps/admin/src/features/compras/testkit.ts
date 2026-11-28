@@ -49,6 +49,7 @@ export function toBuyItem(n: number, overrides: Partial<ToBuyItem> = {}, owner =
     choices: [{ name: 'Cor', label: 'Preto' }],
     arrivalLimit: '2026-12-09',
     replacement: false,
+    outOfStock: false,
     ...(owner ? { cost: brl(45000) } : {}),
     ...overrides,
   }

@@ -41,7 +41,7 @@ func (a *PurchasingOrders) ToBuy(ctx context.Context) (apppurchasing.ToBuyItems,
 				Quantity: it.Quantity, Choices: choicesOf(it.Options),
 			},
 			Number: it.Number.String(), Supplier: it.Supplier, SupplierName: it.SupplierName,
-			ArrivalLimit: it.ArrivalLimit, Cost: it.Cost,
+			ArrivalLimit: it.ArrivalLimit, Cost: it.Cost, OutOfStock: it.OutOfStock,
 		}
 	}
 	return out, nil

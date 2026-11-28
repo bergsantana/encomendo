@@ -526,6 +526,7 @@ func (s *Service) stockEffects(ctx context.Context, c call, got []received) ([]T
 			if err != nil {
 				return nil, err
 			}
+			v.Kept = r.keep
 			out = append(out, v)
 		}
 	}

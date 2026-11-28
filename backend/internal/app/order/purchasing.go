@@ -52,6 +52,9 @@ type BoughtItemView struct {
 	SupplierName string
 	ArrivalLimit shared.CivilDate
 	Cost         *shared.Money
+	// OutOfStock is "Sem estoque": a stock item the stock could not hold
+	// when its order was released, so it is bought whole (ADR 0032).
+	OutOfStock bool
 }
 
 // PurchaseOrderView is what purchasing needs of one order: whether it was
@@ -158,7 +161,7 @@ func boughtToBuy(orders []*order.Order, beforeDeposit, seesCosts bool) []BoughtI
 			v := BoughtItemView{
 				Order: o.ID(), Number: o.Number(), Item: it.ID(), CatalogItem: snap.CatalogItem, Name: snap.Name,
 				Quantity: snap.Quantity, Options: snap.Options, Supplier: src.Supplier, SupplierName: src.SupplierName,
-				ArrivalLimit: o.ArrivalLimit(),
+				ArrivalLimit: o.ArrivalLimit(), OutOfStock: it.Stock() == order.StockOutOfStock,
 			}
 			if seesCosts {
 				v.Cost = src.Cost

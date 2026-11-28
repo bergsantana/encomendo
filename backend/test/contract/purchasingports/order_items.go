@@ -31,6 +31,9 @@ type OrderItemsHarness struct {
 	// Reserved makes a released order whose one item is a stock item the
 	// stock holds (reserved from stock), and returns its ids.
 	Reserved func(t *testing.T) (shared.OrderID, shared.OrderItemID)
+	// Short makes a released order whose one item is a stock item the
+	// stock could not hold, so it is bought whole ("Sem estoque").
+	Short func(t *testing.T) (shared.OrderID, shared.OrderItemID)
 	// Cancel cancels an order.
 	Cancel func(t *testing.T, id shared.OrderID)
 	// As returns a caller of the store with role. Nil for a fake, which
@@ -58,6 +61,7 @@ func RunOrderItemsContract(t *testing.T, newHarness func(t *testing.T) OrderItem
 		{"staff receive at the counter but never send; only the owner records a price paid", rolesThroughThePort},
 		{"a price paid is recorded for a bought item, also on a closed order, in the order's currency", paidCosts},
 		{"an item reserved from stock is not bought: not to buy, not moved, not priced", reservedIsNotBought},
+		{"a stock item the stock could not hold is to buy, Sem estoque; a plain one is not", shortIsOutOfStock},
 	} {
 		t.Run(c.name, func(t *testing.T) { c.run(t, newHarness(t)) })
 	}
@@ -308,5 +312,20 @@ func reservedIsNotBought(t *testing.T, h OrderItemsHarness) {
 	}
 	if err := h.Items.RecordPaidCosts(h.Ctx, []apppurchasing.ItemCost{{Order: o, Item: item, Cost: brl}}); !errors.Is(err, order.ErrInvalidItemMove) {
 		t.Errorf("a price paid for a reserved item: err = %v, want ErrInvalidItemMove", err)
+	}
+}
+
+func shortIsOutOfStock(t *testing.T, h OrderItemsHarness) {
+	if h.Short == nil {
+		t.Skip("this harness has no stock")
+	}
+	_, short := h.Short(t)
+	_, plain := h.Released(t)
+	got := toBuy(t, h)
+	if it, ok := got[short]; !ok || !it.OutOfStock {
+		t.Errorf("short stock item in A comprar = %+v (%v), want it there, Sem estoque", it, ok)
+	}
+	if it := got[plain]; it.OutOfStock {
+		t.Error("a plain bought item is Sem estoque")
 	}
 }

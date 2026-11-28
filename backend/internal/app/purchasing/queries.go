@@ -125,7 +125,7 @@ func (s *Service) supplierToBuy(ctx context.Context, g supplierGroup, defective 
 		v := ToBuyItemView{
 			Order: it.Item.Order, OrderNumber: it.Number, OrderItem: it.Item.OrderItem, CatalogItem: it.Item.CatalogItem,
 			Name: it.Item.Name, Quantity: it.Item.Quantity, Choices: choiceViews(it.Item.Choices),
-			ArrivalLimit: it.ArrivalLimit, Replacement: defective[it.Item.OrderItem],
+			ArrivalLimit: it.ArrivalLimit, Replacement: defective[it.Item.OrderItem], OutOfStock: it.OutOfStock,
 		}
 		if costs {
 			v.Cost = it.Cost

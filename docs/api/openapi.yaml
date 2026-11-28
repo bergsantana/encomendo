@@ -7545,7 +7545,7 @@ components:
           example: Preto
     ToBuyItem:
       type: object
-      required: [orderId, orderNumber, orderItemId, catalogItemId, name, quantity, choices, arrivalLimit, replacement]
+      required: [orderId, orderNumber, orderItemId, catalogItemId, name, quantity, choices, arrivalLimit, replacement, outOfStock]
       properties:
         orderId:
           $ref: "#/components/schemas/Uuid"
@@ -7570,6 +7570,9 @@ components:
         replacement:
           type: boolean
           description: '"Reposição": the item was received defective and is bought again.'
+        outOfStock:
+          type: boolean
+          description: '"Sem estoque" next to its order: a stock item the stock could not hold when the order was released, so it is bought whole (ADR 0032).'
         cost:
           $ref: "#/components/schemas/Money"
           description: Unit cost at order time. The owner's only; absent for every other role.
@@ -8050,7 +8053,7 @@ components:
           description: What went into the stock ("{qtd}× {item} entrou no estoque."), from restock lines and "Guardar no estoque".
           items:
             type: object
-            required: [stockItemId, name, quantity]
+            required: [stockItemId, name, quantity, kept]
             properties:
               stockItemId:
                 $ref: "#/components/schemas/Uuid"
@@ -8059,6 +8062,9 @@ components:
               quantity:
                 type: integer
                 minimum: 1
+              kept:
+                type: boolean
+                description: 'True for the units of a line kept with "Guardar no estoque" ("{qtd}× {item} guardado no estoque."), false for a restock line''s ("{qtd}× {item} entrou no estoque."). A replay of the receipt leaves kept lines out.'
         completedOrders:
           type: array
           description: Orders whose every item has now arrived and been checked.

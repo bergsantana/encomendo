@@ -28,7 +28,10 @@ type ToBuyItemView struct {
 	// Replacement is "Reposição": the item was received defective and is
 	// bought again.
 	Replacement bool
-	Cost        *shared.Money // unit cost at order time; the owner's only
+	// OutOfStock is "Sem estoque" next to the order: a stock item the stock
+	// could not hold, bought whole (ADR 0032).
+	OutOfStock bool
+	Cost       *shared.Money // unit cost at order time; the owner's only
 }
 
 // RestockLineView is a pending restock line in "A comprar" (badge "Estoque").
@@ -234,6 +237,9 @@ type ToStockView struct {
 	StockItem shared.StockItemID
 	Name      string
 	Quantity  int
+	// Kept says the units came from a line kept with "Guardar no estoque",
+	// not from a restock line. A replay leaves kept lines out (see Receive).
+	Kept bool
 }
 
 // ReceiptView is a saved receipt.

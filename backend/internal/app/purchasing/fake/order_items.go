@@ -39,6 +39,7 @@ type fakeOrder struct {
 	catalog     map[shared.OrderItemID]shared.ItemID
 	costs       map[shared.OrderItemID]shared.Money
 	modes       map[shared.OrderItemID]catalog.SourcingMode // items given a Mode
+	stocks      map[shared.OrderItemID]order.StockState     // what the stock gave them
 }
 
 // NewOrderItems returns an empty fake whose day is today.
@@ -69,11 +70,13 @@ func (f *OrderItems) AddOrder(facts apppurchasing.OrderFacts, purchasable bool, 
 	o := &fakeOrder{
 		facts: facts, purchasable: purchasable, catalog: map[shared.OrderItemID]shared.ItemID{},
 		costs: map[shared.OrderItemID]shared.Money{}, modes: map[shared.OrderItemID]catalog.SourcingMode{},
+		stocks: map[shared.OrderItemID]order.StockState{},
 	}
 	o.facts.Items = nil
 	for _, it := range items {
 		if it.Mode != "" {
 			o.modes[it.Facts.Item] = it.Mode
+			o.stocks[it.Facts.Item] = it.Stock
 			it.Facts = settled(it.Facts, it.Mode, it.Stock)
 		}
 		o.facts.Items = append(o.facts.Items, it.Facts)
@@ -115,6 +118,7 @@ func (f *OrderItems) SetStock(id shared.OrderID, item shared.OrderItemID, state 
 	if o == nil || o.modes[item] == "" {
 		return
 	}
+	o.stocks[item] = state
 	for i := range o.facts.Items {
 		if o.facts.Items[i].Item == item {
 			o.facts.Items[i] = settled(o.facts.Items[i], o.modes[item], state)
@@ -211,6 +215,7 @@ func (f *OrderItems) ToBuy(context.Context) (apppurchasing.ToBuyItems, error) {
 				Item: purchasing.Item{Order: id, OrderItem: it.Item, CatalogItem: o.catalog[it.Item], Name: it.Name,
 					Quantity: it.Quantity, Choices: slices.Clone(it.Choices)},
 				Number: o.facts.Number, Supplier: it.Supplier, SupplierName: it.SupplierName, ArrivalLimit: o.facts.ArrivalLimit,
+				OutOfStock: o.stocks[it.Item] == order.StockOutOfStock,
 			}
 			if c, ok := o.costs[it.Item]; ok {
 				v.Cost = &c
