@@ -234,7 +234,7 @@ The store page is the first scope anyone on the internet gets, for any store the
     - a ceiling of 50 per email from any IP, so one attacker can't lock the real owner out for a day.
   - Stored in `client_login_codes` as an HMAC keyed by the server's code key over email and code.
   - Asking for a code always answers `202`, at the same speed, so no account can be found by email.
-  - **No residue left (amended in 7.6).** `google_needs_email_code` answers every email Google doesn't vouch for, with or without an account, so it tells no one whether the email has one. The code it sends counts against the email's limit.
+  - **No residue left (amended in 7.6).** `google_needs_email_code` answers every email Google doesn't vouch for, with or without an account, so it tells no one whether the email has one. The code it sends counts against the email's send limit: one `CodeSendLimiter` port checked by both send paths in the use case (7.10 builds it over Redis, 7.12 wires it).
 - **Google.**
   - Google Identity Services accepts no wildcard JavaScript origin, so the Google button renders only on `conta.{base}`.
   - On a store page, "Continuar com o Google" opens `conta.{base}/entrar?volta={store page URL}`. That page signs in and returns. The shared client cookie then gives the store page its session on its next refresh.
