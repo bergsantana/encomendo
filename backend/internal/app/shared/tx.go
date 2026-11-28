@@ -61,16 +61,27 @@ type TxManager interface {
 // invitation preview (the tenant inside the token); invitation acceptance
 // (the tenant inside the token for its first two transactions, then, in a
 // third, the user it created or checked; ADR 0011).
+//
+// System marks a platform job in one store, the worker's daily check (ADR
+// 0032): a tenant, no user, and app.system on. Only authz.WithPrincipal sets
+// it, for a system principal. RLS tells it from a store page scope, which
+// has a tenant and no user too, so the system_or_staff tables open to the
+// worker and stay shut to the store page (security review of 6.1, M1).
 type Scope struct {
 	TenantID        shared.TenantID
 	UserID          shared.UserID
 	ClientAccountID shared.ClientAccountID
+	System          bool
 }
 
 // Validate returns ErrInvalidScope when s has a client account together with
-// a tenant or a user.
+// a tenant or a user, or System together with a user or a client account, or
+// System without a tenant.
 func (s Scope) Validate() error {
 	if !s.ClientAccountID.IsZero() && (!s.TenantID.IsZero() || !s.UserID.IsZero()) {
+		return ErrInvalidScope
+	}
+	if s.System && (!s.UserID.IsZero() || !s.ClientAccountID.IsZero() || s.TenantID.IsZero()) {
 		return ErrInvalidScope
 	}
 	return nil

@@ -545,6 +545,17 @@ ALTER ROLE encomendo_platform SET default_transaction_read_only = on;   -- L7
 
 `order_alert_marks` holds "Pode atrasar" state, so it never gets a client policy. M7's client views never read it (hand-off).
 
+**As built in 6.5:**
+- `current_is_system()` is in 0017, with `order_item_progress`, since that table already needs it. 0019 holds the worker's own tables.
+- The TxManager sets `app.system` (`'on'` or `''`) on every transaction, and `appshared.Scope.System` exists from 6.5, as Validate requires. `authz.WithPrincipal` and `RequireSystem` come in 6.12.
+- `ALTER ROLE encomendo_platform SET default_transaction_read_only` sits with the role's creation (`deploy/postgres`), because `encomendo_owner` cannot alter roles.
+- `order_items`: the stock lifecycle check is `order_items_mode_status_check`.
+- `purchase_lines`:
+  - `purchase_lines_check1` becomes `purchase_lines_counter_check`, which also allows pending and cancelled lines without a pedido de compra;
+  - the quantity bound is 9999 for restock lines only;
+  - `cancel_reason` gains `removed`;
+  - the pending-only trigger guards the quantity, the pedido de compra and the position.
+
 **RLS and integration tests (named):**
 
 - `TestRLS_<table>` for every new table, with the staff-only sixth case for the stock and production tables;

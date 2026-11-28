@@ -41,6 +41,9 @@ var (
 	Owner = Role{"encomendo_owner", "encomendo_owner_dev"}
 	// App is the API's role: no superuser, no BYPASSRLS, no DDL.
 	App = Role{"encomendo_app", "encomendo_app_dev"}
+	// Platform is cmd/worker's store list (0019): it reads each store's id,
+	// status, time zone and last check, and nothing else.
+	Platform = Role{"encomendo_platform", "encomendo_platform_dev"}
 )
 
 // User is the role's login name.

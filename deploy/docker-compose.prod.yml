@@ -20,6 +20,7 @@ services:
       POSTGRES_DB: postgres
       ENCOMENDO_OWNER_PASSWORD: ${ENCOMENDO_OWNER_PASSWORD:?}
       ENCOMENDO_APP_PASSWORD: ${ENCOMENDO_APP_PASSWORD:?}
+      ENCOMENDO_PLATFORM_PASSWORD: ${ENCOMENDO_PLATFORM_PASSWORD:?}
     volumes:
       - ./postgres/init-prod.sh:/docker-entrypoint-initdb.d/001-init.sh:ro
       - ./postgres/database.sqlinc:/docker-entrypoint-initdb.d/database.sqlinc:ro
