@@ -26,15 +26,15 @@ func TestTeam_NamesTheMembersAmongIDs(t *testing.T) {
 	}
 }
 
-func TestTeam_AnotherStoreIsNobody(t *testing.T) {
+func TestTeam_AnotherStoreIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	tm := h.team(t)
 	otherStore, other := h.newStore(t, "outraloja")
 
 	got, err := h.svc.Team(tm.as(t, tm.owner, shared.RoleOwner), otherStore, []shared.UserID{other})
-	if err != nil || len(got) != 0 {
-		t.Errorf("team of another store = %+v, %v; want nobody", got, err)
+	if !errors.Is(err, apptenancy.ErrTeamOfOtherStore) || len(got) != 0 || errors.Is(err, shared.ErrNotFound) || errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("team of another store = %+v, %v; want ErrTeamOfOtherStore and nobody", got, err)
 	}
 }
 

@@ -43,6 +43,7 @@ type Repository struct {
 	names    map[shared.TenantID]map[shared.UserID]string
 	fail     error
 	lockLogs [][]shared.StockItemID
+	waiting  func(ctx context.Context)
 }
 
 var _ appinventory.Repository = (*Repository)(nil)
@@ -82,6 +83,15 @@ func (r *Repository) Locks() [][]shared.StockItemID {
 		out[i] = slices.Clone(l)
 	}
 	return out
+}
+
+// WhileLockWaits makes the next LockLevels call run fn first, as a
+// concurrent transaction that commits while the lock waits would. fn runs
+// once, with the caller's context.
+func (r *Repository) WhileLockWaits(fn func(ctx context.Context)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.waiting = fn
 }
 
 // enter checks the call and returns with r.mu held on success.
@@ -271,6 +281,13 @@ func (r *Repository) Levels(ctx context.Context, tenant shared.TenantID, ids []s
 // LockLevels implements appinventory.Repository. The fake locks nothing; it
 // records the ids asked, for Locks.
 func (r *Repository) LockLevels(ctx context.Context, tenant shared.TenantID, ids []shared.StockItemID) (map[shared.StockItemID]inventory.Level, error) {
+	r.mu.Lock()
+	wait := r.waiting
+	r.waiting = nil
+	r.mu.Unlock()
+	if wait != nil {
+		wait(ctx)
+	}
 	if err := r.enter(ctx, tenant); err != nil {
 		return nil, err
 	}

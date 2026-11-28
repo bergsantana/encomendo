@@ -46,13 +46,15 @@ func (s *Service) Assign(ctx context.Context, in AssignInput) (JobView, error) {
 		})
 	}
 	return s.edit(ctx, identity.PermProductionAssign, in.JobInput, open, func(ctx context.Context, h held) error {
-		can, err := s.d.Members.CanProduce(ctx, h.by.TenantID(), *in.Assignee)
+		role, member, err := s.d.Members.Role(ctx, h.by.TenantID(), *in.Assignee)
 		if err != nil {
-			return fmt.Errorf("check that %s can produce: %w", *in.Assignee, err)
+			return fmt.Errorf("read the role of %s: %w", *in.Assignee, err)
 		}
+		// A responsável is a member whose role may work on jobs
+		// (production:write), so a Visualizador is never one (ADR 0032).
 		return h.job.Assign(*in.Assignee, production.AssignFacts{
 			CallerMayAssign:  identity.Allows(h.by.Role(), identity.PermProductionAssign),
-			TargetMayProduce: can,
+			TargetMayProduce: member && identity.Allows(role, identity.PermProductionWrite),
 		})
 	})
 }

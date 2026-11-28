@@ -9,6 +9,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
+// ErrTeamOfOtherStore refuses a Team call for a store other than the
+// caller's.
+var ErrTeamOfOtherStore = errors.New("tenancy: the team of a store other than the caller's")
+
 // TeamMember is a member of the store as the other contexts read them: who
 // they are and their role, nothing else (no email, no join date).
 type TeamMember struct {
@@ -22,13 +26,18 @@ type TeamMember struct {
 // Any staff member of the store may call it, because the people a job or a
 // stock movement names are shown to every role that reads them; it is not
 // on UseCases, and adapter/inproc wraps it for production. A tenant other
-// than the caller's answers nobody, as RLS would.
+// than the caller's is a wiring bug: it returns ErrTeamOfOtherStore, which
+// matches no sentinel, so it answers a 500 instead of a board with no names
+// (security review of PR E).
 func (s *Service) Team(ctx context.Context, tenant shared.TenantID, ids []shared.UserID) ([]TeamMember, error) {
 	by, err := authz.RequireUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !by.HasTenant() || by.TenantID() != tenant || len(ids) == 0 {
+	if !by.HasTenant() || by.TenantID() != tenant {
+		return nil, ErrTeamOfOtherStore
+	}
+	if len(ids) == 0 {
 		return nil, nil
 	}
 	var out []TeamMember

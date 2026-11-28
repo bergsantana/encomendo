@@ -158,10 +158,9 @@ type Members interface {
 	// Names returns the names of the users in ids who are members of
 	// tenant; any other id, a user of another store included, is left out.
 	Names(ctx context.Context, tenant shared.TenantID, ids []shared.UserID) (map[shared.UserID]string, error)
-	// CanProduce reports whether user is a member of tenant whose role
-	// holds production:write: a viewer, a former member and a user of
-	// another store are not.
-	CanProduce(ctx context.Context, tenant shared.TenantID, user shared.UserID) (bool, error)
+	// Role returns user's role in tenant, and false when user is not a
+	// member of it: a former member and a user of another store are not.
+	Role(ctx context.Context, tenant shared.TenantID, user shared.UserID) (shared.Role, bool, error)
 }
 
 // Store gives the store's settings production needs (inproc over tenancy).

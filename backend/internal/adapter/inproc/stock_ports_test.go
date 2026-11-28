@@ -197,7 +197,7 @@ func (f team) Team(_ context.Context, _ shared.TenantID, ids []shared.UserID) ([
 	return out, f.err
 }
 
-func TestProductionMembers_NamesAndWhoCanProduce(t *testing.T) {
+func TestProductionMembers_NamesAndRoles(t *testing.T) {
 	t.Parallel()
 	staff, viewer, gone := shared.UserID{1}, shared.UserID{2}, shared.UserID{3}
 	port := inproc.NewProductionMembers(team{members: []apptenancy.TeamMember{
@@ -210,12 +210,13 @@ func TestProductionMembers_NamesAndWhoCanProduce(t *testing.T) {
 		t.Errorf("Names = %v, %v; want only Ana", names, err)
 	}
 	for _, c := range []struct {
-		name string
-		user shared.UserID
-		want bool
-	}{{"staff", staff, true}, {"viewer", viewer, false}, {"former member", gone, false}} {
-		if got, err := port.CanProduce(t.Context(), tenant, c.user); err != nil || got != c.want {
-			t.Errorf("CanProduce(%s) = %v, %v; want %v", c.name, got, err, c.want)
+		name   string
+		user   shared.UserID
+		role   shared.Role
+		member bool
+	}{{"staff", staff, shared.RoleStaff, true}, {"viewer", viewer, shared.RoleViewer, true}, {"former member", gone, "", false}} {
+		if role, member, err := port.Role(t.Context(), tenant, c.user); err != nil || role != c.role || member != c.member {
+			t.Errorf("Role(%s) = %q, %v, %v; want %q, %v", c.name, role, member, err, c.role, c.member)
 		}
 	}
 
@@ -223,8 +224,8 @@ func TestProductionMembers_NamesAndWhoCanProduce(t *testing.T) {
 	if _, err := failing.Names(t.Context(), tenant, nil); !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("Names: err = %v", err)
 	}
-	if _, err := failing.CanProduce(t.Context(), tenant, staff); !errors.Is(err, shared.ErrForbidden) {
-		t.Errorf("CanProduce: err = %v", err)
+	if _, _, err := failing.Role(t.Context(), tenant, staff); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("Role: err = %v", err)
 	}
 }
 

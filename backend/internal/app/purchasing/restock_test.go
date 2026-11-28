@@ -649,9 +649,17 @@ func TestReceive_KeepInStock(t *testing.T) {
 		w := newWorld(t)
 		_, _, line := noticeLine(t, w, purchasing.NoticeOrderCancelled)
 		w.stock.Accept(w.catalog["Banco de couro"], true)
-		v, err := w.receive(w.staff, keep(line.ID))
+		in := keep(line.ID)
+		in.Idempotency = w.key()
+		v, err := w.receive(w.staff, in)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// A replay writes nothing again and answers the entry, without the
+		// kept line's ToStock, which nothing stored records (see Receive).
+		again, err := w.receive(w.staff, in)
+		if err != nil || len(again.Entries) != 1 || again.Entries[0].Check != purchasing.CheckOK || len(again.ToStock) != 0 {
+			t.Errorf("replay = %+v, %v; want the entry and no ToStock", again, err)
 		}
 		got := w.stock.Received()
 		if len(got) != 1 || got[0].Quantity != 2 || got[0].CatalogItem != w.catalog["Banco de couro"] || got[0].Ref != "C-0001" {

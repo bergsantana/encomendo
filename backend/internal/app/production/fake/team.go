@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
-	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -68,15 +67,15 @@ func (m *Members) Names(_ context.Context, tenant shared.TenantID, ids []shared.
 	return out, nil
 }
 
-// CanProduce implements appproduction.Members.
-func (m *Members) CanProduce(_ context.Context, tenant shared.TenantID, user shared.UserID) (bool, error) {
+// Role implements appproduction.Members.
+func (m *Members) Role(_ context.Context, tenant shared.TenantID, user shared.UserID) (shared.Role, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
-		return false, m.fail
+		return "", false, m.fail
 	}
 	mem, ok := m.members[tenant][user]
-	return ok && identity.Allows(mem.role, identity.PermProductionWrite), nil
+	return mem.role, ok, nil
 }
 
 // Store is an appproduction.Store whose setting a test turns on and off.

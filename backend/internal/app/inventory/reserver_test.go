@@ -275,6 +275,31 @@ func TestWriteOff_LastUnitReleases(t *testing.T) {
 	}
 }
 
+// TestWriteOff_AConsumptionWhileTheLockWaits: a reservation consumed while
+// the write-off waited for the lock is not written off as well.
+func TestWriteOff_AConsumptionWhileTheLockWaits(t *testing.T) {
+	w := newWorld(t)
+	s := w.entry(w.luva, 3)
+	order, items := w.orderItems(1)
+	w.hold(order, req(items[0], w.luva, 2))
+	w.repo.WhileLockWaits(func(ctx context.Context) {
+		if err := w.svc.Consume(ctx, order, items, "P-0001"); err != nil {
+			t.Error(err)
+		}
+	})
+	held, err := within(w, w.staff, func(ctx context.Context) (bool, error) {
+		return w.svc.WriteOff(ctx, order, items[0], "Veio torta", "P-0001")
+	})
+	if err != nil || held {
+		t.Errorf("WriteOff = %v, %v; want false, nil, the reservation being gone", held, err)
+	}
+	for _, m := range w.movements(s.ID) {
+		if m.Kind == inventory.MoveWriteOff {
+			t.Errorf("a consumed reservation was written off too: %+v", m)
+		}
+	}
+}
+
 func TestWriteOff_OtherOrdersItemIsLeftAlone(t *testing.T) {
 	w := newWorld(t)
 	s := w.entry(w.luva, 3)

@@ -313,11 +313,17 @@ func (s *Service) WriteOff(ctx context.Context, order shared.OrderID, item share
 	if err != nil || len(held) == 0 {
 		return false, err
 	}
-	r := held[0]
 	levels, err := s.lock(ctx, tenant, nil, held)
 	if err != nil {
 		return false, err
 	}
+	// Read again under the lock: a consumption that closed the reservation
+	// while this call waited would otherwise be written off as well (review
+	// of PR E).
+	if held, err = s.reservationsOf(ctx, tenant, order, []shared.OrderItemID{item}); err != nil || len(held) == 0 {
+		return false, err
+	}
+	r := held[0]
 	m, still, err := r.WriteOff(levels[r.StockItem()], s.spec(by, r.StockItem(), note, ref))
 	if err != nil {
 		return false, fmt.Errorf("write off a unit of reservation %s: %w", r.ID(), err)

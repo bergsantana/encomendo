@@ -187,8 +187,8 @@ func (*Production) JobsInStages(ctx context.Context, tenant shared.TenantID) ([]
 
 // InsertJob implements appproduction.Repository. The row is written as
 // version 1. A second job for an order item, which two first writes racing
-// make, is shared.ErrVersionConflict: the loser's use case reads the winner's
-// job and tries again.
+// make, is shared.ErrVersionConflict: the loser answers 409 and its caller
+// reads the board again.
 func (*Production) InsertJob(ctx context.Context, j *production.Job) error {
 	db, err := beginIn(ctx, j.Tenant())
 	if err != nil {

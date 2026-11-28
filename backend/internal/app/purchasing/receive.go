@@ -41,12 +41,16 @@ type receiptOutcome struct {
 // as "Marcar como resolvido" does.
 //
 // The Idempotency-Key is checked after the permission. A replay answers the
-// receipt it first made, whatever state the lines are in now, and touches no
-// storage. Photos are checked against storage before the transaction opens,
+// receipt it first made, whatever state the lines are in now: its entries
+// with their checks, the restock lines' units in ToStock, and the defects in
+// BackToBuy, and it touches no storage. A line kept in stock is left out of
+// ToStock and BackToBuy on a replay, since nothing stored says it was kept;
+// its entry and its check are there, and the stock movement was written
+// once. Photos are checked against storage before the transaction opens,
 // so storage never holds one, and promoted last inside it (ADR 0028).
-// CompletedOrders and BackToBuy are read after the commit, so a replay
-// shows them as the orders stand now, and a failure of that read answers an
-// error although the receipt is saved (a retry replays it).
+// CompletedOrders is read after the commit, so a replay shows it as the
+// orders stand now, and a failure of that read answers an error although
+// the receipt is saved (a retry replays it).
 //
 // It returns ErrIdempotencyKeyRequired, appshared.ErrIdempotencyKeyReused,
 // ErrItemNotToBuy for a counter item no longer in "A comprar",
