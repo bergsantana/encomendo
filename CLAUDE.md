@@ -92,6 +92,15 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Cadastrar cliente (tela Clientes) | `identity.PermCustomerWrite` (`customer:write`, owner and admin); creating a customer inside a new order needs only `order:write` |
 | Cancelar, alterar a data, alterar pedido pago, desconto | `identity.PermOrderManage` (`order:manage`, owner and admin) |
 | Liberar sem o sinal, anular pagamento | `identity.PermOrderOverride` (`order:override`, owner only) |
+| Item de estoque, variação; Separa o estoque | `inventory.StockItem`: a catalog item plus one choice per option marked "Separa o estoque" (`catalog.CustomizationOption.SplitsStock`); exists only once stocked (ADR 0032) |
+| Em estoque / Reservado / Disponível | the sum of `inventory.Movement`s / active `inventory.Reservation`s / the difference |
+| Entrada, ajuste, contagem, movimento | `inventory.Movement` kinds `entry`, `adjustment` (reason Contagem, Perda, Avaria, Correção), `receipt`, `consumption`, `write_off`; append-only (ADR 0032) |
+| Reserva, sem estoque | `inventory.Reservation`, made when the order is released; a short item takes the bought path with `OutOfStock` (ADR 0032) |
+| Estoque mínimo, estoque baixo | the minimum on `inventory.StockItem`; low when "Disponível" is below it |
+| Repor estoque, linha para o estoque | a restock `purchasing.PurchaseLine` with `stock_item_id`, badge "Estoque"; not the "Reposição" of a defect (ADR 0032) |
+| Produção, trabalho, Na fila, etapa | `production.Job` (one per in-house order item); "Na fila" is read from orders; the store's `production.StageList` (ADR 0032) |
+| Capacidade por semana | `tenant_settings.weekly_capacity`, units started per week; the forecast is `schedule` capacity planning on read (ADR 0032) |
+| Responsável, pegar / largar | job assignment: `identity.PermProductionAssign` (`production:assign`, owner and admin) assigns anyone; `production:write` takes or drops (ADR 0032) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.
 
