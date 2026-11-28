@@ -1,0 +1,6 @@
+{
+  "words": {"item": "peça", "items": "Peças", "assembly": "Montagem", "fits": "Moto", "fits_question": "Qual a sua moto?"},
+  "categories": ["Motor", "Freios", "Suspensão", "Transmissão", "Elétrica", "Acabamento", "Acessórios"],
+  "field": {"name": "Moto", "values": ["CG 160", "CB 300F", "XRE 300", "Fazer 250", "MT-03", "Biz 125", "Pop 110i", "NXR 160 Bros"]},
+  "suggested_workflow": "encomenda_montagem"
+}

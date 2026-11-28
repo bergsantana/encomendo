@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,6 +72,14 @@ type OrderBuilder struct {
 	items   []ItemOpts
 	lines   []order.LineSpec
 	termsFn func(*order.Terms)
+	store   bool
+}
+
+// FromStore makes the order a store page order (ADR 0033): no staff
+// author, the client's contact "Ana Cliente", and no sourcing snapshot.
+func (b *OrderBuilder) FromStore() *OrderBuilder {
+	b.store = true
+	return b
 }
 
 // NewOrder starts an order builder.
@@ -136,7 +145,7 @@ func (b *OrderBuilder) Spec(t testing.TB) order.NewSpec {
 	s := b.spec
 	s.Workflow = b.wf(t)
 	s.Today = DateOf(s.Now)
-	if s.By.IsZero() {
+	if s.By.IsZero() && !b.store {
 		s.By = Staff(t, s.Tenant, shared.RoleOwner)
 	}
 	s.Terms = order.Terms{
@@ -154,7 +163,30 @@ func (b *OrderBuilder) Spec(t testing.TB) order.NewSpec {
 	for _, o := range items {
 		s.Lines = append(s.Lines, LooseLine(t, o))
 	}
+	if b.store {
+		storeSpec(t, &s)
+	}
 	return s
+}
+
+// storeSpec turns s into a store page order's spec: what the store page
+// can ask, with every item's sourcing left for the team's first save.
+func storeSpec(t testing.TB, s *order.NewSpec) {
+	t.Helper()
+	contact, err := order.NewPlacedContact("Ana Cliente", "ana@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Origin, s.Contact, s.By = order.OriginStore, &contact, shared.Principal{}
+	lines := make([]order.LineSpec, len(s.Lines))
+	for i, l := range s.Lines {
+		l.Items = slices.Clone(l.Items)
+		for j := range l.Items {
+			l.Items[j].Sourcing = order.Sourcing{}
+		}
+		lines[i] = l
+	}
+	s.Lines = lines
 }
 
 // Build makes the order, failing t on error.

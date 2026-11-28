@@ -43,6 +43,10 @@ type Record struct {
 	CreatedBy shared.UserID
 	Version   int
 
+	Origin        Origin                 // empty restores as OriginAdmin
+	Contact       *PlacedContact         // a store page order's; nil otherwise
+	ClientAccount shared.ClientAccountID // zero when in no account
+
 	// ProgressUnread says the scope that read the record cannot see the
 	// items' progress (a store page or a client; ADR 0032), so every item's
 	// Stock and StartedOn are empty though a reserved item says reserved.
@@ -72,6 +76,9 @@ type ItemRecord struct {
 	Promised  shared.CivilDate // the supplier's promised date; zero when none
 	Stock     StockState       // stock items only; "" before release (ADR 0032)
 	StartedOn shared.CivilDate // in-house items in production; zero otherwise
+	// SourcingPending says the item has no sourcing row yet: a store page
+	// order before the team's first save (ADR 0033). Sourcing is empty.
+	SourcingPending bool
 }
 
 // PaymentRecord is a stored payment.
@@ -97,6 +104,7 @@ func (o *Order) Record() Record {
 		HandedOverAs: o.handedOverAs, HandedOverAt: o.handedOverAt,
 		CancelledAt: o.cancelledAt, CancelReason: o.cancelReason,
 		Tracking: o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
+		Origin: o.origin, Contact: clonePtr(o.contact), ClientAccount: o.clientAccount,
 	}
 	if o.Phase() == workflow.PhaseCancelled {
 		r.StatusKey = o.lastStatus().Key
@@ -107,7 +115,7 @@ func (o *Order) Record() Record {
 			lr.Items = append(lr.Items, ItemRecord{
 				ID: i.id, Snapshot: cloneSnapshot(i.snapshot), Sourcing: cloneSourcing(i.sourcing),
 				Status: i.status, Check: clonePtr(i.check), Expected: i.expected, ArrivedOn: i.arrivedOn, Promised: i.promised,
-				Stock: i.stock, StartedOn: i.startedOn,
+				Stock: i.stock, StartedOn: i.startedOn, SourcingPending: i.sourcingPending,
 			})
 		}
 		r.Lines = append(r.Lines, lr)
@@ -142,12 +150,20 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 	if r.ID.IsZero() || r.Tenant.IsZero() || !r.Number.Valid() || r.Version < 1 || len(r.Lines) == 0 {
 		return nil, fmt.Errorf("%w: order %v is missing fields", ErrInvalidRecord, r.ID)
 	}
+	origin := r.Origin
+	if origin == "" {
+		origin = OriginAdmin
+	}
+	if !origin.Valid() || (origin == OriginStore) != (r.Contact != nil) {
+		return nil, fmt.Errorf("%w: order %v has origin %q", ErrInvalidRecord, r.ID, r.Origin)
+	}
 	o := &Order{
 		tenant: r.Tenant, id: r.ID, number: r.Number, customer: r.Customer, workflow: wf, status: status,
 		terms: cloneTerms(r.Terms), releaseDate: r.ReleaseDate, releasedBy: r.ReleasedBy,
 		depositFrozen: clonePtr(r.DepositConfirmedCents), promise: r.Promise, promiseByHand: r.PromiseChangedByHand,
 		handedOverAs: r.HandedOverAs, handedOverAt: r.HandedOverAt,
 		tracking: r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
+		origin: origin, contact: clonePtr(r.Contact), clientAccount: r.ClientAccount,
 	}
 	if !r.CancelledAt.IsZero() {
 		o.cancelledFrom, o.status = status, workflow.Cancelled
@@ -173,10 +189,14 @@ func (o *Order) restoreLines(lines []LineRecord, progressUnread bool) error {
 			if err := checkItemRecord(ir); err != nil {
 				return err
 			}
+			if ir.SourcingPending && (o.origin != OriginStore || !sourcingEmpty(ir.Sourcing)) {
+				// Only a store page order waits for its sourcing (ADR 0033).
+				return fmt.Errorf("%w: item %v has pending sourcing", ErrInvalidRecord, ir.ID)
+			}
 			l.items = append(l.items, Item{
 				id: ir.ID, line: lr.ID, snapshot: cloneSnapshot(ir.Snapshot), sourcing: cloneSourcing(ir.Sourcing),
 				status: ir.Status, check: clonePtr(ir.Check), expected: ir.Expected, arrivedOn: ir.ArrivedOn, promised: ir.Promised,
-				stock: ir.Stock, startedOn: ir.StartedOn,
+				stock: ir.Stock, startedOn: ir.StartedOn, sourcingPending: ir.SourcingPending,
 			})
 		}
 		o.lines = append(o.lines, l)

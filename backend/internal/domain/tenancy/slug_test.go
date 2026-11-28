@@ -46,6 +46,8 @@ func TestSlugPolicy_Parse_RefusesWithAFieldError(t *testing.T) {
 		"reserved www":             "www",
 		"reserved conta":           "conta",
 		"reserved static":          "static",
+		"reserved ajuda (M7)":      "ajuda",
+		"reserved mta-sts (M7)":    "mta-sts",
 		"admin host label":         "painel",
 		"api host label, any case": "api-encomendo",
 	} {

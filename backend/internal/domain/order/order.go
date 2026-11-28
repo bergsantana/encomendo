@@ -44,6 +44,10 @@ type Order struct {
 	createdBy shared.UserID
 	version   int
 
+	origin        Origin
+	contact       *PlacedContact         // a store page order's typed contact; nil otherwise
+	clientAccount shared.ClientAccountID // the client account it is in; zero for none
+
 	pending []HistoryEntry
 }
 
@@ -57,18 +61,34 @@ type NewSpec struct {
 	Lines    []LineSpec
 	Terms    Terms
 	Tracking shared.SecretHash // hash of the order's first tracking token
-	By       shared.Principal  // zero for a store page order (M7)
+	By       shared.Principal  // zero for a store page order (ADR 0033)
 	Now      time.Time
 	Today    shared.CivilDate // Now in the store's time zone
+
+	// Origin is where the order is made; zero means OriginAdmin. A store
+	// page order (OriginStore) has no author, a Contact, no freight or
+	// discount, and no sourcing snapshot: it waits for the team's first
+	// save to take one (ADR 0033).
+	Origin  Origin
+	Contact *PlacedContact
 }
 
-// New makes an order at its workflow's first status (a draft). Nothing is
-// released yet, so every item's expected date and the promise are forecast
-// from Today. It returns a *shared.ValidationError listing every field that
-// breaks a rule, and shared.ErrInvalid for a missing id, number, customer,
-// workflow or tracking hash.
+// New makes an order at its workflow's first status (a draft), or, for a
+// store page order, at the first status of phase awaiting_deposit. Nothing
+// is released yet, so every item's expected date and the promise are
+// forecast from Today. It returns a *shared.ValidationError listing every
+// field that breaks a rule, and shared.ErrInvalid for a missing id, number,
+// customer, workflow or tracking hash, or a store page order that breaks
+// what the store page may ask (checkOrigin).
 func New(s NewSpec) (*Order, error) {
 	if err := s.checkIdentity(); err != nil {
+		return nil, err
+	}
+	if err := s.checkOrigin(); err != nil {
+		return nil, err
+	}
+	status, err := firstStatus(s.Workflow, s.origin())
+	if err != nil {
 		return nil, err
 	}
 	currency := s.Terms.Freight.Currency()
@@ -78,9 +98,13 @@ func New(s NewSpec) (*Order, error) {
 	}
 	o := &Order{
 		tenant: s.Tenant, id: s.ID, number: s.Number, customer: s.Customer,
-		workflow: s.Workflow, status: s.Workflow.First(),
+		workflow: s.Workflow, status: status,
 		lines: lines, terms: cloneTerms(s.Terms), tracking: s.Tracking,
 		createdAt: s.Now, createdBy: s.By.UserID(), version: 1,
+		origin: s.origin(), contact: clonePtr(s.Contact),
+	}
+	if o.origin == OriginStore {
+		o.markSourcingPending()
 	}
 	if err := o.terms.check(o.Subtotal()); err != nil {
 		return nil, err
@@ -90,7 +114,7 @@ func New(s NewSpec) (*Order, error) {
 	}
 	o.redate(s.Today)
 	o.promise = o.forecast(s.Today)
-	o.addHistory(HistoryEntry{Kind: HistoryCreated, By: s.By.UserID(), At: s.Now, To: o.status})
+	o.addHistory(HistoryEntry{Kind: HistoryCreated, By: s.By.UserID(), At: s.Now, To: o.status, Origin: o.origin})
 	return o, nil
 }
 

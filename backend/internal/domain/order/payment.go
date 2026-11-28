@@ -110,6 +110,9 @@ func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) 
 	if err := o.checkPayment(s); err != nil {
 		return false, err
 	}
+	if o.HasPendingSourcing() {
+		return false, ErrSourcingPending
+	}
 	if s.Amount.Cents() > o.BalanceDue().Cents() {
 		return false, ErrPaymentExceedsDue
 	}

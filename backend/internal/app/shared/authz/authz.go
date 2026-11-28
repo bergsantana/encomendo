@@ -26,7 +26,18 @@ var (
 	// daily deadline check, ADR 0032) was called by anyone else: a staff
 	// user, a client account, or nobody.
 	ErrNotSystem = fmt.Errorf("authz: not a platform job: %w", shared.ErrForbidden)
+	// ErrNotStore means a store page use case was called outside a store
+	// page scope, or by a staff user or a platform job (ADR 0033). Staff
+	// preview the store page through admin routes.
+	ErrNotStore = fmt.Errorf("authz: not a store page request: %w", shared.ErrForbidden)
 )
+
+// StoreCaller is who calls a store page use case: the store, and the client
+// account when a client token came with the request.
+type StoreCaller struct {
+	Tenant shared.TenantID
+	Client shared.ClientAccountID // zero when no one is logged in
+}
 
 type principalKey struct{}
 
@@ -36,26 +47,30 @@ type principalKey struct{}
 //   - a system principal (a platform job in one store, ADR 0032) replaces
 //     it with its store and System set, which RLS tells from a store page;
 //   - a client principal on a store page (the scope already has the store's
-//     tenant, set by the store page middleware, which runs first) leaves the
-//     scope alone: the account never joins a tenant scope;
-//   - a client principal anywhere else gets a scope of its account only.
+//     tenant and the Store mark, set by the store page middleware, which
+//     runs first) leaves the scope alone: the account never joins a tenant
+//     scope;
+//   - a client principal anywhere else gets a scope of its account only;
+//   - any other principal on a store page scope leaves the scope alone too,
+//     so every use case it reaches fails closed: RequireStore refuses the
+//     principal, and Require, RequireUser and RequireSystem refuse the
+//     scope (ADR 0033).
 //
-// The zero principal leaves ctx unchanged. Store page routes must attach
-// client principals only; a staff token there would replace the store's
-// tenant with its own.
+// The zero principal leaves ctx unchanged. Store page routes attach client
+// principals only, and answer 401 to any other token before this runs.
 func WithPrincipal(ctx context.Context, p shared.Principal) context.Context {
 	if p.IsZero() {
 		return ctx
 	}
 	ctx = context.WithValue(ctx, principalKey{}, p)
+	if appshared.ScopeFrom(ctx).Store {
+		return ctx
+	}
 	if p.Audience() == shared.AudienceSystem {
 		return appshared.WithScope(ctx, systemScope(p))
 	}
 	if p.Audience() != shared.AudienceClient {
 		return appshared.WithScope(ctx, staffScope(p))
-	}
-	if !appshared.ScopeFrom(ctx).TenantID.IsZero() {
-		return ctx
 	}
 	return appshared.WithScope(ctx, appshared.Scope{ClientAccountID: p.ClientAccountID()})
 }
@@ -154,4 +169,26 @@ func RequireUser(ctx context.Context) (shared.Principal, error) {
 		return shared.Principal{}, ErrScopeMismatch
 	}
 	return p, nil
+}
+
+// RequireStore returns the caller of a store page use case. The scope must
+// be a store page scope (a tenant, Store set, no user, not System), set by
+// the store page middleware, with no principal or a client principal. A
+// staff or system principal, and any other scope (an invitation's or a
+// sign-up's tenant scope included), is ErrNotStore (ADR 0033).
+func RequireStore(ctx context.Context) (StoreCaller, error) {
+	scope := appshared.ScopeFrom(ctx)
+	if !scope.Store || scope.Validate() != nil {
+		return StoreCaller{}, ErrNotStore
+	}
+	caller := StoreCaller{Tenant: scope.TenantID}
+	p, ok := PrincipalFrom(ctx)
+	if !ok {
+		return caller, nil
+	}
+	if p.Audience() != shared.AudienceClient {
+		return StoreCaller{}, ErrNotStore
+	}
+	caller.Client = p.ClientAccountID()
+	return caller, nil
 }

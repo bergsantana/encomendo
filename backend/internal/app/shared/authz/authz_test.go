@@ -161,10 +161,10 @@ func TestWithPrincipal_ClientOnAStorePageKeepsOnlyTheStoreTenant(t *testing.T) {
 	// scope would let RLS read the whole store plus the client's orders at
 	// every other store (ADR 0009). The account stays on the principal for
 	// use cases that write it as a column, such as checkout.
-	store := appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant})
+	store := appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true})
 	ctx := WithPrincipal(store, client(t))
 
-	if got, want := appshared.ScopeFrom(ctx), (appshared.Scope{TenantID: tenant}); got != want {
+	if got, want := appshared.ScopeFrom(ctx), (appshared.Scope{TenantID: tenant, Store: true}); got != want {
 		t.Errorf("scope = %+v, want %+v", got, want)
 	}
 	if p, ok := PrincipalFrom(ctx); !ok || p.ClientAccountID() != account {
@@ -202,7 +202,7 @@ func TestRequireClient(t *testing.T) {
 		{"staff token", WithPrincipal(context.Background(), staff(t, shared.RoleOwner)), shared.ErrForbidden},
 		// A client-area call that went through the store page middleware: RLS
 		// would see the whole store, so the client area refuses to run.
-		{"client on a store scope", WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}), client(t)), ErrScopeMismatch},
+		{"client on a store scope", WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true}), client(t)), ErrScopeMismatch},
 	}
 	for _, d := range denied {
 		if _, err := RequireClient(d.ctx); !errors.Is(err, d.want) {
@@ -300,5 +300,87 @@ func TestStaffUseCases_RefuseTheSystemPrincipal(t *testing.T) {
 	}
 	if _, err := RequireClient(ctx); !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("RequireClient = %v, want forbidden", err)
+	}
+}
+
+// storePage is the scope the store page middleware sets (ADR 0033).
+func storePage() context.Context {
+	return appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true})
+}
+
+func TestRequireStore(t *testing.T) {
+	t.Parallel()
+
+	system, err := shared.NewSystemPrincipal(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("anonymous on a store page", func(t *testing.T) {
+		t.Parallel()
+		got, err := RequireStore(storePage())
+		if err != nil || got != (StoreCaller{Tenant: tenant}) {
+			t.Errorf("RequireStore = %+v, %v", got, err)
+		}
+	})
+	t.Run("a client on a store page", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithPrincipal(storePage(), client(t))
+		got, err := RequireStore(ctx)
+		if err != nil || got != (StoreCaller{Tenant: tenant, Client: account}) {
+			t.Errorf("RequireStore = %+v, %v", got, err)
+		}
+		if scope := appshared.ScopeFrom(ctx); scope != (appshared.Scope{TenantID: tenant, Store: true}) {
+			t.Errorf("the client changed the scope to %+v", scope)
+		}
+	})
+	refused := map[string]context.Context{
+		"a staff token on a store page":   WithPrincipal(storePage(), staff(t, shared.RoleOwner)),
+		"a platform job on a store page":  WithPrincipal(storePage(), system),
+		"a tenant scope without the mark": appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}),
+		"the client area":                 WithPrincipal(context.Background(), client(t)),
+		"a staff scope":                   WithPrincipal(context.Background(), staff(t, shared.RoleOwner)),
+		"no scope":                        context.Background(),
+		"a broken store scope":            appshared.WithScope(context.Background(), appshared.Scope{Store: true}),
+	}
+	for name, ctx := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := RequireStore(ctx); !errors.Is(err, ErrNotStore) || !errors.Is(err, shared.ErrForbidden) {
+				t.Errorf("RequireStore = %v, want ErrNotStore", err)
+			}
+		})
+	}
+}
+
+// A staff or system token that reached a store page keeps the store page
+// scope, so no staff or platform use case runs on it (ADR 0033).
+func TestWithPrincipal_StaffOnAStorePageFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	ctx := WithPrincipal(storePage(), staff(t, shared.RoleOwner))
+	if scope := appshared.ScopeFrom(ctx); scope != (appshared.Scope{TenantID: tenant, Store: true}) {
+		t.Errorf("scope = %+v, want the store page's", scope)
+	}
+	if _, err := Require(ctx, identity.PermOrderRead); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("Require = %v, want ErrScopeMismatch", err)
+	}
+	system, err := shared.NewSystemPrincipal(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RequireSystem(WithPrincipal(storePage(), system)); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("RequireSystem = %v, want ErrScopeMismatch", err)
+	}
+}
+
+// A client on a tenant scope without the store page mark (an invitation's,
+// a sign-up's) gets its account alone, never that tenant (security review
+// of PR B).
+func TestWithPrincipal_ClientOnAnUnmarkedTenantScopeGetsItsAccount(t *testing.T) {
+	t.Parallel()
+
+	ctx := WithPrincipal(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant}), client(t))
+	if got := appshared.ScopeFrom(ctx); got != (appshared.Scope{ClientAccountID: account}) {
+		t.Errorf("scope = %+v, want the account only", got)
 	}
 }

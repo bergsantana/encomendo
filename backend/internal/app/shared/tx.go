@@ -67,21 +67,31 @@ type TxManager interface {
 // it, for a system principal. RLS tells it from a store page scope, which
 // has a tenant and no user too, so the system_or_staff tables open to the
 // worker and stay shut to the store page (security review of 6.1, M1).
+//
+// Store marks the store page (ADR 0033): a tenant, no user, and app.store
+// on. Only the store page middleware sets it. Invitation preview and
+// acceptance and tenant creation also run with a tenant and no user, so RLS
+// needs the mark to fence the store page off from every table outside its
+// allow-list (security review of ADR 0033, B1).
 type Scope struct {
 	TenantID        shared.TenantID
 	UserID          shared.UserID
 	ClientAccountID shared.ClientAccountID
 	System          bool
+	Store           bool
 }
 
 // Validate returns ErrInvalidScope when s has a client account together with
-// a tenant or a user, or System together with a user or a client account, or
-// System without a tenant.
+// a tenant or a user; System or Store together with a user, a client
+// account or each other; or System or Store without a tenant.
 func (s Scope) Validate() error {
 	if !s.ClientAccountID.IsZero() && (!s.TenantID.IsZero() || !s.UserID.IsZero()) {
 		return ErrInvalidScope
 	}
 	if s.System && (!s.UserID.IsZero() || !s.ClientAccountID.IsZero() || s.TenantID.IsZero()) {
+		return ErrInvalidScope
+	}
+	if s.Store && (s.System || !s.UserID.IsZero() || !s.ClientAccountID.IsZero() || s.TenantID.IsZero()) {
 		return ErrInvalidScope
 	}
 	return nil

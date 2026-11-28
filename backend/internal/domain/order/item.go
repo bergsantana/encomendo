@@ -28,7 +28,17 @@ type Item struct {
 	// could hold now, so a quote, a creation and a release date it ready
 	// with no lead time (ADR 0032). The reservation decides at release.
 	onShelf bool
+	// sourcingPending marks an item of a store page order that no one on
+	// the team has saved yet: the store page reads no supplier or cost, so
+	// its sourcing waits for the first staff save (ADR 0033).
+	sourcingPending bool
 }
+
+// SourcingPending reports whether the item has no sourcing snapshot yet: a
+// store page order's item before the team's first save (ADR 0033). Its
+// Sourcing is empty then, and the order screen says "Fornecedor e custo são
+// fixados no sinal.".
+func (i Item) SourcingPending() bool { return i.sourcingPending }
 
 // ID returns the item's id.
 func (i Item) ID() shared.OrderItemID { return i.id }

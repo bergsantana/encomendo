@@ -368,7 +368,9 @@ func (rows OrderRows) ToRecord() (order.Record, error) {
 }
 
 func (m Order) toRecord() (order.Record, error) {
-	var r order.Record
+	// Every stored order was made in the admin until the store page lands:
+	// 0021 adds the origin column, and step 7.11 maps it here.
+	r := order.Record{Origin: order.OriginAdmin}
 	var err error
 	if r.Tenant, err = parseID[shared.TenantID](m.TenantID); err != nil {
 		return r, err

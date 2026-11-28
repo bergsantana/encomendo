@@ -1,0 +1,6 @@
+{
+  "words": {"item": "módulo", "items": "Módulos", "assembly": "Montagem", "fits": "Ambiente", "fits_question": "Qual o ambiente?"},
+  "categories": ["Armários", "Gavetas", "Prateleiras", "Bancadas", "Portas", "Ferragens"],
+  "field": {"name": "Ambiente", "values": ["Cozinha", "Quarto", "Sala", "Banheiro", "Escritório", "Área de serviço"]},
+  "suggested_workflow": "orcamento_primeiro"
+}
