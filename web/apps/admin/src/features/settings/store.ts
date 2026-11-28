@@ -1,12 +1,36 @@
-import { ApiError, chooseStatusWorkflow, getSettings, listStatusWorkflows, type StatusWorkflow, type TenantSettings, updateSettings } from '@encomendo/api'
+import {
+  ApiError,
+  chooseStatusWorkflow,
+  getSettings,
+  listStatusWorkflows,
+  type ProductionStageList,
+  productionBoard,
+  productionStages,
+  setProductionStages,
+  type StatusWorkflow,
+  type TenantSettings,
+  updateSettings,
+} from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef, watch } from 'vue'
 
 import { api } from '../../api'
-import { useForm } from '../../composables/useForm'
-import { errorMessage } from '../../errorMessage'
+import { type FieldCheck, useForm } from '../../composables/useForm'
+import { errorMessage, issuesByField } from '../../errorMessage'
 import { useStoreFeaturesStore } from '../../stores/storeFeatures'
 import { type DefaultsDraft, defaultsChecks, toUpdateRequest } from './defaultsForm'
+import {
+  checkStages,
+  hasIssues,
+  issuesFromFields,
+  noIssues,
+  removedStages,
+  type StageDraft,
+  type StageIssues,
+  stageInUseMessage,
+  stagesChanged,
+  toStagesRequest,
+} from './stagesForm'
 
 const conflictMessage = 'Outra pessoa alterou as configurações. Recarregue para ver a versão atual.'
 const fixTheFields = 'Confira os campos destacados.'
@@ -14,10 +38,12 @@ const presetGoneMessage = 'Esta lista de status não está mais disponível. Rec
 
 /**
  * useSettingsStore backs Configurações: the status workflow presets and the
- * one in use, and the store defaults. Only the owner opens the screen
- * (`settings:write`); the API checks it again on every write. Both writes
- * send the settings `version` that was read, so someone saving first shows
- * as a conflict instead of being overwritten.
+ * one in use, the store defaults and the production stages. Only the owner
+ * opens the screen (`settings:write`); the API checks it again on every
+ * write. Every write sends the version that was read, so someone saving first
+ * shows as a conflict instead of being overwritten. The stage list has a
+ * version of its own: it is saved with its own call, after the settings, and
+ * only when it changed.
  */
 export const useSettingsStore = defineStore('settings', () => {
   const settings = shallowRef<TenantSettings | null>(null)
@@ -27,6 +53,12 @@ export const useSettingsStore = defineStore('settings', () => {
     if (saved !== null) features.apply(saved)
   })
   const workflows = shallowRef<StatusWorkflow[]>([])
+  /** stages is the store's "Etapas da produção" as saved; its version goes back with the next save. */
+  const stages = shallowRef<ProductionStageList | null>(null)
+  const stageIssues = shallowRef<StageIssues>(noIssues)
+  /** stagesError is why the last save of the stages was refused, shown on the stage list. */
+  const stagesError = ref<string | null>(null)
+  const stagesConflict = ref(false)
   /** loadError is why the last read failed, when the screen offers "Tentar de novo". */
   const loadError = ref<string | null>(null)
   /** formKey changes when the defaults form must start over from the settings, after a read or a save. */
@@ -43,8 +75,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const defaultsConflict = ref(false)
 
   /**
-   * open reads the settings and the presets. It also forgets the messages of
-   * an earlier visit, so a notice never greets the owner on returning.
+   * open reads the settings, the presets and the stages. It also forgets the
+   * messages of an earlier visit, so a notice never greets the owner on
+   * returning.
    */
   async function open(): Promise<void> {
     loadError.value = null
@@ -54,10 +87,14 @@ export const useSettingsStore = defineStore('settings', () => {
     defaults.clear()
     defaultsNotice.value = null
     defaultsConflict.value = false
+    stageIssues.value = noIssues
+    stagesError.value = null
+    stagesConflict.value = false
     try {
-      const [read, presets] = await Promise.all([getSettings(api), listStatusWorkflows(api)])
+      const [read, presets, stageList] = await Promise.all([getSettings(api), listStatusWorkflows(api), productionStages(api)])
       settings.value = read
       workflows.value = presets.items
+      stages.value = stageList
       formKey.value += 1
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
@@ -94,13 +131,54 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  /** saveDefaults sends every field with the version read, and resolves whether it was saved. */
-  async function saveDefaults(draft: DefaultsDraft): Promise<boolean> {
+  /**
+   * stageProblem is what a refused save of the stages says. `stage_in_use`
+   * names the stage, but the API does not say which one, so the board is read
+   * to find which of the removed stages still holds a job.
+   */
+  async function stageProblem(failure: ApiError, rows: readonly StageDraft[], saved: ProductionStageList): Promise<string> {
+    if (failure.code !== 'stage_in_use') return errorMessage(failure, { version_conflict: conflictMessage, invalid: fixTheFields })
+    const removed = removedStages(rows, saved)
+    const board = await productionBoard(api).catch((error: unknown) => {
+      if (!(error instanceof ApiError)) throw error
+      return null
+    })
+    const named = removed.find((stage) => board?.inStage.some((job) => job.stage?.id === stage.id) === true) ?? removed[0]
+    return named === undefined ? errorMessage(failure) : stageInUseMessage(named.name)
+  }
+
+  /** saveStages sends the rows with the list's version and resolves whether they were saved; a refusal is kept for the stage list. */
+  async function saveStages(rows: readonly StageDraft[], saved: ProductionStageList): Promise<boolean> {
+    try {
+      stages.value = await setProductionStages(api, toStagesRequest(rows, saved.version))
+      return true
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      stagesConflict.value = failure.code === 'version_conflict'
+      stageIssues.value = issuesFromFields(issuesByField(failure))
+      stagesError.value = await stageProblem(failure, rows, saved)
+      return false
+    }
+  }
+
+  /**
+   * saveDefaults sends every field with the version read, and resolves whether
+   * everything was saved. With Produção on, the stage list is checked first
+   * and saved after the settings, with its own call and version, when it
+   * changed.
+   */
+  async function saveDefaults(draft: DefaultsDraft, rows: readonly StageDraft[]): Promise<boolean> {
     const current = settings.value
     if (current === null) return false
     defaultsNotice.value = null
     defaultsConflict.value = false
-    const saved = await defaults.attempt(defaultsChecks(draft), { byCode: { version_conflict: conflictMessage, invalid: fixTheFields } }, async () => {
+    stagesError.value = null
+    stagesConflict.value = false
+    const saved = stages.value
+    const withStages = draft.productionEnabled && saved !== null
+    stageIssues.value = withStages ? checkStages(rows) : noIssues
+    const stageCheck: FieldCheck[] = hasIssues(stageIssues.value) ? [['stages', '', fixTheFields]] : []
+    const settingsSaved = await defaults.attempt([...defaultsChecks(draft), ...stageCheck], { byCode: { version_conflict: conflictMessage, invalid: fixTheFields } }, async () => {
       try {
         settings.value = await updateSettings(api, toUpdateRequest(draft, current.version))
       } catch (failure) {
@@ -108,7 +186,8 @@ export const useSettingsStore = defineStore('settings', () => {
         throw failure
       }
     })
-    if (!saved) return false
+    if (!settingsSaved) return false
+    if (withStages && saved !== null && stagesChanged(rows, saved) && !(await saveStages(rows, saved))) return false
     defaultsNotice.value = 'Configurações salvas.'
     formKey.value += 1
     return true
@@ -117,6 +196,10 @@ export const useSettingsStore = defineStore('settings', () => {
   return {
     settings,
     workflows,
+    stages,
+    stageIssues,
+    stagesError,
+    stagesConflict,
     loadError,
     formKey,
     choosingId,

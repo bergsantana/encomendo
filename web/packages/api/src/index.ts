@@ -120,6 +120,36 @@ export type {
   StockReview,
 } from './inventory'
 export {
+  assignJob,
+  dropJob,
+  finishJob,
+  nextStage,
+  orderProductionJobs,
+  previousStage,
+  productionBoard,
+  productionStages,
+  productionToday,
+  productionWeeks,
+  setProductionStages,
+  startJob,
+  takeJob,
+} from './production'
+export type {
+  AssignJobRequest,
+  FinishJobRequest,
+  JobState,
+  JobVersionRequest,
+  ProductionBoard,
+  ProductionJob,
+  ProductionJobList,
+  ProductionStage,
+  ProductionStageList,
+  ProductionStagesRequest,
+  ProductionToday,
+  ProductionWeek,
+  ProductionWeeks,
+} from './production'
+export {
   addRestockLine,
   markInTransit,
   notices,

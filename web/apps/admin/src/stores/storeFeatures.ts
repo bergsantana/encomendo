@@ -50,5 +50,10 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
     stockEnabled.value = false
   }
 
-  return { stockEnabled, productionEnabled, timeZone, apply, load, stockTurnedOff }
+  /** productionTurnedOff records that a Produção call answered `production_disabled`, so the menu stops offering it. */
+  function productionTurnedOff(): void {
+    productionEnabled.value = false
+  }
+
+  return { stockEnabled, productionEnabled, timeZone, apply, load, stockTurnedOff, productionTurnedOff }
 })

@@ -5,15 +5,23 @@
  * saved together with "Salvar". It holds the draft and hands it to the store;
  * the store sends every field with the version it read.
  */
-import type { TenantSettings } from '@encomendo/api'
+import type { ProductionStageList, TenantSettings } from '@encomendo/api'
 import { BaseButton, BaseInput } from '@encomendo/ui'
-import { reactive, useId } from 'vue'
+import { reactive, ref, useId } from 'vue'
 
 import { niche } from '../../../niche'
 import { type DefaultsDraft, draftFromSettings, timeZoneChoices } from '../defaultsForm'
+import { type StageDraft, type StageIssues, stagesFromList } from '../stagesForm'
+import StagesEditor from './StagesEditor.vue'
 
 const props = defineProps<{
   settings: TenantSettings
+  /** stages is the saved "Etapas da produção" the rows start from. */
+  stages: ProductionStageList | null
+  stageIssues: StageIssues
+  /** stagesError and stagesConflict are the refusal of the stage list's own save. */
+  stagesError: string | null
+  stagesConflict: boolean
   saving: boolean
   /** error is the message above the form; `fieldErrors` the ones next to the fields. */
   error: string | null
@@ -23,11 +31,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [draft: DefaultsDraft]
+  save: [draft: DefaultsDraft, stages: StageDraft[]]
   reload: []
 }>()
 
 const draft = reactive<DefaultsDraft>(draftFromSettings(props.settings))
+const stageRows = ref<StageDraft[]>(props.stages === null ? [] : stagesFromList(props.stages))
 const zoneName = useId()
 const purchaseHintId = useId()
 const sourcingHintId = useId()
@@ -38,7 +47,7 @@ const zoneHintId = useId()
   <form
     class="form"
     novalidate
-    @submit.prevent="emit('save', draft)"
+    @submit.prevent="emit('save', draft, stageRows)"
   >
     <div
       v-if="error"
@@ -120,7 +129,24 @@ const zoneHintId = useId()
       >
         Desligados, os menus e as origens ficam escondidos.
       </p>
+      <BaseInput
+        v-if="draft.productionEnabled"
+        v-model="draft.weeklyCapacity"
+        label="Capacidade por semana"
+        hint="Quantas unidades a oficina começa por semana. Vazio: sem limite."
+        inputmode="numeric"
+        :error="fieldErrors.weeklyCapacity ?? null"
+      />
     </fieldset>
+
+    <StagesEditor
+      v-if="draft.productionEnabled && stages !== null"
+      v-model="stageRows"
+      :issues="stageIssues"
+      :error="stagesError"
+      :conflict="stagesConflict"
+      @reload="emit('reload')"
+    />
 
     <div class="group">
       <BaseInput

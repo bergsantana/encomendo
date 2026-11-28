@@ -15,6 +15,8 @@ export interface DefaultsDraft {
   purchaseBeforeDeposit: boolean
   stockEnabled: boolean
   productionEnabled: boolean
+  /** weeklyCapacity is the "Capacidade por semana" as typed; empty means no limit. */
+  weeklyCapacity: string
   whatsapp: string
   timeZone: TimeZone
 }
@@ -36,9 +38,21 @@ export function draftFromSettings(settings: TenantSettings): DefaultsDraft {
     purchaseBeforeDeposit: settings.purchaseBeforeDeposit,
     stockEnabled: settings.stockEnabled,
     productionEnabled: settings.productionEnabled,
+    weeklyCapacity: settings.weeklyCapacity == null ? '' : String(settings.weeklyCapacity),
     whatsapp: settings.whatsappPhone === null ? '' : formatWhatsapp(settings.whatsappPhone),
     timeZone: settings.timeZone,
   }
+}
+
+/** maxWeeklyCapacity is the most units a week may hold (the API checks it again). */
+const maxWeeklyCapacity = 100_000
+
+/** isCapacity says whether a typed "Capacidade por semana" is empty (no limit) or a whole number from 1 to 100000. */
+function isCapacity(text: string): boolean {
+  if (text.trim() === '') return true
+  if (!/^\d{1,6}$/.test(text.trim())) return false
+  const value = Number(text.trim())
+  return value >= 1 && value <= maxWeeklyCapacity
 }
 
 /** whole reads digits only, so "3,5" or "-1" is not a number of days. */
@@ -60,6 +74,7 @@ export function defaultsChecks(draft: DefaultsDraft): FieldCheck[] {
     ['depositPercent', draft.depositPercent, 'Use um sinal de 0 a 100%.', within(100)],
     ['assemblyDays', draft.assemblyDays, days, within(365)],
     ['safetyMarginDays', draft.safetyMarginDays, days, within(365)],
+    ['weeklyCapacity', draft.weeklyCapacity, 'Use de 1 a 100000 unidades.', isCapacity],
     ['whatsappPhone', draft.whatsapp, 'Confira o número: use DDD e 8 ou 9 dígitos.', (text) => text.trim() === '' || isWhatsappNumber(text)],
   ]
 }
@@ -72,6 +87,7 @@ export function toUpdateRequest(draft: DefaultsDraft, version: number): UpdateSe
   return {
     stockEnabled: draft.stockEnabled,
     productionEnabled: draft.productionEnabled,
+    weeklyCapacity: draft.weeklyCapacity.trim() === '' ? null : Number(draft.weeklyCapacity.trim()),
     purchaseBeforeDeposit: draft.purchaseBeforeDeposit,
     depositPercent: Number(draft.depositPercent.trim()),
     assemblyDays: Number(draft.assemblyDays.trim()),

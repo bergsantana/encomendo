@@ -16,6 +16,10 @@ const store = useSettingsStore()
 const {
   settings,
   workflows,
+  stages,
+  stageIssues,
+  stagesError,
+  stagesConflict,
   loadError,
   formKey,
   choosingId,
@@ -78,11 +82,15 @@ onMounted(() => store.open())
       <DefaultsForm
         :key="formKey"
         :settings="settings"
+        :stages="stages"
+        :stage-issues="stageIssues"
+        :stages-error="stagesError"
+        :stages-conflict="stagesConflict"
         :saving="saving"
         :error="defaultsError"
         :field-errors="defaultsFieldErrors"
         :conflict="defaultsConflict"
-        @save="store.saveDefaults($event)"
+        @save="(draft, rows) => store.saveDefaults(draft, rows)"
         @reload="store.reload()"
       />
     </template>
