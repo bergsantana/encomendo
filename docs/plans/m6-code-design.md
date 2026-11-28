@@ -853,8 +853,11 @@ Changed operations:
 
 - `getToBuy`: `restockLines` per supplier.
 - `send` and `preview`: `restockLineIds`.
-- `getToReceive`: restock lines; the order fields are optional.
-- `recordReceipt`: `keepInStock`; the answer has `toStock`.
+- `getToReceive`: `restockLines` per group and `restockToBuy`, with `ToReceiveRestockLine`; a notice line carries `notice` and `keepInStockAllowed`.
+- `getSupplierOrder`: `restockLines` (`PurchaseRestockLine`).
+- `recordReceipt`: `keepInStock`; the answer has `restockEntries` and `toStock`.
+
+Restock lines always have schemas of their own, so no order field of an existing schema became optional and the M5 screens' types are unchanged.
 - `getSettings` and `updateSettings`: `weeklyCapacity`.
 - Item `options[].splitsStock`.
 - Order item: `reserved` and `stockState`. Stages come from `getOrderProductionJobs`.

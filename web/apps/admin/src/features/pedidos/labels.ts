@@ -18,7 +18,8 @@ export type HistoryKind = HistoryEntry['kind']
 /**
  * itemStatusLabel is the word for an item's situation, from the design
  * document's "Itens" table. Bought and stock items read "Recebida" and
- * "Instalada"; in-house items read "Pronto" and "Instalado".
+ * "Instalada"; an item reserved from stock reads "Reservado do estoque"
+ * (ADR 0032); in-house items read "Pronto" and "Instalado".
  */
 export function itemStatusLabel(status: ItemStatus, mode: SourcingMode): string {
   const inHouse = mode === 'in_house'
@@ -27,6 +28,7 @@ export function itemStatusLabel(status: ItemStatus, mode: SourcingMode): string 
     sent_to_supplier: 'Enviada ao fornecedor',
     in_transit: 'Em trânsito',
     received: 'Recebida',
+    reserved: 'Reservado do estoque',
     planned: 'Planejado',
     in_production: 'Em produção',
     ready: 'Pronto',
@@ -49,6 +51,7 @@ export function itemTone(status: ItemStatus): OrderPhase {
     in_transit: 'sourcing',
     in_production: 'sourcing',
     received: 'ready',
+    reserved: 'ready',
     ready: 'ready',
     installed: 'handed_over',
   }

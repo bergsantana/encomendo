@@ -42,6 +42,32 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
       return `${who} cancelou${entry.reason ? `: ${entry.reason}` : ''}`
     case 'promised_date':
       return `${who} informou o prazo do fornecedor de ${entry.itemName ?? 'um item'}: ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}`
+    default:
+      return stockOrProduction(who, entry)
+  }
+}
+
+/**
+ * stockOrProduction words the milestone 6 entries (ADR 0032): what the stock
+ * gave an item when its order was released, a defective unit from stock, a
+ * move between production stages, and the daily check's alerts. The last
+ * two are staff wording; the client never reads the history.
+ */
+function stockOrProduction(who: string, entry: HistoryEntry): string {
+  const item = entry.itemName ?? 'um item'
+  switch (entry.kind) {
+    case 'stock_reserved':
+      return `${who} reservou ${item} do estoque`
+    case 'out_of_stock':
+      return `${who} não achou estoque para ${item}`
+    case 'stock_defect':
+      return `${who} registrou defeito em ${item} do estoque${entry.reason ? `: ${entry.reason}` : ''}`
+    case 'production_stage':
+      return `${who} moveu ${item} para ${entry.stage ?? 'outra etapa'}`
+    case 'alert':
+      return `${who} marcou ${item} como ${entry.alert === 'late' ? 'Atrasada' : 'Pode atrasar'}`
+    default:
+      return `${who} alterou o pedido`
   }
 }
 

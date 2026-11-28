@@ -3852,19 +3852,13 @@ export interface components {
          * @enum {string}
          */
         NoticeReason: "order_cancelled" | "item_removed" | "item_changed";
-        /**
-         * @description Staff data; never in a client view. A line is for one order item
-         *     (`orderId` set) or for the stock (`stockItemId` set, ADR 0032); the
-         *     order fields are absent on a restock line.
-         */
+        /** @description Staff data; never in a client view. A restock line is a `PurchaseRestockLine` (ADR 0032). */
         PurchaseLine: {
             id: components["schemas"]["Uuid"];
-            orderId?: components["schemas"]["Uuid"];
-            orderNumber?: string;
+            orderId: components["schemas"]["Uuid"];
+            orderNumber: string;
             /** @description Null once the item was removed from the order. */
-            orderItemId?: components["schemas"]["Uuid"] | null;
-            /** @description A restock line's item de estoque. */
-            stockItemId?: components["schemas"]["Uuid"];
+            orderItemId: components["schemas"]["Uuid"] | null;
             catalogItemId: components["schemas"]["Uuid"];
             name: string;
             quantity: number;
@@ -3873,9 +3867,9 @@ export interface components {
             /** @description The supplier's promised date for this line ("Prazo do fornecedor"). */
             promisedDate: components["schemas"]["CivilDate"] | null;
             /** @description The order item's forecast ("Previsto"); null once removed. */
-            expectedDate?: components["schemas"]["CivilDate"] | null;
+            expectedDate: components["schemas"]["CivilDate"] | null;
             /** @description The order's "Precisa chegar até"; null once removed. */
-            arrivalLimit?: components["schemas"]["CivilDate"] | null;
+            arrivalLimit: components["schemas"]["CivilDate"] | null;
             alerts: components["schemas"]["AlertKind"][];
             notice: components["schemas"]["NoticeReason"] | null;
             /** @description The note of a defective check; empty otherwise. */
@@ -3919,6 +3913,8 @@ export interface components {
              */
             whatsappUrl: string;
             lines: components["schemas"]["PurchaseLine"][];
+            /** @description The lines bought for the stock, badge "Estoque" (ADR 0032). */
+            restockLines?: components["schemas"]["PurchaseRestockLine"][];
             /** @description True while nothing on it was received or found defective. */
             canUndo: boolean;
             version: number;
@@ -3949,18 +3945,16 @@ export interface components {
                 cents: components["schemas"]["Cents"];
             }[];
         };
-        /** @description For an order item (`orderId` set) or for the stock (`stockItemId` set, "Para o estoque"; ADR 0032). */
         ToReceiveLine: {
-            /** @description Present in a group's lines and on pending restock lines; absent on order items in `toBuy` (bought at the counter, received by `orderItemId`). */
+            /** @description Present in a group's lines; absent in `toBuy` (items bought at the counter, received by `orderItemId`). */
             lineId?: components["schemas"]["Uuid"];
-            stockItemId?: components["schemas"]["Uuid"];
             /** @description The line was flagged "Avisar o fornecedor"; "Guardar no estoque" may apply. */
             notice?: components["schemas"]["NoticeReason"];
             /** @description "Guardar no estoque" is offered: a notice line, Estoque on, an item of origin Estoque. */
             keepInStockAllowed?: boolean;
-            orderId?: components["schemas"]["Uuid"];
-            orderNumber?: string;
-            orderItemId?: components["schemas"]["Uuid"];
+            orderId: components["schemas"]["Uuid"];
+            orderNumber: string;
+            orderItemId: components["schemas"]["Uuid"];
             name: string;
             quantity: number;
             choices: components["schemas"]["PurchaseChoice"][];
@@ -3970,12 +3964,24 @@ export interface components {
             number: components["schemas"]["SupplierOrderNumber"];
             supplierName: string;
             lines: components["schemas"]["ToReceiveLine"][];
+            /** @description The group's lines for the stock, "Para o estoque" (ADR 0032). */
+            restockLines?: components["schemas"]["ToReceiveRestockLine"][];
+        };
+        /** @description A restock line to receive; received by `lineId` like any line. */
+        ToReceiveRestockLine: {
+            lineId: components["schemas"]["Uuid"];
+            stockItemId: components["schemas"]["Uuid"];
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
         };
         ToReceive: {
             /** @description Open pedidos de compra, oldest send first. */
             groups: components["schemas"]["ToReceiveGroup"][];
             /** @description "Comprados sem pedido de compra": items still in "A comprar". */
             toBuy: components["schemas"]["ToReceiveLine"][];
+            /** @description Restock lines still in "A comprar", which can be received at the counter too. */
+            restockToBuy?: components["schemas"]["ToReceiveRestockLine"][];
             truncated: boolean;
         };
         ReceiptPhotoUploadRequest: {
@@ -4021,15 +4027,20 @@ export interface components {
             receivedAt: string;
             entries: {
                 lineId: components["schemas"]["Uuid"];
-                /** @description A restock line, or a line kept in stock. */
-                stockItemId?: components["schemas"]["Uuid"];
-                orderId?: components["schemas"]["Uuid"];
-                orderNumber?: string;
-                orderItemId?: components["schemas"]["Uuid"];
+                orderId: components["schemas"]["Uuid"];
+                orderNumber: string;
+                orderItemId: components["schemas"]["Uuid"];
                 name: string;
                 check: components["schemas"]["Check"];
             }[];
-            /** @description What went into the stock ("{qtd}× {item} entrou no estoque."). */
+            /** @description The restock lines checked in this receipt; a defect leaves a new restock line in Compras. */
+            restockEntries?: {
+                lineId: components["schemas"]["Uuid"];
+                stockItemId: components["schemas"]["Uuid"];
+                name: string;
+                check: components["schemas"]["Check"];
+            }[];
+            /** @description What went into the stock ("{qtd}× {item} entrou no estoque."), from restock lines and "Guardar no estoque". */
             toStock?: {
                 stockItemId: components["schemas"]["Uuid"];
                 name: string;
@@ -4371,6 +4382,22 @@ export interface components {
             enabled: boolean;
             startedThisWeek?: number;
             capacity?: number | null;
+        };
+        /** @description A line of a pedido de compra bought for the stock. It names no order and no client. */
+        PurchaseRestockLine: {
+            id: components["schemas"]["Uuid"];
+            stockItemId: components["schemas"]["Uuid"];
+            catalogItemId: components["schemas"]["Uuid"];
+            name: string;
+            quantity: number;
+            choices: components["schemas"]["PurchaseChoice"][];
+            status: components["schemas"]["PurchaseLineStatus"];
+            promisedDate: components["schemas"]["CivilDate"] | null;
+            checkNote: string;
+            /** @description The owner's only. */
+            cost?: components["schemas"]["Money"];
+            /** @description The owner's only; absent for every other role. */
+            paidCost?: components["schemas"]["Money"] | null;
         };
         RestockLineRequest: {
             stockItemId: components["schemas"]["Uuid"];

@@ -7662,11 +7662,8 @@ components:
       description: Why a sent line is no longer needed ("Avisar o fornecedor").
     PurchaseLine:
       type: object
-      required: [id, catalogItemId, name, quantity, choices, status, promisedDate, alerts, notice, checkNote]
-      description: |
-        Staff data; never in a client view. A line is for one order item
-        (`orderId` set) or for the stock (`stockItemId` set, ADR 0032); the
-        order fields are absent on a restock line.
+      required: [id, orderId, orderNumber, orderItemId, catalogItemId, name, quantity, choices, status, promisedDate, expectedDate, arrivalLimit, alerts, notice, checkNote]
+      description: Staff data; never in a client view. A restock line is a `PurchaseRestockLine` (ADR 0032).
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -7679,9 +7676,6 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
           description: Null once the item was removed from the order.
-        stockItemId:
-          $ref: "#/components/schemas/Uuid"
-          description: A restock line's item de estoque.
         catalogItemId:
           $ref: "#/components/schemas/Uuid"
         name:
@@ -7792,6 +7786,11 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/PurchaseLine"
+            restockLines:
+              type: array
+              description: The lines bought for the stock, badge "Estoque" (ADR 0032).
+              items:
+                $ref: "#/components/schemas/PurchaseRestockLine"
             canUndo:
               type: boolean
               description: True while nothing on it was received or found defective.
@@ -7857,14 +7856,11 @@ components:
                 $ref: "#/components/schemas/Cents"
     ToReceiveLine:
       type: object
-      required: [name, quantity, choices]
-      description: For an order item (`orderId` set) or for the stock (`stockItemId` set, "Para o estoque"; ADR 0032).
+      required: [orderId, orderNumber, orderItemId, name, quantity, choices]
       properties:
         lineId:
           $ref: "#/components/schemas/Uuid"
-          description: Present in a group's lines and on pending restock lines; absent on order items in `toBuy` (bought at the counter, received by `orderItemId`).
-        stockItemId:
-          $ref: "#/components/schemas/Uuid"
+          description: Present in a group's lines; absent in `toBuy` (items bought at the counter, received by `orderItemId`).
         notice:
           $ref: "#/components/schemas/NoticeReason"
           description: The line was flagged "Avisar o fornecedor"; "Guardar no estoque" may apply.
@@ -7900,6 +7896,29 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ToReceiveLine"
+        restockLines:
+          type: array
+          description: The group's lines for the stock, "Para o estoque" (ADR 0032).
+          items:
+            $ref: "#/components/schemas/ToReceiveRestockLine"
+    ToReceiveRestockLine:
+      type: object
+      required: [lineId, stockItemId, name, quantity, choices]
+      description: A restock line to receive; received by `lineId` like any line.
+      properties:
+        lineId:
+          $ref: "#/components/schemas/Uuid"
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PurchaseChoice"
     ToReceive:
       type: object
       required: [groups, toBuy, truncated]
@@ -7914,6 +7933,11 @@ components:
           description: '"Comprados sem pedido de compra": items still in "A comprar".'
           items:
             $ref: "#/components/schemas/ToReceiveLine"
+        restockToBuy:
+          type: array
+          description: Restock lines still in "A comprar", which can be received at the counter too.
+          items:
+            $ref: "#/components/schemas/ToReceiveRestockLine"
         truncated:
           type: boolean
     ReceiptPhotoUploadRequest:
@@ -8013,13 +8037,10 @@ components:
           type: array
           items:
             type: object
-            required: [lineId, name, check]
+            required: [lineId, orderId, orderNumber, orderItemId, name, check]
             properties:
               lineId:
                 $ref: "#/components/schemas/Uuid"
-              stockItemId:
-                $ref: "#/components/schemas/Uuid"
-                description: A restock line, or a line kept in stock.
               orderId:
                 $ref: "#/components/schemas/Uuid"
               orderNumber:
@@ -8030,9 +8051,24 @@ components:
                 type: string
               check:
                 $ref: "#/components/schemas/Check"
+        restockEntries:
+          type: array
+          description: The restock lines checked in this receipt; a defect leaves a new restock line in Compras.
+          items:
+            type: object
+            required: [lineId, stockItemId, name, check]
+            properties:
+              lineId:
+                $ref: "#/components/schemas/Uuid"
+              stockItemId:
+                $ref: "#/components/schemas/Uuid"
+              name:
+                type: string
+              check:
+                $ref: "#/components/schemas/Check"
         toStock:
           type: array
-          description: What went into the stock ("{qtd}× {item} entrou no estoque.").
+          description: What went into the stock ("{qtd}× {item} entrou no estoque."), from restock lines and "Guardar no estoque".
           items:
             type: object
             required: [stockItemId, name, quantity]
@@ -8724,6 +8760,42 @@ components:
             - type: integer
               minimum: 1
             - type: "null"
+    PurchaseRestockLine:
+      type: object
+      required: [id, stockItemId, catalogItemId, name, quantity, choices, status, promisedDate, checkNote]
+      description: A line of a pedido de compra bought for the stock. It names no order and no client.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        stockItemId:
+          $ref: "#/components/schemas/Uuid"
+        catalogItemId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PurchaseChoice"
+        status:
+          $ref: "#/components/schemas/PurchaseLineStatus"
+        promisedDate:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+        checkNote:
+          type: string
+        cost:
+          $ref: "#/components/schemas/Money"
+          description: The owner's only.
+        paidCost:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The owner's only; absent for every other role.
     RestockLineRequest:
       type: object
       additionalProperties: false
