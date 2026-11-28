@@ -12,6 +12,8 @@ const (
 	maxDepositPercent = 100
 	maxDays           = 365
 	defaultCurrency   = "BRL"
+	// maxWeeklyCapacity bounds "Capacidade por semana" (0018_production).
+	maxWeeklyCapacity = 100000
 )
 
 // WorkflowRef names the status workflow new orders take (ADR 0004): one
@@ -38,11 +40,16 @@ type Editable struct {
 	SafetyMarginDays      int    // Margem de segurança
 	WhatsAppPhone         string // 55 + DDD + number, digits only; "" for none
 	TimeZone              TimeZone
+	// WeeklyCapacity is "Capacidade por semana": the in-house units the
+	// workshop starts per week, 0 for no limit (ADR 0032). The API's null
+	// is 0.
+	WeeklyCapacity int
 }
 
 // Validate returns a ValidationError listing every field out of range: the
 // deposit 0 to 100, assembly days and safety margin 0 to 365, the WhatsApp
-// number as wa.me needs it, and a time zone among Zones.
+// number as wa.me needs it, a time zone among Zones, and a weekly capacity
+// of 0 (no limit) or 1 to 100000.
 func (e Editable) Validate() error {
 	var fields []shared.FieldError
 	if e.DepositPercent < 0 || e.DepositPercent > maxDepositPercent {
@@ -59,6 +66,9 @@ func (e Editable) Validate() error {
 			Field:   "whatsappPhone",
 			Message: "Use 55, o DDD e o número, só com dígitos. Exemplo: 5592991234567.",
 		})
+	}
+	if e.WeeklyCapacity < 0 || e.WeeklyCapacity > maxWeeklyCapacity {
+		fields = append(fields, shared.FieldError{Field: "weeklyCapacity", Message: "Use de 1 a 100000 unidades."})
 	}
 	if !e.TimeZone.Valid() {
 		fields = append(fields, shared.FieldError{Field: "timeZone", Message: "Escolha o fuso horário."})

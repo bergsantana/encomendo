@@ -360,7 +360,7 @@ func (o *Order) ApplyProductionStarts(starts map[shared.OrderItemID]shared.Civil
 
 ### 1.9 `domain/tenancy` (step 6.4)
 
-`Editable.WeeklyCapacity *int`: nil for no limit, else 1 to 100000 (field "weeklyCapacity", "Use de 1 a 100000 unidades."). The update keeps the stored value when the request leaves the field out (`UpdateSettingsRequest`).
+`Editable.WeeklyCapacity int`: 0 for no limit (the API's `null`), else 1 to 100000; an int keeps `Editable` comparable (field "weeklyCapacity", "Use de 1 a 100000 unidades."). The update keeps the stored value when the request leaves the field out (`UpdateSettingsRequest`).
 
 ## 2. Migrations (step 6.5)
 

@@ -18,11 +18,13 @@ var (
 // "aud" claim (docs/architecture.md section 5.1).
 type Audience string
 
-// The two audiences. Client tokens are rejected on admin routes and staff
-// tokens on the client area.
+// The audiences. Client tokens are rejected on admin routes and staff
+// tokens on the client area. AudienceSystem is never a token's: it marks a
+// job the platform runs in one store (NewSystemPrincipal).
 const (
 	AudienceBackoffice Audience = "backoffice"
 	AudienceClient     Audience = "client"
+	AudienceSystem     Audience = "system"
 )
 
 // Role is a staff member's role in one tenant. It lives here rather than in
@@ -93,6 +95,19 @@ func NewClientPrincipal(account ClientAccountID) (Principal, error) {
 		return Principal{}, fmt.Errorf("client principal without an account: %w", ErrInvalidPrincipal)
 	}
 	return Principal{audience: AudienceClient, clientAccountID: account}, nil
+}
+
+// NewSystemPrincipal returns the principal of a job the platform runs in
+// one store, such as the daily deadline check of cmd/worker (ADR 0032). It
+// has the store and no user and no role, so no permission check passes for
+// it: only use cases that call authz.RequireSystem accept it. No token ever
+// carries it: the issuer refuses it and the verifier builds only backoffice
+// and client principals. It returns ErrInvalidPrincipal for a zero tenant.
+func NewSystemPrincipal(tenant TenantID) (Principal, error) {
+	if tenant.IsZero() {
+		return Principal{}, fmt.Errorf("system principal without a store: %w", ErrInvalidPrincipal)
+	}
+	return Principal{audience: AudienceSystem, tenantID: tenant}, nil
 }
 
 // Audience returns who the token was issued to; empty for the zero value.

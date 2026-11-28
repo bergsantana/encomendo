@@ -4831,6 +4831,7 @@ components:
         - order:read
         - order:write
         - portal:write
+        - production:assign
         - production:write
         - purchase:write
         - receiving:write
