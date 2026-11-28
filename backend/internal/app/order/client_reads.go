@@ -42,13 +42,27 @@ type ClientOrderRecord struct {
 	CreatedAt                   time.Time
 }
 
-// ClientStore is the store an order belongs to, as a client sees it.
-// LogoKey is the logo's storage key, empty without one: the HTTP layer
-// turns it into a photo URL and never sends the key itself.
+// ClientStore is the store an order belongs to, as the client views join
+// it. LogoKey is the logo's storage key, empty without one: it stays on the
+// server (it names the tenant), so no client view carries it; the views
+// say only whether there is a logo.
 type ClientStore struct {
 	Name, Slug    string
 	LogoKey       string
 	PickupAddress string // "Endereço para retirada"; empty when the store set none
+}
+
+// ClientStoreView is the store of an order in a client view. The logo is
+// served by the store page's own photo route, so the view only says
+// whether there is one.
+type ClientStoreView struct {
+	Name, Slug string
+	HasLogo    bool
+}
+
+// storeView is s as a client view shows it.
+func storeView(s ClientStore) ClientStoreView {
+	return ClientStoreView{Name: s.Name, Slug: s.Slug, HasLogo: s.LogoKey != ""}
 }
 
 // ClientLineRecord is one line of the order: a kit's items under its name,
@@ -78,7 +92,7 @@ type ClientOption struct{ Name, Label string }
 // and none may be added (docs/architecture.md section 2, rule 7).
 type ClientOrderView struct {
 	ID              shared.OrderID // the client area's; zero on the tracking page
-	Store           ClientStore
+	Store           ClientStoreView
 	Number          string
 	Steps           []TrackingStep
 	Cancelled       bool
@@ -122,7 +136,7 @@ type ClientItem struct {
 // ClientOrderSummary is one card of Minhas encomendas.
 type ClientOrderSummary struct {
 	ID              shared.OrderID
-	Store           ClientStore
+	Store           ClientStoreView
 	Number          string
 	Step            string // the current status's client label
 	Cancelled       bool
@@ -147,7 +161,7 @@ func NewClientOrderView(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrde
 		return ClientOrderView{}, err
 	}
 	v := ClientOrderView{
-		ID: rec.ID, Store: storeWithoutPickup(rec.Store), Number: rec.Number.String(), Steps: clientSteps(rec, wf),
+		ID: rec.ID, Store: storeView(rec.Store), Number: rec.Number.String(), Steps: clientSteps(rec, wf),
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		Handover: rec.Handover, Items: clientItems(rec), Total: a.total, Paid: a.paid, BalanceDue: a.balanceDue,
 		DepositDue: a.depositOwed, Linked: rec.Linked,
@@ -156,13 +170,6 @@ func NewClientOrderView(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrde
 		v.PickupAddress = rec.Store.PickupAddress
 	}
 	return v, nil
-}
-
-// storeWithoutPickup is s less its pickup address, which the view carries
-// on its own and only for a pickup.
-func storeWithoutPickup(s ClientStore) ClientStore {
-	s.PickupAddress = ""
-	return s
 }
 
 // newClientSummary builds rec's card of Minhas encomendas.
@@ -181,7 +188,7 @@ func newClientSummary(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrderS
 		step = st.ClientLabel
 	}
 	return ClientOrderSummary{
-		ID: rec.ID, Store: storeWithoutPickup(rec.Store), Number: rec.Number.String(), Step: step,
+		ID: rec.ID, Store: storeView(rec.Store), Number: rec.Number.String(), Step: step,
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		BalanceDue: a.balanceDue,
 	}, nil

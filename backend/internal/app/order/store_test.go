@@ -28,7 +28,9 @@ func storeHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
 	h.catalog.PublishItem(h.banco)
-	h.repo.SetStore(h.store, apporder.ClientStore{Name: "Alta RPM", Slug: "altarpm", PickupAddress: "Av. Djalma Batista, 100"})
+	h.repo.SetStore(h.store, apporder.ClientStore{
+		Name: "Alta RPM", Slug: "altarpm", LogoKey: "t/" + h.store.String() + "/portal/logo/1", PickupAddress: "Av. Djalma Batista, 100",
+	})
 	return h
 }
 
@@ -125,11 +127,14 @@ func tokenOf(t *testing.T, url string) shared.Secret {
 func TestPlace_StoreScopeOnly(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
+	placed, id := h.place(h.page(), t, nil)
+	token := tokenOf(t, placed.TrackingURL)
 	in := h.placeIn(h.page(), t, h.cart(1), nil)
 	system, err := shared.NewSystemPrincipal(h.store)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sf := h.svc.Storefront()
 	for name, ctx := range map[string]context.Context{
 		"staff":           h.owner(t),
 		"system":          authz.WithPrincipal(context.Background(), system),
@@ -137,15 +142,84 @@ func TestPlace_StoreScopeOnly(t *testing.T) {
 		"client area":     clientArea(t, h.account()),
 		"nobody":          context.Background(),
 	} {
-		if _, err := h.svc.Storefront().Place(ctx, in); !errors.Is(err, authz.ErrNotStore) {
+		if _, err := sf.Place(ctx, in); !errors.Is(err, authz.ErrNotStore) {
 			t.Errorf("%s: Place error = %v, want ErrNotStore", name, err)
 		}
-		if _, err := h.svc.Storefront().Quote(ctx, apporder.StoreQuoteInput{Lines: h.cart(1), Handover: order.HandoverPickup}); !errors.Is(err, authz.ErrNotStore) {
+		if _, err := sf.Quote(ctx, apporder.StoreQuoteInput{Lines: h.cart(1), Handover: order.HandoverPickup}); !errors.Is(err, authz.ErrNotStore) {
 			t.Errorf("%s: Quote error = %v, want ErrNotStore", name, err)
 		}
+		if _, err := sf.Track(ctx, token); !errors.Is(err, authz.ErrNotStore) {
+			t.Errorf("%s: Track error = %v, want ErrNotStore", name, err)
+		}
+		if _, err := sf.Claim(ctx, token); !errors.Is(err, authz.ErrNotStore) {
+			t.Errorf("%s: Claim error = %v, want ErrNotStore", name, err)
+		}
 	}
-	if len(h.events.Names()) != 0 || h.customers.Count() != 1 {
-		t.Error("a refused Place wrote something")
+	if len(h.events.Names()) != 1 || h.customers.Count() != 2 {
+		t.Error("a refused call wrote something")
+	}
+	if rec, _ := h.repo.Stored(h.store, id); !rec.ClientAccount.IsZero() {
+		t.Error("a refused claim linked the order")
+	}
+}
+
+// A store page key is namespaced: the same Idempotency-Key from staff is
+// another key, so neither replays the other's order.
+func TestPlace_KeyNamespacedFromStaff(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	in := h.placeIn(h.page(), t, h.cart(1), nil)
+	if _, err := h.svc.Storefront().Place(h.page(), in); err != nil {
+		t.Fatal(err)
+	}
+	staff := h.create(h.staff(t), t, func(c *apporder.CreateInput) { c.Idempotency = in.Idempotency })
+	if staff.TrackingURL == "" || staff.Order.Number != "P-0002" {
+		t.Errorf("staff order with the same key = %+v, want a new order", staff.Order.Number)
+	}
+}
+
+func TestTrack_CancelledShowsOneStepAndNoDate(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	ana := h.account()
+	placed, id := h.place(h.pageAs(t, ana), t, nil)
+	v, err := h.svc.Get(h.staff(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Cancel(h.admin(t), apporder.CancelInput{Order: id, Reason: "Desistiu", Version: v.Version}); err != nil {
+		t.Fatal(err)
+	}
+	tv, err := h.svc.Storefront().Track(h.page(), tokenOf(t, placed.TrackingURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tv.Cancelled || len(tv.Steps) != 1 || tv.Steps[0].Label != "Pedido cancelado" || tv.DeliveryDate != nil || tv.Items[0].State != "" {
+		t.Errorf("cancelled tracking = %+v", tv)
+	}
+	mine, err := h.svc.MyOrders(clientArea(t, ana), shared.PageRequest{})
+	if err != nil || len(mine.Items) != 1 || !mine.Items[0].Cancelled || mine.Items[0].Step != "Pedido cancelado" || mine.Items[0].DeliveryDate != nil {
+		t.Errorf("cancelled card = %+v (%v)", mine.Items, err)
+	}
+}
+
+func TestNewClientOrderView_RefusesABrokenRecord(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	_, id := h.place(h.page(), t, nil)
+	rec, _ := h.repo.Stored(h.store, id)
+	wf := testkit.Preset(t, testkit.PresetEncomendaMontagem)
+	cr, err := fake.ClientRecordOf(rec, wf, apporder.ClientStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := testkit.Preset(t, testkit.PresetProntaEntrega)
+	if _, err := apporder.NewClientOrderView(cr, other); !errors.Is(err, order.ErrInvalidRecord) {
+		t.Errorf("another workflow: %v, want ErrInvalidRecord", err)
+	}
+	cr.StatusKey = "nowhere"
+	if _, err := apporder.NewClientOrderView(cr, wf); !errors.Is(err, order.ErrInvalidRecord) {
+		t.Errorf("unknown status: %v, want ErrInvalidRecord", err)
 	}
 }
 
@@ -246,7 +320,7 @@ func TestPlace_ExistingPhoneKeepsCustomerName(t *testing.T) {
 	// Product rule: no client output uses the stored customer (ADR 0033).
 	for what, v := range map[string]any{"placed": placed, "tracking": track} {
 		b, _ := json.Marshal(v)
-		for _, leak := range []string{"João", "Pereira", h.joao.ID.String(), "Casa", "Rua A"} {
+		for _, leak := range []string{"João", "Pereira", h.joao.ID.String(), "Casa", "Rua A", "portal/logo", h.store.String()} {
 			if strings.Contains(string(b), leak) {
 				t.Errorf("%s answer holds %q: %s", what, leak, b)
 			}
@@ -530,8 +604,8 @@ func TestTrack_AwaitingDepositHasNoDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.AwaitingDeposit || v.DeliveryDate != nil || !v.ID.IsZero() || v.Linked || v.Items[0].State != "" ||
-		v.DepositDue.Cents() != 50_000 || v.PickupAddress != "Av. Djalma Batista, 100" || v.Store.PickupAddress != "" {
+	if !v.Store.HasLogo || !v.AwaitingDeposit || v.DeliveryDate != nil || !v.ID.IsZero() || v.Linked || v.Items[0].State != "" ||
+		v.DepositDue.Cents() != 50_000 || v.PickupAddress != "Av. Djalma Batista, 100" {
 		t.Errorf("before the sinal = %+v", v)
 	}
 	if v.Steps[1].State != apporder.StepCurrent || v.Steps[0].State != apporder.StepDone || v.Steps[2].State != apporder.StepUpcoming {
@@ -787,24 +861,67 @@ func TestList_OriginFilter(t *testing.T) {
 }
 
 // The client view's amounts, computed from the views' parts, are the
-// aggregate's: after a deposit, a voided balance payment and a change.
+// aggregate's: every percent rounding, freight and discount, voided
+// payments, and a confirmed sinal above a total a change lowered.
 func TestClientAmounts_MatchTheDomain(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t)
-	v := h.create(h.owner(t), t, func(in *apporder.CreateInput) {
-		in.Lines = h.cart(3)
-		in.Terms.DepositPercent = ptr(33)
-	}).Order
-	v = h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositDue.Cents())
-	v = h.pay(h.staff(t), t, v, order.PaymentBalance, 10_001)
-	voided, err := h.svc.VoidPayment(h.owner(t), apporder.VoidPaymentInput{Order: v.ID, Payment: v.Payments[1].ID, Reason: "Errado", Version: v.Version})
-	if err != nil {
-		t.Fatal(err)
+	type step func(h *harness, v apporder.View) apporder.View
+	pay := func(kind order.PaymentKind, cents int64) step {
+		return func(h *harness, v apporder.View) apporder.View { return h.pay(h.staff(t), t, v, kind, cents) }
 	}
-	v = h.pay(h.staff(t), t, voided, order.PaymentBalance, 7_777)
-	got := h.clientView(t, v.ID)
-	if got.Total != v.Total || got.Paid != v.Paid || got.BalanceDue != v.BalanceDue || got.DepositDue != v.DepositOwed {
-		t.Errorf("client %v/%v/%v/%v, staff %v/%v/%v/%v", got.Total, got.Paid, got.BalanceDue, got.DepositDue,
-			v.Total, v.Paid, v.BalanceDue, v.DepositOwed)
+	paySinal := func(h *harness, v apporder.View) apporder.View {
+		return h.pay(h.staff(t), t, v, order.PaymentDeposit, v.DepositOwed.Cents())
+	}
+	voidLast := func(h *harness, v apporder.View) apporder.View {
+		out, err := h.svc.VoidPayment(h.owner(t), apporder.VoidPaymentInput{Order: v.ID, Payment: v.Payments[len(v.Payments)-1].ID, Reason: "Errado", Version: v.Version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	shrink := func(h *harness, v apporder.View) apporder.View {
+		out, err := h.svc.Change(h.owner(t), apporder.ChangeInput{Order: v.ID, Version: v.Version, CustomerApproved: true,
+			Lines: h.cart(1), Terms: apporder.TermsInput{Handover: order.HandoverPickup}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Order
+	}
+	tests := []struct {
+		name    string
+		qty     int
+		terms   func(h *harness) apporder.TermsInput
+		percent int
+		steps   []step
+	}{
+		{name: "33% with a voided balance", qty: 3, percent: 33,
+			steps: []step{paySinal, pay(order.PaymentBalance, 10_001), voidLast, pay(order.PaymentBalance, 7_777)}},
+		{name: "freight and discount, unpaid", qty: 2, percent: 37, terms: func(h *harness) apporder.TermsInput {
+			return apporder.TermsInput{Handover: order.HandoverDelivery, Address: h.joao.Addresses[0].ID, FreightCents: ptr[int64](3_333), DiscountCents: ptr[int64](1_111)}
+		}},
+		{name: "a sinal above the lowered total", qty: 3, percent: 50, steps: []step{paySinal, shrink}},
+		{name: "no sinal", qty: 1, percent: 0, steps: []step{pay(order.PaymentBalance, 1)}},
+		{name: "a voided sinal", qty: 1, percent: 99, steps: []step{paySinal, voidLast}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			v := h.create(h.owner(t), t, func(in *apporder.CreateInput) {
+				in.Lines = h.cart(tt.qty)
+				if tt.terms != nil {
+					in.Terms = tt.terms(h)
+				}
+				in.Terms.DepositPercent = ptr(tt.percent)
+			}).Order
+			for _, st := range tt.steps {
+				v = st(h, v)
+			}
+			got := h.clientView(t, v.ID)
+			if got.Total != v.Total || got.Paid != v.Paid || got.BalanceDue != v.BalanceDue || got.DepositDue != v.DepositOwed {
+				t.Errorf("client %v/%v/%v/%v, staff %v/%v/%v/%v", got.Total, got.Paid, got.BalanceDue, got.DepositDue,
+					v.Total, v.Paid, v.BalanceDue, v.DepositOwed)
+			}
+		})
 	}
 }

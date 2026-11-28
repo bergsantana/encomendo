@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -67,6 +69,9 @@ func (r *Orders) InsertFromStore(ctx context.Context, o *order.Order) error {
 	if err := checkStoreInsert(rec, o); err != nil {
 		return err
 	}
+	if err := r.checkStoreTerms(ctx, rec); err != nil {
+		return err
+	}
 	k := orderKey{o.TenantID(), o.ID()}
 	if _, ok := r.rows[k]; ok {
 		return fmt.Errorf("fake: order %s exists: %w", o.ID(), shared.ErrConflict)
@@ -99,6 +104,38 @@ func checkStoreInsert(rec order.Record, o *order.Order) error {
 		if e.Kind != order.HistoryCreated || !e.By.IsZero() {
 			return errStoreInsert
 		}
+	}
+	return nil
+}
+
+// LinkStore gives InsertFromStore the store's settings, which 0021's
+// tenant_insert compares a store page order with.
+func (r *Orders) LinkStore(s apporder.Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settings = s
+}
+
+// checkStoreTerms is the rest of tenant_insert for a store page scope: the
+// store's current workflow, its deposit percent, assembly days and safety
+// margin, and the number the counter gave this store last. Without
+// LinkStore and Link it checks nothing more. The caller holds the lock.
+func (r *Orders) checkStoreTerms(ctx context.Context, rec order.Record) error {
+	if r.settings == nil || r.workflows == nil {
+		return nil
+	}
+	f, err := r.settings.Facts(ctx)
+	if err != nil {
+		return err
+	}
+	wf, err := r.workflows.Current(ctx)
+	if err != nil {
+		return err
+	}
+	t := rec.Terms
+	if t.DepositPercent != f.DepositPercent || t.AssemblyDays != f.AssemblyDays || t.SafetyMarginDays != f.SafetyMarginDays ||
+		rec.WorkflowID != wf.ID() || rec.WorkflowVersion != wf.Version() || rec.Number != r.numbers[rec.Tenant] {
+		return errStoreInsert
 	}
 	return nil
 }
@@ -450,6 +487,9 @@ func (c *Catalog) SourcingCalls() int {
 func (f *Customers) ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error) {
 	if !appshared.ScopeFrom(ctx).Store {
 		return shared.CustomerID{}, errNotStoreScope
+	}
+	if n := strings.TrimSpace(name); !shared.ValidWhatsAppPhone(phone) || n == "" || utf8.RuneCountInString(n) > 120 {
+		return shared.CustomerID{}, errors.New("fake: store_customer: bad phone or name (22023)")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

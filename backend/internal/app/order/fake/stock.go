@@ -160,16 +160,18 @@ func (f *StockReserver) AvailableForStore(ctx context.Context, reqs []apporder.S
 		return nil, f.fail
 	}
 	f.storeAsks++
-	left := map[stockKey]int{}
+	left, taken := map[stockKey]int{}, map[stockKey]int{}
 	out := make([]bool, len(reqs))
 	for i, r := range reqs {
 		k := keyOf(r.CatalogItem, r.Choices)
 		if _, seen := left[k]; !seen {
 			left[k] = f.availableLocked(k)
 		}
-		if !f.hidden[r.CatalogItem] && r.Quantity >= 1 && left[k] >= r.Quantity {
+		// store_stock_available answers 1 to 99 units at once.
+		if !f.hidden[r.CatalogItem] && r.Quantity >= 1 && left[k] >= r.Quantity && taken[k]+r.Quantity <= 99 {
 			out[i] = true
 			left[k] -= r.Quantity
+			taken[k] += r.Quantity
 		}
 	}
 	return out, nil

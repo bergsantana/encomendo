@@ -82,6 +82,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 	}
 	h.svc = svc
 	h.repo.Link(h.workflows, h.customers)
+	h.repo.LinkStore(h.facts)
 	h.seedCatalog(t)
 	return h
 }
@@ -675,7 +676,7 @@ func TestClientOrderView_HasNoInternalField(t *testing.T) {
 	t.Parallel()
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[apporder.ClientOrderView](), reflect.TypeFor[apporder.ClientOrderSummary](),
-		reflect.TypeFor[apporder.ClientOrderRecord](), reflect.TypeFor[apporder.StoreQuoteView](),
+		reflect.TypeFor[apporder.StoreQuoteView](),
 		reflect.TypeFor[apporder.StorePlacedView](), reflect.TypeFor[apporder.ClaimResult](),
 	} {
 		walkFields(t, typ, typ.Name())
@@ -701,7 +702,7 @@ func TestClientOrderView_HasNoInternalField(t *testing.T) {
 var clientRefused = []string{
 	"cost", "margin", "supplier", "lead", "atrisk", "alert", "expected", "recordedby", "history", "token", "phone", "reason",
 	"by", "actor", "user", "staff", "sourcing", "check", "defective", "safety", "assembly", "contact", "customer",
-	"note", "email", "tracking", "stock", "job", "stage", "progress",
+	"note", "email", "tracking", "stock", "job", "stage", "progress", "key", "tenant",
 }
 
 // clientAllowed are the client fields that hold a refused word on purpose:

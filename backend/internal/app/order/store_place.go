@@ -3,6 +3,7 @@ package order
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -168,9 +169,15 @@ func (s *Service) storeAddress(in StorePlaceInput) (*order.DeliveryAddress, erro
 	return &d, nil
 }
 
+// storeKeyPrefix starts every store page key, so store page keys never
+// meet staff ones and 0021's successor can fence the store page scope to
+// them (security review of 7.5, idempotency hand-off).
+const storeKeyPrefix = "s:"
+
 // storeKey binds k to the store page and to the logged-in client, so a key
 // is never replayed for another account, for no account, or as a staff
-// request (ADR 0033, Idempotency).
+// request (ADR 0033, Idempotency). The key itself becomes storeKeyPrefix
+// and its SHA-256 in base64url: 45 characters, within the column's 128.
 func storeKey(k appshared.IdempotencyKey, c authz.StoreCaller) appshared.IdempotencyKey {
 	h := sha256.New()
 	h.Write([]byte("store-page-order\x00"))
@@ -179,6 +186,8 @@ func storeKey(k appshared.IdempotencyKey, c authz.StoreCaller) appshared.Idempot
 		h.Write([]byte(c.Client.String()))
 	}
 	copy(k.RequestHash[:], h.Sum(nil))
+	name := sha256.Sum256([]byte(k.Key))
+	k.Key = storeKeyPrefix + base64.RawURLEncoding.EncodeToString(name[:])
 	return k
 }
 

@@ -212,8 +212,11 @@ type Catalog interface {
 	// refused with the catalog's error, naming the line.
 	StoreLines(ctx context.Context, reqs []LineRequest) ([]order.LineSpec, error)
 	// Sourcing returns the staff-only sourcing of each catalog item of ids,
-	// as the catalog has it now (order:write): what a store page order's
-	// items take at the team's first save (ADR 0033). An item with neither
+	// as the catalog has it now: what a store page order's items take at the
+	// team's first save (ADR 0033). It runs under whatever staff write first
+	// saves the order (a payment, a release, a change, a purchasing or
+	// production move), so it needs a staff caller with order:write, which
+	// every writing role holds, and nothing stricter. An item with neither
 	// supplier nor cost may be absent.
 	Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]order.Sourcing, error)
 }

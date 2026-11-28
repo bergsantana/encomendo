@@ -88,6 +88,10 @@ type ClaimResult struct {
 	Outcome ClaimOutcome
 }
 
+// quoteTracking stands in for the tracking hash of an order a quote makes
+// in memory and never saves.
+func quoteTracking() shared.SecretHash { return shared.SecretHash{0x9} }
+
 // storeAddressLabel names a store page order's address on the staff
 // screen: the client typed it, it is no address of the customer's.
 const storeAddressLabel = "Página da loja"
@@ -123,7 +127,7 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 		}
 		o, onShelf, err := s.newStoreOrder(ctx, storeDraft{
 			tenant: caller.Tenant, lines: lines, terms: terms, customer: shared.CustomerID(s.d.IDs.NewID()),
-			number: 1, tracking: shared.SecretHash{0x9}, contact: contact, // never saved
+			number: 1, tracking: quoteTracking(), contact: contact,
 		}, w)
 		if err != nil {
 			return err

@@ -40,6 +40,7 @@ type Orders struct {
 	marks    map[shared.TenantID][]apporder.AlertMark
 	messages []apporder.Message
 	stores   map[shared.TenantID]apporder.ClientStore // what the client views join
+	settings apporder.Store                           // set by LinkStore
 	fail     error
 	raceNext bool // see ConcurrentWriteBeforeNextUpdate
 
@@ -216,6 +217,9 @@ func (r *Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.Ord
 
 // AddMessage implements apporder.Repository.
 func (r *Orders) AddMessage(ctx context.Context, m apporder.Message) error {
+	if err := refuseStore(ctx); err != nil {
+		return err
+	}
 	if !sharedfake.InTx(ctx) {
 		return appshared.ErrNoTransaction
 	}
@@ -582,6 +586,9 @@ func (WhatsApp) Link(phone, text string) (string, error) {
 // StaffNames implements apporder.Repository, with the names set by
 // AddUser.
 func (r *Orders) StaffNames(ctx context.Context, ids []shared.UserID) (map[shared.UserID]string, error) {
+	if err := refuseStore(ctx); err != nil {
+		return nil, err
+	}
 	if !sharedfake.InTx(ctx) {
 		return nil, appshared.ErrNoTransaction
 	}
