@@ -178,8 +178,8 @@ describe('the other hosts', () => {
   it('shows not found for a host that is no store', async () => {
     const { wrapper } = await openStore('/', { kind: 'unknown' })
 
-    expect(wrapper.get('h1').text()).toBe('Loja não encontrada')
-    expect(link(wrapper, 'Ir para Minhas encomendas').attributes('href')).toContain('conta.')
+    expect(wrapper.get('h1').text()).toBe('Loja não encontrada.')
+    expect(link(wrapper, 'Ir para Minhas encomendas').attributes('href')).toBe('/minhas-encomendas')
   })
 
   it('opens only Minhas encomendas and Entrar on the conta host', async () => {

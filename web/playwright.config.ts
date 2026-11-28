@@ -8,7 +8,7 @@ import { defineConfig, devices } from '@playwright/test'
 const external = process.env.E2E_BASE_URL
 const phoneSpecs = /phone.*\.spec\.ts$/
 // The store app has its own preview server and runs each of its specs at both sizes.
-const storeSpecs = /store-.*\.spec\.ts$/
+const storeSpecs = /(^|\/)store-.*\.spec\.ts$/
 const storeUrl = 'http://altarpm.localhost:4174'
 
 export default defineConfig({
@@ -28,8 +28,9 @@ export default defineConfig({
     // Only the phone*.spec.ts files run here; the desktop specs keep the desktop project.
     { name: 'phone', testMatch: phoneSpecs, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     // The store page (step 7.16): {slug}.localhost resolves to the machine, so the Host names a store.
-    { name: 'store', testMatch: storeSpecs, use: { ...devices['Desktop Chrome'], baseURL: external ?? storeUrl } },
-    { name: 'store-phone', testMatch: storeSpecs, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, baseURL: external ?? storeUrl } },
+    // These are mock specs against the store preview; with E2E_BASE_URL set they skip themselves.
+    { name: 'store', testMatch: storeSpecs, use: { ...devices['Desktop Chrome'], baseURL: storeUrl } },
+    { name: 'store-phone', testMatch: storeSpecs, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, baseURL: storeUrl } },
   ],
   webServer: external
     ? undefined

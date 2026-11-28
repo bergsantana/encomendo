@@ -4,7 +4,8 @@
  * to follow the order, the sinal with the store's PIX key and "Pronto até".
  * What it shows comes from the confirmation the cart kept in sessionStorage,
  * so a reload still shows the link. A retried order has no link in its answer
- * (the server shows it once): then the page says to ask the store for it.
+ * (the server shows it once): then the page says to ask the store for it, and
+ * still shows the sinal and the PIX key.
  */
 import { formatWeekdayDate, PaymentBlock, safeUrl, safeWhatsappUrl } from '@encomendo/storefront'
 import { BaseButton } from '@encomendo/ui'
@@ -26,6 +27,10 @@ const link = computed(() => placed.value?.trackingUrl)
 const replayed = computed(() => placed.value !== undefined && link.value === undefined)
 const linkHref = computed(() => safeUrl(link.value))
 const talkUrl = computed(() => safeWhatsappUrl(placed.value?.whatsappUrl ?? page.page?.whatsappUrl))
+// Without a PIX key the payment block already says "Falar com a loja"; a second link would only repeat it.
+const paymentTalks = computed(
+  () => placed.value !== undefined && placed.value.pix === undefined && placed.value.deposit.cents > 0 && safeWhatsappUrl(placed.value.whatsappUrl) !== undefined,
+)
 const showEmail = computed(() => placed.value?.confirmationEmail === true && (confirmation.value?.email ?? '') !== '')
 
 const linkCopied = ref(false)
@@ -81,7 +86,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     >
       <p>Seu pedido {{ placed.number }} já foi feito. Peça o link do pedido à loja pelo WhatsApp.</p>
       <a
-        v-if="talkUrl"
+        v-if="talkUrl && !paymentTalks"
         :href="talkUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -95,7 +100,6 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     </p>
 
     <PaymentBlock
-      v-if="!replayed"
       :deposit="placed.deposit"
       :pix="placed.pix"
       :whatsapp-url="placed.whatsappUrl"

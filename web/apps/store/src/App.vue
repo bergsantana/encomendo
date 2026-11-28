@@ -28,10 +28,6 @@ if (props.site.kind === 'store') {
   void cart.open(props.site.slug)
 }
 
-const base = import.meta.env.VITE_STORE_BASE_DOMAIN ?? 'encomendo.com.br'
-/** accountUrl is where "Ir para Minhas encomendas" goes from a host that is no store. */
-const accountUrl = `${window.location.protocol}//conta.${base}/minhas-encomendas`
-
 const open = computed(() => route.meta.anyStatus === true)
 const home = computed(() => route.name === 'home')
 const brand = computed(() => (page.page === null ? undefined : brandStyle(page.page.colour)))
@@ -58,9 +54,10 @@ watch(
     v-if="site.kind === 'unknown'"
     class="plain"
   >
-    <h1>Loja não encontrada</h1>
-    <p>Confira o endereço que você recebeu da loja.</p>
-    <a :href="accountUrl">Ir para Minhas encomendas</a>
+    <h1>Loja não encontrada.</h1>
+    <RouterLink :to="{ name: 'minhas-encomendas' }">
+      Ir para Minhas encomendas
+    </RouterLink>
   </main>
 
   <RouterView v-else-if="site.kind === 'account'" />

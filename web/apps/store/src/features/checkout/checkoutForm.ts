@@ -60,7 +60,7 @@ export function checkoutErrors(draft: Draft, handover: Handover, askEmail: boole
 }
 
 function addressErrors(draft: Draft, check: (field: string, wrong: boolean, message: string) => void): void {
-  // Limits are those of AddressInput in docs/api/openapi.yaml; the words are Clientes'.
+  // Limits are those of AddressInput in docs/api/openapi.yaml; the words are Clientes' (design document, Milestone 4 screens).
   check('address.cep', draft.cep.replace(/\D/g, '').length !== 8, 'Confira o CEP: use 8 dígitos.')
   check('address.street', draft.street.trim() === '', 'Informe a rua.')
   check('address.street', draft.street.trim().length > 200, 'Use uma rua de até 200 caracteres.')

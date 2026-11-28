@@ -55,9 +55,22 @@ interface SavedCart {
   seen: { totalCents: number; readyBy: string } | null
 }
 
+/**
+ * Attempt is one try at "Fazer pedido": its Idempotency-Key and a SHA-256 of
+ * the request body. Only these two reach sessionStorage; the body, with the
+ * client's name, WhatsApp and address, stays in memory.
+ */
 interface Attempt {
   key: string
-  body: string
+  /** fingerprint is null where `crypto.subtle` does not exist (a plain-HTTP page); such an attempt is never stored. */
+  fingerprint: string | null
+}
+
+/** fingerprintOf is the SHA-256 of a text as hex, or null when the browser has no `crypto.subtle`. */
+async function fingerprintOf(text: string): Promise<string | null> {
+  if (typeof crypto === 'undefined' || crypto.subtle === undefined) return null
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 const somethingChanged = 'Algo mudou no seu pedido. Confira o resumo e envie de novo.'
@@ -88,6 +101,8 @@ export const useCartStore = defineStore('cart', () => {
   let generation = 0
   let seen: SavedCart['seen'] = null
   let attempt: Attempt | null = null
+  /** attemptBody is the body of the attempt, in memory only: the fingerprint is what a restored attempt is compared by. */
+  let attemptBody = ''
 
   const lines = computed<LineRequest[]>(() => entries.value.map((entry) => entry.line))
   const empty = computed(() => entries.value.length === 0)
@@ -154,7 +169,11 @@ export const useCartStore = defineStore('cart', () => {
       if (!(failure instanceof ApiError)) throw failure
       if (mine !== generation) return
       if (failure.code === 'not_on_store') unavailable.value = lineIndexes(failure)
-      else quoteError.value = storeErrorMessage(failure)
+      else {
+        // No quote is better than a stale one: "Fazer pedido" must not send the total of an earlier cart.
+        quote.value = null
+        quoteError.value = storeErrorMessage(failure)
+      }
     } finally {
       if (mine === generation) quoting.value = false
     }
@@ -174,6 +193,7 @@ export const useCartStore = defineStore('cart', () => {
     const line: LineRequest = { kitId: kit.id }
     if (swaps.length > 0) line.swaps = swaps
     if (options.length > 0) line.options = options
+    dismissConfirmation()
     entries.value = [...entries.value, { name: kit.name, line }]
     touch()
   }
@@ -182,6 +202,7 @@ export const useCartStore = defineStore('cart', () => {
   function addItem(item: { id: string; name: string }, options: { itemId: string; optionId: string; choiceId: string }[] = [], quantity = 1): void {
     const line: LineRequest = { itemId: item.id, quantity }
     if (options.length > 0) line.options = options
+    dismissConfirmation()
     const same = entries.value.findIndex((entry) => entry.line.itemId === item.id && sameOptions(entry.line, line))
     const found = entries.value[same]
     if (found === undefined) {
@@ -259,11 +280,32 @@ export const useCartStore = defineStore('cart', () => {
     entries.value = []
     quote.value = null
     seen = null
-    attempt = null
+    forgetAttempt()
     unavailable.value = []
     changed.value = false
     storage?.remove('cart')
+  }
+
+  /** forgetAttempt drops the key and the fingerprint: the next send is a new action. */
+  function forgetAttempt(): void {
+    attempt = null
+    attemptBody = ''
     storage?.remove('attempt')
+  }
+
+  /**
+   * keyFor is the Idempotency-Key of a body: the one kept for an attempt with
+   * the same body, otherwise a new one. The body itself is compared by its
+   * fingerprint, so a restored attempt needs nothing personal in storage.
+   */
+  async function keyFor(text: string): Promise<string> {
+    const fingerprint = await fingerprintOf(text)
+    const same = attempt !== null && (fingerprint === null ? attempt.fingerprint === null && attemptBody === text : attempt.fingerprint === fingerprint)
+    const next: Attempt = same && attempt !== null ? attempt : { key: newIdempotencyKey(), fingerprint }
+    attempt = next
+    attemptBody = text
+    if (next.fingerprint !== null) storage?.write('attempt', next)
+    return next.key
   }
 
   /**
@@ -283,14 +325,12 @@ export const useCartStore = defineStore('cart', () => {
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.website === undefined || input.website === '' ? {} : { website: input.website }),
     }
-    const text = JSON.stringify(body)
-    if (attempt === null || attempt.body !== text) attempt = { key: newIdempotencyKey(), body: text }
-    storage?.write('attempt', attempt)
     submitting.value = true
     placeError.value = null
     fieldErrors.value = {}
     try {
-      const placed = await placeStoreOrder(api, body, attempt.key, callOptions())
+      const key = await keyFor(JSON.stringify(body))
+      const placed = await placeStoreOrder(api, body, key, callOptions())
       confirmation.value = confirmationOf(placed, input.contact.email ?? '')
       storage?.write('confirmation', confirmation.value)
       clearOrder()
@@ -305,19 +345,12 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   function confirmationOf(placed: StorePlacedOrder, email: string): Confirmation {
-    const before = confirmation.value
-    // A replay has no link; a link kept from the first answer of the same order is still the right one.
-    const keeps = placed.replayed && placed.trackingUrl === undefined && before !== null && before.placed.number === placed.number && before.placed.trackingUrl !== undefined
-    return {
-      placed: keeps && before !== null ? { ...placed, trackingUrl: before.placed.trackingUrl, replayed: false } : placed,
-      email: keeps && before !== null ? before.email : email,
-      signedIn: clientSession.current() !== null,
-    }
+    return { placed, email, signedIn: clientSession.current() !== null }
   }
 
   function refuse(failure: ApiError): void {
     if (failure.code === 'store_quote_changed') {
-      attempt = null
+      forgetAttempt()
       if (failure.quote !== undefined) {
         quote.value = failure.quote
         seen = { totalCents: failure.quote.total.cents, readyBy: failure.quote.readyBy }
@@ -332,7 +365,7 @@ export const useCartStore = defineStore('cart', () => {
       fieldErrors.value = fieldsOf(failure)
       placeError.value = 'Confira os campos destacados.'
     } else if (failure.code === 'idempotency_key_reused') {
-      attempt = null
+      forgetAttempt()
       placeError.value = 'Não foi possível enviar o pedido. Tente de novo.'
     } else {
       placeError.value = storeErrorMessage(failure, {
@@ -342,7 +375,7 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  /** dismissConfirmation forgets the confirmation, for a client who started another order. */
+  /** dismissConfirmation forgets the confirmation of the last order: the client started another one. */
   function dismissConfirmation(): void {
     confirmation.value = null
     storage?.remove('confirmation')

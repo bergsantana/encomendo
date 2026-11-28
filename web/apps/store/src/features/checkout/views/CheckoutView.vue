@@ -192,7 +192,18 @@ async function send(): Promise<void> {
         </p>
       </div>
 
+      <div
+        v-if="cart.quoteError"
+        role="alert"
+        class="checkout__error"
+      >
+        <p>{{ cart.quoteError }}</p>
+        <BaseButton @click="cart.retryQuote()">
+          Tentar de novo
+        </BaseButton>
+      </div>
       <OrderSummary
+        v-if="cart.quote !== null"
         :quote="cart.quote"
         :handover="cart.handover"
         :loading="cart.quoting"
@@ -215,15 +226,16 @@ async function send(): Promise<void> {
         Voltar ao pedido
       </BaseButton>
 
-      <!-- Honeypot: a field no person sees or reaches. Only a program fills it, and the server refuses such an order. -->
+      <!-- Honeypot: a field no person sees or reaches (its `name` is neutral on purpose; the JSON key is `website`). Only a program fills it, and the server refuses such an order. -->
       <div
         class="checkout__trap"
         aria-hidden="true"
+        inert
       >
         <input
           v-model="checkout.website"
           type="text"
-          name="website"
+          name="homepage"
           tabindex="-1"
           autocomplete="off"
         >

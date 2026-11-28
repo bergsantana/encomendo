@@ -341,19 +341,83 @@ describe('placing the order', () => {
     expect(cart.placeError).toBe('Muitos pedidos em pouco tempo. Tente de novo em 2 minutos ou fale com a loja.')
   })
 
-  it('keeps the link of the first answer when a replay of the same order comes after it', async () => {
+  it('keeps only the key and a fingerprint of the attempt in sessionStorage, never the contact or the address', async () => {
     const cart = await cartWithMirror()
-    serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
-    await cart.place({ contact, ...{} })
+    serveOrders(() => problem(503, 'unavailable'))
+
+    await cart.place({ contact: { ...contact, email: 'ana@example.com' }, address: { cep: '69000000', street: 'Rua A', city: 'Manaus', state: 'AM' } })
+
+    const saved = sessionStorage.getItem('encomendo:store:altarpm:attempt') ?? ''
+    expect(JSON.parse(saved)).toEqual({ key: expect.any(String), fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) })
+    for (const [, value] of Object.entries(sessionStorage)) {
+      expect(String(value)).not.toMatch(/Ana Souza|5592991234567|ana@example\.com|Rua A|Manaus|69000000/)
+    }
+  })
+
+  it('reuses the key of a restored attempt only when the body is the same', async () => {
+    const cart = await cartWithMirror()
+    const seen = serveOrders(() => problem(503, 'unavailable'))
+    await cart.place({ contact })
+    const key = seen[0]?.key
+
+    // A reload of the tab: a new store reads the cart and the attempt back from sessionStorage.
+    setActivePinia(createPinia())
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    cart.addItem(mirror)
+    const reopened = useCartStore()
+    await reopened.open('altarpm')
     await waitForQuote()
     vi.useRealTimers()
-    serveOrders(() => HttpResponse.json(placedOrder({ replayed: true, trackingUrl: undefined }), { status: 201 }))
+    await reopened.place({ contact })
+    await reopened.place({ contact: { ...contact, note: 'Outra observação' } })
+
+    expect(seen[1]?.key).toBe(key)
+    expect(seen[2]?.key).not.toBe(key)
+  })
+
+  it('forgets the stored attempt when the quote changed or the key was refused', async () => {
+    const cart = await cartWithMirror()
+    serveOrders(
+      () => problem(409, 'store_quote_changed', { quote: quoteOf({ total: money(9000), deposit: money(4500), readyBy: '2026-12-14' }) }),
+      () => problem(422, 'idempotency_key_reused'),
+    )
 
     await cart.place({ contact })
+    expect(sessionStorage.getItem('encomendo:store:altarpm:attempt')).toBeNull()
 
-    expect(cart.confirmation?.placed.trackingUrl).toContain('/p/tok_abc123')
-    expect(cart.confirmation?.placed.replayed).toBe(false)
+    await cart.place({ contact })
+    expect(sessionStorage.getItem('encomendo:store:altarpm:attempt')).toBeNull()
+    expect(cart.placeError).toBe('Não foi possível enviar o pedido. Tente de novo.')
+  })
+
+  it('drops the quote when asking again fails, so an old total is never sent', async () => {
+    const cart = await cartWithMirror()
+    expect(cart.quote).not.toBeNull()
+    server.use(http.post('*/api/v1/store/quote', () => problem(503, 'unavailable')))
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    cart.setHandover('delivery')
+    await waitForQuote()
+    vi.useRealTimers()
+
+    expect(cart.quote).toBeNull()
+    expect(cart.quoteError).toBe('O servidor não respondeu. Tente de novo em instantes.')
+    const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+    expect(await cart.place({ contact })).toBe(false)
+    expect(seen).toHaveLength(0)
+  })
+
+  it('forgets the last confirmation when the client starts another order', async () => {
+    const cart = await cartWithMirror()
+    serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+    await cart.place({ contact })
+    expect(cart.confirmation).not.toBeNull()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    cart.addItem(mirror)
+    await vi.advanceTimersByTimeAsync(quoteDelayMs)
+    vi.useRealTimers()
+
+    expect(cart.confirmation).toBeNull()
+    expect(sessionStorage.getItem('encomendo:store:altarpm:confirmation')).toBeNull()
   })
 })

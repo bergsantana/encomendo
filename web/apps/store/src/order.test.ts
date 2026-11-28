@@ -393,9 +393,12 @@ describe('Finalizar', () => {
   it('hides the honeypot from people and assistive technology', async () => {
     const { wrapper } = await openCheckout()
 
-    const trap = wrapper.get('input[name="website"]')
+    // A neutral name: the JSON key is `website`, the field's own name tells a form filler nothing.
+    const trap = wrapper.get('input[name="homepage"]')
+    expect(wrapper.find('input[name="website"]').exists()).toBe(false)
     expect(trap.attributes('tabindex')).toBe('-1')
     expect(trap.element.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(trap.element.closest('[inert]')).not.toBeNull()
     expect((trap.element as HTMLInputElement).value).toBe('')
     expect(wrapper.findAll('label').some((label) => /website/i.test(label.text()))).toBe(false)
   })
@@ -521,6 +524,23 @@ describe('Finalizar', () => {
     expect(asOrder(seen[0]?.body).contact).toEqual({ name: 'Ana da Conta', phone: '5592991234567', email: 'ana@conta.com' })
   })
 
+  it('blocks "Fazer pedido" while the total cannot be updated, and sends nothing', async () => {
+    const { wrapper } = await openCheckout()
+    const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+    server.use(http.post('*/api/v1/store/quote', () => problem(503, 'unavailable')))
+    await field(wrapper, 'Nome').setValue('Ana')
+    await field(wrapper, 'WhatsApp').setValue('92991234567')
+
+    await field(wrapper, 'Entrega').setValue(true)
+    await vi.waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
+
+    expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
+    await button(wrapper, 'Fazer pedido').trigger('click')
+    await settle()
+    expect(seen).toHaveLength(0)
+    expect(say(wrapper)).not.toContain('Sinal para confirmar')
+  })
+
   it('goes back to the summary when there is nothing to send', async () => {
     serveStore(server)
     const { router } = await openStore('/finalizar')
@@ -609,9 +629,21 @@ describe('Pedido feito', () => {
     const { wrapper } = await openStore('/pedido-feito')
 
     expect(say(wrapper)).toContain('Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp.')
-    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
     expect(say(wrapper)).not.toContain('Guarde o link do seu pedido')
     expect(say(wrapper)).not.toContain('Copiar link')
+    // Only the link is missing: the sinal and the PIX key are still there, and "Falar com a loja" shows once.
+    expect(say(wrapper)).toContain('Pague o sinal para confirmar')
+    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
+    expect(wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')).toHaveLength(1)
+  })
+
+  it('shows "Falar com a loja" once on a replay without a PIX key too', async () => {
+    keepConfirmation(placedOrder({ replayed: true, trackingUrl: undefined, pix: undefined, confirmationEmail: false }))
+    serveStore(server)
+    const { wrapper } = await openStore('/pedido-feito')
+
+    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
+    expect(wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')).toHaveLength(1)
   })
 
   it('says so when the clipboard refuses', async () => {
