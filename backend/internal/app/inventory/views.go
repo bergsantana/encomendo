@@ -7,11 +7,14 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// ChoiceView is one choice that splits a stock item: its option's name
-// ("Tamanho") and its label ("M").
+// ChoiceView is one choice that splits a stock item: its option and the
+// option's name ("Tamanho"), and the choice and its label ("M"). The ids let
+// a screen match a stock item to the options of its catalog item.
 type ChoiceView struct {
-	Name  string
-	Label string
+	Option shared.OptionID
+	Choice shared.ChoiceID
+	Name   string
+	Label  string
 }
 
 // StockItemView is one stock item with its quantities. Available is what a

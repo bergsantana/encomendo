@@ -28,7 +28,9 @@ import (
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	appsupplier "github.com/bergsantana/encomendo/backend/internal/app/supplier"
@@ -111,6 +113,8 @@ type services struct {
 	customers  *appcustomer.Service
 	orders     *apporder.Service
 	purchasing *apppurchasing.Service
+	inventory  *appinventory.Service
+	production *appproduction.Service
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
 	pseudonyms ratelimit.Pseudonyms
@@ -178,6 +182,12 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	}
 	orderH.Auth, orderH.Tenancy, orderH.Catalog, orderH.Suppliers = authH, tenancyH, catalogH, suppliersH
 	if orderH.Purchasing, err = handler.NewPurchasing(handler.PurchasingDeps{UseCases: svc.purchasing, Limiter: svc.limiter, Log: log}); err != nil {
+		return apihttp.Handlers{}, err
+	}
+	if orderH.Inventory, err = handler.NewInventory(handler.InventoryDeps{UseCases: svc.inventory, Log: log}); err != nil {
+		return apihttp.Handlers{}, err
+	}
+	if orderH.Production, err = handler.NewProduction(handler.ProductionDeps{UseCases: svc.production, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
 	return orderH, nil
@@ -248,19 +258,20 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring) (services, err
 	}
 	suppliers, catalog := buildCatalog(photos, base, tenancySvc)
 	customers := appcustomer.NewService(postgres.NewCustomers(), tx, ids)
-	orders, err := buildOrders(cfg.Origins.StoreTemplate, base, orderContexts{
+	side, err := buildOrderSide(cfg.Origins.StoreTemplate, base, orderContexts{
 		tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows,
 	})
 	if err != nil {
 		return services{}, err
 	}
+	inventory, orders, production := side.inventory, side.orders, side.production
 	purchasing, err := buildPurchasing(base, purchasingContexts{tenancy: tenancySvc, suppliers: suppliers, orders: orders, photos: photos})
 	if err != nil {
 		return services{}, err
 	}
 	return services{
 		identity: identity, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
-		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, tokens: tokens,
+		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 	}, nil
 }
 
@@ -280,6 +291,9 @@ type orderContexts struct {
 	catalog   *appcatalog.Service
 	customers *appcustomer.Service
 	workflows *appworkflow.Service
+	// stock is what the order holds stock through: app/inventory is built
+	// first, so the order service always has its reserver (ADR 0032).
+	stock appinventory.ForOrders
 }
 
 // buildOrders wires the order context. Tracking links are made from the
@@ -293,9 +307,60 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 	return apporder.NewService(apporder.Deps{
 		Repo: postgres.NewOrders(base.ids), Catalog: inproc.NewOrderCatalog(c.catalog),
 		Customers: inproc.NewOrderCustomers(c.customers), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
-		Store: inproc.NewOrderStore(c.tenancy), Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
+		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids,
+	})
+}
+
+// orderSide is the services that stand on the order's data: Estoque, which
+// the order holds stock through, the order itself, and Produção, which moves
+// its in-house items.
+type orderSide struct {
+	inventory  *appinventory.Service
+	orders     *apporder.Service
+	production *appproduction.Service
+}
+
+// buildOrderSide builds them in the one order that has no cycle: Estoque
+// first, so the order service always has its reserver, then the order, then
+// Produção over it (ADR 0032).
+func buildOrderSide(storeTemplate string, base basePorts, c orderContexts) (orderSide, error) {
+	inventory, err := buildInventory(base, c.tenancy, c.catalog)
+	if err != nil {
+		return orderSide{}, err
+	}
+	c.stock = inventory
+	orders, err := buildOrders(storeTemplate, base, c)
+	if err != nil {
+		return orderSide{}, err
+	}
+	production, err := buildProduction(base, c.tenancy, orders)
+	if err != nil {
+		return orderSide{}, err
+	}
+	return orderSide{inventory: inventory, orders: orders, production: production}, nil
+}
+
+// buildInventory wires Estoque. It is built before the order service, which
+// holds stock through it, and reads the catalog and the store's settings
+// through inproc ports, so the dependency runs one way (ADR 0032).
+func buildInventory(base basePorts, tenancySvc *apptenancy.Service, catalog *appcatalog.Service) (*appinventory.Service, error) {
+	return appinventory.NewService(appinventory.Deps{
+		Repo: postgres.NewInventory(), Catalog: inproc.NewInventoryCatalog(catalog),
+		Store: inproc.NewInventoryStore(tenancySvc, base.clock), Idempotency: postgres.NewIdempotency(),
+		Tx: base.tx, Clock: base.clock, IDs: base.ids,
+	})
+}
+
+// buildProduction wires Produção. It is built after the order service, which
+// it reads the board from and moves in-house items through; orders never
+// know it (ADR 0032).
+func buildProduction(base basePorts, tenancySvc *apptenancy.Service, orders *apporder.Service) (*appproduction.Service, error) {
+	return appproduction.NewService(appproduction.Deps{
+		Repo: postgres.NewProduction(), Orders: inproc.NewProductionOrders(orders),
+		Members: inproc.NewProductionMembers(tenancySvc), Store: inproc.NewProductionStore(tenancySvc),
+		Tx: base.tx, IDs: base.ids,
 	})
 }
 

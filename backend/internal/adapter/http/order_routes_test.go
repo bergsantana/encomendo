@@ -36,6 +36,7 @@ var orderAdminPaths = []struct{ method, path string }{
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/release"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/items/" + sampleID + "/move"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/items/" + sampleID + "/use-backup-supplier"},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/items/" + sampleID + "/stock-defect"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/payments"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/payments/" + sampleID + "/void"},
 	{"PUT", "/api/v1/admin/orders/" + sampleID + "/delivery-date"},
@@ -69,6 +70,8 @@ func newOrderBody(method, path string) string {
 		return `{"to":"entregue","version":1}`
 	case strings.HasSuffix(path, "/release"), strings.HasSuffix(path, "/use-backup-supplier"):
 		return `{"version":1}`
+	case strings.HasSuffix(path, "/stock-defect"):
+		return newStockBody(method, path)
 	case strings.HasSuffix(path, "/move"):
 		return `{"to":"received","check":"ok","version":1}`
 	case strings.HasSuffix(path, "/payments"):
@@ -226,6 +229,12 @@ func orderHandlers(t *testing.T, n *int) Handlers {
 		t.Fatal(err)
 	}
 	if h.Purchasing, err = handler.NewPurchasing(handler.PurchasingDeps{UseCases: purchasingReached{n: n}, Limiter: &countingLimiter{}, Log: log}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Inventory, err = handler.NewInventory(handler.InventoryDeps{UseCases: inventoryReached{n: n}, Log: log}); err != nil {
+		t.Fatal(err)
+	}
+	if h.Production, err = handler.NewProduction(handler.ProductionDeps{UseCases: productionReached{n: n}, Log: log}); err != nil {
 		t.Fatal(err)
 	}
 	return h

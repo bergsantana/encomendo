@@ -223,6 +223,20 @@ func (r MoveItemRequest) Input(id shared.OrderID, item shared.OrderItemID) (appo
 	return in, f.err()
 }
 
+// StockDefectRequest is POST /orders/{orderId}/items/{itemId}/stock-defect.
+type StockDefectRequest struct {
+	Note    *string `json:"note"`
+	Version *int    `json:"version"`
+}
+
+// Input returns the use case's input for the order item, or a
+// ValidationError. Whether the note is blank is the order context's.
+func (r StockDefectRequest) Input(id shared.OrderID, item shared.OrderItemID) (apporder.ItemNoteInput, error) {
+	var f fields
+	in := apporder.ItemNoteInput{Order: id, Item: item, Note: need(&f, r.Note, "note"), Version: needVersion(&f, r.Version)}
+	return in, f.err()
+}
+
 // PaymentRequest is POST /orders/{orderId}/payments.
 type PaymentRequest struct {
 	Kind        *string `json:"kind"`

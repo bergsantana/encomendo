@@ -28,12 +28,15 @@ type Handlers struct {
 	Today      *handler.Today
 	Finance    *handler.Finance
 	Purchasing *handler.Purchasing
+	Inventory  *handler.Inventory
+	Production *handler.Production
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
-		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil
+		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
+		h.Inventory != nil || h.Production != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -156,6 +159,12 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	if h.Purchasing != nil {
 		maps.Copy(routes, purchasingRoutes(h.Purchasing))
 	}
+	if h.Inventory != nil {
+		maps.Copy(routes, inventoryRoutes(h.Inventory))
+	}
+	if h.Production != nil {
+		maps.Copy(routes, productionRoutes(h.Production))
+	}
 	return routes
 }
 
@@ -247,6 +256,40 @@ func purchasingRoutes(p *handler.Purchasing) map[string]http.HandlerFunc {
 	}
 }
 
+// inventoryRoutes are the seven Estoque operations of the contract.
+func inventoryRoutes(i *handler.Inventory) map[string]http.HandlerFunc {
+	const base = "/api/v1/admin/inventory"
+	return map[string]http.HandlerFunc{
+		"GET " + base + "/stock":                            i.ListStock,
+		"GET " + base + "/stock/{stockItemId}/movements":    i.ListStockMovements,
+		"POST " + base + "/entries":                         i.RecordStockEntry,
+		"POST " + base + "/stock/{stockItemId}/adjustments": i.AdjustStock,
+		"PUT " + base + "/stock/{stockItemId}/minimum":      i.SetStockMinimum,
+		"POST " + base + "/counts":                          i.RecordStockCount,
+		"GET " + base + "/today":                            i.Today,
+	}
+}
+
+// productionRoutes are the thirteen Produção operations of the contract.
+func productionRoutes(p *handler.Production) map[string]http.HandlerFunc {
+	const base = "/api/v1/admin/production"
+	return map[string]http.HandlerFunc{
+		"GET " + base + "/board":                              p.Board,
+		"GET " + base + "/weeks":                              p.Weeks,
+		"POST " + base + "/jobs/{orderItemId}/start":          p.Start,
+		"POST " + base + "/jobs/{orderItemId}/next-stage":     p.Next,
+		"POST " + base + "/jobs/{orderItemId}/previous-stage": p.Previous,
+		"POST " + base + "/jobs/{orderItemId}/finish":         p.Finish,
+		"PUT " + base + "/jobs/{orderItemId}/assignee":        p.Assign,
+		"POST " + base + "/jobs/{orderItemId}/take":           p.Take,
+		"POST " + base + "/jobs/{orderItemId}/drop":           p.Drop,
+		"GET " + base + "/stages":                             p.Stages,
+		"PUT " + base + "/stages":                             p.SetStages,
+		"GET " + base + "/today":                              p.Today,
+		"GET " + base + "/orders/{orderId}/jobs":              p.OrderJobs,
+	}
+}
+
 // customerRoutes are the four customer operations of the contract.
 func customerRoutes(c *handler.Customers) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
@@ -257,7 +300,7 @@ func customerRoutes(c *handler.Customers) map[string]http.HandlerFunc {
 	}
 }
 
-// orderRoutes are the fifteen order operations of the contract. POST
+// orderRoutes are the sixteen order operations of the contract. POST
 // /orders/quote is its own path: the mux prefers the literal word to
 // /orders/{orderId}, and an order id is never a word.
 func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
@@ -272,6 +315,7 @@ func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
 		"POST " + base + "/{orderId}/release":                            o.Release,
 		"POST " + base + "/{orderId}/items/{itemId}/move":                o.MoveItem,
 		"POST " + base + "/{orderId}/items/{itemId}/use-backup-supplier": o.UseBackupSupplier,
+		"POST " + base + "/{orderId}/items/{itemId}/stock-defect":        o.RecordStockDefect,
 		"POST " + base + "/{orderId}/payments":                           o.RecordPayment,
 		"POST " + base + "/{orderId}/payments/{paymentId}/void":          o.VoidPayment,
 		"PUT " + base + "/{orderId}/delivery-date":                       o.ChangeDeliveryDate,

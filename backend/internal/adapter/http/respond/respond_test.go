@@ -18,14 +18,18 @@ import (
 
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
+	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/production"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
@@ -164,6 +168,27 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"receipt photo key of another store", purchasing.ErrPhotoKey, 400, CodePhotoNotUploaded},
 		{"receipt photo over the limit stays an invalid field", purchasing.ErrPhotoLimit, 400, CodeInvalid},
 		{"purchasing call without a key", apppurchasing.ErrIdempotencyKeyRequired, 400, CodeIdempotencyKeyMissing},
+		// Estoque and Produção (ADR 0032). Each sentinel matches a shared one;
+		// the specific code wins over the generic conflict, forbidden and invalid.
+		{"stock disabled", fmt.Errorf("entry: %w", appinventory.ErrStockDisabled), 409, CodeStockDisabled},
+		{"production disabled", fmt.Errorf("board: %w", appproduction.ErrProductionDisabled), 409, CodeProductionDisabled},
+		{"not enough stock", fmt.Errorf("hold: %w", inventory.ErrNotEnoughStock), 409, CodeNotEnoughStock},
+		{"stock moved", &appinventory.StockMoved{IDs: []shared.StockItemID{{1}}}, 409, CodeStockMoved},
+		{"stock moved, bare", appinventory.ErrStockMoved, 409, CodeStockMoved},
+		{"stage in use", fmt.Errorf("stages: %w", production.ErrStageInUse), 409, CodeStageInUse},
+		{"last stage", production.ErrLastStage, 409, CodeLastStage},
+		{"not last stage", production.ErrNotLastStage, 409, CodeNotLastStage},
+		{"already assigned", production.ErrAlreadyAssigned, 409, CodeAlreadyAssigned},
+		{"not assignee, though forbidden", fmt.Errorf("drop: %w", production.ErrNotAssignee), 409, CodeNotAssignee},
+		{"not allowed stays forbidden", production.ErrNotAllowed, 403, CodeForbidden},
+		{"nobody to unassign", production.ErrNotAssigned, 409, CodeConflict},
+		{"production invalid move", fmt.Errorf("start: %w", production.ErrInvalidMove), 409, CodeInvalidItemMove},
+		{"not on the board", fmt.Errorf("item: %w", appproduction.ErrNotOnBoard), 404, CodeNotFound},
+		{"job not found", appproduction.ErrJobNotFound, 404, CodeNotFound},
+		{"assignee cannot produce", production.ErrAssigneeCannotProduce, 400, CodeInvalid},
+		{"stock call without a key", appinventory.ErrIdempotencyKeyRequired, 400, CodeIdempotencyKeyMissing},
+		{"stock item not found", inventory.ErrStockItemNotFound, 404, CodeNotFound},
+		{"not an item of Estoque", inventory.ErrNotStockItem, 400, CodeInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -467,5 +492,36 @@ func TestError_ReferencesNameTheRows(t *testing.T) {
 	Error(rec, httptest.NewRequest("POST", "/x", nil), discardLogger(), catalog.ErrCategoryInUse)
 	if strings.Contains(rec.Body.String(), "references") {
 		t.Errorf("a refusal that names no rows has references: %s", rec.Body.String())
+	}
+}
+
+func TestError_StockMovedNamesTheItems(t *testing.T) {
+	t.Parallel()
+
+	a, b := shared.StockItemID{1}, shared.StockItemID{2}
+	w := httptest.NewRecorder()
+	Error(w, httptest.NewRequest(http.MethodPost, "/", nil), discardLogger(), fmt.Errorf("count: %w", &appinventory.StockMoved{IDs: []shared.StockItemID{a, b}}))
+
+	var p Problem
+	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.References) != 2 || p.References[0].ID != a.String() || p.References[1].ID != b.String() {
+		t.Errorf("references = %+v, want the two stock items", p.References)
+	}
+	if !strings.Contains(w.Body.String(), `"name":""`) {
+		t.Errorf("body = %s: the contract requires a name, even an empty one", w.Body.String())
+	}
+}
+
+func TestError_StageInUseKeepsTheFieldMessage(t *testing.T) {
+	t.Parallel()
+
+	w := httptest.NewRecorder()
+	// The domain's refusal is also a ValidationError on "stages".
+	err := fmt.Errorf("save: %w", production.ErrStageInUse)
+	Error(w, httptest.NewRequest(http.MethodPut, "/", nil), discardLogger(), err)
+	if w.Code != 409 {
+		t.Fatalf("status = %d, want 409", w.Code)
 	}
 }

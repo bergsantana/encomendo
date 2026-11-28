@@ -4335,8 +4335,24 @@ export interface components {
             /** @description 0 while the item has no job row; send it back on the next move. */
             version: number;
         };
+        /**
+         * @description Where a job is and who has it: what a move, a take or a drop answers,
+         *     and what the order screen reads for each in-house item. The card
+         *     (name, dates, alerts) is `ProductionJob`, on the board. Staff data;
+         *     never in a client view.
+         */
+        ProductionJobState: {
+            orderItemId: components["schemas"]["Uuid"];
+            orderId: components["schemas"]["Uuid"];
+            state: components["schemas"]["JobState"];
+            /** @description With `in_stage` only. */
+            stage?: components["schemas"]["ProductionStage"];
+            assignee: components["schemas"]["Actor"] | null;
+            /** @description 0 while the item has no job row; send it back on the next move. */
+            version: number;
+        };
         ProductionJobList: {
-            jobs: components["schemas"]["ProductionJob"][];
+            jobs: components["schemas"]["ProductionJobState"][];
         };
         ProductionBoard: {
             stages: components["schemas"]["ProductionStage"][];
@@ -7788,6 +7804,7 @@ export interface operations {
                     "application/json": components["schemas"]["StockList"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["StockConflict"];
@@ -8009,6 +8026,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProductionBoard"];
                 };
             };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["ProductionConflict"];
@@ -8061,7 +8079,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8094,7 +8112,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8127,7 +8145,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8160,7 +8178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8193,7 +8211,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8226,7 +8244,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -8259,7 +8277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductionJob"];
+                    "application/json": components["schemas"]["ProductionJobState"];
                 };
             };
             400: components["responses"]["Invalid"];

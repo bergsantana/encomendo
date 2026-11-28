@@ -223,7 +223,7 @@ func TestEntry_CreatesStockItemOnce(t *testing.T) {
 	if other.ID == a.ID {
 		t.Error("other choices share the stock item")
 	}
-	if got := []appinventory.ChoiceView{{Name: "Tamanho", Label: "M"}, {Name: "Cor", Label: "Azul"}}; len(a.Choices) != 2 || a.Choices[0] != got[0] || a.Choices[1] != got[1] {
+	if !namedChoices(a.Choices, "Tamanho", "M", "Cor", "Azul") {
 		t.Errorf("choices = %+v, want Tamanho M and Cor Azul in the options' order", a.Choices)
 	}
 	// A choice of an option that does not split the stock leaves it as it is.
@@ -495,4 +495,19 @@ func TestInventory_OutsideATransactionIsRefused(t *testing.T) {
 	if !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("the reserver outside a transaction = %v, want ErrNoTransaction", err)
 	}
+}
+
+// namedChoices reports whether choices are exactly two, in order, with the
+// given option names and labels and with their option and choice ids set.
+func namedChoices(choices []appinventory.ChoiceView, name1, label1, name2, label2 string) bool {
+	if len(choices) != 2 {
+		return false
+	}
+	for i, want := range [][2]string{{name1, label1}, {name2, label2}} {
+		c := choices[i]
+		if c.Name != want[0] || c.Label != want[1] || c.Option.IsZero() || c.Choice.IsZero() {
+			return false
+		}
+	}
+	return true
 }

@@ -87,12 +87,11 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. The milestone 6 operations (tags `inventory` and
-    `production`, `addRestockLine`, `removeRestockLine` and
-    `recordStockDefect`) are marked `x-unserved: "6.11"`. The fields
-    milestone 6 adds to operations already served (restock lines in
-    Compras, `keepInStock`, `weeklyCapacity`, `splitsStock`, `stockState`,
-    the new history kinds) are optional until step 6.11 serves them.
+    checks both halves. The restock operations of milestone 6
+    (`addRestockLine` and `removeRestockLine`) are marked `x-unserved:
+    "6.11"`. The fields milestone 6 adds to operations already served
+    (restock lines in Compras, `keepInStock`) are optional until step 6.11
+    serves them.
 
     ## Costs and margins (ADR 0025)
 
@@ -3410,7 +3409,6 @@ paths:
     post:
       tags: [orders]
       operationId: recordStockDefect
-      x-unserved: "6.11"
       summary: '"Com defeito" on an item reserved from stock.'
       description: |
         Needs `order:manage` (owner, admin). One unit leaves the stock as
@@ -3453,7 +3451,6 @@ paths:
     get:
       tags: [inventory]
       operationId: listStock
-      x-unserved: "6.11"
       summary: Estoque, "Itens" — every item de estoque with its quantities.
       description: |
         Needs `order:read` (every role reads; only `inventory:adjust`
@@ -3474,6 +3471,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StockList"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -3487,7 +3486,6 @@ paths:
     get:
       tags: [inventory]
       operationId: listStockMovements
-      x-unserved: "6.11"
       summary: '"Movimentos" of one item de estoque, newest first.'
       description: Needs `order:read`. Movements are append-only (ADR 0032).
       security:
@@ -3520,7 +3518,6 @@ paths:
     post:
       tags: [inventory]
       operationId: recordStockEntry
-      x-unserved: "6.11"
       summary: '"Entrada": add units of an Estoque item to the stock.'
       description: |
         Needs `inventory:adjust` (owner, admin). The catalog item must be of
@@ -3564,7 +3561,6 @@ paths:
     post:
       tags: [inventory]
       operationId: adjustStock
-      x-unserved: "6.11"
       summary: '"Ajustar": set what is on the shelf, with a reason.'
       description: |
         Needs `inventory:adjust`. Writes one `adjustment` of the difference.
@@ -3604,7 +3600,6 @@ paths:
     put:
       tags: [inventory]
       operationId: setStockMinimum
-      x-unserved: "6.11"
       summary: '"Estoque mínimo": warn when what is available falls below it.'
       description: Needs `inventory:adjust`. `null` removes the warning.
       security:
@@ -3641,7 +3636,6 @@ paths:
     post:
       tags: [inventory]
       operationId: recordStockCount
-      x-unserved: "6.11"
       summary: '"Contagem": save counted quantities; each difference is an adjustment.'
       description: |
         Needs `inventory:adjust`. Every row sends the `version` it was read
@@ -3684,7 +3678,6 @@ paths:
     get:
       tags: [inventory]
       operationId: getInventoryToday
-      x-unserved: "6.11"
       summary: Hoje's "Estoque baixo" entries.
       description: Needs `inventory:adjust`. With Estoque off, no entries (not an error), so Hoje can always call it.
       security:
@@ -3707,7 +3700,6 @@ paths:
     get:
       tags: [production]
       operationId: getProductionBoard
-      x-unserved: "6.11"
       summary: Produção, "Quadro" — Na fila, each stage, Pronto.
       description: |
         Needs `order:read`. Produção off is `409 production_disabled`. Lists
@@ -3727,6 +3719,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductionBoard"
+        "400":
+          $ref: "#/components/responses/Invalid"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -3740,7 +3734,6 @@ paths:
     get:
       tags: [production]
       operationId: getProductionWeeks
-      x-unserved: "6.11"
       summary: Produção, "Semanas" — the next 6 weeks against the capacity.
       description: |
         Needs `order:read`. The same plan that gives the forecasts: units
@@ -3769,7 +3762,6 @@ paths:
     post:
       tags: [production]
       operationId: startProductionJob
-      x-unserved: "6.11"
       summary: '"Iniciar": from Na fila to the first stage.'
       description: |
         Needs `production:write` (owner, admin, staff). The order item goes
@@ -3791,7 +3783,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3809,7 +3801,6 @@ paths:
     post:
       tags: [production]
       operationId: nextProductionStage
-      x-unserved: "6.11"
       summary: '"Mover para {próxima etapa}".'
       description: Needs `production:write`. At the last stage it is `409 last_stage`; finish the job instead.
       security:
@@ -3828,7 +3819,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3846,7 +3837,6 @@ paths:
     post:
       tags: [production]
       operationId: previousProductionStage
-      x-unserved: "6.11"
       summary: '"Voltar para {etapa anterior}"; from the first stage, back to Na fila.'
       description: Needs `production:write`. Back to Na fila the order item returns to `planned`.
       security:
@@ -3865,7 +3855,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3883,7 +3873,6 @@ paths:
     post:
       tags: [production]
       operationId: finishProductionJob
-      x-unserved: "6.11"
       summary: At the last stage, "Tudo certo" (to Pronto) or "Com defeito" (back to the first stage).
       description: |
         Needs `production:write`. Before the last stage it is `409
@@ -3905,7 +3894,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3923,7 +3912,6 @@ paths:
     put:
       tags: [production]
       operationId: assignProductionJob
-      x-unserved: "6.11"
       summary: '"Escolher responsável" or "Tirar responsável".'
       description: Needs `production:assign` (owner, admin). `userId` must be a member of the store; `null` unassigns.
       security:
@@ -3942,7 +3930,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3960,7 +3948,6 @@ paths:
     post:
       tags: [production]
       operationId: takeProductionJob
-      x-unserved: "6.11"
       summary: '"Pegar": the caller takes a job with no responsável.'
       description: Needs `production:write`. A job with someone already is `409 already_assigned`.
       security:
@@ -3979,7 +3966,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -3997,7 +3984,6 @@ paths:
     post:
       tags: [production]
       operationId: dropProductionJob
-      x-unserved: "6.11"
       summary: '"Largar": the caller leaves their own job.'
       description: Needs `production:write`. Someone else's job is `409 not_assignee`.
       security:
@@ -4016,7 +4002,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ProductionJob"
+                $ref: "#/components/schemas/ProductionJobState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -4034,7 +4020,6 @@ paths:
     get:
       tags: [production]
       operationId: getProductionStages
-      x-unserved: "6.11"
       summary: The store's "Etapas da produção".
       description: |
         Needs `order:read`. A store that never saved a list has one stage,
@@ -4058,7 +4043,6 @@ paths:
     put:
       tags: [production]
       operationId: setProductionStages
-      x-unserved: "6.11"
       summary: Replace the stage list.
       description: |
         Needs `settings:write` (owner). Send every stage in order; keep a
@@ -4094,7 +4078,6 @@ paths:
     get:
       tags: [production]
       operationId: getProductionToday
-      x-unserved: "6.11"
       summary: Hoje's "Produção desta semana" card.
       description: Needs `order:read`. With Produção off, `enabled` is false and nothing else is set.
       security:
@@ -4117,7 +4100,6 @@ paths:
     get:
       tags: [production]
       operationId: getOrderProductionJobs
-      x-unserved: "6.11"
       summary: The jobs of one order's in-house items, for the order screen.
       description: |
         Needs `order:read`. The order screen calls it beside the order, for
@@ -8638,6 +8620,32 @@ components:
           type: integer
           minimum: 0
           description: 0 while the item has no job row; send it back on the next move.
+    ProductionJobState:
+      type: object
+      required: [orderItemId, orderId, state, assignee, version]
+      description: |
+        Where a job is and who has it: what a move, a take or a drop answers,
+        and what the order screen reads for each in-house item. The card
+        (name, dates, alerts) is `ProductionJob`, on the board. Staff data;
+        never in a client view.
+      properties:
+        orderItemId:
+          $ref: "#/components/schemas/Uuid"
+        orderId:
+          $ref: "#/components/schemas/Uuid"
+        state:
+          $ref: "#/components/schemas/JobState"
+        stage:
+          $ref: "#/components/schemas/ProductionStage"
+          description: With `in_stage` only.
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/Actor"
+            - type: "null"
+        version:
+          type: integer
+          minimum: 0
+          description: 0 while the item has no job row; send it back on the next move.
     ProductionJobList:
       type: object
       required: [jobs]
@@ -8645,7 +8653,7 @@ components:
         jobs:
           type: array
           items:
-            $ref: "#/components/schemas/ProductionJob"
+            $ref: "#/components/schemas/ProductionJobState"
     ProductionBoard:
       type: object
       required: [stages, queued, inStage, done, truncated]

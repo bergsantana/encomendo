@@ -433,6 +433,7 @@ func orRoutes(h *orHandlers) map[string]http.HandlerFunc {
 		"POST " + base + "/{orderId}/release":                            h.o.Release,
 		"POST " + base + "/{orderId}/items/{itemId}/move":                h.o.MoveItem,
 		"POST " + base + "/{orderId}/items/{itemId}/use-backup-supplier": h.o.UseBackupSupplier,
+		"POST " + base + "/{orderId}/items/{itemId}/stock-defect":        h.o.RecordStockDefect,
 		"POST " + base + "/{orderId}/payments":                           h.o.RecordPayment,
 		"POST " + base + "/{orderId}/payments/{paymentId}/void":          h.o.VoidPayment,
 		"PUT " + base + "/{orderId}/delivery-date":                       h.o.ChangeDeliveryDate,

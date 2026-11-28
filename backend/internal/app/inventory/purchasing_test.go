@@ -103,8 +103,7 @@ func TestItem_GivesTheFactsPurchasingSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []appinventory.ChoiceView{{Name: "Tamanho", Label: "G"}, {Name: "Cor", Label: "Verde"}}
-	if got.ID != s.ID || got.CatalogItem != w.camiseta.ID || got.Name != "Camiseta" || len(got.Choices) != 2 || got.Choices[0] != want[0] || got.Choices[1] != want[1] {
+	if got.ID != s.ID || got.CatalogItem != w.camiseta.ID || got.Name != "Camiseta" || !namedChoices(got.Choices, "Tamanho", "G", "Cor", "Verde") {
 		t.Errorf("Item = %+v", got)
 	}
 	if got.Supplier != (shared.SupplierID{}) {

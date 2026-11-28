@@ -162,7 +162,7 @@ func choiceViews(cat CatalogItem, choices []shared.ChoiceID) []ChoiceView {
 	for _, opt := range cat.Options {
 		for _, c := range opt.Choices {
 			if slices.Contains(choices, c.ID) {
-				out = append(out, ChoiceView{Name: opt.Name, Label: c.Label})
+				out = append(out, ChoiceView{Option: opt.ID, Choice: c.ID, Name: opt.Name, Label: c.Label})
 			}
 		}
 	}
