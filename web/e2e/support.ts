@@ -51,7 +51,10 @@ export async function createStore(page: Page, name: string, slug: string): Promi
 export async function openMenu(page: Page): Promise<void> {
   const menu = page.getByRole('navigation', { name: 'Menu principal' })
   const button = page.getByRole('button', { name: 'Menu', exact: true })
-  if (!(await menu.isVisible()) && (await button.isVisible())) await button.click()
+  // Right after a page load the app may not have rendered yet: wait for the menu (desktop) or its button
+  // (phone) first, or a phone's drawer would be judged "not there" and never opened.
+  await expect(menu.or(button)).toBeVisible()
+  if (!(await menu.isVisible())) await button.click()
   await expect(menu).toBeVisible()
 }
 
