@@ -9,7 +9,7 @@ import { authSession } from '../../testing/fixtures'
 import { encomendaMontagem, orderProblem, settingsUsing, workflows } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
 import { problem } from '../catalogo/testkit'
-import { acabamento, corte, mesa } from '../producao/testkit'
+import { acabamento, corte } from '../producao/testkit'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -322,21 +322,15 @@ describe('Etapas da produção', () => {
     expect(calls.order).toEqual([])
   })
 
-  it('names the stage that has work in it when the API refuses its removal', async () => {
-    const calls = serve({}, http.get('*/api/v1/admin/production/board', () => HttpResponse.json({
-      stages: [corte, acabamento],
-      queued: [],
-      inStage: [{ ...mesa, state: 'in_stage', stage: acabamento }],
-      done: [],
-      truncated: false,
-    })), http.put('*/api/v1/admin/production/stages', () => problem(409, 'stage_in_use', 'A etapa tem trabalhos.')))
+  it('names the stage the API says has work in it when it refuses the removal', async () => {
+    const calls = serve({}, http.put('*/api/v1/admin/production/stages', () => problem(409, 'stage_in_use', 'A etapa tem trabalhos.', { references: [{ id: acabamento.id, name: 'Acabamento' }] })))
     const { wrapper } = await openSettings()
 
-    // Both stages are renamed away from the list's, so both count as removed; only Acabamento holds a job.
+    // Both stages are removed; the API says only Acabamento holds a job.
     await stageRows(wrapper)[0]?.findAll('button')[2]?.trigger('click')
     await stageRows(wrapper)[0]?.findAll('button')[2]?.trigger('click')
     await inStages(wrapper, 'Nova etapa').trigger('click')
-    await field(group(wrapper, 'Etapas da produção'), 'Etapa 1').setValue('Pintura')
+    await field(group(wrapper, 'Etapas da produção'), 'Etapa 1', ).setValue('Pintura')
     await submit(wrapper)
     await vi.waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
 
@@ -347,8 +341,8 @@ describe('Etapas da produção', () => {
     expect(stageNames(wrapper)).toEqual(['Pintura'])
   })
 
-  it('names the removed stage even when the board cannot be read', async () => {
-    serve({}, http.get('*/api/v1/admin/production/board', () => new HttpResponse(null, { status: 500 })), http.put('*/api/v1/admin/production/stages', () => problem(409, 'stage_in_use', 'A etapa tem trabalhos.')))
+  it('names the first removed stage when an answer leaves the stage out of its references', async () => {
+    serve({}, http.put('*/api/v1/admin/production/stages', () => problem(409, 'stage_in_use', 'A etapa tem trabalhos.')))
     const { wrapper } = await openSettings()
 
     await stageRows(wrapper)[1]?.findAll('button')[2]?.trigger('click')

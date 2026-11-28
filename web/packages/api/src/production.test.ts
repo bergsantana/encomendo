@@ -57,6 +57,9 @@ const job = {
   version: 4,
 }
 
+/** jobState is what a move answers: where the job is and who has it, without the card. */
+const jobState = { orderItemId, orderId, state: 'in_stage' as const, stage: { id: stageId, name: 'Corte' }, assignee: null, version: 5 }
+
 function problem(status: number, code: string): Response {
   return HttpResponse.json({ status, code, title: 'Problema' }, { status, headers: { 'Content-Type': 'application/problem+json' } })
 }
@@ -119,14 +122,14 @@ describe('the moves', () => {
     ['takeJob', takeJob, 'take'],
     ['dropJob', dropJob, 'drop'],
   ] as const)('%s posts the job version to its own route and returns the job', async (_name, call, route) => {
-    const seen = record('post', `/production/jobs/${orderItemId}/${route}`, job)
+    const seen = record('post', `/production/jobs/${orderItemId}/${route}`, jobState)
 
-    await expect(call(client, orderItemId, 4)).resolves.toEqual(job)
+    await expect(call(client, orderItemId, 4)).resolves.toEqual(jobState)
     expect(at(seen)).toMatchObject({ body: { version: 4 }, authorization: 'Bearer access-1' })
   })
 
   it('sends version 0 for an item that has no job yet', async () => {
-    const seen = record('post', `/production/jobs/${orderItemId}/start`, job)
+    const seen = record('post', `/production/jobs/${orderItemId}/start`, jobState)
     await startJob(client, orderItemId, 0)
     expect(at(seen).body).toEqual({ version: 0 })
   })
@@ -139,7 +142,7 @@ describe('the moves', () => {
 
 describe('finishJob', () => {
   it('sends the check, the note and the version', async () => {
-    const seen = record('post', `/production/jobs/${orderItemId}/finish`, job)
+    const seen = record('post', `/production/jobs/${orderItemId}/finish`, jobState)
 
     await finishJob(client, orderItemId, { check: 'defective', note: 'Rachou na lixa', version: 4 })
     await finishJob(client, orderItemId, { check: 'ok', version: 4 })
@@ -156,7 +159,7 @@ describe('finishJob', () => {
 
 describe('assignJob', () => {
   it('puts the chosen member, or null to take the responsável away', async () => {
-    const seen = record('put', `/production/jobs/${orderItemId}/assignee`, job)
+    const seen = record('put', `/production/jobs/${orderItemId}/assignee`, jobState)
 
     await assignJob(client, orderItemId, userId, 4)
     await assignJob(client, orderItemId, null, 5)
@@ -197,8 +200,8 @@ describe('productionToday and orderProductionJobs', () => {
   })
 
   it('reads the jobs of one order', async () => {
-    const seen = record('get', `/production/orders/${orderId}/jobs`, { jobs: [job] })
-    await expect(orderProductionJobs(client, orderId)).resolves.toEqual({ jobs: [job] })
+    const seen = record('get', `/production/orders/${orderId}/jobs`, { jobs: [jobState] })
+    await expect(orderProductionJobs(client, orderId)).resolves.toEqual({ jobs: [jobState] })
     expect(at(seen).url.pathname).toBe(`/api/v1/admin/production/orders/${orderId}/jobs`)
   })
 })

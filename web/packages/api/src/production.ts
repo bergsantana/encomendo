@@ -8,7 +8,9 @@ type Schemas = components['schemas']
 export type ProductionBoard = Schemas['ProductionBoard']
 /** ProductionJob is one card of the board: an in-house order item, its state, stage, responsável and dates. */
 export type ProductionJob = Schemas['ProductionJob']
-/** ProductionJobList is the jobs of one order, for the order screen. */
+/** ProductionJobState is where a job is and who has it: what a move, a take or a drop answers, and what the order screen reads. The card (name, dates, alerts) is `ProductionJob`, on the board. */
+export type ProductionJobState = Schemas['ProductionJobState']
+/** ProductionJobList is the states of one order's jobs, for the order screen. */
 export type ProductionJobList = Schemas['ProductionJobList']
 /** JobState is where a job is: `queued` (Na fila), `in_stage` or `done` (Pronto). */
 export type JobState = Schemas['JobState']
@@ -63,18 +65,18 @@ export function productionWeeks(client: HttpClient): Promise<ProductionWeeks> {
  * the first stage. Send the job's `version`, 0 when it has none yet. A job
  * someone moved first throws `version_conflict`.
  */
-export function startJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/start'), { version } satisfies JobVersionRequest)
+export function startJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/start'), { version } satisfies JobVersionRequest)
 }
 
 /** nextStage calls POST …/next-stage ("Mover para {etapa}"). At the last stage it throws `last_stage`: finish the job instead. */
-export function nextStage(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/next-stage'), { version } satisfies JobVersionRequest)
+export function nextStage(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/next-stage'), { version } satisfies JobVersionRequest)
 }
 
 /** previousStage calls POST …/previous-stage ("Voltar para {etapa}"); from the first stage the job goes back to Na fila. */
-export function previousStage(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/previous-stage'), { version } satisfies JobVersionRequest)
+export function previousStage(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/previous-stage'), { version } satisfies JobVersionRequest)
 }
 
 /**
@@ -82,26 +84,26 @@ export function previousStage(client: HttpClient, orderItemId: string, version: 
  * the job to Pronto; `defective` ("Com defeito") needs a `note` and puts it
  * back in the first stage. Before the last stage it throws `not_last_stage`.
  */
-export function finishJob(client: HttpClient, orderItemId: string, body: FinishJobRequest): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/finish'), body)
+export function finishJob(client: HttpClient, orderItemId: string, body: FinishJobRequest): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/finish'), body)
 }
 
 /**
  * assignJob calls PUT …/assignee ("Escolher responsável" or, with a null
  * `userId`, "Tirar responsável"); it needs `production:assign`.
  */
-export function assignJob(client: HttpClient, orderItemId: string, userId: string | null, version: number): Promise<ProductionJob> {
-  return client.put<ProductionJob>(jobPath(orderItemId, '/assignee'), { userId, version } satisfies AssignJobRequest)
+export function assignJob(client: HttpClient, orderItemId: string, userId: string | null, version: number): Promise<ProductionJobState> {
+  return client.put<ProductionJobState>(jobPath(orderItemId, '/assignee'), { userId, version } satisfies AssignJobRequest)
 }
 
 /** takeJob calls POST …/take ("Pegar"): a job with someone already throws `already_assigned`. */
-export function takeJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/take'), { version } satisfies JobVersionRequest)
+export function takeJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/take'), { version } satisfies JobVersionRequest)
 }
 
 /** dropJob calls POST …/drop ("Largar"): only the responsável drops a job, else `not_assignee`. */
-export function dropJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJob> {
-  return client.post<ProductionJob>(jobPath(orderItemId, '/drop'), { version } satisfies JobVersionRequest)
+export function dropJob(client: HttpClient, orderItemId: string, version: number): Promise<ProductionJobState> {
+  return client.post<ProductionJobState>(jobPath(orderItemId, '/drop'), { version } satisfies JobVersionRequest)
 }
 
 /** productionStages calls GET …/stages: the store's "Etapas da produção"; a store that never saved a list has one, "Em produção" (version 0). */

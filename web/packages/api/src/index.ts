@@ -142,6 +142,7 @@ export type {
   ProductionBoard,
   ProductionJob,
   ProductionJobList,
+  ProductionJobState,
   ProductionStage,
   ProductionStageList,
   ProductionStagesRequest,

@@ -194,7 +194,8 @@ export async function mockProducao(page: Page, role: Role, options: { capacity?:
         target.assignee = null
       }
       target.version += 1
-      return route.fulfill({ json: target })
+      // A move answers where the job is and who has it; the card is the board's.
+      return route.fulfill({ json: { orderItemId: target.orderItemId, orderId: target.orderId, state: target.state, ...(target.stage === undefined ? {} : { stage: target.stage }), assignee: target.assignee, version: target.version } })
     }
     return problem(route, 404, 'not_found', 'Não achei')
   })

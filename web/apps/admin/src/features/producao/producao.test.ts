@@ -8,7 +8,7 @@ import { closeApps, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { problem } from '../catalogo/testkit'
-import { type Backend, banco, cadeira, estante, mesa, meId, serve } from './testkit'
+import { type Backend, banco, cadeira, estante, mesa, meId, serve, stateOf } from './testkit'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -324,7 +324,7 @@ describe('the card actions', () => {
     const answering = gate()
     use({}, http.post('*/api/v1/admin/production/jobs/:id/start', async () => {
       await answering.opened
-      return HttpResponse.json({ ...mesa, state: 'in_stage', stage: { id: 'x', name: 'Corte' }, version: 1 })
+      return HttpResponse.json(stateOf({ ...mesa, state: 'in_stage', stage: { id: 'x', name: 'Corte' }, version: 1 }))
     }))
     const { wrapper } = await openProducao()
 

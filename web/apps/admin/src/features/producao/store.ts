@@ -9,6 +9,7 @@ import {
   previousStage,
   type ProductionBoard,
   type ProductionJob,
+  type ProductionJobState,
   type ProductionWeeks,
   productionBoard,
   productionWeeks,
@@ -181,7 +182,7 @@ export const useProducaoStore = defineStore('producao', () => {
    * move runs one write on a job, then reads the board again and says what it
    * did. It resolves whether the write went through.
    */
-  async function move(job: ProductionJob, call: () => Promise<ProductionJob>, done: (result: ProductionJob) => string): Promise<boolean> {
+  async function move(job: ProductionJob, call: () => Promise<ProductionJobState>, done: (result: ProductionJobState) => string): Promise<boolean> {
     busy.value = [...busy.value, job.orderItemId]
     problem.value = null
     try {
@@ -204,22 +205,22 @@ export const useProducaoStore = defineStore('producao', () => {
 
   /** start is "Iniciar": from Na fila to the first stage. */
   function start(job: ProductionJob): Promise<boolean> {
-    return move(job, () => startJob(api, job.orderItemId, job.version), (result) => movedMessage(result.name, result.stage?.name ?? firstStage()))
+    return move(job, () => startJob(api, job.orderItemId, job.version), (result) => movedMessage(job.name, result.stage?.name ?? firstStage()))
   }
 
   /** next is "Mover para {próxima etapa}". */
   function next(job: ProductionJob): Promise<boolean> {
-    return move(job, () => nextStage(api, job.orderItemId, job.version), (result) => movedMessage(result.name, result.stage?.name ?? firstStage()))
+    return move(job, () => nextStage(api, job.orderItemId, job.version), (result) => movedMessage(job.name, result.stage?.name ?? firstStage()))
   }
 
   /** previous is "Voltar para {etapa anterior}", or "Voltar para Na fila" from the first stage. */
   function previous(job: ProductionJob): Promise<boolean> {
-    return move(job, () => previousStage(api, job.orderItemId, job.version), (result) => backMessage(result.name, result.stage?.name ?? 'Na fila'))
+    return move(job, () => previousStage(api, job.orderItemId, job.version), (result) => backMessage(job.name, result.stage?.name ?? 'Na fila'))
   }
 
   /** finishOk is "Tudo certo": the job goes to Pronto. */
   function finishOk(job: ProductionJob): Promise<boolean> {
-    return move(job, () => finishJob(api, job.orderItemId, { check: 'ok', version: job.version }), (result) => movedMessage(result.name, null))
+    return move(job, () => finishJob(api, job.orderItemId, { check: 'ok', version: job.version }), () => movedMessage(job.name, null))
   }
 
   /** defectError is the message under "O que houve?" when "Voltar para {primeira etapa}" was pressed with no note. */
@@ -239,7 +240,7 @@ export const useProducaoStore = defineStore('producao', () => {
       defectError.value = defectNoteMessage(job.name)
       return false
     }
-    return move(job, () => finishJob(api, job.orderItemId, { check: 'defective', note: text, version: job.version }), (result) => backMessage(result.name, result.stage?.name ?? firstStage()))
+    return move(job, () => finishJob(api, job.orderItemId, { check: 'defective', note: text, version: job.version }), (result) => backMessage(job.name, result.stage?.name ?? firstStage()))
   }
 
   // ---- Responsável ----
@@ -249,18 +250,18 @@ export const useProducaoStore = defineStore('producao', () => {
     return move(
       job,
       () => assignJob(api, job.orderItemId, member?.userId ?? null, job.version),
-      (result) => (member === null ? unassignedMessage(result.name) : assignedMessage(member.name, result.name)),
+      () => (member === null ? unassignedMessage(job.name) : assignedMessage(member.name, job.name)),
     )
   }
 
   /** take is "Pegar", for a Funcionário. */
   function take(job: ProductionJob): Promise<boolean> {
-    return move(job, () => takeJob(api, job.orderItemId, job.version), (result) => tookMessage(result.name))
+    return move(job, () => takeJob(api, job.orderItemId, job.version), () => tookMessage(job.name))
   }
 
   /** drop is "Largar", for the responsável. */
   function drop(job: ProductionJob): Promise<boolean> {
-    return move(job, () => dropJob(api, job.orderItemId, job.version), (result) => droppedMessage(result.name))
+    return move(job, () => dropJob(api, job.orderItemId, job.version), () => droppedMessage(job.name))
   }
 
   const team = shallowRef<Member[]>([])

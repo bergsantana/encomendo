@@ -4,7 +4,6 @@ import {
   getSettings,
   listStatusWorkflows,
   type ProductionStageList,
-  productionBoard,
   productionStages,
   setProductionStages,
   type StatusWorkflow,
@@ -133,18 +132,13 @@ export const useSettingsStore = defineStore('settings', () => {
 
   /**
    * stageProblem is what a refused save of the stages says. `stage_in_use`
-   * names the stage, but the API does not say which one, so the board is read
-   * to find which of the removed stages still holds a job.
+   * names the stage that still holds jobs in its `references`; if an answer
+   * ever leaves it out, the first stage the person removed stands in.
    */
-  async function stageProblem(failure: ApiError, rows: readonly StageDraft[], saved: ProductionStageList): Promise<string> {
+  function stageProblem(failure: ApiError, rows: readonly StageDraft[], saved: ProductionStageList): string {
     if (failure.code !== 'stage_in_use') return errorMessage(failure, { version_conflict: conflictMessage, invalid: fixTheFields })
-    const removed = removedStages(rows, saved)
-    const board = await productionBoard(api).catch((error: unknown) => {
-      if (!(error instanceof ApiError)) throw error
-      return null
-    })
-    const named = removed.find((stage) => board?.inStage.some((job) => job.stage?.id === stage.id) === true) ?? removed[0]
-    return named === undefined ? errorMessage(failure) : stageInUseMessage(named.name)
+    const name = failure.references[0]?.name ?? removedStages(rows, saved)[0]?.name
+    return name === undefined ? errorMessage(failure) : stageInUseMessage(name)
   }
 
   /** saveStages sends the rows with the list's version and resolves whether they were saved; a refusal is kept for the stage list. */
@@ -156,7 +150,7 @@ export const useSettingsStore = defineStore('settings', () => {
       if (!(failure instanceof ApiError)) throw failure
       stagesConflict.value = failure.code === 'version_conflict'
       stageIssues.value = issuesFromFields(issuesByField(failure))
-      stagesError.value = await stageProblem(failure, rows, saved)
+      stagesError.value = stageProblem(failure, rows, saved)
       return false
     }
   }

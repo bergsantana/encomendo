@@ -1,4 +1,4 @@
-import type { Member, ProductionBoard, ProductionJob, ProductionStage, ProductionWeeks } from '@encomendo/api'
+import type { Member, ProductionBoard, ProductionJob, ProductionJobState, ProductionStage, ProductionWeeks } from '@encomendo/api'
 import { http, HttpResponse } from 'msw'
 
 import { problem, settings } from '../catalogo/testkit'
@@ -70,6 +70,11 @@ export const estante = job({
 })
 export const banco = job({ orderItemId: id(7004), orderId: id(8004), orderNumber: 'P-0234', name: 'Banco', state: 'done', version: 5 })
 
+/** stateOf is what a move answers: where the job is and who has it, without the card (ADR 0032). */
+export function stateOf(each: ProductionJob): ProductionJobState {
+  return { orderItemId: each.orderItemId, orderId: each.orderId, state: each.state, ...(each.stage === undefined ? {} : { stage: each.stage }), assignee: each.assignee ?? null, version: each.version }
+}
+
 export const team: Member[] = [
   { userId: meId, name: 'Ana Souza', email: 'ana@altarpm.com.br', role: 'owner', joinedAt: '2026-01-01T10:00:00Z' },
   { userId: id(6002), name: 'Bruno Lima', email: 'bruno@altarpm.com.br', role: 'staff', joinedAt: '2026-01-02T10:00:00Z' },
@@ -136,7 +141,7 @@ export function serve(backend: Backend = {}) {
       const refusal = change(target, body)
       if (refusal !== null) return refusal
       target.version += 1
-      return HttpResponse.json(target)
+      return HttpResponse.json(stateOf(target))
     })
   }
 
