@@ -49,6 +49,7 @@ type ToBuyItem struct {
 	Choices       []PurchaseChoice   `json:"choices"`
 	ArrivalLimit  shared.CivilDate   `json:"arrivalLimit"`
 	Replacement   bool               `json:"replacement"`
+	OutOfStock    bool               `json:"outOfStock"`
 	Cost          *shared.Money      `json:"cost,omitempty"`
 }
 
@@ -110,6 +111,7 @@ func NewToBuy(v apppurchasing.ToBuyView, sees bool) ToBuy {
 			it := ToBuyItem{
 				OrderID: i.Order, OrderNumber: i.OrderNumber, OrderItemID: i.OrderItem, CatalogItemID: i.CatalogItem, Name: i.Name,
 				Quantity: i.Quantity, Choices: newChoices(i.Choices), ArrivalLimit: i.ArrivalLimit, Replacement: i.Replacement,
+				OutOfStock: i.OutOfStock,
 			}
 			if sees {
 				it.Cost = i.Cost
@@ -389,6 +391,7 @@ type ToStock struct {
 	StockItemID shared.StockItemID `json:"stockItemId"`
 	Name        string             `json:"name"`
 	Quantity    int                `json:"quantity"`
+	Kept        bool               `json:"kept"`
 }
 
 // Receipt is the Receipt schema.
@@ -413,7 +416,7 @@ func NewReceipt(v apppurchasing.ReceiptView) Receipt {
 		out.RestockEntries = append(out.RestockEntries, ReceiptRestockEntry{LineID: e.Line, StockItemID: e.StockItem, Name: e.Name, Check: e.Check})
 	}
 	for _, s := range v.ToStock {
-		out.ToStock = append(out.ToStock, ToStock{StockItemID: s.StockItem, Name: s.Name, Quantity: s.Quantity})
+		out.ToStock = append(out.ToStock, ToStock{StockItemID: s.StockItem, Name: s.Name, Quantity: s.Quantity, Kept: s.Kept})
 	}
 	for _, e := range v.Entries {
 		out.Entries = append(out.Entries, ReceiptEntry{

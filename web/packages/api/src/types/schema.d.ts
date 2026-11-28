@@ -3818,6 +3818,8 @@ export interface components {
             arrivalLimit: components["schemas"]["CivilDate"];
             /** @description "Reposição": the item was received defective and is bought again. */
             replacement: boolean;
+            /** @description "Sem estoque" next to its order: a stock item the stock could not hold when the order was released, so it is bought whole (ADR 0032). */
+            outOfStock: boolean;
             /** @description Unit cost at order time. The owner's only; absent for every other role. */
             cost?: components["schemas"]["Money"];
         };
@@ -4046,6 +4048,8 @@ export interface components {
                 stockItemId: components["schemas"]["Uuid"];
                 name: string;
                 quantity: number;
+                /** @description True for the units of a line kept with "Guardar no estoque" ("{qtd}× {item} guardado no estoque."), false for a restock line's ("{qtd}× {item} entrou no estoque."). A replay of the receipt leaves kept lines out. */
+                kept: boolean;
             }[];
             /** @description Orders whose every item has now arrived and been checked. */
             completedOrders: components["schemas"]["OrderRef"][];

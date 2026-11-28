@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
+	"github.com/bergsantana/encomendo/backend/internal/app/purchasing/fake"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -665,7 +667,7 @@ func TestReceive_KeepInStock(t *testing.T) {
 		if len(got) != 1 || got[0].Quantity != 2 || got[0].CatalogItem != w.catalog["Banco de couro"] || got[0].Ref != "C-0001" {
 			t.Fatalf("stock receipts = %+v, want the line's 2 units from C-0001", got)
 		}
-		if len(v.ToStock) != 1 || v.ToStock[0].Quantity != 2 || v.ToStock[0].Name != "Banco de couro" || len(v.Entries) != 1 {
+		if len(v.ToStock) != 1 || v.ToStock[0].Quantity != 2 || v.ToStock[0].Name != "Banco de couro" || !v.ToStock[0].Kept || len(v.Entries) != 1 {
 			t.Errorf("view = %+v", v)
 		}
 		if w.items.Moves() != 1 { // only the send: the cancelled order's item was never moved
@@ -777,5 +779,34 @@ func TestRemoveRestockLine_OfAnotherStoreIsNotFound(t *testing.T) {
 	}
 	if got := pendingOf(t, w); len(got) != 1 {
 		t.Errorf("the line is gone: %+v", got)
+	}
+}
+
+// TestToBuy_MarksAShortStockItem: a stock item the stock could not hold is
+// "Sem estoque" next to its order; a plain bought item is not.
+func TestToBuy_MarksAShortStockItem(t *testing.T) {
+	w := newWorld(t)
+	short, plain := shared.OrderItemID(w.ids.NewID()), shared.OrderItemID(w.ids.NewID())
+	id := shared.OrderID(w.ids.NewID())
+	w.items.AddOrder(apppurchasing.OrderFacts{Order: id, Number: "P-0231", ArrivalLimit: w.today.AddDays(17)}, true,
+		fake.Item{Mode: catalog.ModeStock, Stock: order.StockOutOfStock, CatalogItem: shared.ItemID(w.ids.NewID()),
+			Facts: apppurchasing.OrderItemFacts{Item: short, Status: order.ItemToBuy, Name: "Dobradiça", Quantity: 2,
+				Supplier: w.supplier.ID, SupplierName: w.supplier.Name}},
+		fake.Item{CatalogItem: shared.ItemID(w.ids.NewID()),
+			Facts: apppurchasing.OrderItemFacts{Item: plain, Bought: true, Status: order.ItemToBuy, Name: "Banco de couro", Quantity: 1,
+				Supplier: w.supplier.ID, SupplierName: w.supplier.Name}},
+	)
+	v, err := w.svc.ToBuy(w.ctx(w.admin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[shared.OrderItemID]bool{}
+	for _, s := range v.Suppliers {
+		for _, it := range s.Items {
+			got[it.OrderItem] = it.OutOfStock
+		}
+	}
+	if len(got) != 2 || !got[short] || got[plain] {
+		t.Errorf("Sem estoque = %v, want only the short stock item", got)
 	}
 }

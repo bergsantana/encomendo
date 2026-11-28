@@ -173,8 +173,8 @@ func TestInventory_ShortItemGoesToCompras(t *testing.T) {
 	}
 	group := toBuyOf(t, s, firstSupplierID(t, s))
 	row := group["items"].([]any)[0].(map[string]any)
-	if row["orderItemId"] != it["id"] || row["quantity"] != float64(5) {
-		t.Errorf("A comprar row = %v, want the 5 units of the item", row)
+	if row["orderItemId"] != it["id"] || row["quantity"] != float64(5) || row["outOfStock"] != true {
+		t.Errorf("A comprar row = %v, want the 5 units of the item, Sem estoque", row)
 	}
 
 	// With the units counted in, a new order holds them again.

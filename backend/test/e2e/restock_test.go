@@ -83,8 +83,8 @@ func TestInventory_RestockReceivedIntoStock(t *testing.T) {
 	receipt := must(t, callWith(t, "POST", base+"/receipts",
 		map[string]any{"entries": []any{map[string]any{"lineId": line, "check": "ok"}}},
 		token, map[string]string{"Idempotency-Key": unique("receipt")}), 201, "receive ok")
-	if to, _ := receipt.Body["toStock"].([]any); len(to) != 1 || to[0].(map[string]any)["quantity"] != float64(6) {
-		t.Fatalf("receipt = %v, want 6 units to the stock", receipt.Body)
+	if to, _ := receipt.Body["toStock"].([]any); len(to) != 1 || to[0].(map[string]any)["quantity"] != float64(6) || to[0].(map[string]any)["kept"] != false {
+		t.Fatalf("receipt = %v, want 6 units of the restock line to the stock", receipt.Body)
 	}
 	got := s.stockOf(t, item)
 	if got["onHand"] != float64(8) || got["low"] != false {
@@ -145,8 +145,8 @@ func TestInventory_KeepInStockAfterACancelledOrder(t *testing.T) {
 	receipt := must(t, callWith(t, "POST", base+"/receipts",
 		map[string]any{"entries": []any{map[string]any{"lineId": row["lineId"], "check": "ok", "keepInStock": true}}},
 		token, map[string]string{"Idempotency-Key": unique("receipt")}), 201, "receive and keep in stock")
-	if to, _ := receipt.Body["toStock"].([]any); len(to) != 1 || to[0].(map[string]any)["quantity"] != float64(2) {
-		t.Fatalf("receipt = %v, want 2 units to the stock", receipt.Body)
+	if to, _ := receipt.Body["toStock"].([]any); len(to) != 1 || to[0].(map[string]any)["quantity"] != float64(2) || to[0].(map[string]any)["kept"] != true {
+		t.Fatalf("receipt = %v, want 2 kept units to the stock", receipt.Body)
 	}
 	if got := s.stockOf(t, item); got["onHand"] != float64(2) {
 		t.Errorf("stock after keeping the units = %v, want 2 on hand", got)

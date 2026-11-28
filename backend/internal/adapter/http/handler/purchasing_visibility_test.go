@@ -462,3 +462,23 @@ func TestPurchasingDTOs_NotInClientTypes(t *testing.T) {
 		}
 	}
 }
+
+// TestPurchasingDTOs_CarryTheStockFlags: "Sem estoque" in A comprar and the
+// kept units of a receipt reach the JSON (ADR 0032).
+func TestPurchasingDTOs_CarryTheStockFlags(t *testing.T) {
+	t.Parallel()
+	tb := puToBuyView(false)
+	tb.Suppliers[0].Items[0].OutOfStock = true
+	raw, err := json.Marshal(dto.NewToBuy(tb, false))
+	if err != nil || !strings.Contains(string(raw), `"outOfStock":true`) {
+		t.Errorf("A comprar = %s, %v; want outOfStock true", raw, err)
+	}
+	r := apppurchasing.ReceiptView{ToStock: []apppurchasing.ToStockView{
+		{StockItem: stStockItem, Name: "Capacete", Quantity: 6},
+		{StockItem: stStockItem, Name: "Capacete", Quantity: 1, Kept: true},
+	}}
+	raw, err = json.Marshal(dto.NewReceipt(r))
+	if err != nil || !strings.Contains(string(raw), `"quantity":6,"kept":false`) || !strings.Contains(string(raw), `"quantity":1,"kept":true`) {
+		t.Errorf("receipt = %s, %v; want each unit's kept flag", raw, err)
+	}
+}

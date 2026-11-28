@@ -38,11 +38,11 @@ func TestFakeOrderItems_Contract(t *testing.T) {
 				}})
 			return o, it
 		}
-		reserved := func(t *testing.T) (shared.OrderID, shared.OrderItemID) {
+		stocked := func(state order.StockState) (shared.OrderID, shared.OrderItemID) {
 			n++
 			o, it := shared.OrderID(ids.NewID()), shared.OrderItemID(ids.NewID())
 			items.AddOrder(apppurchasing.OrderFacts{Order: o, Number: order.Number(n).String(), ArrivalLimit: today.AddDays(17)}, true,
-				fake.Item{CatalogItem: shared.ItemID(ids.NewID()), Mode: catalog.ModeStock, Stock: order.StockReserved,
+				fake.Item{CatalogItem: shared.ItemID(ids.NewID()), Mode: catalog.ModeStock, Stock: state,
 					Facts: apppurchasing.OrderItemFacts{
 						Item: it, Status: order.ItemToBuy, Name: "Dobradiça", Quantity: 1,
 						Supplier: shared.SupplierID(ids.NewID()), SupplierName: "Ferragens Sul", Expected: today,
@@ -50,7 +50,9 @@ func TestFakeOrderItems_Contract(t *testing.T) {
 			return o, it
 		}
 		return OrderItemsHarness{
-			Items: items, Ctx: context.Background(), Today: today, Reserved: reserved,
+			Items: items, Ctx: context.Background(), Today: today,
+			Reserved: func(*testing.T) (shared.OrderID, shared.OrderItemID) { return stocked(order.StockReserved) },
+			Short:    func(*testing.T) (shared.OrderID, shared.OrderItemID) { return stocked(order.StockOutOfStock) },
 			Released: func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return add(t, true) },
 			Draft:    func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return add(t, false) },
 			Cancel:   func(_ *testing.T, id shared.OrderID) { items.Cancel(id) },
@@ -88,6 +90,9 @@ func TestInprocOrderItems_Contract(t *testing.T) {
 		cat.AddItem(orderfake.CatalogItem{ID: dobradica, Name: "Dobradiça", Mode: catalog.ModeStock, Price: testkit.BRL(t, 5_000),
 			LeadDays: 10, Sourcing: order.Sourcing{Supplier: shared.SupplierID(ids.NewID()), SupplierName: "Ferragens Sul"}})
 		stock.Stock(dobradica, nil, 50)
+		parafuso := shared.ItemID(ids.NewID()) // a stock item with none on the shelf
+		cat.AddItem(orderfake.CatalogItem{ID: parafuso, Name: "Parafuso", Mode: catalog.ModeStock, Price: testkit.BRL(t, 500),
+			LeadDays: 5, Sourcing: order.Sourcing{Supplier: shared.SupplierID(ids.NewID()), SupplierName: "Ferragens Sul"}})
 		customer := apporder.CustomerFacts{ID: shared.CustomerID(ids.NewID()), Name: "João Pereira", Phone: "5592981234567"}
 		customers.Add(customer)
 		as := func(t *testing.T, role shared.Role) context.Context {
@@ -117,6 +122,7 @@ func TestInprocOrderItems_Contract(t *testing.T) {
 			Released: func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return create(t, true, banco) },
 			Draft:    func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return create(t, false, banco) },
 			Reserved: func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return create(t, true, dobradica) },
+			Short:    func(t *testing.T) (shared.OrderID, shared.OrderItemID) { return create(t, true, parafuso) },
 			Cancel: func(t *testing.T, id shared.OrderID) {
 				v, err := svc.Get(ctx, id)
 				if err != nil {

@@ -126,8 +126,8 @@ func TestStock_ShortItemIsBoughtWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(buy.Items) != 1 || buy.Items[0].Item != it.ID {
-		t.Errorf("A comprar = %+v, want the short item", buy.Items)
+	if len(buy.Items) != 1 || buy.Items[0].Item != it.ID || !buy.Items[0].OutOfStock {
+		t.Errorf("A comprar = %+v, want the short item, Sem estoque", buy.Items)
 	}
 }
 

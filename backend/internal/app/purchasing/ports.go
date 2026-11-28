@@ -51,6 +51,7 @@ type ToBuyItem struct {
 	SupplierName string
 	ArrivalLimit shared.CivilDate
 	Cost         *shared.Money
+	OutOfStock   bool // "Sem estoque": a stock item bought because the stock was short
 }
 
 // OrderFacts is one order as purchasing needs it now.
