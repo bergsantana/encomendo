@@ -4,15 +4,14 @@ import { mockProducao } from './producao-mock'
 import { openMenu } from './support'
 
 // Produção at desktop size, against `vite preview` with the API mocked
-// (e2e/producao-mock.ts, written from docs/api/openapi.yaml): the backend does
-// not serve the production endpoints until step 6.11, so this spec runs in CI
-// with no stack. The phone sizes are in phone-producao.mock.spec.ts.
+// (e2e/producao-mock.ts, written from docs/api/openapi.yaml), so this spec runs
+// in CI with no stack; producao.spec.ts runs the flow against the real stack. The phone sizes are in phone-producao.mock.spec.ts.
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
 const mesa = 'Mesa de jantar com um nome bem comprido de proposito'
 
 test.describe('Produção with the API mocked', () => {
-  test.skip(realStack, 'runs only against `vite preview`: the real server does not serve Produção yet')
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs (producao.spec.ts, phone-estoque-producao.spec.ts)')
 
   test('the Dono finds Produção in the menu and reads the board, every column side by side', async ({ page }) => {
     await mockProducao(page, 'owner')

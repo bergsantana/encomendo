@@ -71,7 +71,7 @@ test.describe('Produção against the real stack', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
     // On the order screen the item is Na fila, and the board drives it: no move buttons, a way into Produção.
     const itemRow = page.getByRole('row', { name: new RegExp(mesa) })
-    await expect(itemRow.getByText('Planejado', { exact: true })).toBeVisible()
+    await expect(itemRow.getByText('Na fila', { exact: true })).toBeVisible()
     await expect(itemRow.getByText('Produção própria')).toBeVisible()
     await expect(page.getByRole('button', { name: /^Iniciar produção/ })).toHaveCount(0)
 
@@ -110,10 +110,10 @@ test.describe('Produção against the real stack', () => {
     const corte = page.locator('section.column', { has: page.getByRole('heading', { name: /^Corte/ }) })
     await expect(corte.getByRole('article', { name: `2× ${mesa}` })).toBeVisible()
 
-    // Started, the units still count this week; the job is no longer in the plan of the weeks to come.
+    // Started, the units still count this week and the week still lists the job.
     await page.getByRole('tab', { name: 'Semanas' }).click()
     await expect(page.getByText('2 de 5 unidades').first()).toBeVisible()
-    await expect(page.getByText(`2× ${mesa} · P-0001`)).toHaveCount(0)
+    await expect(page.getByText(`2× ${mesa} · P-0001`)).toBeVisible()
     await page.getByRole('tab', { name: 'Quadro' }).click()
 
     // The order screen shows the stage the board put the item in.

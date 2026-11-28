@@ -2,10 +2,10 @@ import type { Page, Route } from '@playwright/test'
 
 // The API of Produção for the specs that run against `vite preview`, with no
 // backend (producao.mock.spec.ts and phone-producao.mock.spec.ts). The
-// answers are written from docs/api/openapi.yaml, tag `production`, which the
-// server does not serve yet (x-unserved). A small board is kept in memory so a
-// move shows in the next read, and a stale `version` is refused as the API
-// will refuse it.
+// answers are written from docs/api/openapi.yaml, tag `production`. A small
+// board is kept in memory so a move shows in the next read, and a stale
+// `version` is refused as the API refuses it. The real server is covered by
+// producao.spec.ts and phone-estoque-producao.spec.ts.
 
 const id = (n: number) => `0190f3c4-5e1a-7b2c-8d3e-${String(n).padStart(12, '0')}`
 const store = { id: id(0), name: 'Alta RPM', slug: 'altarpm' }

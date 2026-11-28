@@ -5,8 +5,9 @@ import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from 
 
 // Estoque at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. Like estoque.mock.spec.ts it runs
-// against `vite preview` with the API mocked (e2e/estoque-mock.ts), because the
-// server does not serve the inventory endpoints until step 6.11. Every screen
+// against `vite preview` with the API mocked (e2e/estoque-mock.ts), so it needs
+// no stack; phone-estoque-producao.spec.ts runs the same sizes against the real
+// stack. Every screen
 // must fit the width, every control a thumb hits must be 48 px tall (56 px in
 // Contagem, the workshop screen), the sheets are full-screen with their buttons
 // on screen, and the table is a list of cards.
@@ -15,7 +16,7 @@ const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE
 const camiseta = 'Camiseta com um nome bem comprido de proposito'
 
 test.describe('Estoque at phone size, with the API mocked', () => {
-  test.skip(realStack, 'runs only against `vite preview`: the real server does not serve Estoque yet')
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs (estoque.spec.ts, phone-estoque-producao.spec.ts)')
 
   test('the menu drawer leads to Estoque, and Itens are cards that fit the screen', async ({ page }) => {
     await mockEstoque(page, 'admin')

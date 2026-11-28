@@ -2,9 +2,9 @@ import type { Page, Route } from '@playwright/test'
 
 // The API of Estoque for the specs that run against `vite preview`, with no
 // backend (estoque.mock.spec.ts and phone-estoque.mock.spec.ts). The answers
-// are written from docs/api/openapi.yaml, tag `inventory`, which the server
-// does not serve yet (x-unserved). A small stock is kept in memory so a write
-// shows in the next read.
+// are written from docs/api/openapi.yaml, tag `inventory`. A small stock is
+// kept in memory so a write shows in the next read. The real server is covered
+// by estoque.spec.ts and phone-estoque-producao.spec.ts.
 
 const id = (n: number) => `0190f3c4-5e1a-7b2c-8d3e-${String(n).padStart(12, '0')}`
 const store = { id: id(0), name: 'Alta RPM', slug: 'altarpm' }
