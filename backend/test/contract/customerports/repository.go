@@ -164,7 +164,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("another store's customers are invisible", func(t *testing.T) { otherTenant(t, newHarness(t)) })
 	t.Run("a search never finds another store's customer", func(t *testing.T) { searchStaysInStore(t, newHarness(t)) })
 	t.Run("rows cannot be written into another store", func(t *testing.T) { writesStayInScope(t, newHarness(t)) })
-	t.Run("a scope with no user still sees the store", func(t *testing.T) { noUserScope(t, newHarness(t)) })
+	t.Run("a scope with no user sees no customer", func(t *testing.T) { noUserScope(t, newHarness(t)) })
 	t.Run("needs a transaction", func(t *testing.T) { needsTx(t, newHarness(t)) })
 }
 
@@ -764,21 +764,20 @@ func writesStayInScope(t *testing.T, h Harness) {
 	})
 }
 
-// noUserScope: customers are tenant data, not staff-only data. A scope with
-// a tenant and no user (a store page request, milestone 7) still reads and
-// writes them, which the order created on the store page needs.
+// noUserScope: customers are staff data (0021, ADR 0033). A scope with a
+// tenant and no user (a store page request, an invitation) reads none of
+// them; the store page finds its customer through store_customer only.
 func noUserScope(t *testing.T, h Harness) {
 	tn := h.newTenant(t)
 	c := h.add(t, tn, "Alfa", h.address("Casa"))
 	noUser := appshared.Scope{TenantID: tn.id}
 	h.in(t, noUser, func(ctx context.Context) error {
-		got, err := h.Customers.ByID(ctx, tn.id, c.ID())
-		if err != nil || len(got.Addresses()) != 1 {
-			t.Errorf("ByID with no user: %+v, %v; want the customer and its address", got, err)
+		if got, err := h.Customers.ByID(ctx, tn.id, c.ID()); !errors.Is(err, customer.ErrNotFound) {
+			t.Errorf("ByID with no user: %+v, %v; want customer.ErrNotFound", got, err)
 		}
 		p, err := h.Customers.List(ctx, tn.id, appcustomer.ListFilter{}, page(t, "", 10))
-		if err != nil || len(p.Items) != 1 {
-			t.Errorf("List with no user = %v, %v; want the customer", names(p), err)
+		if err != nil || len(p.Items) != 0 {
+			t.Errorf("List with no user = %v, %v; want none", names(p), err)
 		}
 		return nil
 	})

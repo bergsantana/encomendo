@@ -47,7 +47,7 @@ func openApp(t *testing.T, maxConns int) *DB {
 	return db
 }
 
-type settings struct{ tenant, user, client, system string }
+type settings struct{ tenant, user, client, system, store string }
 
 func readSettings(ctx context.Context, t *testing.T) settings {
 	t.Helper()
@@ -57,8 +57,9 @@ func readSettings(ctx context.Context, t *testing.T) settings {
 	}
 	var s settings
 	row := db.Raw(`SELECT current_setting('app.tenant_id', true), current_setting('app.user_id', true),
-		current_setting('app.client_account_id', true), current_setting('app.system', true)`).Row()
-	if err := row.Scan(&s.tenant, &s.user, &s.client, &s.system); err != nil {
+		current_setting('app.client_account_id', true), current_setting('app.system', true),
+		current_setting('app.store', true)`).Row()
+	if err := row.Scan(&s.tenant, &s.user, &s.client, &s.system, &s.store); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -72,15 +73,18 @@ func TestTxManager_SetsEveryScopeSettingOnEveryTransaction(t *testing.T) {
 		scope appshared.Scope
 		want  settings
 	}{
-		"staff in a store": {appshared.Scope{TenantID: tenant, UserID: user}, settings{tenant.String(), user.String(), "", ""}},
-		"user only":        {appshared.Scope{UserID: user}, settings{"", user.String(), "", ""}},
-		"client account":   {appshared.Scope{ClientAccountID: account}, settings{"", "", account.String(), ""}},
-		"zero scope":       {appshared.Scope{}, settings{"", "", "", ""}},
+		"staff in a store": {appshared.Scope{TenantID: tenant, UserID: user}, settings{tenant.String(), user.String(), "", "", ""}},
+		"user only":        {appshared.Scope{UserID: user}, settings{"", user.String(), "", "", ""}},
+		"client account":   {appshared.Scope{ClientAccountID: account}, settings{"", "", account.String(), "", ""}},
+		"zero scope":       {appshared.Scope{}, settings{"", "", "", "", ""}},
 		// The worker's scope (ADR 0032): app.system is on only here, and any
 		// case that runs after it on the same connection proves it does not
 		// stay on.
-		"system in a store": {appshared.Scope{TenantID: tenant, System: true}, settings{tenant.String(), "", "", "on"}},
-		"store page":        {appshared.Scope{TenantID: tenant}, settings{tenant.String(), "", "", ""}},
+		"system in a store": {appshared.Scope{TenantID: tenant, System: true}, settings{tenant.String(), "", "", "on", ""}},
+		// The store page (ADR 0033) is marked; an invitation's scope, a
+		// tenant and no user, is not.
+		"store page": {appshared.Scope{TenantID: tenant, Store: true}, settings{tenant.String(), "", "", "", "on"}},
+		"invitation": {appshared.Scope{TenantID: tenant}, settings{tenant.String(), "", "", "", ""}},
 	}
 	// One connection, so each case also proves the previous one's settings
 	// did not leak into it.
@@ -94,6 +98,42 @@ func TestTxManager_SetsEveryScopeSettingOnEveryTransaction(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestTx_SetsAppStore: app.store is on exactly in a store page scope, so
+// current_is_store (0021) fences that scope alone, and a pooled connection
+// that served the store page forgets it in its next transaction.
+func TestTx_SetsAppStore(t *testing.T) {
+	t.Parallel()
+	tenant := shared.TenantID(pgtest.NewID())
+	tx := NewTxManager(openApp(t, 1)) // one connection: each case reuses the last one's
+	for _, c := range []struct {
+		scope appshared.Scope
+		want  bool
+	}{
+		{appshared.Scope{TenantID: tenant, Store: true}, true},
+		{appshared.Scope{TenantID: tenant}, false},
+		{appshared.Scope{TenantID: tenant, Store: true}, true},
+		{appshared.Scope{}, false},
+	} {
+		err := tx.WithinTx(appshared.WithScope(t.Context(), c.scope), func(ctx context.Context) error {
+			db, err := conn(ctx)
+			if err != nil {
+				return err
+			}
+			var on bool
+			if err := db.Raw(`SELECT current_is_store()`).Row().Scan(&on); err != nil {
+				return err
+			}
+			if on != c.want {
+				t.Errorf("scope %+v: current_is_store() = %v, want %v", c.scope, on, c.want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("scope %+v: %v", c.scope, err)
 		}
 	}
 }

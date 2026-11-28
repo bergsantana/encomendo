@@ -68,6 +68,24 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exe
 
 The second command asks for the password twice: type the one in `deploy/.env.prod`. psql hashes it before sending, so it never reaches the server's log. The role is created without one first for the same reason. If `CREATE ROLE` says the role already exists, skip to the second command. A local development volume made before milestone 6 needs the same, or `make dev-down` with its volume removed.
 
+### The store page functions' role
+
+Milestone 7 adds `encomendo_store_fn`, a role nobody logs in as (ADR 0033). It owns the store page's `SECURITY DEFINER` functions and the client views of migration `0021_store_orders`, and holds only the column grants they need. `encomendo_owner` is granted it `WITH INHERIT FALSE`: migrations can hand it objects, but the owner never acts with its grants.
+
+A new data volume gets it from `init-prod.sh`. A database created before milestone 7 needs it once, by hand, **before** deploying the release with `0021`, or `migrate` stops there:
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_store_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_store_fn TO encomendo_owner WITH INHERIT FALSE;
+SQL
+```
+
+It has no password. If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before milestone 7 needs the same, or `make dev-down` with its volume removed.
+
+`0021` also refuses the store addresses milestone 7 reserves (`domain/tenancy` `ReservedSlugs`, such as `loja`, `blog` or `login`). If a store already has one, `migrate` stops at `0021`; rename that store's slug first.
+
 ### Client addresses and IPv6
 
 The API trusts `X-Forwarded-For` only from Caddy and nginx, by their fixed addresses on the compose network (`172.30.0.10` and `.11`, `fd00:30::10` and `::11`; ADR 0021). The production network has IPv6 on, so an IPv6 client reaches Caddy with its own address. Otherwise Docker's userland proxy would hand Caddy the bridge gateway's address for every IPv6 client, and they would all share one rate-limit key.
