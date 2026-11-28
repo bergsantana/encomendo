@@ -77,39 +77,76 @@ func (s *Service) SwitchTenant(ctx context.Context, in SwitchTenantInput) (AuthR
 type rotation struct {
 	reused bool
 	jtis   []shared.ID // to denylist after a reuse
-	sess   session
+}
+
+// rotationKind is what one audience's rotation needs besides the lock
+// protocol, which both audiences share (ADR 0013, ADR 0033).
+type rotationKind struct {
+	aud shared.Audience
+	// scope is the RLS scope of the locked transaction.
+	scope func(ctx context.Context, fam identity.RefreshFamily) context.Context
+	// prepare reads what the new session needs, once, under the family's
+	// lock and before anything rotates, and returns the store the new token
+	// is for. An error refuses the call and leaves the token as it was.
+	prepare func(ctx context.Context, fam identity.RefreshFamily, tok identity.RefreshToken) (shared.TenantID, error)
 }
 
 func (s *Service) rotate(ctx context.Context, presented string, pick pickStore) (AuthResult, error) {
-	found, fam, err := s.findRefreshToken(ctx, presented)
+	var sess session
+	kind := rotationKind{
+		aud:   shared.AudienceBackoffice,
+		scope: func(ctx context.Context, fam identity.RefreshFamily) context.Context { return userScope(ctx, fam.User) },
+		prepare: func(ctx context.Context, fam identity.RefreshFamily, tok identity.RefreshToken) (shared.TenantID, error) {
+			read, err := s.sessionOf(ctx, fam.User, tok.Tenant, pick)
+			if err != nil {
+				return shared.TenantID{}, err
+			}
+			sess = read
+			return read.selected.Tenant.ID, nil
+		},
+	}
+	fresh, now, err := s.rotateFamily(ctx, presented, kind)
 	if err != nil {
 		return AuthResult{}, err
+	}
+	return s.issue(ctx, sess, fresh, now)
+}
+
+// rotateFamily runs the lock protocol for a token of kind's audience and
+// returns the token it stored and the time it used. A reuse revokes the
+// family, denylists its recent access tokens and is
+// shared.ErrUnauthenticated.
+func (s *Service) rotateFamily(ctx context.Context, presented string, kind rotationKind) (freshToken, time.Time, error) {
+	found, fam, err := s.findRefreshToken(ctx, kind.aud, presented)
+	if err != nil {
+		return freshToken{}, time.Time{}, err
 	}
 	fresh, err := s.drawToken(ctx)
 	if err != nil {
-		return AuthResult{}, err
+		return freshToken{}, time.Time{}, err
 	}
 	now := s.clock.Now()
 	var r rotation
-	err = s.tx.WithinTx(userScope(ctx, fam.User), func(ctx context.Context) error {
+	err = s.tx.WithinTx(kind.scope(ctx, fam), func(ctx context.Context) error {
 		var err error
-		r, err = s.rotateLocked(ctx, found.ID, fam.ID, pick, fresh, now)
+		r, err = s.rotateLocked(ctx, found.ID, fam.ID, kind, fresh, now)
 		return err
 	})
 	if err != nil {
-		return AuthResult{}, err
+		return freshToken{}, time.Time{}, err
 	}
 	if r.reused {
 		s.deny(ctx, r.jtis, now)
-		return AuthResult{}, fmt.Errorf("refresh token reused; family revoked: %w", shared.ErrUnauthenticated)
+		return freshToken{}, time.Time{}, fmt.Errorf("refresh token reused; family revoked: %w", shared.ErrUnauthenticated)
 	}
-	return s.issue(ctx, r.sess, fresh, now)
+	return fresh, now, nil
 }
 
-// findRefreshToken is the protocol's first read: the token and its family,
-// possibly stale. Only a malformed or unknown token is
-// shared.ErrUnauthenticated.
-func (s *Service) findRefreshToken(ctx context.Context, presented string) (identity.RefreshToken, identity.RefreshFamily, error) {
+// findRefreshToken is the protocol's first read: the token of audience aud
+// and its family, possibly stale. A malformed or unknown token, or one whose
+// family is not of aud, is shared.ErrUnauthenticated, before anything is
+// written (security review of PR B).
+func (s *Service) findRefreshToken(ctx context.Context, aud shared.Audience, presented string) (identity.RefreshToken, identity.RefreshFamily, error) {
 	secret, err := shared.ParseSecret(presented)
 	if err != nil {
 		return identity.RefreshToken{}, identity.RefreshFamily{}, fmt.Errorf("malformed refresh token: %w", shared.ErrUnauthenticated)
@@ -118,33 +155,47 @@ func (s *Service) findRefreshToken(ctx context.Context, presented string) (ident
 	var fam identity.RefreshFamily
 	err = s.tx.WithinTx(publicScope(ctx), func(ctx context.Context) error {
 		var err error
-		tok, fam, err = s.refresh.RefreshTokenByHash(ctx, secret.Hash())
+		tok, fam, err = s.refresh.RefreshTokenByHash(ctx, aud, secret.Hash())
 		if errors.Is(err, shared.ErrNotFound) {
 			return fmt.Errorf("unknown refresh token: %w", shared.ErrUnauthenticated)
 		}
 		if err != nil {
 			return fmt.Errorf("find refresh token: %w", err)
 		}
-		return nil
+		return refuseOtherAudience(fam, aud)
 	})
 	return tok, fam, err
 }
 
+// refuseOtherAudience returns shared.ErrUnauthenticated when fam is not a
+// family of aud: a client token on a staff route, the reverse, or a family
+// with no clear audience (identity.RefreshFamily.Audience).
+func refuseOtherAudience(fam identity.RefreshFamily, aud shared.Audience) error {
+	if fam.Audience() != aud {
+		return fmt.Errorf("refresh family of the %q audience on a %s route: %w", fam.Audience(), aud, shared.ErrUnauthenticated)
+	}
+	return nil
+}
+
 // rotateLocked locks the family, then decides from a fresh read of the
 // token and changes it only with conditional updates (ADR 0013). A reuse
-// returns nil with reused set, so the revoke commits.
-func (s *Service) rotateLocked(ctx context.Context, id identity.RefreshTokenID, famID identity.FamilyID, pick pickStore, fresh freshToken, now time.Time) (rotation, error) {
-	fam, err := s.refresh.LockFamily(ctx, famID)
+// returns nil with reused set, so the revoke commits. A family that is not
+// of kind's audience under the lock is refused before any write.
+func (s *Service) rotateLocked(ctx context.Context, id identity.RefreshTokenID, famID identity.FamilyID, kind rotationKind, fresh freshToken, now time.Time) (rotation, error) {
+	fam, err := s.refresh.LockFamily(ctx, kind.aud, famID)
 	if errors.Is(err, shared.ErrNotFound) {
 		return rotation{}, fmt.Errorf("refresh family gone: %w", shared.ErrUnauthenticated)
 	}
 	if err != nil {
 		return rotation{}, fmt.Errorf("lock refresh family: %w", err)
 	}
+	if err := refuseOtherAudience(fam, kind.aud); err != nil {
+		return rotation{}, err
+	}
 	if fam.Revoked() {
 		return rotation{}, fmt.Errorf("refresh family revoked: %w", shared.ErrUnauthenticated)
 	}
-	st := &rotationState{fam: fam, pick: pick, fresh: fresh, now: now}
+	st := &rotationState{fam: fam, kind: kind, fresh: fresh, now: now}
 	for range maxRotationAttempts {
 		r, done, err := s.attemptRotation(ctx, id, st)
 		if err != nil || done {
@@ -157,17 +208,19 @@ func (s *Service) rotateLocked(ctx context.Context, id identity.RefreshTokenID, 
 
 // rotationState is what the attempts of one rotation share.
 type rotationState struct {
-	fam   identity.RefreshFamily
-	pick  pickStore
-	fresh freshToken
-	now   time.Time
-	sess  *session // read once, before anything rotates (ADR 0013)
+	fam      identity.RefreshFamily
+	kind     rotationKind
+	fresh    freshToken
+	now      time.Time
+	prepared bool            // kind.prepare ran, once, before anything rotated (ADR 0013)
+	tenant   shared.TenantID // what it returned
 }
 
 // attemptRotation reads the token again, decides, and acts. done is false
 // only when the conditional update lost to another call.
 func (s *Service) attemptRotation(ctx context.Context, id identity.RefreshTokenID, st *rotationState) (rotation, bool, error) {
-	tok, succ, err := s.reread(ctx, id)
+	aud := st.kind.aud
+	tok, succ, err := s.reread(ctx, aud, id)
 	if err != nil {
 		return rotation{}, true, err
 	}
@@ -176,34 +229,34 @@ func (s *Service) attemptRotation(ctx context.Context, id identity.RefreshTokenI
 	case identity.UseRefused:
 		return rotation{}, true, fmt.Errorf("refresh token expired: %w", shared.ErrUnauthenticated)
 	case identity.UseReuse:
-		jtis, err := s.refresh.RevokeFamily(ctx, st.fam.ID, st.now, st.now.Add(-identity.DenylistWindow))
+		jtis, err := s.refresh.RevokeFamily(ctx, aud, st.fam.ID, st.now, st.now.Add(-identity.DenylistWindow))
 		if err != nil {
 			return rotation{}, true, fmt.Errorf("revoke refresh family: %w", err)
 		}
 		return rotation{reused: true, jtis: jtis}, true, nil
 	}
-	if st.sess == nil {
-		read, err := s.sessionOf(ctx, st.fam.User, tok.Tenant, st.pick)
+	if !st.prepared {
+		tenant, err := st.kind.prepare(ctx, st.fam, tok)
 		if err != nil {
 			return rotation{}, true, err
 		}
-		st.sess = &read
+		st.prepared, st.tenant = true, tenant
 	}
-	won, err := s.claim(ctx, tok, succ, use, st.now)
+	won, err := s.claim(ctx, st, tok, succ, use)
 	if err != nil || !won {
 		return rotation{}, err != nil, err
 	}
-	if err := s.replace(ctx, tok, st.fresh, st.sess.selected.Tenant.ID, st.now); err != nil {
+	if err := s.replace(ctx, st, tok); err != nil {
 		return rotation{}, true, err
 	}
-	return rotation{sess: *st.sess}, true, nil
+	return rotation{}, true, nil
 }
 
 // reread reads the token and its successor again, under the family's lock.
 // A token gone since the first read is refused; a successor gone is no
 // successor, which UseAt treats as reuse.
-func (s *Service) reread(ctx context.Context, id identity.RefreshTokenID) (identity.RefreshToken, *identity.RefreshToken, error) {
-	tok, err := s.refresh.RefreshTokenByID(ctx, id)
+func (s *Service) reread(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID) (identity.RefreshToken, *identity.RefreshToken, error) {
+	tok, err := s.refresh.RefreshTokenByID(ctx, aud, id)
 	if errors.Is(err, shared.ErrNotFound) {
 		return identity.RefreshToken{}, nil, fmt.Errorf("refresh token gone: %w", shared.ErrUnauthenticated)
 	}
@@ -213,7 +266,7 @@ func (s *Service) reread(ctx context.Context, id identity.RefreshTokenID) (ident
 	if tok.ReplacedBy.IsZero() {
 		return tok, nil, nil
 	}
-	succ, err := s.refresh.RefreshTokenByID(ctx, tok.ReplacedBy)
+	succ, err := s.refresh.RefreshTokenByID(ctx, aud, tok.ReplacedBy)
 	if errors.Is(err, shared.ErrNotFound) {
 		return tok, nil, nil
 	}
@@ -247,32 +300,35 @@ func (s *Service) sessionOf(ctx context.Context, user shared.UserID, issued shar
 // claim makes the conditional change that settles a race: a rotation marks
 // the token used, a retry supersedes the unused successor. It reports false
 // when another call changed that row first.
-func (s *Service) claim(ctx context.Context, tok identity.RefreshToken, succ *identity.RefreshToken, use identity.Use, now time.Time) (bool, error) {
+func (s *Service) claim(ctx context.Context, st *rotationState, tok identity.RefreshToken, succ *identity.RefreshToken, use identity.Use) (bool, error) {
+	aud, now := st.kind.aud, st.now
 	if use == identity.UseRetry {
-		won, err := s.refresh.SupersedeRefreshToken(ctx, succ.ID, now)
+		won, err := s.refresh.SupersedeRefreshToken(ctx, aud, succ.ID, now)
 		if err != nil {
 			return false, fmt.Errorf("supersede refresh token: %w", err)
 		}
 		return won, nil
 	}
-	won, err := s.refresh.MarkRefreshTokenUsed(ctx, tok.ID, now)
+	won, err := s.refresh.MarkRefreshTokenUsed(ctx, aud, tok.ID, now)
 	if err != nil {
 		return false, fmt.Errorf("mark refresh token used: %w", err)
 	}
 	return won, nil
 }
 
-// replace stores the new token and points the presented one at it. The
-// successor goes in first: the key on replaced_by needs it to exist.
-func (s *Service) replace(ctx context.Context, tok identity.RefreshToken, fresh freshToken, tenant shared.TenantID, now time.Time) error {
-	next, err := fresh.in(tok.Family, tenant, now)
+// replace stores st's new token, for the store st.kind.prepare chose, and
+// points the presented one at it. The successor goes in first: the key on
+// replaced_by needs it to exist.
+func (s *Service) replace(ctx context.Context, st *rotationState, tok identity.RefreshToken) error {
+	aud := st.kind.aud
+	next, err := st.fresh.in(tok.Family, st.tenant, st.now)
 	if err != nil {
 		return err
 	}
-	if err := s.refresh.InsertRefreshToken(ctx, next); err != nil {
+	if err := s.refresh.InsertRefreshToken(ctx, aud, next); err != nil {
 		return fmt.Errorf("store refresh token: %w", err)
 	}
-	if err := s.refresh.SetSuccessor(ctx, tok.ID, next.ID); err != nil {
+	if err := s.refresh.SetSuccessor(ctx, aud, tok.ID, next.ID); err != nil {
 		return fmt.Errorf("point refresh token at its successor: %w", err)
 	}
 	return nil
@@ -280,49 +336,66 @@ func (s *Service) replace(ctx context.Context, tok identity.RefreshToken, fresh 
 
 // Logout revokes the family of the presented refresh token and denylists
 // its recent access tokens and the one sent with the call. It succeeds for a
-// missing, malformed or unknown token (the endpoint always answers 204) and
-// returns only store failures. It finishes even when the client drops the
-// connection: the user believes they are logged out.
+// missing, malformed or unknown token, and for a client account's token,
+// which it leaves alone (the endpoint always answers 204); it returns only
+// store failures. It finishes even when the client drops the connection:
+// the user believes they are logged out.
 func (s *Service) Logout(ctx context.Context, in LogoutInput) error {
+	return s.logout(ctx, shared.AudienceBackoffice, in.RefreshToken, in.AccessJTI)
+}
+
+// logout revokes the family of a refresh token of audience aud and
+// denylists its recent access tokens, plus accessJTI when it is set, on a
+// detached context.
+func (s *Service) logout(ctx context.Context, aud shared.Audience, refresh string, accessJTI shared.ID) error {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	now := s.clock.Now()
 	var jtis []shared.ID
-	if secret, err := shared.ParseSecret(in.RefreshToken); err == nil {
+	if secret, err := shared.ParseSecret(refresh); err == nil {
 		err := s.tx.WithinTx(publicScope(ctx), func(ctx context.Context) error {
 			var err error
-			jtis, err = s.revokeFamilyOf(ctx, secret.Hash(), now)
+			jtis, err = s.revokeFamilyOf(ctx, aud, secret.Hash(), now)
 			return err
 		})
 		if err != nil {
 			return err
 		}
 	}
-	if !in.AccessJTI.IsZero() {
-		jtis = append(jtis, in.AccessJTI)
+	if !accessJTI.IsZero() {
+		jtis = append(jtis, accessJTI)
 	}
 	s.deny(ctx, jtis, now)
 	return nil
 }
 
-// revokeFamilyOf locks the family of the token with hash, then revokes it.
-// The lock waits for a rotation in flight, so the token it made is revoked
-// and its access jti is among those returned (ADR 0013). An unknown token
-// revokes nothing.
-func (s *Service) revokeFamilyOf(ctx context.Context, hash shared.SecretHash, now time.Time) ([]shared.ID, error) {
-	_, fam, err := s.refresh.RefreshTokenByHash(ctx, hash)
+// revokeFamilyOf locks the family of the token of audience aud with hash,
+// then revokes it. The lock waits for a rotation in flight, so the token it
+// made is revoked and its access jti is among those returned (ADR 0013). An
+// unknown token, or one whose family is not of aud, revokes nothing: the
+// audience is checked before the write (security review of PR B).
+func (s *Service) revokeFamilyOf(ctx context.Context, aud shared.Audience, hash shared.SecretHash, now time.Time) ([]shared.ID, error) {
+	_, fam, err := s.refresh.RefreshTokenByHash(ctx, aud, hash)
 	if errors.Is(err, shared.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("find refresh token: %w", err)
 	}
-	if _, err := s.refresh.LockFamily(ctx, fam.ID); errors.Is(err, shared.ErrNotFound) {
+	if refuseOtherAudience(fam, aud) != nil {
 		return nil, nil
-	} else if err != nil {
+	}
+	locked, err := s.refresh.LockFamily(ctx, aud, fam.ID)
+	if errors.Is(err, shared.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("lock refresh family: %w", err)
 	}
-	jtis, err := s.refresh.RevokeFamily(ctx, fam.ID, now, now.Add(-identity.DenylistWindow))
+	if refuseOtherAudience(locked, aud) != nil {
+		return nil, nil
+	}
+	jtis, err := s.refresh.RevokeFamily(ctx, aud, fam.ID, now, now.Add(-identity.DenylistWindow))
 	if err != nil {
 		return nil, fmt.Errorf("revoke refresh family: %w", err)
 	}

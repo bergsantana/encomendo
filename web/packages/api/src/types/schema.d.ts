@@ -2607,13 +2607,14 @@ export interface paths {
         /**
          * "Continuar com o Google".
          * @description Served on `conta.{base}` only. The ID token must name this app, carry
-         *     the nonce from `getClientGoogleNonce` and a verified email. An email
-         *     Google does not vouch for (not `@gmail.com`, no `hd`) that already
-         *     has an account answers `409 google_needs_email_code`: a code was
-         *     sent there, and `verifyClientEmailCode` with `googleLink` finishes.
-         *     That code counts against `requestClientEmailCode`'s per-email limit;
-         *     past it, `429`. Only someone holding a valid Google ID token for the
-         *     email learns that it has an account (ADR 0033).
+         *     the nonce from `getClientGoogleNonce` and a verified email. Every
+         *     email Google does not vouch for (not `@gmail.com`, no `hd`) answers
+         *     `409 google_needs_email_code`, with or without an account: a code
+         *     was sent there, and `verifyClientEmailCode` with `googleLink`
+         *     finishes, making the account when there is none. A Google account
+         *     made on someone else's address therefore never gets that address's
+         *     account (security review of 7.6). That code counts against
+         *     `requestClientEmailCode`'s per-email limit; past it, `429`.
          */
         post: operations["loginClientWithGoogle"];
         delete?: never;
@@ -6072,9 +6073,9 @@ export interface components {
             };
         };
         /**
-         * @description `google_needs_email_code`: the account exists, and Google does not
-         *     vouch for this email. A code was sent to `email`; send it to
-         *     `verifyClientEmailCode` with `googleLink`.
+         * @description `google_needs_email_code`: Google does not vouch for this email,
+         *     whether or not it has an account. A code was sent to `email`; send it
+         *     to `verifyClientEmailCode` with `googleLink`.
          */
         GoogleNeedsEmailCode: {
             headers: {

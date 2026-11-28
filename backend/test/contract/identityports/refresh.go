@@ -47,7 +47,7 @@ func (h RefreshHarness) login(t *testing.T, user shared.UserID, created time.Tim
 		if err := h.Refresh.CreateFamily(ctx, fam); err != nil {
 			return err
 		}
-		return h.Refresh.InsertRefreshToken(ctx, tok)
+		return h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, tok)
 	})
 	return fam, tok
 }
@@ -69,7 +69,9 @@ func (h RefreshHarness) token(t *testing.T, fam identity.FamilyID, created time.
 
 func (h RefreshHarness) insert(t *testing.T, tok identity.RefreshToken) {
 	t.Helper()
-	in(t, h.Tx, func(ctx context.Context) error { return h.Refresh.InsertRefreshToken(ctx, tok) })
+	in(t, h.Tx, func(ctx context.Context) error {
+		return h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, tok)
+	})
 }
 
 // RunRefreshTokensContract checks the RefreshTokens port: tokens found by
@@ -92,18 +94,18 @@ func refreshReadBack(t *testing.T, h RefreshHarness) {
 	user := h.account(t)
 	fam, tok := h.login(t, user, h.Now)
 	in(t, h.Tx, func(ctx context.Context) error {
-		got, gotFam, err := h.Refresh.RefreshTokenByHash(ctx, tok.Hash)
+		got, gotFam, err := h.Refresh.RefreshTokenByHash(ctx, shared.AudienceBackoffice, tok.Hash)
 		if err != nil || got.ID != tok.ID || got.Tenant != h.Tenant || got.AccessJTI != tok.AccessJTI || !got.ExpiresAt.Equal(tok.ExpiresAt) || !got.CreatedAt.Equal(tok.CreatedAt) {
 			t.Errorf("by hash = %+v, %v; want %+v", got, err, tok)
 		}
 		if gotFam.ID != fam.ID || gotFam.User != user || gotFam.Revoked() {
 			t.Errorf("family = %+v", gotFam)
 		}
-		byID, err := h.Refresh.RefreshTokenByID(ctx, tok.ID)
+		byID, err := h.Refresh.RefreshTokenByID(ctx, shared.AudienceBackoffice, tok.ID)
 		if err != nil || byID.Hash != tok.Hash || !byID.UsedAt.IsZero() {
 			t.Errorf("by id = %+v, %v", byID, err)
 		}
-		locked, err := h.Refresh.LockFamily(ctx, fam.ID)
+		locked, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, fam.ID)
 		if err != nil || locked.ID != fam.ID {
 			t.Errorf("LockFamily = %+v, %v", locked, err)
 		}
@@ -117,15 +119,15 @@ func refreshConditional(t *testing.T, h RefreshHarness) {
 	at := h.Now.Add(time.Minute)
 	in(t, h.Tx, func(ctx context.Context) error {
 		for i, want := range []bool{true, false} {
-			won, err := h.Refresh.MarkRefreshTokenUsed(ctx, tok.ID, at)
+			won, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, tok.ID, at)
 			if err != nil || won != want {
 				t.Errorf("MarkRefreshTokenUsed #%d = %v, %v; want %v", i+1, won, err, want)
 			}
 		}
-		if won, err := h.Refresh.SupersedeRefreshToken(ctx, tok.ID, at); err != nil || won {
+		if won, err := h.Refresh.SupersedeRefreshToken(ctx, shared.AudienceBackoffice, tok.ID, at); err != nil || won {
 			t.Errorf("superseding a used token = %v, %v; want false", won, err)
 		}
-		got, err := h.Refresh.RefreshTokenByID(ctx, tok.ID)
+		got, err := h.Refresh.RefreshTokenByID(ctx, shared.AudienceBackoffice, tok.ID)
 		if err != nil || !got.UsedAt.Equal(at) || !got.SupersededAt.IsZero() {
 			t.Errorf("after the first use: %+v, %v", got, err)
 		}
@@ -138,17 +140,17 @@ func refreshConditionalSupersede(t *testing.T, h RefreshHarness) {
 	at := h.Now.Add(time.Minute)
 	in(t, h.Tx, func(ctx context.Context) error {
 		for i, want := range []bool{true, false} {
-			won, err := h.Refresh.SupersedeRefreshToken(ctx, other.ID, at)
+			won, err := h.Refresh.SupersedeRefreshToken(ctx, shared.AudienceBackoffice, other.ID, at)
 			if err != nil || won != want {
 				t.Errorf("SupersedeRefreshToken #%d = %v, %v; want %v", i+1, won, err, want)
 			}
 		}
-		if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, other.ID, at); err != nil || won {
+		if won, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, other.ID, at); err != nil || won {
 			t.Errorf("using a superseded token = %v, %v; want false", won, err)
 		}
 		// UseAt reads SupersededAt; a store that drops it hides a retry's
 		// victim, and theft detection with it (ADR 0013).
-		got, err := h.Refresh.RefreshTokenByID(ctx, other.ID)
+		got, err := h.Refresh.RefreshTokenByID(ctx, shared.AudienceBackoffice, other.ID)
 		if err != nil || !got.SupersededAt.Equal(at) || !got.UsedAt.IsZero() {
 			t.Errorf("after superseding: %+v, %v; want SupersededAt %v and no use", got, err, at)
 		}
@@ -163,20 +165,20 @@ func refreshSuccessor(t *testing.T, h RefreshHarness) {
 	h.insert(t, next)
 	_, stranger := h.login(t, user, h.Now)
 	in(t, h.Tx, func(ctx context.Context) error {
-		if _, err := h.Refresh.MarkRefreshTokenUsed(ctx, tok.ID, h.Now.Add(time.Minute)); err != nil {
+		if _, err := h.Refresh.MarkRefreshTokenUsed(ctx, shared.AudienceBackoffice, tok.ID, h.Now.Add(time.Minute)); err != nil {
 			return err
 		}
-		if err := h.Refresh.SetSuccessor(ctx, tok.ID, next.ID); err != nil {
+		if err := h.Refresh.SetSuccessor(ctx, shared.AudienceBackoffice, tok.ID, next.ID); err != nil {
 			t.Errorf("SetSuccessor in the family: %v", err)
 		}
-		got, err := h.Refresh.RefreshTokenByID(ctx, tok.ID)
+		got, err := h.Refresh.RefreshTokenByID(ctx, shared.AudienceBackoffice, tok.ID)
 		if err != nil || got.ReplacedBy != next.ID {
 			t.Errorf("ReplacedBy = %v, %v", got.ReplacedBy, err)
 		}
 		return nil
 	})
 	err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
-		return h.Refresh.SetSuccessor(ctx, tok.ID, stranger.ID)
+		return h.Refresh.SetSuccessor(ctx, shared.AudienceBackoffice, tok.ID, stranger.ID)
 	})
 	if err == nil {
 		t.Error("a successor from another family was accepted")
@@ -191,17 +193,17 @@ func refreshRevoke(t *testing.T, h RefreshHarness) {
 	h.insert(t, recent)
 	since := h.Now.Add(-identity.DenylistWindow)
 	in(t, h.Tx, func(ctx context.Context) error {
-		jtis, err := h.Refresh.RevokeFamily(ctx, fam.ID, h.Now, since)
+		jtis, err := h.Refresh.RevokeFamily(ctx, shared.AudienceBackoffice, fam.ID, h.Now, since)
 		if err != nil || !slices.Equal(jtis, []shared.ID{recent.AccessJTI}) {
 			t.Errorf("RevokeFamily = %v, %v; want only the recent token's jti, not %v", jtis, err, first.AccessJTI)
 		}
 		return nil
 	})
 	in(t, h.Tx, func(ctx context.Context) error {
-		if _, err := h.Refresh.RevokeFamily(ctx, fam.ID, h.Now.Add(time.Hour), since); err != nil {
+		if _, err := h.Refresh.RevokeFamily(ctx, shared.AudienceBackoffice, fam.ID, h.Now.Add(time.Hour), since); err != nil {
 			return err
 		}
-		got, err := h.Refresh.LockFamily(ctx, fam.ID)
+		got, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, fam.ID)
 		if err != nil || !got.RevokedAt.Equal(h.Now) {
 			t.Errorf("after two revokes: %+v, %v; want the first revoke's time", got, err)
 		}
@@ -223,7 +225,7 @@ func refreshRevokeUser(t *testing.T, h RefreshHarness) {
 			t.Errorf("RevokeUserFamilies = %v, %v; want %v", jtis, err, want)
 		}
 		for _, f := range []identity.FamilyID{famA.ID, famB.ID, famC.ID} {
-			got, err := h.Refresh.LockFamily(ctx, f)
+			got, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, f)
 			if err != nil || got.Revoked() != (f != famC.ID) {
 				t.Errorf("family %v revoked = %v, %v", f, got.Revoked(), err)
 			}
@@ -245,18 +247,18 @@ func compare(a, b string) int {
 
 func refreshNotFound(t *testing.T, h RefreshHarness) {
 	in(t, h.Tx, func(ctx context.Context) error {
-		if _, _, err := h.Refresh.RefreshTokenByHash(ctx, shared.Secret{1}.Hash()); !errors.Is(err, shared.ErrNotFound) {
+		if _, _, err := h.Refresh.RefreshTokenByHash(ctx, shared.AudienceBackoffice, shared.Secret{1}.Hash()); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("RefreshTokenByHash: %v", err)
 		}
-		if _, err := h.Refresh.RefreshTokenByID(ctx, identity.RefreshTokenID(h.NewID())); !errors.Is(err, shared.ErrNotFound) {
+		if _, err := h.Refresh.RefreshTokenByID(ctx, shared.AudienceBackoffice, identity.RefreshTokenID(h.NewID())); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("RefreshTokenByID: %v", err)
 		}
-		if _, err := h.Refresh.LockFamily(ctx, identity.FamilyID(h.NewID())); !errors.Is(err, shared.ErrNotFound) {
+		if _, err := h.Refresh.LockFamily(ctx, shared.AudienceBackoffice, identity.FamilyID(h.NewID())); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("LockFamily: %v", err)
 		}
 		return nil
 	})
-	if _, _, err := h.Refresh.RefreshTokenByHash(context.Background(), shared.Secret{1}.Hash()); !errors.Is(err, appshared.ErrNoTransaction) {
+	if _, _, err := h.Refresh.RefreshTokenByHash(context.Background(), shared.AudienceBackoffice, shared.Secret{1}.Hash()); !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("outside a transaction: %v, want ErrNoTransaction", err)
 	}
 }
@@ -266,7 +268,9 @@ func refreshUniqueHash(t *testing.T, h RefreshHarness) {
 	fam, tok := h.login(t, user, h.Now)
 	twin := h.token(t, fam.ID, h.Now)
 	twin.Hash = tok.Hash
-	err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error { return h.Refresh.InsertRefreshToken(ctx, twin) })
+	err := h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
+		return h.Refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, twin)
+	})
 	if !errors.Is(err, shared.ErrConflict) {
 		t.Errorf("a second token with the same hash: %v, want ErrConflict", err)
 	}

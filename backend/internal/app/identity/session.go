@@ -52,7 +52,7 @@ func (s *Service) startLogin(ctx context.Context, user shared.UserID, tenant sha
 	if err != nil {
 		return err
 	}
-	if err := s.refresh.InsertRefreshToken(ctx, tok); err != nil {
+	if err := s.refresh.InsertRefreshToken(ctx, shared.AudienceBackoffice, tok); err != nil {
 		return fmt.Errorf("store refresh token: %w", err)
 	}
 	return nil

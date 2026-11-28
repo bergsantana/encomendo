@@ -11,31 +11,77 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
+// errAudienceCheck is what the fake returns where 0002_identity's checks on
+// audience would fail a write.
+var errAudienceCheck = fmt.Errorf("refresh_families audience check violated: %w", shared.ErrInvalid)
+
+// IgnoreAudience makes every RefreshTokens method ignore the audience it is
+// given, as an adapter that forgot its condition would, so a test can check
+// that the use cases refuse a family of the other audience themselves
+// before any write (security review of PR B).
+func (s *Store) IgnoreAudience() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.anyAudience = true
+}
+
+// sees reports whether a call naming aud may see family id. Call with s.mu
+// held.
+func (s *Store) sees(aud shared.Audience, id identity.FamilyID) bool {
+	f, ok := s.families[id]
+	return ok && (s.anyAudience || f.Audience() == aud)
+}
+
 // CreateFamily implements RefreshTokens.
 func (s *Store) CreateFamily(ctx context.Context, f identity.RefreshFamily) error {
 	if err := s.enter(ctx, "CreateFamily"); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
-	if _, ok := s.families[f.ID]; ok {
-		return fmt.Errorf("refresh_families_pkey: %w", shared.ErrConflict)
+	if f.Audience() != shared.AudienceBackoffice {
+		return errAudienceCheck
 	}
 	if _, ok := s.users[f.User]; !ok {
 		return fmt.Errorf("refresh_families_user_id_fkey: %w", shared.ErrInvalid)
+	}
+	return s.createFamily(ctx, f)
+}
+
+// CreateClientFamily implements RefreshTokens. The fake does not check that
+// the account exists: client accounts live in fake.ClientAccounts.
+func (s *Store) CreateClientFamily(ctx context.Context, f identity.RefreshFamily) error {
+	if err := s.enter(ctx, "CreateClientFamily"); err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	if f.Audience() != shared.AudienceClient {
+		return errAudienceCheck
+	}
+	return s.createFamily(ctx, f)
+}
+
+func (s *Store) createFamily(ctx context.Context, f identity.RefreshFamily) error {
+	if _, ok := s.families[f.ID]; ok {
+		return fmt.Errorf("refresh_families_pkey: %w", shared.ErrConflict)
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.families, f.ID)
 	s.families[f.ID] = f
 	return nil
 }
 
-// InsertRefreshToken implements RefreshTokens.
-func (s *Store) InsertRefreshToken(ctx context.Context, t identity.RefreshToken) error {
+// InsertRefreshToken implements RefreshTokens, with the composite key of
+// 0002_identity: the family must exist with audience aud, and only a staff
+// token may name a store.
+func (s *Store) InsertRefreshToken(ctx context.Context, aud shared.Audience, t identity.RefreshToken) error {
 	if err := s.enter(ctx, "InsertRefreshToken"); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
-	if _, ok := s.families[t.Family]; !ok {
+	if f, ok := s.families[t.Family]; !ok || f.Audience() != aud {
 		return fmt.Errorf("refresh_tokens_family_id_audience_fkey: %w", shared.ErrInvalid)
+	}
+	if aud != shared.AudienceBackoffice && !t.Tenant.IsZero() {
+		return errAudienceCheck
 	}
 	for _, other := range s.tokens {
 		if other.ID == t.ID || other.Hash == t.Hash {
@@ -48,13 +94,13 @@ func (s *Store) InsertRefreshToken(ctx context.Context, t identity.RefreshToken)
 }
 
 // RefreshTokenByHash implements RefreshTokens.
-func (s *Store) RefreshTokenByHash(ctx context.Context, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error) {
+func (s *Store) RefreshTokenByHash(ctx context.Context, aud shared.Audience, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error) {
 	if err := s.enter(ctx, "RefreshTokenByHash"); err != nil {
 		return identity.RefreshToken{}, identity.RefreshFamily{}, err
 	}
 	defer s.mu.Unlock()
 	for _, t := range s.tokens {
-		if t.Hash == hash {
+		if t.Hash == hash && s.sees(aud, t.Family) {
 			return t, s.families[t.Family], nil
 		}
 	}
@@ -62,13 +108,13 @@ func (s *Store) RefreshTokenByHash(ctx context.Context, hash shared.SecretHash) 
 }
 
 // RefreshTokenByID implements RefreshTokens.
-func (s *Store) RefreshTokenByID(ctx context.Context, id identity.RefreshTokenID) (identity.RefreshToken, error) {
+func (s *Store) RefreshTokenByID(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID) (identity.RefreshToken, error) {
 	if err := s.enter(ctx, "RefreshTokenByID"); err != nil {
 		return identity.RefreshToken{}, err
 	}
 	defer s.mu.Unlock()
 	t, ok := s.tokens[id]
-	if !ok {
+	if !ok || !s.sees(aud, t.Family) {
 		return identity.RefreshToken{}, shared.ErrNotFound
 	}
 	return t, nil
@@ -76,26 +122,26 @@ func (s *Store) RefreshTokenByID(ctx context.Context, id identity.RefreshTokenID
 
 // LockFamily implements RefreshTokens. Calls run one at a time anyway; the
 // call is recorded so tests can check the protocol's order.
-func (s *Store) LockFamily(ctx context.Context, id identity.FamilyID) (identity.RefreshFamily, error) {
+func (s *Store) LockFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID) (identity.RefreshFamily, error) {
 	if err := s.enter(ctx, "LockFamily"); err != nil {
 		return identity.RefreshFamily{}, err
 	}
 	defer s.mu.Unlock()
 	f, ok := s.families[id]
-	if !ok {
+	if !ok || !s.sees(aud, id) {
 		return identity.RefreshFamily{}, shared.ErrNotFound
 	}
 	return f, nil
 }
 
 // MarkRefreshTokenUsed implements RefreshTokens.
-func (s *Store) MarkRefreshTokenUsed(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error) {
+func (s *Store) MarkRefreshTokenUsed(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error) {
 	if err := s.enter(ctx, "MarkRefreshTokenUsed"); err != nil {
 		return false, err
 	}
 	defer s.mu.Unlock()
 	t, ok := s.tokens[id]
-	if !ok || !t.UsedAt.IsZero() || !t.SupersededAt.IsZero() {
+	if !ok || !s.sees(aud, t.Family) || !t.UsedAt.IsZero() || !t.SupersededAt.IsZero() {
 		return false, nil
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.tokens, id)
@@ -105,13 +151,13 @@ func (s *Store) MarkRefreshTokenUsed(ctx context.Context, id identity.RefreshTok
 }
 
 // SupersedeRefreshToken implements RefreshTokens.
-func (s *Store) SupersedeRefreshToken(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error) {
+func (s *Store) SupersedeRefreshToken(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error) {
 	if err := s.enter(ctx, "SupersedeRefreshToken"); err != nil {
 		return false, err
 	}
 	defer s.mu.Unlock()
 	t, ok := s.tokens[id]
-	if !ok || !t.UsedAt.IsZero() || !t.SupersededAt.IsZero() {
+	if !ok || !s.sees(aud, t.Family) || !t.UsedAt.IsZero() || !t.SupersededAt.IsZero() {
 		return false, nil
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.tokens, id)
@@ -122,13 +168,13 @@ func (s *Store) SupersedeRefreshToken(ctx context.Context, id identity.RefreshTo
 
 // SetSuccessor implements RefreshTokens, with the keys of 0002_identity: the
 // token must be used and next must be a token of the same family.
-func (s *Store) SetSuccessor(ctx context.Context, id, next identity.RefreshTokenID) error {
+func (s *Store) SetSuccessor(ctx context.Context, aud shared.Audience, id, next identity.RefreshTokenID) error {
 	if err := s.enter(ctx, "SetSuccessor"); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
 	t, ok := s.tokens[id]
-	if !ok {
+	if !ok || !s.sees(aud, t.Family) {
 		return shared.ErrNotFound
 	}
 	n, ok := s.tokens[next]
@@ -145,12 +191,12 @@ func (s *Store) SetSuccessor(ctx context.Context, id, next identity.RefreshToken
 }
 
 // RevokeFamily implements RefreshTokens.
-func (s *Store) RevokeFamily(ctx context.Context, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error) {
+func (s *Store) RevokeFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error) {
 	if err := s.enter(ctx, "RevokeFamily"); err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
-	return s.revoke(ctx, func(f identity.RefreshFamily) bool { return f.ID == id }, at, issuedSince), nil
+	return s.revoke(ctx, func(f identity.RefreshFamily) bool { return f.ID == id && s.sees(aud, id) }, at, issuedSince), nil
 }
 
 // RevokeUserFamilies implements RefreshTokens.
@@ -159,7 +205,9 @@ func (s *Store) RevokeUserFamilies(ctx context.Context, user shared.UserID, at, 
 		return nil, err
 	}
 	defer s.mu.Unlock()
-	return s.revoke(ctx, func(f identity.RefreshFamily) bool { return f.User == user }, at, issuedSince), nil
+	return s.revoke(ctx, func(f identity.RefreshFamily) bool {
+		return f.User == user && (s.anyAudience || f.Audience() == shared.AudienceBackoffice)
+	}, at, issuedSince), nil
 }
 
 func (s *Store) revoke(ctx context.Context, match func(identity.RefreshFamily) bool, at, issuedSince time.Time) []shared.ID {

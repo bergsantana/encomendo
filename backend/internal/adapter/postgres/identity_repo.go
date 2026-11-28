@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -122,7 +123,9 @@ func (*Users) UpdatePassword(ctx context.Context, u *identity.User) error {
 
 // RefreshTokens implements appidentity.RefreshTokens on refresh_families and
 // refresh_tokens, following the lock protocol of ADR 0013. It handles staff
-// families and tokens only: client ones come in milestone 7.
+// families and tokens only: every query keeps its backoffice condition, and
+// a call naming the client audience is refused with errClientFamilies
+// before any statement. Client families come with step 7.10.
 type RefreshTokens struct{}
 
 // NewRefreshTokens returns the refresh tokens repository.
@@ -130,8 +133,29 @@ func NewRefreshTokens() *RefreshTokens { return &RefreshTokens{} }
 
 const staffAudience = "audience = 'backoffice'"
 
-// CreateFamily stores a new family.
+// errClientFamilies refuses a call for a client family until step 7.10
+// stores them. It matches no sentinel: only a wiring mistake reaches it.
+var errClientFamilies = errors.New("postgres: client refresh families are stored from step 7.10")
+
+// staffOnly returns errClientFamilies for any audience but backoffice.
+func staffOnly(aud shared.Audience) error {
+	if aud != shared.AudienceBackoffice {
+		return errClientFamilies
+	}
+	return nil
+}
+
+// CreateClientFamily refuses: client families come with step 7.10.
+func (*RefreshTokens) CreateClientFamily(context.Context, identity.RefreshFamily) error {
+	return errClientFamilies
+}
+
+// CreateFamily stores a new staff family. It refuses any other, as the port
+// says, before any statement.
 func (*RefreshTokens) CreateFamily(ctx context.Context, f identity.RefreshFamily) error {
+	if err := staffOnly(f.Audience()); err != nil {
+		return err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return err
@@ -141,7 +165,10 @@ func (*RefreshTokens) CreateFamily(ctx context.Context, f identity.RefreshFamily
 }
 
 // InsertRefreshToken stores a new token of an existing family.
-func (*RefreshTokens) InsertRefreshToken(ctx context.Context, t identity.RefreshToken) error {
+func (*RefreshTokens) InsertRefreshToken(ctx context.Context, aud shared.Audience, t identity.RefreshToken) error {
+	if err := staffOnly(aud); err != nil {
+		return err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return err
@@ -151,7 +178,10 @@ func (*RefreshTokens) InsertRefreshToken(ctx context.Context, t identity.Refresh
 }
 
 // RefreshTokenByHash finds a staff token by its hash, with its family.
-func (r *RefreshTokens) RefreshTokenByHash(ctx context.Context, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error) {
+func (r *RefreshTokens) RefreshTokenByHash(ctx context.Context, aud shared.Audience, hash shared.SecretHash) (identity.RefreshToken, identity.RefreshFamily, error) {
+	if err := staffOnly(aud); err != nil {
+		return identity.RefreshToken{}, identity.RefreshFamily{}, err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return identity.RefreshToken{}, identity.RefreshFamily{}, err
@@ -169,7 +199,10 @@ func (r *RefreshTokens) RefreshTokenByHash(ctx context.Context, hash shared.Secr
 }
 
 // RefreshTokenByID reads a token again.
-func (*RefreshTokens) RefreshTokenByID(ctx context.Context, id identity.RefreshTokenID) (identity.RefreshToken, error) {
+func (*RefreshTokens) RefreshTokenByID(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID) (identity.RefreshToken, error) {
+	if err := staffOnly(aud); err != nil {
+		return identity.RefreshToken{}, err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return identity.RefreshToken{}, err
@@ -182,7 +215,10 @@ func (*RefreshTokens) RefreshTokenByID(ctx context.Context, id identity.RefreshT
 }
 
 // LockFamily locks the family row FOR UPDATE and returns it as it is then.
-func (r *RefreshTokens) LockFamily(ctx context.Context, id identity.FamilyID) (identity.RefreshFamily, error) {
+func (r *RefreshTokens) LockFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID) (identity.RefreshFamily, error) {
+	if err := staffOnly(aud); err != nil {
+		return identity.RefreshFamily{}, err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return identity.RefreshFamily{}, err
@@ -204,12 +240,18 @@ func (*RefreshTokens) family(db *gorm.DB, id string, locks ...clause.Locking) (i
 
 // MarkRefreshTokenUsed sets used_at while the token is neither used nor
 // superseded, and reports whether it did.
-func (*RefreshTokens) MarkRefreshTokenUsed(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error) {
+func (*RefreshTokens) MarkRefreshTokenUsed(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error) {
+	if err := staffOnly(aud); err != nil {
+		return false, err
+	}
 	return setOnce(ctx, id, "used_at", at, "mark refresh token used")
 }
 
 // SupersedeRefreshToken sets superseded_at under the same condition.
-func (*RefreshTokens) SupersedeRefreshToken(ctx context.Context, id identity.RefreshTokenID, at time.Time) (bool, error) {
+func (*RefreshTokens) SupersedeRefreshToken(ctx context.Context, aud shared.Audience, id identity.RefreshTokenID, at time.Time) (bool, error) {
+	if err := staffOnly(aud); err != nil {
+		return false, err
+	}
 	return setOnce(ctx, id, "superseded_at", at, "supersede refresh token")
 }
 
@@ -226,7 +268,10 @@ func setOnce(ctx context.Context, id identity.RefreshTokenID, column string, at 
 
 // SetSuccessor points a used token at next, a token of its family. It
 // returns shared.ErrNotFound when no used token has this id.
-func (*RefreshTokens) SetSuccessor(ctx context.Context, id, next identity.RefreshTokenID) error {
+func (*RefreshTokens) SetSuccessor(ctx context.Context, aud shared.Audience, id, next identity.RefreshTokenID) error {
+	if err := staffOnly(aud); err != nil {
+		return err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return err
@@ -245,7 +290,10 @@ func (*RefreshTokens) SetSuccessor(ctx context.Context, id, next identity.Refres
 
 // RevokeFamily revokes a live family at at, then reads, in a later
 // statement, the jtis of its tokens created after issuedSince.
-func (*RefreshTokens) RevokeFamily(ctx context.Context, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error) {
+func (*RefreshTokens) RevokeFamily(ctx context.Context, aud shared.Audience, id identity.FamilyID, at, issuedSince time.Time) ([]shared.ID, error) {
+	if err := staffOnly(aud); err != nil {
+		return nil, err
+	}
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
