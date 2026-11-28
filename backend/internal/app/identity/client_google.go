@@ -60,7 +60,9 @@ type googleOutcome struct {
 // It returns identity.ErrGoogleTokenInvalid for an unknown, expired or used
 // nonce, a token the verifier refuses, and a token with no sub or a
 // non-ASCII email; identity.ErrGoogleEmailUnverified when Google has not
-// verified the email; and store failures as they are.
+// verified the email; a CodeSendLimitedError instead of
+// GoogleNeedsEmailCodeError when the email was sent its codes for the hour;
+// and store failures as they are.
 func (c *ClientService) LoginWithGoogle(ctx context.Context, in GoogleInput) (ClientSession, error) {
 	claims, err := c.checkGoogle(ctx, in)
 	if err != nil {
@@ -161,8 +163,13 @@ func (c *ClientService) accountForGoogle(ctx context.Context, claims identity.Go
 }
 
 // askForCode stores a googleLink bound to the Google sub and the email,
-// sends a code to the email, and returns GoogleNeedsEmailCodeError.
+// sends a code to the email, and returns GoogleNeedsEmailCodeError. Past
+// the email's send limit it stores and sends nothing and returns the
+// CodeSendLimitedError.
 func (c *ClientService) askForCode(ctx context.Context, claims identity.GoogleClaims) error {
+	if err := c.allowSend(ctx, claims.Email); err != nil {
+		return err
+	}
 	link, err := c.base.secrets.NewSecret(ctx)
 	if err != nil {
 		return fmt.Errorf("draw googleLink: %w", err)

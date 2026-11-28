@@ -1,6 +1,7 @@
 package identityports
 
 import (
+	"context"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -45,9 +46,18 @@ func fakeClient(*testing.T) ClientHarness {
 
 func fakeClientRefresh(t *testing.T) ClientRefreshHarness {
 	h := fakeRefresh(t)
+	accounts := fake.NewClientAccounts()
+	h.Refresh.(*fake.Store).UseClientAccounts(accounts)
 	return ClientRefreshHarness{
-		RefreshHarness:   h,
-		NewClientAccount: func(*testing.T) shared.ClientAccountID { return shared.ClientAccountID(h.NewID()) },
+		RefreshHarness: h,
+		NewClientAccount: func(t *testing.T) shared.ClientAccountID {
+			a, err := identity.NewClientAccount(shared.ClientAccountID(h.NewID()), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			in(t, h.Tx, func(ctx context.Context) error { return accounts.Insert(ctx, a) })
+			return a.ID()
+		},
 	}
 }
 

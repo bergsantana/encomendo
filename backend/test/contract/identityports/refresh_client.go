@@ -43,6 +43,7 @@ func (h ClientRefreshHarness) clientLogin(t *testing.T) (identity.RefreshFamily,
 func RunClientRefreshContract(t *testing.T, newHarness func(t *testing.T) ClientRefreshHarness) {
 	t.Run("a client family reads back under its audience", func(t *testing.T) { clientRefreshReadBack(t, newHarness(t)) })
 	t.Run("each create takes only its own audience", func(t *testing.T) { clientRefreshCreates(t, newHarness(t)) })
+	t.Run("a client family needs an existing account", func(t *testing.T) { clientRefreshNeedsAccount(t, newHarness(t)) })
 	t.Run("staff calls never touch a client family", func(t *testing.T) { clientRefreshApart(t, newHarness(t)) })
 	t.Run("client calls never touch a staff family", func(t *testing.T) { staffRefreshApart(t, newHarness(t)) })
 }
@@ -96,6 +97,26 @@ func clientRefreshCreates(t *testing.T, h ClientRefreshHarness) {
 			t.Errorf("%s was stored", name)
 		}
 	}
+}
+
+// clientRefreshNeedsAccount: a family names a stored account, as the
+// foreign key of 0002_identity requires, so no login outlives its account
+// or names one that never was.
+func clientRefreshNeedsAccount(t *testing.T, h ClientRefreshHarness) {
+	orphan, err := identity.NewClientRefreshFamily(identity.FamilyID(h.NewID()), shared.ClientAccountID(h.NewID()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = h.Tx.WithinTx(context.Background(), func(ctx context.Context) error { return h.Refresh.CreateClientFamily(ctx, orphan) })
+	if !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("a family of no account: %v, want an error matching ErrInvalid", err)
+	}
+	in(t, h.Tx, func(ctx context.Context) error {
+		if _, err := h.Refresh.LockFamily(ctx, shared.AudienceClient, orphan.ID); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("the refused family: %v, want ErrNotFound", err)
+		}
+		return nil
+	})
 }
 
 // clientRefreshApart presents a client family's ids and hash to calls that

@@ -47,8 +47,17 @@ func (s *Store) CreateFamily(ctx context.Context, f identity.RefreshFamily) erro
 	return s.createFamily(ctx, f)
 }
 
-// CreateClientFamily implements RefreshTokens. The fake does not check that
-// the account exists: client accounts live in fake.ClientAccounts.
+// UseClientAccounts makes accounts the client accounts CreateClientFamily
+// checks, as refresh_families' foreign key does. Without it the store knows
+// no client account and refuses every client family.
+func (s *Store) UseClientAccounts(accounts *ClientAccounts) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clientAccounts = accounts
+}
+
+// CreateClientFamily implements RefreshTokens. Its account must exist in
+// the ClientAccounts given to UseClientAccounts.
 func (s *Store) CreateClientFamily(ctx context.Context, f identity.RefreshFamily) error {
 	if err := s.enter(ctx, "CreateClientFamily"); err != nil {
 		return err
@@ -56,6 +65,9 @@ func (s *Store) CreateClientFamily(ctx context.Context, f identity.RefreshFamily
 	defer s.mu.Unlock()
 	if f.Audience() != shared.AudienceClient {
 		return errAudienceCheck
+	}
+	if s.clientAccounts == nil || !s.clientAccounts.has(f.ClientAccount) {
+		return fmt.Errorf("refresh_families_client_account_id_fkey: %w", shared.ErrInvalid)
 	}
 	return s.createFamily(ctx, f)
 }

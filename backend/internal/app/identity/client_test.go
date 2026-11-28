@@ -34,6 +34,7 @@ type clientHarness struct {
 	google   *fake.GoogleVerifier
 	codeMail *fake.LoginCodeMailer
 	oneTime  *fake.OneTimeTokens
+	limit    *fake.CodeSendLimiter
 }
 
 func newClientHarness(t *testing.T) *clientHarness {
@@ -42,7 +43,9 @@ func newClientHarness(t *testing.T) *clientHarness {
 	c := &clientHarness{
 		harness: h, accounts: fake.NewClientAccounts(), codes: fake.NewLoginCodes(),
 		google: fake.NewGoogleVerifier(), codeMail: fake.NewLoginCodeMailer(), oneTime: fake.NewOneTimeTokens(h.clock),
+		limit: fake.NewCodeSendLimiter(),
 	}
+	h.store.UseClientAccounts(c.accounts)
 	svc, err := appidentity.NewClientService(h.deps(resetKey), c.clientDeps(loginKey))
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +56,8 @@ func newClientHarness(t *testing.T) *clientHarness {
 
 func (c *clientHarness) clientDeps(key []byte) appidentity.ClientDeps {
 	return appidentity.ClientDeps{
-		Accounts: c.accounts, Codes: c.codes, Google: c.google, Mailer: c.codeMail, OneTime: c.oneTime, LoginCodeKey: key,
+		Accounts: c.accounts, Codes: c.codes, Google: c.google, Mailer: c.codeMail, OneTime: c.oneTime, SendLimit: c.limit,
+		LoginCodeKey: key,
 	}
 }
 
@@ -123,6 +127,9 @@ func TestNewClientService_RefusesWeakKeysAndMissingPorts(t *testing.T) {
 		"no accounts":    {Codes: c.codes, Google: c.google, Mailer: c.codeMail, OneTime: c.oneTime, LoginCodeKey: loginKey},
 		"no code store":  {Accounts: c.accounts, Google: c.google, Mailer: c.codeMail, OneTime: c.oneTime, LoginCodeKey: loginKey},
 		"no code mailer": {Accounts: c.accounts, Codes: c.codes, Google: c.google, OneTime: c.oneTime, LoginCodeKey: loginKey},
+		"no send limit": {
+			Accounts: c.accounts, Codes: c.codes, Google: c.google, Mailer: c.codeMail, OneTime: c.oneTime, LoginCodeKey: loginKey,
+		},
 	} {
 		if svc, err := appidentity.NewClientService(c.deps(resetKey), deps); err == nil || svc != nil {
 			t.Errorf("%s: %v, %v; want an error", name, svc, err)
