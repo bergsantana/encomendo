@@ -50,7 +50,7 @@ var m6Tables = []tenantTable{
 			SELECT si.tenant_id, gen_random_uuid(), si.id, oi.order_id, oi.id, 1, 'active' FROM si, oi`),
 	},
 	{
-		name: "order_item_progress", column: "tenant_id", grants: "siud", set: "stock_state = 'not_used'",
+		name: "order_item_progress", column: "tenant_id", grants: "siu", set: "stock_state = 'not_used'",
 		seeded: true, systemOrStaff: true,
 		insert: insertSQL(`WITH ` + orderItemChain + `
 			INSERT INTO order_item_progress (tenant_id, order_item_id, stock_state) SELECT tenant_id, id, 'reserved' FROM oi`),
@@ -286,6 +286,11 @@ func TestPurchaseLines_OrderXorStock(t *testing.T) {
 			INSERT INTO purchase_lines (tenant_id, id, supplier_id, catalog_item_id, name, quantity, status, received_on, position)
 			SELECT tenant_id, gen_random_uuid(), id, gen_random_uuid(), 'X', 1, 'received', current_date, 0 FROM s`, "23514"},
 		"a pending order line": {purchaseChainPending, "23514"},
+		"a restock line naming an order item": {`WITH ` + cteItem + `, ` + cteStockItem + `, ` + cteSupplier + `
+			INSERT INTO purchase_lines (tenant_id, id, supplier_id, stock_item_id, order_item_id, catalog_item_id, name,
+				quantity, status, position)
+			SELECT s.tenant_id, gen_random_uuid(), s.id, si.id, gen_random_uuid(), gen_random_uuid(), 'Dobradiça', 1,
+				'pending', 0 FROM s, si`, "23514"},
 	} {
 		err := inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, c.query, w.a.String())
@@ -304,17 +309,25 @@ const purchaseChainPending = `WITH ` + cteCustomer + `, ` + cteOrder + `, ` + ct
 	SELECT oi.tenant_id, gen_random_uuid(), s.id, oi.order_id, oi.id, gen_random_uuid(), 'Banco', 1, 'pending', 0 FROM oi, s`
 
 // TestPurchaseLines_OnlyPendingChangesQuantity: once a line is sent, what
-// the supplier was asked for never changes (security review of 6.1, L6).
+// the supplier was asked for never changes (security review of 6.1, L6),
+// and no line goes back to pending to change it (review of 6.5, S2).
 func TestPurchaseLines_OnlyPendingChangesQuantity(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
 	app := env.Open(t, pgtest.App)
-	err := inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE purchase_lines SET quantity = 7 WHERE tenant_id = $1 AND status = 'sent'`, w.a.String())
-		return err
-	})
-	if got := constraintError(err); got != "23514" {
-		t.Errorf("a sent line's quantity: err = %v, want 23514 from the trigger", err)
+	for name, set := range map[string]string{
+		"its quantity":         "quantity = 7",
+		"its pedido de compra": "supplier_order_id = NULL",
+		"its position":         "position = 9",
+		"back to pending":      "status = 'pending'",
+	} {
+		err := inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE purchase_lines SET `+set+` WHERE tenant_id = $1 AND status = 'sent'`, w.a.String())
+			return err
+		})
+		if got := constraintError(err); got != "23514" {
+			t.Errorf("a sent line, %s: err = %v, want 23514", name, err)
+		}
 	}
 }
 

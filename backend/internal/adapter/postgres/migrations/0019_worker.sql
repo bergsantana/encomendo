@@ -72,7 +72,13 @@ CREATE POLICY platform_list ON tenants FOR SELECT TO encomendo_platform USING (t
 CREATE POLICY platform_list ON tenant_settings FOR SELECT TO encomendo_platform USING (true);
 CREATE POLICY platform_list ON daily_checks FOR SELECT TO encomendo_platform USING (true);
 
+-- A function a later migration creates is no one's to run until it says so
+-- (security review of 6.5, N5): every app function so far revokes PUBLIC by
+-- hand, and one that forgot would open to encomendo_platform.
+ALTER DEFAULT PRIVILEGES FOR ROLE encomendo_owner IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
 -- +goose Down
+ALTER DEFAULT PRIVILEGES FOR ROLE encomendo_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
 DROP POLICY platform_list ON daily_checks;
 DROP POLICY platform_list ON tenant_settings;
 DROP POLICY platform_list ON tenants;

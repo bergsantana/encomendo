@@ -12,8 +12,8 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 )
 
-// setScopeSQL sets the three RLS settings transaction-local, in one round
-// trip. Every transaction sets all three, the unset ones to the empty
+// setScopeSQL sets the four RLS settings transaction-local, in one round
+// trip. Every transaction sets all four, the unset ones to the empty
 // string, so no transaction runs with a value it did not set; the 0005
 // helpers read the empty string as no scope (ADR 0009).
 const setScopeSQL = `SELECT set_config('app.tenant_id', ?, true),
@@ -172,7 +172,7 @@ func setting(id scopeID) string {
 }
 
 // systemSetting is how the TxManager writes app.system: 'on' for the
-// system scope and ” otherwise, so a pooled connection never keeps it
+// system scope and the empty string otherwise, so a pooled connection never keeps it
 // (current_is_system, 0017).
 func systemSetting(system bool) string {
 	if system {

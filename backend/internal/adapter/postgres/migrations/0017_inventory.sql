@@ -16,6 +16,11 @@
 -- progress, kept out of order_items, which has a client read policy (0013;
 -- security review of 6.1, M2). It uses system_or_staff: a staff user, or the
 -- worker's system scope (app.system), never a store page scope.
+--
+-- order_item_progress, and 0018's production_jobs and 0019's
+-- order_alert_marks, cascade from order_items. A cascade runs as the table
+-- owner and bypasses RLS; the order repository refuses any write without a
+-- staff scope (0016), and that guard covers these rows too.
 
 -- +goose Up
 
@@ -141,6 +146,9 @@ ALTER TABLE purchase_lines
     ADD CONSTRAINT purchase_lines_stock_item_fkey FOREIGN KEY (tenant_id, stock_item_id)
         REFERENCES stock_items (tenant_id, id),
     ADD CONSTRAINT purchase_lines_order_or_stock_check CHECK ((order_id IS NULL) <> (stock_item_id IS NULL)),
+    -- A restock line names no order item either (security review of 6.5,
+    -- S1): with order_id null the composite key to order_items is skipped.
+    ADD CONSTRAINT purchase_lines_restock_item_check CHECK (stock_item_id IS NULL OR order_item_id IS NULL),
     ADD CONSTRAINT purchase_lines_pending_check
         CHECK (status <> 'pending' OR (stock_item_id IS NOT NULL AND supplier_order_id IS NULL));
 ALTER TABLE purchase_lines DROP CONSTRAINT purchase_lines_status_check;
@@ -173,6 +181,12 @@ BEGIN
     IF (NEW.quantity IS DISTINCT FROM OLD.quantity OR NEW.supplier_order_id IS DISTINCT FROM OLD.supplier_order_id
         OR NEW.position IS DISTINCT FROM OLD.position) AND OLD.status <> 'pending' THEN
         RAISE EXCEPTION 'purchase line %: only a pending restock line changes its quantity or pedido de compra', OLD.id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    -- Nothing goes back to pending, so a received or removed line cannot be
+    -- reopened to change what it says (security review of 6.5, S2).
+    IF NEW.status = 'pending' AND OLD.status <> 'pending' THEN
+        RAISE EXCEPTION 'purchase line %: a line never goes back to pending', OLD.id
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -219,7 +233,10 @@ GRANT UPDATE (min_quantity, version, updated_at) ON stock_items TO encomendo_app
 GRANT SELECT, INSERT ON stock_movements TO encomendo_app;
 GRANT SELECT, INSERT ON stock_reservations TO encomendo_app;
 GRANT UPDATE (state, closed_at, updated_at) ON stock_reservations TO encomendo_app;
-GRANT SELECT, INSERT, DELETE ON order_item_progress TO encomendo_app;
+-- No DELETE: an item's progress goes only with its item (the cascade), so
+-- its start day keeps counting against its week (security review of 6.5,
+-- N1).
+GRANT SELECT, INSERT ON order_item_progress TO encomendo_app;
 GRANT UPDATE (stock_state, updated_at) ON order_item_progress TO encomendo_app;
 
 -- +goose Down
@@ -256,6 +273,7 @@ ALTER TABLE purchase_lines ADD CONSTRAINT purchase_lines_status_check
     CHECK (status IN ('sent', 'in_transit', 'received', 'defective', 'cancelled'));
 ALTER TABLE purchase_lines
     DROP CONSTRAINT purchase_lines_pending_check,
+    DROP CONSTRAINT purchase_lines_restock_item_check,
     DROP CONSTRAINT purchase_lines_order_or_stock_check,
     DROP CONSTRAINT purchase_lines_stock_item_fkey,
     DROP COLUMN stock_item_id,

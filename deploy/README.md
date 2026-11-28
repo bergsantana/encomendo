@@ -51,20 +51,22 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up 
 
 ### The worker's database role
 
-Milestone 6 adds `encomendo_platform`, the role `cmd/worker` uses to list the stores for the daily deadline check (ADR 0032). It reads only each store's id, status, time zone and last check, and its transactions are read-only. Each store is then checked as `encomendo_app` in that store's own scope.
+Milestone 6 adds `encomendo_platform`, the role `cmd/worker` uses to list the stores for the daily deadline check (ADR 0032). It may read only each store's id, status, time zone and last check, and write nothing: its grants guarantee that. Its transactions also default to read-only, as a second guard. Each store is then checked as `encomendo_app` in that store's own scope.
 
-A new data volume gets it from `init-prod.sh`, with `ENCOMENDO_PLATFORM_PASSWORD`. A database created before milestone 6 needs it once, by hand, **before** deploying the release with migration `0019_worker`, or `migrate` stops at 0019:
+A new data volume gets it from `init-prod.sh`, with `ENCOMENDO_PLATFORM_PASSWORD`. A database created before milestone 6 needs it once, by hand, **before** deploying the release with migration `0019_worker`, or `migrate` stops at 0019. First set `ENCOMENDO_PLATFORM_PASSWORD` in `deploy/.env.prod`, then:
 
 ```bash
-docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec postgres \
-  psql -U postgres -d encomendo -v pw="$ENCOMENDO_PLATFORM_PASSWORD" <<'SQL'
-CREATE ROLE encomendo_platform LOGIN PASSWORD :'pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_platform LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 ALTER ROLE encomendo_platform SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE encomendo TO encomendo_platform;
 SQL
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec postgres \
+  psql -U postgres -d encomendo -c '\password encomendo_platform'
 ```
 
-Set `ENCOMENDO_PLATFORM_PASSWORD` in `deploy/.env.prod` to the same password. A local development volume made before milestone 6 needs the same, or `make dev-down` with its volume removed.
+The second command asks for the password twice: type the one in `deploy/.env.prod`. psql hashes it before sending, so it never reaches the server's log. The role is created without one first for the same reason. If `CREATE ROLE` says the role already exists, skip to the second command. A local development volume made before milestone 6 needs the same, or `make dev-down` with its volume removed.
 
 ### Client addresses and IPv6
 
