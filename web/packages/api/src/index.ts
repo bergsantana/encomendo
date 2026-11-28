@@ -244,6 +244,7 @@ export {
   recordStockDefect,
   releaseOrder,
   sendTrackingLink,
+  unlinkOrderClient,
   useBackupSupplier,
   voidPayment,
 } from './orders'
@@ -264,6 +265,7 @@ export type {
   MoveItemRequest,
   Order,
   OrderListFilter,
+  OrderOrigin,
   OrderPage,
   OrderPhase,
   OrderSummary,
@@ -281,3 +283,85 @@ export type {
 } from './orders'
 export { getReadiness } from './health'
 export type { Status } from './health'
+export { getStoreCatalog, getStoreKit, getStorePage, getStoreTracking, claimStoreOrder, placeStoreOrder, quoteStoreOrder } from './store'
+export type {
+  ClaimResult,
+  ClientItemState,
+  ClientOrder,
+  ClientStore,
+  PaletteColour,
+  Pix,
+  PixKind,
+  StoreAddressInput,
+  StoreCallOptions,
+  StoreCatalog,
+  StoreCategory,
+  StoreChoice,
+  StoreFilter,
+  StoreInfo,
+  StoreItem,
+  StoreKit,
+  StoreKitItem,
+  StoreOption,
+  StoreOrderRequest,
+  StorePage,
+  StorePhoto,
+  StorePlacedOrder,
+  StoreQuote,
+  StoreQuoteRequest,
+  StoreSections,
+  StoreTracking,
+  StoreWords,
+} from './store'
+export {
+  createClientSessionHolder,
+  getClientGoogleNonce,
+  loginClientWithGoogle,
+  logoutClient,
+  refreshClientSession,
+  requestClientEmailCode,
+  verifyClientEmailCode,
+} from './clientAuth'
+export type {
+  ClientGoogleRequest,
+  ClientProfile,
+  ClientSession,
+  ClientSessionHolder,
+  ClientVerifyCodeRequest,
+  GoogleNonce,
+} from './clientAuth'
+export { getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
+export type { ClientOrderPage, ClientOrderSummary, RenameClientRequest } from './me'
+export {
+  getStoreWords,
+  getStorefront,
+  listTemplates,
+  previewStorefront,
+  publishStorefront,
+  requestPortalPhotoUpload,
+  saveStorefrontInfo,
+  saveStorefrontLook,
+  saveStorefrontPix,
+  saveStorefrontSections,
+  setPortalPhoto,
+  unpublishStorefront,
+  uploadPortalPhoto,
+  useTemplate,
+} from './portal'
+export type {
+  PortalInfoRequest,
+  PortalLookRequest,
+  PortalPhotoRequest,
+  PortalPhotoSlot,
+  PortalPhotoUploadInput,
+  PortalPhotoUploadRequest,
+  PortalPixRequest,
+  PortalSectionsRequest,
+  PortalVersionRequest,
+  Storefront,
+  StorePreview,
+  Template,
+  TemplateApplied,
+  TemplateList,
+  UseTemplateRequest,
+} from './portal'

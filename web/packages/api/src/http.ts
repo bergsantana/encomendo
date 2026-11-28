@@ -2,6 +2,10 @@
  * The only code in the web workspace that talks HTTP. Stores call the typed
  * functions built on top of this client; components and views never do.
  */
+import type { components } from './types/schema'
+
+/** StoreQuote is the price, deposit and date the server computed for a store page cart (ADR 0033). */
+type StoreQuote = components['schemas']['StoreQuote']
 
 /** One invalid field from a 400 problem response. */
 export interface FieldIssue {
@@ -30,6 +34,14 @@ export interface ProblemBody {
   errors?: FieldIssue[]
   references?: Reference[]
   guard?: Guard
+  /** quote is the new quote of a `store_quote_changed` refusal. */
+  quote?: StoreQuote
+  /** attemptsLeft is how many tries an `invalid_code` refusal leaves the code. */
+  attemptsLeft?: number
+  /** email is where a `google_needs_email_code` refusal sent the code. */
+  email?: string
+  /** googleLink is the opaque link a `google_needs_email_code` refusal asks the verify call to send back. */
+  googleLink?: string
 }
 
 /**
@@ -46,6 +58,14 @@ export class ApiError extends Error {
   readonly references: Reference[]
   /** guard is which guard did not hold, with a `guard_failed` refusal. */
   readonly guard: Guard | undefined
+  /** quote is the new quote when the code is `store_quote_changed`: nothing was saved, show these values. */
+  readonly quote: StoreQuote | undefined
+  /** attemptsLeft is the tries left on the code, with `invalid_code`. */
+  readonly attemptsLeft: number | undefined
+  /** email is the address the code went to, with `google_needs_email_code`. */
+  readonly email: string | undefined
+  /** googleLink is what to send back with the code, with `google_needs_email_code`. */
+  readonly googleLink: string | undefined
   /** retryAfterSeconds is the wait a 429 asks for, from its Retry-After header. */
   readonly retryAfterSeconds: number | undefined
 
@@ -59,6 +79,10 @@ export class ApiError extends Error {
     this.fieldIssues = body.errors ?? []
     this.references = body.references ?? []
     this.guard = body.guard
+    this.quote = body.quote
+    this.attemptsLeft = body.attemptsLeft
+    this.email = body.email
+    this.googleLink = body.googleLink
     this.retryAfterSeconds = retryAfterSeconds
   }
 }

@@ -11,6 +11,8 @@ export type Order = Schemas['Order']
 export type OrderSummary = Schemas['OrderSummary']
 /** OrderPage is one page of orders, by delivery date. */
 export type OrderPage = Schemas['OrderPage']
+/** OrderOrigin says where an order was made: `store` is a Pedido da loja (ADR 0033). */
+export type OrderOrigin = Schemas['OrderOrigin']
 /** OrderPhase is the fixed phase a status belongs to; rules and badge colors hang on it. */
 export type OrderPhase = Schemas['Phase']
 /** Alert is a "Pode atrasar" or "Atrasada" warning about one order item. */
@@ -73,6 +75,8 @@ export interface OrderListFilter extends PageRequest {
   q?: string
   /** alert keeps only orders with "Pode atrasar" or "Atrasada" today. */
   alert?: boolean
+  /** origin keeps only orders made on the store page (`store`, "Da loja") or by the team (`admin`). */
+  origin?: OrderOrigin
 }
 
 /** Period is a range of days in the store's time zone, both ends included. */
@@ -119,6 +123,7 @@ export function listOrders(client: HttpClient, filter: OrderListFilter = {}): Pr
     q: filter.q,
     // Only a set filter is sent: "alert=false" would say nothing the default does not.
     alert: filter.alert === true ? true : undefined,
+    origin: filter.origin,
   })
   return client.get<OrderPage>(`${admin}/orders${query}`)
 }
@@ -193,6 +198,16 @@ export function changeDeliveryDate(client: HttpClient, orderId: string, body: De
 /** sendTrackingLink calls POST …/tracking-link: a new link, and the previous one stops working. */
 export function sendTrackingLink(client: HttpClient, orderId: string): Promise<TrackingLink> {
   return client.post<TrackingLink>(orderPath(orderId, '/tracking-link'), undefined)
+}
+
+/**
+ * unlinkOrderClient calls POST …/unlink-client ("Desvincular da conta do
+ * cliente"; owner and admin): the order leaves the client's Minhas
+ * encomendas and its tracking link keeps working. An order in no account
+ * throws `not_linked`.
+ */
+export function unlinkOrderClient(client: HttpClient, orderId: string, body: OrderVersionRequest): Promise<Order> {
+  return client.post<Order>(orderPath(orderId, '/unlink-client'), body)
 }
 
 /** cancelOrder calls POST …/cancel; payments stay as recorded. */

@@ -21,6 +21,7 @@ import {
   recordPayment,
   releaseOrder,
   sendTrackingLink,
+  unlinkOrderClient,
   useBackupSupplier,
   voidPayment,
 } from './orders'
@@ -160,6 +161,34 @@ describe('listOrders', () => {
     })
     expect(at(seen, 1).url.search).toBe('')
     expect(at(seen, 2).url.search).toBe('')
+  })
+
+  it('filters by origin ("Da loja")', async () => {
+    const seen = record('get', '/orders', { items: [] })
+
+    await listOrders(client, { origin: 'store' })
+
+    expect(Object.fromEntries(at(seen).url.searchParams)).toEqual({ origin: 'store' })
+  })
+})
+
+describe('unlinkOrderClient', () => {
+  it('posts the version and returns the order', async () => {
+    const seen = record('post', `/orders/${orderId}/unlink-client`, { ...order, clientLinked: false })
+
+    await expect(unlinkOrderClient(client, orderId, { version: 2 })).resolves.toMatchObject({ clientLinked: false })
+    expect(at(seen).body).toEqual({ version: 2 })
+    expect(at(seen).authorization).toBe('Bearer access-1')
+  })
+
+  it.each([
+    [409, 'not_linked'],
+    [409, 'version_conflict'],
+    [403, 'forbidden'],
+  ])('maps %i %s', async (status, code) => {
+    server.use(http.post(`${admin}/orders/${orderId}/unlink-client`, () => problem(status, code)))
+
+    await expect(unlinkOrderClient(client, orderId, { version: 2 })).rejects.toMatchObject({ status, code })
   })
 })
 

@@ -1,0 +1,150 @@
+import type { HttpClient } from './http'
+import { idempotencyHeaders } from './idempotency'
+import { queryString } from './query'
+import type { components } from './types/schema'
+
+type Schemas = components['schemas']
+
+/** StorePage is the store page's settings: name, words, colour, sections, filter and info. It never carries an internal setting. */
+export type StorePage = Schemas['StorePage']
+/** StoreWords are the niche words of the store's template; components show them and never hard-code them. */
+export type StoreWords = Schemas['StoreWords']
+/** PaletteColour is the named swatch the owner picked as "Cor da loja". */
+export type PaletteColour = Schemas['PaletteColour']
+/** StoreSections says which of Kits prontos, Monte o seu and the tracking box show. */
+export type StoreSections = Schemas['StoreSections']
+/** StoreInfo is the "Sobre a loja" text: description, hours, pickup address and the store's own fields. */
+export type StoreInfo = Schemas['StoreInfo']
+/** StorePhoto is a store photo by its stable, redirecting URL. */
+export type StorePhoto = Schemas['StorePhoto']
+/** StoreFilter is the "Filtro da página" the page asks first ("Serve em"). */
+export type StoreFilter = Schemas['StoreFilter']
+/** Pix is the store's PIX key, shown with the sinal. */
+export type Pix = Schemas['Pix']
+/** PixKind is the kind of a PIX key. */
+export type PixKind = Schemas['PixKind']
+/** StoreCatalog is what the page offers: categories, items and kits. */
+export type StoreCatalog = Schemas['StoreCatalog']
+/** StoreCategory is one category chip of Monte o seu. */
+export type StoreCategory = Schemas['StoreCategory']
+/** StoreItem is a published item, with no supplier, cost, margin or stock count. */
+export type StoreItem = Schemas['StoreItem']
+/** StoreKit is a published kit with its items, swaps and options. */
+export type StoreKit = Schemas['StoreKit']
+/** StoreKitItem is one item of a kit, with the alternatives a client may swap it for. */
+export type StoreKitItem = Schemas['StoreKitItem']
+/** StoreOption is a client option of an item ("Cor da costura"). */
+export type StoreOption = Schemas['StoreOption']
+/** StoreChoice is one choice of an option, with its extra price and days. */
+export type StoreChoice = Schemas['StoreChoice']
+/** StoreQuoteRequest is the body of POST /store/quote. */
+export type StoreQuoteRequest = Schemas['StoreQuoteRequest']
+/** StoreQuote is the total, sinal and "Pronto até" the server computed for the cart. */
+export type StoreQuote = Schemas['StoreQuote']
+/** StoreOrderRequest is the body of POST /store/orders, with the quote the client saw in `expected`. */
+export type StoreOrderRequest = Schemas['StoreOrderRequest']
+/** StoreAddressInput is where to deliver; it stays on the order only. */
+export type StoreAddressInput = Schemas['StoreAddressInput']
+/** StorePlacedOrder is the confirmation of a placed order: number, sinal, PIX and links. */
+export type StorePlacedOrder = Schemas['StorePlacedOrder']
+/** StoreTracking is an order as its client sees it, with the PIX block while the sinal is due. */
+export type StoreTracking = Schemas['StoreTracking']
+/** ClientOrder is the order as its client sees it; it never carries internal data. */
+export type ClientOrder = Schemas['ClientOrder']
+/** ClientItemState is an item's word for the client: waiting, reserved, in production or ready. */
+export type ClientItemState = Schemas['ClientItemState']
+/** ClientStore is the store a client order belongs to: name, slug and logo. */
+export type ClientStore = Schemas['ClientStore']
+/** ClaimResult says whether the order was added to the account now or already was. */
+export type ClaimResult = Schemas['ClaimResult']
+
+const store = '/api/v1/store'
+
+/**
+ * StoreCallOptions tune one public store call. Left out, the call is
+ * anonymous: it sends no Authorization header and never refreshes (ADR 0033).
+ */
+export interface StoreCallOptions {
+  /**
+   * signedIn makes the call carry the client session of the HTTP client's
+   * hooks, so the API can read the account (a logged-in client's order is
+   * linked at once). Set it only when the client really is signed in: an
+   * anonymous visitor must not trigger a refresh.
+   */
+  signedIn?: boolean
+  signal?: AbortSignal
+}
+
+function callOptions(options: StoreCallOptions): { anonymous: boolean; signal?: AbortSignal } {
+  const anonymous = options.signedIn !== true
+  return options.signal === undefined ? { anonymous } : { anonymous, signal: options.signal }
+}
+
+/**
+ * getStorePage calls GET /api/v1/store/page. An unpublished page answers
+ * `published: false` ("Loja em preparação"); a Host that names no store throws
+ * `store_not_found`.
+ */
+export function getStorePage(client: HttpClient, options: StoreCallOptions = {}): Promise<StorePage> {
+  return client.get<StorePage>(`${store}/page`, callOptions(options))
+}
+
+/**
+ * getStoreCatalog calls GET /api/v1/store/catalog. `fits` is the value id the
+ * client chose in "Serve em"; left out, it lists everything. An unpublished
+ * page throws `store_not_published`.
+ */
+export function getStoreCatalog(client: HttpClient, fits?: string, options: StoreCallOptions = {}): Promise<StoreCatalog> {
+  return client.get<StoreCatalog>(`${store}/catalog${queryString({ fits })}`, callOptions(options))
+}
+
+/** getStoreKit calls GET /api/v1/store/kits/{kitId}; a kit no longer offered throws `not_found`. */
+export function getStoreKit(client: HttpClient, kitId: string, options: StoreCallOptions = {}): Promise<StoreKit> {
+  return client.get<StoreKit>(`${store}/kits/${encodeURIComponent(kitId)}`, callOptions(options))
+}
+
+/**
+ * quoteStoreOrder calls POST /api/v1/store/quote: the total, the sinal and the
+ * "Pronto até" date of the cart. Nothing is saved; the page adds nothing up
+ * itself. An item no longer offered throws `not_on_store`, whose field issues
+ * name each line as `lines[i]`.
+ */
+export function quoteStoreOrder(client: HttpClient, body: StoreQuoteRequest, options: StoreCallOptions = {}): Promise<StoreQuote> {
+  return client.post<StoreQuote>(`${store}/quote`, body, callOptions(options))
+}
+
+/**
+ * placeStoreOrder calls POST /api/v1/store/orders. `idempotencyKey` is made
+ * once per "Fazer pedido" (`newIdempotencyKey`) and sent again, unchanged, on
+ * every retry: the retry answers the first result with `replayed: true` and no
+ * tracking link. When the total or the date moved since the client saw them,
+ * it throws `store_quote_changed` and the error's `quote` holds the new
+ * values; nothing was saved.
+ */
+export function placeStoreOrder(
+  client: HttpClient,
+  body: StoreOrderRequest,
+  idempotencyKey: string,
+  options: StoreCallOptions = {},
+): Promise<StorePlacedOrder> {
+  return client.post<StorePlacedOrder>(`${store}/orders`, body, { ...callOptions(options), headers: idempotencyHeaders(idempotencyKey) })
+}
+
+/**
+ * getStoreTracking calls GET /api/v1/store/track/{token}. Every failure,
+ * the token's shape included, throws `tracking_not_found`; the app words it by
+ * where the token came from. The token is a secret: never put it in a URL
+ * other than `/p/{token}`.
+ */
+export function getStoreTracking(client: HttpClient, token: string, options: StoreCallOptions = {}): Promise<StoreTracking> {
+  return client.get<StoreTracking>(`${store}/track/${encodeURIComponent(token)}`, callOptions(options))
+}
+
+/**
+ * claimStoreOrder calls POST /api/v1/store/track/{token}/claim: "Adicionar às
+ * minhas encomendas". It needs a client session, so it is never anonymous. An
+ * order in another account throws `claimed_by_other`.
+ */
+export function claimStoreOrder(client: HttpClient, token: string): Promise<ClaimResult> {
+  return client.post<ClaimResult>(`${store}/track/${encodeURIComponent(token)}/claim`, {})
+}
