@@ -1,0 +1,6 @@
+{
+  "words": {"item": "item", "items": "Itens", "assembly": "Montagem", "fits": null, "fits_question": null},
+  "categories": ["Produtos", "Acessórios", "Kits"],
+  "field": null,
+  "suggested_workflow": "encomenda_montagem"
+}

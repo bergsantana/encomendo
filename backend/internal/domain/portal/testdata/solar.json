@@ -1,0 +1,6 @@
+{
+  "words": {"item": "módulo", "items": "Módulos", "assembly": "Instalação", "fits": "Telhado", "fits_question": "Qual o seu telhado?"},
+  "categories": ["Painéis solares", "Inversores", "Estruturas de fixação", "Cabos e conectores", "Proteção elétrica", "Baterias"],
+  "field": {"name": "Telhado", "values": ["Cerâmico", "Fibrocimento", "Metálico", "Laje", "Solo"]},
+  "suggested_workflow": "orcamento_primeiro"
+}

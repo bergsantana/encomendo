@@ -1,0 +1,32 @@
+// Package portal owns a store's page settings: the template that sets the
+// store's words, the brand colour, the logo and cover photo, which sections
+// the page shows, the "Serve em" filter, the information block and the PIX
+// key. It holds no catalog data and no order data.
+//
+// Rules it enforces:
+//   - The brand colour is one of ten palette keys; the hex values live in the
+//     web tokens and the backend stores only the key (ADR 0033).
+//   - At least one of "Kits prontos" and "Monte o seu" stays on.
+//   - The information block has a short description (160 characters), opening
+//     hours (120), a pickup address (200) and up to five extra fields with a
+//     title (30) and a text (300). Everything is trimmed and single-line,
+//     except an extra field's text.
+//   - A PIX key is stored in a normal form: digits for a CPF or CNPJ that pass
+//     their check digits, a lower-case e-mail, "+55" and 10 or 11 digits for a
+//     phone, a lower-case UUID for a random key. The Encomendo never receives
+//     payments: the key is only shown to the client after the order
+//     (docs/product/design-document.md, Pagamento).
+//   - A store is published only when something is published in its catalog.
+//     The aggregate cannot know that, so Publish takes it as an argument.
+//   - A template is a global, read-only document (words, categories, the
+//     "Serve em" field, a suggested status list). ParseTemplate validates it.
+//   - Photo keys have one shape, t/{tenant}/portal/{logo|cover}/{id}, and
+//     only the caller's own store may name one.
+//
+// Field errors are shared.ValidationError values with the pt-BR wording of
+// the "Página da loja (portal builder, admin)" section of
+// docs/product/design-document.md. Nested fields are written as
+// "info.extra[1].title".
+//
+// It imports only the standard library and other domain packages.
+package portal
