@@ -465,6 +465,7 @@ func TestCodes_AreInTheContract(t *testing.T) {
 		CodeInvalidItemMove, CodeNoBackupSupplier, CodeItemUnavailable, CodePhoneTaken, CodeWorkflowNotFound,
 		CodeIdempotencyKeyMissing, CodeIdempotencyKeyReused, CodeItemMovedByPurchasing,
 		CodeItemNotToBuy, CodeSupplierOrderReceived, CodeLineClosed,
+		CodeStoreNotFound, CodeCodeExpired, CodeCodeAttempts, CodeGoogleInvalid, CodeGoogleEmailUnverified, CodeGoogleNeedsEmailCode,
 	}
 	for _, code := range codes {
 		if !listed[code] {

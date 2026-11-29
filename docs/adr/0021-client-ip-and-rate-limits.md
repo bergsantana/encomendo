@@ -63,6 +63,20 @@ Brazilian mobile carriers put many customers behind one address (CGNAT), so per-
 | `invite` | store and email | 3 | 24 hours |
 | `photo-upload` | user | 30 | 1 minute |
 | `photo-upload` | store | 60 | 1 minute |
+| `store-page` (page, catalog, kit, head) | IP | 600 | 10 minutes |
+| `store-quote` | IP | 120 | 10 minutes |
+| `store-order` | IP | 10 | 1 hour |
+| `store-order` | WhatsApp number | 5 | 1 hour |
+| `store-tracking` | IP | 120 | 10 minutes |
+| `store-claim` | client account | 20 | 10 minutes |
+| `store-confirmation-email` | recipient email | 3 | 1 hour |
+| `client-email-code` | IP | 10 | 1 hour |
+| `client-email-code` | email | 5 | 1 hour |
+| `client-email-code-verify` | IP | 30 | 10 minutes |
+| `client-email-code-verify` | email | 10 | 10 minutes |
+| `client-google-nonce` | IP | 60 | 10 minutes |
+| `client-google` | IP | 60 | 10 minutes |
+| `client-refresh` | IP | 300 | 10 minutes |
 
 - Sign-up is limited per email as well as per IP, as ADR 0010 says; `openapi.yaml` gets that line in step 2.3.
 - A per-email login limit lets someone keep a known address out of login for as long as they keep sending about one attempt a minute, because the window slides. Only new logins are blocked: a signed-in user stays signed in, since refresh is not limited per email. That is accepted. The alternative, per-IP limits alone, lets a CGNAT pool try passwords freely.
@@ -71,6 +85,12 @@ Brazilian mobile carriers put many customers behind one address (CGNAT), so per-
   - The invitation caps count only calls that could send mail: from a caller whose token may manage the team (`members:manage`), with an email and a role the use case accepts. Otherwise a viewer's refused calls, or a typo, would spend the store's budget.
   - Accepted: a member removed or demoted from admin keeps a token that says `admin` for up to 15 minutes (ADR 0011), and in that time could spend the store's 20 invitations. The use case refuses each call, so nothing is sent. Retries of "Reenviar" during an email outage count too.
 - *Amended in step 3.10:* `POST /api/v1/admin/catalog/photo-uploads` is limited per user and per store. Each call hands out a signed upload URL that works for 5 minutes and takes up to 5 GB, and the bucket is billed, so unlimited requests from one staff member would inflate the bill. The numbers allow a normal session (an item has at most 8 photos, a bulk import a few dozen) and stop a loop. Like the invitation caps, the handler counts only calls from a caller who may write the catalog (`catalog:write`), so a viewer's refused calls never spend the store's budget; the user's count runs first, so a refused user does not touch the store's. Redis down lets the call through, as for every rule above.
+- *Amended in step 7.12:* the store page and client account rows come from ADR 0033.
+  - `client-email-code` by email is counted only in the use case, by the `CodeSendLimiter` port (`adapter/redis`), because both send paths spend it: "Receber código" and a Google sign-in whose email needs a code. The handler counts the per-IP half only, so no code costs the email two of its five. Past it the answer is `429` with `Retry-After`, the same with or without an account, and it never names the email.
+  - `client-google-nonce` is new here. Each nonce sits in Redis for ten minutes, so an address that asked for nonces without limit could fill it. It allows the same 60 as `client-google`, since every Google sign-in asks for one nonce.
+  - `store-claim` is keyed on the client account, under a kind of its own (`client`), so a staff user's and a client account's counts never share a key.
+  - The per-IP client rules run after `CrossOriginSelf`, for the reason the staff ones run after the cross-origin check. Client logout and `/api/v1/me` have no limit.
+  - The store page rules are defined now and applied in step 7.13, which serves those routes.
 - `switchTenant` and logout have no limit. Switching rotates a refresh token the caller already holds, and logout must always work.
 
 ### Where limits run
@@ -98,6 +118,7 @@ Keys are global, because a limit is checked before or without a tenant: `g:rl:{r
   - A key under 32 bytes is refused, because an empty key would make the HMAC a plain hash.
 - The key is derived from the reset-code HMAC key (ADR 0011) as `HMAC-SHA256(reset key, "encomendo rate-limit email v1")`, so it needs no new secret and the two uses stay apart. Step 2.6 does the derivation.
 - A store-and-email key joins the store id and the email's HMAC.
+- A WhatsApp number and a client account are keyed by their HMAC too, under the kinds `phone` and `client` (step 7.12).
 
 ## Consequences
 

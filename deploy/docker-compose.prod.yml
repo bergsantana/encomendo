@@ -72,6 +72,9 @@ services:
       AUTH_RESET_CODE_KEY: ${AUTH_RESET_CODE_KEY:?}
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       STORE_ORIGIN_TEMPLATE: ${STORE_ORIGIN_TEMPLATE:?}
+      BASE_DOMAIN: ${BASE_DOMAIN:-}
+      # Client sign-in with Google (ADR 0033); required in production.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?}
       API_HOST: ${API_HOST}
       SMTP_ADDR: ${SMTP_ADDR:?}
       SMTP_FROM: ${SMTP_FROM:?}

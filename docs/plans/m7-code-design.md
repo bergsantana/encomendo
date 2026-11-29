@@ -845,7 +845,7 @@ Each has a compile-time assertion and a test over fakes.
 - **`middleware/storefront.go`:**
   - `Storefront(resolver StoreResolver, baseDomain string, log)` reads `r.Host`, lower-cased and without the port.
   - The host must be exactly one label under the base domain. The label must not be reserved or `conta`, and must parse as a slug; otherwise `404 store_not_found`.
-  - `resolver.Resolve(ctx, slug) (StoreRef{Tenant, Suspended}, error)` is cached in Redis for 60 s under `g:storefront:slug:{slug}`, and dropped by tenancy on a suspension or a slug change. M2 has no slug change.
+  - `resolver.Resolve(ctx, slug) (StoreRef{Tenant, Suspended}, error)` is cached in Redis for 60 s under `g:storefront:slug:{slug}`, with no invalidation (amended in 7.12): a suspension, made by SQL, reaches the store page within 60 s. No use case changes or frees a slug today; one that ever does must delete `g:storefront:slug:{old}` after its commit.
   - It sets `appshared.WithScope(ctx, Scope{TenantID, Store: true})`, the only place `Store` is set, and puts `StoreRef` in the context for the suspended check. A suspended store refuses every route but tracking.
 - **`authn.go`:** `OptionalClient()` reads a bearer when present.
   - A `client` audience token is attached through `WithPrincipal`, which leaves the store scope as it is.
@@ -864,6 +864,14 @@ Each has a compile-time assertion and a test over fakes.
   - `TestOptionalClient_NoHeaderAnonymous`
   - `TestCrossOriginSelf_OtherStoreOriginRefused`
   - `TestCrossOriginSelf_AdminOriginRefused`
+- **Amended in 7.12:**
+  - `middleware.StoreHosts` holds the host rules both middlewares share: one label under `BASE_DOMAIN` that `tenancy.SlugPolicy.Parse` accepts (the reserved words and the admin and API host labels refused), or `conta.{base}`. The port is ignored and the name lower-cased. The `Storefront` constructor is `NewStorefront(resolver, hosts, log)`, with `Open()` for every store route and `EvenSuspended()` for tracking. A suspended store is `404 store_not_found`, like an unknown one. It refuses, as a 500, a request that already carries a scope or a caller, so it must run first.
+  - `StoreResolver.Resolve(ctx, tenancy.Slug) (StoreRef, error)` is the port; `middleware.CachedStores` caches it for 60 s under `g:storefront:slug:{slug}` through `appshared.Cache`. An unknown slug is never cached, so a new store is found at once. 7.13 writes the resolver over `TenantBySlugForStore` and mounts it.
+  - `OptionalClient` refuses, as a 500, a request without the store page scope, so a client principal never gets a scope of its own on a store route. `Authn.RequireClient()` guards `/api/v1/me` and answers closed problems.
+  - The Origin is compared with the Host's name and the store hosts' scheme. Over https the Origin has no port. Over plain http (a local stack only), its port must be the Host's, unless a proxy dropped the Host's port (nginx's `$host`). `Sec-Fetch-Site: none` is refused too. `CrossOriginSelf` also checks the JSON `Content-Type`, which is the "AuthGuard" of 5.2: the staff `CrossOrigin` would refuse every store origin.
+  - `CrossOriginConta` guards the two Google routes, which `conta.{base}` alone serves (`403` on a store host). With no `GOOGLE_CLIENT_ID` (a local stack) they are not mounted (`404`), and `auth.GoogleOff` refuses any token that reaches the use case. No dev JWKS signer is built: `googletest` stays test-only.
+  - The client cookie's name follows `STORE_ORIGIN_TEMPLATE`'s scheme: `__Secure-encomendo_client` on `Domain={base}` over https, and `encomendo_client`, host-only, over http. `BASE_DOMAIN` is read from the template, and when set it must match it.
+  - Client answers go through `respond.StoreError`, which drops `references` and `guard`; `respond.StoreNotFound` writes `store_not_found`. `/api/v1/me/orders` waits for `app/clientarea` (7.13): its view types come from PR E.
 
 ### 5.2 Routes
 

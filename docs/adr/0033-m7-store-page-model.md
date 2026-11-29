@@ -265,6 +265,11 @@ The store page is the first scope anyone on the internet gets, for any store the
     - `Path=/auth/client`, `HttpOnly`, `Secure`, `SameSite=Strict`, since all store hosts are the same site.
     - In development it is host-only on plain HTTP, so a login holds for one store host.
   - Staff refresh cookies don't change.
+  - *Amended in step 7.12:*
+    - The browser sends the cookie to every name under the base domain on `/auth/client/*`, so **every name under `BASE_DOMAIN` is served by our own proxy**. No third-party CNAME (status page, docs, marketing) and no dangling DNS record may sit under it: a page there could read the cookie on its own host and take every visitor's client session. The API refuses those hosts (`CrossOriginSelf`), and 7.14's Caddy answers `/auth/client/*` only on `{slug}.{base}` and `conta.{base}`.
+    - The cookie's name follows the store template's scheme: the `__Secure-` one on `Domain={base}` over https, the plain host-only one over http, which only a local stack uses.
+    - The per-email limit of `verifyClientEmailCode` counts before the code is checked, so whoever knows a client's email can keep new sign-ins to it refused while they keep trying, as ADR 0021 accepts for staff login. A signed-in client stays signed in: refresh is limited per IP only.
+    - On a local stack, when a proxy drops the Host's port (nginx's `$host`), the origin check accepts any port of the same `http://` name. Accepted for local stacks, which the configuration allows only in development.
 - **Routes:**
   - `/auth/client/email-code`, `/auth/client/email-code/verify`, `/auth/client/google`, `/auth/client/refresh` and `/auth/client/logout`;
   - `/api/v1/me`, `/api/v1/me/orders` and `/api/v1/me/orders/{orderId}`.

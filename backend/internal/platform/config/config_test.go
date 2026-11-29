@@ -39,7 +39,93 @@ func productionEnv() map[string]string {
 	e["TRUSTED_PROXIES"] = "172.30.0.10,172.30.0.11"
 	e["STORAGE_ENDPOINT"] = "0123abcd.r2.cloudflarestorage.com"
 	e["STORAGE_REGION"] = "auto"
+	e["GOOGLE_CLIENT_ID"] = "1234-abc.apps.googleusercontent.com"
 	return e
+}
+
+func TestLoad_BaseDomainFromTheStoreTemplate(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		env       map[string]string
+		template  string
+		explicit  string
+		want      string
+		wantHTTPS bool
+		wantErr   string
+	}{
+		"production":                 {env: productionEnv(), template: "https://{slug}.encomendo.com.br", want: "encomendo.com.br", wantHTTPS: true},
+		"production, BASE_DOMAIN":    {env: productionEnv(), template: "https://{slug}.encomendo.com.br", explicit: "encomendo.com.br", want: "encomendo.com.br", wantHTTPS: true},
+		"a local stack with a port":  {env: minimalEnv(), template: "http://{slug}.localhost:5174", want: "localhost"},
+		"a BASE_DOMAIN that differs": {env: productionEnv(), template: "https://{slug}.encomendo.com.br", explicit: "encomendo.com", wantErr: "BASE_DOMAIN"},
+		"slug inside a label":        {env: productionEnv(), template: "https://loja-{slug}.encomendo.com.br", wantErr: "scheme://{slug}.{domain}"},
+		"slug below a label":         {env: productionEnv(), template: "https://lojas.{slug}.encomendo.com.br", wantErr: "scheme://{slug}.{domain}"},
+		"a path":                     {env: productionEnv(), template: "https://{slug}.encomendo.com.br/loja", wantErr: "scheme://{slug}.{domain}"},
+		"upper case":                 {env: productionEnv(), template: "https://{slug}.Encomendo.com.br", wantErr: "scheme://{slug}.{domain}"},
+		"a single label in prod":     {env: productionEnv(), template: "https://{slug}.intranet", wantErr: "must have a dot"},
+		"a port over https":          {env: productionEnv(), template: "https://{slug}.encomendo.com.br:8443", wantErr: "port over https"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.env["STORE_ORIGIN_TEMPLATE"] = tt.template
+			tt.env["BASE_DOMAIN"] = tt.explicit
+			cfg, err := Load(env(tt.env))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load error = %v, want one about %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || cfg.Origins.BaseDomain != tt.want || cfg.Origins.StoreHTTPS() != tt.wantHTTPS {
+				t.Errorf("Load = %q https=%v, %v; want %q https=%v", cfg.Origins.BaseDomain, cfg.Origins.StoreHTTPS(), err, tt.want, tt.wantHTTPS)
+			}
+		})
+	}
+}
+
+// Production signs clients in with Google only against Google's own keys:
+// whoever serves the key set decides who signs in (ADR 0033).
+func TestLoad_Google(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		env         map[string]string
+		clientID    string
+		jwks        string
+		wantEnabled bool
+		wantJWKS    string
+		wantErr     string
+	}{
+		"production":                    {env: productionEnv(), clientID: "id.apps.googleusercontent.com", wantEnabled: true, wantJWKS: GoogleCertsURL},
+		"production, the certs spelled": {env: productionEnv(), clientID: "id", jwks: GoogleCertsURL, wantEnabled: true, wantJWKS: GoogleCertsURL},
+		"production without a client":   {env: productionEnv(), wantErr: "GOOGLE_CLIENT_ID is required"},
+		"production, another key set":   {env: productionEnv(), clientID: "id", jwks: "https://keys.example.com/certs", wantErr: "GOOGLE_JWKS_URL must be"},
+		"production, Google over http":  {env: productionEnv(), clientID: "id", jwks: "http://www.googleapis.com/oauth2/v3/certs", wantErr: "GOOGLE_JWKS_URL must be"},
+		"local, Google off":             {env: minimalEnv(), wantJWKS: GoogleCertsURL},
+		"local, a fake key set":         {env: minimalEnv(), clientID: "dev", jwks: "http://fake-google:8090/certs", wantEnabled: true, wantJWKS: "http://fake-google:8090/certs"},
+		"local, keys but no client":     {env: minimalEnv(), jwks: "http://fake-google:8090/certs", wantErr: "GOOGLE_CLIENT_ID is empty"},
+		"local, not a URL":              {env: minimalEnv(), clientID: "dev", jwks: "file:///etc/keys", wantErr: "http(s) URL"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.env["GOOGLE_CLIENT_ID"] = tt.clientID
+			tt.env["GOOGLE_JWKS_URL"] = tt.jwks
+			cfg, err := Load(env(tt.env))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load error = %v, want one about %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || cfg.Google.Enabled() != tt.wantEnabled || cfg.Google.JWKSURL != tt.wantJWKS {
+				t.Errorf("Load = %+v, %v; want enabled=%v jwks=%q", cfg.Google, err, tt.wantEnabled, tt.wantJWKS)
+			}
+		})
+	}
 }
 
 func TestLoad_ProductionWithSafeSettings(t *testing.T) {
