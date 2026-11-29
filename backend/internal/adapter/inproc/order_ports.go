@@ -19,10 +19,12 @@ import (
 
 var _ apporder.Workflows = (*OrderWorkflows)(nil)
 
-// CatalogOrderLines is what OrderCatalog needs of app/catalog:
-// *appcatalog.Service.OrderLines.
+// CatalogOrderLines is what OrderCatalog needs of app/catalog: the three
+// order reads of *appcatalog.Service.
 type CatalogOrderLines interface {
 	OrderLines(ctx context.Context, reqs []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error)
+	StoreLines(ctx context.Context, reqs []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error)
+	Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]appcatalog.SupplierSnapshot, error)
 }
 
 // OrderCatalog implements apporder.Catalog over app/catalog.
@@ -33,9 +35,40 @@ var _ apporder.Catalog = (*OrderCatalog)(nil)
 // NewOrderCatalog returns the order's catalog port.
 func NewOrderCatalog(c CatalogOrderLines) *OrderCatalog { return &OrderCatalog{catalog: c} }
 
-// OrderLines resolves the lines through the catalog and maps them to the
-// order's line specs, ids left zero.
+// OrderLines resolves the lines through the catalog (order:write there) and
+// maps them to the order's line specs, ids left zero.
 func (c *OrderCatalog) OrderLines(ctx context.Context, reqs []apporder.LineRequest) ([]order.LineSpec, error) {
+	return lineSpecs(ctx, reqs, c.catalog.OrderLines)
+}
+
+// StoreLines resolves a store page order's lines through the catalog, which
+// answers only in a store page scope and leaves every supplier and cost
+// empty. The mapping is the one of OrderLines.
+func (c *OrderCatalog) StoreLines(ctx context.Context, reqs []apporder.LineRequest) ([]order.LineSpec, error) {
+	return lineSpecs(ctx, reqs, c.catalog.StoreLines)
+}
+
+// Sourcing returns the staff-only sourcing of the catalog items of ids,
+// which the catalog reads for order:write callers only. An item it does not
+// answer for is absent from the map.
+func (c *OrderCatalog) Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]order.Sourcing, error) {
+	snaps, err := c.catalog.Sourcing(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[shared.ItemID]order.Sourcing, len(snaps))
+	for id, s := range snaps {
+		out[id] = sourcingOf(s.MainSupplier, s.BackupSupplier, s.Cost)
+	}
+	return out, nil
+}
+
+// lineSpecs maps reqs to the catalog's request type, resolves them with
+// resolve and maps the lines back.
+func lineSpecs(
+	ctx context.Context, reqs []apporder.LineRequest,
+	resolve func(context.Context, []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error),
+) ([]order.LineSpec, error) {
 	in := make([]appcatalog.OrderLineRequest, len(reqs))
 	for i, r := range reqs {
 		in[i] = appcatalog.OrderLineRequest{Kit: r.Kit, Item: r.Item, Quantity: r.Quantity, Swaps: r.Swaps}
@@ -43,7 +76,7 @@ func (c *OrderCatalog) OrderLines(ctx context.Context, reqs []apporder.LineReque
 			in[i].Options = append(in[i].Options, appcatalog.OptionChoice{Item: o.Item, Option: o.Option, Choice: o.Choice})
 		}
 	}
-	lines, err := c.catalog.OrderLines(ctx, in)
+	lines, err := resolve(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -83,20 +116,28 @@ func itemSnapshot(it appcatalog.OrderItem) order.ItemSnapshot {
 	return snap
 }
 
-// sourcing is the staff-only half: the main supplier, the cost, the backup.
+// sourcing is the staff-only half of a resolved item.
 func sourcing(it appcatalog.OrderItem) order.Sourcing {
-	src := order.Sourcing{Cost: it.Cost}
-	if m := it.MainSupplier; m != nil {
-		src.Supplier, src.SupplierName = m.ID, m.Name
+	return sourcingOf(it.MainSupplier, it.BackupSupplier, it.Cost)
+}
+
+// sourcingOf maps the main supplier, the backup and the cost of an item.
+func sourcingOf(main, backup *appcatalog.SupplierFact, cost *shared.Money) order.Sourcing {
+	src := order.Sourcing{Cost: cost}
+	if main != nil {
+		src.Supplier, src.SupplierName = main.ID, main.Name
 	}
-	if b := it.BackupSupplier; b != nil {
-		src.Backup = &order.BackupSource{Supplier: b.ID, Name: b.Name, LeadDays: b.LeadDays, Cost: b.Cost}
+	if backup != nil {
+		src.Backup = &order.BackupSource{Supplier: backup.ID, Name: backup.Name, LeadDays: backup.LeadDays, Cost: backup.Cost}
 	}
 	return src
 }
 
 // OrderCustomers implements apporder.Customers over app/customer.
-type OrderCustomers struct{ customers appcustomer.UseCases }
+type OrderCustomers struct {
+	customers appcustomer.UseCases
+	store     StoreCustomers
+}
 
 var _ apporder.Customers = (*OrderCustomers)(nil)
 

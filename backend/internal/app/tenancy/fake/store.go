@@ -45,8 +45,13 @@ type Store struct {
 	settings    map[shared.TenantID]tenancy.SettingsRecord
 	members     map[memberKey]tenancy.MembershipRecord
 	invitations map[shared.InvitationID]tenancy.InvitationRecord
+	niches      map[shared.TenantID]string
 	faults      map[string]error
 }
+
+// seededTemplates are the template keys 0020_portal seeds, which
+// tenants.niche references.
+var seededTemplates = []string{"generico", "motos", "solar", "moveis"}
 
 // NewStore returns an empty store.
 func NewStore() *Store {
@@ -55,6 +60,7 @@ func NewStore() *Store {
 		settings:    map[shared.TenantID]tenancy.SettingsRecord{},
 		members:     map[memberKey]tenancy.MembershipRecord{},
 		invitations: map[shared.InvitationID]tenancy.InvitationRecord{},
+		niches:      map[shared.TenantID]string{},
 		faults:      map[string]error{},
 	}
 }
@@ -195,6 +201,35 @@ func (s *Store) UpdateSettings(ctx context.Context, st *tenancy.Settings) error 
 	r.Editable, r.Workflow, r.Version = st.Editable(), st.Workflow(), r.Version+1
 	s.settings[st.TenantID()] = r
 	return nil
+}
+
+// SetNiche implements Tenants: a staff scope of the store, and a key of one
+// of the seeded templates (the foreign key of 0020).
+func (s *Store) SetNiche(ctx context.Context, tenant shared.TenantID, key string) error {
+	scope, err := s.enter(ctx, "SetNiche")
+	if err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	if scope.UserID.IsZero() || scope.Store {
+		return ErrRowSecurity
+	}
+	if _, ok := s.tenants[tenant]; !ok || !sees(scope, tenant) {
+		return shared.ErrNotFound
+	}
+	if !slices.Contains(seededTemplates, key) {
+		return fmt.Errorf("tenants_niche_fk: %w", shared.ErrInvalid)
+	}
+	sharedfake.KeepOnRollback(ctx, &s.mu, s.niches, tenant)
+	s.niches[tenant] = key
+	return nil
+}
+
+// Niche returns the niche stored for tenant, "" for none.
+func (s *Store) Niche(tenant shared.TenantID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.niches[tenant]
 }
 
 // ---- Members ----

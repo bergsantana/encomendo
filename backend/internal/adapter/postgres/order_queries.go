@@ -87,6 +87,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
 	for _, r := range rows {
+		r.SourcingRead = hasStaff(ctx)
 		rec, err := r.ToRecord()
 		if err != nil {
 			// %s, not %w: a broken stored row is a bug (500), and the decode
@@ -184,6 +185,9 @@ func narrowOrders(q *gorm.DB, f apporder.ListFilter) *gorm.DB {
 	}
 	if !f.Customer.IsZero() {
 		q = q.Where("orders.customer_id = ?", f.Customer.String())
+	}
+	if f.Origin != "" {
+		q = q.Where("orders.origin = ?", string(f.Origin))
 	}
 	switch {
 	case f.Status == workflow.Cancelled.Key:

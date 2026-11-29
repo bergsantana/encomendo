@@ -35,7 +35,7 @@ func TestCatalogRepositories_Contract(t *testing.T) {
 	catalogports.RunRepositoryContract(t, func(*testing.T) catalogports.Harness {
 		return catalogports.Harness{
 			Categories: postgres.NewCategories(), Attributes: postgres.NewAttributes(),
-			Items: postgres.NewItems(), Kits: postgres.NewKits(),
+			Items: postgres.NewItems(), Kits: postgres.NewKits(), Photos: postgres.NewPhotos(),
 			Tx:          tx,
 			NewID:       pgtest.NewID,
 			NewTenant:   func(*testing.T) shared.TenantID { return s.Tenant(s.User()) },

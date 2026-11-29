@@ -33,7 +33,7 @@ func (s *Service) RecordPayment(ctx context.Context, in PaymentInput) (View, err
 		if err != nil {
 			return err
 		}
-		o, err := s.load(ctx, by.TenantID(), in.Order)
+		o, err := s.loadForWrite(ctx, by.TenantID(), in.Order)
 		if err != nil {
 			return err
 		}

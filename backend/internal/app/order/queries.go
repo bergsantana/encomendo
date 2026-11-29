@@ -58,6 +58,9 @@ func (f ListFilter) normalized() (ListFilter, error) {
 			bad = append(bad, shared.FieldError{Field: "phase", Message: "Escolha uma fase válida."})
 		}
 	}
+	if f.Origin != "" && !f.Origin.Valid() {
+		bad = append(bad, shared.FieldError{Field: "origin", Message: "Escolha pedidos da loja ou feitos pela equipe."})
+	}
 	f.Query = strings.TrimSpace(f.Query)
 	if utf8.RuneCountInString(f.Query) > maxQueryRunes {
 		bad = append(bad, shared.FieldError{Field: "q", Message: "Use uma busca de até 100 caracteres."})

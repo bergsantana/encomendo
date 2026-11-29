@@ -445,6 +445,14 @@ CREATE VIEW client_order_payments … -- order_id, kind, sum(amount_cents) FILTE
 - **The customer contract changes.** `customerports`' "a scope with no user" case now expects nothing to be visible, and the fake's `sees` needs a user too, because `customers` is staff-only.
 - **`client_login_attempts`** is `(id identity, email citext ASCII, ip_pseudonym 64-hex, at)`, indexed on `(email, at DESC)` and on `at` (for the purge). There is no partial index.
 
+**Amendments (step 7.11, `0022_store_order_days.sql`).** Building the repositories found these; the migration and the code follow them.
+
+- **A store page order takes a kit's own days.** 0021's store-scope `tenant_insert` pinned `assembly_days` and `safety_margin_days` to `tenant_settings`, which refused every kit with days of its own. They are now bounded only by the columns' CHECKs (0 to 60), and `app/order`'s `storeTerms` uses `newBaseline`, as a staff order does. The workflow, the deposit percent and the counter's number stay pinned.
+- **Store page idempotency keys are fenced.** `app/order` names them `s:` plus the SHA-256 of the client's key in unpadded base64url (43 characters). The restrictive `store_own_keys` (`FOR ALL TO encomendo_app`, a `CASE` read only in a store scope) keeps a store page scope to keys matching `^s:[A-Za-z0-9_-]{43}$`, which closes the 7.5 hand-off. Residue: a staff client could send a key of that shape; reaching it from the store page still needs a SHA-256 preimage, and the replay checks the order's origin.
+- **`client_orders` carries the store's PIX key and WhatsApp number** for Minhas encomendas (7.9 hand-off). The view is replaced as `encomendo_store_fn` with four columns at the end; `encomendo_store_fn` gets their column grants and `tenant_settings.store_fn_client_read`, bounded by an order of the account in the store. `app/order` exposes them only in `MyOrder` (`ClientOrderView.Pix` while the sinal is due, and `WhatsApp`), never in `Track`.
+- **The template is `tenants.niche`.** The portal repository reads it in `Get` and writes it in `Save` when the settings name another template (the port's "Save stores s"); `apptenancy.SetNiche` (portal:write) writes the same column in the same "Usar este modelo" transaction. One column, two guarded writers; the inproc wiring may drop the tenancy call later.
+- **Pending sourcing is the absence of a row.** An item with no `order_item_sourcing` row is pending only when a staff scope read the sourcing; an empty fill still writes a row, so a later save never takes the catalog's sourcing again.
+
 ---
 
 ## 3. Application layer
@@ -552,6 +560,16 @@ type ForStorefront interface {
 // ForClients gives Minhas encomendas each store's name, slug and logo (client scope, client_read).
 ```
 
+- **As built (step 7.7):** the code differs from the sketch above in these ways, and the code wins:
+  - the writes take input types that carry the version (`UseTemplateInput`, `LookInput`, `SectionsInput`, `InfoInput`, `PixInput`, `PhotoInput`); `PixInput.Pix` nil removes the key;
+  - `ConfirmPhoto` and `RemovePhoto` are one `SetPhoto(PhotoInput{Slot, Key *string, Version})`, as `setPortalPhoto` is;
+  - `ForStorefront` gains `Photo(ctx, id)` (the logo and cover keys, from the cached page); `ForClients` is `Stores(ctx, ids)`;
+  - the portal's `Catalog` port also has `Field(ctx, id)` (validates the filter, and fills the page's filter name and values on every read, so they are never cached); `Tenancy` has `SetNiche`, `StoreFacts` and `Stores`; `Workflows` has `Preset(ctx, key)`; `Repository` also has `Logos`;
+  - `Repository.Save` returns the stored version; the first save creates the row at version 2;
+  - `PhotoStore` has the portal's own `ObjectInfo`, `SignedUpload`, `ErrObjectMissing` and `ErrObjectChanged`, so `adapter/inproc` or `adapter/storage` adapts them (7.11);
+  - `SavePix` publishes `portal.pix_changed` (who, never the key) for the contract's "audited";
+  - after `UseTemplate` commits the portal drops `t:{tenant}:catalog` too, because the catalog's own drop runs inside the shared transaction;
+  - catalog: `ItemFacts` gains `SourcingMode` and `Options` (filled by `PublicFacts`), `PublishedItem` gains `Photos`, `StoreKitItem` gains `Options`, and `StoreQueries` gains `StorePhoto`; `HasPublished` reads `Items.Published` and `Kits.Published`, so the repositories need no new method.
 - **Ports:**
   - `Repository`: `Get`, `Save` (optimistic version), `Template`, `Templates`;
   - `Catalog`: `HasPublished(ctx) (bool, error)`, `EnsureCategories(ctx, names []string) error` and `EnsureField(ctx, name string, values []string) (shared.AttributeID, error)`, all through `appcatalog` in the caller's staff scope;

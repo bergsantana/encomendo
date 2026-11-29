@@ -99,9 +99,12 @@ var orderTables = []tenantTable{
 				'https://wa.me/5592991234567?text=Ol%C3%A1', now() FROM o`),
 	},
 	{
+		// A store page key ("s:" and 43 base64url characters, 0022), which
+		// every scope of the store reads; TestStoreScope_OwnKeysOnly covers
+		// the staff's.
 		name: "idempotency_keys", column: "tenant_id", grants: "sid", set: "resource_id = resource_id", seeded: true,
 		insert: insertSQL(`INSERT INTO idempotency_keys (tenant_id, key, request_hash, resource_id, expires_at)
-			VALUES ($1::uuid, gen_random_uuid()::text, gen_random_bytes(32), gen_random_uuid(), now() + interval '1 day')`),
+			VALUES ($1::uuid, ` + storeKeySQL + `, gen_random_bytes(32), gen_random_uuid(), now() + interval '1 day')`),
 	},
 }
 

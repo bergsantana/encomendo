@@ -95,6 +95,16 @@ func TestTenancyRepositories_Contract(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
+			Niche: func(t *testing.T, id shared.TenantID) string {
+				var niche *string
+				if err := s.DB().QueryRowContext(t.Context(), `SELECT niche FROM tenants WHERE id = $1`, id.String()).Scan(&niche); err != nil {
+					t.Fatal(err)
+				}
+				if niche == nil {
+					return ""
+				}
+				return *niche
+			},
 		}
 	})
 }

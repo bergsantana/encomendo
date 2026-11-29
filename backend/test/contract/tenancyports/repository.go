@@ -36,6 +36,8 @@ type Harness struct {
 	Now time.Time
 	// Suspend suspends a store, as the platform does by SQL (ADR 0022).
 	Suspend func(t *testing.T, id shared.TenantID)
+	// Niche reads the store's niche past RLS, "" for none.
+	Niche func(t *testing.T, id shared.TenantID) string
 }
 
 func (h Harness) in(t *testing.T, s appshared.Scope, fn func(ctx context.Context) error) {
@@ -116,6 +118,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("pending invitations page newest first", func(t *testing.T) { invitationsPending(t, newHarness(t)) })
 	t.Run("invitation updates are conditional", func(t *testing.T) { invitationsConditional(t, newHarness(t)) })
 	t.Run("a sender's open invitations are revoked together", func(t *testing.T) { invitationsRevokeBySender(t, newHarness(t)) })
+	t.Run("the niche is a template, set by the store's staff", func(t *testing.T) { nicheSet(t, newHarness(t)) })
 	t.Run("needs a transaction", func(t *testing.T) { needsTx(t, newHarness(t)) })
 }
 

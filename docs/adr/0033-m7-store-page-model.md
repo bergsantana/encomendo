@@ -170,10 +170,11 @@ The store page is the first scope anyone on the internet gets, for any store the
   - Until then the order screen says "Fornecedor e custo são fixados no sinal."
   - Its cost is the catalog's cost at that save, which is the moment the store commits. That's the same cost a staff order takes when it is made.
   - Purchasing reads orders only after release, which is always a staff save.
-- **The client sends no terms.** Deposit percent, assembly days, safety margin and time zone are the store's defaults; freight is null ("a combinar"). The request carries the total and ready date the client saw. If either changed, the answer is `409 store_quote_changed` with the new quote.
+- **The client sends no terms.** Deposit percent and time zone are the store's; assembly days and safety margin are what a staff order of the same lines takes (a kit's own days, else the store's; amended by 0022 in step 7.11); freight is null ("a combinar"). The request carries the total and ready date the client saw. If either changed, the answer is `409 store_quote_changed` with the new quote.
 - **The lines are public only.** `appcatalog.StoreLines` reads only published, unarchived items and kits, and published alternatives (ADR 0027 D1). It reads no supplier and no cost (`items.ready_days`, ADR 0025).
 - **Idempotency.**
   - `Idempotency-Key` is required, per tenant as today. The request hash includes the client account when one is logged in.
+  - Store page keys are namespaced: `s:` and the SHA-256 of the client's key in base64url. 0022's restrictive `store_own_keys` lets a store page scope read, write and delete only keys of that shape, so it never sees the staff's keys (step 7.11).
   - The tracking token can't be shown again. So a replay answers the order's number, totals and the PIX block, without the tracking link.
   - The confirmation then asks the client to get the link from the store. A logged-in client finds the order in Minhas encomendas.
 - **History** gets a `created` entry with `origin: store`, written without `RETURNING`, as 0013 planned. New kinds: `client_linked` and `client_unlinked`.
@@ -210,6 +211,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - An integration test pins the `CASE` to the domain's `order.ClientState` for every status and phase.
 - **In a store scope** the views show client-safe data of every order of that store (numbers, item names, totals; no person). The tracking token is what keeps one client from another at the app level, and that's the accepted residue.
 - Client scope reads of `tenants` (name, slug) and `storefronts` (logo) get a `client_read` policy: rows of stores where the account has an order.
+- **Amended in step 7.11 (0022):** `client_orders` also carries the store's PIX key (`store_pix_kind`, `store_pix_value`, `store_pix_receiver`) and its WhatsApp number (`store_whatsapp_phone`), so Minhas encomendas answers as the tracking page does: the key while the sinal is due, and "Falar com a loja". This opens nothing new: anyone who places an order there is shown the key and its receiver, and the number is the store's public WhatsApp. `encomendo_store_fn` reads `tenant_settings` in a client scope only for stores where the account has an order (`store_fn_client_read`). The store page's tracking answer still reads both from the portal, never from the view.
 - No client projection reads:
   - `order_status_history`;
   - `order_item_sourcing`;
@@ -332,6 +334,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - holds only the number, the items, the totals, the PIX key and the tracking link.
 - A mistyped address hands a stranger the link, and the first claim wins. In that case the store unlinks.
 - For a logged-in client the store app fills the email from `/me`, so storefront never reads the identity tables in a store scope.
+- **The residue (security review of 7.9).** The limit counts the email's canonical key, so a `+tag` or Gmail's dots reach one inbox under several keys; the store page's per-IP limit still applies. `confirmationEmail` in the answer also tells whoever typed an address whether that address has had 3 emails this hour from any store; probing uses the allowance up, so the oracle is weak and accepted.
 
 ### Delivery
 

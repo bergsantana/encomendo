@@ -1,0 +1,342 @@
+// Package portalports holds the contract suites of app/portal's driven
+// ports (docs/plans/m7-code-design.md sections 3.3 and 4.1): the
+// Repository and the PhotoStore. The fakes in app/portal/fake run them in
+// make test; Postgres and the S3 store run them in make test-integration. A
+// fake that fails its contract is a bug.
+package portalports
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	appportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
+
+// Store is one store of the suite with a staff user of it.
+type Store struct {
+	Tenant shared.TenantID
+	User   shared.UserID
+}
+
+func (s Store) staff() appshared.Scope { return appshared.Scope{TenantID: s.Tenant, UserID: s.User} }
+func (s Store) page() appshared.Scope  { return appshared.Scope{TenantID: s.Tenant, Store: true} }
+
+// RepositoryHarness is the portal repository with what its suite needs.
+// The four seeded templates (0020) must be readable through it.
+type RepositoryHarness struct {
+	Repo appportal.Repository
+	Tx   appshared.TxManager
+	// NewID returns a fresh id.
+	NewID func() shared.ID
+	// NewStore returns a new store with a staff user.
+	NewStore func(t *testing.T) Store
+	// NewField returns an item field of the store, for the page's filter
+	// (Postgres has a foreign key to attributes).
+	NewField func(t *testing.T, tenant shared.TenantID) shared.AttributeID
+	// NewClient returns a client account with an order in each of tenants.
+	NewClient func(t *testing.T, tenants ...shared.TenantID) shared.ClientAccountID
+}
+
+// RunRepositoryContract checks appportal.Repository: the defaults of a
+// store that never saved, the first save at version 2, optimistic saves,
+// every setting read back whole (the template as the store's niche),
+// isolation between stores and from the store page's writes, the global
+// templates, and the logos a client may see.
+func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) RepositoryHarness) {
+	t.Helper()
+	cases := []struct {
+		name string
+		run  func(*testing.T, RepositoryHarness)
+	}{
+		{"a store that never saved reads the defaults", repoDefaults},
+		{"the first save stores version 2; a second first save conflicts", repoFirstSave},
+		{"a stale version conflicts", repoStale},
+		{"every setting reads back whole, and clears", repoRoundTrip},
+		{"another store neither reads nor writes the row", repoIsolation},
+		{"the store page reads the row and writes none", repoStorePage},
+		{"the templates: one by key, all Genérico first then by name", repoTemplates},
+		{"logos: the scope's own store, or a client's stores", repoLogos},
+		{"needs a transaction", repoNeedsTx},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { c.run(t, newHarness(t)) })
+	}
+}
+
+func (h RepositoryHarness) try(s appshared.Scope, fn func(ctx context.Context) error) error {
+	return h.Tx.WithinTx(appshared.WithScope(context.Background(), s), fn)
+}
+
+func (h RepositoryHarness) get(t *testing.T, s appshared.Scope, tenant shared.TenantID) *portal.Storefront {
+	t.Helper()
+	var sf *portal.Storefront
+	if err := h.try(s, func(ctx context.Context) error {
+		var err error
+		sf, err = h.Repo.Get(ctx, tenant)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return sf
+}
+
+func (h RepositoryHarness) save(s appshared.Scope, sf *portal.Storefront) (int, error) {
+	var v int
+	err := h.try(s, func(ctx context.Context) error {
+		var err error
+		v, err = h.Repo.Save(ctx, sf)
+		return err
+	})
+	return v, err
+}
+
+func (h RepositoryHarness) mustSave(t *testing.T, s Store, sf *portal.Storefront) int {
+	t.Helper()
+	v, err := h.save(s.staff(), sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// recordOf is everything a Storefront holds, for comparing.
+func recordOf(s *portal.Storefront) portal.StorefrontRecord {
+	r := portal.StorefrontRecord{
+		Tenant: s.Tenant(), Template: s.Template(), Colour: s.Colour(), Sections: s.Sections(),
+		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
+	}
+	r.LogoKey, _ = s.PhotoKey(portal.SlotLogo)
+	r.CoverKey, _ = s.PhotoKey(portal.SlotCover)
+	r.Filter, _ = s.Filter()
+	r.PublishedAt, _ = s.PublishedAt()
+	return r
+}
+
+func same(t *testing.T, what string, got, want portal.StorefrontRecord) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s differs\n got: %+v\nwant: %+v", what, got, want)
+	}
+}
+
+func repoDefaults(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	same(t, "a store that never saved", recordOf(h.get(t, s.staff(), s.Tenant)), recordOf(portal.NewStorefront(s.Tenant)))
+}
+
+func repoFirstSave(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	sf := h.get(t, s.staff(), s.Tenant)
+	if err := sf.SetLook(portal.Colour("azul")); err != nil {
+		t.Fatal(err)
+	}
+	if v := h.mustSave(t, s, sf); v != 2 {
+		t.Errorf("first save stored version %d, want 2", v)
+	}
+	got := h.get(t, s.staff(), s.Tenant)
+	if got.Version() != 2 || got.Colour() != "azul" {
+		t.Errorf("read back version %d colour %q, want 2 and azul", got.Version(), got.Colour())
+	}
+	// A racing first save read the defaults too, at version 1.
+	if _, err := h.save(s.staff(), portal.NewStorefront(s.Tenant)); !errors.Is(err, shared.ErrVersionConflict) {
+		t.Errorf("a second first save: %v, want ErrVersionConflict", err)
+	}
+}
+
+func repoStale(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	h.mustSave(t, s, h.get(t, s.staff(), s.Tenant))
+	a, b := h.get(t, s.staff(), s.Tenant), h.get(t, s.staff(), s.Tenant)
+	if v := h.mustSave(t, s, a); v != 3 {
+		t.Errorf("save at 2 stored %d, want 3", v)
+	}
+	if _, err := h.save(s.staff(), b); !errors.Is(err, shared.ErrVersionConflict) {
+		t.Errorf("a stale save: %v, want ErrVersionConflict", err)
+	}
+}
+
+// full sets every setting of sf.
+func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
+	t.Helper()
+	tpl := h.template(t, s, "motos")
+	logo := portal.PortalPhotoKey(s.Tenant, portal.SlotLogo, shared.PhotoID(h.NewID()))
+	cover := portal.PortalPhotoKey(s.Tenant, portal.SlotCover, shared.PhotoID(h.NewID()))
+	pix, err := portal.ParsePixKey("email", "loja@altarpm.com.br", "Alta RPM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := portal.Info{
+		Description: "Peças para a sua moto.", Hours: "Seg a sex, 8h às 18h", PickupAddress: "Av. Djalma Batista, 100",
+		Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias\nem todas as peças"}, {Title: "Entrega", Text: "Manaus"}},
+	}
+	for _, err := range []error{
+		sf.UseTemplate(tpl), sf.SetLook("vinho"), sf.SetPhoto(portal.SlotLogo, logo), sf.SetPhoto(portal.SlotCover, cover),
+		sf.SetSections(portal.Sections{Kits: true, Build: false, Tracking: true}, h.NewField(t, s.Tenant)),
+		sf.SetInfo(info), sf.SetPix(pix), sf.Publish(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), true),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (h RepositoryHarness) template(t *testing.T, s Store, key portal.TemplateKey) portal.Template {
+	t.Helper()
+	var tpl portal.Template
+	if err := h.try(s.staff(), func(ctx context.Context) error {
+		var err error
+		tpl, err = h.Repo.Template(ctx, key)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return tpl
+}
+
+func repoRoundTrip(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	sf := h.get(t, s.staff(), s.Tenant)
+	h.full(t, s, sf)
+	want := recordOf(sf)
+	want.Version = h.mustSave(t, s, sf)
+	got := h.get(t, s.staff(), s.Tenant)
+	same(t, "every setting", recordOf(got), want)
+
+	if err := got.UseTemplate(h.template(t, s, portal.GenericKey)); err != nil {
+		t.Fatal(err)
+	}
+	got.RemovePhoto(portal.SlotLogo)
+	got.RemovePhoto(portal.SlotCover)
+	got.Unpublish()
+	for _, err := range []error{
+		got.SetPix(portal.PixKey{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleared := recordOf(got)
+	cleared.Version = h.mustSave(t, s, got)
+	same(t, "every setting cleared", recordOf(h.get(t, s.staff(), s.Tenant)), cleared)
+}
+
+func repoIsolation(t *testing.T, h RepositoryHarness) {
+	a, b := h.NewStore(t), h.NewStore(t)
+	sf := h.get(t, a.staff(), a.Tenant)
+	h.full(t, a, sf)
+	stored := recordOf(sf)
+	stored.Version = h.mustSave(t, a, sf)
+	same(t, "store A's row as store B", recordOf(h.get(t, b.staff(), a.Tenant)), recordOf(portal.NewStorefront(a.Tenant)))
+	theirs := h.get(t, a.staff(), a.Tenant)
+	if err := theirs.SetLook("azul"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.save(b.staff(), theirs); err == nil {
+		t.Error("store B saved store A's page")
+	}
+	same(t, "store A's row after store B's save", recordOf(h.get(t, a.staff(), a.Tenant)), stored)
+}
+
+func repoStorePage(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	sf := h.get(t, s.staff(), s.Tenant)
+	h.full(t, s, sf)
+	want := recordOf(sf)
+	want.Version = h.mustSave(t, s, sf)
+	got := h.get(t, s.page(), s.Tenant)
+	same(t, "the row as the store page", recordOf(got), want)
+	if err := got.SetLook("azul"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.save(s.page(), got); err == nil {
+		t.Error("the store page saved its settings")
+	}
+}
+
+func repoTemplates(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	motos := h.template(t, s, "motos")
+	if motos.Name != "Motos" || motos.Words.Items != "Peças" || motos.Field == nil || motos.Field.Name != "Moto" {
+		t.Errorf("motos = %+v", motos)
+	}
+	err := h.try(s.staff(), func(ctx context.Context) error {
+		_, err := h.Repo.Template(ctx, "padaria")
+		return err
+	})
+	if !errors.Is(err, portal.ErrTemplateNotFound) {
+		t.Errorf("an unknown template: %v, want ErrTemplateNotFound", err)
+	}
+	var all []portal.Template
+	if err := h.try(s.page(), func(ctx context.Context) error {
+		var err error
+		all, err = h.Repo.Templates(ctx)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var keys []portal.TemplateKey
+	for _, tpl := range all {
+		keys = append(keys, tpl.Key)
+	}
+	if want := []portal.TemplateKey{"generico", "solar", "motos", "moveis"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("templates = %v, want %v (Genérico, then by name)", keys, want)
+	}
+}
+
+func (h RepositoryHarness) withLogo(t *testing.T, s Store) string {
+	t.Helper()
+	sf := h.get(t, s.staff(), s.Tenant)
+	key := portal.PortalPhotoKey(s.Tenant, portal.SlotLogo, shared.PhotoID(h.NewID()))
+	if err := sf.SetPhoto(portal.SlotLogo, key); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, sf)
+	return key
+}
+
+func (h RepositoryHarness) logos(t *testing.T, s appshared.Scope, tenants ...shared.TenantID) map[shared.TenantID]string {
+	t.Helper()
+	var out map[shared.TenantID]string
+	if err := h.try(s, func(ctx context.Context) error {
+		var err error
+		out, err = h.Repo.Logos(ctx, tenants)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func repoLogos(t *testing.T, h RepositoryHarness) {
+	a, b, c := h.NewStore(t), h.NewStore(t), h.NewStore(t)
+	logoA, logoB := h.withLogo(t, a), h.withLogo(t, b)
+	h.mustSave(t, c, h.get(t, c.staff(), c.Tenant)) // a row with no logo
+	if got := h.logos(t, a.staff(), a.Tenant, b.Tenant, c.Tenant); !reflect.DeepEqual(got, map[shared.TenantID]string{a.Tenant: logoA}) {
+		t.Errorf("logos as store A = %v, want A's only", got)
+	}
+	account := h.NewClient(t, b.Tenant, c.Tenant)
+	got := h.logos(t, appshared.Scope{ClientAccountID: account}, a.Tenant, b.Tenant, c.Tenant)
+	if !reflect.DeepEqual(got, map[shared.TenantID]string{b.Tenant: logoB}) {
+		t.Errorf("logos as a client of B and C = %v, want B's only", got)
+	}
+	if got := h.logos(t, a.staff()); len(got) != 0 {
+		t.Errorf("logos of no store = %v", got)
+	}
+}
+
+func repoNeedsTx(t *testing.T, h RepositoryHarness) {
+	s := h.NewStore(t)
+	ctx := appshared.WithScope(context.Background(), s.staff())
+	if _, err := h.Repo.Get(ctx, s.Tenant); !errors.Is(err, appshared.ErrNoTransaction) {
+		t.Errorf("Get outside a transaction: %v", err)
+	}
+	if _, err := h.Repo.Save(ctx, portal.NewStorefront(s.Tenant)); !errors.Is(err, appshared.ErrNoTransaction) {
+		t.Errorf("Save outside a transaction: %v", err)
+	}
+}

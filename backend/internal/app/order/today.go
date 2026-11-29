@@ -39,10 +39,14 @@ const (
 	NeedAwaitingDeposit    NeedKind = "awaiting_deposit"      // waiting for the deposit for more than 3 days
 	NeedReadyNotHandedOver NeedKind = "ready_not_handed_over" // ready for more than 2 days
 	NeedRefundDue          NeedKind = "refund_due"            // money to give back
+	// NeedStoreOrder is "Pedido da loja, aguardando o sinal": a store page
+	// order waiting for the sinal for 3 days or less; after that it is
+	// NeedAwaitingDeposit, as for any order (ADR 0033).
+	NeedStoreOrder NeedKind = "store_order"
 )
 
 var needRank = map[NeedKind]int{
-	NeedLate: 0, NeedAtRisk: 1, NeedAwaitingDeposit: 2, NeedReadyNotHandedOver: 3, NeedRefundDue: 4,
+	NeedLate: 0, NeedAtRisk: 1, NeedAwaitingDeposit: 2, NeedReadyNotHandedOver: 3, NeedRefundDue: 4, NeedStoreOrder: 5,
 }
 
 // NeedView is one entry of "Precisa de você".
@@ -53,7 +57,8 @@ type NeedView struct {
 	Item string
 	// Days is the days an item is late (late), the days its expected date
 	// is past the arrival limit (at_risk), the days in the status
-	// (awaiting_deposit, ready_not_handed_over), and 0 for refund_due.
+	// (awaiting_deposit, ready_not_handed_over, store_order), and 0 for
+	// refund_due.
 	Days int
 	// Amount is the amount to give back, with refund_due.
 	Amount *shared.Money
@@ -151,8 +156,11 @@ func needsOf(o *order.Order, since time.Time, r readCtx) []need {
 	inStatus := shared.DateOf(since, r.facts.Location).DaysUntil(r.today)
 	switch o.Phase() {
 	case workflow.PhaseAwaitingDeposit:
-		if inStatus > awaitingDepositDays {
+		switch {
+		case inStatus > awaitingDepositDays:
 			out = append(out, need{kind: NeedAwaitingDeposit, order: o, days: inStatus})
+		case o.Origin() == order.OriginStore:
+			out = append(out, need{kind: NeedStoreOrder, order: o, days: inStatus})
 		}
 	case workflow.PhaseReady:
 		if inStatus > readyDays {
@@ -187,9 +195,14 @@ func alertNeeds(o *order.Order, today shared.CivilDate) []need {
 // deliveries.
 func (s *Service) summarizeToday(ctx context.Context, out *TodayView, orders []*order.Order, needs []need, today shared.CivilDate) error {
 	// Stable: within a kind and a number of days the repository's order
-	// (delivery date, id) stays.
+	// (delivery date, id) stays. Most days first, but store page orders
+	// newest first (docs/product/design-document.md, Hoje).
 	slices.SortStableFunc(needs, func(a, b need) int {
-		return cmp.Or(cmp.Compare(needRank[a.kind], needRank[b.kind]), cmp.Compare(b.days, a.days))
+		days := cmp.Compare(b.days, a.days)
+		if a.kind == NeedStoreOrder {
+			days = -days
+		}
+		return cmp.Or(cmp.Compare(needRank[a.kind], needRank[b.kind]), days)
 	})
 	names := newCustomerNames(s.d.Customers)
 	for _, n := range needs {

@@ -43,7 +43,7 @@ func (s *Service) Change(ctx context.Context, in ChangeInput) (ChangedView, erro
 		if err != nil {
 			return err
 		}
-		o, err := s.load(ctx, by.TenantID(), in.Order)
+		o, err := s.loadForWrite(ctx, by.TenantID(), in.Order)
 		if err != nil {
 			return err
 		}

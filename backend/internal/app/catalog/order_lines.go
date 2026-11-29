@@ -252,15 +252,21 @@ func (s *Service) supplierFacts(ctx context.Context, it *catalog.Item, out *Orde
 	return nil
 }
 
-// chosenOptions resolves the choices made for item it's options: a required
-// option needs one, a choice must be one of its option's, and an option
-// gets at most one.
+// chosenOptions resolves the choices made for item it's options; see
+// chosenOptionsOf.
 func chosenOptions(path string, it *catalog.Item, choices []OptionChoice) ([]ChosenOption, error) {
+	return chosenOptionsOf(path, it.ID(), it.Options(), it.StockSplitting(), choices)
+}
+
+// chosenOptionsOf resolves the choices made for the options of item id: a
+// required option needs one, a choice must be one of its option's, and an
+// option gets at most one. splitting lists the options that split the
+// item's stock.
+func chosenOptionsOf(path string, id shared.ItemID, options []catalog.CustomizationOption, splitting []shared.OptionID, choices []OptionChoice) ([]ChosenOption, error) {
 	var out []ChosenOption
 	var errs []error
-	splitting := it.StockSplitting()
-	for k, o := range it.Options() {
-		picked := choicesFor(choices, it.ID(), o.ID())
+	for k, o := range options {
+		picked := choicesFor(choices, id, o.ID())
 		field := fmt.Sprintf("%s.options[%d]", path, k)
 		switch {
 		case len(picked) > 1:

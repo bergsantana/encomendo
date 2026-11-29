@@ -78,10 +78,24 @@ func TestOrderCustomers_AddAddressNeedsOnlyOrderWriteAndGivesItsOwnID(t *testing
 	}
 }
 
-type stubLines struct{ lines []appcatalog.OrderLine }
+// stubLines answers OrderLines and StoreLines with their own lines, so a
+// test sees which call the adapter made, and Sourcing with snaps.
+type stubLines struct {
+	lines, store []appcatalog.OrderLine
+	snaps        map[shared.ItemID]appcatalog.SupplierSnapshot
+	err          error
+}
 
 func (s stubLines) OrderLines(context.Context, []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error) {
-	return s.lines, nil
+	return s.lines, s.err
+}
+
+func (s stubLines) StoreLines(context.Context, []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error) {
+	return s.store, s.err
+}
+
+func (s stubLines) Sourcing(context.Context, []shared.ItemID) (map[shared.ItemID]appcatalog.SupplierSnapshot, error) {
+	return s.snaps, s.err
 }
 
 func TestOrderCatalog_MapsSnapshotsAndStaffSourcingApart(t *testing.T) {
@@ -90,7 +104,7 @@ func TestOrderCatalog_MapsSnapshotsAndStaffSourcingApart(t *testing.T) {
 	item, kit := shared.ItemID(shared.NewV7(1, [10]byte{1})), shared.KitID(shared.NewV7(1, [10]byte{2}))
 	main, backup := shared.SupplierID(shared.NewV7(1, [10]byte{3})), shared.SupplierID(shared.NewV7(1, [10]byte{4}))
 	days := 4
-	port := inproc.NewOrderCatalog(stubLines{[]appcatalog.OrderLine{{
+	port := inproc.NewOrderCatalog(stubLines{lines: []appcatalog.OrderLine{{
 		Kit:   &appcatalog.OrderKit{ID: kit, Name: "Kit", Swaps: []appcatalog.OrderSwap{{RemovedName: "A", AddedName: "B"}}},
 		Price: money(t, 250_000), AssemblyDays: &days,
 		Items: []appcatalog.OrderItem{{

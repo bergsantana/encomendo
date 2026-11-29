@@ -11,9 +11,8 @@ import (
 // Customer maps customers.
 //
 // ClientAccountID is read-only (<-:false): encomendo_app has no INSERT or
-// UPDATE grant on client_account_id (0012), and milestone 7 adds a reviewed
-// way to link an account. Leaving it out of every write also keeps a
-// repository from unlinking one.
+// UPDATE grant on client_account_id (0012), and no repository writes it.
+// Leaving it out of every write also keeps a repository from unlinking one.
 type Customer struct {
 	TenantID        string  `gorm:"column:tenant_id"`
 	ID              string  `gorm:"column:id;primaryKey"`

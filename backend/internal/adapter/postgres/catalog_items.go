@@ -294,7 +294,45 @@ func (*Items) PublicFacts(ctx context.Context, tenant shared.TenantID, ids []sha
 	if err != nil {
 		return nil, wrap("read public item facts", err)
 	}
-	return factsOf(rows)
+	facts, err := factsOf(rows)
+	if err != nil {
+		return nil, err
+	}
+	return withOptions(db, tenant, rows, facts)
+}
+
+// withOptions fills the Options of facts, which factsOf built from rows in
+// the same order, with one read of customization_options for all of them.
+func withOptions(db *gorm.DB, tenant shared.TenantID, rows []factsRow, facts []appcatalog.ItemFacts) ([]appcatalog.ItemFacts, error) {
+	if len(rows) == 0 {
+		return facts, nil
+	}
+	ids := make([]string, 0, len(rows))
+	currency := make(map[string]string, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+		currency[r.ID] = r.Currency
+	}
+	var stored []models.Option
+	if err := db.Where("tenant_id = ? AND item_id IN ?", tenant.String(), ids).Order("position, id").Find(&stored).Error; err != nil {
+		return nil, wrap("read customization options", err)
+	}
+	byItem := map[string][]catalog.CustomizationOption{}
+	for _, o := range stored {
+		in, err := o.ToInput(currency[o.ItemID])
+		if err != nil {
+			return nil, err
+		}
+		opt, err := catalog.NewOption(in)
+		if err != nil {
+			return nil, fmt.Errorf("stored option %v: %w: %s", in.ID, catalog.ErrInvalidOption, err.Error())
+		}
+		byItem[o.ItemID] = append(byItem[o.ItemID], opt)
+	}
+	for i := range facts {
+		facts[i].Options = byItem[rows[i].ID]
+	}
+	return facts, nil
 }
 
 func idStrings(ids []shared.ItemID) []string {
@@ -338,7 +376,9 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 		}
 		facts.Cost = &cost
 	}
-	return appcatalog.ItemFacts{ID: shared.ItemID(id), Name: r.Name, Published: r.Published, Facts: facts}, nil
+	return appcatalog.ItemFacts{
+		ID: shared.ItemID(id), Name: r.Name, Published: r.Published, SourcingMode: catalog.SourcingMode(r.SourcingMode), Facts: facts,
+	}, nil
 }
 
 // List returns one page of the store's items by lower(name), then id. In a
@@ -430,7 +470,7 @@ func (*Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcatal
 		r := rows[i]
 		out = append(out, appcatalog.PublishedItem{
 			ID: p.ID, Name: r.Name, Description: r.Description, Category: p.Category, Price: p.Price,
-			ReadyDays: r.ReadyDays, AttributeValues: p.Values, Options: p.Options,
+			ReadyDays: r.ReadyDays, AttributeValues: p.Values, Options: p.Options, Photos: p.Photos,
 		})
 	}
 	return out, nil
@@ -454,13 +494,17 @@ func loadPublishedRows(db *gorm.DB, tenant shared.TenantID, rows []models.Item) 
 	if err != nil {
 		return nil, err
 	}
+	photos, err := photosOfOwners(db, itemOwners, tenant.String(), ids)
+	if err != nil {
+		return nil, err
+	}
 	optionsOf := map[string][]models.Option{}
 	for _, o := range options {
 		optionsOf[o.ItemID] = append(optionsOf[o.ItemID], o)
 	}
 	out := make([]models.PublishedItemParts, 0, len(rows))
 	for _, r := range rows {
-		p, err := models.PublishedItemRows{Item: r, Values: values[r.ID], Options: optionsOf[r.ID]}.ToDomain()
+		p, err := models.PublishedItemRows{Item: r, Values: values[r.ID], Options: optionsOf[r.ID], Photos: photos[r.ID]}.ToDomain()
 		if err != nil {
 			return nil, err
 		}

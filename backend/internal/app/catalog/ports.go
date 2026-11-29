@@ -48,6 +48,9 @@ type UseCases interface {
 type StoreQueries interface {
 	PublicCatalog(ctx context.Context) (StoreCatalog, error)
 	PublicKit(ctx context.Context, id shared.KitID) (StoreKit, error)
+	// StorePhoto returns the storage key of a photo of a published item or
+	// kit, or catalog.ErrPhotoNotFound.
+	StorePhoto(ctx context.Context, id shared.PhotoID) (string, error)
 }
 
 // The repository ports. Every catalog table is tenant-scoped under RLS
@@ -129,11 +132,17 @@ type Attributes interface {
 // ItemFacts is what a kit needs to know about one item, with the item's id
 // and name to show it and to name it in a refusal, and whether it is on the
 // store page: an alternative that is not is never offered there (ADR 0027).
+//
+// SourcingMode is the item's origin. Options is filled by Items.PublicFacts
+// only: it is what the store page needs to price and snapshot a line
+// (milestone 7), and ByIDs leaves it nil.
 type ItemFacts struct {
-	ID        shared.ItemID
-	Name      string
-	Published bool
-	Facts     catalog.ItemFacts
+	ID           shared.ItemID
+	Name         string
+	Published    bool
+	SourcingMode catalog.SourcingMode
+	Options      []catalog.CustomizationOption
+	Facts        catalog.ItemFacts
 }
 
 // PublishedItem is a published item that is not archived, as any scope of
@@ -148,6 +157,8 @@ type PublishedItem struct {
 	ReadyDays       int
 	AttributeValues []shared.AttributeValueID
 	Options         []catalog.CustomizationOption
+	// Photos are the item's photos by position; the first is the cover.
+	Photos []catalog.Photo
 }
 
 // ItemFilter narrows the item list (GET /api/v1/admin/catalog/items). The
@@ -204,8 +215,10 @@ type Items interface {
 	// the admin kit views read costs through it.
 	ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.ItemID) ([]ItemFacts, error)
 	// PublicFacts is ByIDs for the store page: the same facts, but it reads
-	// only the items table, never supplier_items or item_costs, so every
-	// Cost is nil in every scope, a staff preview included (ADR 0024).
+	// only the items table and the item's customization options, never
+	// supplier_items or item_costs, so every Cost is nil in every scope, a
+	// staff preview included (ADR 0024). It also fills each item's Options,
+	// in position order, which ByIDs leaves nil.
 	PublicFacts(ctx context.Context, tenant shared.TenantID, ids []shared.ItemID) ([]ItemFacts, error)
 	// List returns one page of the store's items matching filter, ordered
 	// by lower(name) and then id, with cursors as described above.

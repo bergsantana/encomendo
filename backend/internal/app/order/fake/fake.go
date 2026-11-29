@@ -27,7 +27,11 @@ type orderKey struct {
 }
 
 // Orders is an in-memory apporder.Repository. Rows are visible only in a
-// scope of their store, as tenant_isolation shows them.
+// scope of their store, as tenant_isolation shows them. A store page scope
+// is fenced out of every staff method, as 0021's not_store policies do: it
+// gets only NextNumber and the store methods (store.go). The client
+// account is written only by Claim and UnlinkClient, never by Insert or
+// Update, as the column grants of 0013 and 0021 keep it.
 type Orders struct {
 	mu       sync.Mutex
 	rows     map[orderKey]order.Record
@@ -35,6 +39,8 @@ type Orders struct {
 	history  map[orderKey][]order.HistoryEntry
 	marks    map[shared.TenantID][]apporder.AlertMark
 	messages []apporder.Message
+	stores   map[shared.TenantID]apporder.ClientStore // what the client views join
+	settings apporder.Store                           // set by LinkStore
 	fail     error
 	raceNext bool // see ConcurrentWriteBeforeNextUpdate
 
@@ -49,9 +55,12 @@ var _ apporder.Repository = (*Orders)(nil)
 func NewOrders() *Orders {
 	return &Orders{
 		rows: map[orderKey]order.Record{}, numbers: map[shared.TenantID]order.Number{}, history: map[orderKey][]order.HistoryEntry{},
-		marks: map[shared.TenantID][]apporder.AlertMark{},
+		marks: map[shared.TenantID][]apporder.AlertMark{}, stores: map[shared.TenantID]apporder.ClientStore{},
 	}
 }
+
+// errFence is what Postgres answers a store page scope on a staff table.
+var errFence = errors.New("fake: a store page scope reads and writes no staff table")
 
 // ConcurrentWriteBeforeNextUpdate makes the next Update find that someone
 // else saved the order first: its stored version moves on just before the
@@ -70,6 +79,14 @@ func (r *Orders) Fail(err error) {
 }
 
 func (r *Orders) enter(ctx context.Context, tenant shared.TenantID) error {
+	if appshared.ScopeFrom(ctx).Store {
+		return errFence
+	}
+	return r.enterAny(ctx, tenant)
+}
+
+// enterAny is enter without the fence, for what a store page scope may do.
+func (r *Orders) enterAny(ctx context.Context, tenant shared.TenantID) error {
 	if !sharedfake.InTx(ctx) {
 		return appshared.ErrNoTransaction
 	}
@@ -86,8 +103,10 @@ func (r *Orders) enter(ctx context.Context, tenant shared.TenantID) error {
 }
 
 // NextNumber implements apporder.Repository.
+// A store page scope may take a number too (order_counters is on 0021's
+// allow-list).
 func (r *Orders) NextNumber(ctx context.Context, tenant shared.TenantID) (order.Number, error) {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterAny(ctx, tenant); err != nil {
 		return 0, err
 	}
 	defer r.mu.Unlock()
@@ -110,6 +129,7 @@ func (r *Orders) Insert(ctx context.Context, o *order.Order) error {
 	if err := r.heldElsewhere(k, rec); err != nil {
 		return err
 	}
+	rec.ClientAccount = shared.ClientAccountID{} // never written by Insert
 	r.store(ctx, k, rec, o.PendingHistory())
 	return nil
 }
@@ -167,6 +187,9 @@ func (r *Orders) Update(ctx context.Context, o *order.Order) error {
 	if err := r.heldElsewhere(k, rec); err != nil {
 		return err
 	}
+	// Update never writes the client account: a claim made since the read
+	// stays (models.Order keeps the column read-only).
+	rec.ClientAccount = stored.ClientAccount
 	rec.Version++
 	r.store(ctx, k, rec, o.PendingHistory())
 	return nil
@@ -194,6 +217,9 @@ func (r *Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.Ord
 
 // AddMessage implements apporder.Repository.
 func (r *Orders) AddMessage(ctx context.Context, m apporder.Message) error {
+	if err := refuseStore(ctx); err != nil {
+		return err
+	}
 	if !sharedfake.InTx(ctx) {
 		return appshared.ErrNoTransaction
 	}
@@ -245,6 +271,8 @@ type CatalogItem struct {
 	Sourcing order.Sourcing
 	Options  []order.ChosenOption // the choices clients may pick
 	Archived bool
+	// Published is "No portal": StoreLines sells only published items.
+	Published bool
 }
 
 // CatalogKit is a kit the fake catalog sells at a fixed price; swaps are not
@@ -256,13 +284,16 @@ type CatalogKit struct {
 	Items    map[shared.ItemID]int // item → quantity
 	Order    []shared.ItemID
 	Assembly *int
+	// Published is "No portal": StoreLines sells only published kits.
+	Published bool
 }
 
 // Catalog is an apporder.Catalog over fixtures.
 type Catalog struct {
-	mu    sync.Mutex
-	items map[shared.ItemID]CatalogItem
-	kits  map[shared.KitID]CatalogKit
+	mu            sync.Mutex
+	items         map[shared.ItemID]CatalogItem
+	kits          map[shared.KitID]CatalogKit
+	sourcingCalls int
 }
 
 var _ apporder.Catalog = (*Catalog)(nil)
@@ -279,6 +310,27 @@ func (c *Catalog) AddItem(it CatalogItem) {
 	c.items[it.ID] = it
 }
 
+// PublishItem marks item "No portal"; an unknown id is ignored.
+func (c *Catalog) PublishItem(id shared.ItemID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if it, ok := c.items[id]; ok {
+		it.Published = true
+		c.items[id] = it
+	}
+}
+
+// SetCost changes item's cost from now on, as the owner editing the
+// catalog would.
+func (c *Catalog) SetCost(id shared.ItemID, cost shared.Money) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if it, ok := c.items[id]; ok {
+		it.Sourcing.Cost = &cost
+		c.items[id] = it
+	}
+}
+
 // AddKit adds or replaces a kit.
 func (c *Catalog) AddKit(k CatalogKit) {
 	c.mu.Lock()
@@ -288,7 +340,10 @@ func (c *Catalog) AddKit(k CatalogKit) {
 
 // OrderLines implements apporder.Catalog: (price + chosen extras) ×
 // quantity for a loose item, the kit price plus extras for a kit.
-func (c *Catalog) OrderLines(_ context.Context, reqs []apporder.LineRequest) ([]order.LineSpec, error) {
+func (c *Catalog) OrderLines(ctx context.Context, reqs []apporder.LineRequest) ([]order.LineSpec, error) {
+	if err := refuseStore(ctx); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make([]order.LineSpec, 0, len(reqs))
@@ -356,21 +411,49 @@ func (c *Catalog) item(id shared.ItemID, qty int, choices []apporder.OptionChoic
 	return order.ItemSpec{Snapshot: snap, Sourcing: it.Sourcing}, nil
 }
 
-// Customers is an apporder.Customers in memory, for one store.
+// Customers is an apporder.Customers in memory, for one store. Like the
+// staff-only customers table, it refuses a store page scope everything but
+// ForStoreOrder (store_customer), which also keeps the store of each
+// customer it makes, so a phone is matched within one store only.
 type Customers struct {
-	mu   sync.Mutex
-	byID map[shared.CustomerID]apporder.CustomerFacts
-	next func() shared.ID
+	mu      sync.Mutex
+	byID    map[shared.CustomerID]apporder.CustomerFacts
+	storeOf map[shared.CustomerID]shared.TenantID
+	next    func() shared.ID
 }
 
 var _ apporder.Customers = (*Customers)(nil)
 
 // NewCustomers returns a store with no customers; next makes new ids.
 func NewCustomers(next func() shared.ID) *Customers {
-	return &Customers{byID: map[shared.CustomerID]apporder.CustomerFacts{}, next: next}
+	return &Customers{
+		byID: map[shared.CustomerID]apporder.CustomerFacts{}, storeOf: map[shared.CustomerID]shared.TenantID{}, next: next,
+	}
 }
 
-// Add stores c.
+// NameIn returns the stored name of customer id, and whether it exists in
+// tenant: one Add stored is in every store, one AddIn or ForStoreOrder made
+// only in its own store.
+func (f *Customers) NameIn(tenant shared.TenantID, id shared.CustomerID) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byID[id]
+	if store, made := f.storeOf[id]; made && store != tenant {
+		return "", false
+	}
+	return c.Name, ok
+}
+
+// AddIn stores c as a customer of tenant only, as the team registers one:
+// ForStoreOrder finds it in that store and in no other.
+func (f *Customers) AddIn(tenant shared.TenantID, c apporder.CustomerFacts) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID[c.ID] = c
+	f.storeOf[c.ID] = tenant
+}
+
+// Add stores c, in every store: the fake is one store's.
 func (f *Customers) Add(c apporder.CustomerFacts) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -378,7 +461,10 @@ func (f *Customers) Add(c apporder.CustomerFacts) {
 }
 
 // Get implements apporder.Customers.
-func (f *Customers) Get(_ context.Context, id shared.CustomerID) (apporder.CustomerFacts, error) {
+func (f *Customers) Get(ctx context.Context, id shared.CustomerID) (apporder.CustomerFacts, error) {
+	if err := refuseStore(ctx); err != nil {
+		return apporder.CustomerFacts{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.byID[id]
@@ -391,6 +477,9 @@ func (f *Customers) Get(_ context.Context, id shared.CustomerID) (apporder.Custo
 // FindOrCreate implements apporder.Customers. A customer it creates goes
 // away when the caller's transaction fails, as in Postgres.
 func (f *Customers) FindOrCreate(ctx context.Context, name, phone string) (apporder.CustomerFacts, error) {
+	if err := refuseStore(ctx); err != nil {
+		return apporder.CustomerFacts{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.byID {
@@ -408,6 +497,9 @@ func (f *Customers) FindOrCreate(ctx context.Context, name, phone string) (appor
 // customer.CheckNewAddress (fields, limit of 10). The address it adds goes
 // away when the caller's transaction fails, as in Postgres.
 func (f *Customers) AddAddress(ctx context.Context, id shared.CustomerID, a order.DeliveryAddress) (order.DeliveryAddress, error) {
+	if err := refuseStore(ctx); err != nil {
+		return order.DeliveryAddress{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.byID[id]
@@ -520,6 +612,9 @@ func (WhatsApp) Link(phone, text string) (string, error) {
 // StaffNames implements apporder.Repository, with the names set by
 // AddUser.
 func (r *Orders) StaffNames(ctx context.Context, ids []shared.UserID) (map[shared.UserID]string, error) {
+	if err := refuseStore(ctx); err != nil {
+		return nil, err
+	}
 	if !sharedfake.InTx(ctx) {
 		return nil, appshared.ErrNoTransaction
 	}

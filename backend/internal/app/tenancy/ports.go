@@ -46,6 +46,11 @@ type Tenants interface {
 	// the stored version is still s.Version(), and stores the next version.
 	// It returns shared.ErrVersionConflict otherwise.
 	UpdateSettings(ctx context.Context, s *tenancy.Settings) error
+	// SetNiche stores key as the store's niche (tenants.niche), the
+	// template its words come from (ADR 0033), in a staff scope. A key that
+	// names no template is an error matching shared.ErrInvalid; a store the
+	// scope cannot see, shared.ErrNotFound.
+	SetNiche(ctx context.Context, tenant shared.TenantID, key string) error
 }
 
 // StoreMembership is one of a user's memberships, with its store.

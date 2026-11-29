@@ -66,10 +66,9 @@ func NewPlacedContact(name, email, note string) (PlacedContact, error) {
 // breaks what the store page may ask (ADR 0033): a staff author, no contact,
 // a freight or a discount (the client sends no terms; the freight is "a
 // combinar"), or a sourcing snapshot (a store page scope reads no supplier
-// or cost). An admin order needs no contact. Step 7.11 also makes it need
-// a staff author (review of PR B), when the repository contract's
-// authorless order becomes a real store page order: until 0021 the
-// repository can't store one.
+// or cost). An admin order is made by the team: it needs a staff author and
+// no contact, so an order with no author is always a store page order
+// (review of PR B; 0021's orders_store_creator holds the same rule).
 func (s NewSpec) checkOrigin() error {
 	switch s.origin() {
 	case OriginStore:
@@ -89,7 +88,10 @@ func (s NewSpec) checkOrigin() error {
 			}
 		}
 	case OriginAdmin:
-		if s.Contact != nil {
+		switch {
+		case s.By.Audience() != shared.AudienceBackoffice || s.By.UserID().IsZero():
+			return fmt.Errorf("order: an order made by the team needs a staff author: %w", shared.ErrInvalid)
+		case s.Contact != nil:
 			return fmt.Errorf("order: only a store page order has a placed contact: %w", shared.ErrInvalid)
 		}
 	default:

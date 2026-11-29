@@ -41,6 +41,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 		{"stock progress and the in-house queue", progressCases},
 		{"messages and transactions", messageCases},
 		{"isolation", isolationCases},
+		{"store page and client reads", storeCases},
 	}
 	for _, g := range groups {
 		t.Run(g.name, func(t *testing.T) {

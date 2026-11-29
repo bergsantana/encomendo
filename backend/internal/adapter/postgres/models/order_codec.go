@@ -149,6 +149,38 @@ func unmarshalAddress(id string, raw []byte) (*order.DeliveryAddress, error) {
 	}, nil
 }
 
+// contactJSON is orders.placed_contact (0021): what the client typed on the
+// store page. Staff read it; the client views never select it.
+type contactJSON struct {
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+func marshalContact(c *order.PlacedContact) ([]byte, error) {
+	if c == nil {
+		return nil, nil
+	}
+	return json.Marshal(contactJSON{Name: c.Name.String(), Email: c.Email.String(), Note: c.Note})
+}
+
+// unmarshalContact reads a stored contact through the domain's own checks,
+// so a contact the store page could never have sent does not restore.
+func unmarshalContact(raw []byte) (*order.PlacedContact, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var j contactJSON
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return nil, err
+	}
+	c, err := order.NewPlacedContact(j.Name, j.Email, j.Note)
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 type kitJSON struct {
 	Name  string     `json:"name"`
 	Swaps []swapJSON `json:"swaps,omitempty"`

@@ -94,6 +94,9 @@ func (r *Orders) matches(ctx context.Context, rec order.Record, f apporder.ListF
 	if !f.Customer.IsZero() && rec.Customer != f.Customer {
 		return false, nil
 	}
+	if f.Origin != "" && originOf(rec) != f.Origin {
+		return false, nil
+	}
 	if f.Status != "" || f.Phase != "" {
 		ok, err := r.statusMatches(ctx, rec, f)
 		if !ok || err != nil {

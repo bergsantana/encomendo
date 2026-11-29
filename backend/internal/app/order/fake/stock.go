@@ -26,6 +26,8 @@ type StockReserver struct {
 	consumed   map[shared.OrderItemID]int
 	writtenOff map[shared.OrderItemID]int
 	fail       error
+	hidden     map[shared.ItemID]bool // not on the store page
+	storeAsks  int
 }
 
 type stockKey string
@@ -43,6 +45,7 @@ func NewStockReserver() *StockReserver {
 	return &StockReserver{
 		onHand: map[stockKey]int{}, reserved: map[shared.OrderItemID]hold{},
 		consumed: map[shared.OrderItemID]int{}, writtenOff: map[shared.OrderItemID]int{},
+		hidden: map[shared.ItemID]bool{},
 	}
 }
 
@@ -136,6 +139,57 @@ func (f *StockReserver) Available(ctx context.Context, reqs []apporder.StockRequ
 		}
 	}
 	return out, nil
+}
+
+// AvailableForStore implements apporder.StockReserver as app/inventory's
+// does: a store page scope only (authz.RequireStore), yes or no per
+// request, requests of one stock item counting together, and nothing an
+// order item already holds counted for it (a new order holds nothing). An
+// item hidden with HideFromStore answers false, as one not published or of
+// another origin does.
+func (f *StockReserver) AvailableForStore(ctx context.Context, reqs []apporder.StockRequest) ([]bool, error) {
+	if !sharedfake.InTx(ctx) {
+		return nil, appshared.ErrNoTransaction
+	}
+	if _, err := authz.RequireStore(ctx); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	f.storeAsks++
+	left, taken := map[stockKey]int{}, map[stockKey]int{}
+	out := make([]bool, len(reqs))
+	for i, r := range reqs {
+		k := keyOf(r.CatalogItem, r.Choices)
+		if _, seen := left[k]; !seen {
+			left[k] = f.availableLocked(k)
+		}
+		// store_stock_available answers 1 to 99 units at once.
+		if !f.hidden[r.CatalogItem] && r.Quantity >= 1 && left[k] >= r.Quantity && taken[k]+r.Quantity <= 99 {
+			out[i] = true
+			left[k] -= r.Quantity
+			taken[k] += r.Quantity
+		}
+	}
+	return out, nil
+}
+
+// HideFromStore makes item answer false on the store page, as an item that
+// is not published does.
+func (f *StockReserver) HideFromStore(item shared.ItemID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hidden[item] = true
+}
+
+// StoreAsks returns how many times AvailableForStore was asked.
+func (f *StockReserver) StoreAsks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.storeAsks
 }
 
 // Hold implements apporder.StockReserver.

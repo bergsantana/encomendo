@@ -2,6 +2,7 @@ package orderports
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,6 +32,18 @@ type Harness struct {
 	NewCustomer func(t *testing.T, tenant shared.TenantID, name string) shared.CustomerID
 	// NewUser returns a user with that name, whom History names.
 	NewUser func(t *testing.T, name string) shared.UserID
+	// NewClientAccount returns a client account orders may be claimed by.
+	// The Postgres harness seeds a client_accounts row.
+	NewClientAccount func(t *testing.T) shared.ClientAccountID
+	// ClientStore is what the client views join for tenant's orders: the
+	// store's name and slug as NewTenant made them, and the logo, pickup
+	// address, PIX key and WhatsApp number SetClientStore last gave it.
+	ClientStore func(t *testing.T, tenant shared.TenantID) apporder.ClientStore
+	// SetClientStore gives tenant's page settings and store settings the
+	// logo key, pickup address, PIX key and WhatsApp number of c (its name
+	// and slug are ignored). Postgres writes storefronts and tenant_settings
+	// as the superuser.
+	SetClientStore func(t *testing.T, tenant shared.TenantID, c apporder.ClientStore)
 }
 
 // store is one store of the suite with the staff user that acts in it.
@@ -122,9 +135,11 @@ type build struct {
 	number    order.Number
 	lead      int
 	now       time.Time
-	anonymous bool             // made with no user, as a store page order is (milestone 7)
+	fromStore bool             // a store page order: no user, the client's contact, sourcing pending (ADR 0033)
 	rich      bool             // a kit with swaps, options, a backup supplier, delivery
 	lines     []order.LineSpec // when set, the order's lines, in place of the default
+	tracking  *shared.SecretHash
+	days      *[2]int // assembly days and safety margin, in place of 3 and 2
 }
 
 // buildOpt changes a build.
@@ -132,9 +147,21 @@ type buildOpt func(*build)
 
 func withCustomer(id shared.CustomerID) buildOpt { return func(b *build) { b.customer = id } }
 func withLead(days int) buildOpt                 { return func(b *build) { b.lead = days } }
-func anonymous() buildOpt                        { return func(b *build) { b.anonymous = true } }
+func fromStore() buildOpt                        { return func(b *build) { b.fromStore = true } }
 func rich() buildOpt                             { return func(b *build) { b.rich = true } }
 func withLines(l ...order.LineSpec) buildOpt     { return func(b *build) { b.lines = l } }
+
+// withDays sets the order's assembly days and safety margin, as a kit's
+// own days do.
+func withDays(assembly, margin int) buildOpt {
+	return func(b *build) { b.days = &[2]int{assembly, margin} }
+}
+
+// withToken makes the order's tracking token token, so the client reads can
+// find it.
+func withToken(token shared.Secret) buildOpt {
+	return func(b *build) { h := token.Hash(); b.tracking = &h }
+}
 
 // itemSpec returns an item of the given mode with a supplier, a cost and,
 // when backup is set, a backup supplier.
@@ -205,17 +232,19 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 	for _, o := range opts {
 		o(&b)
 	}
-	by := s.principal(t)
-	if b.anonymous {
-		by = shared.Principal{}
-	}
 	id := shared.OrderID(h.NewID())
 	var tracking shared.SecretHash
 	copy(tracking[:16], id[:])
 	copy(tracking[16:], id[:])
+	if b.tracking != nil {
+		tracking = *b.tracking
+	}
 	terms := order.Terms{
 		Handover: order.HandoverPickup, Freight: brl(t, 0), Discount: brl(t, 0),
 		DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2,
+	}
+	if b.days != nil {
+		terms.AssemblyDays, terms.SafetyMarginDays = b.days[0], b.days[1]
 	}
 	lines := []order.LineSpec{h.looseLine(t, h.itemSpec(t, catalog.ModeToOrder, "Peça avulsa", b.lead, false))}
 	if b.lines != nil {
@@ -229,14 +258,37 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 			Complement: "Apto 2", District: "Centro", City: "Manaus", State: "AM",
 		}
 	}
-	o, err := order.New(order.NewSpec{
+	spec := order.NewSpec{
 		Tenant: s.id, ID: id, Number: n, Customer: b.customer, Workflow: h.Workflow, Lines: lines, Terms: terms,
-		Tracking: tracking, By: by, Now: b.now, Today: today(b.now),
-	})
+		Tracking: tracking, By: s.principal(t), Now: b.now, Today: today(b.now),
+	}
+	if b.fromStore {
+		asStoreOrder(t, &spec)
+	}
+	o, err := order.New(spec)
 	if err != nil {
 		t.Fatalf("build order: %v", err)
 	}
 	return o
+}
+
+// asStoreOrder turns spec into a store page order's, as the store page
+// makes it: no author, the client's contact, no freight or discount, and
+// every item's sourcing left for the team's first save (ADR 0033).
+func asStoreOrder(t *testing.T, spec *order.NewSpec) {
+	t.Helper()
+	contact, err := order.NewPlacedContact("Ana Cliente", "ana@example.com", "Portão azul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Origin, spec.Contact, spec.By = order.OriginStore, &contact, shared.Principal{}
+	spec.Terms.Freight, spec.Terms.Discount = brl(t, 0), brl(t, 0)
+	for i := range spec.Lines {
+		spec.Lines[i].Items = slices.Clone(spec.Lines[i].Items)
+		for j := range spec.Lines[i].Items {
+			spec.Lines[i].Items[j].Sourcing = order.Sourcing{}
+		}
+	}
 }
 
 // insert takes the store's next number and stores a new order with it, in

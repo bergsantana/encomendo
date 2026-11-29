@@ -3,12 +3,15 @@ package postgres
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -101,6 +104,76 @@ func (*Tenants) UpdateSettings(ctx context.Context, s *tenancy.Settings) error {
 	}
 	return nil
 }
+
+// SetNiche stores key as the store's niche, in a staff scope (the store
+// page's scope reads tenants and writes none). The foreign key of 0020 to
+// templates refuses a key that names no template, as shared.ErrInvalid.
+func (*Tenants) SetNiche(ctx context.Context, tenant shared.TenantID, key string) error {
+	db, err := conn(ctx)
+	if err != nil {
+		return err
+	}
+	if !hasStaff(ctx) {
+		return errStaffScope
+	}
+	res := db.Model(&models.Tenant{}).Where("id = ?", tenant.String()).
+		Updates(map[string]any{"niche": key, "updated_at": gorm.Expr("now()")})
+	ok, err := affected(res, "set the store's niche")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return notFound("set the store's niche")
+	}
+	return nil
+}
+
+// StoreTenant is the store a store page host names, and its status: the
+// caller refuses a suspended one (ADR 0022). Its ID is the tenant of the
+// store page scope the request then runs in.
+type StoreTenant struct {
+	ID     shared.TenantID
+	Status tenancy.Status
+}
+
+// TenantBySlugForStore returns the store whose slug is exactly slug,
+// through store_tenant, or an error matching shared.ErrNotFound. It is the
+// storefront middleware's lookup, before any store is known: it needs a
+// transaction with an empty scope (no tenant, user, client account, store
+// page or system mark), and the function refuses any other with 42501. A
+// suspended store is returned with its status; the caller refuses it.
+func (*Tenants) TenantBySlugForStore(ctx context.Context, slug string) (StoreTenant, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return StoreTenant{}, err
+	}
+	if txScope(ctx) != (appshared.Scope{}) {
+		return StoreTenant{}, errEmptyScope
+	}
+	var rows []struct {
+		TenantID string `gorm:"column:tenant_id"`
+		Status   string `gorm:"column:status"`
+	}
+	if err := db.Raw(`SELECT tenant_id::text AS tenant_id, status FROM store_tenant(?)`, slug).Scan(&rows).Error; err != nil {
+		return StoreTenant{}, wrap("find the store of a store page host", err)
+	}
+	if len(rows) == 0 {
+		return StoreTenant{}, notFound("find the store of a store page host")
+	}
+	id, err := shared.ParseTenantID(rows[0].TenantID)
+	if err != nil {
+		return StoreTenant{}, fmt.Errorf("store_tenant answered a bad id: %s", err.Error())
+	}
+	st := tenancy.Status(rows[0].Status)
+	if st != tenancy.StatusActive && st != tenancy.StatusSuspended {
+		return StoreTenant{}, fmt.Errorf("store_tenant answered status %q", rows[0].Status)
+	}
+	return StoreTenant{ID: id, Status: st}, nil
+}
+
+// errEmptyScope is what the store slug lookup answers in any scope but the
+// empty one.
+var errEmptyScope = errors.New("postgres: the store page's store lookup needs an empty scope")
 
 // Members implements apptenancy.Members on memberships.
 type Members struct{}

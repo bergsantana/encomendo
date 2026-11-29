@@ -44,6 +44,12 @@ type RepositoryHarness struct {
 	NewCatalogItem func(t *testing.T, tenant shared.TenantID) shared.ItemID
 	// NewOrder returns an order of the store.
 	NewOrder func(t *testing.T, tenant shared.TenantID) shared.OrderID
+	// OnStore puts item on the store page with Estoque on: Postgres
+	// publishes it and turns stock_enabled on; the fake, which leaves
+	// Estoque to the service, needs nothing.
+	OnStore func(t *testing.T, tenant shared.TenantID, item shared.ItemID)
+	// OffStore takes item off the store page (unpublished).
+	OffStore func(t *testing.T, tenant shared.TenantID, item shared.ItemID)
 }
 
 type repoCase struct {
@@ -65,6 +71,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Repositor
 		{"movements and levels", movementCases},
 		{"reservations", reservationCases},
 		{"isolation", isolationCases},
+		{"store page", storeCases},
 	}
 	for _, g := range groups {
 		t.Run(g.name, func(t *testing.T) {

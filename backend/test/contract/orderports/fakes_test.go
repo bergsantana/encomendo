@@ -20,12 +20,17 @@ func fakeHarness(t *testing.T) Harness {
 	orders := fake.NewOrders()
 	customers := fake.NewCustomers(ids.NewID)
 	orders.Link(fake.NewWorkflows(wf), customers)
+	stores := map[shared.TenantID]apporder.ClientStore{}
 	return Harness{
-		Orders:    orders,
-		Tx:        sharedfake.NewTxManager(),
-		NewID:     ids.NewID,
-		NewTenant: func(*testing.T) shared.TenantID { return shared.TenantID(ids.NewID()) },
-		Workflow:  wf,
+		Orders: orders,
+		Tx:     sharedfake.NewTxManager(),
+		NewID:  ids.NewID,
+		NewTenant: func(*testing.T) shared.TenantID {
+			id := shared.TenantID(ids.NewID())
+			orders.SetStore(id, fakeStore)
+			return id
+		},
+		Workflow: wf,
 		NewCustomer: func(_ *testing.T, _ shared.TenantID, name string) shared.CustomerID {
 			id := shared.CustomerID(ids.NewID())
 			customers.Add(apporder.CustomerFacts{ID: id, Name: name})
@@ -36,8 +41,22 @@ func fakeHarness(t *testing.T) Harness {
 			orders.NameUser(id, name)
 			return id
 		},
+		NewClientAccount: func(*testing.T) shared.ClientAccountID { return shared.ClientAccountID(ids.NewID()) },
+		ClientStore: func(_ *testing.T, tenant shared.TenantID) apporder.ClientStore {
+			c := stores[tenant]
+			c.Name, c.Slug = fakeStore.Name, fakeStore.Slug
+			return c
+		},
+		SetClientStore: func(_ *testing.T, tenant shared.TenantID, c apporder.ClientStore) {
+			c.Name, c.Slug = fakeStore.Name, fakeStore.Slug
+			stores[tenant] = c
+			orders.SetStore(tenant, c)
+		},
 	}
 }
+
+// fakeStore is what the fake's client views join for every store.
+var fakeStore = apporder.ClientStore{Name: "Loja de teste", Slug: "loja-de-teste"}
 
 func TestFakeRepository_Contract(t *testing.T) {
 	RunRepositoryContract(t, fakeHarness)
