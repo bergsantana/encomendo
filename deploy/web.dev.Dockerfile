@@ -9,6 +9,7 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 COPY web/apps/admin/package.json apps/admin/
 COPY web/apps/store/package.json apps/store/
 COPY web/packages/api/package.json packages/api/
+COPY web/packages/storefront/package.json packages/storefront/
 COPY web/packages/ui/package.json packages/ui/
 RUN pnpm install --frozen-lockfile
 COPY web/ ./

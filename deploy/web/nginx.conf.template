@@ -1,22 +1,55 @@
-# One config for every environment. ADMIN_HOST is substituted at container
-# start (admin.localhost locally, admin.encomendo.com.br in production).
-# It serves the admin app; any other host serves the store app, which reads
-# the tenant slug from the host (altarpm.localhost, altarpm.encomendo.com.br).
-# API paths go to the api service on the same origin, so no CORS is needed.
+# One config for every environment. ADMIN_HOST, BASE_DOMAIN and STORAGE_HOST
+# are substituted at container start (admin.localhost, localhost and the dev
+# object store locally; admin.encomendo.com.br, encomendo.com.br and the R2
+# host in production). It serves the admin app; any other host serves the
+# store app, which reads the tenant slug from the host (altarpm.localhost,
+# altarpm.encomendo.com.br). API paths go to the api service on the same
+# origin, so no CORS is needed.
 
 # The access log never holds a query string or a tracking token. Searches
 # carry customers' names and WhatsApp numbers (?q=), invitation and reset
 # links carry codes, and /p/{token} is the client's tracking link, which the
 # API stores only as a hash (backend/CLAUDE.md, Logging). So the log line has
-# the path without "?…", and the token after /p/ or /track/ masked.
+# the path without "?...", and the token after /p/ or /track/ masked. The
+# Referer is not in the log format at all: the page that sent a request can
+# be /p/{token}.
+# The patterns see $request_uri, the path as the client wrote it, while
+# nginx serves the decoded and normalised one. So a path that is not
+# already canonical (a "%" escape, "//", or a "." or ".." segment) could
+# name /p/{token} in a form the patterns miss; it is logged as
+# "/[non-canonical]" instead. The match is case-insensitive because the
+# store app's router is: /P/{token} opens the tracking page too.
 map $request_uri $encomendo_log_path {
-  "~^/p/"                     "/p/[token]";
-  "~^(?<encomendo_pre>[^?]*/track/)" "${encomendo_pre}[token]";
-  "~^(?<encomendo_bare>[^?]*)" $encomendo_bare;
+  "~*^[^?]*(%|//|/\.\.?(/|\?|$))"     "/[non-canonical]";
+  "~*^/p/"                            "/p/[token]";
+  "~*^(?<encomendo_pre>[^?]*/track/)" "${encomendo_pre}[token]";
+  "~^(?<encomendo_bare>[^?]*)"        $encomendo_bare;
 }
 
 log_format encomendo '$remote_addr [$time_local] "$request_method $encomendo_log_path" '
                      '$status $body_bytes_sent $request_time "$http_user_agent"';
+
+# The store hosts' Content-Security-Policy. The pages load only their own
+# scripts and send requests only to their own origin (the API is proxied
+# there). Photos are API paths on the same origin that answer 302 to a signed
+# URL at the object store, and CSP checks every hop of a redirect, hence
+# STORAGE_HOST in img-src. *.BASE_DOMAIN is for absolute photo URLs of other
+# store hosts. conta.BASE_DOMAIN alone also runs Google Identity Services
+# (ADR 0033): its script, its sign-in frame and its calls, which Google
+# documents as the /gsi/ paths of accounts.google.com, and its stylesheet.
+map $host $encomendo_store_csp {
+  default "default-src 'self'; img-src 'self' data: https://*.${BASE_DOMAIN} ${STORAGE_HOST}; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+  "conta.${BASE_DOMAIN}" "default-src 'self'; img-src 'self' data: https://*.${BASE_DOMAIN} ${STORAGE_HOST}; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+}
+
+# The pages that hold a tracking token in the address, or send a login back
+# to another store host, send no Referer at all, not even to their own
+# origin (the API's own requests would carry it otherwise). The path is the
+# one the client asked for: after try_files, $uri is /index.html.
+map $request_uri $encomendo_referrer_policy {
+  default same-origin;
+  "~*^/(p/|entrar([/?]|$)|pedido-feito([/?]|$))" no-referrer;
+}
 
 server {
   listen 8080;
@@ -52,11 +85,16 @@ server {
   }
 }
 
+# Every other host: a store page ({slug}.BASE_DOMAIN) or conta.BASE_DOMAIN.
 server {
   listen 8080 default_server;
   server_name _;
   root /usr/share/nginx/store;
   access_log /dev/stdout encomendo;
+  # The error log names the request line too (/p/{token}, query and all), and
+  # upstream errors repeat it with the Referer. Only crit and worse is kept
+  # here; a failing upstream still shows as a 502 in the access log above.
+  error_log /dev/stderr crit;
 
   location ~ ^/(api|auth|healthz|readyz)(/|$) {
     proxy_pass http://api:8080;
@@ -65,16 +103,48 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
   }
 
+  # The head fragment the SSI include below pastes into every store page.
+  # The API answers the default fragment on its own failures, but an error
+  # page of nginx's or of a proxy in between would land inside <head> as
+  # markup, so any error answer is an empty fragment instead (the static tags
+  # of index.html remain). A subrequest inherits the browser's
+  # Accept-Encoding, and a gzipped fragment would be pasted in as bytes, so
+  # it is cleared (Caddy compresses the page itself).
+  location = /api/v1/store/head {
+    proxy_pass http://api:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Accept-Encoding "";
+    proxy_intercept_errors on;
+    error_page 400 401 403 404 405 408 413 414 429 500 501 502 503 504 = @store_head_empty;
+  }
+
+  location @store_head_empty {
+    default_type text/html;
+    return 200 "";
+  }
+
   # The apps never need to send their URL to another site. Set here, not
   # on the server, so API answers keep the API's own no-referrer.
   location / {
-    add_header Referrer-Policy same-origin always;
+    add_header Referrer-Policy $encomendo_referrer_policy always;
+    add_header Content-Security-Policy $encomendo_store_csp always;
     try_files $uri $uri/ /index.html;
   }
 
-  # A cached index.html would keep pointing at an old build's files.
+  # A cached index.html would keep pointing at an old build's files. Every
+  # store page is this file, so its head is filled here: the include asks the
+  # API for the store's <title> and og: tags (ADR 0033, "Meta tags"). SSI is
+  # on for this one location only: the fragment is fetched through the API
+  # location above, where SSI is off, so a directive inside it is never run.
+  # An API error or an empty answer leaves the head with the static tags.
   location = /index.html {
+    ssi on;
+    ssi_types text/html;
+    ssi_silent_errors on;
     add_header Cache-Control "no-store" always;
-    add_header Referrer-Policy same-origin always;
+    add_header Referrer-Policy $encomendo_referrer_policy always;
+    add_header Content-Security-Policy $encomendo_store_csp always;
   }
 }

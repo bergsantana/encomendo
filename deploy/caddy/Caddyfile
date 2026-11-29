@@ -1,10 +1,35 @@
-# TLS terminator. Caddy gets and renews certificates by itself (HTTP-01), so
-# each public host is listed by name.
+# TLS terminator. The admin and API hosts are listed by name (HTTP-01). The
+# store pages are every name under BASE_DOMAIN, which needs one wildcard
+# certificate and so a DNS-01 challenge through the Cloudflare module
+# (deploy/caddy/Dockerfile). The stock caddy image has no such module: this
+# file needs the image built from that Dockerfile.
 #
-# Store pages at {slug}.encomendo.com.br need a wildcard
-# certificate, which needs a DNS-01 challenge and a Caddy build with the DNS
-# provider's module. That lands with milestone 7 (docs/build-plan.md). Until
-# then only the admin and API hosts are served.
+# Every name under BASE_DOMAIN must be served from here, never delegated to
+# another service by a CNAME: the client's login cookie is sent to all of
+# them (ADR 0033, "Client accounts"). See "Store pages" in deploy/README.md.
+{
+	# Caddy writes no access log (nginx behind it does, with the query string
+	# and tracking tokens masked). What it does log are errors, and an error
+	# entry carries the whole request: its URI, with the query string and the
+	# client's /p/{token}, and its Referer. This filter keeps those out, with
+	# the same rules as the log map in deploy/web/nginx.conf.template: a path
+	# that is not canonical is not shown at all, a token after /p/ or /track/
+	# is masked, and the query string is dropped. Cookie and Authorization
+	# headers are already redacted by default.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Referer delete
+				request>uri multi_regexp {
+					regexp (?i)^[^?]*(%|//|/\.\.?(/|\?|$)).*$ /[non-canonical]
+					regexp (?i)^(/p/|[^?]*/track/)[^?]*(\?.*)?$ ${1}[token]
+					regexp \?.*$ ""
+				}
+			}
+		}
+	}
+}
 
 {$ADMIN_HOST} {
 	encode zstd gzip
@@ -15,4 +40,27 @@
 {$API_HOST} {
 	encode zstd gzip
 	reverse_proxy api:8080
+}
+
+# The store pages ({slug}.BASE_DOMAIN), the client area (conta.BASE_DOMAIN)
+# and the bare domain. The names above are more specific, so they win.
+*.{$BASE_DOMAIN}, {$BASE_DOMAIN} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+	encode zstd gzip
+
+	# The client session routes belong to the store hosts and conta; the bare
+	# domain is neither (ADR 0033, "Client accounts").
+	@apex_client_auth {
+		host {$BASE_DOMAIN}
+		path /auth/client/*
+	}
+	respond @apex_client_auth 404
+
+	# nginx picks the app and the Content-Security-Policy by Host, so the
+	# store's own host name goes through unchanged.
+	reverse_proxy web:8080 {
+		header_up Host {host}
+	}
 }

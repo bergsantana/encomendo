@@ -186,6 +186,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+      args:
+        # Store hosts are {slug}.localhost here; Google sign-in is off.
+        VITE_STORE_BASE_DOMAIN: localhost
+        VITE_GOOGLE_CLIENT_ID: ""
+    environment:
+      BASE_DOMAIN: localhost
+      # Where photo redirects land: the minio service, as the browser sees it.
+      STORAGE_HOST: localhost:${MINIO_PORT:-9000}
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:
