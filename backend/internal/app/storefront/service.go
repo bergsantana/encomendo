@@ -1,0 +1,168 @@
+package storefront
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
+
+// Deps are the ports a Service needs. Every one is required.
+type Deps struct {
+	Pages         Pages
+	Catalog       Catalog
+	Orders        Orders
+	Store         Store
+	Confirmations Confirmations
+	Links         Links
+	Limiter       RecipientLimiter
+	// BaseDomain is the domain the stores live under ("encomendo.com.br"),
+	// for the address in the head tags.
+	BaseDomain string
+}
+
+// Service implements UseCases.
+type Service struct {
+	d Deps
+}
+
+var _ UseCases = (*Service)(nil)
+
+// NewService returns the store page's use cases over d.
+func NewService(d Deps) *Service { return &Service{d: d} }
+
+// Page implements UseCases: the page's settings and "Falar com a loja".
+func (s *Service) Page(ctx context.Context) (PageView, error) {
+	facts, err := s.facts(ctx)
+	if err != nil {
+		return PageView{}, err
+	}
+	return PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, storeText)}, nil
+}
+
+// facts reads the page's settings. An unpublished page carries only its
+// name, words, colour, photos and WhatsApp number: the sections, filter and
+// information are dropped here too, whatever the port returned.
+func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
+	facts, err := s.d.Pages.Page(ctx)
+	if err != nil {
+		return apportal.PageFacts{}, fmt.Errorf("read store page: %w", err)
+	}
+	if !facts.Published {
+		facts.Sections, facts.Filter, facts.Info = nil, nil, nil
+	}
+	return facts, nil
+}
+
+// published returns the page's facts, or ErrNotPublished when the page is
+// not published. Every use case that opens the catalog or takes an order
+// goes through it first (security review of 7.8, H1).
+func (s *Service) published(ctx context.Context) (apportal.PageFacts, error) {
+	facts, err := s.facts(ctx)
+	if err != nil {
+		return apportal.PageFacts{}, err
+	}
+	if !facts.Published {
+		return apportal.PageFacts{}, ErrNotPublished
+	}
+	return facts, nil
+}
+
+// Catalog implements UseCases. A fits id that is the zero id filters
+// nothing; one that no item or kit serves leaves both lists empty.
+func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (appcatalog.StoreCatalog, error) {
+	if _, err := s.published(ctx); err != nil {
+		return appcatalog.StoreCatalog{}, err
+	}
+	c, err := s.d.Catalog.PublicCatalog(ctx)
+	if err != nil {
+		return appcatalog.StoreCatalog{}, fmt.Errorf("read store catalog: %w", err)
+	}
+	if fits.IsZero() {
+		return c, nil
+	}
+	// New slices: the catalog may hand out its cached copy.
+	c.Items = slices.DeleteFunc(slices.Clone(c.Items), func(it appcatalog.StoreItem) bool {
+		return !slices.Contains(it.AttributeValueIDs, fits)
+	})
+	c.Kits = slices.DeleteFunc(slices.Clone(c.Kits), func(k appcatalog.StoreKit) bool {
+		return !slices.Contains(k.AttributeValueIDs, fits)
+	})
+	return c, nil
+}
+
+// Kit implements UseCases.
+func (s *Service) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit, error) {
+	if _, err := s.published(ctx); err != nil {
+		return appcatalog.StoreKit{}, err
+	}
+	k, err := s.d.Catalog.PublicKit(ctx, id)
+	if err != nil {
+		return appcatalog.StoreKit{}, fmt.Errorf("read store kit %s: %w", id, err)
+	}
+	return k, nil
+}
+
+// Photo implements UseCases. The logo and the cover show whether the page is
+// published or not; a catalog photo only while it is, because the cached
+// catalog still holds the items of an unpublished page.
+func (s *Service) Photo(ctx context.Context, id shared.PhotoID) (string, error) {
+	key, err := s.d.Pages.Photo(ctx, id)
+	if err == nil {
+		return key, nil
+	}
+	if !errors.Is(err, shared.ErrNotFound) {
+		return "", fmt.Errorf("read branding photo %s: %w", id, err)
+	}
+	if _, err := s.published(ctx); err != nil {
+		return "", err
+	}
+	key, err = s.d.Catalog.StorePhoto(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("read catalog photo %s: %w", id, err)
+	}
+	return key, nil
+}
+
+// Head implements UseCases: the store's name, its description and its cover
+// (or logo) while it is published, Encomendo's own tags for any store that is
+// unknown or unpublished. The address comes from the slug the store resolved
+// to, never from the request's Host.
+func (s *Service) Head(ctx context.Context) (HeadView, error) {
+	facts, err := s.d.Pages.Page(ctx)
+	if isNoStore(err) {
+		return defaultHead(), nil
+	}
+	if err != nil {
+		return HeadView{}, fmt.Errorf("read store page: %w", err)
+	}
+	if !facts.Published {
+		return defaultHead(), nil
+	}
+	store, err := s.d.Store.StoreDefaults(ctx)
+	if isNoStore(err) {
+		return defaultHead(), nil
+	}
+	if err != nil {
+		return HeadView{}, fmt.Errorf("read store: %w", err)
+	}
+	v := HeadView{
+		Title: facts.Name, Description: "Faça seu pedido na " + facts.Name + ".",
+		Image: facts.Cover, URL: "https://" + store.Slug + "." + s.d.BaseDomain,
+	}
+	if v.Image == nil {
+		v.Image = facts.Logo
+	}
+	if facts.Info != nil && facts.Info.Description != "" {
+		v.Description = facts.Info.Description
+	}
+	return v, nil
+}
+
+func defaultHead() HeadView {
+	return HeadView{Title: defaultHeadTitle, Description: defaultHeadDescription, Default: true}
+}
