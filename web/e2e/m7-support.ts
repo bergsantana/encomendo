@@ -72,8 +72,12 @@ export async function seedPortalCatalog(api: Api, published: boolean, fits: stri
   return { supplier: 'Escapes do Sul', item: 'Escapamento esportivo', itemId: first, kit: 'Kit esportivo', kitId: kit.id, secondItem: 'Filtro de ar' }
 }
 
-/** pixKey is the random PIX key the store page shows after an order. */
-export const pixKey = '3f1c2d4e-5a6b-47c8-9d0e-1a2b3c4d5e6f'
+/**
+ * pixKey is the random PIX key the store page shows after an order. It is a
+ * made-up UUID for the test store, not a secret: a store's PIX key is shown to
+ * every client who orders, so gitleaks's generic-key rule is a false positive.
+ */
+export const pixKey = '3f1c2d4e-5a6b-47c8-9d0e-1a2b3c4d5e6f' // gitleaks:allow
 
 interface Version {
   version: number
