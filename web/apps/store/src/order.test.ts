@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { clientSession } from './api'
 import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveStore, settle } from './testing/app'
 import { asOrder, ids, looseItem, money, placedOrder, quoteOf, seatKit, storeCatalog, storePage } from './testing/fixtures'
+import { waitFor } from './testing/waits'
 
 const server = setupServer()
 
@@ -48,18 +49,18 @@ describe('Monte o seu', () => {
     const { wrapper, router } = await openStore('/monte')
 
     await buttonNamed(wrapper, 'Adicionar Espelho retrovisor').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('1 peça · R$ 80,00'))
+    await waitFor(() => expect(say(wrapper)).toContain('1 peça · R$ 80,00'))
     expect(seen.quotes).toHaveLength(1)
 
     await buttonNamed(wrapper, 'Aumentar Espelho retrovisor').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('2 peças · R$ 160,00'))
+    await waitFor(() => expect(say(wrapper)).toContain('2 peças · R$ 160,00'))
 
     await buttonNamed(wrapper, 'Diminuir Espelho retrovisor').trigger('click')
     await buttonNamed(wrapper, 'Diminuir Espelho retrovisor').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).not.toContain('peça · R$'))
+    await waitFor(() => expect(say(wrapper)).not.toContain('peça · R$'))
 
     await buttonNamed(wrapper, 'Adicionar Espelho retrovisor').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('1 peça · R$ 80,00'))
+    await waitFor(() => expect(say(wrapper)).toContain('1 peça · R$ 80,00'))
     await button(wrapper, 'Ver pedido').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/pedido')
@@ -102,7 +103,7 @@ describe('Monte o seu', () => {
     await sheet.get('input[type="radio"]').setValue(true)
     await sheet.findAll('button').find((candidate) => candidate.text() === 'Adicionar')?.trigger('click')
 
-    await vi.waitFor(() => expect(seen.quotes).toHaveLength(1))
+    await waitFor(() => expect(seen.quotes).toHaveLength(1))
     expect((seen.quotes[0]?.body as { lines: unknown[] }).lines).toEqual([
       { itemId: ids.itemWithOption, quantity: 1, options: [{ itemId: ids.itemWithOption, optionId: ids.option, choiceId: ids.red }] },
     ])
@@ -114,7 +115,7 @@ describe('Monte o seu', () => {
     await buttonNamed(wrapper, 'Adicionar Capa de banco').trigger('click')
     await wrapper.get('[role="dialog"] input[type="radio"]').setValue(true)
     await wrapper.get('[role="dialog"]').findAll('button').find((candidate) => candidate.text() === 'Adicionar')?.trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('1 peça'))
+    await waitFor(() => expect(say(wrapper)).toContain('1 peça'))
 
     await buttonNamed(wrapper, 'Aumentar Capa de banco').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
@@ -122,14 +123,14 @@ describe('Monte o seu', () => {
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 
     await buttonNamed(wrapper, 'Diminuir Capa de banco').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).not.toContain('peça · R$'))
+    await waitFor(() => expect(say(wrapper)).not.toContain('peça · R$'))
   })
 
   it('sends a store with no Monte o seu back to its page', async () => {
     serveStore(server, { page: storePage({ sections: { kits: true, build: false, tracking: false } }) })
     const { router } = await openStore('/monte')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 
   it('shows "Pronta entrega" when the quote says the item is available', async () => {
@@ -140,7 +141,7 @@ describe('Monte o seu', () => {
 
     await buttonNamed(wrapper, 'Adicionar Espelho retrovisor').trigger('click')
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Pronta entrega'))
+    await waitFor(() => expect(say(wrapper)).toContain('Pronta entrega'))
   })
 })
 
@@ -193,15 +194,19 @@ describe('the kit', () => {
 
     await sheet.findAll('button').find((candidate) => candidate.text() === 'Usar esta')?.trigger('click')
     await settle()
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Kit: R$ 1.040,00'))
+    // The option-only quote and the swap quote are sent a moment apart and a loaded machine records them in either order, so pick the one that carries the swap instead of the last one.
+    type KitQuoteBody = { lines: { kitId: string; swaps?: unknown[]; options: unknown[] }[] }
+    const swapQuoteOf = () => seen.quotes.map((quote) => quote.body as KitQuoteBody).find((body) => body.lines[0]?.swaps !== undefined)
+    await waitFor(() => expect(swapQuoteOf()).toBeDefined())
+    await waitFor(() => expect(say(wrapper)).toContain('Kit: R$ 1.040,00'))
     expect(say(wrapper)).toContain('1× Banco Sport')
-    const swapQuote = seen.quotes.at(-1)?.body as { lines: { kitId: string; swaps: unknown[]; options: unknown[] }[] }
-    expect(swapQuote.lines[0]?.swaps).toEqual([{ itemId: ids.seat, withItemId: ids.seatAlt }])
-    expect(swapQuote.lines[0]?.options).toHaveLength(1)
+    const swapQuote = swapQuoteOf()
+    expect(swapQuote?.lines[0]?.swaps).toEqual([{ itemId: ids.seat, withItemId: ids.seatAlt }])
+    expect(swapQuote?.lines[0]?.options).toHaveLength(1)
 
     await button(wrapper, 'Adicionar ao pedido').trigger('click')
     expect(say(wrapper)).toContain('Kit adicionado ao pedido.')
-    await vi.waitFor(() => expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:cart') ?? 'null')?.entries).toHaveLength(1))
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:cart') ?? 'null')?.entries).toHaveLength(1))
     expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:cart') ?? 'null').entries[0].line).toEqual({
       kitId: ids.kit,
       swaps: [{ itemId: ids.seat, withItemId: ids.seatAlt }],
@@ -234,7 +239,7 @@ describe('Seu pedido', () => {
     saveCart([mirrorEntry, { name: 'Espelho retrovisor', line: { itemId: ids.item, quantity: 2, options: [{ itemId: ids.item, optionId: ids.option, choiceId: ids.red }] } }])
     serveStore(server, { quote: priceOf })
     const { wrapper } = await openStore('/pedido')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Total'))
+    await waitFor(() => expect(say(wrapper)).toContain('Total'))
 
     expect(say(wrapper)).toContain('R$ 240,00')
     expect(say(wrapper)).toContain('Sinal para confirmar')
@@ -243,7 +248,7 @@ describe('Seu pedido', () => {
     expect(say(wrapper)).toContain('Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.')
 
     await wrapper.findAll('button').filter((candidate) => candidate.text() === 'Remover')[0]?.trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('R$ 160,00'))
+    await waitFor(() => expect(say(wrapper)).toContain('R$ 160,00'))
     expect(JSON.parse(sessionStorage.getItem('encomendo:store:altarpm:cart') ?? 'null').entries).toHaveLength(1)
   })
 
@@ -261,7 +266,7 @@ describe('Seu pedido', () => {
     sessionStorage.setItem('encomendo:store:altarpm:cart', JSON.stringify({ entries: [mirrorEntry], handover: 'pickup', seen: { totalCents: 7000, readyBy: '2026-12-10' } }))
     serveStore(server, { quote: priceOf })
     const { wrapper } = await openStore('/pedido')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('O preço ou o prazo mudou. Confira antes de continuar.'))
+    await waitFor(() => expect(say(wrapper)).toContain('O preço ou o prazo mudou. Confira antes de continuar.'))
   })
 
   it('names an item no longer offered and blocks Continuar until it is removed', async () => {
@@ -269,7 +274,7 @@ describe('Seu pedido', () => {
     serveStore(server)
     server.use(http.post('*/api/v1/store/quote', () => problem(404, 'not_on_store', { errors: [{ field: 'lines[0]', message: 'Item indisponível.' }] })))
     const { wrapper } = await openStore('/pedido')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Espelho retrovisor não está mais disponível. Remova para continuar.'))
+    await waitFor(() => expect(say(wrapper)).toContain('Espelho retrovisor não está mais disponível. Remova para continuar.'))
 
     expect(say(wrapper)).not.toContain('Continuar')
     await buttonNamed(wrapper, 'Remover Espelho retrovisor').trigger('click')
@@ -282,7 +287,7 @@ describe('Seu pedido', () => {
     serveStore(server, { quote: priceOf })
     const { wrapper } = await openStore('/pedido')
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
+    await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
     expect(say(wrapper)).toContain('O frete não entra no sinal.')
   })
 
@@ -292,7 +297,7 @@ describe('Seu pedido', () => {
     server.use(http.post('*/api/v1/store/quote', () => problem(503, 'unavailable')))
     const { wrapper } = await openStore('/pedido')
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
+    await waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
   })
 })
@@ -317,7 +322,7 @@ describe('Finalizar', () => {
     saveCart([mirrorEntry], handover)
     serveStore(server, { quote: priceOf })
     const opened = await openStore('/finalizar')
-    await vi.waitFor(() => expect(say(opened.wrapper)).toContain('Sinal para confirmar'))
+    await waitFor(() => expect(say(opened.wrapper)).toContain('Sinal para confirmar'))
     return opened
   }
 
@@ -376,7 +381,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'Observação para a loja').setValue('Entregar à tarde')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
 
     expect(seen).toHaveLength(1)
     expect(asOrder(seen[0]?.body)).toEqual({
@@ -387,7 +392,7 @@ describe('Finalizar', () => {
     })
     expect(seen[0]?.body).not.toHaveProperty('website')
     expect(seen[0]?.key).toBeTruthy()
-    await vi.waitFor(() => expect(say(wrapper)).toContain('feito!'))
+    await waitFor(() => expect(say(wrapper)).toContain('feito!'))
   })
 
   it('hides the honeypot from people and assistive technology', async () => {
@@ -424,7 +429,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'Cidade').setValue('Manaus')
     await wrapper.get('select').setValue('AM')
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(seen).toHaveLength(1))
+    await waitFor(() => expect(seen).toHaveLength(1))
 
     expect(asOrder(seen[0]?.body).handover).toBe('delivery')
     expect(asOrder(seen[0]?.body).address).toEqual({ cep: '69000000', street: 'Rua A', number: '10', complement: '', district: '', city: 'Manaus', state: 'AM' })
@@ -435,7 +440,7 @@ describe('Finalizar', () => {
 
     await field(wrapper, 'Entrega').setValue(true)
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('O frete não entra no sinal.'))
+    await waitFor(() => expect(say(wrapper)).toContain('O frete não entra no sinal.'))
   })
 
   it('shows "Enviando seu pedido…" while it sends', async () => {
@@ -448,7 +453,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Enviando seu pedido…'))
+    await waitFor(() => expect(say(wrapper)).toContain('Enviando seu pedido…'))
   })
 
   it('maps the API field messages next to the fields', async () => {
@@ -458,7 +463,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Confira os campos destacados.'))
+    await waitFor(() => expect(say(wrapper)).toContain('Confira os campos destacados.'))
 
     expect(field(wrapper, 'WhatsApp').attributes('aria-invalid')).toBe('true')
     expect(say(wrapper)).toContain('Confira o número: use DDD e 8 ou 9 dígitos.')
@@ -474,13 +479,13 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.'))
+    await waitFor(() => expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.'))
     expect(say(wrapper)).toContain('R$ 90,00')
     expect(say(wrapper)).toContain('seg., 14/12/2026')
     expect(say(wrapper)).toContain('O preço ou o prazo mudou. Confira antes de continuar.')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
     expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14' })
   })
 
@@ -492,7 +497,7 @@ describe('Finalizar', () => {
 
     await button(wrapper, 'Fazer pedido').trigger('click')
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Muitos pedidos em pouco tempo. Tente de novo em 45 segundos ou fale com a loja.'))
+    await waitFor(() => expect(say(wrapper)).toContain('Muitos pedidos em pouco tempo. Tente de novo em 45 segundos ou fale com a loja.'))
   })
 
   it('names an item gone and offers the way back to the order', async () => {
@@ -503,7 +508,7 @@ describe('Finalizar', () => {
 
     await button(wrapper, 'Fazer pedido').trigger('click')
 
-    await vi.waitFor(() => expect(say(wrapper)).toContain('Espelho retrovisor não está mais disponível. Remova para continuar.'))
+    await waitFor(() => expect(say(wrapper)).toContain('Espelho retrovisor não está mais disponível. Remova para continuar.'))
     expect(button(wrapper, 'Voltar ao pedido').exists()).toBe(true)
     expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
   })
@@ -519,7 +524,7 @@ describe('Finalizar', () => {
 
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await button(wrapper, 'Fazer pedido').trigger('click')
-    await vi.waitFor(() => expect(seen).toHaveLength(1))
+    await waitFor(() => expect(seen).toHaveLength(1))
 
     expect(asOrder(seen[0]?.body).contact).toEqual({ name: 'Ana da Conta', phone: '5592991234567', email: 'ana@conta.com' })
   })
@@ -532,7 +537,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
 
     await field(wrapper, 'Entrega').setValue(true)
-    await vi.waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
+    await waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
 
     expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
     await button(wrapper, 'Fazer pedido').trigger('click')
@@ -545,7 +550,7 @@ describe('Finalizar', () => {
     serveStore(server)
     const { router } = await openStore('/finalizar')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido'))
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido'))
   })
 })
 
@@ -664,7 +669,7 @@ describe('Pedido feito', () => {
     serveStore(server)
     const { router } = await openStore('/pedido-feito')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 })
 

@@ -8,6 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { encomendaMontagem, orderSummary, prontaEntrega, settingsUsing } from '../../testing/orders'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -64,7 +65,7 @@ function serve(backend: Backend = {}) {
 
 async function openPedidos(path = '/pedidos') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('P-0231'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('P-0231'))
   return app
 }
 
@@ -115,7 +116,7 @@ describe('the tabs', () => {
     serve({ workflow: prontaEntrega, rows: [pronta] })
 
     const { wrapper } = await openApp('/pedidos')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0240'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0240'))
 
     expect(tabs(wrapper)).toEqual(['Ativos', 'Orçamento', 'Pagar sinal', 'Separando', 'Separado', 'Entregues', 'Cancelados'])
   })
@@ -214,7 +215,7 @@ describe('the tabs', () => {
     serve({ rows: [] })
 
     const { wrapper } = await openApp('/pedidos?phase=awaiting_deposit')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum pedido encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum pedido encontrado.'))
 
     expect(wrapper.text()).not.toContain('Nenhum pedido ainda.')
   })
@@ -236,7 +237,7 @@ describe('the tabs', () => {
     serve({ workflow: prontaEntrega, rows: [pronta] })
 
     const { wrapper } = await openApp('/pedidos?phase=awaiting_deposit')
-    await vi.waitFor(() => expect(wrapper.find('.chip').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.chip').exists()).toBe(true))
 
     expect(wrapper.get('.chip').text()).toBe('Pagar sinal ×')
   })
@@ -318,7 +319,7 @@ describe('the order list', () => {
     const { wrapper, router } = await openPedidos()
 
     await link(wrapper, 'P-0231').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
 
     expect(router.currentRoute.value.name).toBe('order')
     expect(router.currentRoute.value.params.orderId).toBe(waiting.id)
@@ -366,7 +367,7 @@ describe('the order list', () => {
     const { wrapper } = await openApp('/pedidos')
     expect(wrapper.text()).toContain('Carregando os pedidos…')
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum pedido ainda.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum pedido ainda.'))
 
     expect(wrapper.findAll('button').filter((b) => b.text() === 'Novo pedido')).toHaveLength(1)
   })
@@ -393,7 +394,7 @@ describe('the order list', () => {
     const { wrapper } = await openPedidos()
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0240'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0240'))
 
     expect(cursors).toEqual([null, 'p2'])
     expect(wrapper.text()).toContain('P-0231')
@@ -404,7 +405,7 @@ describe('the order list', () => {
     server.use(http.get('*/api/v1/admin/orders', () => new HttpResponse(null, { status: 500 })))
 
     const { wrapper } = await openApp('/pedidos')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
 
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
   })
@@ -429,7 +430,7 @@ describe('the search and "Só com alerta"', () => {
 
     await field(wrapper, 'Buscar por número ou cliente').setValue('mar')
     expect(seen).toHaveLength(before)
-    await vi.waitFor(() => expect(seen.at(-1)?.searchParams.get('q')).toBe('mar'))
+    await waitFor(() => expect(seen.at(-1)?.searchParams.get('q')).toBe('mar'))
   })
 
   it('keeps only orders with an alert when the box is ticked, and all when it is not', async () => {
@@ -466,7 +467,7 @@ describe('"Novo pedido"', () => {
 
     await button(wrapper, 'Novo pedido').trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('new-order'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('new-order'))
   })
 
   it('is hidden from a viewer, who still reads the list', async () => {

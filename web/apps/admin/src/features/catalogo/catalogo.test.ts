@@ -8,6 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { closeApps, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 import {
   bancoId,
   bancos,
@@ -69,14 +70,14 @@ const signedInAs = (role: 'owner' | 'admin' | 'staff' | 'viewer', permissions: P
 
 async function openCatalog(name = 'Banco de couro Scrambler') {
   const app = await openApp('/catalogo')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(name))
+  await waitFor(() => expect(app.wrapper.text()).toContain(name))
   return app
 }
 
 /** drawer opens the item's form from its name in the table. */
 async function openItem(wrapper: VueWrapper, name = 'Banco de couro Scrambler') {
   await button(wrapper, name).trigger('click')
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
   await flushPromises()
   return wrapper.get('[role=dialog]')
 }
@@ -176,7 +177,7 @@ describe('the Itens table', () => {
     serve({ items: [] })
 
     const { wrapper } = await openApp('/catalogo')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item no catálogo ainda.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item no catálogo ainda.'))
 
     expect(wrapper.findAll('button').filter((b) => b.text() === 'Novo item')).toHaveLength(2)
   })
@@ -194,10 +195,10 @@ describe('the Itens table', () => {
     const { wrapper } = await openCatalog()
 
     await field(wrapper, 'Buscar item').setValue('xyz')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
     await field(wrapper, 'Filtrar por categoria').setValue(guidoes.id)
     await field(wrapper, 'Mostrar arquivados').setValue(true)
-    await vi.waitFor(() => expect(queries.at(-1)?.get('includeArchived')).toBe('true'))
+    await waitFor(() => expect(queries.at(-1)?.get('includeArchived')).toBe('true'))
 
     expect(queries.at(-1)?.get('q')).toBe('xyz')
     expect(queries.at(-1)?.get('categoryId')).toBe(guidoes.id)
@@ -219,7 +220,7 @@ describe('the Itens table', () => {
     const { wrapper } = await openCatalog()
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Guidão'))
+    await waitFor(() => expect(wrapper.text()).toContain('Guidão'))
 
     expect(cursors).toEqual([null, 'c2'])
     expect(wrapper.text()).not.toContain('Carregar mais')
@@ -253,7 +254,7 @@ describe('the Itens table', () => {
     await field(wrapper, 'Mostrar Banco de couro Scrambler na página da loja').setValue(false)
     await flushPromises()
 
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Outra pessoa alterou este item. Recarregue para ver a versão atual.'))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Outra pessoa alterou este item. Recarregue para ver a versão atual.'))
     expect((field(wrapper, 'Mostrar Banco de couro Scrambler na página da loja').element as HTMLInputElement).checked).toBe(true)
   })
 })
@@ -938,7 +939,7 @@ describe('the Categorias dialog', () => {
     await flushPromises()
 
     expect(patches).toEqual([{ name: 'Assentos' }])
-    await vi.waitFor(() => expect(dialog.text()).not.toContain('Novo nome de'))
+    await waitFor(() => expect(dialog.text()).not.toContain('Novo nome de'))
   })
 
   it('refuses to delete a category items still use, and says what to do', async () => {
@@ -972,7 +973,7 @@ describe('the Categorias dialog', () => {
     await button(dialog, 'Excluir Guidões').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(dialog.findAll('li')).toHaveLength(1))
+    await waitFor(() => expect(dialog.findAll('li')).toHaveLength(1))
   })
 })
 
@@ -1167,7 +1168,7 @@ describe('"No portal" while it is saved', () => {
     await toggle().setValue(false)
     expect((toggle().element as HTMLInputElement).disabled).toBe(true)
     answer.open()
-    await vi.waitFor(() => expect((toggle().element as HTMLInputElement).disabled).toBe(false))
+    await waitFor(() => expect((toggle().element as HTMLInputElement).disabled).toBe(false))
 
     expect((toggle().element as HTMLInputElement).checked).toBe(false)
   })
@@ -1221,7 +1222,7 @@ describe('when the first read fails', () => {
     expect(app.wrapper.text()).not.toContain('Nenhum item no catálogo ainda.')
 
     await button(app.wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Banco de couro Scrambler'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Banco de couro Scrambler'))
 
     expect(app.wrapper.find('[role=alert]').exists()).toBe(false)
     expect(app.wrapper.findAll('button').map((b) => b.text())).not.toContain('Tentar de novo')
@@ -1232,7 +1233,7 @@ describe('when the first read fails', () => {
     let reads = 0
     server.use(http.get('*/api/v1/admin/catalog/categories', () => (++reads === 1 ? new HttpResponse(null, { status: 500 }) : HttpResponse.json({ items: [bancos] }))))
     const app = await openApp('/catalogo')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Banco de couro Scrambler'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Banco de couro Scrambler'))
 
     await button(app.wrapper, 'Tentar de novo').trigger('click')
     await flushPromises()

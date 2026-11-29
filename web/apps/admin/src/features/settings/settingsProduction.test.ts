@@ -2,7 +2,7 @@ import type { Permission, ProductionStagesRequest } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { button, closeApps, field, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
@@ -10,6 +10,7 @@ import { encomendaMontagem, orderProblem, settingsUsing, workflows } from '../..
 import { todayHandler } from '../../testing/today'
 import { problem } from '../catalogo/testkit'
 import { acabamento, corte } from '../producao/testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -55,7 +56,7 @@ function serve(overrides: Partial<ReturnType<typeof settingsUsing>> = {}, ...ext
 
 async function openSettings() {
   const app = await openApp('/configuracoes')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Lista de status'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Lista de status'))
   return app
 }
 
@@ -102,11 +103,11 @@ describe('Capacidade por semana', () => {
 
     await field(wrapper, 'Capacidade por semana').setValue(' 60 ')
     await submit(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
     await field(wrapper, 'Capacidade por semana').setValue('')
     await submit(wrapper)
 
-    await vi.waitFor(() => expect(calls.settings).toHaveLength(2))
+    await waitFor(() => expect(calls.settings).toHaveLength(2))
     expect(calls.settings.map((body) => body.weeklyCapacity)).toEqual([60, null])
   })
 
@@ -127,11 +128,11 @@ describe('Capacidade por semana', () => {
 
     await field(wrapper, 'Capacidade por semana').setValue('1')
     await submit(wrapper)
-    await vi.waitFor(() => expect(calls.settings).toHaveLength(1))
+    await waitFor(() => expect(calls.settings).toHaveLength(1))
     await field(wrapper, 'Capacidade por semana').setValue('100000')
     await submit(wrapper)
 
-    await vi.waitFor(() => expect(calls.settings).toHaveLength(2))
+    await waitFor(() => expect(calls.settings).toHaveLength(2))
     expect(calls.settings.map((body) => body.weeklyCapacity)).toEqual([1, 100000])
   })
 
@@ -223,7 +224,7 @@ describe('Etapas da produção', () => {
     await inStages(wrapper, 'Nova etapa').trigger('click')
     await field(group(wrapper, 'Etapas da produção'), 'Etapa 3').setValue('Embalagem')
     await submit(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
 
     expect(calls.order).toEqual(['settings', 'stages'])
     expect(calls.settings[0]).toMatchObject({ productionEnabled: true, weeklyCapacity: 40, version: 7 })
@@ -237,7 +238,7 @@ describe('Etapas da produção', () => {
 
     await stageRows(wrapper)[1]?.findAll('button')[0]?.trigger('click')
     await submit(wrapper)
-    await vi.waitFor(() => expect(calls.stages).toHaveLength(1))
+    await waitFor(() => expect(calls.stages).toHaveLength(1))
 
     expect(calls.stages[0]?.stages.map((stage) => stage.name)).toEqual(['Acabamento', 'Corte'])
   })
@@ -247,15 +248,15 @@ describe('Etapas da produção', () => {
     const { wrapper } = await openSettings()
 
     await submit(wrapper)
-    await vi.waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=status]').exists()).toBe(true))
     expect(calls.order).toEqual(['settings'])
 
     await stageRows(wrapper)[0]?.findAll('button')[2]?.trigger('click')
     await submit(wrapper)
-    await vi.waitFor(() => expect(calls.stages).toHaveLength(1))
+    await waitFor(() => expect(calls.stages).toHaveLength(1))
     expect(calls.stages[0]?.version).toBe(2)
     // After the save the form shows the list the API answered.
-    await vi.waitFor(() => expect(stageNames(wrapper)).toEqual(['Acabamento']))
+    await waitFor(() => expect(stageNames(wrapper)).toEqual(['Acabamento']))
   })
 
   it('does not save the stages of a store that turned Produção própria off', async () => {
@@ -265,7 +266,7 @@ describe('Etapas da produção', () => {
     await stageRows(wrapper)[0]?.findAll('button')[2]?.trigger('click')
     await field(wrapper, 'Usar Produção própria').setValue(false)
     await submit(wrapper)
-    await vi.waitFor(() => expect(calls.settings).toHaveLength(1))
+    await waitFor(() => expect(calls.settings).toHaveLength(1))
 
     expect(calls.settings[0]?.productionEnabled).toBe(false)
     expect(calls.stages).toEqual([])
@@ -332,7 +333,7 @@ describe('Etapas da produção', () => {
     await inStages(wrapper, 'Nova etapa').trigger('click')
     await field(group(wrapper, 'Etapas da produção'), 'Etapa 1', ).setValue('Pintura')
     await submit(wrapper)
-    await vi.waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
 
     expect(group(wrapper, 'Etapas da produção').get('[role=alert]').text()).toBe('A etapa Acabamento tem trabalhos. Mova-os antes de remover a etapa.')
     // The settings were saved, and the edit stays so it can be undone.
@@ -348,7 +349,7 @@ describe('Etapas da produção', () => {
 
     await stageRows(wrapper)[1]?.findAll('button')[2]?.trigger('click')
     await submit(wrapper)
-    await vi.waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
 
     expect(group(wrapper, 'Etapas da produção').get('[role=alert]').text()).toBe('A etapa Acabamento tem trabalhos. Mova-os antes de remover a etapa.')
   })
@@ -363,7 +364,7 @@ describe('Etapas da produção', () => {
 
     await stageRows(wrapper)[1]?.findAll('button')[2]?.trigger('click')
     await submit(wrapper)
-    await vi.waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(group(wrapper, 'Etapas da produção').find('[role=alert]').exists()).toBe(true))
     expect(group(wrapper, 'Etapas da produção').get('[role=alert]').text()).toContain('Outra pessoa alterou as configurações. Recarregue para ver a versão atual.')
 
     await button(group(wrapper, 'Etapas da produção'), 'Recarregar').trigger('click')
@@ -381,7 +382,7 @@ describe('Etapas da produção', () => {
 
     await field(group(wrapper, 'Etapas da produção'), 'Etapa 2').setValue('Pintura')
     await submit(wrapper)
-    await vi.waitFor(() => expect(stageRows(wrapper)[1]?.find('.enc-field__error').exists()).toBe(true))
+    await waitFor(() => expect(stageRows(wrapper)[1]?.find('.enc-field__error').exists()).toBe(true))
 
     expect(stageRows(wrapper)[1]?.get('.enc-field__error').text()).toBe('Já existe uma etapa com este nome.')
     expect(stageRows(wrapper)[0]?.find('.enc-field__error').exists()).toBe(false)

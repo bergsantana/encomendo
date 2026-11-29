@@ -1,11 +1,12 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { api } from './api'
 import { useSessionStore } from './stores/session'
 import { authSession, gate, problem } from './testing/fixtures'
+import { waitFor } from './testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -91,7 +92,7 @@ describe('api', () => {
     session.start(authSession({ accessToken: 'access-store-a' }))
 
     const write = api.post('/api/v1/admin/orders', { qty: 1 })
-    await vi.waitFor(() => expect(sentWith).toHaveLength(1))
+    await waitFor(() => expect(sentWith).toHaveLength(1))
     await session.switchTo('0190f3c4-5e1a-7b2c-8d3e-00000000cafe')
     answer.open()
 
@@ -119,7 +120,7 @@ describe('api', () => {
     const switched = session.switchTo('0190f3c4-5e1a-7b2c-8d3e-00000000cafe')
     // The write's refresh queues behind the switch, which holds the turn.
     const write = api.post('/api/v1/admin/orders', { qty: 1 })
-    await vi.waitFor(() => expect(sentWith).toHaveLength(1))
+    await waitFor(() => expect(sentWith).toHaveLength(1))
     switching.open()
 
     await switched

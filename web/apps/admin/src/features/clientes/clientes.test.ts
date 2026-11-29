@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { encomendaMontagem, joao, maria, orderProblem, orderSummary, prontaEntrega, settingsUsing, summaryOf } from '../../testing/orders'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -66,14 +67,16 @@ function serve(backend: Backend = {}) {
 
 async function openClientes(path = '/clientes', name = 'João Pereira') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(name))
+  await waitFor(() => expect(app.wrapper.text()).toContain(name))
   return app
 }
 
 /** openCustomer opens the drawer from the customer's name in the table. */
 async function openCustomer(wrapper: VueWrapper, name = 'João Pereira') {
   await link(wrapper, name).trigger('click')
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+  // The orders come over the network, page by page: wait for the read to end instead of counting ticks.
+  await waitFor(() => expect(wrapper.get('[role=dialog]').text()).not.toContain('Carregando os pedidos…'))
   await flushPromises()
   return wrapper.get('[role=dialog]')
 }
@@ -157,7 +160,7 @@ describe('the customer list', () => {
     const { wrapper } = await openApp('/clientes')
     expect(wrapper.text()).toContain('Carregando os clientes…')
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum cliente ainda.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum cliente ainda.'))
   })
 
   it('reads the next page on "Carregar mais"', async () => {
@@ -172,7 +175,7 @@ describe('the customer list', () => {
     const { wrapper } = await openClientes()
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Maria Souza'))
+    await waitFor(() => expect(wrapper.text()).toContain('Maria Souza'))
 
     expect(cursors).toEqual([null, 'p2'])
     expect(wrapper.text()).toContain('João Pereira')
@@ -183,7 +186,7 @@ describe('the customer list', () => {
     server.use(http.get('*/api/v1/admin/customers', () => new HttpResponse(null, { status: 500 })))
 
     const { wrapper } = await openApp('/clientes')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
 
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
   })
@@ -281,7 +284,7 @@ describe('a new customer', () => {
     expect(body).toEqual({ name: 'Carla Dias', phone: '5592981112222', email: null, notes: '', addresses: [] })
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(wrapper.get('[role=status]').text()).toBe('Cliente salvo.')
-    await vi.waitFor(() => expect(seen.lists.length).toBe(reads + 1))
+    await waitFor(() => expect(seen.lists.length).toBe(reads + 1))
   })
 
   it('asks for the name and the WhatsApp before calling the API', async () => {
@@ -386,7 +389,7 @@ describe('editing a customer', () => {
   it('opens from a pasted address, and a reload lands on the same customer', async () => {
     const { wrapper } = await openClientes(`/clientes/${joao.id}`)
 
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
     await flushPromises()
 
     expect((field(wrapper.get('[role=dialog]'), 'Nome').element as HTMLInputElement).value).toBe('João Pereira')
@@ -394,7 +397,7 @@ describe('editing a customer', () => {
 
   it('says the customer is not there and shows the list when the address is wrong', async () => {
     const { wrapper, router } = await openApp('/clientes/0190f3c4-5e1a-7b2c-8d3e-00000000dead')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Cliente não encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Cliente não encontrado.'))
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('customers')
@@ -436,7 +439,7 @@ describe('editing a customer', () => {
       version: 3,
     })
     expect(wrapper.get('[role=status]').text()).toBe('Cliente salvo.')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('customers'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('customers'))
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
   })
 
@@ -520,7 +523,7 @@ describe('editing a customer', () => {
     await router.push({ name: 'hoje' })
     await flushPromises()
     await router.push({ name: 'customers' })
-    await vi.waitFor(() => expect(wrapper.text()).toContain('João Pereira'))
+    await waitFor(() => expect(wrapper.text()).toContain('João Pereira'))
     await flushPromises()
 
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -662,7 +665,7 @@ describe("the customer's orders", () => {
 
     const dialog = await openCustomer(wrapper)
     // The pages come over the network, one after the other: wait for the last one instead of counting ticks.
-    await vi.waitFor(() => expect(cursors).toHaveLength(5))
+    await waitFor(() => expect(cursors).toHaveLength(5))
     await flushPromises()
 
     expect(cursors).toEqual([null, 'o2', 'o3', 'o4', 'o5'])

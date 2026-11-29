@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { encomendaMontagem, orderAsAdmin, orderProblem, orderSummary, prontaEntrega, settingsUsing } from '../../testing/orders'
 import { newOrderState, type OrderState, serveOrder } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -66,7 +67,7 @@ describe('"Da loja" on the order list', () => {
   it('tags a store page order beside its number, and no other', async () => {
     serve()
     const { wrapper } = await openApp('/pedidos')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0270'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0270'))
 
     const rows = wrapper.findAll('tbody tr')
     expect(rows.map((row) => row.get('th').text().includes('Da loja'))).toEqual([true, false, false])
@@ -76,7 +77,7 @@ describe('"Da loja" on the order list', () => {
   it('keeps only store page orders with the filter, and asks the API for them', async () => {
     const seen = serve()
     const { wrapper, router } = await openApp('/pedidos')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0271'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0271'))
     expect(seen.at(-1)?.searchParams.get('origin')).toBeNull()
 
     await field(wrapper, 'Da loja').setValue(true)
@@ -96,7 +97,7 @@ describe('"Da loja" on the order list', () => {
   it('opens already filtered from the address', async () => {
     const seen = serve()
     const { wrapper } = await openApp('/pedidos?origin=store')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0270'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0270'))
 
     expect(seen.at(-1)?.searchParams.get('origin')).toBe('store')
     expect((field(wrapper, 'Da loja').element as HTMLInputElement).checked).toBe(true)
@@ -111,7 +112,7 @@ describe('the order made on the store page', () => {
     signedInAs(role)
     serveOrder(server, state)
     const app = await openApp(`/pedidos/${state.order.id}`)
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
+    await waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
     return app
   }
 
@@ -159,7 +160,7 @@ describe('"Desvincular da conta do cliente"', () => {
     signedInAs(role)
     serveOrder(server, state)
     const app = await openApp(`/pedidos/${state.order.id}`)
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
+    await waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
     return app
   }
 

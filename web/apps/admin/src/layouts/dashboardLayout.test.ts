@@ -1,11 +1,12 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { button, closeApps, link, openApp } from '../testing/app'
 import { altaRpm, authSession } from '../testing/fixtures'
 import { todayHandler } from '../testing/today'
+import { waitFor } from '../testing/waits'
 
 // The phone layout itself is CSS; these tests cover what only script does for
 // the menu drawer: where focus goes, what Tab and Escape do, what closes it.
@@ -134,7 +135,7 @@ describe('the menu drawer', () => {
     await menuButton(wrapper).trigger('click')
 
     await link(wrapper, 'Equipe').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('members'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('members'))
     await flushPromises()
 
     expect(menuButton(wrapper).attributes('aria-expanded')).toBe('false')

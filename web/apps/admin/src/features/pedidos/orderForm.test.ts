@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, maria, orderAsOwner, orderProblem, settingsUsing, summaryOf } from '../../testing/orders'
 import { bancoId, corOption, farolId, guidaoAltoId, guidaoId, kit, kitId, quoteFor, serveCatalog } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -94,18 +95,18 @@ const plain = (text: string) => text.replace(/\u00a0/g, ' ')
 
 async function openForm(path = '/pedidos/novo') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Novo pedido'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Novo pedido'))
   return app
 }
 
 async function pickFromDialog(wrapper: VueWrapper, opener: string, name: string) {
   await button(wrapper, opener).trigger('click')
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog] ul button').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('[role=dialog] ul button').exists()).toBe(true))
   const found = wrapper.findAll('[role=dialog] ul button').find((candidate) => candidate.text().includes(name))
   if (found === undefined) throw new Error(`no result ${name}`)
   await found.trigger('click')
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+  await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
 }
 
 const addKit = (wrapper: VueWrapper) => pickFromDialog(wrapper, 'Adicionar kit', 'Kit Scrambler')
@@ -113,11 +114,11 @@ const addItem = (wrapper: VueWrapper, name = 'Farol LED') => pickFromDialog(wrap
 
 async function chooseCustomer(wrapper: VueWrapper, name = 'João Pereira') {
   await field(wrapper, 'Buscar cliente').setValue(name.slice(0, 3))
-  await vi.waitFor(() => expect(wrapper.find('.results button').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('.results button').exists()).toBe(true))
   const found = wrapper.findAll('.results button').find((candidate) => candidate.text().includes(name))
   if (found === undefined) throw new Error(`no customer ${name}`)
   await found.trigger('click')
-  await vi.waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
+  await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
 }
 
 const lastQuote = (calls: Calls) => calls.quotes.at(-1)
@@ -154,12 +155,12 @@ describe('the customer', () => {
     const { wrapper } = await openForm()
 
     await field(wrapper, 'Buscar cliente').setValue('(92) 99123')
-    await vi.waitFor(() => expect(wrapper.find('.results button').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.results button').exists()).toBe(true))
 
     // A number written the way people write it is sent as digits.
     expect(calls.customerQueries.at(-1)).toBe('9299123')
     await wrapper.get('.results button').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
+    await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
     expect(plain(wrapper.get('.chosen').text())).toContain('(92) 99123-4567')
   })
 
@@ -181,7 +182,7 @@ describe('the customer', () => {
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
     await button(wrapper, 'Criar cliente').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
+    await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
 
     expect(wrapper.get('.chosen').text()).toContain('Carla Dias')
     expect(plain(wrapper.get('.chosen').text())).toContain('(92) 98111-2222')
@@ -198,7 +199,7 @@ describe('the customer', () => {
     await addItem(wrapper)
 
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates[0]?.body).toEqual({
       newCustomer: { name: 'Carla Dias', phone: '5592981112222' },
@@ -220,7 +221,7 @@ describe('the customer', () => {
     await button(wrapper, 'Criar cliente').trigger('click')
     await addItem(wrapper)
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(calls.creates).toHaveLength(1))
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
 
     expect(calls.creates[0]?.body.customerId).toBeUndefined()
     expect(calls.creates[0]?.body.newCustomer).toBeDefined()
@@ -343,7 +344,7 @@ describe('the lines', () => {
     await field(wrapper, 'Cor').setValue(corOption.choices[0]?.id ?? '')
 
     expect(wrapper.text()).toContain('Guidão alto no lugar de Guidão baixo')
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
     expect(lastQuote(calls)?.lines).toEqual([
       {
         kitId,
@@ -363,7 +364,7 @@ describe('the lines', () => {
     await field(wrapper, 'Trocar Guidão baixo').setValue(guidaoId)
 
     expect(wrapper.text()).not.toContain('no lugar de')
-    await vi.waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ kitId, options: [{ itemId: bancoId, optionId: corOption.id, choiceId: corOption.choices[0]?.id }] }]))
+    await waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ kitId, options: [{ itemId: bancoId, optionId: corOption.id, choiceId: corOption.choices[0]?.id }] }]))
   })
 
   it('offers the options of an item, extra price and days included, and needs a required one', async () => {
@@ -379,7 +380,7 @@ describe('the lines', () => {
     expect(calls.quotes).toEqual([])
 
     await cor.setValue(corOption.choices[1]?.id ?? '')
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
     expect(lastQuote(calls)?.lines).toEqual([{ itemId: bancoId, quantity: 1, options: [{ itemId: bancoId, optionId: corOption.id, choiceId: corOption.choices[1]?.id }] }])
   })
 
@@ -402,7 +403,7 @@ describe('the lines', () => {
     await addItem(wrapper)
 
     await field(wrapper, 'Quantidade').setValue('3')
-    await vi.waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ itemId: farolId, quantity: 3 }]))
+    await waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ itemId: farolId, quantity: 3 }]))
 
     await button(wrapper, 'Remover').trigger('click')
     expect(wrapper.find('.line').exists()).toBe(false)
@@ -426,7 +427,7 @@ describe('the lines', () => {
     }
     expect(calls.creates).toEqual([])
     await field(wrapper, 'Quantidade').setValue('99')
-    await vi.waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ itemId: farolId, quantity: 99 }]))
+    await waitFor(() => expect(lastQuote(calls)?.lines).toEqual([{ itemId: farolId, quantity: 99 }]))
   })
 
   it('has no quantity on a kit line, and sends none: a kit line is one kit', async () => {
@@ -436,7 +437,7 @@ describe('the lines', () => {
     await field(wrapper, 'Cor').setValue(corOption.choices[0]?.id ?? '')
 
     expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Quantidade')
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
     expect(lastQuote(calls)?.lines).toEqual([{ kitId, options: [{ itemId: bancoId, optionId: corOption.id, choiceId: corOption.choices[0]?.id }] }])
   })
 
@@ -450,7 +451,7 @@ describe('the lines', () => {
     }
 
     expect(wrapper.findAll('.line')).toHaveLength(2)
-    await vi.waitFor(() => expect(lastQuote(calls)?.lines).toHaveLength(2))
+    await waitFor(() => expect(lastQuote(calls)?.lines).toHaveLength(2))
     expect((lastQuote(calls)?.lines as { kitId: string }[]).map((line) => line.kitId)).toEqual([kitId, kitId])
   })
 
@@ -459,11 +460,11 @@ describe('the lines', () => {
     const { wrapper } = await openForm()
 
     await button(wrapper, 'Adicionar item').trigger('click')
-    await vi.waitFor(() => expect(wrapper.findAll('[role=dialog] ul button')).toHaveLength(4))
+    await waitFor(() => expect(wrapper.findAll('[role=dialog] ul button')).toHaveLength(4))
     await field(wrapper, 'Buscar item').setValue('guid')
-    await vi.waitFor(() => expect(wrapper.findAll('[role=dialog] ul button')).toHaveLength(2))
+    await waitFor(() => expect(wrapper.findAll('[role=dialog] ul button')).toHaveLength(2))
     await field(wrapper, 'Buscar item').setValue('zzz')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
 
     await button(wrapper, 'Fechar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -476,7 +477,7 @@ describe('the quote', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Total'))
+    await waitFor(() => expect(wrapper.text()).toContain('Total'))
 
     // `never computes a total on the client`: 12.000 (the item) is nowhere in the summary; only MSW's figures are.
     const summary = plain(wrapper.get('.summary').text())
@@ -502,14 +503,15 @@ describe('the quote', () => {
 
     expect(wrapper.get('.summary').text()).toContain('Calculando…')
     for (const quantity of ['2', '3', '4']) await field(wrapper, 'Quantidade').setValue(quantity)
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    // Only microtasks have run since the first edit, so the 300 ms timer cannot have fired.
+    // A real sleep here would race that timer on a loaded machine.
     expect(calls.quotes).toEqual([])
 
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
     expect(lastQuote(calls)?.lines).toEqual([{ itemId: farolId, quantity: 4 }])
     expect(wrapper.get('.summary').text()).toContain('Calculando…')
     release.open()
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
   })
 
   it('keeps only the newest answer when an older one arrives late', async () => {
@@ -528,10 +530,10 @@ describe('the quote', () => {
     })
     const { wrapper } = await openForm()
     await addItem(wrapper)
-    await vi.waitFor(() => expect(calls).toBe(1))
+    await waitFor(() => expect(calls).toBe(1))
 
     await field(wrapper, 'Quantidade').setValue('2')
-    await vi.waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('R$ 2.222,00'))
+    await waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('R$ 2.222,00'))
     first.open()
     await flushPromises()
 
@@ -557,7 +559,7 @@ describe('the quote', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Farol LED: previsto para 05/12/2026'))
+    await waitFor(() => expect(wrapper.text()).toContain('Farol LED: previsto para 05/12/2026'))
 
     expect(plain(wrapper.get('.line .price').text())).toBe('R$ 987,00')
   })
@@ -569,7 +571,7 @@ describe('the quote', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O desconto não pode passar do valor dos itens.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O desconto não pode passar do valor dos itens.'))
 
     expect(wrapper.get('.summary [role=alert]').text()).toBe('Confira os campos destacados.')
   })
@@ -581,7 +583,7 @@ describe('the quote', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Farol LED está arquivado e não pode entrar no pedido.'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Farol LED está arquivado e não pode entrar no pedido.'))
 
     expect(wrapper.get('.line [role=alert]').text()).toBe('Farol LED está arquivado e não pode entrar no pedido.')
   })
@@ -591,7 +593,7 @@ describe('the quote', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('O servidor não respondeu.'))
   })
 
   it('asks again with the new values after an edit that fixes it', async () => {
@@ -599,12 +601,12 @@ describe('the quote', () => {
     const calls = serve({ quoteAnswer: () => (refuse ? orderProblem('invalid') : HttpResponse.json(quoteFor())) })
     const { wrapper } = await openForm()
     await addItem(wrapper)
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Confira os campos destacados.'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Confira os campos destacados.'))
 
     refuse = false
     await field(wrapper, 'Quantidade').setValue('2')
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
     expect(calls.quotes).toHaveLength(2)
   })
 })
@@ -615,7 +617,7 @@ describe('delivery and pickup', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
 
     expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' })
     expect((field(wrapper, 'Retirada na loja').element as HTMLInputElement).checked).toBe(true)
@@ -634,7 +636,7 @@ describe('delivery and pickup', () => {
     await address.setValue(joao.addresses[0]?.id ?? '')
     await field(wrapper, 'Frete').setValue('22,00')
 
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'delivery', addressId: joao.addresses[0]?.id, freightCents: 2200 }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'delivery', addressId: joao.addresses[0]?.id, freightCents: 2200 }))
   })
 
   it('asks "Escolha o endereço de entrega." when saving a delivery without one', async () => {
@@ -659,7 +661,7 @@ describe('delivery and pickup', () => {
     await field(wrapper, 'Frete').setValue('10,00')
     await field(wrapper, 'Retirada na loja').setValue(true)
 
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' }))
   })
 
   async function typeNewAddress(wrapper: VueWrapper) {
@@ -681,9 +683,9 @@ describe('delivery and pickup', () => {
     await addItem(wrapper)
     await typeNewAddress(wrapper)
 
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'delivery', newAddress }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'delivery', newAddress }))
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates[0]?.body.terms).toEqual({ handover: 'delivery', newAddress })
     expect(calls.customerPuts).toEqual([])
@@ -706,7 +708,7 @@ describe('delivery and pickup', () => {
     await field(wrapper, 'Rua').setValue('Av. Djalma Batista')
     await field(wrapper, 'Cidade').setValue('Manaus')
     await field(wrapper, 'UF').setValue('AM')
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
   })
 
   it('says what is wrong with a new address when saving, and sends nothing', async () => {
@@ -753,7 +755,7 @@ describe('delivery and pickup', () => {
     await addItem(wrapper)
     await typeNewAddress(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Use até 10 endereços.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Use até 10 endereços.'))
 
     expect(wrapper.text()).toContain('Confira o CEP: use 8 dígitos.')
     expect(wrapper.get('.new-address').text()).toContain('Confira o CEP: use 8 dígitos.')
@@ -765,11 +767,11 @@ describe('delivery and pickup', () => {
     await chooseCustomer(wrapper)
     await addItem(wrapper)
     await typeNewAddress(wrapper)
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toMatchObject({ newAddress }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toMatchObject({ newAddress }))
 
     await field(wrapper, 'Retirada na loja').setValue(true)
 
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' }))
   })
 })
 
@@ -779,7 +781,7 @@ describe('"Resumo" extras', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('Entrega prevista20/12/2026 (1 dia depois do sinal)'))
+    await waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('Entrega prevista20/12/2026 (1 dia depois do sinal)'))
   })
 
   it('shows cost and margin when the API sent them (the owner), as the API sent them', async () => {
@@ -787,7 +789,7 @@ describe('"Resumo" extras', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Custo'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Custo'))
 
     const summary = plain(wrapper.get('.summary').text())
     expect(summary).toContain('CustoR$ 800,00')
@@ -799,7 +801,7 @@ describe('"Resumo" extras', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Custo'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Custo'))
 
     expect(plain(wrapper.get('.summary').text())).toContain('Custo—')
     expect(plain(wrapper.get('.summary').text())).toContain('Margem—')
@@ -811,7 +813,7 @@ describe('"Resumo" extras', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
 
     expect(wrapper.get('.summary').text()).not.toMatch(/Custo|Margem/)
   })
@@ -822,7 +824,7 @@ describe('"Valores"', () => {
     serve()
     const { wrapper } = await openForm()
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Padrão da loja: 50%'))
+    await waitFor(() => expect(wrapper.text()).toContain('Padrão da loja: 50%'))
 
     expect(wrapper.text()).toContain('Padrão da loja: 3 dias')
     expect(wrapper.text()).toContain('Padrão da loja: 2 dias')
@@ -837,7 +839,7 @@ describe('"Valores"', () => {
     await field(wrapper, 'Sinal (%)').setValue('30')
     await field(wrapper, 'Dias de Montagem').setValue('5')
 
-    await vi.waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup', discountCents: 5000, depositPercent: 30, assemblyDays: 5 }))
+    await waitFor(() => expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup', discountCents: 5000, depositPercent: 30, assemblyDays: 5 }))
   })
 
   it('hides them from staff, and never sends them', async () => {
@@ -846,7 +848,7 @@ describe('"Valores"', () => {
     const { wrapper } = await openForm()
     await addItem(wrapper)
 
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
 
     expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Desconto')
     expect(lastQuote(calls)?.terms).toEqual({ handover: 'pickup' })
@@ -877,7 +879,7 @@ describe('saving', () => {
     const app = await openForm()
     await chooseCustomer(app.wrapper)
     await addItem(app.wrapper)
-    await vi.waitFor(() => expect(lastQuote(calls)).toBeDefined())
+    await waitFor(() => expect(lastQuote(calls)).toBeDefined())
     return app
   }
 
@@ -886,7 +888,7 @@ describe('saving', () => {
     const { wrapper } = await filledForm(calls)
 
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates).toHaveLength(1)
     expect(calls.creates[0]?.body).toEqual({ customerId: joao.id, lines: [{ itemId: farolId, quantity: 1 }], terms: { handover: 'pickup' }, sendToCustomer: false })
@@ -899,7 +901,7 @@ describe('saving', () => {
     const { wrapper } = await filledForm(calls)
 
     await button(wrapper, 'Salvar e enviar ao cliente').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates[0]?.body.sendToCustomer).toBe(true)
     expect(window.open).toHaveBeenCalledWith(sendUrl, '_blank', 'noopener')
@@ -914,10 +916,10 @@ describe('saving', () => {
     server.use(http.post('*/api/v1/admin/orders/:id/tracking-link', () => HttpResponse.json({ trackingUrl: fresh, whatsappUrl: sendUrl })))
     const { wrapper } = await filledForm(calls)
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     await button(wrapper, 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(window.open).toHaveBeenCalledWith(sendUrl, '_blank', 'noopener'))
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(sendUrl, '_blank', 'noopener'))
 
     // The old link stopped working, so the new one is the one shown.
     expect(wrapper.text()).toContain(`Link de acompanhamento: ${fresh}`)
@@ -928,7 +930,7 @@ describe('saving', () => {
     const calls = serve()
     const { wrapper } = await filledForm(calls)
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(link(wrapper, 'Abrir pedido').attributes('href')).toBe(`/pedidos/${created().order.id}`)
     expect(link(wrapper, 'Voltar para Pedidos').attributes('href')).toBe('/pedidos')
@@ -945,9 +947,9 @@ describe('saving', () => {
     const { wrapper } = await filledForm(calls)
 
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates).toHaveLength(2)
     expect(calls.creates[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
@@ -964,11 +966,11 @@ describe('saving', () => {
     })
     const { wrapper } = await filledForm(calls)
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
 
     await field(wrapper, 'Quantidade').setValue('2')
     await button(wrapper, 'Salvar rascunho').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates[1]?.key).not.toBe(calls.creates[0]?.key)
     expect(calls.creates[1]?.body.lines).toEqual([{ itemId: farolId, quantity: 2 }])
@@ -1022,7 +1024,7 @@ describe('saving', () => {
     expect(button(wrapper, 'Salvar rascunho').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'Salvar e enviar ao cliente').attributes('disabled')).toBeDefined()
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
   })
 })
 
@@ -1033,7 +1035,7 @@ describe('leaving with edits', () => {
     await addItem(wrapper)
 
     await button(wrapper, 'Cancelar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
+    await waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
     await button(wrapper, 'Continuar editando').trigger('click')
     await flushPromises()
 
@@ -1049,10 +1051,10 @@ describe('leaving with edits', () => {
     await addItem(wrapper)
 
     await button(wrapper, 'Cancelar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
+    await waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
     await button(wrapper, 'Descartar').trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('orders'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('orders'))
   })
 
   it('leaves at once with nothing edited', async () => {
@@ -1062,7 +1064,7 @@ describe('leaving with edits', () => {
 
     await button(wrapper, 'Cancelar').trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('orders'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('orders'))
   })
 })
 
@@ -1073,7 +1075,7 @@ describe('the phone layout', () => {
     const { wrapper } = await openForm()
 
     await button(wrapper, 'Adicionar item').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
 
     expect(wrapper.get('[role=dialog] .enc-sheet-actions').findAll('button').map((b) => b.text())).toEqual(['Fechar'])
   })
@@ -1114,7 +1116,7 @@ describe('the catalog listing', () => {
     const { wrapper } = await openForm()
 
     await button(wrapper, 'Adicionar kit').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog] ul button').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=dialog] ul button').exists()).toBe(true))
 
     expect(plain(wrapper.get('[role=dialog] ul button').text())).toContain(`${kit.name}R$ 700,00`)
     expect(wrapper.get('[role=dialog] h2').text()).toBe('Adicionar kit')

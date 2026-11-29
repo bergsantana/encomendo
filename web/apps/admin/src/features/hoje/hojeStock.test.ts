@@ -2,13 +2,14 @@ import type { Permission, ProductionToday, StockItem } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { closeApps, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { settingsUsing, encomendaMontagem } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
 import { camisetaG, caneca, serve as serveStock } from '../estoque/testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -50,7 +51,7 @@ async function openHoje(backend: Backend = {}, ...extra: Parameters<typeof serve
     }),
   )
   const app = await openApp('/hoje')
-  await vi.waitFor(() => expect(app.wrapper.text()).not.toContain('Carregando'))
+  await waitFor(() => expect(app.wrapper.text()).not.toContain('Carregando'))
   await flushPromises()
   return app
 }
@@ -59,7 +60,7 @@ describe('"Produção desta semana"', () => {
   it('is a card that opens Produção, with the units started against the capacity', async () => {
     const { wrapper } = await openHoje({ productionEnabled: true })
 
-    await vi.waitFor(() => expect(wrapper.findAll('a.card').map((card) => plain(card.text()))).toContain('Produção desta semana 12 de 40 unidades'))
+    await waitFor(() => expect(wrapper.findAll('a.card').map((card) => plain(card.text()))).toContain('Produção desta semana 12 de 40 unidades'))
     const card = wrapper.findAll('a.card').find((each) => each.text().includes('Produção desta semana'))
     expect(card?.attributes('href')).toBe('/producao')
   })
@@ -67,13 +68,13 @@ describe('"Produção desta semana"', () => {
   it('says only the units when the store has no weekly limit', async () => {
     const { wrapper } = await openHoje({ productionEnabled: true, production: { enabled: true, startedThisWeek: 7, capacity: null } })
 
-    await vi.waitFor(() => expect(wrapper.findAll('a.card').map((card) => plain(card.text()))).toContain('Produção desta semana 7 unidades'))
+    await waitFor(() => expect(wrapper.findAll('a.card').map((card) => plain(card.text()))).toContain('Produção desta semana 7 unidades'))
   })
 
   it('shows for every role that sees Produção, a Visualizador too', async () => {
     const { wrapper } = await openHoje({ productionEnabled: true, role: 'viewer', permissions: ['order:read'] })
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Produção desta semana'))
+    await waitFor(() => expect(wrapper.text()).toContain('Produção desta semana'))
   })
 
   it('is not there, and is never asked for, while the store does not use Produção', async () => {
@@ -85,13 +86,13 @@ describe('"Produção desta semana"', () => {
 
   it('is left out when the API says Produção is off, or cannot be read', async () => {
     const off = await openHoje({ productionEnabled: true, production: { enabled: false } })
-    await vi.waitFor(() => expect(calls.production).toBeGreaterThan(0))
+    await waitFor(() => expect(calls.production).toBeGreaterThan(0))
     await flushPromises()
     expect(off.wrapper.text()).not.toContain('Produção desta semana')
     off.wrapper.unmount()
 
     const broken = await openHoje({ productionEnabled: true }, http.get('*/api/v1/admin/production/today', () => new HttpResponse(null, { status: 500 })))
-    await vi.waitFor(() => expect(broken.wrapper.findAll('a.card').length).toBeGreaterThanOrEqual(4))
+    await waitFor(() => expect(broken.wrapper.findAll('a.card').length).toBeGreaterThanOrEqual(4))
     expect(broken.wrapper.text()).not.toContain('Produção desta semana')
     expect(broken.wrapper.find('[role=alert]').exists()).toBe(false)
   })
@@ -103,13 +104,13 @@ describe('"Estoque baixo" in "Precisa de você"', () => {
   it('names the item with what is available and its minimum, for the Dono and Admin with Estoque on', async () => {
     const { wrapper } = await openHoje({ stockEnabled: true })
 
-    await vi.waitFor(() => expect(needs(wrapper)).toEqual(['Estoque baixo: Camiseta · Tamanho: G (2 de 4). Repor estoque']))
+    await waitFor(() => expect(needs(wrapper)).toEqual(['Estoque baixo: Camiseta · Tamanho: G (2 de 4). Repor estoque']))
     expect(wrapper.text()).not.toContain('Nada precisa de você agora.')
   })
 
   it('opens Estoque on "Estoque baixo", and "Repor estoque" opens that item\'s restock', async () => {
     const { wrapper } = await openHoje({ stockEnabled: true })
-    await vi.waitFor(() => expect(wrapper.findAll('#needs-you ~ ul a')).toHaveLength(2))
+    await waitFor(() => expect(wrapper.findAll('#needs-you ~ ul a')).toHaveLength(2))
 
     const [entry, restock] = wrapper.findAll('#needs-you ~ ul a')
     expect(entry?.attributes('href')).toBe('/estoque?filter=low')
@@ -120,7 +121,7 @@ describe('"Estoque baixo" in "Precisa de você"', () => {
   it('lists every item below its minimum', async () => {
     const { wrapper } = await openHoje({ stockEnabled: true, low: [camisetaG, { ...caneca, minQuantity: 30, available: 20, low: true }] })
 
-    await vi.waitFor(() => expect(needs(wrapper)).toHaveLength(2))
+    await waitFor(() => expect(needs(wrapper)).toHaveLength(2))
     expect(needs(wrapper)[1]).toContain('Estoque baixo: Caneca branca (20 de 30).')
   })
 
@@ -138,7 +139,7 @@ describe('"Estoque baixo" in "Precisa de você"', () => {
 
   it('says nothing needs the team when no item is low, and still opens when Estoque cannot be read', async () => {
     const none = await openHoje({ stockEnabled: true, low: [] })
-    await vi.waitFor(() => expect(calls.inventory).toBeGreaterThan(0))
+    await waitFor(() => expect(calls.inventory).toBeGreaterThan(0))
     await flushPromises()
     expect(none.wrapper.text()).toContain('Nada precisa de você agora.')
     none.wrapper.unmount()
@@ -158,7 +159,7 @@ describe('Estoque opened from Hoje', () => {
       return openApp(`/estoque?filter=low&repor=${camisetaG.id}`)
     })()
 
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
     expect(wrapper.get('[role=dialog] h2').text()).toBe('Repor estoque')
     // Only the low item is listed behind the sheet.
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)

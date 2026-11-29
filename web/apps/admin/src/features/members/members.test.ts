@@ -8,6 +8,7 @@ import { button, closeApps, field, link, openApp, submitForm } from '../../testi
 import { loadPage } from '../../pageLoad'
 import { altaRpm, authSession, gate, problem } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -61,8 +62,8 @@ function row(wrapper: VueWrapper, text: string) {
 
 async function openTeam(invited?: string) {
   const app = await openApp('/equipe')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Bruno Lima'))
-  if (invited !== undefined) await vi.waitFor(() => expect(app.wrapper.text()).toContain(invited))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Bruno Lima'))
+  if (invited !== undefined) await waitFor(() => expect(app.wrapper.text()).toContain(invited))
   return app
 }
 
@@ -281,7 +282,7 @@ describe('the Equipe screen', () => {
     await button(row(wrapper, 'Bruno Lima'), 'Alterar papel de Bruno Lima').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(wrapper.text()).not.toContain('bruno@example.com'))
+    await waitFor(() => expect(wrapper.text()).not.toContain('bruno@example.com'))
     expect(wrapper.get('[role=alert]').text()).toBe('Esta pessoa não faz mais parte da equipe.')
   })
 
@@ -307,8 +308,8 @@ describe('the Equipe screen', () => {
     await button(row(wrapper, 'Ana Souza'), 'Confirmar').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(refreshes).toBe(2))
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+    await waitFor(() => expect(refreshes).toBe(2))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
   })
 
   it('loads more of the team', async () => {
@@ -322,7 +323,7 @@ describe('the Equipe screen', () => {
       http.get('*/api/v1/admin/invitations', () => HttpResponse.json({ items: [] })),
     )
     const { wrapper } = await openApp('/equipe')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Ana Souza'))
+    await waitFor(() => expect(wrapper.text()).toContain('Ana Souza'))
 
     await button(wrapper, 'Carregar mais').trigger('click')
     await flushPromises()
@@ -375,7 +376,7 @@ describe('invitations', () => {
       }),
     )
     const { wrapper } = await openApp('/equipe')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Ana Souza'))
+    await waitFor(() => expect(wrapper.text()).toContain('Ana Souza'))
 
     await submitForm(wrapper, { 'E-mail': 'carla@example.com' })
 
@@ -470,7 +471,7 @@ describe('invitation edge cases', () => {
 
     await button(row(wrapper, 'carla@example.com'), 'Reenviar convite para carla@example.com').trigger('click')
 
-    await vi.waitFor(() => expect(row(wrapper, 'carla@example.com').text()).toContain('09/12/2026'))
+    await waitFor(() => expect(row(wrapper, 'carla@example.com').text()).toContain('09/12/2026'))
     expect(row(wrapper, 'carla@example.com').get('[role=alert]').text()).toBe(
       'O convite foi salvo, mas o e-mail não saiu. Use "Reenviar" para tentar de novo.',
     )
@@ -501,7 +502,7 @@ describe('invitation edge cases', () => {
 
     await button(row(wrapper, 'carla@example.com'), 'Reenviar convite para carla@example.com').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Carla Dias'))
+    await waitFor(() => expect(wrapper.text()).toContain('Carla Dias'))
     expect(wrapper.get('[role=alert]').text()).toBe('Esta pessoa já faz parte da equipe.')
   })
 
@@ -528,7 +529,7 @@ describe('when the team cannot be read', () => {
       http.get('*/api/v1/admin/invitations', () => HttpResponse.json({ items: [] })),
     )
     const { wrapper } = await openApp('/equipe')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
 
     expect(wrapper.get('[role=alert]').text()).toBe('Sem conexão com o servidor. Confira a internet e tente de novo.')
     await button(wrapper, 'Tentar de novo').trigger('click')
@@ -544,7 +545,7 @@ describe('when the team cannot be read', () => {
       http.get('*/api/v1/admin/invitations', () => problem(403, 'forbidden', 'Sem permissão')),
     )
     const { wrapper } = await openApp('/equipe')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
 
     expect(wrapper.get('[role=alert]').text()).toBe('Você não tem mais permissão para gerenciar a equipe.')
   })
@@ -558,7 +559,7 @@ describe('when the team cannot be read', () => {
     )
 
     await openApp('/equipe')
-    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith('/lojas?suspended=1'))
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith('/lojas?suspended=1'))
   })
 
   it('says so when the access token expires and the refresh finds the store suspended', async () => {
@@ -573,7 +574,7 @@ describe('when the team cannot be read', () => {
 
     await openApp('/equipe')
 
-    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith('/lojas?suspended=1'))
+    await waitFor(() => expect(loadPage).toHaveBeenCalledWith('/lojas?suspended=1'))
     expect(loadPage).not.toHaveBeenCalledWith(expect.stringContaining('/entrar'))
   })
 
@@ -596,6 +597,6 @@ describe('when the team cannot be read', () => {
     await button(wrapper, 'Confirmar remoção').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
   })
 })

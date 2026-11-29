@@ -8,6 +8,7 @@ import { button, closeApps, link, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { orderAsAdmin } from '../../testing/orders'
 import { newOrderState, type OrderState, serveOrder } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -43,7 +44,7 @@ async function openOrder(state: OrderState, role: Role = 'admin', ...extra: Para
   serveOrder(server, state)
   server.use(...extra)
   const app = await openApp(`/pedidos/${state.order.id}`)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
+  await waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
   await flushPromises()
   return app
 }
@@ -207,7 +208,7 @@ describe('an in-house item with Produção on', () => {
     expect(buttonsOf(wrapper)).toEqual([])
     await link(actionsOf(wrapper), 'Ver em Produção').trigger('click')
     await flushPromises()
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('production'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('production'))
   })
 
   it.each([

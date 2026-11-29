@@ -10,6 +10,7 @@ import { useSessionStore } from '../../stores/session'
 import { button, closeApps, field, link, openApp, submitForm } from '../../testing/app'
 import { altaRpm, authSession, gate, problem } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 
 // A full page load cannot happen in jsdom; the tests check where it would go.
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
@@ -100,7 +101,7 @@ describe('login', () => {
 
     expect(body).toEqual({ email: 'ana@altarpm.com.br', password: 'segredo-forte' })
     // The next screen is lazy-loaded, so the navigation settles a few ticks later.
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Hoje')
   })
@@ -111,7 +112,7 @@ describe('login', () => {
 
     await logIn(wrapper, 'ana@altarpm.com.br', 'segredo-forte')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
   })
 
   it.each([
@@ -177,7 +178,7 @@ describe('login', () => {
 
     await button(wrapper, 'Tentar de novo').trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
   })
 
   it('keeps saying why when the server still cannot answer, and keeps focus on the button', async () => {
