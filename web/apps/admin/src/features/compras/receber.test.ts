@@ -9,6 +9,7 @@ import { authSession, gate, problem } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { useComprasStore } from './store'
 import { couros, newReceiving, orderIds, type Receiving, receiveLine, savedReceipt, serve, serveReceiving, supplierOrderId, toReceiveAnswer } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -33,7 +34,7 @@ function use(state: Receiving = newReceiving()) {
 
 async function openReceber(path = '/compras/receber') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('C-0012 · Couros Paulista'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('C-0012 · Couros Paulista'))
   return app
 }
 
@@ -61,7 +62,7 @@ async function pick(input: Input, ...files: File[]) {
 /** choose picks files and waits until they are all up: the photos go up one after the other, over the network. */
 async function choose(input: Input, ...files: File[]) {
   await pick(input, ...files)
-  await vi.waitFor(() => expect(document.body.textContent).not.toContain('Enviando a foto…'))
+  await waitFor(() => expect(document.body.textContent).not.toContain('Enviando a foto…'))
 }
 
 /** invoice is the picker of "Foto da nota fiscal". */
@@ -107,7 +108,7 @@ describe('the route and the menu entry', () => {
     use()
 
     const { wrapper } = await openApp('/compras/receber')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     expect(link(wrapper, 'Compras').classes()).toContain('menu-link--active')
   })
@@ -127,7 +128,7 @@ describe('the route and the menu entry', () => {
     use()
 
     const { wrapper } = await openApp('/compras?tab=receber')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012 · Couros Paulista'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012 · Couros Paulista'))
 
     expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Receber itens')
     expect(wrapper.findAll('h1').map((h) => h.text())).toEqual(['Compras'])
@@ -156,7 +157,7 @@ describe('the list', () => {
 
     expect(wrapper.text()).toContain('Carregando o que falta receber…')
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
   })
 
   it('groups the lines by pedido de compra, then the items bought at the counter', async () => {
@@ -176,7 +177,7 @@ describe('the list', () => {
     use(newReceiving({ toReceive: { groups: [], toBuy: [], truncated: false } }))
     const { wrapper } = await openApp('/compras/receber')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nada para receber agora.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nada para receber agora.'))
     expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Salvar recebimento')
   })
 
@@ -205,10 +206,10 @@ describe('the list', () => {
     server.use(http.get('*/api/v1/admin/purchasing/to-receive', () => problem(500, 'internal', 'Erro')))
     const { wrapper } = await openApp('/compras/receber')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
     server.use(...serveReceiving(newReceiving()))
     await button(wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012 · Couros Paulista'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012 · Couros Paulista'))
   })
 
   it('warns when the list was cut', async () => {
@@ -225,7 +226,7 @@ describe('narrowed to one pedido de compra', () => {
   async function openNarrowed(id: string) {
     use()
     const app = await openApp(`/compras/receber?pedido=${id}`)
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Mostrar todos'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Mostrar todos'))
     return app
   }
 
@@ -243,7 +244,7 @@ describe('narrowed to one pedido de compra', () => {
     await button(row(wrapper, banco), 'Tudo certo').trigger('click')
 
     await button(wrapper, 'Mostrar todos').trigger('click')
-    await vi.waitFor(() => expect(wrapper.findAll('h2')).toHaveLength(3))
+    await waitFor(() => expect(wrapper.findAll('h2')).toHaveLength(3))
 
     expect(router.currentRoute.value.query.pedido).toBeUndefined()
     expect(wrapper.text()).not.toContain('Mostrando só')
@@ -254,10 +255,10 @@ describe('narrowed to one pedido de compra', () => {
     signedInAs('admin', buyer)
     use()
     const { wrapper, router } = await openApp(`/compras?tab=receber&pedido=${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Mostrando só'))
+    await waitFor(() => expect(wrapper.text()).toContain('Mostrando só'))
 
     await button(wrapper, 'Mostrar todos').trigger('click')
-    await vi.waitFor(() => expect(wrapper.findAll('[role=tabpanel] h2')).toHaveLength(3))
+    await waitFor(() => expect(wrapper.findAll('[role=tabpanel] h2')).toHaveLength(3))
 
     expect(router.currentRoute.value.query).toEqual({ tab: 'receber' })
   })
@@ -425,7 +426,7 @@ describe('Salvar recebimento', () => {
     const open = link(result, 'Abrir pedido')
     expect(open.attributes('href')).toBe(`/pedidos/${orderIds.second}`)
     await open.trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
   })
 
   it('clears the checks after a save and reads the list again', async () => {
@@ -435,7 +436,7 @@ describe('Salvar recebimento', () => {
     await button(row(wrapper, banco), 'Tudo certo').trigger('click')
 
     await save(wrapper).trigger('click')
-    await vi.waitFor(() => expect(state.reads).toBe(reads + 1))
+    await waitFor(() => expect(state.reads).toBe(reads + 1))
     await flushPromises()
 
     expect(button(row(wrapper, banco), 'Tudo certo').attributes('aria-pressed')).toBe('false')
@@ -545,7 +546,7 @@ describe('Salvar recebimento', () => {
     await flushPromises()
 
     expect(wrapper.get('.save [role=alert]').text()).toContain('A lista foi atualizada')
-    await vi.waitFor(() => expect(state.reads).toBe(reads + 1))
+    await waitFor(() => expect(state.reads).toBe(reads + 1))
     await flushPromises()
     expect(wrapper.text()).not.toContain(banco)
     expect(button(row(wrapper, capa), 'Tudo certo').attributes('aria-pressed')).toBe('true')
@@ -834,7 +835,7 @@ describe('workshop sizes', () => {
     signedInAs('admin', buyer)
     use()
     const { wrapper } = await openApp('/compras?tab=receber')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     expect(wrapper.get('[role=tabpanel] section.receber').classes()).toContain('enc-workshop')
   })

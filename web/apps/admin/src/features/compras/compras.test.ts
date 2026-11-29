@@ -8,6 +8,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { encomendaMontagem, settingsUsing } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 import {
   type Backend,
   couros,
@@ -46,9 +47,9 @@ function use(backend: Backend = {}, ...extra: Parameters<typeof server.use>) {
 
 const plain = (text: string) => text.replace(/\u00a0/g, ' ')
 
-async function openCompras(path = '/compras', waitFor = 'Couros Paulista') {
+async function openCompras(path = '/compras', ready = 'Couros Paulista') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(waitFor))
+  await waitFor(() => expect(app.wrapper.text()).toContain(ready))
   return app
 }
 
@@ -86,7 +87,7 @@ describe('the Compras menu entry and route', () => {
 
   it('keeps "Compras" marked on a pedido de compra', async () => {
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     expect(link(wrapper, 'Compras').classes()).toContain('menu-link--active')
   })
@@ -190,7 +191,7 @@ describe('A comprar', () => {
     use({ toBuy: { suppliers: [], truncated: false }, settings: settingsUsing(encomendaMontagem, { purchaseBeforeDeposit: true }) })
 
     const { wrapper } = await openCompras('/compras', 'Nada para comprar agora.')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('quando o pedido sai do rascunho.'))
+    await waitFor(() => expect(wrapper.text()).toContain('quando o pedido sai do rascunho.'))
   })
 
   it('says it is loading while the first read is on its way', async () => {
@@ -204,17 +205,17 @@ describe('A comprar', () => {
     const { wrapper } = await openApp('/compras')
     expect(wrapper.text()).toContain('Carregando as compras…')
     answer()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Couros Paulista'))
+    await waitFor(() => expect(wrapper.text()).toContain('Couros Paulista'))
   })
 
   it('offers "Tentar de novo" when the read fails', async () => {
     use({}, http.get('*/api/v1/admin/purchasing/to-buy', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openApp('/compras')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
 
     use({})
     await button(wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Couros Paulista'))
+    await waitFor(() => expect(wrapper.text()).toContain('Couros Paulista'))
   })
 })
 
@@ -225,11 +226,11 @@ describe('"Ver mensagem"', () => {
     const first = card(wrapper, 'Couros Paulista')
 
     await button(first, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(first.text()).toContain('Pedido de compra C-0013 para 2 item(ns)'))
+    await waitFor(() => expect(first.text()).toContain('Pedido de compra C-0013 para 2 item(ns)'))
     expect(seen.previews[0]).toEqual({ supplierId: couros.id, orderItemIds: [toBuyItem(1).orderItemId, toBuyItem(2).orderItemId] })
 
     await field(first, '2× Banco de couro CB 500X').setValue(false)
-    await vi.waitFor(() => expect(first.text()).toContain('Pedido de compra C-0013 para 1 item(ns)'))
+    await waitFor(() => expect(first.text()).toContain('Pedido de compra C-0013 para 1 item(ns)'))
     expect(seen.previews[1]).toEqual({ supplierId: couros.id, orderItemIds: [toBuyItem(2).orderItemId] })
   })
 
@@ -239,7 +240,7 @@ describe('"Ver mensagem"', () => {
     const { wrapper } = await openCompras()
     const first = card(wrapper, 'Couros Paulista')
     await button(first, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(first.text()).toContain('Copiar mensagem'))
+    await waitFor(() => expect(first.text()).toContain('Copiar mensagem'))
 
     await button(first, 'Copiar mensagem').trigger('click')
     await flushPromises()
@@ -253,7 +254,7 @@ describe('"Ver mensagem"', () => {
     const { wrapper } = await openCompras()
     const first = card(wrapper, 'Couros Paulista')
     await button(first, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(first.text()).toContain('Copiar mensagem'))
+    await waitFor(() => expect(first.text()).toContain('Copiar mensagem'))
 
     await button(first, 'Copiar mensagem').trigger('click')
     await flushPromises()
@@ -265,7 +266,7 @@ describe('"Ver mensagem"', () => {
     const { wrapper } = await openCompras()
     const second = card(wrapper, 'Moto Peças')
     await button(second, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(second.find('pre').exists()).toBe(true))
+    await waitFor(() => expect(second.find('pre').exists()).toBe(true))
 
     await field(second, '4× Pastilha de freio').setValue(false)
     await flushPromises()
@@ -310,7 +311,7 @@ describe('"Enviar pelo WhatsApp"', () => {
     await field(card(wrapper, 'Couros Paulista'), '1× Capa de banco').setValue(false)
 
     await button(card(wrapper, 'Couros Paulista'), 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
 
     expect(calls).toHaveLength(1)
     expect(calls[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
@@ -331,7 +332,7 @@ describe('"Enviar pelo WhatsApp"', () => {
     captureSend(() => HttpResponse.json(sentAnswer(), { status: 201 }))
     const { wrapper } = await openCompras()
     await button(card(wrapper, 'Couros Paulista'), 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
 
     await button(wrapper, 'Copiar mensagem').trigger('click')
     await flushPromises()
@@ -346,7 +347,7 @@ describe('"Enviar pelo WhatsApp"', () => {
 
     await button(card(wrapper, 'Couros Paulista'), 'Enviar pelo WhatsApp').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.findAll('article').map((a) => a.get('h2').text())).toEqual(['Moto Peças']))
+    await waitFor(() => expect(wrapper.findAll('article').map((a) => a.get('h2').text())).toEqual(['Moto Peças']))
     expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.')
   })
 
@@ -360,9 +361,9 @@ describe('"Enviar pelo WhatsApp"', () => {
     const first = card(wrapper, 'Couros Paulista')
 
     await button(first, 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Sem conexão com o servidor'))
+    await waitFor(() => expect(wrapper.text()).toContain('Sem conexão com o servidor'))
     await button(first, 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
 
     expect(calls).toHaveLength(2)
     expect(calls[1]?.key).toBe(calls[0]?.key)
@@ -376,8 +377,8 @@ describe('"Enviar pelo WhatsApp"', () => {
 
     await button(card(wrapper, 'Couros Paulista'), 'Enviar pelo WhatsApp').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Algum item marcado já não está em A comprar. A lista foi atualizada; confira e envie de novo.'))
-    await vi.waitFor(() => expect(wrapper.findAll('article')).toHaveLength(1))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Algum item marcado já não está em A comprar. A lista foi atualizada; confira e envie de novo.'))
+    await waitFor(() => expect(wrapper.findAll('article')).toHaveLength(1))
     expect(window.open).not.toHaveBeenCalled()
   })
 
@@ -387,7 +388,7 @@ describe('"Enviar pelo WhatsApp"', () => {
 
     await button(card(wrapper, 'Moto Peças'), 'Enviar pelo WhatsApp').trigger('click')
 
-    await vi.waitFor(() => expect(card(wrapper, 'Moto Peças').get('[role=alert]').text()).toContain('foi entregue ou cancelado'))
+    await waitFor(() => expect(card(wrapper, 'Moto Peças').get('[role=alert]').text()).toContain('foi entregue ou cancelado'))
     expect(card(wrapper, 'Couros Paulista').find('[role=alert]').exists()).toBe(false)
   })
 
@@ -396,9 +397,9 @@ describe('"Enviar pelo WhatsApp"', () => {
     use({ orders: [] })
     const { wrapper } = await openCompras()
     await button(card(wrapper, 'Moto Peças'), 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('pre').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('pre').exists()).toBe(true))
     await button(card(wrapper, 'Couros Paulista'), 'Enviar pelo WhatsApp').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido de compra C-0012 criado.'))
 
     await wrapper.get('#tab-enviadas').trigger('click')
     await flushPromises()
@@ -455,7 +456,7 @@ describe('Enviadas', () => {
     const { wrapper } = await openCompras('/compras?tab=enviadas', 'C-0012')
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0011'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0011'))
 
     expect(page).toBe(2)
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
@@ -521,7 +522,7 @@ describe('Avisar o fornecedor', () => {
     const { wrapper } = await openCompras('/compras', 'O pedido P-0231 foi cancelado.')
 
     await button(wrapper, 'Marcar como resolvido').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Resolvido. A linha foi cancelada.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Resolvido. A linha foi cancelada.'))
 
     expect(seen).toEqual([noticeFor(1).lineId])
     expect(wrapper.text()).not.toContain('O pedido P-0231 foi cancelado.')
@@ -537,7 +538,7 @@ describe('Avisar o fornecedor', () => {
 
     await button(wrapper, 'Marcar como resolvido').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Esta linha já foi recebida ou cancelada. Recarregue para ver a situação atual.'))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Esta linha já foi recebida ou cancelada. Recarregue para ver a situação atual.'))
   })
 
   it('is not there when there is nothing to tell', async () => {
@@ -556,7 +557,7 @@ describe('Fornecedores', () => {
   async function openFornecedores(backend: Backend = {}, ...extra: Parameters<typeof server.use>) {
     const seen = use({ suppliers, ...backend }, ...extra)
     const app = await openCompras('/compras?tab=fornecedores', 'Buscar fornecedor')
-    await vi.waitFor(() => expect(app.wrapper.text()).toMatch(/Couros Paulista|Nenhum fornecedor/))
+    await waitFor(() => expect(app.wrapper.text()).toMatch(/Couros Paulista|Nenhum fornecedor/))
     return { ...app, seen }
   }
 
@@ -580,7 +581,7 @@ describe('Fornecedores', () => {
   it('tells when there is none', async () => {
     const { wrapper } = await openFornecedores({ suppliers: [] })
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum fornecedor ainda. Você também pode criar um fornecedor no cadastro do item.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum fornecedor ainda. Você também pode criar um fornecedor no cadastro do item.'))
   })
 
   it('opens a supplier with the items it supplies, and the cost only when the API sent it', async () => {
@@ -590,7 +591,7 @@ describe('Fornecedores', () => {
     ]
     const admin = await openFornecedores({ supplierItems: items })
     await button(admin.wrapper, 'Couros Paulista').trigger('click')
-    await vi.waitFor(() => expect(admin.wrapper.find('[role=dialog] table').exists()).toBe(true))
+    await waitFor(() => expect(admin.wrapper.find('[role=dialog] table').exists()).toBe(true))
 
     const dialog = admin.wrapper.get('[role=dialog]')
     expect(dialog.get('h2').text()).toBe('Fornecedor')
@@ -600,7 +601,7 @@ describe('Fornecedores', () => {
     const withCost = items.map((item) => ({ ...item, cost: { cents: 45000, currency: 'BRL' } }))
     const owner = await openFornecedores({ supplierItems: withCost })
     await button(owner.wrapper, 'Couros Paulista').trigger('click')
-    await vi.waitFor(() => expect(owner.wrapper.find('[role=dialog] table').exists()).toBe(true))
+    await waitFor(() => expect(owner.wrapper.find('[role=dialog] table').exists()).toBe(true))
     expect(owner.wrapper.findAll('[role=dialog] thead th').map((th) => th.text())).toEqual(['Item', 'Papel', 'Prazo (dias)', 'Custo'])
     expect(plain(owner.wrapper.get('[role=dialog] tbody tr').text())).toContain('R$ 450,00')
   })

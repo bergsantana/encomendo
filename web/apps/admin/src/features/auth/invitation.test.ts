@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp, submitForm } from '../../testing/app'
 import { altaRpm, authSession, problem } from '../../testing/fixtures'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -34,7 +35,7 @@ const invitation = (overrides: Partial<InvitationPreview> = {}): InvitationPrevi
 /** openInvitation opens a link and waits until the preview has answered. */
 async function openInvitation(path: string) {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).not.toContain('Verificando o convite…'))
+  await waitFor(() => expect(app.wrapper.text()).not.toContain('Verificando o convite…'))
   return app
 }
 

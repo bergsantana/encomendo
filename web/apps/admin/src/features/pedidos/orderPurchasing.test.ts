@@ -8,6 +8,7 @@ import { button, closeApps, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { orderAsAdmin } from '../../testing/orders'
 import { newOrderState, type OrderState, serveOrder } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -50,7 +51,7 @@ async function openOrder(state: OrderState, role: Role = 'admin', ...extra: Para
   server.use(...extra)
   vi.spyOn(window, 'open').mockReturnValue(null)
   const app = await openApp(`/pedidos/${state.order.id}`)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
+  await waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
   await flushPromises()
   return app
 }

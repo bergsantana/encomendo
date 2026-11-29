@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { encomendaMontagem, orderProblem, prontaEntrega, settingsUsing, workflows } from '../../testing/orders'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -40,7 +41,7 @@ function serve(current: TenantSettings = settingsUsing(encomendaMontagem)) {
 async function openSettings() {
   signedInAs('owner', ownerPermissions)
   const app = await openApp('/configuracoes')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Lista de status'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Lista de status'))
   return app
 }
 
@@ -208,7 +209,7 @@ describe('Lista de status', () => {
     await router.push({ name: 'hoje' })
     await flushPromises()
     await router.push({ name: 'settings' })
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
+    await waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
     await flushPromises()
 
     expect(wrapper.find('[role=status]').exists()).toBe(false)
@@ -407,7 +408,7 @@ describe('loading the screen', () => {
     signedInAs('owner', ownerPermissions)
 
     const { wrapper } = await openApp('/configuracoes')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu.'))
 
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Lista de status')
@@ -428,7 +429,7 @@ describe('loading the screen', () => {
     expect(wrapper.text()).toContain('Carregando as configurações…')
 
     open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
+    await waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
     expect(wrapper.text()).not.toContain('Carregando as configurações…')
   })
 })
@@ -459,6 +460,6 @@ describe('the menu after a save', () => {
     await button(wrapper, 'Salvar').trigger('submit')
     await flushPromises()
 
-    await vi.waitFor(() => expect(entries()).toContain('Estoque'))
+    await waitFor(() => expect(entries()).toContain('Estoque'))
   })
 })

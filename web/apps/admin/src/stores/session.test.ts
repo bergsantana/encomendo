@@ -2,11 +2,12 @@ import { logIn } from '@encomendo/api'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { lastStore } from '../lastStore'
 import { altaRpm, authSession, gate, problem } from '../testing/fixtures'
 import { useSessionStore } from './session'
+import { waitFor } from '../testing/waits'
 
 const server = setupServer()
 
@@ -268,7 +269,7 @@ describe('useSessionStore: other tabs', () => {
    * nothing happens needs it; the others wait for the state they expect.
    */
   async function delivered() {
-    await vi.waitFor(() => expect(heard.length).toBeGreaterThan(0))
+    await waitFor(() => expect(heard.length).toBeGreaterThan(0))
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
 
@@ -287,7 +288,7 @@ describe('useSessionStore: other tabs', () => {
     here.start(authSession())
 
     await tab().begin((client) => logIn(client, { email: 'bruno@example.com', password: 'segredo-forte' }))
-    await vi.waitFor(() => expect(here.ended).toBe('replaced'))
+    await waitFor(() => expect(here.ended).toBe('replaced'))
   })
 
   it('ends here, as replaced, when another tab switches store', async () => {
@@ -299,7 +300,7 @@ describe('useSessionStore: other tabs', () => {
     there.start(authSession())
 
     await there.switchTo(other.id)
-    await vi.waitFor(() => expect(here.ended).toBe('replaced'))
+    await waitFor(() => expect(here.ended).toBe('replaced'))
   })
 
   it('ends here, as logged out, when another tab logs out', async () => {
@@ -310,7 +311,7 @@ describe('useSessionStore: other tabs', () => {
     there.start(authSession())
 
     await there.logOut()
-    await vi.waitFor(() => expect(here.ended).toBe('logged_out'))
+    await waitFor(() => expect(here.ended).toBe('logged_out'))
   })
 
   it('carries on when another tab logs in as the same member in the same store', async () => {
@@ -329,7 +330,7 @@ describe('useSessionStore: other tabs', () => {
     server.use(http.post('*/auth/login', () => HttpResponse.json(bruno)))
 
     await tab().begin((client) => logIn(client, { email: 'bruno@example.com', password: 'segredo-forte' }))
-    await vi.waitFor(() => expect(heard).toEqual([{ userId: bruno.user.id, tenantId: altaRpm.id }]))
+    await waitFor(() => expect(heard).toEqual([{ userId: bruno.user.id, tenantId: altaRpm.id }]))
   })
 })
 

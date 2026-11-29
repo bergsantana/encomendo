@@ -8,6 +8,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { brl } from '../../testing/orders'
 import { links, orderIds, purchaseLine, serve, supplierOrderAnswer, supplierOrderId } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -38,7 +39,7 @@ async function openOrder(order: SupplierOrder = supplierOrderAnswer(), role: 'ow
   signedInAs(role, permissions)
   server.use(http.get(path, () => HttpResponse.json(order)), ...serve().handlers)
   const app = await openApp(`/compras/pedidos/${supplierOrderId}`)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Itens'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Itens'))
   return app
 }
 
@@ -158,7 +159,7 @@ describe('the pedido de compra screen', () => {
     server.use(http.get(path, () => problem(404, 'not_found', 'x')), ...serve().handlers)
 
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Pedido de compra não encontrado.'))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Pedido de compra não encontrado.'))
 
     expect(link(wrapper, 'Voltar para Compras').attributes('href')).toBe('/compras?tab=enviadas')
   })
@@ -262,7 +263,7 @@ describe('"Informar prazo"', () => {
     expect(wrapper.get('[role=alert]').text()).toContain('Outra pessoa alterou este pedido de compra. Recarregue para ver a versão atual.')
     server.use(http.get(path, () => HttpResponse.json({ ...supplierOrderAnswer(), version: 5, promisedDate: '2026-12-01' })))
     await button(wrapper, 'Recarregar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Prazo do fornecedor: 01/12/2026'))
+    await waitFor(() => expect(wrapper.text()).toContain('Prazo do fornecedor: 01/12/2026'))
     expect(wrapper.text()).not.toContain('Outra pessoa alterou')
   })
 })

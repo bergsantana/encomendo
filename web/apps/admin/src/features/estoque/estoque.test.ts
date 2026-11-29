@@ -2,13 +2,14 @@ import type { Permission } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { problem } from '../catalogo/testkit'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { type Backend, camisetaG, camisetaId, camisetaM, canecaId, caneca, movements, serve, sizeChoices } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -30,9 +31,9 @@ function use(backend: Backend = {}, ...extra: Parameters<typeof server.use>) {
   return kit
 }
 
-async function openEstoque(path = '/estoque', waitFor = 'Camiseta') {
+async function openEstoque(path = '/estoque', ready = 'Camiseta') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(waitFor))
+  await waitFor(() => expect(app.wrapper.text()).toContain(ready))
   return app
 }
 
@@ -55,7 +56,7 @@ describe('the Estoque menu entry and route', () => {
     use()
     const { wrapper } = await openApp('/estoque')
 
-    await vi.waitFor(() => expect(wrapper.findAll('nav a.menu-link').map((a) => a.text())).toContain('Estoque'))
+    await waitFor(() => expect(wrapper.findAll('nav a.menu-link').map((a) => a.text())).toContain('Estoque'))
     const entries = wrapper.findAll('nav a.menu-link').map((a) => a.text())
     expect(entries.slice(0, 5)).toEqual(['Hoje', 'Pedidos', 'Compras', 'Estoque', 'Catálogo'])
     expect(link(wrapper, 'Estoque').attributes('href')).toBe('/estoque')
@@ -145,7 +146,7 @@ describe('Itens', () => {
     expect(wrapper.text()).toContain('Carregando o estoque…')
 
     reading.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item em estoque ainda. Use Entrada para registrar o que você tem.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item em estoque ainda. Use Entrada para registrar o que você tem.'))
   })
 
   it('reads only the low items with "Estoque baixo", and says "Nenhum item encontrado." for a filter with none', async () => {
@@ -153,15 +154,15 @@ describe('Itens', () => {
     const { wrapper } = await openEstoque()
 
     await field(wrapper, 'Estoque baixo').setValue(true)
-    await vi.waitFor(() => expect(kit.seen.lists.at(-1)?.get('low')).toBe('true'))
-    await vi.waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
+    await waitFor(() => expect(kit.seen.lists.at(-1)?.get('low')).toBe('true'))
+    await waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
     expect(wrapper.get('tbody').text()).toContain('Tamanho: G')
 
     kit.stock.forEach((item) => (item.low = false))
     await field(wrapper, 'Todos').setValue(true)
-    await vi.waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(3))
+    await waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(3))
     await field(wrapper, 'Estoque baixo').setValue(true)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
   })
 
   it('searches by name after a pause, and Enter searches at once', async () => {
@@ -169,12 +170,12 @@ describe('Itens', () => {
     const { wrapper } = await openEstoque()
 
     await field(wrapper, 'Buscar item').setValue('caneca')
-    await vi.waitFor(() => expect(kit.seen.lists.at(-1)?.get('q')).toBe('caneca'))
-    await vi.waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
+    await waitFor(() => expect(kit.seen.lists.at(-1)?.get('q')).toBe('caneca'))
+    await waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
 
     await field(wrapper, 'Buscar item').setValue('zzz')
     await wrapper.get('form[role=search]').trigger('submit')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum item encontrado.'))
   })
 
   it('lists the items to review above the table, with "Ajustar" to set their count to zero', async () => {
@@ -199,7 +200,7 @@ describe('Itens', () => {
 
     server.use(...serve().handlers)
     await button(wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Caneca branca'))
+    await waitFor(() => expect(wrapper.text()).toContain('Caneca branca'))
   })
 
   it('says there is nothing in stock yet on Contagem too, as Itens does', async () => {
@@ -228,7 +229,7 @@ describe('Itens', () => {
 describe('Entrada', () => {
   async function openEntry(wrapper: VueWrapper) {
     await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Caneca branca'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Caneca branca'))
     return dialog(wrapper)
   }
 
@@ -241,7 +242,7 @@ describe('Entrada', () => {
     // The item bought to order is not offered.
     expect(sheet.text()).not.toContain('Banco de couro')
     await button(sheet, 'Camiseta').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Tamanho'))
+    await waitFor(() => expect(sheet.text()).toContain('Tamanho'))
 
     // Gravação does not split the stock, so it is not asked.
     expect(sheet.findAll('label').map((l) => l.text())).toEqual(expect.arrayContaining(['Tamanho', 'Quantidade', 'Observação']))
@@ -260,7 +261,7 @@ describe('Entrada', () => {
     expect(sheet.text()).toContain('Escolha o item.')
 
     await button(sheet, 'Camiseta').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Tamanho'))
+    await waitFor(() => expect(sheet.text()).toContain('Tamanho'))
     await button(sheet, 'Registrar entrada').trigger('submit')
     await flushPromises()
     expect(sheet.text()).toContain('Escolha Tamanho.')
@@ -280,7 +281,7 @@ describe('Entrada', () => {
     const { wrapper } = await openEstoque()
     const sheet = await openEntry(wrapper)
     await button(sheet, 'Camiseta').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Tamanho'))
+    await waitFor(() => expect(sheet.text()).toContain('Tamanho'))
 
     await field(sheet, 'Tamanho').setValue(sizeChoices.M)
     await field(sheet, 'Quantidade').setValue('4')
@@ -293,7 +294,7 @@ describe('Entrada', () => {
     expect(kit.seen.entries[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(wrapper.get('[role=status]').text()).toBe('Entrada registrada: 4× Camiseta · Tamanho: M.')
-    await vi.waitFor(() => expect(row(wrapper, 'Tamanho: M').findAll('td')[0]?.text()).toBe('14'))
+    await waitFor(() => expect(row(wrapper, 'Tamanho: M').findAll('td')[0]?.text()).toBe('14'))
   })
 
   it('opens on the row\'s item with its choice picked, and sends no note when none was typed', async () => {
@@ -301,7 +302,7 @@ describe('Entrada', () => {
     const { wrapper } = await openEstoque()
 
     await button(row(wrapper, 'Tamanho: G'), 'Entrada').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Tamanho'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Tamanho'))
     const sheet = dialog(wrapper)
     expect(sheet.text()).toContain('Camiseta')
     expect(field(sheet, 'Tamanho').element).toHaveProperty('value', sizeChoices.G)
@@ -321,7 +322,7 @@ describe('Entrada', () => {
     const sheet = await openEntry(wrapper)
 
     await button(sheet, 'Caneca branca').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Trocar item'))
+    await waitFor(() => expect(sheet.text()).toContain('Trocar item'))
     await field(sheet, 'Quantidade').setValue('5')
     await button(sheet, 'Registrar entrada').trigger('submit')
     await flushPromises()
@@ -343,7 +344,7 @@ describe('Entrada', () => {
     const { wrapper } = await openEstoque()
     const sheet = await openEntry(wrapper)
     await button(sheet, 'Caneca branca').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Trocar item'))
+    await waitFor(() => expect(sheet.text()).toContain('Trocar item'))
     await field(sheet, 'Quantidade').setValue('5')
 
     await button(sheet, 'Registrar entrada').trigger('submit')
@@ -359,7 +360,7 @@ describe('Entrada', () => {
     // A new entry, even of the same quantity, is a new action.
     const again = await openEntry(wrapper)
     await button(again, 'Caneca branca').trigger('click')
-    await vi.waitFor(() => expect(again.text()).toContain('Trocar item'))
+    await waitFor(() => expect(again.text()).toContain('Trocar item'))
     await field(again, 'Quantidade').setValue('5')
     await button(again, 'Registrar entrada').trigger('submit')
     await flushPromises()
@@ -373,13 +374,13 @@ describe('Entrada', () => {
     const sheet = await openEntry(wrapper)
 
     await field(sheet, 'Item').setValue('caneca')
-    await vi.waitFor(() => expect(kit.seen.catalogQueries.at(-1)).toBe('caneca'))
-    await vi.waitFor(() => expect(sheet.findAll('ul.results li')).toHaveLength(1))
+    await waitFor(() => expect(kit.seen.catalogQueries.at(-1)).toBe('caneca'))
+    await waitFor(() => expect(sheet.findAll('ul.results li')).toHaveLength(1))
     await button(sheet, 'Caneca branca').trigger('click')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Trocar item'))
+    await waitFor(() => expect(sheet.text()).toContain('Trocar item'))
 
     await button(sheet, 'Trocar item').trigger('click')
-    await vi.waitFor(() => expect(sheet.findAll('ul.results li')).toHaveLength(2))
+    await waitFor(() => expect(sheet.findAll('ul.results li')).toHaveLength(2))
     expect(kit.seen.catalogQueries.at(-1)).toBeNull()
   })
 
@@ -388,7 +389,7 @@ describe('Entrada', () => {
     const { wrapper } = await openEstoque()
     await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
 
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('O servidor não respondeu.'))
   })
 
   it('says so when no Estoque item matches', async () => {
@@ -396,7 +397,7 @@ describe('Entrada', () => {
     const { wrapper } = await openEstoque()
     await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
 
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum item de Estoque encontrado.'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum item de Estoque encontrado.'))
   })
 })
 
@@ -454,7 +455,7 @@ describe('Ajustar', () => {
     expect(kit.seen.adjustments).toEqual([{ id: camisetaM.id, body: { onHand: 7, reason: 'loss', note: 'Caixa molhada', version: 3 } }])
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(wrapper.get('[role=status]').text()).toBe('Estoque ajustado: Camiseta · Tamanho: M agora tem 7.')
-    await vi.waitFor(() => expect(row(wrapper, 'Tamanho: M').findAll('td')[0]?.text()).toBe('7'))
+    await waitFor(() => expect(row(wrapper, 'Tamanho: M').findAll('td')[0]?.text()).toBe('7'))
   })
 
   it('shows the API\'s own message for a quantity it refused', async () => {
@@ -525,7 +526,7 @@ describe('Movimentos', () => {
     const kit = use()
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Tamanho: M'), 'Movimentos').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
     const sheet = dialog(wrapper)
 
     expect(sheet.get('h2').text()).toBe('Movimentos de Camiseta · Tamanho: M')
@@ -541,11 +542,11 @@ describe('Movimentos', () => {
     const kit = use()
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Tamanho: M'), 'Movimentos').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Carregar mais'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Carregar mais'))
     const sheet = dialog(wrapper)
 
     await button(sheet, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(sheet.findAll('tbody tr')).toHaveLength(5))
+    await waitFor(() => expect(sheet.findAll('tbody tr')).toHaveLength(5))
 
     expect(kit.seen.movementPages.at(-1)).toEqual({ id: camisetaM.id, cursor: 'page-2' })
     const names = sheet.findAll('tbody tr').map((tr) => tr.findAll('td')[1]?.text())
@@ -559,7 +560,7 @@ describe('Movimentos', () => {
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
 
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum movimento ainda.'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum movimento ainda.'))
   })
 
   it('is the one action a Funcionário has, and closes with "Fechar"', async () => {
@@ -567,7 +568,7 @@ describe('Movimentos', () => {
     use()
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
 
     await button(dialog(wrapper), 'Fechar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -578,7 +579,7 @@ describe('Movimentos', () => {
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
 
-    await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toBe('Não achei'))
+    await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toBe('Não achei'))
     expect(button(dialog(wrapper), 'Tentar de novo').exists()).toBe(true)
   })
 
@@ -593,11 +594,11 @@ describe('Movimentos', () => {
     )
     const { wrapper } = await openEstoque()
     await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
-    await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('O servidor não respondeu.'))
 
     await button(dialog(wrapper), 'Tentar de novo').trigger('click')
 
-    await vi.waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
+    await waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
     expect(dialog(wrapper).find('[role=alert]').exists()).toBe(false)
   })
 })
@@ -624,7 +625,7 @@ describe('Estoque mínimo', () => {
     expect(wrapper.get('[role=status]').text()).toBe('Mínimo salvo.')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     // 8 available is now below 9: the badge is the API's `low`.
-    await vi.waitFor(() => expect(row(wrapper, 'Tamanho: M').find('.low-badge').exists()).toBe(true))
+    await waitFor(() => expect(row(wrapper, 'Tamanho: M').find('.low-badge').exists()).toBe(true))
   })
 
   it('sends null for an empty field, which removes the warning', async () => {
@@ -637,7 +638,7 @@ describe('Estoque mínimo', () => {
     await flushPromises()
 
     expect(kit.seen.minimums[0]?.body).toEqual({ minQuantity: null, version: 5 })
-    await vi.waitFor(() => expect(row(wrapper, 'Tamanho: G').find('.low-badge').exists()).toBe(false))
+    await waitFor(() => expect(row(wrapper, 'Tamanho: G').find('.low-badge').exists()).toBe(false))
   })
 
   it('refuses what is not a whole number without calling the API, and accepts zero', async () => {
@@ -685,7 +686,7 @@ describe('Repor estoque', () => {
     const sheet = await openRestock(wrapper, 'Tamanho: G')
     expect(sheet.get('h2').text()).toBe('Repor estoque')
     expect(field(sheet, 'Quantidade').element).toHaveProperty('value', '2')
-    await vi.waitFor(() => expect(sheet.text()).toContain('Entra em Compras para Couros Paulista.'))
+    await waitFor(() => expect(sheet.text()).toContain('Entra em Compras para Couros Paulista.'))
     await button(sheet, 'Cancelar').trigger('click')
 
     // M has more than its minimum available: still at least 1.
@@ -708,7 +709,7 @@ describe('Repor estoque', () => {
     expect(notice.text()).toContain('6× Camiseta · Tamanho: G adicionado a Compras.')
     server.use(http.get('*/api/v1/admin/purchasing/to-buy', () => HttpResponse.json({ suppliers: [], truncated: false })))
     await link(notice, 'Ver em Compras').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
   })
 
   it('refuses a missing quantity without calling the API', async () => {
@@ -781,10 +782,10 @@ describe('Idempotency keys', () => {
 
     for (let attempt = 0; attempt < 2; attempt++) {
       await button(row(wrapper, 'Caneca branca'), 'Entrada').trigger('click')
-      await vi.waitFor(() => expect(dialog(wrapper).find('.chosen').exists()).toBe(true))
+      await waitFor(() => expect(dialog(wrapper).find('.chosen').exists()).toBe(true))
       await field(dialog(wrapper), 'Quantidade').setValue('5')
       await button(dialog(wrapper), 'Registrar entrada').trigger('submit')
-      await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
+      await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
       await button(dialog(wrapper), 'Cancelar').trigger('click')
     }
 
@@ -804,7 +805,7 @@ describe('Idempotency keys', () => {
       await button(row(wrapper, 'Caneca branca'), 'Repor estoque').trigger('click')
       await flushPromises()
       await button(dialog(wrapper), 'Adicionar a Compras').trigger('submit')
-      await vi.waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
+      await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
       await button(dialog(wrapper), 'Cancelar').trigger('click')
     }
 
@@ -818,8 +819,8 @@ describe('Contagem', () => {
     const kit = use()
     const app = await openEstoque()
     await app.wrapper.get('#tab-contagem').trigger('click')
-    await vi.waitFor(() => expect(app.wrapper.find('section.count').exists()).toBe(true))
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Caneca branca'))
+    await waitFor(() => expect(app.wrapper.find('section.count').exists()).toBe(true))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Caneca branca'))
     return { ...app, kit, count: app.wrapper.get('section.count') }
   }
 
@@ -894,7 +895,7 @@ describe('Contagem', () => {
     expect(kit.seen.counts[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
     expect(count.get('[role=status]').text()).toBe('Contagem salva: 2 itens ajustados.')
     // Reads again: the new quantities, and the fields are empty for the next count.
-    await vi.waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('Em estoque: 12'))
+    await waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('Em estoque: 12'))
     expect((field(countRow(count, 'Tamanho: M'), 'Contado').element as HTMLInputElement).value).toBe('')
   })
 
@@ -952,7 +953,7 @@ describe('Contagem', () => {
     await button(count, 'Salvar contagem (2 diferenças)').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('mudou durante a contagem'))
+    await waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('mudou durante a contagem'))
     const moved = countRow(count, 'Tamanho: M')
     expect(moved.text()).toContain('O estoque de Camiseta · Tamanho: M mudou durante a contagem. Confira de novo.')
     expect(moved.text()).toContain('Em estoque: 7')
@@ -978,10 +979,10 @@ describe('Contagem', () => {
     )
     await field(countRow(count, 'Tamanho: M'), 'Contado').setValue('12')
     await button(count, 'Salvar contagem (1 diferença)').trigger('click')
-    await vi.waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('mudou durante a contagem'))
+    await waitFor(() => expect(countRow(count, 'Tamanho: M').text()).toContain('mudou durante a contagem'))
 
     await button(count, 'Salvar contagem (1 diferença)').trigger('click')
-    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    await waitFor(() => expect(calls).toHaveLength(2))
 
     expect(calls.map((call) => call.version)).toEqual([3, 4])
     expect(calls[0]?.key).not.toBe(calls[1]?.key)
@@ -999,9 +1000,9 @@ describe('Contagem', () => {
     await field(countRow(count, 'Tamanho: M'), 'Contado').setValue('12')
 
     await button(count, 'Salvar contagem (1 diferença)').trigger('click')
-    await vi.waitFor(() => expect(count.get('[role=alert]').text()).toContain('Sem conexão'))
+    await waitFor(() => expect(count.get('[role=alert]').text()).toContain('Sem conexão'))
     await button(count, 'Salvar contagem (1 diferença)').trigger('click')
-    await vi.waitFor(() => expect(keys).toHaveLength(2))
+    await waitFor(() => expect(keys).toHaveLength(2))
 
     expect(keys[0]).toBe(keys[1])
   })
@@ -1068,12 +1069,12 @@ describe('Contagem', () => {
   it('reads the whole stock, even while Itens is filtered', async () => {
     const { wrapper, kit } = await openCount()
     await wrapper.get('#tab-itens').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('table').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('table').exists()).toBe(true))
     await field(wrapper, 'Estoque baixo').setValue(true)
-    await vi.waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
+    await waitFor(() => expect(wrapper.findAll('tbody tr')).toHaveLength(1))
 
     await wrapper.get('#tab-contagem').trigger('click')
-    await vi.waitFor(() => expect(wrapper.findAll('li.row')).toHaveLength(3))
+    await waitFor(() => expect(wrapper.findAll('li.row')).toHaveLength(3))
     expect(kit.seen.lists.at(-1)?.has('low')).toBe(false)
   })
 })

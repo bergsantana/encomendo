@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, orderAsAdmin, orderProblem } from '../../testing/orders'
 import { bancoId, corOption, guidaoAltoId, guidaoId, kit, kitId, newOrderState, type OrderState, quoteFor, serveCatalog, serveOrder } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -99,7 +100,7 @@ async function openChange(state: OrderState, role: Role = 'admin', change?: () =
   const calls = serve(state, change)
   vi.spyOn(window, 'open').mockReturnValue(null)
   const app = await openApp(`/pedidos/${state.order.id}/alterar`)
-  await vi.waitFor(() => expect(app.wrapper.get('h1').text()).toBe('Alterar pedido P-0231'))
+  await waitFor(() => expect(app.wrapper.get('h1').text()).toBe('Alterar pedido P-0231'))
   return { ...app, calls }
 }
 
@@ -110,7 +111,7 @@ beforeEach(() => {
 describe('"Alterar pedido"', () => {
   it('opens with the order\'s customer fixed, its lines and its terms in the form', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()))
-    await vi.waitFor(() => expect(wrapper.find('.line').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.line').exists()).toBe(true))
 
     expect(wrapper.get('.chosen').text()).toContain('João Pereira')
     expect(wrapper.text()).not.toContain('Trocar cliente')
@@ -119,13 +120,13 @@ describe('"Alterar pedido"', () => {
     expect((field(wrapper, 'Quantidade').element as HTMLInputElement).value).toBe('1')
     expect((field(wrapper, 'Retirada na loja').element as HTMLInputElement).checked).toBe(true)
     expect(wrapper.get('.actions').findAll('button').map((b) => b.text())).toEqual(['Salvar alterações', 'Cancelar'])
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
   })
 
   it('asks the quote about this order, so dates count from its release', async () => {
     const { calls } = await openChange(newOrderState(looseOrder()))
 
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     expect(calls.quotes[0]).toEqual({
       orderId: looseOrder().id,
@@ -136,7 +137,7 @@ describe('"Alterar pedido"', () => {
 
   it('rebuilds a kit line with its swap and its options: a kit line is one kit, with no quantity', async () => {
     const { wrapper, calls } = await openChange(newOrderState(kitOrder()))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     expect(wrapper.get('.line h3').text()).toBe('Kit Scrambler')
     expect(wrapper.text()).toContain('Guidão alto no lugar de Guidão baixo')
@@ -152,8 +153,8 @@ describe('"Alterar pedido"', () => {
 
   it('shows "O que muda" only for a paid order: a free one has nothing to agree with the customer', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
-    await vi.waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(wrapper.get('.summary').text()).toContain('Total'))
 
     expect(wrapper.find('.change').exists()).toBe(false)
   })
@@ -161,7 +162,7 @@ describe('"Alterar pedido"', () => {
   it('shows what changes, from the order and the quote: total and delivery date', async () => {
     const { wrapper } = await openChange(newOrderState(looseOrder('confirmado', { editable: 'approval', paid: brl(64995), depositPaid: true })))
 
-    await vi.waitFor(() => expect(wrapper.find('.change').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.change').exists()).toBe(true))
 
     const text = plain(wrapper.get('.change').text())
     expect(text).toContain('TotalR$ 1.299,90 → R$ 1.234,00')
@@ -171,11 +172,11 @@ describe('"Alterar pedido"', () => {
 
   it('saves the change with the version read and says "Pedido alterado."', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder('aguardando_sinal', { version: 4 })))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
     await field(wrapper, 'Quantidade').setValue('3')
 
     await button(wrapper, 'Salvar alterações').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
 
     expect(calls.changes).toEqual([
       {
@@ -193,7 +194,7 @@ describe('"Alterar pedido"', () => {
 
   it('sends a new address with the change, never with an address id', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()), 'staff')
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     await field(wrapper, 'Entrega').setValue(true)
     await field(wrapper, 'Endereço').setValue('new')
@@ -202,9 +203,9 @@ describe('"Alterar pedido"', () => {
     await field(wrapper, 'Rua').setValue('Av. Djalma Batista')
     await field(wrapper, 'Cidade').setValue('Manaus')
     await field(wrapper, 'UF').setValue('AM')
-    await vi.waitFor(() => expect(calls.quotes.at(-1)?.terms).toMatchObject({ handover: 'delivery', newAddress: { label: 'Loja', cep: '69057000' } }))
+    await waitFor(() => expect(calls.quotes.at(-1)?.terms).toMatchObject({ handover: 'delivery', newAddress: { label: 'Loja', cep: '69057000' } }))
     await button(wrapper, 'Salvar alterações').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
 
     const terms = calls.changes[0]?.terms as Record<string, unknown>
     expect(terms.newAddress).toMatchObject({ label: 'Loja', state: 'AM' })
@@ -237,7 +238,7 @@ describe('changing a paid order', () => {
   it('shows "Valor a devolver" from the quote before saving, only when there is one', async () => {
     const state = newOrderState(paid())
     const { wrapper, calls } = await openChange(state)
-    await vi.waitFor(() => expect(wrapper.find('.change').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.change').exists()).toBe(true))
     expect(wrapper.get('.change').text()).not.toContain('Valor a devolver')
 
     server.use(
@@ -247,14 +248,14 @@ describe('changing a paid order', () => {
       }),
     )
     await field(wrapper, 'Quantidade').setValue('2')
-    await vi.waitFor(() => expect(plain(wrapper.get('.change').text())).toContain('Valor a devolverR$ 149,95'))
+    await waitFor(() => expect(plain(wrapper.get('.change').text())).toContain('Valor a devolverR$ 149,95'))
 
     expect(plain(wrapper.get('.change').text())).toContain('TotalR$ 1.299,90 → R$ 500,00')
   })
 
   it('asks for the confirmation when saving without it, and sends nothing', async () => {
     const { wrapper, calls } = await openChange(newOrderState(paid()))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     await button(wrapper, 'Salvar alterações').trigger('click')
     await flushPromises()
@@ -265,7 +266,7 @@ describe('changing a paid order', () => {
 
   it('asks for approval in the API\'s words when the server refuses without it', async () => {
     const { wrapper, calls } = await openChange(newOrderState(paid()), 'admin', () => orderProblem('approval_required'))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
     await field(wrapper, 'O cliente aprovou a mudança').setValue(true)
 
     await button(wrapper, 'Salvar alterações').trigger('click')
@@ -276,11 +277,11 @@ describe('changing a paid order', () => {
 
   it('sends the approval, then shows what changed, the refund and "Avisar o cliente pelo WhatsApp"', async () => {
     const { wrapper, calls } = await openChange(newOrderState(paid()), 'admin', () => HttpResponse.json(refund))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
     await field(wrapper, 'O cliente aprovou a mudança').setValue(true)
 
     await button(wrapper, 'Salvar alterações').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
 
     expect(calls.changes[0]?.customerApproved).toBe(true)
     expect(calls.changes[0]?.version).toBe(3)
@@ -325,7 +326,7 @@ describe('the discount lock', () => {
 
   it('lets an admin change it, with the discount in the form and in the request', async () => {
     const { wrapper, calls } = await openChange(newOrderState(discounted()), 'admin')
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     expect((field(wrapper, 'Desconto').element as HTMLInputElement).value).toBe('50,00')
     expect(calls.quotes[0]?.terms).toMatchObject({ discountCents: 5000 })
@@ -333,12 +334,12 @@ describe('the discount lock', () => {
 
   it('lets staff change a free order, sending no discount, deposit or days', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()), 'staff')
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Desconto')
     expect(calls.quotes[0]?.terms).toEqual({ handover: 'pickup' })
     await button(wrapper, 'Salvar alterações').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
     expect(calls.changes[0]?.terms).toEqual({ handover: 'pickup' })
   })
 })
@@ -353,7 +354,7 @@ describe('refusals of a change', () => {
         ? orderProblem('version_conflict')
         : HttpResponse.json({ order: state.order, change: { paid: false, oldTotal: brl(1), newTotal: brl(1), oldDeliveryDate: '2026-12-12', newDeliveryDate: '2026-12-12', refundDue: brl(0) } })
     })
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     await button(wrapper, 'Salvar alterações').trigger('click')
     await flushPromises()
@@ -361,17 +362,17 @@ describe('refusals of a change', () => {
 
     state.order = looseOrder('aguardando_sinal', { version: 9 })
     await button(wrapper, 'Recarregar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.findAll('button').map((b) => b.text())).toContain('Salvar alterações'))
+    await waitFor(() => expect(wrapper.findAll('button').map((b) => b.text())).toContain('Salvar alterações'))
     await button(wrapper, 'Salvar alterações').trigger('click')
     await flushPromises()
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido alterado.'))
     expect(calls.changes.at(-1)?.version).toBe(9)
   })
 
   it('says the order can no longer be changed when it entered assembly meanwhile', async () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()), 'admin', () => orderProblem('order_not_editable'))
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     await button(wrapper, 'Salvar alterações').trigger('click')
     await flushPromises()
@@ -383,7 +384,7 @@ describe('refusals of a change', () => {
     const { wrapper, calls } = await openChange(newOrderState(looseOrder()), 'admin', () =>
       orderProblem('item_unavailable', { references: [{ id: bancoId, name: 'Banco de couro Scrambler' }] }),
     )
-    await vi.waitFor(() => expect(calls.quotes).toHaveLength(1))
+    await waitFor(() => expect(calls.quotes).toHaveLength(1))
 
     await button(wrapper, 'Salvar alterações').trigger('click')
     await flushPromises()
@@ -397,7 +398,7 @@ describe('refusals of a change', () => {
     server.use(http.get('*/api/v1/admin/orders/:id', () => orderProblem('not_found')))
 
     const { wrapper } = await openApp('/pedidos/inexistente/alterar')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido não encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido não encontrado.'))
 
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
   })
@@ -409,7 +410,7 @@ describe('leaving', () => {
 
     await button(wrapper, 'Cancelar').trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('order'))
   })
 
   it('asks "Descartar as alterações?" after an edit', async () => {
@@ -417,7 +418,7 @@ describe('leaving', () => {
     await field(wrapper, 'Quantidade').setValue('5')
 
     await button(wrapper, 'Cancelar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
+    await waitFor(() => expect(wrapper.text()).toContain('Descartar as alterações?'))
 
     expect(router.currentRoute.value.name).toBe('change-order')
   })
