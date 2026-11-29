@@ -8,6 +8,68 @@ Goal (build plan): a client opens `{slug}.encomendo.com.br`, builds an order, pa
 - Code design: `docs/plans/m7-code-design.md`, written in this plan's PR (the user asked for the architecture and code design with the plan). Step 7.1 writes only the contract from it.
 - Wording: "Milestone 7 screens" in `docs/product/design-document.md`, drafted in this PR for the user's review.
 
+## Result (2026-11-29)
+
+**Closed but for the device walkthrough and the production certificate.** Steps 7.1 to 7.20 are merged. The build plan's M7 section is 11 of 13. The two boxes left are partial:
+- the builder at phone size waits only for the Android shell walkthrough on a device, as M3.5's to M6's do;
+- the wildcard certificate waits for the user's Cloudflare token, DNS records and approval of the workflow edits.
+
+| PR | Steps | What it holds |
+| --- | --- | --- |
+| #112 | plan, 7.21 | This plan, the code design, ADR 0033, the M7 wording |
+| #113 | 7.1 | The contract, marked `x-unserved` |
+| #114 | 7.2–7.4 | `domain/portal`; client sign-in codes, Google claims, client families, `Scope.Store` and `RequireStore`; store page orders in `domain/order` |
+| #115 | 7.15 | The web API clients and `packages/storefront` |
+| #116 | 7.5 | Migrations 0020 and 0021: the store scope fence, the store functions, the client views, the `encomendo_store_fn` role |
+| #117 | 7.6 | Client sign-in use cases |
+| #118 | 7.16 | The store page, Monte o seu and checkout |
+| #119 | 7.18–7.19 | Página da loja, the store's words, store page orders on Pedidos and Hoje |
+| #120 | 7.17 | Tracking, client sign-in and Minhas encomendas |
+| #121 | 7.10 | Client sign-in adapters: Postgres, Redis, Google, SMTP |
+| #122 | fix | Async waits with room under CI load, and three real test races |
+| #123 | 7.7–7.9, 7.11 | `app/portal`, the catalog's store reads, the order's store paths, `app/storefront`, `app/clientarea`, migration 0022, the store repositories and the inproc adapters |
+| #124 | 7.12 | Client sign-in routes, `/me`, the store page middleware |
+| #125 | 7.13 | The store page, portal and client area routes; visibility tests; the API e2e |
+| #126 | 7.14 | Wildcard TLS, the SSI head, CSP and log masks (the workflow edits held back) |
+| this PR | 7.20 | The real-stack specs at desktop and phone size, and the close |
+
+**What changed from the plan**
+
+- **The store scope is marked in the database.** A design review before any code found the store page's scope indistinguishable from invitation and sign-up scopes, so `app.store` and a deny-by-default fence were added. That came with:
+  - a dedicated `encomendo_store_fn` role for the store functions;
+  - client reads only through column-restricted views (ADR 0033).
+- **Reviews changed several rules:**
+  - Unlinking an order rotates its tracking link.
+  - Client emails are ASCII only.
+  - Every untrusted Google email needs a code first, and `googleLink` is an opaque single-use token.
+  - No tracking token travels in a URL query; a claim intent stays in the store's own tab storage.
+  - Store page orders take a kit's own days (0022).
+  - The store's PIX key and WhatsApp reach Minhas encomendas through the `client_orders` view.
+- **Regrouped:**
+  - 7.15 shipped alone, so the web steps could run in parallel.
+  - PR E carried 7.7–7.9 and 7.11.
+  - 7.10 and 7.6 shipped apart.
+  - A test-flake PR (#122) was added.
+
+**For the user**
+
+- **Before the release that carries M7:**
+  - create the `encomendo_store_fn` role in production (deploy/README.md);
+  - set `GOOGLE_CLIENT_ID` (the API refuses to start without it), `BASE_DOMAIN` and `CLOUDFLARE_API_TOKEN`;
+  - add the `*` and apex DNS records (DNS only);
+  - approve the workflow edits on `feat/m7-deploy-ci`.
+- **Product questions the real stack raised (not decided):**
+  - After the sinal, the tracking page keeps "Aguardando o sinal" as the current step until staff move the status. The sinal releases the order but doesn't move its status; the page shows the paid amount and the date.
+  - With the Genérico words, the swap sheet reads "a soma das itens". The "das {peças}" pattern only fits a feminine word.
+- **Open:** whether store page photos should get their own rate-limit rule. They share the store page's 600 per 10 minutes per IP.
+
+**Follow-ups:**
+- staff emails still accept non-ASCII addresses (ADR 0033);
+- "Ver tudo" on the "Serve em" step is pressed before the client answers;
+- the store app's `settle()` helper waits a fixed 20 ms.
+
+**Pending: the Android shell walkthrough.** On a physical phone over `adb`: the builder and its preview, and opening a store page link outside the app.
+
 ## Blocked
 
 Nothing. ADR 0023 answered every question in `docs/architecture.md` section 12 that milestone 7 touches:
