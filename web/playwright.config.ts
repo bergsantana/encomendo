@@ -7,8 +7,9 @@ import { defineConfig, devices } from '@playwright/test'
  */
 const external = process.env.E2E_BASE_URL
 const phoneSpecs = /phone.*\.spec\.ts$/
-// The store app has its own preview server and runs each of its specs at both sizes.
-const storeSpecs = /(^|\/)store-.*\.spec\.ts$/
+// The store app has its own preview server and runs each of its mock specs at both sizes. The real-stack
+// store specs (store-real.spec.ts, phone-store.spec.ts) run in the chromium and phone projects.
+const storeSpecs = /(^|\/)store-.*\.mock\.spec\.ts$/
 const storeUrl = 'http://altarpm.localhost:4174'
 
 export default defineConfig({

@@ -27,9 +27,9 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
-| 7 | Store page | 7 | 13 | In progress: the whole backend is built and served (steps 7.1–7.13: the store page, tracking, the claim, Minhas encomendas and the portal routes, checked by the API e2e); the store app, the builder, the deploy and the real-stack checks remain (`docs/plans/m7-store-page.md`) |
+| 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **103** | **128** | **about 80%** (80.5%) |
+|   | **All milestones** | **107** | **128** | **about 84%** (83.6%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -303,21 +303,21 @@ Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/
 
 ### Web: store app
 
-- [ ] Kits prontos, Monte o seu with live price, deposit and date, checkout, tracking (steps from the order's workflow, client labels)
-- [ ] Optional login and Minhas encomendas across stores, also at `conta.encomendo.com.br`
+- [x] Kits prontos, Monte o seu with live price, deposit and date, checkout, tracking (steps from the order's workflow, client labels) (steps 7.16, 7.17 and 7.20: `web/e2e/store-real.spec.ts` and `phone-store.spec.ts` on the real stack)
+- [x] Optional login and Minhas encomendas across stores, also at `conta.encomendo.com.br` (steps 7.17 and 7.20: the email code on the real stack, on a store host and on `conta.localhost`; Google sign-in is off on the local stack and covered by mock specs)
 
 ### Web: admin, desktop and phone
 
-- [ ] Portal builder on web: template, logo, brand colour, cover photo, sections
-- [ ] The portal builder works at phone size, and its live preview of the store page works inside the Android shell
+- [x] Portal builder on web: template, logo, brand colour, cover photo, sections (steps 7.18 and 7.20: `web/e2e/portal.spec.ts` on the real stack)
+- [ ] The portal builder works at phone size, and its live preview of the store page works inside the Android shell (partial: `web/e2e/phone-portal.spec.ts` runs it at 390 × 844 with no side scroll, 48 px targets and full-screen sheets, the preview included; the Android shell walkthrough waits for the device, as M3.5's to M6's)
 
 ### Delivery
 
-- [ ] Wildcard DNS and TLS for `*.encomendo.com.br` (Cloudflare DNS, Caddy DNS-01 with the Cloudflare module, ADR 0023)
+- [ ] Wildcard DNS and TLS for `*.encomendo.com.br` (Cloudflare DNS, Caddy DNS-01 with the Cloudflare module, ADR 0023) (partial, step 7.14: the Caddy image with the Cloudflare module, the wildcard site and the nginx store server are built and checked by `deploy/caddy/test/run.sh` and `deploy/web/test/run.sh`; the production certificate waits for the user's Cloudflare token and DNS records, and the release workflow edits on branch `feat/m7-deploy-ci` wait for the user's approval)
 
 ### Done when
 
-- [ ] A client places an order with no account, tracks it by link, and later adds it to Minhas encomendas
+- [x] A client places an order with no account, tracks it by link, and later adds it to Minhas encomendas (step 7.20: on the real stack at desktop and 390 × 844, with the sinal recorded in the admin between, and no supplier, cost, margin or "Pode atrasar" in any store or `/me` answer)
 
 **Answered (ADR 0023):** the store page is a Vite SPA, and the server fills in each store's title, description and Open Graph tags. A store page is only `{slug}.encomendo.com.br`, with no custom domains in v1. Google sign-in ships with the email code.
 
