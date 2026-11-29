@@ -1,0 +1,8 @@
+# Findings gitleaks may skip, one fingerprint (commit:file:rule:line) per
+# line. Each is a reviewed false positive; the allowlist in .gitleaks.toml
+# stays limited to the two development keys.
+
+# A made-up UUID used as the test store's PIX key in the real-stack specs.
+# A store's PIX key is shown to every client who orders; it is not a secret.
+# The line carries `gitleaks:allow` from the next commit on.
+6ed40cc72bc6bc887866764afc0e6a1855c827f4:web/e2e/m7-support.ts:generic-api-key:76
