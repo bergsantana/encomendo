@@ -16,8 +16,7 @@
 //     alert, expected date, check, address, contact or customer, at any
 //     depth (docs/architecture.md section 2, rule 7).
 //
-// The order's answer has no PIX key and no wa.me link of the store: the
-// client views carry neither, and 0021 gives a client scope no read of the
-// store's PIX key or WhatsApp number. Adding them needs a migration (see the
-// hand-offs of step 7.9).
+// The order's answer carries the store's PIX key while the sinal is due and
+// the order is not cancelled, and the store's WhatsApp number, for the
+// account's own orders only: 0022 adds them to the client_orders view.
 package clientarea

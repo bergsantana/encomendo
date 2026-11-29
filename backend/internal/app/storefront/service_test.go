@@ -130,8 +130,33 @@ func TestPage_NoWhatsAppNoLink(t *testing.T) {
 func TestPage_NoTenant(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	if _, err := r.svc.Page(context.Background()); !errors.Is(err, authz.ErrTenantRequired) {
-		t.Errorf("err = %v, want ErrTenantRequired", err)
+	if _, err := r.svc.Page(context.Background()); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("err = %v, want ErrNotStore", err)
+	}
+}
+
+// Every store page read refuses a scope that isn't the store page's, even
+// though its data is public: a staff or unmarked tenant scope never reads the
+// store page (security review of 7.9). Head answers Encomendo's own tags.
+func TestReads_StoreScopeOnly(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	unmarked := appshared.WithScope(context.Background(), appshared.Scope{TenantID: r.tenant})
+	if _, err := r.svc.Page(unmarked); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("Page = %v", err)
+	}
+	if _, err := r.svc.Catalog(unmarked, shared.AttributeValueID{}); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("Catalog = %v", err)
+	}
+	if _, err := r.svc.Kit(unmarked, shared.KitID{}); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("Kit = %v", err)
+	}
+	if _, err := r.svc.Photo(unmarked, shared.PhotoID{}); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("Photo = %v", err)
+	}
+	head, err := r.svc.Head(unmarked)
+	if err != nil || !head.Default {
+		t.Errorf("Head = %+v, %v; want the default tags", head, err)
 	}
 }
 

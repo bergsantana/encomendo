@@ -3,10 +3,10 @@ package storefront
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -87,7 +87,14 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 	if p.Replayed || p.ContactEmail == "" || p.TrackingURL == "" {
 		return false
 	}
-	allowed, err := s.d.Limiter.Allow(ctx, strings.ToLower(p.ContactEmail))
+	recipient, err := identity.ParseEmail(p.ContactEmail)
+	if err != nil {
+		return false
+	}
+	// One canonical form for the limit, the domain's (security review of 7.9).
+	// A "+tag" or Gmail's dots still reach one inbox under several keys; ADR
+	// 0033 accepts that, since the store-page limit per IP still applies.
+	allowed, err := s.d.Limiter.Allow(ctx, recipient.Key())
 	if err != nil {
 		// Fail closed; the limiter's adapter logs its own failure.
 		return false

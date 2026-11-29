@@ -126,10 +126,10 @@ func TestHead_StoreFailureIsReturned(t *testing.T) {
 func TestKitAndPhoto_NoTenant(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	if _, err := r.svc.Kit(context.Background(), shared.KitID{}); !errors.Is(err, authz.ErrTenantRequired) {
+	if _, err := r.svc.Kit(context.Background(), shared.KitID{}); !errors.Is(err, authz.ErrNotStore) {
 		t.Errorf("Kit err = %v", err)
 	}
-	if _, err := r.svc.Photo(context.Background(), shared.PhotoID{}); !errors.Is(err, authz.ErrTenantRequired) {
+	if _, err := r.svc.Photo(context.Background(), shared.PhotoID{}); !errors.Is(err, authz.ErrNotStore) {
 		t.Errorf("Photo err = %v", err)
 	}
 }

@@ -329,6 +329,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - holds only the number, the items, the totals, the PIX key and the tracking link.
 - A mistyped address hands a stranger the link, and the first claim wins. In that case the store unlinks.
 - For a logged-in client the store app fills the email from `/me`, so storefront never reads the identity tables in a store scope.
+- **The residue (security review of 7.9).** The limit counts the email's canonical key, so a `+tag` or Gmail's dots reach one inbox under several keys; the store page's per-IP limit still applies. `confirmationEmail` in the answer also tells whoever typed an address whether that address has had 3 emails this hour from any store; probing uses the allowance up, so the oracle is weak and accepted.
 
 ### Delivery
 

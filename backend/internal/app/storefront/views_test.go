@@ -15,7 +15,7 @@ import (
 
 // forbidden are the words no client-facing field or tag may hold
 // (docs/architecture.md section 2, rule 7).
-var forbidden = []string{"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history"}
+var forbidden = []string{"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history", "customer", "staff", "author", "note"}
 
 // offences lists every field of typ, and of the types it holds, whose name
 // or JSON tag holds a forbidden word.

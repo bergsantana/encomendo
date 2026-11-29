@@ -126,11 +126,14 @@ func TestOrder_NotOwnNotFound(t *testing.T) {
 }
 
 // forbidden are the words no client-facing field may hold.
-var forbidden = []string{"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history"}
+var forbidden = []string{"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history", "customer", "staff", "author", "note"}
 
 func offences(path string, typ reflect.Type, seen map[reflect.Type]bool) []string {
 	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
 		typ = typ.Elem()
+	}
+	if typ.Kind() == reflect.Map {
+		return offences(path, typ.Elem(), seen)
 	}
 	if typ.Kind() != reflect.Struct || seen[typ] || typ == reflect.TypeOf(time.Time{}) {
 		return nil

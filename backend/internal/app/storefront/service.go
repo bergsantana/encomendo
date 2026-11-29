@@ -8,6 +8,7 @@ import (
 
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -48,6 +49,12 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 // name, words, colour, photos and WhatsApp number: the sections, filter and
 // information are dropped here too, whatever the port returned.
 func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
+	// Every store page use case starts here or calls RequireStore itself: a
+	// staff or platform scope never reads the store page, even though its data
+	// is public (security review of 7.9).
+	if _, err := authz.RequireStore(ctx); err != nil {
+		return apportal.PageFacts{}, err
+	}
 	facts, err := s.d.Pages.Page(ctx)
 	if err != nil {
 		return apportal.PageFacts{}, fmt.Errorf("read store page: %w", err)
@@ -111,6 +118,9 @@ func (s *Service) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit
 // published or not; a catalog photo only while it is, because the cached
 // catalog still holds the items of an unpublished page.
 func (s *Service) Photo(ctx context.Context, id shared.PhotoID) (string, error) {
+	if _, err := authz.RequireStore(ctx); err != nil {
+		return "", err
+	}
 	key, err := s.d.Pages.Photo(ctx, id)
 	if err == nil {
 		return key, nil
@@ -133,6 +143,10 @@ func (s *Service) Photo(ctx context.Context, id shared.PhotoID) (string, error) 
 // unknown or unpublished. The address comes from the slug the store resolved
 // to, never from the request's Host.
 func (s *Service) Head(ctx context.Context) (HeadView, error) {
+	if _, err := authz.RequireStore(ctx); err != nil {
+		// No store page scope (an unknown host): Encomendo's own tags.
+		return defaultHead(), nil //nolint:nilerr // the head fragment never fails; nginx includes it in every page (ADR 0033, Meta tags)
+	}
 	facts, err := s.d.Pages.Page(ctx)
 	if isNoStore(err) {
 		return defaultHead(), nil
