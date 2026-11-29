@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { button, closeApps, field, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { couros, motoPecas, noticeFor, serve, toBuyItem } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -31,9 +32,9 @@ function use(backend: Parameters<typeof serve>[0] = {}, ...extra: Parameters<typ
   server.use(...extra, ...handlers)
 }
 
-async function openCompras(path: string, waitFor: string) {
+async function openCompras(path: string, ready: string) {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(waitFor))
+  await waitFor(() => expect(app.wrapper.text()).toContain(ready))
   return app
 }
 
@@ -45,7 +46,7 @@ describe('the message of "Ver mensagem"', () => {
     if (first === undefined) throw new Error('no card')
 
     await button(first, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(first.find('pre').exists()).toBe(true))
+    await waitFor(() => expect(first.find('pre').exists()).toBe(true))
     await button(first, 'Ver mensagem').trigger('click')
 
     expect(first.find('pre').exists()).toBe(false)
@@ -59,7 +60,7 @@ describe('the message of "Ver mensagem"', () => {
 
     await button(first, 'Ver mensagem').trigger('click')
 
-    await vi.waitFor(() => expect(first.get('[role=alert]').text()).toBe('Algum item marcado já não está em A comprar. A lista foi atualizada; confira e envie de novo.'))
+    await waitFor(() => expect(first.get('[role=alert]').text()).toBe('Algum item marcado já não está em A comprar. A lista foi atualizada; confira e envie de novo.'))
   })
 
   it('closes with nothing to show when every box is taken off', async () => {
@@ -68,7 +69,7 @@ describe('the message of "Ver mensagem"', () => {
     const moto = wrapper.findAll('article')[1]
     if (moto === undefined) throw new Error('no card')
     await button(moto, 'Ver mensagem').trigger('click')
-    await vi.waitFor(() => expect(moto.find('pre').exists()).toBe(true))
+    await waitFor(() => expect(moto.find('pre').exists()).toBe(true))
 
     await field(moto, '4× Pastilha de freio').setValue(false)
     await flushPromises()
@@ -112,7 +113,7 @@ describe('reads that fail', () => {
 
     await button(wrapper, 'Couros Paulista').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.'))
+    await waitFor(() => expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.'))
   })
 
   it('says "Nenhum item usa este fornecedor." for a supplier no item uses', async () => {
@@ -121,7 +122,7 @@ describe('reads that fail', () => {
 
     await button(wrapper, 'Couros Paulista').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('Nenhum item usa este fornecedor.'))
+    await waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('Nenhum item usa este fornecedor.'))
   })
 })
 
@@ -137,12 +138,12 @@ describe('Fornecedores paging and search', () => {
     const { wrapper } = await openCompras('/compras?tab=fornecedores', 'Couros Paulista')
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Moto Peças'))
+    await waitFor(() => expect(wrapper.text()).toContain('Moto Peças'))
     expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Carregar mais')
 
     await field(wrapper, 'Buscar fornecedor').setValue('zzz')
     await wrapper.get('form[role=search]').trigger('submit')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Nenhum fornecedor encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum fornecedor encontrado.'))
   })
 
   it('searches after a pause in typing', async () => {
@@ -173,7 +174,7 @@ describe('a pedido de compra opened from another one', () => {
     const { wrapper, router } = await openCompras(`/compras/pedidos/${toBuyItem(1).orderId}`, 'C-0012')
 
     await router.push(`/compras/pedidos/${other}`)
-    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('Pedido de compra C-0009'))
+    await waitFor(() => expect(wrapper.get('h1').text()).toBe('Pedido de compra C-0009'))
   })
 })
 
@@ -192,7 +193,7 @@ describe('a notice resolved while the list was stale', () => {
 
     await button(wrapper, 'Marcar como resolvido').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.text()).not.toContain('O pedido P-0231 foi cancelado.'))
+    await waitFor(() => expect(wrapper.text()).not.toContain('O pedido P-0231 foi cancelado.'))
     expect(reads).toBe(2)
   })
 })

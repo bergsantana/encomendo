@@ -2,13 +2,14 @@ import type { Permission } from '@encomendo/api'
 import { type DOMWrapper, enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { closeApps, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { problem } from '../catalogo/testkit'
 import { type Backend, banco, cadeira, estante, mesa, meId, serve, stateOf } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -32,9 +33,9 @@ function use(backend: Backend = {}, ...extra: Parameters<typeof server.use>) {
   return kit
 }
 
-async function openProducao(path = '/producao', waitFor = 'Mesa de jantar') {
+async function openProducao(path = '/producao', ready = 'Mesa de jantar') {
   const app = await openApp(path)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(waitFor))
+  await waitFor(() => expect(app.wrapper.text()).toContain(ready))
   return app
 }
 
@@ -54,7 +55,7 @@ function action(wrapper: VueWrapper, name: string, item: string) {
 async function press(wrapper: VueWrapper, name: string, item: string) {
   await action(wrapper, name, item).trigger('click')
   await flushPromises()
-  await vi.waitFor(() => expect(wrapper.find('article button[disabled]').exists()).toBe(false))
+  await waitFor(() => expect(wrapper.find('article button[disabled]').exists()).toBe(false))
 }
 
 /** Scope is where a helper looks: the whole app, or one card. */
@@ -78,7 +79,7 @@ describe('the Produção menu entry and route', () => {
     use()
     const { wrapper } = await openApp('/producao')
 
-    await vi.waitFor(() => expect(wrapper.findAll('nav a.menu-link').map((a) => a.text())).toContain('Produção'))
+    await waitFor(() => expect(wrapper.findAll('nav a.menu-link').map((a) => a.text())).toContain('Produção'))
     expect(wrapper.findAll('nav a.menu-link').map((a) => a.text()).slice(0, 5)).toEqual(['Hoje', 'Pedidos', 'Compras', 'Produção', 'Catálogo'])
     expect(link(wrapper, 'Produção').attributes('href')).toBe('/producao')
   })
@@ -207,16 +208,16 @@ describe('Quadro', () => {
     }))
     const { wrapper } = await openApp('/producao')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Carregando a produção…'))
+    await waitFor(() => expect(wrapper.text()).toContain('Carregando a produção…'))
     reading.open()
-    await vi.waitFor(() => expect(wrapper.text()).not.toContain('Carregando a produção…'))
+    await waitFor(() => expect(wrapper.text()).not.toContain('Carregando a produção…'))
   })
 
   it('offers "Tentar de novo" when the read fails', async () => {
     use({}, http.get('*/api/v1/admin/production/board', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openApp('/producao')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain('O servidor não respondeu.'))
     expect(buttonsOf(wrapper)).toContain('Tentar de novo')
   })
 
@@ -226,13 +227,13 @@ describe('Quadro', () => {
     expect(kit.seen.boards.map((query) => query.get('mine'))).toEqual([null])
 
     await wrapper.get('input[type=radio][value=mine]').setValue()
-    await vi.waitFor(() => expect(wrapper.findAll('article')).toHaveLength(1))
+    await waitFor(() => expect(wrapper.findAll('article')).toHaveLength(1))
 
     expect(kit.seen.boards.at(-1)?.get('mine')).toBe('true')
     expect(wrapper.get('article h3').text()).toBe('1× Cadeira')
 
     await wrapper.get('input[type=radio][value=all]').setValue()
-    await vi.waitFor(() => expect(wrapper.findAll('article')).toHaveLength(4))
+    await waitFor(() => expect(wrapper.findAll('article')).toHaveLength(4))
     expect(kit.seen.boards.at(-1)?.get('mine')).toBeNull()
   })
 
@@ -243,7 +244,7 @@ describe('Quadro', () => {
     await router.push({ name: 'hoje' })
     await flushPromises()
     await router.push({ name: 'production' })
-    await vi.waitFor(() => expect(kit.seen.boards).toHaveLength(2))
+    await waitFor(() => expect(kit.seen.boards).toHaveLength(2))
     expect(wrapper.text()).toContain('Mesa de jantar')
   })
 })
@@ -382,7 +383,7 @@ describe('"Com defeito"', () => {
     await flushPromises()
 
     expect(kit.seen.moves).toEqual([{ route: 'finish', id: estante.orderItemId, body: { check: 'defective', note: 'Rachou na lixa', version: 2 } }])
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
     expect(wrapper.get('[role=status]').text()).toBe('Estante voltou para Corte.')
     expect(jobsIn(wrapper, 'Corte')).toContain('1× Estante')
   })
@@ -498,7 +499,7 @@ describe('the responsável', () => {
     await flushPromises()
 
     expect(kit.seen.moves).toEqual([{ route: 'assignee', id: mesa.orderItemId, body: { userId: '0190f3c4-5e1a-7b2c-8d3e-000000006002', version: 0 } }])
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
     expect(wrapper.get('[role=status]').text()).toBe('Bruno Lima é o responsável por Mesa de jantar.')
     expect(plain(card(wrapper, 'Mesa de jantar').text())).toContain('Responsável: Bruno Lima')
   })
@@ -619,7 +620,7 @@ describe('the responsável', () => {
 
     await press(wrapper, 'Escolher responsável', 'Mesa de jantar')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').findAll('ul button').map((b) => plain(b.text()))).toEqual(['Ana SouzaDono', 'Eva MeloFuncionário']))
+    await waitFor(() => expect(wrapper.get('[role=dialog]').findAll('ul button').map((b) => plain(b.text()))).toEqual(['Ana SouzaDono', 'Eva MeloFuncionário']))
     expect(pages).toEqual([null, 'p2'])
   })
 })
@@ -670,19 +671,19 @@ describe('Semanas', () => {
     const { wrapper } = await openProducao()
 
     await wrapper.get('#tab-semanas').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Semana de 30/11/2026'))
+    await waitFor(() => expect(wrapper.text()).toContain('Semana de 30/11/2026'))
     expect(wrapper.get('#tab-semanas').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('fieldset.filter').exists()).toBe(false)
 
     await wrapper.get('#tab-quadro').trigger('click')
-    await vi.waitFor(() => expect(kit.seen.boards).toHaveLength(2))
+    await waitFor(() => expect(kit.seen.boards).toHaveLength(2))
   })
 
   it('offers "Tentar de novo" when the weeks cannot be read', async () => {
     use({}, http.get('*/api/v1/admin/production/weeks', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openApp('/producao?tab=semanas')
 
-    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain('O servidor não respondeu.'))
     expect(buttonsOf(wrapper)).toContain('Tentar de novo')
   })
 
@@ -690,7 +691,7 @@ describe('Semanas', () => {
     use({}, http.get('*/api/v1/admin/production/weeks', () => problem(409, 'production_disabled', 'x')))
     const { wrapper } = await openApp('/producao?tab=semanas')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('A Produção própria está desligada nesta loja.'))
+    await waitFor(() => expect(wrapper.text()).toContain('A Produção própria está desligada nesta loja.'))
   })
 })
 

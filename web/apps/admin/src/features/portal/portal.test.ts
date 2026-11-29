@@ -8,6 +8,7 @@ import { closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { button, group, problem } from '../catalogo/testkit'
 import { type Backend, motoField, motoWords, page, serve } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -29,10 +30,10 @@ function use(backend: Backend = {}, ...extra: Parameters<typeof server.use>) {
   return kit
 }
 
-async function openPortal(waitFor = 'altarpm.encomendo.com.br') {
+async function openPortal(ready = 'altarpm.encomendo.com.br') {
   const app = await openApp('/pagina-da-loja')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(waitFor))
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Prévia: mostra só o que está marcado No portal.'))
+  await waitFor(() => expect(app.wrapper.text()).toContain(ready))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Prévia: mostra só o que está marcado No portal.'))
   return app
 }
 
@@ -123,11 +124,11 @@ describe('the top of the page', () => {
     let fail = true
     use({}, http.get('*/api/v1/admin/portal', () => (fail ? problem(500, 'internal', 'Erro') : HttpResponse.json(page()))))
     const { wrapper } = await openApp('/pagina-da-loja')
-    await vi.waitFor(() => expect(alerts(wrapper).join(' ')).toContain('O servidor não respondeu. Tente de novo em instantes.'))
+    await waitFor(() => expect(alerts(wrapper).join(' ')).toContain('O servidor não respondeu. Tente de novo em instantes.'))
 
     fail = false
     await button(wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('altarpm.encomendo.com.br'))
+    await waitFor(() => expect(wrapper.text()).toContain('altarpm.encomendo.com.br'))
   })
 })
 
@@ -212,7 +213,7 @@ describe('Aparência', () => {
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
     await input.trigger('change')
     await flushPromises()
-    await vi.waitFor(() => expect(wrapper.text()).not.toContain('Enviando a foto…'))
+    await waitFor(() => expect(wrapper.text()).not.toContain('Enviando a foto…'))
   }
 
   it('offers the ten swatches by name with the current one chosen', async () => {
@@ -301,7 +302,7 @@ describe('Seções', () => {
     await tab(wrapper, 'Seções')
 
     // The words of the template reach the builder once the layout has read them.
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O cliente escolhe peça por peça.'))
+    await waitFor(() => expect(wrapper.text()).toContain('O cliente escolhe peça por peça.'))
     expect(wrapper.text()).toContain('Kits montados por você, com preço fechado.')
     expect(wrapper.text()).toContain('Campo para o cliente abrir o pedido pelo link.')
     expect((field(wrapper, 'Acompanhar pedido').element as HTMLInputElement).checked).toBe(true)
@@ -371,7 +372,7 @@ describe('Informações', () => {
     const { wrapper } = await openPortal()
     await tab(wrapper, 'Informações')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('(92) 99123-4567'))
+    await waitFor(() => expect(wrapper.text()).toContain('(92) 99123-4567'))
     expect(link(wrapper, 'Alterar em Configurações').attributes('href')).toBe('/configuracoes')
   })
 
@@ -657,7 +658,7 @@ describe('the preview', () => {
   it('says when it cannot be read, and the form still works', async () => {
     use({}, http.get('*/api/v1/admin/portal/preview', () => problem(500, 'internal', 'Erro')))
     const { wrapper } = await openApp('/pagina-da-loja')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Não foi possível carregar a prévia.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Não foi possível carregar a prévia.'))
 
     await tab(wrapper, 'Pagamento')
     expect(field(wrapper, 'Chave').element).toBeInstanceOf(HTMLInputElement)

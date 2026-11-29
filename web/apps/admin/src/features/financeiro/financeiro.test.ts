@@ -8,6 +8,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate, problem } from '../../testing/fixtures'
 import { brl, encomendaMontagem, orderSummary, prontaEntrega, settingsUsing } from '../../testing/orders'
 import { emptyFinance, todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -107,7 +108,7 @@ const nowIs = (iso: string) => {
 
 async function openFinanceiro() {
   const app = await openApp('/financeiro')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Recebido no período'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Recebido no período'))
   return app
 }
 
@@ -150,7 +151,7 @@ describe('who can open Financeiro', () => {
     server.use(http.get('*/api/v1/admin/finance/summary', () => problem(403, 'forbidden', 'Você não tem permissão para isso.')))
 
     const { wrapper } = await openApp('/financeiro')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
 
     expect(wrapper.get('[role=alert]').text()).toBe('Você não tem permissão para isso.')
     expect(wrapper.text()).not.toContain('Recebido no período')
@@ -269,7 +270,7 @@ describe('the period', () => {
     server.use(http.get('*/api/v1/admin/finance/summary', () => problem(400, 'invalid', 'Confira os campos.')))
 
     await field(wrapper, 'Período').setValue('last_month')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
 
     expect(wrapper.get('[role=alert]').text()).toBe('Confira o período: o início não pode passar do fim, e o período tem no máximo 366 dias.')
     // The figures of the period before never stay under the one that was refused.
@@ -284,7 +285,7 @@ describe('the period', () => {
 
     const to = field(wrapper, 'Até')
     await to.setValue('2026-10-01')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Confira o período'))
+    await waitFor(() => expect(wrapper.text()).toContain('Confira o período'))
 
     const refused = field(wrapper, 'Até')
     expect(refused.attributes('aria-invalid')).toBe('true')
@@ -299,12 +300,12 @@ describe('the period', () => {
     server.use(http.get('*/api/v1/admin/finance/summary', () => new HttpResponse(null, { status: 500 })))
     const to = field(wrapper, 'Até')
     await to.setValue('2026-11-10')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
 
     serve()
     await button(wrapper, 'Tentar de novo').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
+    await waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
     expect((field(wrapper, 'Período').element as HTMLSelectElement).value).toBe('custom')
     expect(seen.summaries).toHaveLength(1)
   })
@@ -326,7 +327,7 @@ describe('the period', () => {
     expect(wrapper.text()).toContain('Carregando o financeiro…')
     expect(wrapper.text()).not.toContain('Recebido no período')
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
+    await waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
   })
 
   it('shows the answer of the last choice when an older one arrives late', async () => {
@@ -561,11 +562,11 @@ describe('the summary', () => {
     )
 
     const { wrapper } = await openApp('/financeiro')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Carregando o financeiro…'))
+    await waitFor(() => expect(wrapper.text()).toContain('Carregando o financeiro…'))
     expect(wrapper.text()).not.toContain('Recebido no período')
 
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
+    await waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
     expect(wrapper.text()).not.toContain('Carregando')
   })
 
@@ -573,13 +574,13 @@ describe('the summary', () => {
     serve()
     server.use(http.get('*/api/v1/admin/finance/summary', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openApp('/financeiro')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
     expect(wrapper.get('[role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.')
 
     serve()
     await button(wrapper, 'Tentar de novo').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
+    await waitFor(() => expect(wrapper.text()).toContain('Recebido no período'))
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 

@@ -4,13 +4,14 @@ import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 
 import App from '../App.vue'
 import { createStoreRouter } from '../router'
 import type { Site } from '../site'
 import { clientSession } from '../api'
 import { clientSessionOf, storeCatalog, storePage } from './fixtures'
+import { waitFor } from './waits'
 
 /** Seen is one request a test server answered. */
 export interface Seen {
@@ -64,7 +65,7 @@ export async function openStore(path: string, site: Site = { kind: 'store', slug
   await router.push(path)
   const wrapper = mount(App, { props: { site }, global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
-  if (site.kind === 'store') await vi.waitFor(() => expect(wrapper.text()).not.toContain('Carregando a loja…'))
+  if (site.kind === 'store') await waitFor(() => expect(wrapper.text()).not.toContain('Carregando a loja…'))
   return { wrapper, router }
 }
 

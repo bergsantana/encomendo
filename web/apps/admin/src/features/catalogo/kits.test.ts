@@ -9,6 +9,7 @@ import { closeApps, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { bancoId, bancos, brl, button, columnHeaders, field, group, guidoes, plain, problem, readOnly, serveEm, settings, summary, writer } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -107,14 +108,14 @@ const signedInAs = (role: 'owner' | 'admin' | 'staff' | 'viewer', permissions: P
 async function openKits(name = 'Kit Scrambler CB 500X') {
   const app = await openApp('/catalogo')
   await button(app.wrapper, 'Kits').trigger('click')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(name))
+  await waitFor(() => expect(app.wrapper.text()).toContain(name))
   return app
 }
 
 /** openKit opens the editor on a kit, reading it from the API. */
 async function openKit(wrapper: VueWrapper, name = 'Kit Scrambler CB 500X') {
   await button(wrapper, name).trigger('click')
-  await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
+  await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(true))
   await flushPromises()
   return wrapper.get('[role=dialog]')
 }
@@ -217,7 +218,7 @@ describe('the Kits table', () => {
     const { wrapper } = await openKits()
 
     await wrapper.get('input[type=checkbox]:not([role=switch])').setValue(true)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Kit antigo'))
+    await waitFor(() => expect(wrapper.text()).toContain('Kit antigo'))
 
     expect(asked).toEqual([null, 'true'])
     expect(wrapper.get('tbody').text()).toContain('Arquivado')
@@ -236,7 +237,7 @@ describe('the Kits table', () => {
     const { wrapper } = await openKits()
 
     await button(wrapper, 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Kit Trail'))
+    await waitFor(() => expect(wrapper.text()).toContain('Kit Trail'))
 
     expect(cursors).toEqual([null, 'c2'])
   })
@@ -812,7 +813,7 @@ describe('kit photos', () => {
     Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
 
     await input.trigger('change')
-    await vi.waitFor(() => expect(drawer.find('img').exists()).toBe(true))
+    await waitFor(() => expect(drawer.find('img').exists()).toBe(true))
 
     expect(uploads).toEqual([{ ownerType: 'kit', ownerId: kitId, contentType: 'image/jpeg' }])
     expect(drawer.get('img').attributes('alt')).toBe('Foto 1')
@@ -848,7 +849,7 @@ describe('when a read fails', () => {
     expect(app.wrapper.text()).not.toContain('Nenhum kit ainda.')
 
     await button(app.wrapper, 'Tentar de novo').trigger('click')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Kit Scrambler CB 500X'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Kit Scrambler CB 500X'))
 
     expect(app.wrapper.find('[role=alert]').exists()).toBe(false)
     expect(app.wrapper.findAll('button').map((b) => b.text())).not.toContain('Tentar de novo')
@@ -860,7 +861,7 @@ describe('when a read fails', () => {
     server.use(http.get('*/api/v1/admin/catalog/categories', () => (++reads <= 2 ? new HttpResponse(null, { status: 500 }) : HttpResponse.json({ items: [bancos, guidoes] }))))
     const app = await openApp('/catalogo')
     await button(app.wrapper, 'Kits').trigger('click')
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('Kit Scrambler CB 500X'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('Kit Scrambler CB 500X'))
     await flushPromises()
 
     expect(app.wrapper.get('[role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.')

@@ -9,6 +9,7 @@ import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, orderAsAdmin, orderAsOwner, orderProblem, prontaEntrega } from '../../testing/orders'
 import { newOrderState, type OrderState, serveOrder } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -47,7 +48,7 @@ async function openOrder(state: OrderState, role: Role = 'owner') {
   serveOrder(server, state)
   vi.spyOn(window, 'open').mockReturnValue(null)
   const app = await openApp(`/pedidos/${state.order.id}`)
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
+  await waitFor(() => expect(app.wrapper.text()).toContain(state.order.number))
   return app
 }
 
@@ -72,7 +73,7 @@ describe('the route', () => {
     server.use(http.get('*/api/v1/admin/orders/:id', () => orderProblem('not_found')))
 
     const { wrapper } = await openApp('/pedidos/inexistente')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedido não encontrado.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido não encontrado.'))
 
     expect(link(wrapper, 'Voltar para Pedidos').attributes('href')).toBe('/pedidos')
     expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
@@ -93,7 +94,7 @@ describe('the route', () => {
 
     expect(wrapper.text()).toContain('Carregando o pedido…')
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0231'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0231'))
   })
 })
 
@@ -224,7 +225,7 @@ describe('the delay banner', () => {
     const { wrapper } = await openOrder(state, 'admin')
 
     await button(wrapper, 'Usar o fornecedor reserva (Couros Sul, 6 dias)').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Banco de couro Scrambler agora vem de Couros Sul. Previsto: 06/12/2026.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Banco de couro Scrambler agora vem de Couros Sul. Previsto: 06/12/2026.'))
 
     expect(state.calls.backup?.[0]?.body).toEqual({ version: 1 })
     expect(wrapper.find('.banner').exists()).toBe(false)
@@ -397,7 +398,7 @@ describe('"Itens"', () => {
 
     await button(wrapper, 'Marcar como pronto').trigger('click')
     await button(wrapper, 'Com defeito').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Painel voltou para Em produção.'))
+    await waitFor(() => expect(wrapper.text()).toContain('Painel voltou para Em produção.'))
 
     expect(state.calls.move?.[0]?.body).toEqual({ to: 'ready', check: 'defective', version: 1 })
   })
@@ -471,7 +472,7 @@ describe('"Próximo status"', () => {
     const { wrapper } = await openOrder(state)
 
     await button(wrapper, 'Mover para Confirmado').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.order .header .enc-status-badge').text()).toBe('Confirmado'))
+    await waitFor(() => expect(wrapper.get('.order .header .enc-status-badge').text()).toBe('Confirmado'))
 
     expect(state.calls.advance?.[0]?.body).toEqual({ to: 'confirmado', version: 1 })
   })
@@ -714,9 +715,9 @@ describe('"Pagamentos"', () => {
     await button(wrapper, 'Registrar pagamento').trigger('click')
 
     await button(wrapper, 'Registrar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('O servidor não respondeu.'))
     await button(wrapper, 'Registrar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
 
     expect(state.calls.payment).toHaveLength(2)
     expect(state.calls.payment?.[1]?.key).toBe(state.calls.payment?.[0]?.key)
@@ -732,16 +733,16 @@ describe('"Pagamentos"', () => {
     const { wrapper } = await openOrder(state)
     await button(wrapper, 'Registrar pagamento').trigger('click')
     await button(wrapper, 'Registrar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('O servidor não respondeu.'))
+    await waitFor(() => expect(wrapper.get('[role=dialog]').text()).toContain('O servidor não respondeu.'))
 
     await field(wrapper, 'Valor').setValue('100,00')
     await button(wrapper, 'Registrar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
     expect(state.calls.payment?.[1]?.key).not.toBe(state.calls.payment?.[0]?.key)
 
     await button(wrapper, 'Registrar pagamento').trigger('click')
     await button(wrapper, 'Registrar').trigger('click')
-    await vi.waitFor(() => expect(state.calls.payment).toHaveLength(3))
+    await waitFor(() => expect(state.calls.payment).toHaveLength(3))
     expect(state.calls.payment?.[2]?.key).not.toBe(state.calls.payment?.[1]?.key)
   })
 
@@ -941,7 +942,7 @@ describe('"Enviar link de acompanhamento"', () => {
     const { wrapper } = await openOrder(state, 'staff')
 
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
-    await vi.waitFor(() => expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=link', '_blank', 'noopener'))
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=link', '_blank', 'noopener'))
 
     expect(state.calls.tracking).toHaveLength(1)
     expect(wrapper.text()).toContain('Cada envio cria um link novo. O link anterior deixa de funcionar.')
@@ -951,7 +952,7 @@ describe('"Enviar link de acompanhamento"', () => {
     const state = asAdmin()
     const { wrapper } = await openOrder(state, 'staff')
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
+    await waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
     vi.mocked(window.open).mockClear()
 
     await button(wrapper.get('.notice'), 'Abrir o WhatsApp').trigger('click')
@@ -971,7 +972,7 @@ describe('"Enviar link de acompanhamento"', () => {
     state.answers.advance = () => HttpResponse.json(state.order)
     const { wrapper } = await openOrder(state, 'staff')
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
+    await waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
     await flushPromises()
 
     await button(wrapper, 'Mover para Confirmado').trigger('click')
@@ -1082,7 +1083,7 @@ describe('"Histórico"', () => {
     const state = asAdmin()
     state.history = entries
     const { wrapper } = await openOrder(state)
-    await vi.waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
 
     const lines = wrapper.findAll('.history li span').map((span) => plain(span.text()))
     expect(lines).toEqual([
@@ -1125,7 +1126,7 @@ describe('"Histórico"', () => {
       { ...move('ready', { check: 'defective' }), itemId: 'painel', itemName: 'Painel' },
     ]
     const { wrapper } = await openOrder(state)
-    await vi.waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
 
     expect(wrapper.findAll('.history li span').map((span) => plain(span.text()))).toEqual([
       'Ana recebeu Banco de couro Scrambler com defeito: Veio riscado',
@@ -1151,10 +1152,10 @@ describe('"Histórico"', () => {
       }),
     )
     const { wrapper } = await openApp(`/pedidos/${orderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Ana cancelou'))
+    await waitFor(() => expect(wrapper.text()).toContain('Ana cancelou'))
 
     await button(wrapper.get('.history'), 'Carregar mais').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Ana enviou o link de acompanhamento'))
+    await waitFor(() => expect(wrapper.text()).toContain('Ana enviou o link de acompanhamento'))
 
     expect(cursors).toEqual([null, 'h2'])
     expect(wrapper.findAll('.history li')).toHaveLength(2)
@@ -1168,7 +1169,7 @@ describe('"Histórico"', () => {
 
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.get('.history').text()).toContain('Ana enviou o link de acompanhamento'))
+    await waitFor(() => expect(wrapper.get('.history').text()).toContain('Ana enviou o link de acompanhamento'))
   })
 })
 
@@ -1184,7 +1185,7 @@ describe('another person changed the order', () => {
     expect(wrapper.get('.alert').text()).toContain('Outra pessoa alterou este pedido. Recarregue para ver a versão atual.')
     state.order = orderAsAdmin(encomendaMontagem, 'confirmado', { version: 2 })
     await button(wrapper, 'Recarregar').trigger('click')
-    await vi.waitFor(() => expect(wrapper.get('.order .header .enc-status-badge').text()).toBe('Confirmado'))
+    await waitFor(() => expect(wrapper.get('.order .header .enc-status-badge').text()).toBe('Confirmado'))
 
     expect(wrapper.find('.alert').exists()).toBe(false)
   })

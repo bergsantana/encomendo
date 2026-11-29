@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { newOrderState, serveOrder } from './features/pedidos/testkit'
 import { closeApps, link, openApp } from './testing/app'
@@ -11,6 +11,7 @@ import { authSession } from './testing/fixtures'
 import { encomendaMontagem, orderAsAdmin, settingsUsing, workflows } from './testing/orders'
 import { todayHandler } from './testing/today'
 import { genericWords, useWordsStore } from './words'
+import { waitFor } from './testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -60,18 +61,18 @@ describe('the store words', () => {
     })
 
     const { wrapper } = await openApp('/configuracoes')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
+    await waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
 
     expect(wrapper.text()).toContain('Dias de Montagem')
     release()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
+    await waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
   })
 
   it('fall back to Genérico for good when they cannot be read', async () => {
     serveWords(() => new HttpResponse(null, { status: 500 }))
 
     const { wrapper } = await openApp('/configuracoes')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
+    await waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
     await flushPromises()
 
     expect(wrapper.text()).toContain('Dias de Montagem')
@@ -83,7 +84,7 @@ describe('the store words', () => {
 
     const { wrapper } = await openApp('/configuracoes')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
+    await waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
     expect(wrapper.text()).not.toContain('Dias de Montagem')
   })
 
@@ -92,9 +93,9 @@ describe('the store words', () => {
     serveOrder(server, newOrderState(orderAsAdmin(encomendaMontagem, 'confirmado')))
 
     const { wrapper } = await openApp(`/pedidos/${orderAsAdmin().id}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('P-0231'))
+    await waitFor(() => expect(wrapper.text()).toContain('P-0231'))
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Instalação: '))
+    await waitFor(() => expect(wrapper.text()).toContain('Instalação: '))
     expect(wrapper.text()).not.toContain('Montagem: ')
   })
 
@@ -102,9 +103,9 @@ describe('the store words', () => {
     const reads = serveWords(() => HttpResponse.json(motos))
 
     const { wrapper } = await openApp('/hoje')
-    await vi.waitFor(() => expect(reads.count).toBe(1))
+    await waitFor(() => expect(reads.count).toBe(1))
     await link(wrapper, 'Configurações').trigger('click')
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
+    await waitFor(() => expect(wrapper.text()).toContain('Dias de Instalação'))
     await link(wrapper, 'Hoje').trigger('click')
     await flushPromises()
 
@@ -116,7 +117,7 @@ describe('the store words', () => {
 
     const { wrapper } = await openApp('/configuracoes')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Dias de Montagem'))
+    await waitFor(() => expect(wrapper.text()).toContain('Dias de Montagem'))
   })
 })
 

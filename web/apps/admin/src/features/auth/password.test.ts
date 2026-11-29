@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { button, closeApps, field, link, openApp, submitForm } from '../../testing/app'
 import { problem } from '../../testing/fixtures'
+import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -68,7 +69,7 @@ describe('forgot password', () => {
     await submitForm(wrapper, { Código: ' 482913 ', 'Nova senha': 'outra-senha-forte' })
 
     expect(body).toEqual({ email: 'ana@altarpm.com.br', code: '482913', password: 'outra-senha-forte' })
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
     await flushPromises()
     expect(wrapper.get('[role=status]').text()).toBe('Senha alterada. Entre com a nova senha.')
   })
@@ -97,7 +98,7 @@ describe('forgot password', () => {
 
     await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte' })
 
-    await vi.waitFor(() => expect(heard).toEqual([{ userId: null, tenantId: null }]))
+    await waitFor(() => expect(heard).toEqual([{ userId: null, tenantId: null }]))
     listener.close()
   })
 
@@ -105,7 +106,7 @@ describe('forgot password', () => {
     server.use(http.post('*/auth/password-reset/confirm', () => new HttpResponse(null, { status: 204 })))
     const { wrapper, router } = await openAtCodeStep()
     await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte' })
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
 
     await router.push('/criar-conta')
     await router.push('/entrar')

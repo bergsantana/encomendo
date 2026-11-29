@@ -8,6 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp, submitForm } from '../../testing/app'
 import { altaRpm, authSession, problem } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 
 // A full page load cannot happen in jsdom; the tests check where it would go.
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
@@ -54,7 +55,7 @@ describe('sign-up', () => {
     await submitForm(wrapper, { Nome: ' Ana Souza ', 'E-mail': ' ana@altarpm.com.br ', Senha: 'segredo-forte' })
 
     expect(body).toEqual({ name: 'Ana Souza', email: 'ana@altarpm.com.br', password: 'segredo-forte' })
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('stores'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('stores'))
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Crie sua loja')
   })
@@ -371,7 +372,7 @@ describe('a suspended store (ADR 0022)', () => {
     const { wrapper, router } = await openApp('/entrar')
 
     await submitForm(wrapper, { 'E-mail': 'ana@altarpm.com.br', Senha: 'segredo-forte' })
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('stores'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('stores'))
     await flushPromises()
 
     expect(hint).toMatchObject({ tenantId: altaRpm.id })

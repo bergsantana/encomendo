@@ -2,12 +2,13 @@ import type { PurchasingToday, Today } from '@encomendo/api'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { button, closeApps, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, orderSummary, prontaEntrega } from '../../testing/orders'
 import { emptyToday, todayHandler } from '../../testing/today'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -64,7 +65,7 @@ const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 async function openHoje(view: Today = busyDay) {
   server.use(todayHandler(view))
   const app = await openApp('/hoje')
-  await vi.waitFor(() => expect(app.wrapper.text()).not.toContain('Carregando'))
+  await waitFor(() => expect(app.wrapper.text()).not.toContain('Carregando'))
   return app
 }
 
@@ -199,7 +200,7 @@ describe('Hoje', () => {
     expect(wrapper.find('a.card').exists()).toBe(false)
 
     release.open()
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedidos ativos'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedidos ativos'))
     expect(wrapper.text()).not.toContain('Carregando')
   })
 
@@ -220,13 +221,13 @@ describe('Hoje', () => {
   it('tells the user when the server fails, and reads again on "Tentar de novo"', async () => {
     server.use(http.get('*/api/v1/admin/today', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openApp('/hoje')
-    await vi.waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
     expect(wrapper.get('[role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.')
 
     server.use(todayHandler(busyDay))
     await button(wrapper, 'Tentar de novo').trigger('click')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Pedidos ativos'))
+    await waitFor(() => expect(wrapper.text()).toContain('Pedidos ativos'))
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 
@@ -305,7 +306,7 @@ describe('Hoje for a role that buys', () => {
     expect(wrapper.findAll('a.entry').slice(0, 4).map((entry) => entry.attributes('href'))).toEqual(['/compras', `/compras/pedidos/${id(502)}`, '/compras', '/compras'])
 
     await link(wrapper, '4 itens para comprar de Couros Paulista.').trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
   })
 
   it('opens Compras from the card', async () => {
@@ -313,7 +314,7 @@ describe('Hoje for a role that buys', () => {
 
     await wrapper.findAll('a.card').at(-1)?.trigger('click')
 
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
   })
 
   it('does not say nothing needs the owner when only purchasing does', async () => {

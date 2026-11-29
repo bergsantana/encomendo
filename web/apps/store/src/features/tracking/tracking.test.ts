@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { button, field, link, openStore, placedOrderKept, problem, say, serveSession, serveStore, settle, signOutEverywhere } from '../../testing/app'
 import { clientSessionOf, money, placedOrder, storeTracking } from '../../testing/fixtures'
+import { waitFor } from '../../testing/waits'
 import { claimIntentMinutes, writeClaimIntent } from './claimIntent'
 
 const server = setupServer()
@@ -255,10 +256,10 @@ describe('Adicionar às minhas encomendas', () => {
     serveSession(server)
     writeClaimIntent('altarpm', '/p/tok_abc123')
     const { wrapper } = await openStore('/p/tok_abc123')
-    await settle()
+    // The claim waits for the session restore and goes over MSW: wait for its result, not a fixed delay.
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido adicionado às suas encomendas.'))
 
     expect(claims).toHaveLength(1)
-    expect(wrapper.text()).toContain('Pedido adicionado às suas encomendas.')
     expect(sessionStorage.getItem('encomendo:store:altarpm:claim-intent')).toBeNull()
     // Focus goes to the way on, so a screen reader and a keyboard both land on the result.
     expect(document.activeElement?.textContent?.trim()).toBe('Ver minhas encomendas')
@@ -268,10 +269,11 @@ describe('Adicionar às minhas encomendas', () => {
     const claims = serveTracking()
     serveSession(server)
     writeClaimIntent('altarpm', '/p/tok_abc123')
-    const { router } = await openStore('/p/tok_abc123')
-    await settle()
+    const { wrapper, router } = await openStore('/p/tok_abc123')
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido adicionado às suas encomendas.'))
     await router.push('/')
     await router.push('/p/tok_abc123')
+    await waitFor(() => expect(button(wrapper, 'Adicionar às minhas encomendas').exists()).toBe(true))
     await settle()
 
     expect(claims).toHaveLength(1)

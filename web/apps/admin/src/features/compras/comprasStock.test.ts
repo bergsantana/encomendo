@@ -9,6 +9,7 @@ import { authSession, problem } from '../../testing/fixtures'
 import { brl } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
 import { couros, newReceiving, receiveLine, savedReceipt, serve, serveReceiving, supplierOrderAnswer, supplierOrderId, toBuyAnswer, toReceiveAnswer } from './testkit'
+import { waitFor } from '../../testing/waits'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -71,7 +72,7 @@ function lineOf(wrapper: Scope, text: string) {
 async function openCompras(toBuy: ToBuy, ...extra: Parameters<typeof server.use>) {
   server.use(todayHandler(), ...extra, ...serve({ toBuy }).handlers)
   const app = await openApp('/compras')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('Couros Paulista'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('Couros Paulista'))
   return app
 }
 
@@ -154,7 +155,7 @@ describe('restock lines in "A comprar"', () => {
 
     await wrapper.get('button[aria-label="Remover 6× Camiseta"]').trigger('click')
     await button(wrapper.get('[role=dialog]'), 'Remover').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
     await flushPromises()
 
     expect(removed).toEqual([id(3001)])
@@ -275,7 +276,7 @@ describe('a pedido de compra with restock lines', () => {
     })
     server.use(todayHandler(), ...serve({ order }).handlers)
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(3)
@@ -310,7 +311,7 @@ describe('a pedido de compra with restock lines', () => {
     const order = supplierOrderAnswer(role === 'owner', { lines: [], restockLines: [line] })
     server.use(todayHandler(), ...serve({ order }).handlers)
     const app = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(app.wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(app.wrapper.text()).toContain('C-0012'))
     return app
   }
 
@@ -373,7 +374,7 @@ describe('a pedido de compra with restock lines', () => {
       }),
     )
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     await button(wrapper, 'Informar prazo').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
@@ -413,7 +414,7 @@ describe('a pedido de compra with restock lines', () => {
   it('shows no restock row when the order has none', async () => {
     server.use(todayHandler(), ...serve({ order: supplierOrderAnswer() }).handlers)
     const { wrapper } = await openApp(`/compras/pedidos/${supplierOrderId}`)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('C-0012'))
+    await waitFor(() => expect(wrapper.text()).toContain('C-0012'))
 
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
   })
@@ -432,7 +433,7 @@ function receiveWithStock(toReceive: ToReceive) {
 
 async function openReceber() {
   const app = await openApp('/compras/receber')
-  await vi.waitFor(() => expect(app.wrapper.text()).toContain('C-0012 · Couros Paulista'))
+  await waitFor(() => expect(app.wrapper.text()).toContain('C-0012 · Couros Paulista'))
   return app
 }
 

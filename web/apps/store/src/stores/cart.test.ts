@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { asOrder, ids, money, placedOrder, quoteOf } from '../testing/fixtures'
 import { problem, type Seen } from '../testing/app'
 import { quoteDelayMs, useCartStore } from './cart'
+import { waitFor } from '../testing/waits'
 
 const server = setupServer()
 
@@ -39,7 +40,7 @@ function serveQuotes(answer: (lines: number) => StoreQuote = () => quoteOf()): S
 /** waitForQuote waits, with the fake timers running, until the cart is no longer asking. */
 async function waitForQuote(): Promise<void> {
   await vi.advanceTimersByTimeAsync(quoteDelayMs)
-  await vi.waitFor(() => expect(useCartStore().quoting).toBe(false))
+  await waitFor(() => expect(useCartStore().quoting).toBe(false))
 }
 
 describe('the quote', () => {
@@ -181,7 +182,7 @@ describe('the tab storage', () => {
     expect(cart.empty).toBe(true)
     await cart.open('altarpm')
     expect(cart.lines).toEqual([{ itemId: ids.item, quantity: 1 }])
-    await vi.waitFor(() => expect(cart.quote).not.toBeNull())
+    await waitFor(() => expect(cart.quote).not.toBeNull())
   })
 
   it('says the price moved when a cart read back from the tab quotes differently', async () => {
