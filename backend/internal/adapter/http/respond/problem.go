@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
@@ -18,11 +20,13 @@ import (
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/production"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -113,6 +117,13 @@ const (
 	CodeGoogleInvalid         = "google_invalid"
 	CodeGoogleEmailUnverified = "google_email_unverified"
 	CodeGoogleNeedsEmailCode  = "google_needs_email_code"
+	CodeStoreNotPublished     = "store_not_published"
+	CodeTrackingNotFound      = "tracking_not_found"
+	CodeNotOnStore            = "not_on_store"
+	CodeStoreQuoteChanged     = "store_quote_changed"
+	CodeClaimedByOther        = "claimed_by_other"
+	CodeNotLinked             = "not_linked"
+	CodeNothingPublished      = "nothing_published"
 )
 
 // StatusClientClosedRequest is the status logged for a request whose client
@@ -148,6 +159,9 @@ type Problem struct {
 	// code went, and the opaque token that finishes the linking.
 	Email      string `json:"email,omitempty"`
 	GoogleLink string `json:"googleLink,omitempty"`
+	// Quote comes with store_quote_changed only: the new total, sinal and
+	// ready-by date, as the store page's quote answers them (dto.StoreQuote).
+	Quote any `json:"quote,omitempty"`
 
 	// retryAfter is the wait a 429 carries in Retry-After, when the error
 	// that caused it knows one.
@@ -201,7 +215,7 @@ func StoreError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 // page's (docs/product/design-document.md, Milestone 7 screens).
 func StoreNotFound(w http.ResponseWriter, r *http.Request) {
 	Write(w, Problem{
-		Status: http.StatusNotFound, Code: CodeStoreNotFound, Title: "Loja não encontrada.", Instance: r.URL.Path,
+		Status: http.StatusNotFound, Code: CodeStoreNotFound, Title: "Loja não encontrada.", Instance: instanceOf(r),
 	})
 }
 
@@ -227,8 +241,26 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Prob
 		// Every 429 carries Retry-After, at least 1 (ADR 0013).
 		setRetryAfter(w, p.retryAfter)
 	}
-	p.Instance = r.URL.Path
+	p.Instance = instanceOf(r)
 	Write(w, p)
+}
+
+// trackingPrefix starts the paths that carry a tracking token.
+const trackingPrefix = "/api/v1/store/track/"
+
+// instanceOf is the problem's instance: the request path, except on the
+// tracking routes, where the path holds the order's secret token and the
+// instance names the route instead, so no error report that records
+// problem bodies ever stores a token (ADR 0033).
+func instanceOf(r *http.Request) string {
+	rest, ok := strings.CutPrefix(r.URL.Path, trackingPrefix)
+	if !ok {
+		return r.URL.Path
+	}
+	if strings.HasSuffix(rest, "/claim") {
+		return trackingPrefix + "{token}/claim"
+	}
+	return trackingPrefix + "{token}"
 }
 
 // RateLimited answers 429 rate_limited after a limit refused the request.
@@ -237,7 +269,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Prob
 func RateLimited(w http.ResponseWriter, r *http.Request, wait time.Duration) {
 	setRetryAfter(w, wait)
 	Write(w, Problem{
-		Status: http.StatusTooManyRequests, Code: CodeRateLimited, Title: "Muitas tentativas.", Instance: r.URL.Path,
+		Status: http.StatusTooManyRequests, Code: CodeRateLimited, Title: "Muitas tentativas.", Instance: instanceOf(r),
 	})
 }
 
@@ -342,7 +374,7 @@ func sentinelFor(err error) Problem {
 	case errors.Is(err, tenancy.ErrWorkflowNotFound):
 		return Problem{Status: http.StatusNotFound, Code: CodeWorkflowNotFound, Title: "Esta lista de status não existe."}
 	case errors.Is(err, shared.ErrNotFound):
-		return Problem{Status: http.StatusNotFound, Code: CodeNotFound, Title: "Não encontrado"}
+		return notFoundFor(err)
 	default:
 		if p, ok := orderRefusalFor(err); ok {
 			return p
@@ -441,6 +473,17 @@ func conflictFor(err error) Problem {
 		p.Status, p.Code, p.Title = http.StatusUnprocessableEntity, CodeIdempotencyKeyReused, "Esta chave já foi usada em outro pedido."
 	case errors.Is(err, appshared.ErrIdempotencyKeyInFlight):
 		p.Title = "Esta ação ainda está sendo feita. Tente de novo em instantes."
+	default:
+		accountConflictFor(err, &p)
+	}
+	return p
+}
+
+// accountConflictFor fills p for the conflicts of customers, accounts and
+// stores, and then those of the store page; it leaves p as it is for any
+// other error.
+func accountConflictFor(err error, p *Problem) {
+	switch {
 	case errors.Is(err, appcustomer.ErrPhoneTaken):
 		p.Code, p.Title = CodePhoneTaken, "Já existe um cliente com este WhatsApp."
 	case errors.Is(err, identity.ErrEmailTaken):
@@ -449,6 +492,43 @@ func conflictFor(err error) Problem {
 		p.Code, p.Title = CodeSlugTaken, "Este link já está em uso. Escolha outro."
 	case errors.Is(err, tenancy.ErrAlreadyMember):
 		p.Code, p.Title = CodeAlreadyMember, "Esta pessoa já faz parte da equipe."
+	default:
+		portalConflictFor(err, p)
+	}
+}
+
+// portalConflictFor fills p for the conflicts of the store page and its
+// portal (ADR 0033), and leaves it as it is for any other error.
+func portalConflictFor(err error, p *Problem) {
+	var changed *apporder.QuoteChangedError
+	switch {
+	case errors.As(err, &changed):
+		p.Code, p.Title = CodeStoreQuoteChanged, "O valor ou a data mudou. Confira o novo pedido."
+		p.Quote = dto.NewStoreQuote(changed.Quote)
+	case errors.Is(err, order.ErrClaimedByOther):
+		p.Code, p.Title = CodeClaimedByOther, "Este pedido já está na conta de outra pessoa. Fale com a loja."
+	case errors.Is(err, order.ErrNotLinked):
+		p.Code, p.Title = CodeNotLinked, "Este pedido não está na conta de nenhum cliente."
+	case errors.Is(err, portal.ErrNothingPublished):
+		p.Code, p.Title = CodeNothingPublished, "Marque ao menos um item ou kit No portal antes de publicar."
+	}
+}
+
+// notFoundFor maps an error matching shared.ErrNotFound: the store page's
+// own refusals have a code each, every other one is not_found.
+func notFoundFor(err error) Problem {
+	p := Problem{Status: http.StatusNotFound, Code: CodeNotFound, Title: "Não encontrado"}
+	var line *appcatalog.NotOnStoreError
+	switch {
+	case errors.Is(err, storefront.ErrNotPublished):
+		p.Code, p.Title = CodeStoreNotPublished, "Loja em preparação."
+	case errors.Is(err, apporder.ErrTrackingNotFound):
+		p.Code, p.Title = CodeTrackingNotFound, "Não encontramos este pedido. Confira o link."
+	case errors.As(err, &line):
+		p.Code, p.Title = CodeNotOnStore, "Este item ou kit não está mais disponível na loja."
+		p.Errors = []FieldIssue{{Field: line.Field(), Message: "Não está mais disponível."}}
+	case errors.Is(err, appcatalog.ErrNotOnStore):
+		p.Code, p.Title = CodeNotOnStore, "Este item ou kit não está mais disponível na loja."
 	}
 	return p
 }
@@ -543,7 +623,7 @@ func invalidFor(err error) Problem {
 			// 10 MB and the three types: what ConfirmPhoto accepts (ADR 0024).
 			Title: "A foto precisa ser JPEG, PNG ou WebP, com até 10 MB.",
 		}
-	case errors.Is(err, catalog.ErrPhotoNotUploaded), errors.Is(err, purchasing.ErrPhotoKey):
+	case errors.Is(err, catalog.ErrPhotoNotUploaded), errors.Is(err, purchasing.ErrPhotoKey), errors.Is(err, portal.ErrInvalidPhotoKey):
 		// A receipt's key that is not this store's is told apart from a
 		// missing upload by no one (docs/api/openapi.yaml, PhotoRefused).
 		return Problem{

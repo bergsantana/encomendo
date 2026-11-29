@@ -275,19 +275,6 @@ func TestRouter_MeRefusesStaffTokens(t *testing.T) {
 	}
 }
 
-// Minhas encomendas is step 7.13's: until then it is not served.
-func TestRouter_MeOrdersNotServedYet(t *testing.T) {
-	t.Parallel()
-
-	for _, path := range []string{"/api/v1/me/orders", "/api/v1/me/orders/01936d1e-8b5a-7c2e-9f3a-000000000001"} {
-		rec := httptest.NewRecorder()
-		clientRouter(t, &clientReached{}, &countingLimiter{}, true).ServeHTTP(rec, clientRequest(http.MethodGet, path, storeHost, "", "client"))
-		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s = %d, want 404 until 7.13", path, rec.Code)
-		}
-	}
-}
-
 func TestNewRouter_RefusesClientRoutesWithoutTheirGuards(t *testing.T) {
 	t.Parallel()
 

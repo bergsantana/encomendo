@@ -303,7 +303,7 @@ The store page is the first scope anyone on the internet gets, for any store the
   - needs at least one published item or kit;
   - an unpublished store answers only `GET /store/page` (`published: false`);
   - tracking, claims and branding photos work whether published or not, because staff orders already carry tracking links since M4.
-  - A suspended store (ADR 0022) answers `404 store_not_found` on every store route but tracking.
+  - A suspended store (ADR 0022) answers `404 store_not_found` on every store route but tracking and its claim (following an order placed is never cut by a suspension).
 
 ### Photos
 
@@ -345,9 +345,9 @@ The store page is the first scope anyone on the internet gets, for any store the
 
 | Rule | Kind | Limit |
 | --- | --- | --- |
-| `store-page` (page, catalog, kit, head) | ip | 600 / 10 min |
+| `store-page` (page, catalog, kit, photos, head) | ip | 600 / 10 min |
 | `store-quote` | ip | 120 / 10 min |
-| `store-order` | ip, phone | 10 / h, 5 / h |
+| `store-order` | ip, phone (counted per store) | 10 / h, 5 / h |
 | `store-tracking` | ip | 120 / 10 min |
 | `store-claim` | user (client account) | 20 / 10 min |
 | `store-confirmation-email` | recipient email | 3 / h |

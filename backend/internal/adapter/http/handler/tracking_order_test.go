@@ -43,9 +43,9 @@ func trackingOrder(t *testing.T) *order.Order {
 }
 
 // clientViewOf is the client's view of o, built from its client read model
-// as the store page and the client area build it. The deprecated
-// TrackingOrder requires a date, which ClientOrder (step 7.13) leaves out
-// before the sinal, so the promise stands in for it here.
+// as the store page and the client area build it. A date the view leaves
+// out before the sinal is filled with the promise, so the walk covers that
+// key too.
 func clientViewOf(t *testing.T, o *order.Order) apporder.ClientOrderView {
 	t.Helper()
 	rec, err := fake.ClientRecordOf(o.Record(), o.Workflow(), apporder.ClientStore{Name: "Alta RPM", Slug: "altarpm"})
@@ -65,12 +65,12 @@ func clientViewOf(t *testing.T, o *order.Order) apporder.ClientOrderView {
 
 // The client's view of an order has no key that names a supplier, a cost, a
 // margin, an alert, a staff name, the history or a forecast date, at any
-// depth, and it fits the contract's closed TrackingOrder schema.
-func TestTrackingOrder_HasNoInternalField(t *testing.T) {
+// depth, and it fits the contract's closed ClientOrder schema.
+func TestClientOrder_HasNoInternalField(t *testing.T) {
 	t.Parallel()
 
 	view := clientViewOf(t, trackingOrder(t))
-	raw, err := json.Marshal(dto.NewTrackingOrder(view))
+	raw, err := json.Marshal(dto.StoreOrigins{}.NewClientOrder(view))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestTrackingOrder_HasNoInternalField(t *testing.T) {
 		keys++
 		for _, refused := range refuseList {
 			if strings.Contains(strings.ToLower(key), refused) {
-				t.Errorf("TrackingOrder has %q at %s", key, path)
+				t.Errorf("ClientOrder has %q at %s", key, path)
 			}
 		}
 	})
@@ -97,9 +97,9 @@ func TestTrackingOrder_HasNoInternalField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := doc.Components.Schemas["TrackingOrder"]
+	schema := doc.Components.Schemas["ClientOrder"]
 	if schema == nil {
-		t.Fatal("the contract has no TrackingOrder schema")
+		t.Fatal("the contract has no ClientOrder schema")
 	}
 	if err := schema.Value.VisitJSON(decoded); err != nil {
 		t.Errorf("the client's view breaks the contract's closed schema: %v\n%s", err, raw)

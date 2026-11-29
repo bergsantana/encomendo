@@ -17,6 +17,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
 	apihttp "github.com/bergsantana/encomendo/backend/internal/adapter/http"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
@@ -26,13 +27,16 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/storage"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appclientarea "github.com/bergsantana/encomendo/backend/internal/app/clientarea"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	appstorefront "github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	appsupplier "github.com/bergsantana/encomendo/backend/internal/app/supplier"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	appworkflow "github.com/bergsantana/encomendo/backend/internal/app/workflow"
@@ -116,6 +120,10 @@ type services struct {
 	purchasing *apppurchasing.Service
 	inventory  *appinventory.Service
 	production *appproduction.Service
+	portal     *apportal.Service
+	storefront *appstorefront.Service
+	clientarea *appclientarea.Service
+	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
 	pseudonyms ratelimit.Pseudonyms
@@ -154,12 +162,24 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
+	// A store page host's store is found with no scope set, then kept for a
+	// minute (ADR 0033).
+	stores, err := middleware.NewCachedStores(
+		postgres.NewStoreResolver(postgres.NewTxManager(w.db), postgres.NewTenants()), redis.NewCache(w.cache, log), log)
+	if err != nil {
+		return nil, err
+	}
+	storefront, err := middleware.NewStorefront(stores, hosts, log)
+	if err != nil {
+		return nil, err
+	}
 	return apihttp.NewRouter(log, h, apihttp.RouterOptions{
 		HSTS: cfg.HTTP.HSTS, AuthGuard: guard, RateLimits: ipLimits,
 		Authn:       middleware.NewAuthn(svc.tokens, redis.NewDenylist(w.cache, log), log),
 		Stores:      svc.tenancy,
 		ClientGuard: middleware.CrossOriginSelf(hosts, log),
 		ContaGuard:  middleware.CrossOriginConta(hosts, log),
+		Storefront:  storefront,
 	})
 }
 
@@ -217,7 +237,33 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	if orderH.ClientAuth, orderH.Me, err = buildClientHandlers(cfg, log, svc); err != nil {
 		return apihttp.Handlers{}, err
 	}
+	if err = buildStoreHandlers(cfg, log, svc, &orderH); err != nil {
+		return apihttp.Handlers{}, err
+	}
 	return orderH, nil
+}
+
+// buildStoreHandlers builds the store page, Minhas encomendas and the page
+// builder (ADR 0033). The logo of an order in the client area is read from
+// its store's own host, and the wa.me links go through the one builder.
+func buildStoreHandlers(cfg config.Config, log *slog.Logger, svc services, h *apihttp.Handlers) error {
+	var err error
+	origins := dto.StoreOrigins{Template: cfg.Origins.StoreTemplate}
+	links := notify.NewWhatsAppLinks()
+	if h.Store, err = handler.NewStore(handler.StoreDeps{
+		UseCases: svc.storefront, Limiter: svc.limiter, Pseudonyms: svc.pseudonyms, Photos: svc.photos, Log: log,
+	}); err != nil {
+		return err
+	}
+	if h.ClientOrders, err = handler.NewClientOrders(handler.ClientOrdersDeps{
+		UseCases: svc.clientarea, Links: links, Origins: origins, Log: log,
+	}); err != nil {
+		return err
+	}
+	h.Portal, err = handler.NewPortal(handler.PortalDeps{
+		UseCases: svc.portal, Pages: svc.portal, Catalog: svc.catalog, Links: links, Limiter: svc.limiter, Origins: origins, Log: log,
+	})
+	return err
 }
 
 // buildClientHandlers builds client sign-in and the client account (ADR
@@ -261,20 +307,26 @@ func buildOrderHandlers(log *slog.Logger, svc services) (apihttp.Handlers, error
 	return h, err
 }
 
-func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (services, error) {
+// buildTokens builds the access tokens and the password hasher.
+func buildTokens(cfg config.Config, log *slog.Logger, clock appshared.Clock) (*auth.AccessTokens, *auth.Hasher, error) {
 	keys, err := auth.LoadKeys(cfg.Auth.SigningSeed, cfg.Auth.VerifySeeds, cfg.Env.IsLocal())
 	if err != nil {
-		return services{}, err
+		return nil, nil, err
 	}
 	// The kids are safe to show, and tell which keys an instance runs with
 	// during a rotation (ADR 0019).
 	log.Info("access token keys", "signing_kid", keys.KID(), "kids", keys.KIDs())
-	clock, ids, secrets := system.NewClock(), system.NewIDs(), auth.NewSecrets()
 	tokens, err := auth.NewAccessTokens(keys, cfg.Auth.Issuer, clock)
 	if err != nil {
-		return services{}, err
+		return nil, nil, err
 	}
 	hasher, err := auth.NewHasher(auth.DefaultArgon2Params(), auth.DefaultMaxConcurrentHashes, auth.DefaultMaxHashWait)
+	return tokens, hasher, err
+}
+
+func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (services, error) {
+	clock, ids, secrets := system.NewClock(), system.NewIDs(), auth.NewSecrets()
+	tokens, hasher, err := buildTokens(cfg, log, clock)
 	if err != nil {
 		return services{}, err
 	}
@@ -317,10 +369,59 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	if err != nil {
 		return services{}, err
 	}
+	store, err := buildStore(cfg, base, storeContexts{
+		tenancy: tenancySvc, catalog: catalog, workflows: workflows, orders: orders, photos: photos, mail: w.mail, limits: l,
+	})
+	if err != nil {
+		return services{}, err
+	}
 	return services{
 		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
+		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos,
 	}, nil
+}
+
+// storeContexts are the services the store page stands on, through inproc
+// ports: it depends on them, and none of them on it (ADR 0033).
+type storeContexts struct {
+	tenancy   *apptenancy.Service
+	catalog   *appcatalog.Service
+	workflows *appworkflow.Service
+	orders    *apporder.Service
+	photos    *storage.S3
+	mail      *notify.SMTP
+	limits    limits
+}
+
+// storeSide is the portal, the store page and Minhas encomendas.
+type storeSide struct {
+	portal     *apportal.Service
+	storefront *appstorefront.Service
+	clientarea *appclientarea.Service
+}
+
+// buildStore wires the portal, the store page and Minhas encomendas. The
+// portal is built first: the store page reads it, and it never reads the
+// store page. The confirmation email goes out through the SMTP adapter, off
+// the request path, with a per-recipient limit that fails closed; the store
+// page's wa.me links use the one builder (ADR 0033).
+func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, error) {
+	portal := apportal.NewService(apportal.Deps{
+		Repo: postgres.NewStorefronts(), Catalog: inproc.NewPortalCatalog(c.catalog), Tenancy: inproc.NewPortalTenancy(c.tenancy),
+		Workflows: inproc.NewPortalWorkflows(c.workflows), Photos: storage.NewPortalStore(c.photos),
+		Cache: base.cache, Tx: base.tx, Clock: base.clock, IDs: base.ids, Events: postgres.NewOutbox(),
+	})
+	confirmations, err := redis.NewConfirmationLimiter(c.limits.limiter, c.limits.pseudonyms)
+	if err != nil {
+		return storeSide{}, err
+	}
+	store := appstorefront.NewService(appstorefront.Deps{
+		Pages: inproc.NewStorefrontPages(portal), Catalog: inproc.NewStorefrontCatalog(c.catalog),
+		Orders: inproc.NewStorefrontOrders(c.orders.Storefront()), Store: c.tenancy, Confirmations: c.mail,
+		Links: notify.NewWhatsAppLinks(), Limiter: confirmations, BaseDomain: cfg.Origins.BaseDomain,
+	})
+	return storeSide{portal: portal, storefront: store, clientarea: appclientarea.NewService(inproc.NewClientAreaOrders(c.orders))}, nil
 }
 
 // buildIdentity builds staff sign-in and client sign-in on the same ports.
@@ -398,7 +499,7 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 	}
 	return apporder.NewService(apporder.Deps{
 		Repo: postgres.NewOrders(base.ids), Catalog: inproc.NewOrderCatalog(c.catalog),
-		Customers: inproc.NewOrderCustomers(c.customers), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
+		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers()), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids,

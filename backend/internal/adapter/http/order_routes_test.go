@@ -140,6 +140,10 @@ func (u orderReached) SendTrackingLink(context.Context, shared.OrderID) (apporde
 	return apporder.LinkView{}, u.hit()
 }
 
+func (u orderReached) UnlinkClient(context.Context, apporder.VersionInput) (apporder.UnlinkedView, error) {
+	return apporder.UnlinkedView{}, u.hit()
+}
+
 func (u orderReached) Cancel(context.Context, apporder.CancelInput) (apporder.View, error) {
 	return apporder.View{}, u.hit()
 }
@@ -237,6 +241,7 @@ func orderHandlers(t *testing.T, n *int) Handlers {
 	if h.Production, err = handler.NewProduction(handler.ProductionDeps{UseCases: productionReached{n: n}, Log: log}); err != nil {
 		t.Fatal(err)
 	}
+	h.Portal = portalHandler(t, n)
 	return h
 }
 

@@ -438,11 +438,11 @@ func TestPurchasingDTOs_NotInClientTypes(t *testing.T) {
 		dto.ReceiptEntry{}, dto.BackToBuy{}, dto.Receipt{}, dto.Notice{}, dto.OrderPurchaseToBuy{}, dto.OrderPurchaseLine{},
 		dto.ToSendNeed{}, dto.NoPromisedDateNeed{}, dto.NotifySupplierNeed{}, dto.PurchasingToday{}, dto.SupplierItemUse{}, dto.PurchaseChoice{},
 	}
-	clientTypes := []any{dto.TrackingOrder{}}
+	clientTypes := []any{dto.ClientOrder{}}
 	for _, c := range clientTypes {
 		seen := map[reflect.Type]bool{}
 		reachable(reflect.TypeOf(c), seen)
-		if !seen[reflect.TypeOf(dto.TrackingItem{})] {
+		if !seen[reflect.TypeOf(dto.ClientItem{})] {
 			t.Fatalf("the walk from %T did not reach its items, so it proves nothing: %v", c, seen)
 		}
 		for _, p := range purchasingTypes {

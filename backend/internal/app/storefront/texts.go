@@ -79,13 +79,13 @@ func receiptText(number string, deposit shared.Money, hasPix bool) string {
 	return text
 }
 
-// trackingText is the text of "Falar com a loja" on a tracked order.
-func trackingText(number string) string {
+// TrackingText is the text of "Falar com a loja" on a tracked order.
+func TrackingText(number string) string {
 	return fmt.Sprintf("Olá! Sobre o pedido %s.", number)
 }
 
-// storeText is the text of "Falar com a loja" in the header of the page.
-const storeText = "Olá! Vim pela página da loja."
+// StoreText is the text of "Falar com a loja" in the header of the page.
+const StoreText = "Olá! Vim pela página da loja."
 
 // pixKindLabel names a key's type for people.
 func pixKindLabel(k portal.PixKind) string {

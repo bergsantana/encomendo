@@ -19,6 +19,8 @@ import (
 const specPath = "../../../../../docs/api/openapi.yaml"
 
 var loadSpec = sync.OnceValues(func() (routers.Router, error) {
+	// The head fragment is text/html: read it as the plain text it is.
+	openapi3filter.RegisterBodyDecoder("text/html", openapi3filter.FileBodyDecoder)
 	doc, err := openapi3.NewLoader().LoadFromFile(specPath)
 	if err != nil {
 		return nil, err

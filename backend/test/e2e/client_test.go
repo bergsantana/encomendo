@@ -216,25 +216,39 @@ func TestTokens_EveryClientRouteRefusesABadToken(t *testing.T) {
 		"forged":      "not.a.token",
 		"unknown kid": badTokens(t)["unknown kid"],
 	}
+	// The store page's routes are called on a store's host, with its own
+	// Origin: the claim needs a store that exists.
+	slug := unique("loja")
+	owner := signUp(t, "Dona Isolamento")
+	must(t, call(t, "POST", "/api/v1/admin/tenants", map[string]any{"name": "Loja Isolamento", "slug": slug}, owner.access), 201, "create store")
+	send := func(op operation, token string) answer {
+		if strings.HasPrefix(op.path, "/api/v1/store/") {
+			got, _ := siteCall(t, op.method, slug, op.url, op.body, token, "http://"+slug+".localhost", nil)
+			return got
+		}
+		got, _ := clientCall(t, op.method, op.url, op.body, token)
+		return got
+	}
 	served := 0
 	for _, op := range clientBearerOperations(t) {
 		t.Run(op.method+" "+op.path, func(t *testing.T) {
 			if op.unserved != "" {
-				if got, _ := clientCall(t, op.method, op.url, op.body, bad["expired"]); got.Status != 404 {
+				if got := send(op, bad["expired"]); got.Status != 404 {
 					t.Errorf("marked x-unserved (%s) but answered %d %v: serve it fully and remove the mark", op.unserved, got.Status, got.Body)
 				}
 				return
 			}
 			served++
 			for name, token := range bad {
-				if got, _ := clientCall(t, op.method, op.url, op.body, token); got.Status != 401 || got.str("code") != "unauthenticated" {
+				if got := send(op, token); got.Status != 401 || got.str("code") != "unauthenticated" {
 					t.Errorf("with a %s token = %d %v, want 401 unauthenticated", name, got.Status, got.Body)
 				}
 			}
 		})
 	}
-	if served < 2 {
-		t.Errorf("%d served client operations, want at least GET and PUT /api/v1/me", served)
+	// GET and PUT /api/v1/me, Minhas encomendas' two reads and the claim.
+	if served < 5 {
+		t.Errorf("%d served client operations, want at least the five of /me, /me/orders and the claim", served)
 	}
 }
 

@@ -198,9 +198,29 @@ type Order struct {
 	Editable            order.Editability    `json:"editable"`
 	CancelReason        string               `json:"cancelReason,omitempty"`
 	CreatedAt           time.Time            `json:"createdAt"`
+	Origin              order.Origin         `json:"origin"`
+	Contact             *PlacedContact       `json:"contact,omitempty"`
+	ClientLinked        bool                 `json:"clientLinked"`
+	SourcingPending     bool                 `json:"sourcingPending"`
 	Cost                *Owned[shared.Money] `json:"cost,omitempty"`
 	Margin              *Owned[Margin]       `json:"margin,omitempty"`
 	Version             int                  `json:"version"`
+}
+
+// PlacedContact is the PlacedContact schema: what the client typed on the
+// store page, for staff. It is a staff type: the client area has none.
+type PlacedContact struct {
+	Name                string `json:"name"`
+	Email               string `json:"email,omitempty"`
+	Note                string `json:"note,omitempty"`
+	DiffersFromCustomer bool   `json:"differsFromCustomer"`
+}
+
+func newPlacedContact(c *apporder.ContactView) *PlacedContact {
+	if c == nil {
+		return nil
+	}
+	return &PlacedContact{Name: c.Name, Email: c.Email, Note: c.Note, DiffersFromCustomer: c.DiffersFromCustomer}
 }
 
 // NewOrder maps an order for a caller; sees is whether the caller is the
@@ -219,6 +239,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		DeliveryDateChanged: v.DateByHand, ArrivalLimit: v.ArrivalLimit,
 		AssemblyDays: v.Terms.AssemblyDays, SafetyMarginDays: v.Terms.SafetyMarginDays,
 		Editable: v.Editable, CancelReason: v.CancelReason, CreatedAt: v.CreatedAt.UTC(), Version: v.Version,
+		Origin: v.Origin, Contact: newPlacedContact(v.Contact), ClientLinked: v.ClientLinked, SourcingPending: v.SourcingPending,
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),
 	}
 	for _, l := range v.Lines {
@@ -311,6 +332,19 @@ func NewTrackingLink(v apporder.LinkView) TrackingLink {
 	return TrackingLink{TrackingURL: v.TrackingURL, WhatsAppURL: v.WhatsAppURL}
 }
 
+// UnlinkedOrder is the UnlinkedOrder schema: the order out of its client's
+// account, with its new tracking link and the wa.me message that sends it.
+type UnlinkedOrder struct {
+	Order       Order  `json:"order"`
+	TrackingURL string `json:"trackingUrl"`
+	WhatsAppURL string `json:"whatsappUrl"`
+}
+
+// NewUnlinkedOrder maps the answer of POST .../unlink-client.
+func NewUnlinkedOrder(v apporder.UnlinkedView, sees bool) UnlinkedOrder {
+	return UnlinkedOrder{Order: NewOrder(v.Order, sees), TrackingURL: v.TrackingURL, WhatsAppURL: v.WhatsAppURL}
+}
+
 // Quote is the Quote schema: prices, deposit and dates, computed by the
 // server.
 type Quote struct {
@@ -388,6 +422,7 @@ type OrderSummary struct {
 	Total        shared.Money     `json:"total"`
 	BalanceDue   shared.Money     `json:"balanceDue"`
 	Alerts       []Alert          `json:"alerts"`
+	Origin       order.Origin     `json:"origin"`
 }
 
 // SummaryCustomer is the customer of a list line: no phone.
@@ -409,6 +444,7 @@ func NewOrderSummary(s apporder.SummaryView) OrderSummary {
 		Status:     orderStatus(s.Status.Key, s.Status.Label, s.Status.ClientLabel, s.Status.Phase),
 		ItemsReady: s.ItemsReady, ItemsTotal: s.ItemsTotal, DeliveryDate: s.DeliveryDate,
 		Total: s.Total, BalanceDue: s.BalanceDue, Alerts: make([]Alert, 0, len(s.Alerts)),
+		Origin: s.Origin,
 	}
 	for _, a := range s.Alerts {
 		out.Alerts = append(out.Alerts, Alert{Kind: string(a.Kind), ItemID: a.Item})

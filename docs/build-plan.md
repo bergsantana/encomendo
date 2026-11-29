@@ -27,9 +27,9 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 4 | Customers, orders and deadlines | 17 | 17 | Done: the backend is built and served (#77 to #82, #84, #85), every web screen is built (#83, #86), and the order flow runs against the real stack at desktop and phone size; only the Android shell walkthrough is pending, on a physical phone |
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
-| 7 | Store page | 3 | 13 | In progress: steps 7.1–7.6, 7.10 and 7.12 built (client sign-in and `/api/v1/me` served), ADR 0033, the code design and the M7 wording (`docs/plans/m7-store-page.md`) |
+| 7 | Store page | 7 | 13 | In progress: the whole backend is built and served (steps 7.1–7.13: the store page, tracking, the claim, Minhas encomendas and the portal routes, checked by the API e2e); the store app, the builder, the deploy and the real-stack checks remain (`docs/plans/m7-store-page.md`) |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **99** | **128** | **about 77%** (77.3%) |
+|   | **All milestones** | **103** | **128** | **about 80%** (80.5%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -295,11 +295,11 @@ Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/
 
 - [x] `domain/portal`: storefront, template, branding, sections, subdomain (reserved words blocked) (steps 7.2–7.3: `domain/portal`; the slug and its reserved words stay in `domain/tenancy`, now with the hosts M7 uses, and 0021 refuses them in SQL too)
 - [x] Portal migration with the niche template seed (templates are data) (step 7.5: `0020_portal`, with `storefronts`; `0021_store_orders` holds the store page fence, the store functions and the client views)
-- [ ] `app/portal` and `app/storefront`: catalog, kits, Monte o seu preview (price, deposit and date calculated by the backend), place order, track by token
+- [x] `app/portal` and `app/storefront`: catalog, kits, Monte o seu preview (price, deposit and date calculated by the backend), place order, track by token (steps 7.7–7.9 and 7.13: the use cases, and the `/api/v1/store/*` and `/api/v1/admin/portal/*` routes that serve them, with the confirmation email and the head fragment)
 - [x] `adapter/http/middleware/storefront.go`: tenant from the Host subdomain, and a test that store page routes attach client principals only, so a staff token on a store page route is never taken for one (security review of steps 3.4 and 3.7) (step 7.12: `Storefront`, `OptionalClient` and `CrossOriginSelf` with their tests; the store page routes mount them in 7.13)
-- [ ] Client accounts: email code and Google sign-in (`adapter/auth/email_code.go`, `google.go`), `app/clientarea`, `/api/v1/me/*`, SMTP notifier
-- [ ] Client-visibility tests across the whole store page, tracking and client area surface
-- [ ] Serve photos publicly for published items and kits: stable public URLs or short-lived signed ones the store page can cache (milestone 3 signs URLs per admin caller only, ADR 0027), with a test that an unpublished or archived item's photos never leave the admin routes
+- [x] Client accounts: email code and Google sign-in (`adapter/auth/email_code.go`, `google.go`), `app/clientarea`, `/api/v1/me/*`, SMTP notifier (steps 7.6, 7.10, 7.12 and 7.13: sign-in and `/me` since 7.12, Minhas encomendas, `GET /api/v1/me/orders` and `/{orderId}`, and the claim since 7.13)
+- [x] Client-visibility tests across the whole store page, tracking and client area surface (step 7.13: `TestStoreDTOs_NoInternalFields`, `TestStoreResponses_AgainstOpenAPI`, `TestStoreSurface_RealServicesWithFakes` and `TestStoreHead_Escapes`, with the contract check on every operation)
+- [x] Serve photos publicly for published items and kits: stable public URLs or short-lived signed ones the store page can cache (milestone 3 signs URLs per admin caller only, ADR 0027), with a test that an unpublished or archived item's photos never leave the admin routes (step 7.13: `GET /api/v1/store/photos/{photoId}` redirects to a one-hour signed read, `Cache-Control: public, max-age=600`; `TestStorePhoto_OnlyPublished` and the handler tests)
 
 ### Web: store app
 

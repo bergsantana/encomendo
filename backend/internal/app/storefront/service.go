@@ -42,7 +42,7 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 	if err != nil {
 		return PageView{}, err
 	}
-	return PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, storeText)}, nil
+	return PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, StoreText)}, nil
 }
 
 // facts reads the page's settings. An unpublished page carries only its

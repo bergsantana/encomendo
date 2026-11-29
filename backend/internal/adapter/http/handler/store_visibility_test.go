@@ -1,0 +1,154 @@
+package handler_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
+)
+
+// clientRefused are the words no field of a store page, tracking or client
+// area answer may be named or tagged with, matched as lower-case substrings
+// so costCents, supplierId and safetyMarginDays fail too (docs/product/
+// design-document.md, System rules; code design 5.4).
+var clientRefused = []string{
+	"cost", "margin", "supplier", "alert", "atrisk", "expected", "safety", "assembly", "checkresult", "history", "createdby",
+}
+
+// allowedClientNames are the few names that hold a refused word for a
+// legitimate reason, by the type that has them. StoreWords.Assembly is the
+// niche's own word for the step ("Montagem", "Instalação"), which the store
+// page shows; it is a label, not the store's assembly days.
+var allowedClientNames = map[string]bool{"StoreWords.assembly": true, "Template.assembly": true}
+
+// clientResponseTypes are the types of every store page, tracking and
+// client area answer, plus the account's own.
+var clientResponseTypes = []any{
+	dto.StorePage{}, dto.StoreCatalog{}, dto.StoreKit{}, dto.StoreQuote{}, dto.StorePlacedOrder{}, dto.StoreTracking{},
+	dto.ClaimResult{}, dto.Page[dto.ClientOrderSummary]{}, dto.ClientOrder{}, dto.ClientProfile{}, dto.ClientSession{},
+}
+
+// The reflection walk from every response type finds no field named or
+// tagged with a refused word.
+func TestStoreDTOs_NoInternalFields(t *testing.T) {
+	t.Parallel()
+
+	fields := 0
+	for _, root := range clientResponseTypes {
+		seen := map[reflect.Type]bool{}
+		walkType(reflect.TypeOf(root), seen, func(owner reflect.Type, f reflect.StructField) {
+			fields++
+			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			for _, word := range clientRefused {
+				if allowedClientNames[owner.Name()+"."+name] {
+					continue
+				}
+				if strings.Contains(strings.ToLower(f.Name), word) || strings.Contains(strings.ToLower(name), word) {
+					t.Errorf("%T reaches %s.%s (json %q), which names %q", root, owner.Name(), f.Name, name, word)
+				}
+			}
+		})
+	}
+	if fields < 100 {
+		t.Errorf("walked %d fields, want every store, tracking and client area type", fields)
+	}
+}
+
+// walkType visits every struct field reachable from t once.
+func walkType(t reflect.Type, seen map[reflect.Type]bool, visit func(owner reflect.Type, f reflect.StructField)) {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		walkType(t.Elem(), seen, visit)
+	case reflect.Map:
+		walkType(t.Elem(), seen, visit)
+	case reflect.Struct:
+		if seen[t] || t.PkgPath() == "" || !strings.HasSuffix(t.PkgPath(), "/handler/dto") && !strings.Contains(t.PkgPath(), "/internal/domain/") {
+			return
+		}
+		seen[t] = true
+		for i := range t.NumField() {
+			f := t.Field(i)
+			visit(t, f)
+			walkType(f.Type, seen, visit)
+		}
+	default:
+	}
+}
+
+// clientTags are the tags of the operations whose answers a client reads.
+var clientTags = map[string]bool{"store": true, "me": true, "client-auth": true}
+
+// Every answer the contract documents for a store page, a client area or a
+// client sign-in operation is a closed object, with no property that names a
+// refused word, at any depth: a client type cannot grow an internal field
+// without this and the walk above failing (the answers themselves are
+// validated against these schemas by every handler test, with
+// additionalProperties: false).
+func TestStoreResponses_AgainstOpenAPI(t *testing.T) {
+	t.Parallel()
+
+	doc, err := openapi3.NewLoader().LoadFromFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations, schemas := 0, 0
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			if !hasClientTag(op) {
+				continue
+			}
+			operations++
+			for status, ref := range op.Responses.Map() {
+				for _, media := range ref.Value.Content {
+					schemas++
+					seen := map[*openapi3.Schema]bool{}
+					checkClosed(t, method+" "+path+" "+status, "", media.Schema.Value, seen)
+				}
+			}
+		}
+	}
+	if operations < 19 || schemas < 40 {
+		t.Errorf("checked %d operations and %d schemas, want every store, me and client-auth one", operations, schemas)
+	}
+}
+
+func hasClientTag(op *openapi3.Operation) bool {
+	for _, tag := range op.Tags {
+		if clientTags[tag] {
+			return true
+		}
+	}
+	return false
+}
+
+func checkClosed(t *testing.T, where, path string, s *openapi3.Schema, seen map[*openapi3.Schema]bool) {
+	t.Helper()
+	if s == nil || seen[s] {
+		return
+	}
+	seen[s] = true
+	if len(s.Properties) > 0 {
+		if s.AdditionalProperties.Has == nil || *s.AdditionalProperties.Has {
+			t.Errorf("%s: %s is an open object", where, path)
+		}
+	}
+	for name, prop := range s.Properties {
+		for _, word := range clientRefused {
+			if strings.Contains(strings.ToLower(name), word) && !allowedClientNames["StoreWords."+name] {
+				t.Errorf("%s: %s.%s names %q", where, path, name, word)
+			}
+		}
+		checkClosed(t, where, path+"."+name, prop.Value, seen)
+	}
+	if s.Items != nil {
+		checkClosed(t, where, path+"[]", s.Items.Value, seen)
+	}
+	for _, group := range [][]*openapi3.SchemaRef{s.AllOf, s.OneOf, s.AnyOf} {
+		for _, sub := range group {
+			checkClosed(t, where, path, sub.Value, seen)
+		}
+	}
+}
