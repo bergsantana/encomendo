@@ -174,6 +174,7 @@ Each context also has `errors.go` for its sentinel errors and a `_test.go` per f
     - enter `ready` in a workflow without `assembling`: the same check as for `assembling`;
     - enter `handed_over`: the balance is paid; records whether it was `delivery` or `pickup`;
     - `cancelled` is reachable before `handed_over`; it releases stock reservations and cancels purchase lines not yet sent, and flags lines already sent for the owner.
+  - A payment that confirms the deposit, or the owner's release, moves an order in `awaiting_deposit` to the next status of its own list in the same save, as the system's move; never from another phase, and never when a guard of the next phase fails (ADR 0034).
   - An order with nothing to source can pass `sourcing` at once, because its guards already hold. A workflow without `assembling` uses 0 assembly days in the deadline.
   - The client's tracking page shows the workflow's statuses as its steps, using the client labels.
 - **Item lifecycle** (`item_status.go`), per sourcing mode:

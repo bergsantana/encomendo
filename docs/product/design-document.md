@@ -499,9 +499,9 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
   - Actions, one step at a time: "Marcar como enviada ao fornecedor", "Marcar como em trânsito", "Marcar como recebida", "Marcar como instalada"; "Iniciar produção", "Marcar como pronto"; on receiving, "Tudo certo" or "Com defeito". A defective item goes back: "{item} voltou para A comprar." / "{item} voltou para Em produção."
 - **Pagamentos:** "Total {valor}", "Sinal {valor} ({n}%)", "Pago {valor}", "Saldo {valor}", and "Valor a devolver {valor}" when it applies. List "Data", "Tipo" ("Sinal", "Saldo"), "Forma", "Valor", "Registrado por", with "Anulado" on a voided one.
   - "Registrar pagamento": "Tipo", "Valor" (filled with what is still owed: of the deposit for "Sinal", the balance for "Saldo"), "Forma" ("Pix", "Dinheiro", "Cartão de crédito", "Cartão de débito", "Transferência", "Outro"), "Registrar". "O valor passa do que falta pagar ({valor})." "Informe um valor maior que zero."
-  - After it: "Pagamento registrado." Every dialog has "Voltar" or "Cancelar" next to its button.
+  - After it: "Pagamento registrado." When the payment confirms the sinal and the order moves on (ADR 0034): "Pagamento registrado. O pedido foi para {status}." Every dialog has "Voltar" or "Cancelar" next to its button.
   - "Anular" (Dono): "Anular o pagamento de {valor}?" with "Motivo" and "Anular pagamento". "Informe o motivo." After it: "Pagamento anulado."
-  - "Liberar sem sinal" (Dono, while waiting for the deposit): "Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.", "Liberar pedido" (the dialog is titled "Liberar o pedido sem o sinal?"). After it: "Pedido liberado."
+  - "Liberar sem sinal" (Dono, while waiting for the deposit): "Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.", "Liberar pedido" (the dialog is titled "Liberar o pedido sem o sinal?"). After it: "Pedido liberado. O pedido foi para {status}." ("Pedido liberado." when it did not move).
 - **Next status:** one button per status the order can move to, as "Mover para {status}". Refusals:
   - "O sinal ainda não foi pago. Registre o sinal ou libere o pedido sem ele.";
   - "Nem todos os itens chegaram e foram conferidos.";
@@ -512,7 +512,7 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 - **Alterar pedido by someone who may not:** "Só o Dono ou um Admin altera um pedido com pagamento ou desconto." Once the order is delivered or cancelled: "Este pedido já foi entregue ou cancelado."
 - **Link de acompanhamento:** "Enviar link de acompanhamento", which opens WhatsApp; the hint "Cada envio cria um link novo. O link anterior deixa de funcionar." After it: "Link de acompanhamento criado." with the button "Abrir o WhatsApp", which stays until the next action.
 - **Cancelar pedido** (Dono, Admin, before handover): "Cancelar o pedido P-0231?" with "Motivo" and "Cancelar pedido". "Informe o motivo." If paid: "Os pagamentos registrados continuam no pedido. A devolução é feita fora do Encomendo." After it: "Pedido cancelado."
-- **Histórico:** "{quem} {o quê}" with date and time ("O sistema" when nobody did it), such as "Ana criou o pedido", "Ana marcou {item} como recebida (com defeito)", "Ana anulou o pagamento de {valor}: {motivo}", "Ana liberou o pedido sem o sinal", "Ana usou o fornecedor reserva em {item}", "Ana alterou a entrega de {data} para {data}" (with ". Motivo: {motivo}" when there is one), "Ana moveu para Em montagem", "Ana registrou o sinal de R$ 300,00 (Pix)", "Ana alterou o pedido (cliente aprovou)", "Ana enviou o link de acompanhamento", "Ana cancelou: {motivo}".
+- **Histórico:** "{quem} {o quê}" with date and time ("O sistema" when nobody did it), such as "Ana criou o pedido", "Ana marcou {item} como recebida (com defeito)", "Ana anulou o pagamento de {valor}: {motivo}", "Ana liberou o pedido sem o sinal", "Ana usou o fornecedor reserva em {item}", "Ana alterou a entrega de {data} para {data}" (with ". Motivo: {motivo}" when there is one), "Ana moveu para Em montagem", "O sistema moveu para Compras" (the sinal or the release moved it; ADR 0034), "Ana registrou o sinal de R$ 300,00 (Pix)", "Ana alterou o pedido (cliente aprovou)", "Ana enviou o link de acompanhamento", "Ana cancelou: {motivo}".
 - "Outra pessoa alterou este pedido. Recarregue para ver a versão atual.", with "Recarregar".
 
 ### Hoje
@@ -820,7 +820,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - Empty: "Nenhum kit no momento." (with the filter on: "Nenhum kit para {valor}.").
 - **Kit (detail):** photos, name, description, its items ("{qtd}× {peça}"), each swappable one with "Trocar". Price block "Kit: R$ {preço}", and when it differs "Separados: R$ {soma}".
   - **Trocar {peça}** (sheet): the alternatives with their price difference ("+ R$ 120,00", "− R$ 40,00", "Mesmo preço") and "Pronto em até {dias} dias" when it changes the date. Button "Usar esta". "Voltar ao original".
-  - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit passa a custar a soma das {peças}: R$ {soma}."
+  - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit perde o desconto e passa a custar R$ {soma}." (no niche word, so it reads right with every template; ADR 0034)
   - The client options of each item ("Cor da costura") as required choices, with "+ R$ {extra}" and "+ {n} dias" when they add them. "Escolha {opção}."
   - Button "Adicionar ao pedido". After it: "Kit adicionado ao pedido." with "Ver pedido".
   - A link to a kit the store no longer offers: "Este kit não está mais disponível."
