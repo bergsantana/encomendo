@@ -9,11 +9,15 @@ import { createStore, latestEmail, logOut, mailpitUrl, password, signUp, unique 
 // E2E_BASE_URL the suite runs against `vite preview`, which has no API, so only
 // the smoke tests at the top run and the real-stack tests skip.
 //
-// One run of the whole suite signs up sixteen accounts (three here, two in
-// catalogo.spec.ts, two in phone.spec.ts and one each in phone-catalogo.spec.ts,
-// pedidos.spec.ts, phone-pedidos.spec.ts, compras.spec.ts, phone-compras.spec.ts,
-// estoque.spec.ts, producao.spec.ts, pedido-misto.spec.ts and
-// phone-estoque-producao.spec.ts). Sign-ups carry an address of their own
+// One run of the whole suite signs up twenty-one accounts (three here, two in
+// catalogo.spec.ts, two in phone.spec.ts, two in store-real.spec.ts and one each
+// in phone-catalogo.spec.ts, pedidos.spec.ts, phone-pedidos.spec.ts,
+// compras.spec.ts, phone-compras.spec.ts, estoque.spec.ts, producao.spec.ts,
+// pedido-misto.spec.ts, phone-estoque-producao.spec.ts, portal.spec.ts,
+// phone-portal.spec.ts and phone-store.spec.ts). The store page's client
+// calls (the emailed code, its check, the order) carry an address of their own
+// too (`ownClientAddresses` in m7-support.ts), or ten codes an hour per IP
+// would stop a third run. Sign-ups carry an address of their own
 // (`signUp` in support.ts), but the eight invitations accepted in a run all
 // come from one address, and the API allows 10 an hour per IP (ADR 0021). That
 // is the whole limit: clear the counts before every full run, and before any
