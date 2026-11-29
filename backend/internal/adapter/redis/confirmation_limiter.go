@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
@@ -14,9 +13,8 @@ import (
 // ConfirmationRule is ADR 0033's store-confirmation-email rule: 3 order
 // confirmation emails an hour to one recipient. A mistyped or hostile
 // address would otherwise let the store page mail a stranger without end.
-func ConfirmationRule() ratelimit.Rule {
-	return ratelimit.Rule{Name: "store-confirmation-email", Kind: ratelimit.KindEmail, Limit: 3, Window: time.Hour}
-}
+// It is the HTTP layer's rule, so the ADR 0021 pin covers it.
+func ConfirmationRule() ratelimit.Rule { return ratelimit.StoreConfirmationEmailByEmail }
 
 // ConfirmationLimiter implements storefront.RecipientLimiter over the sliding
 // windows of RateLimiter, keyed by the recipient's pseudonym so no address
