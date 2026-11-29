@@ -73,10 +73,12 @@ call loja.localhost '//p/SECRETTOK' >/dev/null
 call loja.localhost '/P/SECRETTOK' >/dev/null
 call loja.localhost '/a?q=maria' >/dev/null
 sleep 1
-log="$(docker logs "$run" 2>&1 | grep '"http.log.error"' || true)"
+all="$(docker logs "$run" 2>&1)"
+log="$(grep '"http.log.error"' <<<"$all" || true)"
 has "a failed request is logged" "$log" '"status":502'
+# Everything Caddy writes, not only the error entries of the HTTP app.
 for secret in SECRETTOK SECRETQ SECRETREF maria; do
-  lacks "log never holds $secret" "$log" "$secret"
+  lacks "Caddy's output never holds $secret" "$all" "$secret"
 done
 has "log masks the /p/ token" "$log" '"uri":"/p/[token]"'
 has "log masks the API tracking token" "$log" '"uri":"/api/v1/store/track/[token]"'
@@ -84,8 +86,14 @@ has "log hides a path that is not canonical" "$log" '"uri":"/[non-canonical]"'
 has "log keeps a plain path, without its query" "$log" '"uri":"/a"'
 
 has "store host goes to the web upstream" "$(call loja.localhost /)" "502"
-has "the bare domain refuses the client session routes" "$(call localhost /auth/client/refresh)" "404"
+for path in /auth/client /auth/client/refresh /AUTH/Client/refresh; do
+  for host in localhost admin.localhost api.localhost; do
+    has "$host refuses $path" "$(call "$host" "$path")" "404"
+  done
+done
 has "a store host does not" "$(call loja.localhost /auth/client/refresh)" "502"
+has "conta does not" "$(call conta.localhost /auth/client)" "502"
+has "admin still serves its app" "$(call admin.localhost /)" "502"
 has "conta goes to the web upstream" "$(call conta.localhost /entrar)" "502"
 
 if [ "$failures" -ne 0 ]; then

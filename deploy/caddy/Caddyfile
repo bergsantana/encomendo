@@ -31,13 +31,24 @@
 	}
 }
 
+# The client session routes belong to the store hosts and conta only. The
+# client cookie is sent to every name under BASE_DOMAIN, the admin and API
+# hosts included, so those answer 404 here and never forward it on
+# (ADR 0033, "Client accounts").
+(no_client_session) {
+	@client_session path /auth/client /auth/client/*
+	respond @client_session 404
+}
+
 {$ADMIN_HOST} {
+	import no_client_session
 	encode zstd gzip
 	reverse_proxy web:8080
 }
 
 # The mobile app and any direct API client.
 {$API_HOST} {
+	import no_client_session
 	encode zstd gzip
 	reverse_proxy api:8080
 }
@@ -50,11 +61,10 @@
 	}
 	encode zstd gzip
 
-	# The client session routes belong to the store hosts and conta; the bare
-	# domain is neither (ADR 0033, "Client accounts").
+	# The bare domain is neither a store host nor conta.
 	@apex_client_auth {
 		host {$BASE_DOMAIN}
-		path /auth/client/*
+		path /auth/client /auth/client/*
 	}
 	respond @apex_client_auth 404
 

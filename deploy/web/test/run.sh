@@ -70,10 +70,18 @@ has "store page: fragment directives are not evaluated" "$page" '<!--# echo var=
 has "store page: static title stays as the fallback" "$page" "<title>Encomendo</title>"
 has "the built index.html kept the include" "$(docker run --rm --entrypoint cat "$image" /usr/share/nginx/store/index.html)" 'include virtual="/api/v1/store/head"'
 has "a deep link is served the same page" "$(get loja.test.local /p/abc)" "<title>Loja loja.test.local</title>"
-failed="$(get loja.test.local / -H 'X-Stub-Fail: 1')"
-has "API failing: static head" "$failed" "<title>Encomendo</title>"
-lacks "API failing: nothing of the error pasted in" "$failed" "STUB-ERROR-BODY"
-lacks "API failing: no SSI error text" "$failed" "an error occurred"
+# Anything but a 200 from the head answers an empty fragment: a 503, a
+# redirect (nginx's own redirect page has a <title>) and a 410 whose body
+# is a <meta http-equiv=refresh> must never reach the page.
+for mode in 1 302 410; do
+  failed="$(get loja.test.local / -H "X-Stub-Fail: $mode")"
+  has "head answers $mode: static head" "$failed" "<title>Encomendo</title>"
+  lacks "head answers $mode: nothing of its body pasted in" "$failed" "STUB-ERROR-BODY"
+  lacks "head answers $mode: no refresh or redirect markup" "$failed" "http-equiv"
+  lacks "head answers $mode: no foreign host in the page" "$failed" "evil.example"
+  lacks "head answers $mode: no error page title" "$failed" "Found</title>"
+  lacks "head answers $mode: no SSI error text" "$failed" "an error occurred"
+done
 has "API paths are proxied, and SSI never runs on them" "$(get loja.test.local /api/v1/other)" '<!--# echo var="remote_addr" -->'
 lacks "admin host: no SSI" "$(get admin.test.local /)" "Loja"
 
@@ -84,6 +92,16 @@ done
 for path in / /kits/1 /minhas-encomendas /index.html; do
   has "Referrer-Policy same-origin on $path" "$(header "$(head_of loja.test.local "$path")" referrer-policy)" "same-origin"
 done
+# Google Identity Services needs the origin on conta's sign-in page, and
+# only there.
+for path in /entrar '/entrar?volta=https://loja.test.local'; do
+  has "Referrer-Policy strict-origin on conta $path" "$(header "$(head_of conta.test.local "$path")" referrer-policy)" "strict-origin"
+done
+for path in /p/abc /pedido-feito; do
+  has "Referrer-Policy no-referrer on conta $path" "$(header "$(head_of conta.test.local "$path")" referrer-policy)" "no-referrer"
+done
+has "Referrer-Policy same-origin on conta /minhas-encomendas" "$(header "$(head_of conta.test.local /minhas-encomendas)" referrer-policy)" "same-origin"
+lacks "a store host's /entrar never gets strict-origin" "$(header "$(head_of loja.test.local /entrar)" referrer-policy)" "strict-origin"
 
 # 4. Content-Security-Policy.
 store_csp="$(header "$(head_of loja.test.local /p/abc)" content-security-policy)"
@@ -130,6 +148,18 @@ has "log masks the API tracking token" "$log" '"GET /api/v1/store/track/[token]"
 has "log hides a path that is not canonical" "$log" '"GET /[non-canonical]"'
 has "log keeps a plain path, without its query" "$log" '"GET /"'
 has "log keeps the admin path, without its query" "$log" '"GET /api/v1/admin/orders"'
+
+# 6. The error log: a failing upstream must not write the request line
+# (query string, customer names) on any host, admin included. The stub
+# closes these two paths without an answer, so nginx logs an upstream error.
+get admin.test.local '/api/v1/admin/orders?q=SECRETQ2' >/dev/null
+get loja.test.local '/api/v1/store/track/SECRETTOK2?x=SECRETQ2' >/dev/null
+sleep 1
+log="$(docker logs "$run-web" 2>&1)"
+has "the failed admin request is in the access log" "$log" '"GET /api/v1/admin/orders" 502'
+lacks "error log never holds SECRETQ2" "$log" "SECRETQ2"
+lacks "error log never holds SECRETTOK2" "$log" "SECRETTOK2"
+lacks "error log holds no upstream error line" "$log" "[error]"
 
 if [ "$failures" -ne 0 ]; then
   printf '\n%s check(s) failed\n' "$failures"
