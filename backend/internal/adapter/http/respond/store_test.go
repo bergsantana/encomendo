@@ -1,0 +1,104 @@
+package respond
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
+
+// The store page's refusals each have a status and a code of their own,
+// through the wrapping the use cases add (ADR 0033).
+func TestError_StorePageCodes(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		err    error
+		status int
+		code   string
+	}{
+		"unpublished":          {fmt.Errorf("catalog: %w", storefront.ErrNotPublished), 404, CodeStoreNotPublished},
+		"no such tracking":     {fmt.Errorf("track: %w", apporder.ErrTrackingNotFound), 404, CodeTrackingNotFound},
+		"not on the store":     {fmt.Errorf("place: %w", &appcatalog.NotOnStoreError{Line: 2}), 404, CodeNotOnStore},
+		"claimed by another":   {fmt.Errorf("claim: %w", order.ErrClaimedByOther), 409, CodeClaimedByOther},
+		"not linked":           {order.ErrNotLinked, 409, CodeNotLinked},
+		"nothing published":    {portal.ErrNothingPublished, 409, CodeNothingPublished},
+		"a quote that changed": {fmt.Errorf("place: %w", &apporder.QuoteChangedError{}), 409, CodeStoreQuoteChanged},
+		"any other not found":  {shared.ErrNotFound, 404, CodeNotFound},
+		"the portal's key":     {portal.ErrInvalidPhotoKey, 400, CodePhotoNotUploaded},
+	} {
+		p := problemFor(c.err)
+		if p.Status != c.status || p.Code != c.code {
+			t.Errorf("%s: %d %s, want %d %s", name, p.Status, p.Code, c.status, c.code)
+		}
+	}
+}
+
+// A problem on a tracking route never repeats the order's secret token.
+func TestProblems_TrackingTokenNeverInTheInstance(t *testing.T) {
+	t.Parallel()
+
+	const token = "AQIDBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for path, want := range map[string]string{
+		"/api/v1/store/track/" + token:            "/api/v1/store/track/{token}",
+		"/api/v1/store/track/" + token + "/claim": "/api/v1/store/track/{token}/claim",
+		"/api/v1/store/page":                      "/api/v1/store/page",
+	} {
+		r := httptest.NewRequest("GET", path, nil)
+		for name, write := range map[string]func(*httptest.ResponseRecorder){
+			"error":       func(w *httptest.ResponseRecorder) { StoreError(w, r, discardLogger(), apporder.ErrTrackingNotFound) },
+			"not found":   func(w *httptest.ResponseRecorder) { StoreNotFound(w, r) },
+			"rate limits": func(w *httptest.ResponseRecorder) { RateLimited(w, r, 1) },
+		} {
+			rec := httptest.NewRecorder()
+			write(rec)
+			var p map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || p["instance"] != want || strings.Contains(rec.Body.String(), token) {
+				t.Errorf("%s on %s: %s, want instance %s", name, path, rec.Body.String(), want)
+			}
+		}
+	}
+}
+
+// not_on_store names the line, and store_quote_changed carries only the new
+// quote; neither reaches a client with a field it was not meant to have.
+func TestStoreError_QuoteAndLineAreTheOnlyExtras(t *testing.T) {
+	t.Parallel()
+
+	r := httptest.NewRequest("POST", "/api/v1/store/orders", nil)
+	rec := httptest.NewRecorder()
+	StoreError(rec, r, discardLogger(), fmt.Errorf("place: %w", &appcatalog.NotOnStoreError{Line: 2}))
+	var p map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	errs, _ := p["errors"].([]any)
+	if rec.Code != http.StatusNotFound || len(errs) != 1 || errs[0].(map[string]any)["field"] != "lines[2]" {
+		t.Errorf("%d %v", rec.Code, p)
+	}
+
+	rec = httptest.NewRecorder()
+	StoreError(rec, r, discardLogger(), &apporder.QuoteChangedError{Quote: apporder.StoreQuoteView{FreightToAgree: true, DepositPercent: 50}})
+	p = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := p["quote"].(map[string]any)
+	if rec.Code != http.StatusConflict || q == nil || q["freightToAgree"] != true || q["depositPercent"] != float64(50) {
+		t.Errorf("%d %v", rec.Code, p)
+	}
+	for _, internal := range []string{"references", "guard"} {
+		if _, ok := p[internal]; ok {
+			t.Errorf("a store problem carries %q", internal)
+		}
+	}
+}

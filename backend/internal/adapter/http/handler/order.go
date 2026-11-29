@@ -10,6 +10,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -283,6 +284,26 @@ func (h *Orders) SendTrackingLink(w http.ResponseWriter, r *http.Request) {
 	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewTrackingLink(v) })
 }
 
+// UnlinkClient is POST /api/v1/admin/orders/{orderId}/unlink-client
+// ("Desvincular da conta do cliente"): the answer carries the order's new
+// tracking link, which only this answer shows. An order in no account is 409
+// not_linked.
+func (h *Orders) UnlinkClient(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.orderID(w, r)
+	if !ok {
+		return
+	}
+	in, ok := decode(w, r, h.log, func(req dto.VersionRequest) (apporder.VersionInput, error) {
+		v, err := req.Input()
+		return apporder.VersionInput{Order: id, Version: v}, err
+	})
+	if !ok {
+		return
+	}
+	v, err := h.uc.UnlinkClient(r.Context(), in)
+	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewUnlinkedOrder(v, seesCosts(r)) })
+}
+
 // Cancel is POST /api/v1/admin/orders/{orderId}/cancel.
 func (h *Orders) Cancel(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.orderID(w, r)
@@ -324,7 +345,7 @@ func readOrderFilter(r *http.Request) (apporder.ListFilter, shared.PageRequest, 
 	q := r.URL.Query()
 	f := apporder.ListFilter{
 		Status: workflow.StatusKey(q.Get("status")), Phase: workflow.Phase(q.Get("phase")),
-		Scope: apporder.ListScope(q.Get("scope")), Query: q.Get("q"),
+		Scope: apporder.ListScope(q.Get("scope")), Query: q.Get("q"), Origin: order.Origin(q.Get("origin")),
 	}
 	if len([]rune(f.Query)) > maxSearchLength {
 		return f, page, shared.NewValidationError(shared.FieldError{Field: "q", Message: "Use até 100 caracteres."})

@@ -55,7 +55,7 @@ func orOps() []orOp {
 		{"GET /api/v1/admin/customers/{customerId}", "", 200},
 		{"PUT /api/v1/admin/customers/{customerId}", strings.TrimSuffix(orCustomerIn, "}") + `,"version":2}`, 200},
 		{"POST " + base + "/quote", fmt.Sprintf(`{"lines":%s,"terms":%s,"orderId":%q}`, orLines, orTerms, orOrder.String()), 200},
-		{"GET " + base + "?status=rascunho&phase=draft&scope=all&customerId=" + orCustomer.String() + "&q=231&alert=true&limit=5", "", 200},
+		{"GET " + base + "?status=rascunho&phase=draft&scope=all&customerId=" + orCustomer.String() + "&q=231&alert=true&origin=store&limit=5", "", 200},
 		{"POST " + base, orCreateBody, 201},
 		{"GET " + base + "/{orderId}", "", 200},
 		{"PUT " + base + "/{orderId}", orChangeBody, 200},
@@ -68,6 +68,7 @@ func orOps() []orOp {
 		{"POST " + base + "/{orderId}/payments/{paymentId}/void", `{"reason":"Valor errado","version":3}`, 200},
 		{"PUT " + base + "/{orderId}/delivery-date", `{"date":"2026-12-28","reason":"Atraso","version":3}`, 200},
 		{"POST " + base + "/{orderId}/tracking-link", "", 200},
+		{"POST " + base + "/{orderId}/unlink-client", `{"version":3}`, 200},
 		{"POST " + base + "/{orderId}/cancel", `{"reason":"Desistiu","version":3}`, 200},
 		{"GET " + base + "/{orderId}/history?limit=5", "", 200},
 		{"GET /api/v1/admin/today", "", 200},
@@ -79,8 +80,8 @@ func TestOrders_ServeEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := orOps()
-	if len(ops) != 23 {
-		t.Fatalf("%d operations listed, the contract has 23 besides choosing the workflow", len(ops))
+	if len(ops) != 24 {
+		t.Fatalf("%d operations listed, the contract has 24 besides choosing the workflow", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {
@@ -311,19 +312,43 @@ func TestOrders_ListReadsTheFilter(t *testing.T) {
 	t.Parallel()
 
 	h := newOrHandlers(t)
-	rec := h.call(t, "GET", "/api/v1/admin/orders?status=rascunho&phase=draft&scope=all&customerId="+orCustomer.String()+"&q=231&alert=true&limit=5", "")
+	rec := h.call(t, "GET", "/api/v1/admin/orders?status=rascunho&phase=draft&scope=all&customerId="+orCustomer.String()+"&q=231&alert=true&origin=store&limit=5", "")
 
 	if rec.Code != 200 {
 		t.Fatalf("answer %d %s", rec.Code, rec.Body.String())
 	}
 	args := h.orders.got.([]any)
 	f := args[0].(apporder.ListFilter)
-	want := apporder.ListFilter{Status: "rascunho", Phase: "draft", Scope: apporder.ScopeAll, Customer: orCustomer, Query: "231", Alert: true}
+	want := apporder.ListFilter{Status: "rascunho", Phase: "draft", Scope: apporder.ScopeAll, Customer: orCustomer, Query: "231", Alert: true, Origin: order.OriginStore}
 	if f != want || args[1].(shared.PageRequest).Limit() != 5 {
 		t.Errorf("use case got %+v and limit %d, want %+v and 5", f, args[1].(shared.PageRequest).Limit(), want)
 	}
 	if got := body(t, rec); got["nextCursor"] != "next" {
 		t.Errorf("answer %v, want the next cursor passed on", got)
+	}
+}
+
+// Unlinking answers the order with its new tracking link and the wa.me
+// message, and an order in no account is 409 not_linked.
+func TestOrders_UnlinkClient(t *testing.T) {
+	t.Parallel()
+
+	h := newOrHandlers(t)
+	rec := h.call(t, "POST", "/api/v1/admin/orders/"+orOrder.String()+"/unlink-client", `{"version":3}`)
+	got := body(t, rec)
+	in, _ := h.orders.got.(apporder.VersionInput)
+	if rec.Code != 200 || in.Order != orOrder || in.Version != 3 || got["trackingUrl"] == "" || got["whatsappUrl"] == "" || got["order"] == nil {
+		t.Errorf("%d %v, input %+v", rec.Code, got, in)
+	}
+	h = newOrHandlers(t)
+	h.orders.err = order.ErrNotLinked
+	rec = h.call(t, "POST", "/api/v1/admin/orders/"+orOrder.String()+"/unlink-client", `{"version":3}`)
+	if got := body(t, rec); rec.Code != 409 || got["code"] != "not_linked" {
+		t.Errorf("an order in no account = %d %v", rec.Code, got)
+	}
+	rec = h.call(t, "POST", "/api/v1/admin/orders/"+orOrder.String()+"/unlink-client", `{}`)
+	if rec.Code != 400 {
+		t.Errorf("no version = %d", rec.Code)
 	}
 }
 

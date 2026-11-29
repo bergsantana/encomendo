@@ -42,13 +42,13 @@ func stockedOrder(t *testing.T) *order.Order {
 // TestTrackingView_NoStockOrProductionFields: the client's tracking view of
 // an order with a stock item and an in-house item has no key that names a
 // stock state, a reservation, a stage, an assignee or a job, at any depth,
-// and the contract's closed TrackingOrder schema and the DTO types have none
+// and the contract's closed ClientOrder schema and the DTO types have none
 // either.
 func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 	t.Parallel()
 
 	view := clientViewOf(t, stockedOrder(t))
-	raw, err := json.Marshal(dto.NewTrackingOrder(view))
+	raw, err := json.Marshal(dto.StoreOrigins{}.NewClientOrder(view))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 	walk(decoded, "tracking", func(path, key string, _ any) {
 		for _, word := range stockWords {
 			if strings.Contains(strings.ToLower(key), word) {
-				t.Errorf("TrackingOrder has %q at %s", key, path)
+				t.Errorf("ClientOrder has %q at %s", key, path)
 			}
 		}
 	})
@@ -74,7 +74,7 @@ func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 		}
 	}
 
-	for _, typ := range []reflect.Type{reflect.TypeFor[dto.TrackingOrder](), reflect.TypeFor[dto.TrackingItem](), reflect.TypeFor[dto.TrackingStep]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[dto.ClientOrder](), reflect.TypeFor[dto.ClientItem](), reflect.TypeFor[dto.ClientStep]()} {
 		for i := range typ.NumField() {
 			name := strings.ToLower(typ.Field(i).Name + " " + typ.Field(i).Tag.Get("json"))
 			for _, word := range stockWords {
@@ -89,9 +89,9 @@ func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := doc.Components.Schemas["TrackingOrder"]
+	schema := doc.Components.Schemas["ClientOrder"]
 	if schema == nil {
-		t.Fatal("the contract has no TrackingOrder schema")
+		t.Fatal("the contract has no ClientOrder schema")
 	}
 	spec, err := json.Marshal(schema)
 	if err != nil {
@@ -101,7 +101,7 @@ func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 	if err := json.Unmarshal(spec, &tree); err != nil {
 		t.Fatal(err)
 	}
-	walk(tree, "TrackingOrder", func(path, key string, val any) {
+	walk(tree, "ClientOrder", func(path, key string, val any) {
 		props, ok := val.(map[string]any)
 		if key != "properties" || !ok {
 			return
@@ -109,7 +109,7 @@ func TestTrackingView_NoStockOrProductionFields(t *testing.T) {
 		for name := range props {
 			for _, word := range stockWords {
 				if strings.Contains(strings.ToLower(name), word) {
-					t.Errorf("the contract's TrackingOrder has the property %q at %s", name, path)
+					t.Errorf("the contract's ClientOrder has the property %q at %s", name, path)
 				}
 			}
 		}

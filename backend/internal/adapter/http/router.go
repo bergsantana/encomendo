@@ -34,11 +34,19 @@ type Handlers struct {
 	// 0033).
 	ClientAuth *handler.ClientAuth
 	Me         *handler.Me
+	// ClientOrders is Minhas encomendas, under /api/v1/me/orders.
+	ClientOrders *handler.ClientOrders
+	// Store is the public store page, its checkout and its tracking page,
+	// under /api/v1/store (ADR 0033).
+	Store *handler.Store
+	// Portal is the page builder, under /api/v1/admin/portal, and the niche
+	// words.
+	Portal *handler.Portal
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
-	return h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
+	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
 		h.Inventory != nil || h.Production != nil
 }
@@ -66,6 +74,9 @@ type RouterOptions struct {
 	// ContaGuard when ClientAuth serves Google.
 	ClientGuard middleware.Middleware
 	ContaGuard  middleware.Middleware
+	// Storefront resolves the store of a store page Host. Required with
+	// Handlers.Store, with RateLimits, Authn and ClientGuard.
+	Storefront *middleware.Storefront
 }
 
 // NewRouter returns the API handler: every route, wrapped in the middleware
@@ -83,6 +94,9 @@ func NewRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, 
 	if err := checkClientOptions(h, opts); err != nil {
 		return nil, err
 	}
+	if err := checkStoreOptions(h, opts); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", h.Health.Live)
@@ -94,7 +108,10 @@ func NewRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, 
 		mountClientAuth(mux, h.ClientAuth, opts)
 	}
 	if h.Me != nil {
-		mountMe(mux, h.Me, opts)
+		mountMe(mux, h.Me, h.ClientOrders, opts)
+	}
+	if h.Store != nil {
+		mountStore(mux, h.Store, opts)
 	}
 	if h.hasAdmin() {
 		mountAdmin(mux, h, opts.Authn, middleware.ActiveStore(opts.Stores, log))
@@ -204,12 +221,16 @@ func mountClientAuth(mux *http.ServeMux, c *handler.ClientAuth, opts RouterOptio
 // mountMe mounts the client account behind the client audience: a staff
 // token, or none, is 401. The write checks its origin first. The store page
 // middleware never runs here, so the scope is the account's alone
-// (authz.RequireClient). GET /api/v1/me/orders and /orders/{orderId} are
-// step 7.13's, over app/clientarea.
-func mountMe(mux *http.ServeMux, m *handler.Me, opts RouterOptions) {
+// (authz.RequireClient). Minhas encomendas, its two reads, goes behind the
+// same check.
+func mountMe(mux *http.ServeMux, m *handler.Me, orders *handler.ClientOrders, opts RouterOptions) {
 	client := opts.Authn.RequireClient()
 	mux.Handle("GET /api/v1/me", middleware.Chain(http.HandlerFunc(m.Profile), client))
 	mux.Handle("PUT /api/v1/me", middleware.Chain(http.HandlerFunc(m.Rename), opts.ClientGuard, client))
+	if orders != nil {
+		mux.Handle("GET /api/v1/me/orders", middleware.Chain(http.HandlerFunc(orders.List), client))
+		mux.Handle("GET /api/v1/me/orders/{orderId}", middleware.Chain(http.HandlerFunc(orders.Get), client))
+	}
 }
 
 // adminRoutes are every /api/v1/admin operation of every handler group. A
@@ -250,7 +271,31 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	if h.Production != nil {
 		maps.Copy(routes, productionRoutes(h.Production))
 	}
+	if h.Portal != nil {
+		maps.Copy(routes, portalRoutes(h.Portal))
+	}
 	return routes
+}
+
+// portalRoutes are the thirteen page builder operations of the contract and
+// the niche words (ADR 0033).
+func portalRoutes(p *handler.Portal) map[string]http.HandlerFunc {
+	const base = "/api/v1/admin/portal"
+	return map[string]http.HandlerFunc{
+		"GET " + base:                     p.Get,
+		"GET " + base + "/templates":      p.Templates,
+		"PUT " + base + "/template":       p.UseTemplate,
+		"PUT " + base + "/look":           p.SaveLook,
+		"PUT " + base + "/sections":       p.SaveSections,
+		"PUT " + base + "/info":           p.SaveInfo,
+		"PUT " + base + "/pix":            p.SavePix,
+		"POST " + base + "/photo-uploads": p.RequestPhotoUpload,
+		"PUT " + base + "/photos/{slot}":  p.SetPhoto,
+		"POST " + base + "/publish":       p.Publish,
+		"POST " + base + "/unpublish":     p.Unpublish,
+		"GET " + base + "/preview":        p.Preview,
+		"GET /api/v1/admin/store-words":   p.Words,
+	}
 }
 
 func tenancyRoutes(t *handler.Tenancy) map[string]http.HandlerFunc {
@@ -387,7 +432,7 @@ func customerRoutes(c *handler.Customers) map[string]http.HandlerFunc {
 	}
 }
 
-// orderRoutes are the sixteen order operations of the contract. POST
+// orderRoutes are the seventeen order operations of the contract. POST
 // /orders/quote is its own path: the mux prefers the literal word to
 // /orders/{orderId}, and an order id is never a word.
 func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
@@ -407,6 +452,7 @@ func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
 		"POST " + base + "/{orderId}/payments/{paymentId}/void":          o.VoidPayment,
 		"PUT " + base + "/{orderId}/delivery-date":                       o.ChangeDeliveryDate,
 		"POST " + base + "/{orderId}/tracking-link":                      o.SendTrackingLink,
+		"POST " + base + "/{orderId}/unlink-client":                      o.UnlinkClient,
 		"POST " + base + "/{orderId}/cancel":                             o.Cancel,
 		"GET " + base + "/{orderId}/history":                             o.History,
 	}

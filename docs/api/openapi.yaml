@@ -87,14 +87,12 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. The milestone 7 operations (tags `store`, `me`'s
-    order reads, and `portal`, and `unlinkOrderClient`) are marked
-    `x-unserved` with the step that serves them; client sign-in and the
-    client account are served since step 7.12. The fields milestone 7
-    adds to operations already served (an order's `origin`, `contact`,
-    `clientLinked` and `sourcingPending`; `listOrders`'s `origin`; the
-    `store_order` need; the `client_linked` and `client_unlinked` history
-    kinds) are optional until step 7.13 serves them.
+    checks both halves. No operation is marked today: client sign-in and
+    the client account are served since step 7.12, and the store page, the
+    portal, Minhas encomendas' order reads and `unlinkOrderClient` since
+    step 7.13, which also serves the fields milestone 7 adds to operations
+    already served (an order's `origin`, `contact`, `clientLinked` and
+    `sourcingPending`; `listOrders`'s `origin`; the `store_order` need).
 
     ## Store page and client accounts (ADR 0033)
 
@@ -4204,7 +4202,6 @@ paths:
     get:
       tags: [store]
       operationId: getStorePage
-      x-unserved: "7.13"
       summary: The store page's settings, words and information.
       description: |
         Public; the store comes from the Host (see "Store page and client
@@ -4235,7 +4232,6 @@ paths:
     get:
       tags: [store]
       operationId: getStoreCatalog
-      x-unserved: "7.13"
       summary: Kits prontos and Monte o seu items, published only.
       description: |
         Public. Only items and kits marked "No portal" and not archived,
@@ -4269,7 +4265,6 @@ paths:
     get:
       tags: [store]
       operationId: getStoreKit
-      x-unserved: "7.13"
       summary: One published kit, for a link to it.
       security:
         - {}
@@ -4296,7 +4291,6 @@ paths:
     post:
       tags: [store]
       operationId: quoteStoreOrder
-      x-unserved: "7.13"
       summary: Monte o seu's live total, sinal and ready-by date.
       description: |
         Public; saves nothing. The terms are the store's: its deposit
@@ -4337,7 +4331,6 @@ paths:
     post:
       tags: [store]
       operationId: placeStoreOrder
-      x-unserved: "7.13"
       summary: '"Fazer pedido": place an order on the store page, no account needed.'
       description: |
         Public. The order starts at the first "awaiting the sinal" status of
@@ -4396,7 +4389,6 @@ paths:
     get:
       tags: [store]
       operationId: getStoreTracking
-      x-unserved: "7.13"
       summary: '"Acompanhar pedido": the client view of one order, by its link.'
       description: |
         Public; works whether the page is published or not, and for a
@@ -4429,7 +4421,6 @@ paths:
     post:
       tags: [store]
       operationId: claimStoreOrder
-      x-unserved: "7.13"
       summary: '"Adicionar às minhas encomendas".'
       description: |
         Needs a client bearer. The first claim wins (ADR 0033): an order
@@ -4452,6 +4443,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClaimResult"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
         "403":
@@ -4469,7 +4462,6 @@ paths:
     get:
       tags: [store]
       operationId: getStorePhoto
-      x-unserved: "7.13"
       summary: A store page photo, by redirect.
       description: |
         Public. `302` to a signed URL valid for an hour, with
@@ -4502,7 +4494,6 @@ paths:
     get:
       tags: [store]
       operationId: getStoreHead
-      x-unserved: "7.13"
       summary: The store's `<title>` and Open Graph tags, as an HTML fragment.
       description: |
         Called by nginx's SSI include in the store app's `index.html`, so
@@ -4757,7 +4748,6 @@ paths:
     get:
       tags: [me]
       operationId: listClientOrders
-      x-unserved: "7.13"
       summary: Minhas encomendas, from every store, newest first.
       description: |
         Only orders linked to the account, at checkout or by "Adicionar às
@@ -4786,9 +4776,8 @@ paths:
     get:
       tags: [me]
       operationId: getClientOrder
-      x-unserved: "7.13"
       summary: One of the account's orders.
-      description: An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with the PIX key while the sinal is due and "Falar com a loja".
+      description: "An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key, and \"Falar com a loja\" as `whatsappUrl`."
       security:
         - clientBearer: []
       parameters:
@@ -4811,7 +4800,6 @@ paths:
     get:
       tags: [portal]
       operationId: getStorefront
-      x-unserved: "7.13"
       summary: Página da loja's settings.
       description: Needs `portal:write` (owner, admin). A store that never saved its page answers the defaults (Genérico, Grafite, every section on, unpublished).
       security:
@@ -4830,7 +4818,6 @@ paths:
     get:
       tags: [portal]
       operationId: listTemplates
-      x-unserved: "7.13"
       summary: The niche templates ("Modelo").
       description: Needs `portal:write`. Global presets, the same for every store.
       security:
@@ -4853,7 +4840,6 @@ paths:
     put:
       tags: [portal]
       operationId: useTemplate
-      x-unserved: "7.13"
       summary: '"Usar este modelo".'
       description: |
         Needs `portal:write`. Sets the store's words at once, and adds the
@@ -4894,7 +4880,6 @@ paths:
     put:
       tags: [portal]
       operationId: saveStorefrontLook
-      x-unserved: "7.13"
       summary: '"Cor da loja".'
       description: Needs `portal:write`. The logo and cover go through `requestPortalPhotoUpload` and `setPortalPhoto`.
       security:
@@ -4923,7 +4908,6 @@ paths:
     put:
       tags: [portal]
       operationId: saveStorefrontSections
-      x-unserved: "7.13"
       summary: '"Seções" and "Filtro da página".'
       description: Needs `portal:write`. Kits prontos or Monte o seu must stay on. The filter is one of the store's item fields, or `null`.
       security:
@@ -4952,7 +4936,6 @@ paths:
     put:
       tags: [portal]
       operationId: saveStorefrontInfo
-      x-unserved: "7.13"
       summary: '"Informações": description, hours, pickup address and up to five of the store''s own.'
       description: Needs `portal:write`. The WhatsApp number stays in settings.
       security:
@@ -4981,7 +4964,6 @@ paths:
     put:
       tags: [portal]
       operationId: saveStorefrontPix
-      x-unserved: "7.13"
       summary: '"Pagamento": the PIX key shown after a store page order.'
       description: |
         Needs `portal:write`. `pix: null` removes it. Encomendo never takes a
@@ -5012,7 +4994,6 @@ paths:
     post:
       tags: [portal]
       operationId: requestPortalPhotoUpload
-      x-unserved: "7.13"
       summary: A short-lived URL to upload the logo or the cover.
       description: Needs `portal:write`. As `requestPhotoUpload` (ADR 0028), with the same limits; confirm with `setPortalPhoto`.
       security:
@@ -5045,7 +5026,6 @@ paths:
     put:
       tags: [portal]
       operationId: setPortalPhoto
-      x-unserved: "7.13"
       summary: Confirm an uploaded logo or cover, or remove it (`key` null).
       description: Needs `portal:write`. The photo it replaces is deleted. A key that was not uploaded is `400 photo_not_uploaded`; a file that is not a photo, `400 photo_invalid`.
       security:
@@ -5067,6 +5047,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
         "5XX":
@@ -5076,7 +5058,6 @@ paths:
     post:
       tags: [portal]
       operationId: publishStorefront
-      x-unserved: "7.13"
       summary: '"Publicar".'
       description: Needs `portal:write`. At least one item or kit must be "No portal" and not archived, otherwise `409 nothing_published`.
       security:
@@ -5105,7 +5086,6 @@ paths:
     post:
       tags: [portal]
       operationId: unpublishStorefront
-      x-unserved: "7.13"
       summary: '"Tirar do ar".'
       description: Needs `portal:write`. The page shows "Loja em preparação"; tracking links keep working.
       security:
@@ -5134,7 +5114,6 @@ paths:
     get:
       tags: [portal]
       operationId: previewStorefront
-      x-unserved: "7.13"
       summary: What the store page shows, for the builder's preview.
       description: Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
       security:
@@ -5157,7 +5136,6 @@ paths:
     get:
       tags: [portal]
       operationId: getStoreWords
-      x-unserved: "7.13"
       summary: The store's niche words, from its template.
       description: Needs `order:read` (every staff role). Genérico's words when the store has no template.
       security:
@@ -5180,7 +5158,6 @@ paths:
     post:
       tags: [orders]
       operationId: unlinkOrderClient
-      x-unserved: "7.13"
       summary: '"Desvincular da conta do cliente".'
       description: |
         Needs `order:manage`. The order leaves the client's Minhas
@@ -5520,7 +5497,7 @@ components:
     OriginFilter:
       name: origin
       in: query
-      description: Only orders made in the admin (`admin`) or on the store page (`store`). Served from step 7.13.
+      description: Only orders made in the admin (`admin`) or on the store page (`store`).
       schema:
         $ref: "#/components/schemas/OrderOrigin"
 
@@ -8456,13 +8433,13 @@ components:
           format: date-time
         origin:
           $ref: "#/components/schemas/OrderOrigin"
-          description: Optional until step 7.13; `admin` when absent.
+          description: "`admin` for an order made by the team."
         contact:
           $ref: "#/components/schemas/PlacedContact"
           description: A store page order's typed contact.
         clientLinked:
           type: boolean
-          description: '"Na conta do cliente". Optional until step 7.13.'
+          description: '"Na conta do cliente".'
         sourcingPending:
           type: boolean
           description: '"Fornecedor e custo são fixados no sinal": a store page order no one on the team has saved yet. Its items carry no supplier or cost until then.'
@@ -8518,7 +8495,7 @@ components:
             $ref: "#/components/schemas/Alert"
         origin:
           $ref: "#/components/schemas/OrderOrigin"
-          description: '"Da loja" when `store`. Optional until step 7.13.'
+          description: '"Da loja" when `store`.'
     OrderPage:
       type: object
       required: [items]
@@ -8798,73 +8775,6 @@ components:
                 oneOf:
                   - $ref: "#/components/schemas/Margin"
                   - type: "null"
-
-    TrackingOrder:
-      type: object
-      deprecated: true
-      x-served-from: M7
-      additionalProperties: false
-      required: [store, number, steps, cancelled, deliveryDate, items, total, paid, balanceDue, handover]
-      description: |
-        Replaced by `ClientOrder` (ADR 0033); removed in step 7.13 with the
-        M4 view type it describes. What the client sees on the tracking page. It never carries a supplier, a cost, a margin, an
-        alert, a staff name or the history (docs/architecture.md section
-        2, rule 8), and no property may be added that could.
-      properties:
-        store:
-          type: string
-          description: The store's name.
-        number:
-          type: string
-          example: P-0231
-        steps:
-          type: array
-          description: The order's workflow statuses by their client labels, in order. A cancelled order shows one step.
-          items:
-            type: object
-            additionalProperties: false
-            required: [label, current]
-            properties:
-              label:
-                type: string
-              current:
-                type: boolean
-        cancelled:
-          type: boolean
-        deliveryDate:
-          $ref: "#/components/schemas/CivilDate"
-          description: |
-            The date promised to the client (`orders.delivery_date`), never
-            the items' expected dates: a forecast later than the promise is
-            "Pode atrasar", which the client never sees.
-        items:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required: [name, quantity, options, arrived]
-            properties:
-              name:
-                type: string
-              quantity:
-                type: integer
-                minimum: 1
-              options:
-                type: array
-                description: "The chosen options in words, such as `Cor da costura: Vermelha`."
-                items:
-                  type: string
-              arrived:
-                type: boolean
-                description: '"Pronto" when true, "A caminho" otherwise.'
-        total:
-          $ref: "#/components/schemas/Money"
-        paid:
-          $ref: "#/components/schemas/Money"
-        balanceDue:
-          $ref: "#/components/schemas/Money"
-        handover:
-          $ref: "#/components/schemas/Handover"
 
     SupplierOrderNumber:
       type: string

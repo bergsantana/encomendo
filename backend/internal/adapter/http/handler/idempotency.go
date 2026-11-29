@@ -59,12 +59,16 @@ func idempotencyKey(r *http.Request, body []byte) (appshared.IdempotencyKey, err
 			Field: headerIdempotencyKey, Message: "Use de 1 a 128 caracteres, sem espaços.",
 		})
 	}
-	var user shared.UserID
+	var who string
 	if p, ok := authz.PrincipalFrom(r.Context()); ok {
-		user = p.UserID()
+		who = p.UserID().String()
+		if !p.ClientAccountID().IsZero() {
+			// A client account placing a store page order: its replays are its own.
+			who = "client:" + p.ClientAccountID().String()
+		}
 	}
 	h := sha256.New()
-	for _, part := range []string{user.String(), "\n", r.Method, "\n", r.URL.Path, "\n"} {
+	for _, part := range []string{who, "\n", r.Method, "\n", r.URL.Path, "\n"} {
 		h.Write([]byte(part))
 	}
 	h.Write(body)

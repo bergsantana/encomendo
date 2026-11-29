@@ -22,7 +22,7 @@ import (
 
 // adminPaths are every admin operation of the contract: the nine store and
 // team ones, then the catalog, supplier and milestone 4 ones.
-var adminPaths = slices.Concat(tenancyAdminPaths, catalogAdminPaths, supplierAdminPaths, orderAdminPaths, purchasingAdminPaths, inventoryAdminPaths, productionAdminPaths)
+var adminPaths = slices.Concat(tenancyAdminPaths, catalogAdminPaths, supplierAdminPaths, orderAdminPaths, purchasingAdminPaths, inventoryAdminPaths, productionAdminPaths, portalAdminPaths)
 
 var tenancyAdminPaths = []struct{ method, path string }{
 	{"POST", "/api/v1/admin/tenants"},
@@ -164,7 +164,10 @@ func adminRequest(method, path, token string) *http.Request {
 	case method == "PUT" && strings.HasSuffix(path, "/role"):
 		body = `{"role":"staff"}`
 	default:
-		if body = newOrderBody(method, path); body == "" {
+		if body = newPortalBody(method, path); body == "" {
+			body = newOrderBody(method, path)
+		}
+		if body == "" {
 			if body = newPurchasingBody(method, path); body == "" {
 				if body = newStockBody(method, path); body == "" {
 					body, _ = newCatalogBody(method, path)
@@ -210,9 +213,9 @@ func TestRouter_AdminPathsListEveryRoute(t *testing.T) {
 	all := Handlers{
 		Tenancy: &handler.Tenancy{}, Catalog: &handler.Catalog{}, Suppliers: &handler.Suppliers{}, Workflows: &handler.Workflows{},
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},
-		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{},
+		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{}, Portal: &handler.Portal{},
 	}
-	if n := len(adminRoutes(all)); len(adminPaths) != n || n != 9+29+5+24+18+7+13 {
+	if n := len(adminRoutes(all)); len(adminPaths) != n || n != 9+29+5+24+18+7+13+14 {
 		t.Fatalf("adminPaths lists %d routes, the router mounts %d", len(adminPaths), n)
 	}
 }

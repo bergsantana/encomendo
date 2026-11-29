@@ -67,7 +67,7 @@ func orView(costs bool) apporder.View {
 	cost, perUnit := ctMoney(80000), ctMoney(40000)
 	statuses := orStatuses()
 	v := apporder.View{
-		ID: orOrder, Number: "P-0231", Customer: apporder.CustomerRef{ID: orCustomer, Name: "João Pereira", Phone: "5592981234567", WhatsAppURL: "https://wa.me/5592981234567"},
+		ID: orOrder, Number: "P-0231", Origin: order.OriginAdmin, Customer: apporder.CustomerRef{ID: orCustomer, Name: "João Pereira", Phone: "5592981234567", WhatsAppURL: "https://wa.me/5592981234567"},
 		Status:   statuses[0],
 		Workflow: apporder.WorkflowView{ID: orWorkflow, Version: 1, Key: "encomenda_montagem", Name: "Encomenda com montagem", Statuses: statuses},
 		Moves:    statuses[1:2],
@@ -122,7 +122,7 @@ func checkPtr(c order.Check) *order.Check { return &c }
 
 func orSummary() apporder.SummaryView {
 	return apporder.SummaryView{
-		ID: orOrder, Number: "P-0231", Customer: apporder.CustomerBrief{ID: orCustomer, Name: "João Pereira"},
+		ID: orOrder, Number: "P-0231", Origin: order.OriginAdmin, Customer: apporder.CustomerBrief{ID: orCustomer, Name: "João Pereira"},
 		Status: orStatuses()[1], ItemsReady: 1, ItemsTotal: 2, DeliveryDate: orDate(28), Total: ctMoney(127000), BalanceDue: ctMoney(63500),
 		Alerts: []apporder.AlertView{{Kind: schedule.AlertLate, Item: orItem}},
 	}
@@ -249,6 +249,13 @@ func (u *orderCases) ChangeDeliveryDate(_ context.Context, in apporder.DateInput
 func (u *orderCases) SendTrackingLink(_ context.Context, id shared.OrderID) (apporder.LinkView, error) {
 	u.record(id)
 	return apporder.LinkView{TrackingURL: "http://altarpm.localhost:8080/p/def", WhatsAppURL: "https://wa.me/5592981234567?text=Link"}, u.err
+}
+
+func (u *orderCases) UnlinkClient(_ context.Context, in apporder.VersionInput) (apporder.UnlinkedView, error) {
+	u.record(in)
+	return apporder.UnlinkedView{
+		Order: orView(u.costs), TrackingURL: "http://altarpm.localhost:8080/p/ghi", WhatsAppURL: "https://wa.me/5592981234567?text=Link",
+	}, u.err
 }
 
 func (u *orderCases) Cancel(_ context.Context, in apporder.CancelInput) (apporder.View, error) {
@@ -438,6 +445,7 @@ func orRoutes(h *orHandlers) map[string]http.HandlerFunc {
 		"POST " + base + "/{orderId}/payments/{paymentId}/void":          h.o.VoidPayment,
 		"PUT " + base + "/{orderId}/delivery-date":                       h.o.ChangeDeliveryDate,
 		"POST " + base + "/{orderId}/tracking-link":                      h.o.SendTrackingLink,
+		"POST " + base + "/{orderId}/unlink-client":                      h.o.UnlinkClient,
 		"POST " + base + "/{orderId}/cancel":                             h.o.Cancel,
 		"GET " + base + "/{orderId}/history":                             h.o.History,
 		"GET /api/v1/admin/today":                                        h.td.Get,

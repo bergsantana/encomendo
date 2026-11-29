@@ -19,6 +19,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
@@ -401,5 +402,39 @@ func TestStoreTenant_EmptyScopeOnly(t *testing.T) {
 		if _, err := lookup(s, slug); err == nil {
 			t.Errorf("the lookup in %s's scope succeeded", name)
 		}
+	}
+}
+
+// TestStoreResolver_FindsTheHostsStoreInNoScope: the adapter the store page
+// middleware uses finds a store by slug through the empty-scope lookup, with
+// its suspension, and an unknown slug is not found.
+func TestStoreResolver_FindsTheHostsStoreInNoScope(t *testing.T) {
+	t.Parallel()
+	w := newStoreWorld(t)
+	var raw string
+	if err := w.seed.DB().QueryRowContext(t.Context(), `SELECT slug FROM tenants WHERE id = $1`, w.tenant.String()).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	policy := tenancy.NewSlugPolicy()
+	slug, err := policy.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := postgres.NewStoreResolver(w.tx, postgres.NewTenants())
+	if ref, err := resolver.Resolve(t.Context(), slug); err != nil || ref.Tenant != w.tenant || ref.Suspended {
+		t.Errorf("Resolve = %+v (%v), want the store, not suspended", ref, err)
+	}
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	if ref, err := resolver.Resolve(t.Context(), slug); err != nil || !ref.Suspended {
+		t.Errorf("a suspended store = %+v (%v), want it flagged", ref, err)
+	}
+	nobody, err := policy.Parse("nao-existe-mesmo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolver.Resolve(t.Context(), nobody); !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("an unknown slug = %v, want not found", err)
 	}
 }

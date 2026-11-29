@@ -125,7 +125,7 @@ func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView,
 	if err != nil {
 		return TrackingView{}, err
 	}
-	out := TrackingView{Order: order, WhatsAppURL: s.link(page.WhatsAppPhone, trackingText(order.Number))}
+	out := TrackingView{Order: order, WhatsAppURL: s.link(page.WhatsAppPhone, TrackingText(order.Number))}
 	if order.Cancelled || order.DepositDue.Cents() <= 0 {
 		return out, nil
 	}

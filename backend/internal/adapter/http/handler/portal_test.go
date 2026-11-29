@@ -1,0 +1,283 @@
+package handler_test
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
+	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
+)
+
+// portalCases is a fake apportal.UseCases. Every call counts and records
+// its input, and answers the fixtures, or err.
+type portalCases struct {
+	mu    sync.Mutex
+	err   error
+	calls int
+	got   any
+}
+
+var _ apportal.UseCases = (*portalCases)(nil)
+
+func (u *portalCases) record(in any) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.calls++
+	u.got = in
+}
+
+func ptView() apportal.StorefrontView {
+	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
+	return apportal.StorefrontView{
+		Template: apportal.TemplateRef{Key: "motos", Name: "Motos"}, Colour: portal.Azul,
+		Logo:     &apportal.SignedPhoto{URL: "https://files.example/logo?sig=1", ExpiresAt: at.Add(time.Hour)},
+		Sections: portal.Sections{Kits: true, Build: true, Tracking: true}, Filter: spField,
+		Info: portal.Info{Description: "Peças.", Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias"}}},
+		Pix:  &pix, Published: true, PublishedAt: &at, Slug: "altarpm", Version: 4,
+	}
+}
+
+func ptWorkflow() *apportal.WorkflowRefView {
+	return &apportal.WorkflowRefView{
+		ID: orWorkflow, Version: 1, Name: "Encomenda com montagem",
+		Statuses: []apportal.StatusView{{Key: "aguardando", Label: "Aguardando sinal", ClientLabel: "Aguardando o sinal", Phase: workflow.PhaseAwaitingDeposit}},
+	}
+}
+
+func (u *portalCases) Storefront(context.Context) (apportal.StorefrontView, error) {
+	u.record(nil)
+	return ptView(), u.err
+}
+
+func (u *portalCases) Templates(context.Context) ([]apportal.TemplateView, error) {
+	u.record(nil)
+	return []apportal.TemplateView{
+		{Key: "generico", Name: "Genérico", Words: portal.GenericWords()},
+		{
+			Key: "motos", Name: "Motos", Words: portal.Words{Item: "peça", Items: "Peças", Assembly: "Montagem", Fits: "Moto", FitsQuestion: "Qual a sua moto?"},
+			Categories: []string{"Bancos"}, Field: &portal.TemplateField{Name: "Moto", Values: []string{"CG 160"}}, SuggestedWorkflow: ptWorkflow(),
+		},
+	}, u.err
+}
+
+func (u *portalCases) UseTemplate(_ context.Context, in apportal.UseTemplateInput) (apportal.TemplateApplied, error) {
+	u.record(in)
+	return apportal.TemplateApplied{Storefront: ptView(), SuggestedWorkflow: ptWorkflow()}, u.err
+}
+
+func (u *portalCases) SaveLook(_ context.Context, in apportal.LookInput) (apportal.StorefrontView, error) {
+	u.record(in)
+	return ptView(), u.err
+}
+
+func (u *portalCases) SaveSections(_ context.Context, in apportal.SectionsInput) (apportal.StorefrontView, error) {
+	u.record(in)
+	return ptView(), u.err
+}
+
+func (u *portalCases) SaveInfo(_ context.Context, in apportal.InfoInput) (apportal.StorefrontView, error) {
+	u.record(in)
+	return ptView(), u.err
+}
+
+func (u *portalCases) SavePix(_ context.Context, in apportal.PixInput) (apportal.StorefrontView, error) {
+	u.record(in)
+	return ptView(), u.err
+}
+
+func (u *portalCases) RequestPhotoUpload(_ context.Context, slot portal.PhotoSlot, in apportal.UploadRequest) (apportal.UploadTicket, error) {
+	u.record([]any{slot, in})
+	return apportal.UploadTicket{
+		Key: "uploads/t/x/1", URL: "https://files.example/up", Method: "PUT", Headers: map[string]string{"Content-Type": in.ContentType},
+		ExpiresAt: time.Date(2026, 11, 28, 12, 15, 0, 0, time.UTC),
+	}, u.err
+}
+
+func (u *portalCases) SetPhoto(_ context.Context, in apportal.PhotoInput) (apportal.StorefrontView, error) {
+	u.record(in)
+	return ptView(), u.err
+}
+
+func (u *portalCases) Publish(_ context.Context, v int) (apportal.StorefrontView, error) {
+	u.record(v)
+	return ptView(), u.err
+}
+
+func (u *portalCases) Unpublish(_ context.Context, v int) (apportal.StorefrontView, error) {
+	u.record(v)
+	return ptView(), u.err
+}
+
+func (u *portalCases) StoreWords(context.Context) (portal.Words, error) {
+	u.record(nil)
+	return portal.GenericWords(), u.err
+}
+
+// ptReads is the store page's reads, as the preview calls them.
+type ptReads struct{}
+
+func (ptReads) Page(context.Context) (apportal.PageFacts, error) {
+	logo := spPhoto
+	return apportal.PageFacts{Name: "Alta RPM", Words: portal.GenericWords(), Colour: portal.Azul, Logo: &logo, WhatsAppPhone: "5592999990000"}, nil
+}
+
+func (ptReads) Pix(context.Context) (portal.PixKey, error) { return portal.PixKey{}, nil }
+
+func (ptReads) Photo(context.Context, shared.PhotoID) (string, error) { return "", nil }
+
+func (ptReads) PublicCatalog(context.Context) (appcatalog.StoreCatalog, error) {
+	return (&storeCases{}).Catalog(context.Background(), shared.AttributeValueID{})
+}
+
+type ptLinks struct{}
+
+func (ptLinks) Link(phone, text string) (string, error) {
+	return "https://wa.me/" + phone + "?text=x", nil
+}
+
+func ptCall(t *testing.T, uc *portalCases, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	h, err := handler.NewPortal(handler.PortalDeps{
+		UseCases: uc, Pages: ptReads{}, Catalog: ptReads{}, Links: ptLinks{}, Limiter: &spLimiter{},
+		Origins: dto.StoreOrigins{Template: "https://{slug}.encomendo.com.br"}, Log: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	for pattern, fn := range map[string]http.HandlerFunc{
+		"GET /api/v1/admin/portal":                h.Get,
+		"GET /api/v1/admin/portal/templates":      h.Templates,
+		"PUT /api/v1/admin/portal/template":       h.UseTemplate,
+		"PUT /api/v1/admin/portal/look":           h.SaveLook,
+		"PUT /api/v1/admin/portal/sections":       h.SaveSections,
+		"PUT /api/v1/admin/portal/info":           h.SaveInfo,
+		"PUT /api/v1/admin/portal/pix":            h.SavePix,
+		"POST /api/v1/admin/portal/photo-uploads": h.RequestPhotoUpload,
+		"PUT /api/v1/admin/portal/photos/{slot}":  h.SetPhoto,
+		"POST /api/v1/admin/portal/publish":       h.Publish,
+		"POST /api/v1/admin/portal/unpublish":     h.Unpublish,
+		"GET /api/v1/admin/portal/preview":        h.Preview,
+		"GET /api/v1/admin/store-words":           h.Words,
+	} {
+		mux.HandleFunc(pattern, fn)
+	}
+	var r *http.Request
+	if body == "" {
+		r = httptest.NewRequest(method, path, nil)
+	} else {
+		r = httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+	}
+	r = r.WithContext(authz.WithPrincipal(r.Context(), staffIn(t, shared.RoleOwner)))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	checkContract(t, r, rec)
+	return rec
+}
+
+func TestPortal_Operations(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name, method, path, body string
+		want                     string
+		got                      func(any) bool
+	}{
+		{"get", "GET", "/api/v1/admin/portal", "", `"address":"https://altarpm.encomendo.com.br"`, nil},
+		{"templates", "GET", "/api/v1/admin/portal/templates", "", `"suggestedWorkflow"`, nil},
+		{"use template", "PUT", "/api/v1/admin/portal/template", `{"key":"motos","version":4}`, `"suggestedWorkflow"`,
+			func(in any) bool { v, _ := in.(apportal.UseTemplateInput); return v.Key == "motos" && v.Version == 4 }},
+		{"look", "PUT", "/api/v1/admin/portal/look", `{"colour":"vinho","version":4}`, `"colour":"azul"`,
+			func(in any) bool { v, _ := in.(apportal.LookInput); return v.Colour == portal.Vinho }},
+		{"sections", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true,"build":false,"tracking":true},"filterAttributeId":null,"version":4}`, `"filterAttributeId"`,
+			func(in any) bool { v, _ := in.(apportal.SectionsInput); return !v.Sections.Build && v.Filter.IsZero() }},
+		{"sections with a filter", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true,"build":true,"tracking":true},"filterAttributeId":"` + spField.String() + `","version":4}`, `"sections"`,
+			func(in any) bool { v, _ := in.(apportal.SectionsInput); return v.Filter == spField }},
+		{"info", "PUT", "/api/v1/admin/portal/info", `{"info":{"description":"Peças.","extra":[{"title":"Garantia","text":"90 dias"}]},"version":4}`, `"extra"`,
+			func(in any) bool {
+				v, _ := in.(apportal.InfoInput)
+				return len(v.Info.Extra) == 1 && v.Info.Description == "Peças."
+			}},
+		{"pix", "PUT", "/api/v1/admin/portal/pix", `{"pix":{"kind":"email","key":"a@b.co","receiver":"Alta"},"version":4}`, `"pix":{`,
+			func(in any) bool { v, _ := in.(apportal.PixInput); return v.Pix != nil && v.Pix.Key == "a@b.co" }},
+		{"remove the pix", "PUT", "/api/v1/admin/portal/pix", `{"pix":null,"version":4}`, `"version":4`,
+			func(in any) bool { v, _ := in.(apportal.PixInput); return v.Pix == nil }},
+		{"upload", "POST", "/api/v1/admin/portal/photo-uploads", `{"slot":"cover","contentType":"image/png"}`, `"uploadUrl"`,
+			func(in any) bool { v, _ := in.([]any); return len(v) == 2 && v[0] == portal.SlotCover }},
+		{"confirm a photo", "PUT", "/api/v1/admin/portal/photos/logo", `{"key":"uploads/t/x/1","version":4}`, `"logo"`,
+			func(in any) bool {
+				v, _ := in.(apportal.PhotoInput)
+				return v.Slot == portal.SlotLogo && v.Key != nil && *v.Key == "uploads/t/x/1"
+			}},
+		{"remove a photo", "PUT", "/api/v1/admin/portal/photos/cover", `{"key":null,"version":4}`, `"version":4`,
+			func(in any) bool { v, _ := in.(apportal.PhotoInput); return v.Slot == portal.SlotCover && v.Key == nil }},
+		{"publish", "POST", "/api/v1/admin/portal/publish", `{"version":4}`, `"published":true`, func(in any) bool { return in == 4 }},
+		{"unpublish", "POST", "/api/v1/admin/portal/unpublish", `{"version":4}`, `"published"`, func(in any) bool { return in == 4 }},
+		{"preview", "GET", "/api/v1/admin/portal/preview", "", `"catalog":{`, nil},
+		{"words", "GET", "/api/v1/admin/store-words", "", `"items":"Itens"`, nil},
+	} {
+		uc := &portalCases{}
+		rec := ptCall(t, uc, c.method, c.path, c.body)
+		if rec.Code != 200 && rec.Code != 201 || !strings.Contains(rec.Body.String(), c.want) || (c.got != nil && !c.got(uc.got)) {
+			t.Errorf("%s: %d %s (input %#v)", c.name, rec.Code, rec.Body.String(), uc.got)
+		}
+	}
+}
+
+func TestPortal_Refusals(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, method, path, body string
+		err                      error
+		want                     int
+		code                     string
+	}{
+		{"viewer", "GET", "/api/v1/admin/portal", "", shared.ErrForbidden, 403, "forbidden"},
+		{"nothing to publish", "POST", "/api/v1/admin/portal/publish", `{"version":4}`, portal.ErrNothingPublished, 409, "nothing_published"},
+		{"stale version", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","version":1}`, shared.ErrVersionConflict, 409, "version_conflict"},
+		{"no version", "POST", "/api/v1/admin/portal/publish", `{}`, nil, 400, "invalid"},
+		{"bad colour", "PUT", "/api/v1/admin/portal/look", `{"colour":"rosa","version":4}`, nil, 400, "invalid"},
+		{"no pix key", "PUT", "/api/v1/admin/portal/pix", `{"version":4}`, nil, 400, "invalid"},
+		{"bad sections", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true},"filterAttributeId":null,"version":4}`, nil, 400, "invalid"},
+		{"no such template", "PUT", "/api/v1/admin/portal/template", `{"key":"nope","version":4}`, portal.ErrTemplateNotFound, 404, "not_found"},
+		{"bad template key", "PUT", "/api/v1/admin/portal/template", `{"key":"Bad Key","version":4}`, nil, 400, "invalid"},
+		{"no such slot", "PUT", "/api/v1/admin/portal/photos/banner", `{"key":null,"version":4}`, nil, 404, "not_found"},
+		{"a key not uploaded", "PUT", "/api/v1/admin/portal/photos/logo", `{"key":"x","version":4}`, portal.ErrInvalidPhotoKey, 400, "photo_not_uploaded"},
+		{"a bad slot to upload", "POST", "/api/v1/admin/portal/photo-uploads", `{"slot":"banner","contentType":"image/png"}`, nil, 400, "invalid"},
+	} {
+		uc := &portalCases{err: c.err}
+		rec := ptCall(t, uc, c.method, c.path, c.body)
+		var p map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != c.want || p["code"] != c.code {
+			t.Errorf("%s: %d %s, want %d %s", c.name, rec.Code, rec.Body.String(), c.want, c.code)
+		}
+		if c.err == nil && uc.calls != 0 {
+			t.Errorf("%s: a refused body reached the use case", c.name)
+		}
+	}
+}
+
+// The preview needs the builder's permission first: a caller refused the
+// page's settings gets nothing of the page's reads.
+func TestPortal_PreviewNeedsThePortalPermission(t *testing.T) {
+	t.Parallel()
+	rec := ptCall(t, &portalCases{err: shared.ErrForbidden}, "GET", "/api/v1/admin/portal/preview", "")
+	if rec.Code != 403 || strings.Contains(rec.Body.String(), "Alta RPM") {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}

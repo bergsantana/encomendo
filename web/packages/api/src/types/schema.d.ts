@@ -2715,7 +2715,7 @@ export interface paths {
         };
         /**
          * One of the account's orders.
-         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with the PIX key while the sinal is due and "Falar com a loja".
+         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key, and "Falar com a loja" as `whatsappUrl`.
          */
         get: operations["getClientOrder"];
         put?: never;
@@ -4320,11 +4320,11 @@ export interface components {
             cancelReason?: string;
             /** Format: date-time */
             createdAt: string;
-            /** @description Optional until step 7.13; `admin` when absent. */
+            /** @description `admin` for an order made by the team. */
             origin?: components["schemas"]["OrderOrigin"];
             /** @description A store page order's typed contact. */
             contact?: components["schemas"]["PlacedContact"];
-            /** @description "Na conta do cliente". Optional until step 7.13. */
+            /** @description "Na conta do cliente". */
             clientLinked?: boolean;
             /** @description "Fornecedor e custo são fixados no sinal": a store page order no one on the team has saved yet. Its items carry no supplier or cost until then. */
             sourcingPending?: boolean;
@@ -4351,7 +4351,7 @@ export interface components {
             balanceDue: components["schemas"]["Money"];
             /** @description Today's alerts; empty for orders handed over or cancelled. */
             alerts: components["schemas"]["Alert"][];
-            /** @description "Da loja" when `store`. Optional until step 7.13. */
+            /** @description "Da loja" when `store`. */
             origin?: components["schemas"]["OrderOrigin"];
         };
         OrderPage: {
@@ -4510,43 +4510,6 @@ export interface components {
                 /** @description Owner only, as every margin; null without a full cost. */
                 margin?: components["schemas"]["Margin"] | null;
             }[];
-        };
-        /**
-         * @deprecated
-         * @description Replaced by `ClientOrder` (ADR 0033); removed in step 7.13 with the
-         *     M4 view type it describes. What the client sees on the tracking page. It never carries a supplier, a cost, a margin, an
-         *     alert, a staff name or the history (docs/architecture.md section
-         *     2, rule 8), and no property may be added that could.
-         */
-        TrackingOrder: {
-            /** @description The store's name. */
-            store: string;
-            /** @example P-0231 */
-            number: string;
-            /** @description The order's workflow statuses by their client labels, in order. A cancelled order shows one step. */
-            steps: {
-                label: string;
-                current: boolean;
-            }[];
-            cancelled: boolean;
-            /**
-             * @description The date promised to the client (`orders.delivery_date`), never
-             *     the items' expected dates: a forecast later than the promise is
-             *     "Pode atrasar", which the client never sees.
-             */
-            deliveryDate: components["schemas"]["CivilDate"];
-            items: {
-                name: string;
-                quantity: number;
-                /** @description The chosen options in words, such as `Cor da costura: Vermelha`. */
-                options: string[];
-                /** @description "Pronto" when true, "A caminho" otherwise. */
-                arrived: boolean;
-            }[];
-            total: components["schemas"]["Money"];
-            paid: components["schemas"]["Money"];
-            balanceDue: components["schemas"]["Money"];
-            handover: components["schemas"]["Handover"];
         };
         /**
          * @description A pedido de compra's number, counted per store from 1 (ADR 0031).
@@ -6236,7 +6199,7 @@ export interface components {
         /** @description Only kits and items with this "Serve em" value (the page filter). */
         FitsFilter: components["schemas"]["Uuid"];
         PortalPhotoSlot: components["schemas"]["PortalPhotoSlot"];
-        /** @description Only orders made in the admin (`admin`) or on the store page (`store`). Served from step 7.13. */
+        /** @description Only orders made in the admin (`admin`) or on the store page (`store`). */
         OriginFilter: components["schemas"]["OrderOrigin"];
     };
     requestBodies: never;
@@ -8180,7 +8143,7 @@ export interface operations {
                 q?: components["parameters"]["OrderSearch"];
                 /** @description Only active orders with an alert today ("Pode atrasar" or "Atrasada"). */
                 alert?: components["parameters"]["AlertFilter"];
-                /** @description Only orders made in the admin (`admin`) or on the store page (`store`). Served from step 7.13. */
+                /** @description Only orders made in the admin (`admin`) or on the store page (`store`). */
                 origin?: components["parameters"]["OriginFilter"];
             };
             header?: never;
@@ -10074,6 +10037,7 @@ export interface operations {
                     "application/json": components["schemas"]["ClaimResult"];
                 };
             };
+            400: components["responses"]["ClientInvalid"];
             401: components["responses"]["ClientUnauthenticated"];
             403: components["responses"]["ClientCrossOrigin"];
             404: components["responses"]["StoreNotFound"];
@@ -10578,6 +10542,7 @@ export interface operations {
             400: components["responses"]["PhotoRefused"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
             "5XX": components["responses"]["ServerFailure"];
         };
