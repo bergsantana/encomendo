@@ -413,21 +413,47 @@ func (c *Catalog) item(id shared.ItemID, qty int, choices []apporder.OptionChoic
 
 // Customers is an apporder.Customers in memory, for one store. Like the
 // staff-only customers table, it refuses a store page scope everything but
-// ForStoreOrder (store_customer).
+// ForStoreOrder (store_customer), which also keeps the store of each
+// customer it makes, so a phone is matched within one store only.
 type Customers struct {
-	mu   sync.Mutex
-	byID map[shared.CustomerID]apporder.CustomerFacts
-	next func() shared.ID
+	mu      sync.Mutex
+	byID    map[shared.CustomerID]apporder.CustomerFacts
+	storeOf map[shared.CustomerID]shared.TenantID
+	next    func() shared.ID
 }
 
 var _ apporder.Customers = (*Customers)(nil)
 
 // NewCustomers returns a store with no customers; next makes new ids.
 func NewCustomers(next func() shared.ID) *Customers {
-	return &Customers{byID: map[shared.CustomerID]apporder.CustomerFacts{}, next: next}
+	return &Customers{
+		byID: map[shared.CustomerID]apporder.CustomerFacts{}, storeOf: map[shared.CustomerID]shared.TenantID{}, next: next,
+	}
 }
 
-// Add stores c.
+// NameIn returns the stored name of customer id, and whether it exists in
+// tenant: one Add stored is in every store, one AddIn or ForStoreOrder made
+// only in its own store.
+func (f *Customers) NameIn(tenant shared.TenantID, id shared.CustomerID) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byID[id]
+	if store, made := f.storeOf[id]; made && store != tenant {
+		return "", false
+	}
+	return c.Name, ok
+}
+
+// AddIn stores c as a customer of tenant only, as the team registers one:
+// ForStoreOrder finds it in that store and in no other.
+func (f *Customers) AddIn(tenant shared.TenantID, c apporder.CustomerFacts) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID[c.ID] = c
+	f.storeOf[c.ID] = tenant
+}
+
+// Add stores c, in every store: the fake is one store's.
 func (f *Customers) Add(c apporder.CustomerFacts) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

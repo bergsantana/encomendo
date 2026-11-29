@@ -14,12 +14,12 @@ import (
 )
 
 // listSet is the orders the List cases filter, stored in this order and
-// numbered 1 to 6.
+// numbered 1 to 7; the last is a store page order.
 type listSet struct {
 	s                                  store
 	ana, bruno, fibra                  shared.CustomerID
 	draftA, draftB, awaiting, sourcing *order.Order
-	cancelled, delivered               *order.Order
+	cancelled, delivered, fromStore    *order.Order
 	byID                               map[shared.OrderID]order.Record
 	awaitingKey, sourcingKey, draftKey workflow.StatusKey
 }
@@ -45,6 +45,7 @@ func seedList(t *testing.T, h Harness) listSet {
 		r.CancelledAt, r.CancelReason = epoch.Add(time.Hour), "Desistiu"
 	}, withCustomer(l.fibra), withLead(1))
 	l.delivered = add(handOver(h, epoch.Add(2*time.Hour)), withCustomer(l.ana), withLead(20))
+	l.fromStore = add(func(r *order.Record) { r.StatusKey = l.awaitingKey }, withCustomer(l.fibra), withLead(6), fromStore())
 	return l
 }
 
@@ -122,6 +123,20 @@ var scopeFilters = []listFilterCase{
 	{"cancelled", scopeOf(apporder.ScopeCancelled), keepWhere(isCancelled)},
 	{"all", scopeOf(apporder.ScopeAll), keepAll},
 	{
+		"store page orders",
+		func(listSet) apporder.ListFilter {
+			return apporder.ListFilter{Scope: apporder.ScopeAll, Origin: order.OriginStore}
+		},
+		keepWhere(func(r order.Record) bool { return r.Origin == order.OriginStore }),
+	},
+	{
+		"orders made by the team",
+		func(listSet) apporder.ListFilter {
+			return apporder.ListFilter{Scope: apporder.ScopeActive, Origin: order.OriginAdmin}
+		},
+		keepWhere(func(r order.Record) bool { return isOpen(r) && r.Origin == order.OriginAdmin }),
+	},
+	{
 		"a customer's orders",
 		func(l listSet) apporder.ListFilter {
 			return apporder.ListFilter{Scope: apporder.ScopeAll, Customer: l.ana}
@@ -141,7 +156,7 @@ var statusFilters = []listFilterCase{
 			return apporder.ListFilter{Scope: apporder.ScopeActive, Status: l.awaitingKey}
 		},
 		func(l listSet) func(order.Record) bool {
-			return func(r order.Record) bool { return r.ID == l.awaiting.ID() }
+			return func(r order.Record) bool { return r.ID == l.awaiting.ID() || r.ID == l.fromStore.ID() }
 		},
 	},
 	{

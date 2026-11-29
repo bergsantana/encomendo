@@ -64,7 +64,7 @@ var fenceCommands = []struct{ cmd, letter string }{
 // TestStoreScope_FencePolicies pins the fence's policies against
 // storeAllowList: every table with RLS has the restrictive policies its
 // entry calls for and no other, each for encomendo_app alone and reading
-// only current_is_store(), plus the two that narrow an allowed command.
+// only current_is_store(), plus those that narrow an allowed command.
 func TestStoreScope_FencePolicies(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -82,7 +82,7 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 		}
 	}
 	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
-		"outbox_events.store_order_created INSERT")
+		"idempotency_keys.store_own_keys ALL", "outbox_events.store_order_created INSERT")
 	sort.Strings(want)
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
 		WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE'`)
@@ -396,6 +396,7 @@ func TestSplitPolicies(t *testing.T) {
 		"stock_reservations.store_fn_read SELECT encomendo_store_fn",
 		"storefronts.staff_insert INSERT public", "storefronts.staff_update UPDATE public",
 		"storefronts.store_fn_read SELECT encomendo_store_fn", "storefronts.tenant_read SELECT public",
+		"tenant_settings.store_fn_client_read SELECT encomendo_store_fn",
 		"tenant_settings.store_fn_read SELECT encomendo_store_fn", "tenants.store_fn_read SELECT encomendo_store_fn",
 	}
 	if !slices.Equal(got, want) {

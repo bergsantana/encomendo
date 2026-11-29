@@ -117,7 +117,7 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 		if err != nil {
 			return err
 		}
-		terms, err := storeTerms(w.facts, in.Handover, s.quoteAddress(in.Handover))
+		terms, err := storeTerms(w.facts, lines, in.Handover, s.quoteAddress(in.Handover))
 		if err != nil {
 			return err
 		}
@@ -161,18 +161,17 @@ func (s *Service) storeLines(ctx context.Context, reqs []LineRequest) ([]order.L
 }
 
 // storeTerms are a store page order's terms: the store's own deposit
-// percent, assembly days and safety margin, never a kit's own days (0021's
-// tenant_insert pins them to tenant_settings), no discount, and a freight
-// of zero, "a combinar" (ADR 0033).
-func storeTerms(f StoreFacts, h order.Handover, addr *order.DeliveryAddress) (order.Terms, error) {
-	zero, err := shared.ZeroMoney(f.Currency)
+// percent, the days a staff order of these lines would take (the kits' own
+// assembly days and safety margin, the longest of them, else the store's;
+// 0022 lets the store page scope store them), no discount, and a freight of
+// zero, "a combinar" (ADR 0033). The client sends none of them.
+func storeTerms(f StoreFacts, lines []order.LineSpec, h order.Handover, addr *order.DeliveryAddress) (order.Terms, error) {
+	t, err := newBaseline(f, lines)
 	if err != nil {
 		return order.Terms{}, err
 	}
-	return order.Terms{
-		Handover: h, Address: addr, Freight: zero, Discount: zero,
-		DepositPercent: f.DepositPercent, AssemblyDays: f.AssemblyDays, SafetyMarginDays: f.SafetyMarginDays,
-	}, nil
+	t.Handover, t.Address = h, addr
+	return t, nil
 }
 
 // quoteAddress stands in for the address a delivery quote has not asked

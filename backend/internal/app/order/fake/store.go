@@ -117,8 +117,9 @@ func (r *Orders) LinkStore(s apporder.Store) {
 }
 
 // checkStoreTerms is the rest of tenant_insert for a store page scope: the
-// store's current workflow, its deposit percent, assembly days and safety
-// margin, and the number the counter gave this store last. Without
+// store's current workflow, its deposit percent, and the number the counter
+// gave this store last. The days are free within their bounds, because a
+// kit's own days apply to a store page order as to a staff one (0022). Without
 // LinkStore and Link it checks nothing more. The caller holds the lock.
 func (r *Orders) checkStoreTerms(ctx context.Context, rec order.Record) error {
 	if r.settings == nil || r.workflows == nil {
@@ -133,12 +134,15 @@ func (r *Orders) checkStoreTerms(ctx context.Context, rec order.Record) error {
 		return err
 	}
 	t := rec.Terms
-	if t.DepositPercent != f.DepositPercent || t.AssemblyDays != f.AssemblyDays || t.SafetyMarginDays != f.SafetyMarginDays ||
+	if t.DepositPercent != f.DepositPercent || !dayBound(t.AssemblyDays) || !dayBound(t.SafetyMarginDays) ||
 		rec.WorkflowID != wf.ID() || rec.WorkflowVersion != wf.Version() || rec.Number != r.numbers[rec.Tenant] {
 		return errStoreInsert
 	}
 	return nil
 }
+
+// dayBound is the CHECK of orders.assembly_days and safety_margin_days.
+func dayBound(days int) bool { return days >= 0 && days <= 60 }
 
 func firstAwaiting(wf workflow.Workflow) (workflow.StatusKey, bool) {
 	for _, s := range wf.Statuses() {
@@ -483,24 +487,30 @@ func (c *Catalog) SourcingCalls() int {
 }
 
 // ForStoreOrder implements apporder.Customers as store_customer: in a
-// store page scope, the customer with phone, its name kept, or a new one.
+// store page scope, the store's customer with phone, its name kept, or a
+// new one. A customer Add stored belongs to every store, as the fake is
+// one store's; one this made belongs to the store that made it. The name
+// must be trimmed, 1 to 120 characters (22023 otherwise).
 func (f *Customers) ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error) {
-	if !appshared.ScopeFrom(ctx).Store {
+	scope := appshared.ScopeFrom(ctx)
+	if !scope.Store {
 		return shared.CustomerID{}, errNotStoreScope
 	}
-	if n := strings.TrimSpace(name); !shared.ValidWhatsAppPhone(phone) || n == "" || utf8.RuneCountInString(n) > 120 {
+	if n := strings.TrimSpace(name); !shared.ValidWhatsAppPhone(phone) || n == "" || n != name || utf8.RuneCountInString(n) > 120 {
 		return shared.CustomerID{}, errors.New("fake: store_customer: bad phone or name (22023)")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.byID {
-		if c.Phone == phone {
+		if store, made := f.storeOf[c.ID]; c.Phone == phone && (!made || store == scope.TenantID) {
 			return c.ID, nil
 		}
 	}
 	c := apporder.CustomerFacts{ID: shared.CustomerID(f.next()), Name: name, Phone: phone}
 	sharedfake.KeepOnRollback(ctx, &f.mu, f.byID, c.ID)
+	sharedfake.KeepOnRollback(ctx, &f.mu, f.storeOf, c.ID)
 	f.byID[c.ID] = c
+	f.storeOf[c.ID] = scope.TenantID
 	return c.ID, nil
 }
 

@@ -77,6 +77,16 @@ func (r *Repo) Gets() int {
 	return r.reads
 }
 
+// PlantLogoKey stores key as tenant's logo past every check, as a broken
+// row would hold it, for tests of what readers do with a bad key.
+func (r *Repo) PlantLogoKey(tenant shared.TenantID, key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec := r.rows[tenant]
+	rec.Tenant, rec.LogoKey = tenant, key
+	r.rows[tenant] = rec
+}
+
 // Stored returns the row of tenant, for tests that check what was written.
 func (r *Repo) Stored(tenant shared.TenantID) (portal.StorefrontRecord, bool) {
 	r.mu.Lock()

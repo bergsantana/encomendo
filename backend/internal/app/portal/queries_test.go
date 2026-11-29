@@ -299,6 +299,21 @@ func TestStores_ForMinhasEncomendas(t *testing.T) {
 	}
 }
 
+// A logo key that is not the store's own logo is never signed for a
+// client (security review of 7.11): the key comes from a client view.
+func TestStores_SignsOnlyTheStoresOwnLogo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	account := shared.ClientAccountID(h.ids.NewID())
+	h.tenancy.LinkClient(account, h.store1)
+	h.repo.LinkClient(account, h.store1)
+	h.repo.PlantLogoKey(h.store1, portal.PortalPhotoKey(h.store2, portal.SlotLogo, shared.PhotoID(h.ids.NewID())))
+	stores, err := h.svc.Stores(h.client(t, account), []shared.TenantID{h.store1})
+	if err != nil || len(stores) != 1 || stores[0].Logo != nil {
+		t.Errorf("Stores = %+v, %v; want the store with no logo", stores, err)
+	}
+}
+
 func TestStores_NeedsAClientAccount(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

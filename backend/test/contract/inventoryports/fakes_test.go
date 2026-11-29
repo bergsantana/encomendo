@@ -26,6 +26,8 @@ func TestFakeRepository_Contract(t *testing.T) {
 			},
 			NewCatalogItem: func(*testing.T, shared.TenantID) shared.ItemID { return shared.ItemID(ids.NewID()) },
 			NewOrder:       func(*testing.T, shared.TenantID) shared.OrderID { return shared.OrderID(ids.NewID()) },
+			OnStore:        func(*testing.T, shared.TenantID, shared.ItemID) {},
+			OffStore:       func(_ *testing.T, _ shared.TenantID, item shared.ItemID) { repo.HideFromStore(item) },
 		}
 	})
 }

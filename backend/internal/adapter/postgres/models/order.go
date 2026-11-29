@@ -15,8 +15,10 @@ import (
 // Order maps orders.
 //
 // ClientAccountID is read-only (<-:false): encomendo_app has no INSERT or
-// UPDATE grant on client_account_id (0013), and milestone 7 adds a reviewed
-// way to link an account. TrackingTokenHash is the token's SHA-256, 32
+// UPDATE grant on client_account_id (0013), and only store_claim_order and
+// staff_unlink_client change it (0021's trigger). Origin and PlacedContact
+// are written once, at the insert, and never updated (0021 grants them for
+// INSERT only). TrackingTokenHash is the token's SHA-256, 32
 // bytes; nothing logs it, because GORM's logger drops every value.
 // DeliveryAddress is a jsonb snapshot with no foreign key (0013).
 //
@@ -51,6 +53,8 @@ type Order struct {
 	CancelReason          *string    `gorm:"column:cancel_reason"`
 	TrackingTokenHash     []byte     `gorm:"column:tracking_token_hash"`
 	ClientAccountID       *string    `gorm:"column:client_account_id;<-:false"`
+	Origin                string     `gorm:"column:origin"`
+	PlacedContact         []byte     `gorm:"column:placed_contact;type:jsonb"`
 	CreatedBy             *string    `gorm:"column:created_by"`
 	Version               int        `gorm:"column:version"`
 	CreatedAt             time.Time  `gorm:"column:created_at"`
@@ -172,9 +176,16 @@ type Payment struct {
 func (Payment) TableName() string { return "payments" }
 
 // OrderRows is every row one order is stored as. Sourcing has one row per
-// item. Progress has one row per item that has a stock state or a start day;
-// ClearedProgress lists the ids of the items that have neither, whose stored
-// row, if any, the repository nulls.
+// item whose sourcing is not pending: a store page order's items have none
+// until the team's first save (ADR 0033), and an empty fill is still a row,
+// so a later save never takes the catalog's sourcing again. Progress has one
+// row per item that has a stock state or a start day; ClearedProgress lists
+// the ids of the items that have neither, whose stored row, if any, the
+// repository nulls.
+//
+// SourcingRead says the sourcing was read (a staff scope): only then is an
+// item with no sourcing row pending. Other scopes see no sourcing at all,
+// and their records say nothing pending.
 type OrderRows struct {
 	Order           Order
 	Lines           []OrderLine
@@ -183,6 +194,7 @@ type OrderRows struct {
 	Progress        []OrderItemProgress
 	ClearedProgress []string
 	Payments        []Payment
+	SourcingRead    bool
 }
 
 // OrderRowsFromRecord returns the rows of r. Items are numbered from 1
@@ -207,7 +219,9 @@ func OrderRowsFromRecord(r order.Record) (OrderRows, error) {
 				return OrderRows{}, err
 			}
 			rows.Items = append(rows.Items, item)
-			rows.Sourcing = append(rows.Sourcing, sourcingFromRecord(tenant, it))
+			if !it.SourcingPending {
+				rows.Sourcing = append(rows.Sourcing, sourcingFromRecord(tenant, it))
+			}
 			if p, ok := progressFromRecord(tenant, it); ok {
 				rows.Progress = append(rows.Progress, p)
 			} else {
@@ -238,8 +252,13 @@ func orderFromRecord(r order.Record) (Order, error) {
 		HandedOverAs: optString(string(r.HandedOverAs)), HandedOverAt: timeOrNil(r.HandedOverAt),
 		CancelledAt: timeOrNil(r.CancelledAt), CancelReason: optString(r.CancelReason),
 		TrackingTokenHash: r.Tracking[:], CreatedBy: optID(r.CreatedBy), Version: r.Version,
-		CreatedAt: r.CreatedAt.UTC(),
+		CreatedAt: r.CreatedAt.UTC(), Origin: string(originOf(r.Origin)),
 	}
+	contact, err := marshalContact(r.Contact)
+	if err != nil {
+		return Order{}, err
+	}
+	m.PlacedContact = contact
 	if a := r.Terms.Address; a != nil {
 		raw, err := marshalAddress(*a)
 		if err != nil {
@@ -248,6 +267,15 @@ func orderFromRecord(r order.Record) (Order, error) {
 		m.DeliveryAddressID, m.DeliveryAddress = optID(a.ID), raw
 	}
 	return m, nil
+}
+
+// originOf is the stored origin of r: admin when the record names none
+// (every order made before milestone 7).
+func originOf(o order.Origin) order.Origin {
+	if o == "" {
+		return order.OriginAdmin
+	}
+	return o
 }
 
 func lineFromRecord(tenant, orderID string, position int, l order.LineRecord) (OrderLine, error) {
@@ -322,7 +350,8 @@ func paymentFromRecord(tenant, orderID, currency string, p order.PaymentRecord) 
 // ToRecord rebuilds the order's record. Lines and items must come in
 // position order. Sourcing and progress may be empty (a scope with no staff
 // user reads none): the items then carry the zero order.Sourcing, no stock
-// state and no start day.
+// state and no start day. With SourcingRead, an item with no sourcing row is
+// pending, which order.Restore accepts only for a store page order.
 func (rows OrderRows) ToRecord() (order.Record, error) {
 	r, err := rows.Order.toRecord()
 	if err != nil {
@@ -351,10 +380,12 @@ func (rows OrderRows) ToRecord() (order.Record, error) {
 		if !ok {
 			return order.Record{}, fmt.Errorf("order item %s belongs to line %s, which the order lacks", it.ID, it.LineID)
 		}
-		ir, err := it.toRecord(cur, sourcing[it.ID], progress[it.ID])
+		src, sourced := sourcing[it.ID]
+		ir, err := it.toRecord(cur, src, progress[it.ID])
 		if err != nil {
 			return order.Record{}, err
 		}
+		ir.SourcingPending = rows.SourcingRead && !sourced
 		r.Lines[idx].Items = append(r.Lines[idx].Items, ir)
 	}
 	for _, p := range rows.Payments {
@@ -368,9 +399,10 @@ func (rows OrderRows) ToRecord() (order.Record, error) {
 }
 
 func (m Order) toRecord() (order.Record, error) {
-	// Every stored order was made in the admin until the store page lands:
-	// 0021 adds the origin column, and step 7.11 maps it here.
-	r := order.Record{Origin: order.OriginAdmin}
+	r := order.Record{Origin: order.Origin(m.Origin)}
+	if !r.Origin.Valid() {
+		return r, fmt.Errorf("order %s: origin %q", m.ID, m.Origin)
+	}
 	var err error
 	if r.Tenant, err = parseID[shared.TenantID](m.TenantID); err != nil {
 		return r, err
@@ -408,6 +440,12 @@ func (m Order) toRecord() (order.Record, error) {
 	}
 	copy(r.Tracking[:], m.TrackingTokenHash)
 	r.CreatedAt, r.Version = m.CreatedAt.UTC(), m.Version
+	if r.Contact, err = unmarshalContact(m.PlacedContact); err != nil {
+		return r, fmt.Errorf("order %s placed contact: %w", m.ID, err)
+	}
+	if r.ClientAccount, err = parseOptID[shared.ClientAccountID](m.ClientAccountID); err != nil {
+		return r, err
+	}
 	return r, nil
 }
 

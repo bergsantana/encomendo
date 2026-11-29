@@ -63,6 +63,55 @@ func TestCustomerRepository_Contract(t *testing.T) {
 	})
 }
 
+// The store page's customer lookup (store_customer), the same suite the
+// order fake's Customers passes in test/contract.
+func TestStoreCustomers_Contract(t *testing.T) {
+	tx := postgres.NewTxManager(openApp(t))
+	s := env.Seeder(t)
+	customerports.RunStoreCustomerContract(t, func(*testing.T) customerports.StoreHarness {
+		return customerports.StoreHarness{
+			Customers: postgres.NewCustomers(),
+			Tx:        tx,
+			NewTenant: func(*testing.T) shared.TenantID { return s.Tenant(s.User()) },
+			NameOf: func(t *testing.T, tenant shared.TenantID, id shared.CustomerID) (string, bool) {
+				t.Helper()
+				var names []string
+				rows, err := s.DB().QueryContext(t.Context(), `SELECT name FROM customers WHERE tenant_id = $1 AND id = $2`,
+					tenant.String(), id.String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = rows.Close() }()
+				for rows.Next() {
+					var n string
+					if err := rows.Scan(&n); err != nil {
+						t.Fatal(err)
+					}
+					names = append(names, n)
+				}
+				if len(names) == 0 {
+					return "", false
+				}
+				return names[0], true
+			},
+			NewUser: func(t *testing.T, tenant shared.TenantID) shared.UserID {
+				u := s.User()
+				s.Member(tenant, u, shared.RoleStaff)
+				return u
+			},
+			AddStaffCustomer: func(t *testing.T, tenant shared.TenantID, phone, name string) shared.CustomerID {
+				t.Helper()
+				id := pgtest.NewID()
+				if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO customers (tenant_id, id, name, whatsapp_phone)
+					VALUES ($1, $2, $3, $4)`, tenant.String(), id.String(), name, phone); err != nil {
+					t.Fatal(err)
+				}
+				return shared.CustomerID(id)
+			},
+		}
+	})
+}
+
 type customerEnv struct {
 	t      *testing.T
 	seed   *pgtest.Seeder

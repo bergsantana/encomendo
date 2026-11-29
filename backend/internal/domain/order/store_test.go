@@ -86,6 +86,27 @@ func TestNew_StoreOrderNeedsContactAndNoStaff(t *testing.T) {
 			}
 		})
 	}
+	// Review of PR B: an order with no author is a store page order, never
+	// an admin one, and a client token is no staff author.
+	for name, by := range map[string]func(t *testing.T) shared.Principal{
+		"an admin order with no author": func(*testing.T) shared.Principal { return shared.Principal{} },
+		"an admin order by a client": func(t *testing.T) shared.Principal {
+			p, err := shared.NewClientPrincipal(shared.ClientAccountID(testkit.NextID()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := testkit.NewOrder().Spec(t)
+			s.By = by(t)
+			if _, err := order.New(s); !errors.Is(err, shared.ErrInvalid) {
+				t.Errorf("New = %v, want shared.ErrInvalid", err)
+			}
+		})
+	}
 	t.Run("an admin order with a contact", func(t *testing.T) {
 		t.Parallel()
 		s := testkit.NewOrder().Spec(t)

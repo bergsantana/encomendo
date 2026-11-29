@@ -66,7 +66,7 @@ func (*Orders) NextNumber(ctx context.Context, tenant shared.TenantID) (order.Nu
 // pending history. A number the store already uses is an error matching
 // shared.ErrConflict; a customer the store does not have, shared.ErrInvalid.
 // It needs a staff scope, because the sourcing is staff-only (ADR 0027):
-// the store page's own orders wait for milestone 7.
+// the store page stores its orders with InsertFromStore.
 func (r *Orders) Insert(ctx context.Context, o *order.Order) error {
 	db, err := conn(ctx)
 	if err != nil {

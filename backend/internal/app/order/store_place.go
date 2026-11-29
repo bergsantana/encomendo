@@ -49,6 +49,9 @@ type StorePlacedView struct {
 	Total   shared.Money
 	Deposit shared.Money // "Pague o sinal para confirmar"
 	ReadyBy shared.CivilDate
+	// Lines are the cart as it was placed, priced as the quote showed it,
+	// for the confirmation email; none on a replay.
+	Lines []StoreQuoteLine
 	// TrackingURL is the order's link, in the first answer only: the server
 	// keeps only its hash, so a replay has none.
 	TrackingURL string
@@ -252,7 +255,7 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 	}
 	return StorePlacedView{
 		Number: o.Number().String(), Total: total(o), Deposit: o.DepositDue(), ReadyBy: o.Promise(),
-		TrackingURL: link, ContactEmail: p.contact.Email.String(),
+		Lines: storeQuoteView(o, onShelf).Lines, TrackingURL: link, ContactEmail: p.contact.Email.String(),
 	}, nil
 }
 
@@ -264,7 +267,7 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}
-	terms, err := storeTerms(w.facts, in.Handover, p.address)
+	terms, err := storeTerms(w.facts, lines, in.Handover, p.address)
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}

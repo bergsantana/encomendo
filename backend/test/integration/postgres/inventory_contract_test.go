@@ -25,6 +25,21 @@ func seedStockCatalogItem(t testing.TB, w *orderWorld, tenant shared.TenantID) s
 	return shared.ItemID(id)
 }
 
+// setOnStore publishes item, or not, and turns the store's Estoque on, as
+// the superuser: what store_stock_available needs to answer yes.
+func setOnStore(t testing.TB, w *orderWorld, tenant shared.TenantID, item shared.ItemID, on bool) {
+	t.Helper()
+	db := w.seed.DB()
+	if _, err := db.ExecContext(t.Context(), `UPDATE items SET published = $3 WHERE tenant_id = $1 AND id = $2`,
+		tenant.String(), item.String(), on); err != nil {
+		t.Fatalf("publish item: %v", err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE tenant_settings SET stock_enabled = true WHERE tenant_id = $1`,
+		tenant.String()); err != nil {
+		t.Fatalf("turn Estoque on: %v", err)
+	}
+}
+
 // The inventory port contract, the same suite the fake passes in
 // test/contract. It runs as encomendo_app against real rows, real RLS and
 // the real column grants.
@@ -44,6 +59,12 @@ func TestInventoryRepository_Contract(t *testing.T) {
 			NewOrder: func(t *testing.T, tenant shared.TenantID) shared.OrderID {
 				id, _ := w.order(t, tenant, catalog.ModeStock, 1)
 				return id
+			},
+			OnStore: func(t *testing.T, tenant shared.TenantID, item shared.ItemID) {
+				setOnStore(t, w, tenant, item, true)
+			},
+			OffStore: func(t *testing.T, tenant shared.TenantID, item shared.ItemID) {
+				setOnStore(t, w, tenant, item, false)
 			},
 		}
 	})

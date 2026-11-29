@@ -30,12 +30,13 @@ const ordersOfCustomer = `LEFT JOIN LATERAL (
 ) o ON true`
 
 // Customers implements appcustomer.Repository on customers and
-// customer_addresses, both under tenant_isolation (0012): a scope sees and
-// writes only its own store's rows, with or without a user.
+// customer_addresses, staff-only since 0021: a staff scope sees and writes
+// only its own store's rows, and any other scope none. The store page finds
+// its customer through ForStoreOrder alone.
 //
-// The GORM model leaves client_account_id out of every write, because
-// encomendo_app has no grant on it until milestone 7, and every update names
-// its columns (the UPDATE grant covers only some).
+// The GORM model leaves client_account_id out of every write: encomendo_app
+// has no grant on it. Every update names its columns (the UPDATE grant
+// covers only some).
 type Customers struct{}
 
 // NewCustomers returns the customers repository.
@@ -219,4 +220,30 @@ func narrowCustomers(q *gorm.DB, f appcustomer.ListFilter) *gorm.DB {
 		args = append(args, "%"+digits+"%")
 	}
 	return q.Where("("+cond+")", args...)
+}
+
+// ForStoreOrder returns the id of the store's customer with phone, or of a
+// new one named name, through store_customer, in a store page scope (ADR
+// 0033): a stored name never changes, and nothing else of the customer is
+// read. It serves apporder.Customers.ForStoreOrder (adapter/inproc). The id
+// is a UUIDv7 whose prefix tells when the phone first ordered, so it must
+// never reach the client. A phone or name store_customer refuses is its
+// 22023, a bug of the caller, who checked both.
+func (*Customers) ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return shared.CustomerID{}, err
+	}
+	if !hasStore(ctx) {
+		return shared.CustomerID{}, errStoreScope
+	}
+	var id string
+	if err := db.Raw(`SELECT store_customer(?, ?)::text`, phone, name).Scan(&id).Error; err != nil {
+		return shared.CustomerID{}, wrap("find or make the store page's customer", err)
+	}
+	c, err := shared.ParseCustomerID(id)
+	if err != nil {
+		return shared.CustomerID{}, fmt.Errorf("store_customer answered a bad id: %s", err.Error())
+	}
+	return c, nil
 }

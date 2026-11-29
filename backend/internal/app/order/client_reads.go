@@ -8,6 +8,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -45,24 +46,46 @@ type ClientOrderRecord struct {
 // ClientStore is the store an order belongs to, as the client views join
 // it. LogoKey is the logo's storage key, empty without one: it stays on the
 // server (it names the tenant), so no client view carries it; the views
-// say only whether there is a logo.
+// carry the logo's photo id. Pix and WhatsApp are what anyone who places an
+// order there is shown, the receiver's name included (ADR 0033): Minhas
+// encomendas shows them as the tracking page does.
 type ClientStore struct {
 	Name, Slug    string
 	LogoKey       string
 	PickupAddress string // "Endereço para retirada"; empty when the store set none
+	Pix           portal.PixKey
+	WhatsApp      string // the store's public WhatsApp number; empty when it set none
 }
 
 // ClientStoreView is the store of an order in a client view. The logo is
-// served by the store page's own photo route, so the view only says
-// whether there is one.
+// served by the store page's own photo route, under the store's host, so
+// the view carries its photo id only.
 type ClientStoreView struct {
 	Name, Slug string
 	HasLogo    bool
+	// Logo is the logo's photo id, for /api/v1/store/photos/{id}; nil
+	// without a logo, or when the stored key is not the store's own logo.
+	Logo *shared.PhotoID
 }
 
-// storeView is s as a client view shows it.
-func storeView(s ClientStore) ClientStoreView {
-	return ClientStoreView{Name: s.Name, Slug: s.Slug, HasLogo: s.LogoKey != ""}
+// storeView is rec's store as a client view shows it.
+func storeView(rec ClientOrderRecord) ClientStoreView {
+	v := ClientStoreView{Name: rec.Store.Name, Slug: rec.Store.Slug, HasLogo: rec.Store.LogoKey != ""}
+	if !v.HasLogo {
+		return v
+	}
+	if id, err := portal.ParsePortalPhotoKey(rec.Store.LogoKey, rec.Tenant, portal.SlotLogo); err == nil {
+		v.Logo = &id
+	}
+	return v
+}
+
+// ClientPix is the store's PIX key as Minhas encomendas shows it while the
+// sinal is due.
+type ClientPix struct {
+	Kind     portal.PixKind
+	Value    string
+	Receiver string
 }
 
 // ClientLineRecord is one line of the order: a kit's items under its name,
@@ -105,6 +128,12 @@ type ClientOrderView struct {
 	BalanceDue      shared.Money
 	DepositDue      shared.Money // what is still due of the sinal; zero once paid
 	Linked          bool
+	// Pix and WhatsApp are Minhas encomendas' own (MyOrder): the store's
+	// PIX key while the sinal is due, and its WhatsApp number for "Falar
+	// com a loja". The tracking page leaves both out: the store page reads
+	// them from the portal itself.
+	Pix      *ClientPix
+	WhatsApp string
 }
 
 // TrackingStep is one status of the order's workflow by its client label:
@@ -161,7 +190,7 @@ func NewClientOrderView(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrde
 		return ClientOrderView{}, err
 	}
 	v := ClientOrderView{
-		ID: rec.ID, Store: storeView(rec.Store), Number: rec.Number.String(), Steps: clientSteps(rec, wf),
+		ID: rec.ID, Store: storeView(rec), Number: rec.Number.String(), Steps: clientSteps(rec, wf),
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		Handover: rec.Handover, Items: clientItems(rec), Total: a.total, Paid: a.paid, BalanceDue: a.balanceDue,
 		DepositDue: a.depositOwed, Linked: rec.Linked,
@@ -188,7 +217,7 @@ func newClientSummary(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrderS
 		step = st.ClientLabel
 	}
 	return ClientOrderSummary{
-		ID: rec.ID, Store: storeView(rec.Store), Number: rec.Number.String(), Step: step,
+		ID: rec.ID, Store: storeView(rec), Number: rec.Number.String(), Step: step,
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		BalanceDue: a.balanceDue,
 	}, nil
@@ -350,10 +379,24 @@ func (s *Service) MyOrder(ctx context.Context, id shared.OrderID) (ClientOrderVi
 		if err != nil {
 			return fmt.Errorf("client order %s: %w", id, err)
 		}
-		out, err = s.clientView(ctx, rec)
-		return err
+		if out, err = s.clientView(ctx, rec); err != nil {
+			return err
+		}
+		withStoreReach(&out, rec.Store)
+		return nil
 	})
 	return out, err
+}
+
+// withStoreReach adds what Minhas encomendas shows of the store besides the
+// order: the PIX key while the sinal is due (as the tracking page shows
+// it), and the WhatsApp number.
+func withStoreReach(v *ClientOrderView, s ClientStore) {
+	v.WhatsApp = s.WhatsApp
+	if v.Cancelled || v.DepositDue.Cents() <= 0 || s.Pix.Zero() {
+		return
+	}
+	v.Pix = &ClientPix{Kind: s.Pix.Kind, Value: s.Pix.Value, Receiver: s.Pix.Receiver}
 }
 
 // clientView builds rec's client view with its own workflow version.

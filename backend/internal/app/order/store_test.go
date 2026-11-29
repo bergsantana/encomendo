@@ -15,6 +15,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
@@ -361,8 +362,14 @@ func TestPlace_ReplayHasNoTrackingURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !again.Replayed || again.TrackingURL != "" || again.ContactEmail != "" || again.Number != first.Number ||
-		again.Total != first.Total || again.Deposit != first.Deposit || again.ReadyBy != first.ReadyBy {
-		t.Errorf("replay = %+v, want the same order without its link (first %+v)", again, first)
+		again.Total != first.Total || again.Deposit != first.Deposit || again.ReadyBy != first.ReadyBy || again.Lines != nil {
+		t.Errorf("replay = %+v, want the same order without its link or lines (first %+v)", again, first)
+	}
+	// The first answer carries the cart as the quote priced it, for the
+	// confirmation email (no second quote).
+	q := h.quote(h.page(), t, h.cart(1))
+	if !reflect.DeepEqual(first.Lines, q.Lines) {
+		t.Errorf("placed lines = %+v, want the quote's %+v", first.Lines, q.Lines)
 	}
 	if names := h.events.Names(); len(names) != 1 {
 		t.Errorf("events = %v, want one order", names)
@@ -419,6 +426,35 @@ func TestPlace_KitScramblerDate(t *testing.T) {
 	rec, _ := h.repo.Stored(h.store, h.orderNumbered(t, v.Number))
 	if rec.Promise != v.ReadyBy {
 		t.Errorf("stored promise %v, want the ready-by %v", rec.Promise, v.ReadyBy)
+	}
+}
+
+// TestPlace_KitDaysAsForStaff: a kit's own assembly days count on the
+// store page as on a staff order (0022), and the order keeps them, so the
+// promise the client saw is the one the team plans with.
+func TestPlace_KitDaysAsForStaff(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	kit, days := shared.KitID(h.ids.NewID()), 6
+	h.catalog.AddKit(fake.CatalogKit{ID: kit, Name: "Kit Scrambler", Price: brl(t, 250_000),
+		Items: map[shared.ItemID]int{h.banco: 1}, Order: []shared.ItemID{h.banco}, Assembly: &days, Published: true})
+	lines := []apporder.LineRequest{{Kit: kit}}
+	staff, err := h.svc.Quote(h.owner(t), apporder.QuoteInput{Lines: lines, Terms: apporder.TermsInput{Handover: order.HandoverPickup}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := h.quote(h.page(), t, lines)
+	// 15 days for the banco + the kit's 6 assembly days + 2 margin.
+	if q.ReadyBy != testkit.Date(t, "2026-12-24") || q.ReadyBy != staff.DeliveryDate {
+		t.Errorf("store quote ready by %v, staff quote %v; want both 2026-12-24", q.ReadyBy, staff.DeliveryDate)
+	}
+	v, err := h.svc.Storefront().Place(h.page(), h.placeIn(h.page(), t, lines, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := h.repo.Stored(h.store, h.orderNumbered(t, v.Number))
+	if rec.Terms.AssemblyDays != days || rec.Promise != q.ReadyBy {
+		t.Errorf("stored assembly %d and promise %v, want the kit's %d and %v", rec.Terms.AssemblyDays, rec.Promise, days, q.ReadyBy)
 	}
 }
 
@@ -694,6 +730,62 @@ func TestMyOrders_OnlyOwn(t *testing.T) {
 	// it never reads the whole store through the views.
 	if _, err := h.svc.MyOrders(h.pageAs(t, ana), shared.PageRequest{}); !errors.Is(err, authz.ErrScopeMismatch) {
 		t.Errorf("client on a store page scope: %v, want ErrScopeMismatch", err)
+	}
+}
+
+// TestMyOrder_StoreReachOnlyInTheClientArea: Minhas encomendas shows the
+// store's PIX key while the sinal is due and its WhatsApp number, as the
+// tracking page does, and the logo by photo id; the tracking answer leaves
+// the key and the number to the store page, which reads them itself.
+func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	logo := shared.PhotoID(h.ids.NewID())
+	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
+	h.repo.SetStore(h.store, apporder.ClientStore{
+		Name: "Alta RPM", Slug: "altarpm", LogoKey: portal.PortalPhotoKey(h.store, portal.SlotLogo, logo),
+		Pix: pix, WhatsApp: "5592988887777",
+	})
+	ana := h.account()
+	placed, id := h.place(h.pageAs(t, ana), t, nil)
+	v, err := h.svc.MyOrder(clientArea(t, ana), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Pix == nil || *v.Pix != (apporder.ClientPix{Kind: portal.PixEmail, Value: pix.Value, Receiver: pix.Receiver}) ||
+		v.WhatsApp != "5592988887777" || v.Store.Logo == nil || *v.Store.Logo != logo {
+		t.Errorf("client area = pix %+v, whatsapp %q, logo %v", v.Pix, v.WhatsApp, v.Store.Logo)
+	}
+	tracked, err := h.svc.Storefront().Track(h.page(), tokenOf(t, placed.TrackingURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracked.Pix != nil || tracked.WhatsApp != "" || tracked.Store.Logo == nil {
+		t.Errorf("tracking = pix %+v, whatsapp %q, logo %v; want the logo only", tracked.Pix, tracked.WhatsApp, tracked.Store.Logo)
+	}
+	staff, err := h.svc.Get(h.staff(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	if v, err = h.svc.MyOrder(clientArea(t, ana), id); err != nil || v.Pix != nil || v.WhatsApp == "" {
+		t.Errorf("after the sinal: pix %+v, whatsapp %q (%v); want no key, the number", v.Pix, v.WhatsApp, err)
+	}
+}
+
+// A logo key that is not the store's own logo gives no photo id.
+func TestClientStoreView_LogoOnlyFromTheStoresOwnKey(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	other := shared.TenantID(h.ids.NewID())
+	h.repo.SetStore(h.store, apporder.ClientStore{
+		Name: "Alta RPM", Slug: "altarpm", LogoKey: portal.PortalPhotoKey(other, portal.SlotLogo, shared.PhotoID(h.ids.NewID())),
+	})
+	ana := h.account()
+	_, id := h.place(h.pageAs(t, ana), t, nil)
+	v, err := h.svc.MyOrder(clientArea(t, ana), id)
+	if err != nil || !v.Store.HasLogo || v.Store.Logo != nil {
+		t.Errorf("store = %+v (%v), want a logo with no photo id", v.Store, err)
 	}
 }
 

@@ -36,9 +36,10 @@ func TestOrderErrors_AreReturnedNotSwallowed(t *testing.T) {
 	}
 }
 
-// The cart is quoted for the email only after the order exists: a quote
-// that fails then loses neither the order nor the email.
-func TestPlace_QuoteFailureAfterPlaceLosesNothing(t *testing.T) {
+// The email lists the lines Place itself priced: a cart that could no
+// longer be quoted once the order exists (its stock sold out) still gets
+// its item list, and Place never quotes it again.
+func TestPlace_EmailListsThePlacedLines(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	r.orders.Err = errors.New("the stock sold out")
@@ -50,8 +51,8 @@ func TestPlace_QuoteFailureAfterPlaceLosesNothing(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0].Body, "https://altarpm.encomendo.com.br/p/abc") {
 		t.Fatalf("sent = %+v", sent)
 	}
-	if strings.Contains(sent[0].Body, "Banco") {
-		t.Error("the email lists items that could not be quoted")
+	if !strings.Contains(sent[0].Body, "2× Banco (Cor: Preto)") || r.orders.Quotes != 0 {
+		t.Errorf("email body %q after %d quotes; want the placed lines and no quote", sent[0].Body, r.orders.Quotes)
 	}
 }
 

@@ -52,6 +52,7 @@ func newRig(t *testing.T) *rig {
 	}}}
 	r.orders.PlacedView = apporder.StorePlacedView{
 		Number: "P-0231", Total: testkit.BRL(t, 20000), Deposit: testkit.BRL(t, 6000), ReadyBy: testkit.Date(t, "2026-12-10"),
+		Lines:       r.orders.QuoteView.Lines,
 		TrackingURL: "https://altarpm.encomendo.com.br/p/abc", ContactEmail: "maria@example.com",
 	}
 	r.svc = storefront.NewService(storefront.Deps{
@@ -300,6 +301,10 @@ func TestPlace_SendsConfirmationOnce(t *testing.T) {
 	}
 	if got.Number != "P-0231" || got.Pix == nil || got.Pix.Key != "loja@altarpm.com.br" {
 		t.Errorf("placed = %+v", got)
+	}
+	// The email lists the lines Place priced: the cart is never quoted twice.
+	if r.orders.Quotes != 0 {
+		t.Errorf("Place quoted the cart %d more times", r.orders.Quotes)
 	}
 }
 

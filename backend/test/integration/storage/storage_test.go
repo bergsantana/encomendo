@@ -23,6 +23,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/test/contract/catalogports"
+	"github.com/bergsantana/encomendo/backend/test/contract/portalports"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
@@ -231,6 +232,29 @@ func TestS3_Contract(t *testing.T) {
 		s := newStore(t)
 		return catalogports.PhotoStoreHarness{
 			Store: s,
+			Upload: func(t *testing.T, key, contentType string, data []byte) {
+				t.Helper()
+				up, err := s.PresignPut(t.Context(), key, contentType, time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if code := put(t, up, data); code != http.StatusOK {
+					t.Fatalf("PUT = %d, want 200", code)
+				}
+			},
+			Read:  read,
+			NewID: pgtest.NewID,
+		}
+	})
+}
+
+// The portal's PhotoStore contract over the same bucket: the logo and
+// cover under t/{tenant}/portal/, with the portal's own errors.
+func TestPortalStore_Contract(t *testing.T) {
+	portalports.RunPhotoStoreContract(t, func(t *testing.T) portalports.PhotoStoreHarness {
+		s := newStore(t)
+		return portalports.PhotoStoreHarness{
+			Store: storage.NewPortalStore(s),
 			Upload: func(t *testing.T, key, contentType string, data []byte) {
 				t.Helper()
 				up, err := s.PresignPut(t.Context(), key, contentType, time.Minute)

@@ -32,6 +32,7 @@ func TestFakeRepository_Contract(t *testing.T) {
 			},
 			Now:     start,
 			Suspend: func(_ *testing.T, id shared.TenantID) { store.Suspend(id) },
+			Niche:   func(_ *testing.T, id shared.TenantID) string { return store.Niche(id) },
 		}
 	})
 }

@@ -18,7 +18,7 @@ var roundTripCases = []contractCase{
 	{"a released order with payments, a void, an arrived item and a frozen deposit", roundTripReleased},
 	{"a cancelled order keeps the status it left", roundTripCancelled},
 	{"a handed over order", roundTripHandedOver},
-	{"an order with no user, as a store page order is", roundTripAnonymous},
+	{"a store page order: no user, its contact, sourcing pending", roundTripStoreOrder},
 	{"an unknown order is not found", byIDUnknown},
 	{"another store's order is not found", byIDOtherStore},
 }
@@ -78,13 +78,20 @@ func roundTripHandedOver(t *testing.T, h Harness) {
 	sameRecord(t, h.record(t, s, o.ID()), o.Record())
 }
 
-func roundTripAnonymous(t *testing.T, h Harness) {
+func roundTripStoreOrder(t *testing.T, h Harness) {
 	s := h.newStore(t)
-	o := h.insert(t, s, anonymous())
+	o := h.insert(t, s, fromStore())
 	got := h.record(t, s, o.ID())
 	sameRecord(t, got, o.Record())
-	if !got.CreatedBy.IsZero() {
-		t.Errorf("created by = %v, want none", got.CreatedBy)
+	if !got.CreatedBy.IsZero() || got.Origin != order.OriginStore || got.Contact == nil {
+		t.Errorf("created by %v, origin %q, contact %v; want none, store and the client's", got.CreatedBy, got.Origin, got.Contact)
+	}
+	for _, l := range got.Lines {
+		for _, it := range l.Items {
+			if !it.SourcingPending {
+				t.Errorf("item %s: sourcing not pending before the team's first save", it.ID)
+			}
+		}
 	}
 }
 

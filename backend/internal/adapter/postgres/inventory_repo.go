@@ -485,3 +485,20 @@ func (*Inventory) StaffNames(ctx context.Context, tenant shared.TenantID, ids []
 	}
 	return out, nil
 }
+
+// StoreAvailable implements appinventory.Repository through
+// store_stock_available, the store page's one stock read: a yes or no, in
+// the scope's store only, never a count and never a lock (ADR 0033). A
+// quantity out of 1 to 99 is the function's 22023, a bug of the caller.
+func (*Inventory) StoreAvailable(ctx context.Context, item shared.ItemID, key inventory.ChoiceKey, quantity int) (bool, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !hasStore(ctx) {
+		return false, errStoreScope
+	}
+	var ok bool
+	err = db.Raw(`SELECT store_stock_available(CAST(? AS uuid), ?, ?)`, item.String(), string(key), quantity).Scan(&ok).Error
+	return ok, wrap("ask the store page's stock", err)
+}

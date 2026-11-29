@@ -38,9 +38,8 @@ func (s *Service) Quote(ctx context.Context, in apporder.StoreQuoteInput) (appor
 //  4. the answer, with the PIX key and the store's wa.me link;
 //  5. the confirmation email, unless the answer is a replay.
 //
-// The cart is quoted for the email's item list only after the order is
-// placed, and a replay never is: a retry of an order that exists must get
-// its answer even if the catalog changed since.
+// The email lists the lines Place priced (StorePlacedView.Lines), so the
+// cart is never quoted a second time; a replay sends no email.
 func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (PlacedView, error) {
 	if _, err := authz.RequireStore(ctx); err != nil {
 		return PlacedView{}, err
@@ -65,7 +64,7 @@ func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (Place
 		WhatsAppURL: s.link(page.WhatsAppPhone, receiptText(placed.Number, placed.Deposit, pix != nil)),
 	}
 	out.ConfirmationEmail = s.confirm(ctx, confirmation{
-		store: page.Name, placed: placed, in: in, pix: pix,
+		store: page.Name, placed: placed, pix: pix,
 	})
 	return out, nil
 }
@@ -74,20 +73,7 @@ func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (Place
 type confirmation struct {
 	store  string
 	placed apporder.StorePlacedView
-	in     apporder.StorePlaceInput
 	pix    *PixView
-}
-
-// itemLines quotes the cart that was just placed, for the email's item list.
-// The placed view has no lines. A cart that cannot be quoted any more (its
-// stock sold out in between) leaves the list out: the order exists, and the
-// email still carries its number, totals and link.
-func (s *Service) itemLines(ctx context.Context, in apporder.StorePlaceInput) []apporder.StoreQuoteLine {
-	q, err := s.d.Orders.Quote(ctx, apporder.StoreQuoteInput{Lines: in.Lines, Handover: in.Handover})
-	if err != nil {
-		return nil
-	}
-	return q.Lines
 }
 
 // confirm sends the confirmation email and reports whether one is on its
@@ -110,7 +96,7 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 		return false
 	}
 	subject, body := BuildConfirmation(ConfirmationFacts{
-		Store: c.store, Number: p.Number, Lines: s.itemLines(ctx, c.in), Total: p.Total, Deposit: p.Deposit,
+		Store: c.store, Number: p.Number, Lines: p.Lines, Total: p.Total, Deposit: p.Deposit,
 		Pix: c.pix, TrackingURL: p.TrackingURL, ReadyBy: p.ReadyBy,
 	})
 	s.d.Confirmations.SendOrderConfirmation(ctx, OrderConfirmation{To: p.ContactEmail, Subject: subject, Body: body})

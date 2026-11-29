@@ -227,7 +227,9 @@ func (s *Service) clientStores(ctx context.Context, ids []shared.TenantID, store
 			continue
 		}
 		cs := ClientStore{Tenant: id, Slug: stores[i].Slug, Name: stores[i].Name}
-		if key, ok := logos[id]; ok {
+		// The key comes from a client view; only this store's own logo is
+		// signed, as app/order's client views check it too.
+		if key, ok := logos[id]; ok && validLogo(key, id) {
 			url, expires, err := s.photos.SignGet(ctx, key, clientPhotoTTL)
 			if err != nil {
 				return nil, fmt.Errorf("sign logo: %w", err)
@@ -250,4 +252,10 @@ func distinctTenants(ids []shared.TenantID) []shared.TenantID {
 		}
 	}
 	return out
+}
+
+// validLogo reports whether key is tenant's own logo key.
+func validLogo(key string, tenant shared.TenantID) bool {
+	_, err := portal.ParsePortalPhotoKey(key, tenant, portal.SlotLogo)
+	return err == nil
 }
