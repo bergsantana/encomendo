@@ -8,6 +8,7 @@ import (
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
+	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -23,10 +24,12 @@ const maxMessageRunes = 2000
 type WhatsAppLinks struct{}
 
 // The same builder serves the order messages and the supplier texts of
-// Compras (ADR 0031): both ports are Link(phone, text).
+// Compras (ADR 0031) and the store page's receipt button: all three ports
+// are Link(phone, text).
 var (
 	_ apporder.WhatsApp           = WhatsAppLinks{}
 	_ apppurchasing.SupplierLinks = WhatsAppLinks{}
+	_ storefront.Links            = WhatsAppLinks{}
 )
 
 // NewWhatsAppLinks returns the link builder.

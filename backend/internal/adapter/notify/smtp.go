@@ -20,6 +20,7 @@ import (
 	"time"
 
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 )
@@ -68,6 +69,7 @@ var (
 	_ appidentity.ResetCodeMailer = (*SMTP)(nil)
 	_ apptenancy.InvitationMailer = (*SMTP)(nil)
 	_ appidentity.LoginCodeMailer = (*SMTP)(nil)
+	_ storefront.Confirmations    = (*SMTP)(nil)
 )
 
 // NewSMTP returns the mailer. It returns an error for a sender address, an
@@ -140,6 +142,25 @@ func loginCodeText(code identity.LoginCode) (subject, body string) {
 	return subject, body
 }
 
+// SendOrderConfirmation sends the store page's order confirmation and
+// returns at once, as SendLoginCode does: the delivery runs on its own
+// goroutine with its own timeout, on a context the request's end does not
+// cancel, so a mail server never loses or delays an order. A failure is
+// logged without the address or the body, which carries the tracking link;
+// it is never returned. A recipient that is not a plain address (a line break included) is refused and
+// logged the same way, before anything is composed (ADR 0033, The
+// confirmation email).
+func (s *SMTP) SendOrderConfirmation(ctx context.Context, c storefront.OrderConfirmation) {
+	// ParseClientEmail refuses line breaks, spaces, angle brackets and
+	// non-ASCII, so nothing reaches RCPT TO or a header but an address.
+	// It trims, so an address it changed (a trailing CR or LF) is refused too.
+	if to, err := identity.ParseClientEmail(c.To); err != nil || to.String() != c.To {
+		s.log.Error("order confirmation email refused: the recipient is not an address")
+		return
+	}
+	s.sendLater(ctx, c.To, s.compose(c.To, c.Subject, c.Body), "order confirmation email not sent")
+}
+
 // SendInvitation sends the "Convite" email before it returns. It returns an
 // ErrDelivery, whose text never carries the address or the link.
 func (s *SMTP) SendInvitation(ctx context.Context, e apptenancy.InvitationEmail) error {
@@ -160,8 +181,8 @@ O convite vale até %s. Se você não esperava este convite, ignore este e-mail.
 	return s.deliver(ctx, e.To.String(), msg)
 }
 
-// Wait returns once every reset or login code in flight has been sent or
-// has failed, for a clean shutdown and for tests.
+// Wait returns once every reset code, login code or order confirmation in
+// flight has been sent or has failed, for a clean shutdown and for tests.
 func (s *SMTP) Wait() { s.wg.Wait() }
 
 // brazilTime is where the dates in the emails are read: Brasília time, UTC-3,
