@@ -7,10 +7,11 @@ Docker Compose for development and production. Decision: `docs/adr/0007-compose-
 | `docker-compose.yml` | Base stack (built images). CI and e2e use it as is. |
 | `docker-compose.dev.yml` | Development overlay: hot reload. |
 | `docker-compose.prod.yml` | Production stack for one host. |
-| `api.Dockerfile`, `web.Dockerfile` | Production images (built by `release.yml` on a `v*` tag). |
+| `api.Dockerfile`, `web.Dockerfile`, `caddy/Dockerfile` | Production images (built by `release.yml` on a `v*` tag). Caddy is built with the Cloudflare DNS module. |
 | `web.dev.Dockerfile` | Vite dev servers for development. |
-| `web/nginx.conf.template` | nginx config for the web image; `ADMIN_HOST` is filled in at start. |
-| `caddy/Caddyfile` | TLS and reverse proxy in production. |
+| `web/nginx.conf.template` | nginx config for the web image; `ADMIN_HOST`, `BASE_DOMAIN` and `STORAGE_HOST` are filled in at start. |
+| `web/test/run.sh`, `caddy/test/run.sh` | Docker-only checks of nginx (SSI head, Referrer-Policy, CSP, log masks) and of Caddy (module, Caddyfile, log filter). |
+| `caddy/Caddyfile` | TLS and reverse proxy in production: the admin and API hosts, and the store pages' wildcard. |
 | `postgres/` | `init.sql` (dev roles), `init-prod.sh` (prod roles from env), `database.sqlinc` (shared grants). |
 | `prod.env.example` | Template for `deploy/.env.prod`. |
 
@@ -47,7 +48,23 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up 
 - The Postgres roles are created from the env file only when the data volume is empty. Changing a password later means `ALTER ROLE` by hand and updating the env file.
 - Backups are not set up yet (milestone 8: backup and restore drill).
 - An existing database needs the worker's role created once by hand, before the release with migration `0019_worker`: see below.
-- Store pages on `{slug}.encomendo.com.br` need wildcard TLS, which comes with milestone 7.
+- Store pages on `{slug}.encomendo.com.br` need the Cloudflare token, the wildcard DNS record and the Google client: see "Store pages" below, and set them up before the release that carries milestone 7.
+
+### Store pages
+
+A store's page lives at `{slug}.{BASE_DOMAIN}`, and `conta.{BASE_DOMAIN}` is the client area and the Google sign-in (ADR 0033). Caddy serves every name under `BASE_DOMAIN` with one wildcard certificate, which Let's Encrypt only gives through a DNS challenge. So Caddy runs from `deploy/caddy/Dockerfile`, the stock image plus the Cloudflare DNS module (pinned there), and `release.yml` publishes it as `{IMAGE_REPO}/caddy` next to `api` and `web`. Do these once, before the release that carries milestone 7:
+
+1. **The Cloudflare API token** (`CLOUDFLARE_API_TOKEN`). In the Cloudflare dashboard, My Profile > API Tokens > Create Token > "Create Custom Token", with one permission, **Zone · DNS · Edit**, and under Zone Resources **Include · Specific zone · `BASE_DOMAIN`**. Nothing else (no Zone read, no other zone, no account scope): Caddy needs to create and delete the `_acme-challenge` TXT records only. Caddy alone holds it; the API and nginx never see it. It is 40 characters of letters, digits, `_` and `-`; if it is longer or shorter, Caddy refuses to start and says the token looks invalid.
+2. **The DNS records.** Under the zone, an `A` (and `AAAA` if the host has IPv6) record for `*` and one for the bare domain, both pointing at the host, plus the `admin` and `api` records you already have. **Set them to "DNS only" (grey cloud), not proxied.** Also add `CAA` records on the zone that let only Let's Encrypt issue certificates for it: `0 issue "letsencrypt.org"` and `0 issuewild "letsencrypt.org"`. Without them any CA may issue a certificate for a store host. Caddy ends TLS itself, with the wildcard certificate it gets by DNS challenge, so the proxy adds nothing; and behind Cloudflare's proxy every client would reach Caddy from a Cloudflare address, which would put all clients under a handful of rate-limit keys (`TRUSTED_PROXIES`, ADR 0021, trusts only Caddy and nginx). If you ever turn the proxy on, set the zone's SSL mode to Full (strict) and add Cloudflare's addresses to the trusted proxies first.
+3. **The Google OAuth client** (`GOOGLE_CLIENT_ID`). Google Cloud console > APIs & Services > Credentials > Create OAuth client ID > Web application. Under **Authorized JavaScript origins** put exactly `https://conta.{BASE_DOMAIN}`, and no redirect URI. Never a store host and never a wildcard: Google does not accept a wildcard origin, and a client that authorizes every store host would let any store page, which a store owner partly styles, start a sign-in. A store page's "Continuar com o Google" only opens `https://conta.{BASE_DOMAIN}/entrar?volta=...`, and the shared client cookie brings the session back. The client id is public (the page sends it to Google): set it in `deploy/.env.prod` for the API, and as the GitHub repository variable `GOOGLE_CLIENT_ID` for the web image build (`VITE_GOOGLE_CLIENT_ID`, baked into the bundle). Likewise the repository variable `BASE_DOMAIN` is baked in as `VITE_STORE_BASE_DOMAIN` (the build falls back to `encomendo.com.br` when it is unset). Change a variable and the web image has to be built again, by a new tag.
+4. **The database role** `encomendo_store_fn`, once, in a database made before milestone 7: see "The store page functions' role" above.
+5. **The bucket stays private.** A photo on a store page is an API path that answers `302` to a signed URL of the bucket, so no public bucket, public domain or CORS rule is needed for it. nginx's Content-Security-Policy lets store pages load images from `STORAGE_ENDPOINT`'s host (as `STORAGE_HOST` on the web container) and from `*.BASE_DOMAIN`.
+
+**The invariant: nothing under `BASE_DOMAIN` is served by anyone but this Caddy.** No `CNAME` to a status page, a help center, a marketing site or a hosted mail form, and no record left pointing at a service you stopped using ("dangling"). The browser sends the client's login cookie (`__Secure-encomendo_client`, `Domain=BASE_DOMAIN`) to every name under the domain, so whoever controls a page there receives that cookie in the request and can replay it to take the client's session (it is `HttpOnly`, which stops scripts from reading it, not a server from receiving it). Put those services on another domain. Records that are not web hosts (MX, SPF and DKIM `TXT`) are fine. Check the zone's record list when adding anything.
+
+On the stack, `https://x.{BASE_DOMAIN}` for any `x` reaches nginx's store app (an unknown store shows its not-found page); `/auth/client/*` on the bare domain is `404` from Caddy; admin, API and their certificates are unchanged. Caddy writes no access log; nginx's access log keeps no query string, no tracking token and no Referer, and Caddy's error log is masked the same way.
+
+Checks: `deploy/web/test/run.sh` and `deploy/caddy/test/run.sh` (docker only; the first builds the web image, which takes a few minutes).
 
 ### The worker's database role
 

@@ -3,6 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      In production nginx replaces the next line with the store's own <title>
+      and og: tags (SSI, ADR 0033 "Meta tags"). It comes first so its <title>
+      is the one browsers and link previews read; the static one below is the
+      fallback for Vite and for an API that is down. Keep the comment intact:
+      the build must not strip it.
+    -->
+    <!--# include virtual="/api/v1/store/head" -->
     <title>Encomendo</title>
   </head>
   <body class="enc-density-store">

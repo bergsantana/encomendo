@@ -4,7 +4,7 @@
 #   docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml pull
 #   docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up -d
 #
-# Images come from GHCR (built by release.yml on a v* tag). Only Caddy is
+# Images (api, web, caddy) come from GHCR, built by release.yml on a v* tag. Only Caddy is
 # published; Postgres, Redis, the API and nginx live on the internal network.
 # Runbook: deploy/README.md. Decision: docs/adr/0007-compose-dev-and-deploy.md.
 
@@ -124,11 +124,17 @@ services:
         ipv6_address: fd00:30::11
     environment:
       ADMIN_HOST: ${ADMIN_HOST:?set ADMIN_HOST, e.g. admin.encomendo.com.br}
+      # Store hosts are {slug}.BASE_DOMAIN; the Content-Security-Policy names
+      # them and the object store photo redirects land on (deploy/web).
+      BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN, e.g. encomendo.com.br}
+      STORAGE_HOST: ${STORAGE_ENDPOINT:?}
     depends_on:
       - api
 
+  # Caddy built with the Cloudflare DNS module (deploy/caddy/Dockerfile): the
+  # stock image cannot get the wildcard certificate of the store pages.
   caddy:
-    image: caddy:2-alpine
+    image: ${IMAGE_REPO}/caddy:${VERSION}
     restart: unless-stopped
     networks:
       default:
@@ -141,6 +147,9 @@ services:
     environment:
       ADMIN_HOST: ${ADMIN_HOST}
       API_HOST: ${API_HOST:?set API_HOST, e.g. api.encomendo.com.br}
+      BASE_DOMAIN: ${BASE_DOMAIN:?set BASE_DOMAIN, e.g. encomendo.com.br}
+      # Only Caddy holds this: DNS edit on one zone, for the DNS-01 challenge.
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
