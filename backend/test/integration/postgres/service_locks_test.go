@@ -35,9 +35,24 @@ type idStack struct {
 	tokens *auth.AccessTokens
 	deny   *fake.Denylist
 	mailer *fake.Mailer
+	clock  *sharedfake.Clock
+	deps   appidentity.Deps
 }
 
 func newIdentityService(t *testing.T) idStack {
+	t.Helper()
+	s := identityStack(t)
+	svc, err := appidentity.NewService(s.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.svc = svc
+	return s
+}
+
+// identityStack is the identity service's ports on the real repositories,
+// with the service itself left to the caller.
+func identityStack(t *testing.T) idStack {
 	t.Helper()
 	db := openApp(t)
 	clock := sharedfake.NewClock(time.Now().UTC().Truncate(time.Microsecond))
@@ -69,17 +84,14 @@ func newIdentityService(t *testing.T) idStack {
 	}
 	deny, mailer := fake.NewDenylist(), fake.NewMailer()
 	users := postgres.NewUsers()
-	svc, err := appidentity.NewService(appidentity.Deps{
+	deps := appidentity.Deps{
 		Users: users, Refresh: postgres.NewRefreshTokens(), ResetCodes: postgres.NewResetCodes(),
 		Memberships: inproc.NewIdentityMemberships(lookup), Invitations: inproc.NewIdentityInvitations(lookup),
 		Hasher: hasher, Tokens: tokens, Denylist: deny, Mailer: mailer,
 		Tx: postgres.NewTxManager(db), Clock: clock, IDs: ids, Secrets: auth.NewSecrets(),
 		ResetCodeKey: bytes.Repeat([]byte("k"), appidentity.MinResetCodeKeyLength),
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	return idStack{svc: svc, tokens: tokens, deny: deny, mailer: mailer}
+	return idStack{tokens: tokens, deny: deny, mailer: mailer, clock: clock, deps: deps}
 }
 
 // liveTokens counts the tokens of the user's families that can still be

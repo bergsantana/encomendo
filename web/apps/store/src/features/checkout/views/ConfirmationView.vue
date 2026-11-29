@@ -13,12 +13,17 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { copyText } from '../../../clipboard'
+import { useStoreSlug } from '../../../siteContext'
 import { useCartStore } from '../../../stores/cart'
+import { type ClaimOutcome, useClientStore } from '../../../stores/client'
 import { usePageStore } from '../../../stores/page'
+import { tokenOfTrackingUrl, writeClaimIntent } from '../../tracking/claimIntent'
 
 const cart = useCartStore()
 const page = usePageStore()
 const router = useRouter()
+const client = useClientStore()
+const slug = useStoreSlug()
 
 const confirmation = computed(() => cart.confirmation)
 const placed = computed(() => confirmation.value?.placed)
@@ -37,9 +42,27 @@ const linkCopied = ref(false)
 const keyCopied = ref(false)
 const copyFailed = ref(false)
 
+/** claim is how adding the order to the account ended, after Entrar sent the client back here to do it. */
+const claim = ref<ClaimOutcome | null>(null)
+
+/** claimAfterSignIn adds this order to the account at once, with the token the confirmation already holds, when Entrar sent the client back with a claim intent for this page. */
+async function claimAfterSignIn(): Promise<void> {
+  const token = tokenOfTrackingUrl(link.value)
+  if (token !== null) claim.value = await client.claimAfterSignIn(token, slug, '/pedido-feito')
+}
+
+/** askToSignIn records that the client is signing in to add this order. The Entrar URL carries nothing of it. */
+function askToSignIn(): void {
+  if (tokenOfTrackingUrl(link.value) !== null) writeClaimIntent(slug, '/pedido-feito')
+}
+
 onMounted(() => {
   // Nothing was ordered in this tab: there is no confirmation to show.
-  if (cart.confirmation === null) void router.replace('/')
+  if (cart.confirmation === null) {
+    void router.replace('/')
+    return
+  }
+  void claimAfterSignIn()
 })
 
 async function copy(text: string, what: 'link' | 'key'): Promise<void> {
@@ -115,7 +138,15 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     </p>
 
     <section
-      v-if="confirmation?.signedIn"
+      v-if="claim"
+      class="done__block"
+    >
+      <p :role="claim.ok ? 'status' : 'alert'">
+        {{ claim.message }}
+      </p>
+    </section>
+    <section
+      v-else-if="confirmation?.signedIn"
       class="done__block"
     >
       <p>Este pedido está em Minhas encomendas.</p>
@@ -127,7 +158,8 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       <p>Quer ver todos os seus pedidos num lugar só?</p>
       <RouterLink
         class="done__enter"
-        :to="{ path: '/entrar', query: { volta: '/pedido-feito' } }"
+        :to="{ name: 'entrar' }"
+        @click="askToSignIn"
       >
         Entrar
       </RouterLink>

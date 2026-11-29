@@ -1,4 +1,4 @@
-import type { StoreCatalog, StorePage, StoreQuote } from '@encomendo/api'
+import type { ClientSession, StoreCatalog, StorePage, StorePlacedOrder, StoreQuote } from '@encomendo/api'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
@@ -9,7 +9,8 @@ import { expect, vi } from 'vitest'
 import App from '../App.vue'
 import { createStoreRouter } from '../router'
 import type { Site } from '../site'
-import { storeCatalog, storePage } from './fixtures'
+import { clientSession } from '../api'
+import { clientSessionOf, storeCatalog, storePage } from './fixtures'
 
 /** Seen is one request a test server answered. */
 export interface Seen {
@@ -65,6 +66,31 @@ export async function openStore(path: string, site: Site = { kind: 'store', slug
   await flushPromises()
   if (site.kind === 'store') await vi.waitFor(() => expect(wrapper.text()).not.toContain('Carregando a loja…'))
   return { wrapper, router }
+}
+
+/**
+ * serveSession answers the refresh at load: a session when the client's cookie
+ * is alive, a refusal when it is not. It counts the refreshes asked.
+ */
+export function serveSession(server: SetupServer, session: ClientSession | null = clientSessionOf()): { refreshes: number } {
+  const seen = { refreshes: 0 }
+  server.use(
+    http.post('*/auth/client/refresh', () => {
+      seen.refreshes += 1
+      return session === null ? problem(401, 'unauthenticated') : HttpResponse.json(session)
+    }),
+  )
+  return seen
+}
+
+/** placedOrderKept saves a confirmation in this tab, as "Fazer pedido" leaves it. */
+export function placedOrderKept(placed: StorePlacedOrder, extra: { email?: string; signedIn?: boolean } = {}): void {
+  sessionStorage.setItem('encomendo:store:altarpm:confirmation', JSON.stringify({ placed, email: extra.email ?? 'ana@example.com', signedIn: extra.signedIn ?? false }))
+}
+
+/** signOutEverywhere drops the page's one session holder, which lives as long as the test file does. */
+export function signOutEverywhere(): void {
+  clientSession.clear()
 }
 
 /** settle lets the calls in flight finish: MSW answers on a later turn than flushPromises reaches. */

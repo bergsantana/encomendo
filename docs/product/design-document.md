@@ -880,18 +880,27 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - Not logged in: "Adicionar às minhas encomendas" opens Entrar, then adds it. Logged in: "Adicionar às minhas encomendas". After it: "Pedido adicionado às suas encomendas." Already in this account: "Este pedido já está nas suas encomendas." In another account: "Este pedido já está em outra conta. Se foi engano, fale com a loja."
 - **Acompanhar pedido** box on the store page (section on): "Tem o link do pedido? Cole aqui." with "Abrir". A link from another store or an unknown one: "Não achamos este pedido. Confira o link que a loja enviou."
 - A wrong or old link (the store sent a new one): "Este link não vale mais. Peça o link novo à loja." with "Falar com a loja".
+- While it loads: "Carregando o pedido…". When the order cannot be read: the connection or server sentence ("Sem conexão com o servidor. Confira a internet e tente de novo." or "O servidor não respondeu. Tente de novo em instantes.") with "Tentar de novo".
+- "Adicionar às minhas encomendas", when anonymous, goes to Entrar with nothing about the order in the address: the page keeps, for this tab only and for 15 minutes, that the client asked to add the order, and Entrar sends the client back to this page, which adds it at once. The same goes for "Entrar" on Pedido feito. A client who opens an old Entrar address, or whose wait ran out, is just signed in and taken to Minhas encomendas.
+- After the order is added, "Ver minhas encomendas" (a link to the list) takes the focus. If the session ended while the client was there: "Sua sessão acabou. Entre de novo para adicionar o pedido." When the app cannot tell whether the client is signed in: "Sem conexão com o servidor. Confira a internet e tente de novo." and nothing is sent to Entrar.
 
 ### Entrar (client) and Minhas encomendas
 
 - Login never blocks ordering or tracking. Title "Entrar", "Para ver todos os seus pedidos, de todas as lojas Encomendo."
-- "Continuar com o Google", then "ou", "E-mail" and "Receber código". On a store page, "Continuar com o Google" opens the Encomendo account page (`conta.encomendo.com.br`) and comes back to the store page signed in, with "Voltando para {loja}…" while it returns.
+- "Continuar com o Google", then "ou", "E-mail" and "Receber código". On a store page, "Continuar com o Google" opens the Encomendo account page (`conta.encomendo.com.br`) and comes back to the store page signed in, with "Voltando para a loja…" while it returns. The Google button exists only at `conta`; a store page shows a link to it. No tracking link or order is ever carried in that address.
   - After it: "Enviamos um código de 6 dígitos para {email}. Ele vale por 10 minutos." Field "Código", button "Entrar", link "Reenviar código" (after 60 s: "Reenviar em {n} s"), "Usar outro e-mail".
   - Errors: "Informe seu e-mail.", "Confira o e-mail.", "Informe o código de 6 dígitos.", "Código incorreto. Você tem mais {n} tentativas.", "Código vencido. Peça um novo.", "Muitas tentativas com este código. Peça um novo.".
+  - "Código incorreto. Você tem mais 1 tentativa." when one try is left. After "Código vencido" or "Muitas tentativas com este código", "Reenviar código" works at once, with no wait.
+  - Too many tries (429): "Muitas tentativas. Tente de novo em {tempo}." ("30 segundos", "2 minutos"). No connection: "Sem conexão com o servidor. Confira a internet e tente de novo."
   - Google refused: "Não conseguimos entrar com o Google. Tente de novo ou use o e-mail."
+  - Google needs the e-mail confirmed (the account exists, Google does not vouch for the address): the code step with "Para entrar com o Google, confirme este e-mail com o código." above "Enviamos um código de 6 dígitos para {email}. Ele vale por 10 minutos."
+  - After an error, the keyboard goes to the field that was refused (E-mail or Código), and to E-mail after "Usar outro e-mail".
 - **Minhas encomendas** (also at `conta.encomendo.com.br`): one card per order, newest first: the store name and logo, "P-0231", the current step by its client label, "Entrega prevista {data}" or "Aguardando o sinal", "Falta R$ {saldo}" when something is due. Tapping opens the tracking view of that order.
-  - Filter chips by store when the account has orders in more than one.
+  - Filter chips by store when the account has orders in more than one: "Todas" and one chip per store, over the orders loaded so far. "Carregar mais" brings the next page. A cancelled order's card says "Cancelado" and shows no date or "Falta".
+  - Under the title, "Conta: {e-mail}". While loading: "Carregando suas encomendas…". When it cannot be read, the connection or server sentence with "Tentar de novo".
   - Empty: "Você ainda não tem encomendas aqui. Ao fazer um pedido logado, ou abrir o link de um pedido e tocar em Adicionar às minhas encomendas, ele aparece aqui."
-  - "Seu nome" (editable, "Salvar") and "Sair". After Sair: "Você saiu da sua conta."
+  - "Seu nome" (editable, "Salvar") and "Sair". After "Salvar": "Nome salvo." (it goes away when the client types again). If the name was changed elsewhere: "Seu nome foi alterado em outro lugar. Confira e salve de novo." and the field shows the name as it is now. After Sair: "Você saiu da sua conta." with "Entrar", and nothing typed in Entrar is kept. If "Sair" cannot reach the server, the client stays signed in and sees the connection or server sentence.
+  - One order, from a card: the tracking view above, with "Minhas encomendas" as the way back, no "Adicionar às minhas encomendas", and the PIX key while the sinal is due. An order that is not this account's: "Não achamos este pedido nas suas encomendas." With no session: Entrar, then back to the order. If the connection fails before the session is known: "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo". If the session ends while the list is open, the client goes to Entrar and back to the list.
 
 ### E-mails to clients
 

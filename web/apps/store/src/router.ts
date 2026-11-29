@@ -4,9 +4,12 @@ import ConfirmationView from './features/checkout/views/ConfirmationView.vue'
 import CheckoutView from './features/checkout/views/CheckoutView.vue'
 import SummaryView from './features/checkout/views/SummaryView.vue'
 import KitView from './features/kits/views/KitView.vue'
+import LoginView from './features/login/views/LoginView.vue'
+import OrderView from './features/minhas-encomendas/views/OrderView.vue'
+import OrdersView from './features/minhas-encomendas/views/OrdersView.vue'
 import MontePage from './features/monte-o-seu/views/MontePage.vue'
+import TrackingView from './features/tracking/views/TrackingView.vue'
 import type { Site } from './site'
-import ComingSoonView from './views/ComingSoonView.vue'
 import HomeView from './views/HomeView.vue'
 
 declare module 'vue-router' {
@@ -15,18 +18,15 @@ declare module 'vue-router' {
     cartBar?: boolean
     /** anyStatus lets the screen open while the page is unpublished or the store is unknown to the page route (tracking, the confirmation). */
     anyStatus?: boolean
-    /** title is the heading of a placeholder screen. */
-    title?: string
   }
 }
 
 /** accountRoutes are the only screens the `conta` host opens. */
-const accountRoutes = new Set(['entrar', 'minhas-encomendas'])
+const accountRoutes = new Set(['entrar', 'minhas-encomendas', 'minhas-encomenda'])
 
 /**
- * createStoreRouter builds the routes of the store app. `/p/:token`,
- * `/entrar` and `/minhas-encomendas` are placeholders until step 7.17. The
- * `conta` host opens only Minhas encomendas and Entrar.
+ * createStoreRouter builds the routes of the store app. The `conta` host
+ * opens only Minhas encomendas (the list and one order) and Entrar.
  */
 export function createStoreRouter(site: Site, history: RouterHistory = createWebHistory()) {
   const router = createRouter({
@@ -38,9 +38,10 @@ export function createStoreRouter(site: Site, history: RouterHistory = createWeb
       { path: '/pedido', name: 'pedido', component: SummaryView },
       { path: '/finalizar', name: 'finalizar', component: CheckoutView },
       { path: '/pedido-feito', name: 'pedido-feito', component: ConfirmationView, meta: { anyStatus: true } },
-      { path: '/p/:token', name: 'acompanhar', component: ComingSoonView, meta: { anyStatus: true, title: 'Acompanhar pedido' } },
-      { path: '/entrar', name: 'entrar', component: ComingSoonView, meta: { anyStatus: true, title: 'Entrar' } },
-      { path: '/minhas-encomendas', name: 'minhas-encomendas', component: ComingSoonView, meta: { anyStatus: true, title: 'Minhas encomendas' } },
+      { path: '/p/:token', name: 'acompanhar', component: TrackingView, meta: { anyStatus: true } },
+      { path: '/entrar', name: 'entrar', component: LoginView, meta: { anyStatus: true } },
+      { path: '/minhas-encomendas', name: 'minhas-encomendas', component: OrdersView, meta: { anyStatus: true } },
+      { path: '/minhas-encomendas/:id', name: 'minhas-encomenda', component: OrderView, meta: { anyStatus: true } },
       { path: '/:rest(.*)*', redirect: '/' },
     ],
     scrollBehavior: (to) => (to.hash === '' ? { top: 0 } : { el: to.hash, behavior: 'smooth' }),

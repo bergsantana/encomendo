@@ -29,7 +29,8 @@ function openKit(kitId: string): void {
 }
 
 function openTracking(token: string): void {
-  void router.push({ name: 'acompanhar', params: { token } })
+  // The state says the link came from the box, so a miss is worded "Não achamos este pedido". It never holds the token.
+  void router.push({ name: 'acompanhar', params: { token }, state: { source: 'box' } })
 }
 </script>
 

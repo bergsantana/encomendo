@@ -33,6 +33,8 @@ type Store struct {
 	calls    []string
 	// anyAudience is set by IgnoreAudience.
 	anyAudience bool
+	// clientAccounts is set by UseClientAccounts.
+	clientAccounts *ClientAccounts
 }
 
 // NewStore returns an empty store.

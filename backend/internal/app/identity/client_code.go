@@ -15,23 +15,57 @@ import (
 // attacker could lock everyone out. It is a wiring bug: a 500.
 var errNoClientIP = errors.New("identity: a sign-in code check needs the client IP's pseudonym")
 
+// isIPPseudonym reports whether s has the form of ratelimit.Pseudonyms.IP,
+// 64 lower-case hex digits, which client_login_attempts checks. Anything
+// else is refused before any attempt: the check would fail every wrong
+// try's insert and roll the count back, while a right code, which records
+// no attempt, still signed in, so guesses would cost nothing (security
+// review of 7.10).
+func isIPPseudonym(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // RequestEmailCode ("Receber código") stores a new six-digit code for the
 // email and has it emailed after the commit, off the request path. It reads
 // no account, so the answer and its timing are the same for every valid
 // email, with or without an account; accounts are created only by
 // VerifyEmailCode (ADR 0033). It returns a ValidationError on "email" for a
-// malformed or non-ASCII email (identity.ParseClientEmail), and store or
-// randomness failures. A failure to send is the mailer's to log. Rate limits
-// per IP and per email are the handler's (docs/api/openapi.yaml).
+// malformed or non-ASCII email (identity.ParseClientEmail), a
+// CodeSendLimitedError once the email was sent its codes for the hour, and
+// store or randomness failures. A failure to send is the mailer's to log.
+// The per-IP limit is the handler's (docs/api/openapi.yaml); the per-email
+// one is here, so the Google path counts too.
 func (c *ClientService) RequestEmailCode(ctx context.Context, in EmailCodeInput) error {
 	email, err := identity.ParseClientEmail(in.Email)
 	if err != nil {
 		return err
 	}
+	if err := c.allowSend(ctx, email); err != nil {
+		return err
+	}
 	return c.sendCode(ctx, email)
 }
 
-// sendCode stores a new code for email and emails it after the commit.
+// allowSend counts one code for email against its send limit, before
+// anything is stored or sent (ADR 0033, "No residue left"). Both send paths
+// call it.
+func (c *ClientService) allowSend(ctx context.Context, email identity.Email) error {
+	if err := c.sendLimit.Allow(ctx, email); err != nil {
+		return fmt.Errorf("send a sign-in code: %w", err)
+	}
+	return nil
+}
+
+// sendCode stores a new code for email and emails it after the commit. Its
+// callers have counted it with allowSend.
 func (c *ClientService) sendCode(ctx context.Context, email identity.Email) error {
 	secret, err := c.base.secrets.NewSecret(ctx)
 	if err != nil {
@@ -120,7 +154,7 @@ func (c *ClientService) parseAttempt(in VerifyCodeInput) (codeAttempt, error) {
 	if err := shared.MergeValidation(emailErr, codeErr); err != nil {
 		return codeAttempt{}, err
 	}
-	if in.ClientIP == "" {
+	if !isIPPseudonym(in.ClientIP) {
 		return codeAttempt{}, errNoClientIP
 	}
 	a := codeAttempt{email: email, code: code, ip: in.ClientIP}

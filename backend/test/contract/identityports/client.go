@@ -29,6 +29,13 @@ type ClientHarness struct {
 	Now time.Time
 }
 
+// Two client IP pseudonyms, in the form ratelimit.Pseudonyms.IP gives them
+// and client_login_attempts checks: 64 hex digits.
+const (
+	ipA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	ipB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
 func (h ClientHarness) email(t *testing.T) identity.Email {
 	t.Helper()
 	e, err := identity.ParseClientEmail(h.NewEmail(t))
@@ -254,7 +261,7 @@ func codesWrong(t *testing.T, h ClientHarness) {
 	in(t, h.Tx, func(ctx context.Context) error {
 		for i := range identity.MaxLoginAttempts + 1 {
 			want := i < identity.MaxLoginAttempts
-			if ok, err := h.Codes.AddWrongAttempt(ctx, c.ID, "ip", h.Now); err != nil || ok != want {
+			if ok, err := h.Codes.AddWrongAttempt(ctx, c.ID, ipA, h.Now); err != nil || ok != want {
 				t.Errorf("wrong try #%d = %v, %v; want %v", i+1, ok, err, want)
 			}
 		}
@@ -298,15 +305,15 @@ func codesBudgets(t *testing.T, h ClientHarness) {
 			ip   string
 			at   time.Time
 		}{
-			{first.ID, "ip-a", h.Now.Add(-25 * time.Hour)}, // out of the window
-			{first.ID, "ip-a", h.Now}, {second.ID, "ip-a", h.Now}, {second.ID, "ip-b", h.Now}, {theirs.ID, "ip-a", h.Now},
+			{first.ID, ipA, h.Now.Add(-25 * time.Hour)}, // out of the window
+			{first.ID, ipA, h.Now}, {second.ID, ipA, h.Now}, {second.ID, ipB, h.Now}, {theirs.ID, ipA, h.Now},
 		} {
 			if ok, err := h.Codes.AddWrongAttempt(ctx, try.code, try.ip, try.at); err != nil || !ok {
 				t.Fatalf("AddWrongAttempt = %v, %v", ok, err)
 			}
 		}
 		upper, _ := identity.ParseClientEmail(strings.ToUpper(email.String()))
-		fromIP, total, err := h.Codes.WrongAttemptsSince(ctx, upper, "ip-a", h.Now.Add(-identity.LoginBudgetWindow))
+		fromIP, total, err := h.Codes.WrongAttemptsSince(ctx, upper, ipA, h.Now.Add(-identity.LoginBudgetWindow))
 		if err != nil || fromIP != 2 || total != 3 {
 			t.Errorf("WrongAttemptsSince = %d from ip-a, %d in all, %v; want 2, 3", fromIP, total, err)
 		}
