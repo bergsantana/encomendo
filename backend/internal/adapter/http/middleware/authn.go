@@ -10,6 +10,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -64,6 +65,59 @@ func (a *Authn) Require(aud shared.Audience) Middleware {
 			p, err := a.authenticate(r, aud)
 			if err != nil {
 				respond.Error(w, r, a.log, err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))
+		})
+	}
+}
+
+// errNoStoreScope means OptionalClient ran without the store page
+// middleware in front: a client principal would then get a scope of its
+// own on a store route. A wiring bug, so a 500.
+var errNoStoreScope = errors.New("middleware: OptionalClient must run behind the store page middleware")
+
+// OptionalClient returns the middleware of the store page routes, behind
+// Storefront (ADR 0033, "Client bearers on store routes"):
+//   - no Authorization header is an anonymous visitor, let through;
+//   - a client access token that verifies and is not denylisted attaches
+//     its principal (authz.WithPrincipal), which leaves the store page
+//     scope as it is;
+//   - any other token is 401 unauthenticated, a staff one included: it is
+//     never read as a client, and never silently dropped;
+//   - a denylist that cannot be read is 503, as Require answers.
+//
+// Its answers are closed StoreProblems.
+func (a *Authn) OptionalClient() Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !appshared.ScopeFrom(r.Context()).Store {
+				respond.StoreError(w, r, a.log, errNoStoreScope)
+				return
+			}
+			if len(r.Header.Values("Authorization")) == 0 {
+				next.ServeHTTP(w, r)
+				return
+			}
+			p, err := a.authenticate(r, shared.AudienceClient)
+			if err != nil {
+				respond.StoreError(w, r, a.log, err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))
+		})
+	}
+}
+
+// RequireClient is Require for the client area (/api/v1/me/*): only a
+// client access token passes, a staff one is 401, and its answers are
+// closed StoreProblems (ADR 0033).
+func (a *Authn) RequireClient() Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, err := a.authenticate(r, shared.AudienceClient)
+			if err != nil {
+				respond.StoreError(w, r, a.log, err)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))

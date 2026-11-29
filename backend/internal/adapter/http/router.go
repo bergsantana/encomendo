@@ -30,6 +30,10 @@ type Handlers struct {
 	Purchasing *handler.Purchasing
 	Inventory  *handler.Inventory
 	Production *handler.Production
+	// ClientAuth and Me are the client accounts' sign-in and account (ADR
+	// 0033).
+	ClientAuth *handler.ClientAuth
+	Me         *handler.Me
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
@@ -55,6 +59,13 @@ type RouterOptions struct {
 	// Stores refuses a suspended store on every tenant-scoped admin route
 	// (ADR 0022). Required when any admin handler group is set.
 	Stores middleware.StoreChecker
+	// ClientGuard is the origin check of /auth/client/* and the client
+	// writes (middleware.CrossOriginSelf), and ContaGuard the one of the
+	// Google routes, served on conta.{base} only (middleware.CrossOriginConta).
+	// ClientGuard is required with Handlers.ClientAuth or Handlers.Me, and
+	// ContaGuard when ClientAuth serves Google.
+	ClientGuard middleware.Middleware
+	ContaGuard  middleware.Middleware
 }
 
 // NewRouter returns the API handler: every route, wrapped in the middleware
@@ -69,12 +80,21 @@ func NewRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, 
 	if h.hasAdmin() && (opts.Authn == nil || opts.Stores == nil) {
 		return nil, errors.New("router: the admin routes need authn and the suspended-store check")
 	}
+	if err := checkClientOptions(h, opts); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", h.Health.Live)
 	mux.HandleFunc("GET /readyz", h.Health.Ready)
 	if h.Auth != nil {
 		mountAuth(mux, h.Auth, opts)
+	}
+	if h.ClientAuth != nil {
+		mountClientAuth(mux, h.ClientAuth, opts)
+	}
+	if h.Me != nil {
+		mountMe(mux, h.Me, opts)
 	}
 	if h.hasAdmin() {
 		mountAdmin(mux, h, opts.Authn, middleware.ActiveStore(opts.Stores, log))
@@ -125,6 +145,71 @@ func mountAuth(mux *http.ServeMux, a *handler.Auth, opts RouterOptions) {
 		}
 		mux.Handle(rt.pattern, middleware.Chain(rt.handle, mws...))
 	}
+}
+
+// checkClientOptions refuses client handlers without what guards them:
+// routes that would answer every call, or none.
+func checkClientOptions(h Handlers, opts RouterOptions) error {
+	if h.ClientAuth != nil && (opts.ClientGuard == nil || opts.RateLimits == nil) {
+		return errors.New("router: the /auth/client routes need the client origin check and the rate limits")
+	}
+	if h.ClientAuth != nil && h.ClientAuth.GoogleEnabled() && opts.ContaGuard == nil {
+		return errors.New("router: the Google routes need the conta origin check")
+	}
+	if h.Me != nil && (opts.ClientGuard == nil || opts.Authn == nil) {
+		return errors.New("router: the /api/v1/me routes need the client origin check and authn")
+	}
+	return nil
+}
+
+// clientAuthRoutes are the /auth/client operations of the contract and the
+// per-IP rule in front of each (ADRs 0021 and 0033). Logout has no limit:
+// it must always work. The Google pair is served only when Google sign-in
+// is configured; a local stack without it answers them 404.
+func clientAuthRoutes(c *handler.ClientAuth) (self, conta []authRoute) {
+	self = []authRoute{
+		{"POST /auth/client/email-code", &ratelimit.ClientEmailCodeByIP, c.RequestEmailCode},
+		{"POST /auth/client/email-code/verify", &ratelimit.ClientEmailCodeVerifyByIP, c.VerifyEmailCode},
+		{"POST /auth/client/refresh", &ratelimit.ClientRefreshByIP, c.Refresh},
+		{"POST /auth/client/logout", nil, c.LogOut},
+	}
+	if c.GoogleEnabled() {
+		conta = []authRoute{
+			{"POST /auth/client/google/nonce", &ratelimit.ClientGoogleNonceByIP, c.GoogleNonce},
+			{"POST /auth/client/google", &ratelimit.ClientGoogleByIP, c.LoginWithGoogle},
+		}
+	}
+	return self, conta
+}
+
+// mountClientAuth mounts each /auth/client operation as mountAuth mounts
+// the staff ones: the origin check first, so another site or store cannot
+// spend a visitor's budgets; then the deadline; then the per-IP limit,
+// before the body is read.
+func mountClientAuth(mux *http.ServeMux, c *handler.ClientAuth, opts RouterOptions) {
+	self, conta := clientAuthRoutes(c)
+	mount := func(routes []authRoute, guard middleware.Middleware) {
+		for _, rt := range routes {
+			mws := []middleware.Middleware{guard, middleware.Deadline(middleware.AuthDeadline)}
+			if rt.rule != nil {
+				mws = append(mws, opts.RateLimits.ByIP(*rt.rule))
+			}
+			mux.Handle(rt.pattern, middleware.Chain(rt.handle, mws...))
+		}
+	}
+	mount(self, opts.ClientGuard)
+	mount(conta, opts.ContaGuard)
+}
+
+// mountMe mounts the client account behind the client audience: a staff
+// token, or none, is 401. The write checks its origin first. The store page
+// middleware never runs here, so the scope is the account's alone
+// (authz.RequireClient). GET /api/v1/me/orders and /orders/{orderId} are
+// step 7.13's, over app/clientarea.
+func mountMe(mux *http.ServeMux, m *handler.Me, opts RouterOptions) {
+	client := opts.Authn.RequireClient()
+	mux.Handle("GET /api/v1/me", middleware.Chain(http.HandlerFunc(m.Profile), client))
+	mux.Handle("PUT /api/v1/me", middleware.Chain(http.HandlerFunc(m.Rename), opts.ClientGuard, client))
 }
 
 // adminRoutes are every /api/v1/admin operation of every handler group. A

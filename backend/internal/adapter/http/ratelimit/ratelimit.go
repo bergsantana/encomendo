@@ -40,11 +40,15 @@ const (
 	KindUser       = "user"
 	KindStore      = "store"
 	KindStoreEmail = "store-email"
+	// KindPhone is a WhatsApp number typed at the store page's checkout.
+	KindPhone = "phone"
+	// KindClient is a client account (ADR 0033), never a staff user.
+	KindClient = "client"
 )
 
-// The rules of ADR 0021. Per-IP rules run in middleware.RateLimits; the
-// others run in the handlers, after decoding or after authn. They are read
-// only: nothing assigns them, and a test pins every number to the ADR.
+// The staff rules of ADR 0021. Per-IP rules run in middleware.RateLimits;
+// the others run in the handlers, after decoding or after authn. They are
+// read only: nothing assigns them, and a test pins every number to the ADR.
 var (
 	SignUpByIP                  = Rule{Name: "signup", Kind: KindIP, Limit: 10, Window: time.Hour}
 	SignUpByEmail               = Rule{Name: "signup", Kind: KindEmail, Limit: 5, Window: time.Hour}
@@ -65,6 +69,36 @@ var (
 	PhotoUploadByStore          = Rule{Name: "photo-upload", Kind: KindStore, Limit: 60, Window: time.Minute}
 )
 
+// The rules of the store page and client accounts (ADR 0033, added to ADR
+// 0021's table in step 7.12). The per-IP halves run in middleware.RateLimits;
+// the phone, client-account and recipient halves run in the handlers, and
+// the per-email half of client-email-code in the use case.
+var (
+	// StorePageByIP covers the page, the catalog, a kit and the head
+	// fragment.
+	StorePageByIP      = Rule{Name: "store-page", Kind: KindIP, Limit: 600, Window: 10 * time.Minute}
+	StoreQuoteByIP     = Rule{Name: "store-quote", Kind: KindIP, Limit: 120, Window: 10 * time.Minute}
+	StoreOrderByIP     = Rule{Name: "store-order", Kind: KindIP, Limit: 10, Window: time.Hour}
+	StoreOrderByPhone  = Rule{Name: "store-order", Kind: KindPhone, Limit: 5, Window: time.Hour}
+	StoreTrackingByIP  = Rule{Name: "store-tracking", Kind: KindIP, Limit: 120, Window: 10 * time.Minute}
+	StoreClaimByClient = Rule{Name: "store-claim", Kind: KindClient, Limit: 20, Window: 10 * time.Minute}
+	// StoreConfirmationEmailByEmail is keyed on the recipient.
+	StoreConfirmationEmailByEmail = Rule{Name: "store-confirmation-email", Kind: KindEmail, Limit: 3, Window: time.Hour}
+	ClientEmailCodeByIP           = Rule{Name: "client-email-code", Kind: KindIP, Limit: 10, Window: time.Hour}
+	// ClientEmailCodeByEmail is counted only by the use case's
+	// CodeSendLimiter (adapter/redis), on both send paths ("Receber código"
+	// and a Google sign-in that needs a code). A handler must never count it
+	// too, or every code would spend two of the email's five.
+	ClientEmailCodeByEmail       = Rule{Name: "client-email-code", Kind: KindEmail, Limit: 5, Window: time.Hour}
+	ClientEmailCodeVerifyByIP    = Rule{Name: "client-email-code-verify", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
+	ClientEmailCodeVerifyByEmail = Rule{Name: "client-email-code-verify", Kind: KindEmail, Limit: 10, Window: 10 * time.Minute}
+	// ClientGoogleNonceByIP bounds the nonces one address can park in Redis,
+	// ten minutes each.
+	ClientGoogleNonceByIP = Rule{Name: "client-google-nonce", Kind: KindIP, Limit: 60, Window: 10 * time.Minute}
+	ClientGoogleByIP      = Rule{Name: "client-google", Kind: KindIP, Limit: 60, Window: 10 * time.Minute}
+	ClientRefreshByIP     = Rule{Name: "client-refresh", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+)
+
 // Rules returns every rule of ADR 0021, for checks that cover them all.
 func Rules() []Rule {
 	return []Rule{
@@ -73,6 +107,10 @@ func Rules() []Rule {
 		InvitationPreviewByIP, InvitationAcceptByIP, CreateTenantByUser,
 		InviteByStore, InviteByUser, InviteByStoreEmail,
 		PhotoUploadByUser, PhotoUploadByStore,
+		StorePageByIP, StoreQuoteByIP, StoreOrderByIP, StoreOrderByPhone, StoreTrackingByIP,
+		StoreClaimByClient, StoreConfirmationEmailByEmail,
+		ClientEmailCodeByIP, ClientEmailCodeByEmail, ClientEmailCodeVerifyByIP, ClientEmailCodeVerifyByEmail,
+		ClientGoogleNonceByIP, ClientGoogleByIP, ClientRefreshByIP,
 	}
 }
 
@@ -129,8 +167,18 @@ func (p Pseudonyms) StoreEmail(store shared.TenantID, email identity.Email) stri
 	return store.String() + ":" + p.Email(email)
 }
 
-// IP returns the value for a client address as ClientIP.Value gives it.
+// IP returns the value for a client address as ClientIP.Value gives it:
+// 64 lower-case hex digits, the form the client sign-in budgets take
+// (appidentity.VerifyCodeInput.ClientIP).
 func (p Pseudonyms) IP(value string) string { return p.of("ip", value) }
+
+// Phone returns the value for a WhatsApp number as the store page's
+// checkout validated it, so no client's number sits in Redis in clear.
+func (p Pseudonyms) Phone(phone string) string { return p.of("phone", phone) }
+
+// Client returns the value for a client account. Its id is no secret, but
+// the pseudonym keeps every key the same shape.
+func (p Pseudonyms) Client(id shared.ClientAccountID) string { return p.of("client", id.String()) }
 
 func (p Pseudonyms) of(kind, value string) string {
 	m := hmac.New(sha256.New, p.key)

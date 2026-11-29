@@ -57,6 +57,20 @@ type GoogleVerifier struct {
 
 var _ appidentity.GoogleVerifier = (*GoogleVerifier)(nil)
 
+// GoogleOff is the GoogleVerifier of a local stack without GOOGLE_CLIENT_ID:
+// it refuses every token with identity.ErrGoogleTokenInvalid. The router
+// does not serve the Google routes there at all, so nothing should reach
+// it; it exists so client sign-in by email code still wires, and so a
+// wiring mistake refuses instead of signing anyone in.
+type GoogleOff struct{}
+
+var _ appidentity.GoogleVerifier = GoogleOff{}
+
+// Verify refuses idToken: Google sign-in is off.
+func (GoogleOff) Verify(context.Context, string, string) (identity.GoogleClaims, error) {
+	return identity.GoogleClaims{}, fmt.Errorf("auth: Google sign-in is off on this server: %w", identity.ErrGoogleTokenInvalid)
+}
+
 // NewGoogleVerifier returns the verifier of ID tokens issued to clientID,
 // this app's OAuth client id (GOOGLE_CLIENT_ID), with keys from jwks and
 // the time from clock. It returns an error for a blank client id, a nil

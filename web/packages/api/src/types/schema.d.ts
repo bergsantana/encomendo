@@ -2586,7 +2586,10 @@ export interface paths {
         put?: never;
         /**
          * A single-use nonce for Google Identity Services.
-         * @description Valid 10 minutes. Served on `conta.{base}` only, where the Google button renders.
+         * @description Valid 10 minutes. Served on `conta.{base}` only, where the Google
+         *     button renders: on a store host it is `403`. A local stack without
+         *     Google sign-in configured (no `GOOGLE_CLIENT_ID`) does not serve it
+         *     or `loginClientWithGoogle`: both answer `404`.
          */
         post: operations["getClientGoogleNonce"];
         delete?: never;
@@ -2606,7 +2609,8 @@ export interface paths {
         put?: never;
         /**
          * "Continuar com o Google".
-         * @description Served on `conta.{base}` only. The ID token must name this app, carry
+         * @description Served on `conta.{base}` only (`403` on a store host; `404` on a
+         *     local stack without Google, as `getClientGoogleNonce`). The ID token must name this app, carry
          *     the nonce from `getClientGoogleNonce` and a verified email. Every
          *     email Google does not vouch for (not `@gmail.com`, no `hd`) answers
          *     `409 google_needs_email_code`, with or without an account: a code
@@ -6062,7 +6066,7 @@ export interface components {
         /**
          * @description `google_invalid`: the ID token is not valid for this app (signature,
          *     issuer, audience, time, nonce). `google_email_unverified`: Google has
-         *     not verified its email.
+         *     not verified its email. `invalid`: a field or body issue.
          */
         GoogleRefused: {
             headers: {
@@ -10190,6 +10194,7 @@ export interface operations {
                     "application/json": components["schemas"]["GoogleNonce"];
                 };
             };
+            400: components["responses"]["ClientInvalid"];
             403: components["responses"]["ClientCrossOrigin"];
             429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
@@ -10230,13 +10235,14 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["ClientSession"];
-            /** @description `unauthenticated`: no cookie, or an unknown, expired, revoked or reused token. Show Entrar. */
+            400: components["responses"]["ClientInvalid"];
+            /** @description `unauthenticated`: no cookie, more than one, or an unknown, expired, revoked or reused token. Show Entrar. */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["StoreProblem"];
                 };
             };
             403: components["responses"]["ClientCrossOrigin"];
@@ -10264,6 +10270,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["ClientInvalid"];
             403: components["responses"]["ClientCrossOrigin"];
             "5XX": components["responses"]["ClientServerFailure"];
         };

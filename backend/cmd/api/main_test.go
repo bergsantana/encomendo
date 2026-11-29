@@ -24,7 +24,7 @@ func TestBuildServices_RefusesTheDevKeyInProduction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := buildServices(config.Config{Env: config.EnvProduction, Auth: a}, log, wiring{})
+			_, err := buildServices(config.Config{Env: config.EnvProduction, Auth: a}, log, wiring{}, limits{})
 			if err == nil || !strings.Contains(err.Error(), "development signing key") {
 				t.Errorf("buildServices = %v, want the development key refused", err)
 			}

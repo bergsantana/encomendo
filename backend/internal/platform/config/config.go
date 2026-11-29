@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type Config struct {
 	Redis    Redis
 	Auth     Auth
 	Origins  Origins
+	Google   Google
 	SMTP     SMTP
 	Storage  Storage
 	// TrustedProxies are the proxies whose X-Forwarded-For the API reads
@@ -72,7 +74,38 @@ type Origins struct {
 	// store's address goes, such as https://{slug}.encomendo.com.br. Tracking
 	// links are built from it (ADR 0030).
 	StoreTemplate string
+	// BaseDomain is the domain every store host sits right under, read from
+	// StoreTemplate: encomendo.com.br, or localhost on a local stack. The
+	// store page middleware resolves {slug}.{BaseDomain}, the client cookie
+	// is set for it, and the client account page lives at conta.{BaseDomain}
+	// (ADR 0033). BASE_DOMAIN, when set, must say the same.
+	BaseDomain string
 }
+
+// StoreHTTPS reports whether store hosts are served over https, which every
+// deployment outside development does: the client cookie is then the
+// __Secure- one on BaseDomain, and Origin headers start with https://.
+func (o Origins) StoreHTTPS() bool { return strings.HasPrefix(o.StoreTemplate, "https://") }
+
+// GoogleCertsURL is where Google publishes the keys of its ID tokens, the
+// only GOOGLE_JWKS_URL production accepts. adapter/auth.GoogleCertsURL is
+// the same address, which a test checks.
+const GoogleCertsURL = "https://www.googleapis.com/oauth2/v3/certs"
+
+// Google configures "Continuar com o Google" for client accounts (ADR 0033).
+type Google struct {
+	// ClientID is this app's OAuth client id, the aud of every ID token. It
+	// is required in production. Empty on a local stack turns Google
+	// sign-in off: its two routes are not served (404).
+	ClientID string
+	// JWKSURL is where Google's keys are read: exactly GoogleCertsURL in
+	// production, since whoever serves the keys decides who signs in. A
+	// local stack may point it at a fake key set.
+	JWKSURL string
+}
+
+// Enabled reports whether Google sign-in is on.
+func (g Google) Enabled() bool { return g.ClientID != "" }
 
 // SMTP configures the mail of invitations and password reset codes.
 type SMTP struct {
@@ -182,6 +215,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Redis:          Redis{URL: r.required("REDIS_URL")},
 		Auth:           r.auth(env),
 		Origins:        r.origins(env),
+		Google:         r.google(env),
 		SMTP:           r.smtp(env),
 		Storage:        r.storage(env),
 		TrustedProxies: r.proxies(env),
@@ -283,8 +317,59 @@ func (r *reader) origins(env Environment) Origins {
 			"STORE_ORIGIN_TEMPLATE must contain {slug} once, got %q", o.StoreTemplate)
 		r.check(env.IsLocal() || strings.HasPrefix(o.StoreTemplate, "https://"),
 			"STORE_ORIGIN_TEMPLATE must be https outside development, got %q", o.StoreTemplate)
+		o.BaseDomain = r.baseDomain(env, o.StoreTemplate)
 	}
 	return o
+}
+
+// baseDomain reads the domain right under {slug} in the store template,
+// which must be scheme://{slug}.{domain}[:port] and nothing more: the store
+// page middleware takes exactly one label under it as a store, so a
+// template such as https://loja-{slug}.example.com or one with a path would
+// make it resolve hosts no store link ever names. BASE_DOMAIN may repeat
+// it, for the deploy files that need it on its own, and is refused when it
+// differs.
+func (r *reader) baseDomain(env Environment, template string) string {
+	u, err := url.Parse(strings.Replace(template, "{slug}", "x", 1))
+	rest, ok := "", false
+	if err == nil {
+		rest, ok = strings.CutPrefix(u.Hostname(), "x.")
+	}
+	ok = ok && u.User == nil && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == "" &&
+		rest != "" && rest == strings.ToLower(rest) && !strings.HasPrefix(rest, ".") && !strings.HasSuffix(rest, ".")
+	if !ok {
+		r.check(false, "STORE_ORIGIN_TEMPLATE must be scheme://{slug}.{domain}, such as https://{slug}.encomendo.com.br, got %q", template)
+		return ""
+	}
+	// Over https, browsers write a store page's Origin without a port and
+	// the client origin check expects exactly that: a port here would
+	// refuse every client call.
+	r.check(u.Scheme != "https" || u.Port() == "",
+		"STORE_ORIGIN_TEMPLATE must not carry a port over https, got %q", template)
+	// A single label (localhost) cannot carry a shared cookie; outside a
+	// local stack the base must be a real domain.
+	r.check(env.IsLocal() || strings.Contains(rest, "."),
+		"STORE_ORIGIN_TEMPLATE's domain %q must have a dot outside development", rest)
+	if explicit := r.str("BASE_DOMAIN", ""); explicit != "" {
+		r.check(explicit == rest, "BASE_DOMAIN %q must be the domain of STORE_ORIGIN_TEMPLATE, %q", explicit, rest)
+	}
+	return rest
+}
+
+// google reads Google sign-in (ADR 0033). Production needs a client id and
+// Google's own key set; a local stack may leave Google off, or point it at
+// a fake key set.
+func (r *reader) google(env Environment) Google {
+	g := Google{ClientID: r.str("GOOGLE_CLIENT_ID", ""), JWKSURL: r.str("GOOGLE_JWKS_URL", GoogleCertsURL)}
+	if env.IsLocal() {
+		r.check(g.Enabled() || g.JWKSURL == GoogleCertsURL, "GOOGLE_JWKS_URL is set but GOOGLE_CLIENT_ID is empty, so Google sign-in is off")
+		r.check(strings.HasPrefix(g.JWKSURL, "https://") || strings.HasPrefix(g.JWKSURL, "http://"),
+			"GOOGLE_JWKS_URL must be an http(s) URL, got %q", g.JWKSURL)
+		return g
+	}
+	r.check(g.Enabled(), "GOOGLE_CLIENT_ID is required outside development (Continuar com o Google, ADR 0033)")
+	r.check(g.JWKSURL == GoogleCertsURL, "GOOGLE_JWKS_URL must be %s outside development, got %q", GoogleCertsURL, g.JWKSURL)
+	return g
 }
 
 // HostLabels returns the first label of the admin and API hosts, which no

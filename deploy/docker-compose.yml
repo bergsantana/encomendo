@@ -80,6 +80,12 @@ services:
       ADMIN_ORIGIN: http://admin.localhost:${WEB_PORT:-8080}
       # Where a store's page lives, for tracking links: {slug} is the store's address.
       STORE_ORIGIN_TEMPLATE: http://{slug}.localhost:${WEB_PORT:-8080}
+      # Store hosts are {slug}.localhost; the client cookie is the host-only
+      # plain one over HTTP (ADR 0033).
+      BASE_DOMAIN: localhost
+      # Empty: "Continuar com o Google" is off on a local stack, and its two
+      # routes answer 404. Sign in with the emailed code (Mailpit).
+      GOOGLE_CLIENT_ID: ""
       # TRUSTED_PROXIES is unset, so the private ranges are trusted: the API
       # port is published here, and a client on it can pick its own
       # rate-limit key. Accepted for local stacks only (ADR 0021).

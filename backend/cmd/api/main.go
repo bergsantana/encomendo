@@ -84,8 +84,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// Reset codes go out off the request path: wait for them, or a code
-	// in flight is lost at shutdown (ADR 0011).
+	// Reset and sign-in codes go out off the request path: wait for them,
+	// or a code in flight is lost at shutdown (ADRs 0011 and 0033).
 	defer mail.Wait()
 
 	router, err := buildRouter(cfg, log, wiring{db: db, cache: cache, mail: mail})
@@ -106,6 +106,7 @@ type wiring struct {
 // services are the use cases and the adapters the handlers stand on.
 type services struct {
 	identity   *appidentity.Service
+	clients    *appidentity.ClientService
 	tenancy    *apptenancy.Service
 	catalog    *appcatalog.Service
 	suppliers  *appsupplier.Service
@@ -121,15 +122,16 @@ type services struct {
 }
 
 func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, error) {
-	svc, err := buildServices(cfg, log, w)
+	pseudonyms, err := ratelimit.NewPseudonyms(ratelimit.DerivePseudonymKey(cfg.Auth.ResetCodeKey))
 	if err != nil {
 		return nil, err
 	}
-	svc.pseudonyms, err = ratelimit.NewPseudonyms(ratelimit.DerivePseudonymKey(cfg.Auth.ResetCodeKey))
+	limiter := redis.NewRateLimiter(w.cache, system.NewClock(), log)
+	svc, err := buildServices(cfg, log, w, limits{limiter: limiter, pseudonyms: pseudonyms})
 	if err != nil {
 		return nil, err
 	}
-	svc.limiter = redis.NewRateLimiter(w.cache, system.NewClock(), log)
+	svc.pseudonyms, svc.limiter = pseudonyms, limiter
 	h, err := buildHandlers(cfg, log, svc)
 	if err != nil {
 		return nil, err
@@ -142,15 +144,37 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	limits := middleware.NewRateLimits(svc.limiter, ratelimit.NewClientIP(cfg.TrustedProxies), svc.pseudonyms, log)
+	ipLimits := middleware.NewRateLimits(svc.limiter, ratelimit.NewClientIP(cfg.TrustedProxies), svc.pseudonyms, log)
 	if !cfg.Env.IsLocal() {
-		limits.WarnOnPrivateClients()
+		ipLimits.WarnOnPrivateClients()
+	}
+	// The store hosts are the slugs sign-up accepts, under the base domain;
+	// the store page routes resolve them too.
+	hosts, err := middleware.NewStoreHosts(cfg.Origins.BaseDomain, cfg.Origins.StoreHTTPS(), slugPolicy(cfg))
+	if err != nil {
+		return nil, err
 	}
 	return apihttp.NewRouter(log, h, apihttp.RouterOptions{
-		HSTS: cfg.HTTP.HSTS, AuthGuard: guard, RateLimits: limits,
-		Authn:  middleware.NewAuthn(svc.tokens, redis.NewDenylist(w.cache, log), log),
-		Stores: svc.tenancy,
+		HSTS: cfg.HTTP.HSTS, AuthGuard: guard, RateLimits: ipLimits,
+		Authn:       middleware.NewAuthn(svc.tokens, redis.NewDenylist(w.cache, log), log),
+		Stores:      svc.tenancy,
+		ClientGuard: middleware.CrossOriginSelf(hosts, log),
+		ContaGuard:  middleware.CrossOriginConta(hosts, log),
 	})
+}
+
+// slugPolicy is the one rule of store addresses: the reserved labels plus
+// the admin and API hosts' labels. Sign-up checks new slugs with it, and
+// the store host middleware the Host headers.
+func slugPolicy(cfg config.Config) tenancy.SlugPolicy {
+	return tenancy.NewSlugPolicy(cfg.Origins.HostLabels()...)
+}
+
+// limits are the rate limiter and the pseudonyms it keys on, which the
+// handlers and the client sign-in send limit share (ADR 0021).
+type limits struct {
+	limiter    *redis.RateLimiter
+	pseudonyms ratelimit.Pseudonyms
 }
 
 func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.Handlers, error) {
@@ -190,7 +214,30 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	if orderH.Production, err = handler.NewProduction(handler.ProductionDeps{UseCases: svc.production, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
+	if orderH.ClientAuth, orderH.Me, err = buildClientHandlers(cfg, log, svc); err != nil {
+		return apihttp.Handlers{}, err
+	}
 	return orderH, nil
+}
+
+// buildClientHandlers builds client sign-in and the client account (ADR
+// 0033). The client cookie is the __Secure- one on the base domain when
+// store hosts are https, which the configuration requires outside
+// development.
+func buildClientHandlers(cfg config.Config, log *slog.Logger, svc services) (*handler.ClientAuth, *handler.Me, error) {
+	cookie, err := handler.NewClientCookie(cfg.Origins.BaseDomain, cfg.Origins.StoreHTTPS())
+	if err != nil {
+		return nil, nil, err
+	}
+	clientAuth, err := handler.NewClientAuth(handler.ClientAuthDeps{
+		UseCases: svc.clients, Limiter: svc.limiter, Pseudonyms: svc.pseudonyms,
+		ClientIP: ratelimit.NewClientIP(cfg.TrustedProxies), Cookie: cookie, Google: cfg.Google.Enabled(), Log: log,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	me, err := handler.NewMe(handler.MeDeps{UseCases: svc.clients, Log: log})
+	return clientAuth, me, err
 }
 
 // buildOrderHandlers builds the handlers of the status workflows,
@@ -214,7 +261,7 @@ func buildOrderHandlers(log *slog.Logger, svc services) (apihttp.Handlers, error
 	return h, err
 }
 
-func buildServices(cfg config.Config, log *slog.Logger, w wiring) (services, error) {
+func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (services, error) {
 	keys, err := auth.LoadKeys(cfg.Auth.SigningSeed, cfg.Auth.VerifySeeds, cfg.Env.IsLocal())
 	if err != nil {
 		return services{}, err
@@ -239,15 +286,16 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring) (services, err
 		Tenants: postgres.NewTenants(), Members: postgres.NewMembers(), Invitations: postgres.NewInvitations(),
 		Users: inproc.NewTenancyUsers(appidentity.NewDirectory(users)), Workflows: inproc.NewTenancyWorkflows(workflows),
 		Mailer: w.mail, Tx: tx, Clock: clock, IDs: ids, Secrets: secrets, Events: postgres.NewOutbox(),
-		Slugs: tenancy.NewSlugPolicy(cfg.Origins.HostLabels()...),
+		Slugs: slugPolicy(cfg),
 	}
 	lookup := apptenancy.NewLookup(tenancyDeps)
-	identity, err := appidentity.NewService(appidentity.Deps{
+	identityDeps := appidentity.Deps{
 		Users: users, Refresh: postgres.NewRefreshTokens(), ResetCodes: postgres.NewResetCodes(),
 		Memberships: inproc.NewIdentityMemberships(lookup), Invitations: inproc.NewIdentityInvitations(lookup),
 		Hasher: hasher, Tokens: tokens, Denylist: redis.NewDenylist(w.cache, log), Mailer: w.mail,
 		Tx: tx, Clock: clock, IDs: ids, Secrets: secrets, ResetCodeKey: cfg.Auth.ResetCodeKey,
-	})
+	}
+	identity, clients, err := buildIdentity(cfg, identityDeps, w, l)
 	if err != nil {
 		return services{}, err
 	}
@@ -270,9 +318,53 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring) (services, err
 		return services{}, err
 	}
 	return services{
-		identity: identity, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
+		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 	}, nil
+}
+
+// buildIdentity builds staff sign-in and client sign-in on the same ports.
+func buildIdentity(cfg config.Config, d appidentity.Deps, w wiring, l limits) (*appidentity.Service, *appidentity.ClientService, error) {
+	staff, err := appidentity.NewService(d)
+	if err != nil {
+		return nil, nil, err
+	}
+	clients, err := buildClients(cfg, d, w, l)
+	return staff, clients, err
+}
+
+// googleKeysTimeout bounds each fetch of Google's key set.
+const googleKeysTimeout = 5 * time.Second
+
+// buildClients wires client sign-in (ADR 0033) on the staff identity ports:
+// client accounts and codes in Postgres, the nonce and googleLink in Redis,
+// the per-email send limit on the shared rate limiter, and sign-in codes
+// stored under a key derived from the reset code key. Google ID tokens are
+// checked against Google's keys, or refused on a local stack without
+// GOOGLE_CLIENT_ID, where the router does not serve the Google routes.
+func buildClients(cfg config.Config, d appidentity.Deps, w wiring, l limits) (*appidentity.ClientService, error) {
+	codeKey, err := auth.DeriveLoginCodeKey(cfg.Auth.ResetCodeKey)
+	if err != nil {
+		return nil, err
+	}
+	sendLimit, err := redis.NewCodeSendLimiter(l.limiter, l.pseudonyms)
+	if err != nil {
+		return nil, err
+	}
+	var google appidentity.GoogleVerifier = auth.GoogleOff{}
+	if cfg.Google.Enabled() {
+		jwks, err := auth.NewHTTPJWKS(cfg.Google.JWKSURL, &http.Client{Timeout: googleKeysTimeout}, d.Clock)
+		if err != nil {
+			return nil, err
+		}
+		if google, err = auth.NewGoogleVerifier(cfg.Google.ClientID, jwks, d.Clock); err != nil {
+			return nil, err
+		}
+	}
+	return appidentity.NewClientService(d, appidentity.ClientDeps{
+		Accounts: postgres.NewClientAccounts(d.IDs), Codes: postgres.NewLoginCodes(), Google: google,
+		Mailer: w.mail, OneTime: redis.NewOneTimeTokens(w.cache), SendLimit: sendLimit, LoginCodeKey: codeKey,
+	})
 }
 
 // basePorts are the adapters every context's service is built on.
