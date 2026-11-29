@@ -20,15 +20,6 @@ jobs:
             dockerfile: deploy/api.Dockerfile
           - name: web
             dockerfile: deploy/web.Dockerfile
-            # Public values the bundles carry: the store hosts' domain and
-            # the Google OAuth client id (repository variables, not secrets).
-            build-args: |
-              VITE_STORE_BASE_DOMAIN=${{ vars.BASE_DOMAIN || 'encomendo.com.br' }}
-              VITE_GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID }}
-          # Caddy with the Cloudflare DNS module, for the wildcard certificate.
-          - name: caddy
-            dockerfile: deploy/caddy/Dockerfile
-            context: deploy/caddy
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -46,9 +37,8 @@ jobs:
             type=sha
       - uses: docker/build-push-action@v7
         with:
-          context: ${{ matrix.context || '.' }}
+          context: .
           file: ${{ matrix.dockerfile }}
-          build-args: ${{ matrix.build-args }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
