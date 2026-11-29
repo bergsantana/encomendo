@@ -79,6 +79,86 @@ func crossOriginReason(h http.Header, adminOrigin string) string {
 	return ""
 }
 
+// errNotSelf is a client route called from anywhere but the page's own
+// origin.
+var errNotSelf = fmt.Errorf("client route called from another origin: %w", shared.ErrForbidden)
+
+// CrossOriginSelf returns the middleware of /auth/client/* and of the
+// client writes (PUT /api/v1/me, and the claim of step 7.13): clients are
+// web only, so a call must come from the page it is made on (ADR 0033):
+//   - exactly one Origin header, equal to the request's own origin, whose
+//     host is a store host or conta.{base}; a call with no Origin is
+//     refused, and so is one from the admin app, another store or anywhere
+//     else, since SameSite cookies do not tell store hosts apart: they are
+//     all one site;
+//   - Sec-Fetch-Site same-origin, when sent;
+//   - then exactly one Content-Type, application/json, as CrossOrigin
+//     checks it.
+//
+// Each refusal is 403 forbidden, or 400 invalid for the Content-Type, as a
+// closed StoreProblem. The reason goes to the debug log, never the header
+// values: they are a stranger's text.
+func CrossOriginSelf(hosts StoreHosts, log *slog.Logger) Middleware {
+	return selfOrigin(hosts, false, log)
+}
+
+// CrossOriginConta is CrossOriginSelf for the Google routes, which only
+// conta.{base} serves: Google Identity Services takes no wildcard origin,
+// so the button renders there alone (ADR 0033). A store host is refused
+// as another origin would be.
+func CrossOriginConta(hosts StoreHosts, log *slog.Logger) Middleware {
+	return selfOrigin(hosts, true, log)
+}
+
+func selfOrigin(hosts StoreHosts, contaOnly bool, log *slog.Logger) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if reason := selfOriginReason(r, hosts, contaOnly); reason != "" {
+				log.DebugContext(r.Context(), "client call refused", "reason", reason)
+				respond.StoreError(w, r, log, errNotSelf)
+				return
+			}
+			if !jsonBody(r.Header) {
+				respond.StoreError(w, r, log, shared.NewValidationError(shared.FieldError{
+					Field: "Content-Type", Message: "Envie o corpo em JSON (application/json).",
+				}))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// selfOriginReason returns why r is not a call from its own page, or "".
+func selfOriginReason(r *http.Request, hosts StoreHosts, contaOnly bool) string {
+	conta := hosts.IsConta(r.Host)
+	_, store := hosts.Slug(r.Host)
+	switch {
+	case contaOnly && !conta:
+		return "not the client account host"
+	case !conta && !store:
+		return "a Host that is neither a store nor the client account host"
+	}
+	origins := r.Header.Values("Origin")
+	switch {
+	case len(origins) == 0:
+		return "no Origin header"
+	case len(origins) > 1:
+		return "more than one Origin header"
+	case !hosts.isOwnOrigin(origins[0], r.Host):
+		return "another origin"
+	}
+	sites := r.Header.Values("Sec-Fetch-Site")
+	switch {
+	case len(sites) > 1:
+		return "more than one Sec-Fetch-Site header"
+	case len(sites) == 1 && sites[0] != "same-origin":
+		// "none" too: a client route is never typed into the address bar.
+		return "Sec-Fetch-Site is not same-origin"
+	}
+	return ""
+}
+
 // jsonBody reports whether h has exactly one Content-Type, and it is
 // application/json.
 func jsonBody(h http.Header) bool {

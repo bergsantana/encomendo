@@ -87,9 +87,10 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. The milestone 7 operations (tags `store`,
-    `client-auth`, `me` and `portal`, and `unlinkOrderClient`) are marked
-    `x-unserved` with the step that serves them. The fields milestone 7
+    checks both halves. The milestone 7 operations (tags `store`, `me`'s
+    order reads, and `portal`, and `unlinkOrderClient`) are marked
+    `x-unserved` with the step that serves them; client sign-in and the
+    client account are served since step 7.12. The fields milestone 7
     adds to operations already served (an order's `origin`, `contact`,
     `clientLinked` and `sourcingPending`; `listOrders`'s `origin`; the
     `store_order` need; the `client_linked` and `client_unlinked` history
@@ -4523,7 +4524,6 @@ paths:
     post:
       tags: [client-auth]
       operationId: requestClientEmailCode
-      x-unserved: "7.12"
       security: [] # public
       summary: '"Receber código": email a 6-digit sign-in code.'
       description: |
@@ -4552,7 +4552,6 @@ paths:
     post:
       tags: [client-auth]
       operationId: verifyClientEmailCode
-      x-unserved: "7.12"
       security: [] # public
       summary: '"Entrar" with the emailed code.'
       description: |
@@ -4581,10 +4580,13 @@ paths:
     post:
       tags: [client-auth]
       operationId: getClientGoogleNonce
-      x-unserved: "7.12"
       security: [] # public
       summary: A single-use nonce for Google Identity Services.
-      description: Valid 10 minutes. Served on `conta.{base}` only, where the Google button renders.
+      description: |
+        Valid 10 minutes. Served on `conta.{base}` only, where the Google
+        button renders: on a store host it is `403`. A local stack without
+        Google sign-in configured (no `GOOGLE_CLIENT_ID`) does not serve it
+        or `loginClientWithGoogle`: both answer `404`.
       requestBody:
         required: true
         content:
@@ -4598,6 +4600,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GoogleNonce"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
@@ -4609,11 +4613,11 @@ paths:
     post:
       tags: [client-auth]
       operationId: loginClientWithGoogle
-      x-unserved: "7.12"
       security: [] # public
       summary: '"Continuar com o Google".'
       description: |
-        Served on `conta.{base}` only. The ID token must name this app, carry
+        Served on `conta.{base}` only (`403` on a store host; `404` on a
+        local stack without Google, as `getClientGoogleNonce`). The ID token must name this app, carry
         the nonce from `getClientGoogleNonce` and a verified email. Every
         email Google does not vouch for (not `@gmail.com`, no `hd`) answers
         `409 google_needs_email_code`, with or without an account: a code
@@ -4646,7 +4650,6 @@ paths:
     post:
       tags: [client-auth]
       operationId: refreshClientSession
-      x-unserved: "7.12"
       summary: Trade the client refresh cookie for a new client session.
       description: |
         The store app calls it on load and once after a 401. Rotated and
@@ -4663,12 +4666,14 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/ClientSession"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
         "401":
-          description: "`unauthenticated`: no cookie, or an unknown, expired, revoked or reused token. Show Entrar."
+          description: "`unauthenticated`: no cookie, more than one, or an unknown, expired, revoked or reused token. Show Entrar."
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/Problem"
+                $ref: "#/components/schemas/StoreProblem"
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "429":
@@ -4680,7 +4685,6 @@ paths:
     post:
       tags: [client-auth]
       operationId: logoutClient
-      x-unserved: "7.12"
       summary: '"Sair": end the client session on every store page.'
       security:
         - clientRefreshCookie: []
@@ -4694,6 +4698,8 @@ paths:
       responses:
         "204":
           description: Signed out; the cookie is cleared.
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
         "403":
           $ref: "#/components/responses/ClientCrossOrigin"
         "5XX":
@@ -4703,7 +4709,6 @@ paths:
     get:
       tags: [me]
       operationId: getClientProfile
-      x-unserved: "7.12"
       summary: The client account.
       security:
         - clientBearer: []
@@ -4721,7 +4726,6 @@ paths:
     put:
       tags: [me]
       operationId: renameClient
-      x-unserved: "7.12"
       summary: '"Seu nome".'
       security:
         - clientBearer: []
@@ -4753,7 +4757,7 @@ paths:
     get:
       tags: [me]
       operationId: listClientOrders
-      x-unserved: "7.12"
+      x-unserved: "7.13"
       summary: Minhas encomendas, from every store, newest first.
       description: |
         Only orders linked to the account, at checkout or by "Adicionar às
@@ -4782,7 +4786,7 @@ paths:
     get:
       tags: [me]
       operationId: getClientOrder
-      x-unserved: "7.12"
+      x-unserved: "7.13"
       summary: One of the account's orders.
       description: An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with the PIX key while the sinal is due and "Falar com a loja".
       security:
@@ -5821,7 +5825,7 @@ components:
       description: |
         `google_invalid`: the ID token is not valid for this app (signature,
         issuer, audience, time, nonce). `google_email_unverified`: Google has
-        not verified its email.
+        not verified its email. `invalid`: a field or body issue.
       content:
         application/problem+json:
           schema:

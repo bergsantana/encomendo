@@ -3,7 +3,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
@@ -14,10 +13,9 @@ import (
 // 5 sign-in codes an hour per email. It is counted here, in the use case's
 // CodeSendLimiter, for both send paths ("Receber código" and a Google
 // sign-in that needs a code), so a handler must not count it again under
-// the same key; the per-IP half stays in the handler.
-func CodeSendRule() ratelimit.Rule {
-	return ratelimit.Rule{Name: "client-email-code", Kind: ratelimit.KindEmail, Limit: 5, Window: time.Hour}
-}
+// the same key; the per-IP half stays in the handler. It is
+// ratelimit.ClientEmailCodeByEmail, which a test pins to ADR 0021.
+func CodeSendRule() ratelimit.Rule { return ratelimit.ClientEmailCodeByEmail }
 
 // CodeSendLimiter implements appidentity.CodeSendLimiter over the sliding
 // windows of RateLimiter, keyed by the email's pseudonym, so no address sits

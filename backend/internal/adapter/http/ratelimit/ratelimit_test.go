@@ -134,6 +134,15 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"create-tenant user 10 24h0m0s",
 		"invite store 20 24h0m0s", "invite user 50 24h0m0s", "invite store-email 3 24h0m0s",
 		"photo-upload user 30 1m0s", "photo-upload store 60 1m0s",
+		// The store page and client accounts (ADR 0033, step 7.12).
+		"store-page ip 600 10m0s", "store-quote ip 120 10m0s",
+		"store-order ip 10 1h0m0s", "store-order phone 5 1h0m0s",
+		"store-tracking ip 120 10m0s", "store-claim client 20 10m0s",
+		"store-confirmation-email email 3 1h0m0s",
+		"client-email-code ip 10 1h0m0s", "client-email-code email 5 1h0m0s",
+		"client-email-code-verify ip 30 10m0s", "client-email-code-verify email 10 10m0s",
+		"client-google-nonce ip 60 10m0s", "client-google ip 60 10m0s",
+		"client-refresh ip 300 10m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {

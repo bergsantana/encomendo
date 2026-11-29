@@ -105,6 +105,14 @@ const (
 	CodeNotAssignee        = "not_assignee"
 	CodeLastStage          = "last_stage"
 	CodeNotLastStage       = "not_last_stage"
+
+	// The codes of the store page and client accounts (ADR 0033).
+	CodeStoreNotFound         = "store_not_found"
+	CodeCodeExpired           = "code_expired"
+	CodeCodeAttempts          = "code_attempts"
+	CodeGoogleInvalid         = "google_invalid"
+	CodeGoogleEmailUnverified = "google_email_unverified"
+	CodeGoogleNeedsEmailCode  = "google_needs_email_code"
 )
 
 // StatusClientClosedRequest is the status logged for a request whose client
@@ -133,6 +141,17 @@ type Problem struct {
 	References []Reference `json:"references,omitempty"`
 	// Guard names the guard that did not hold, with guard_failed only.
 	Guard string `json:"guard,omitempty"`
+	// AttemptsLeft is, with invalid_code on a client sign-in code, the tries
+	// left before code_attempts; a pointer, because 0 is an answer.
+	AttemptsLeft *int `json:"attemptsLeft,omitempty"`
+	// Email and GoogleLink come with google_needs_email_code only: where the
+	// code went, and the opaque token that finishes the linking.
+	Email      string `json:"email,omitempty"`
+	GoogleLink string `json:"googleLink,omitempty"`
+
+	// retryAfter is the wait a 429 carries in Retry-After, when the error
+	// that caused it knows one.
+	retryAfter time.Duration
 }
 
 // Reference is one row a refusal names: a kit that holds an item, or an
@@ -164,8 +183,31 @@ type FieldIssue struct {
 // Every 401 carries WWW-Authenticate: Bearer, and every 503 not_ready
 // carries Retry-After, which the apps show (ADR 0013).
 func Error(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
-	ctx := r.Context()
+	writeError(w, r, log, problemFor(err), err)
+}
+
+// StoreError is Error for the store page, tracking, client sign-in and
+// client area routes: the same mapping, written as the closed StoreProblem
+// of docs/api/openapi.yaml, so no references or guard ever reach a client,
+// whatever error comes back (security review of 7.1).
+func StoreError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	p := problemFor(err)
+	p.References, p.Guard = nil, ""
+	writeError(w, r, log, p, err)
+}
+
+// StoreNotFound answers 404 store_not_found: the Host names no store, a
+// reserved name, or a suspended store (ADR 0033). The wording is the store
+// page's (docs/product/design-document.md, Milestone 7 screens).
+func StoreNotFound(w http.ResponseWriter, r *http.Request) {
+	Write(w, Problem{
+		Status: http.StatusNotFound, Code: CodeStoreNotFound, Title: "Loja não encontrada.", Instance: r.URL.Path,
+	})
+}
+
+// writeError writes p, the problem of err.
+func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Problem, err error) {
+	ctx := r.Context()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		if errors.Is(err, context.Canceled) {
 			log.DebugContext(ctx, "request canceled by the client", "err", err)
@@ -181,6 +223,9 @@ func Error(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) 
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	case CodeNotReady:
 		setRetryAfter(w, RetryAfterUnavailable)
+	case CodeRateLimited:
+		// Every 429 carries Retry-After, at least 1 (ADR 0013).
+		setRetryAfter(w, p.retryAfter)
 	}
 	p.Instance = r.URL.Path
 	Write(w, p)
@@ -254,6 +299,19 @@ func problemFor(err error) Problem {
 			Status: http.StatusServiceUnavailable, Code: CodeNotReady,
 			Title: "O servidor não respondeu. Tente de novo em instantes.",
 		}
+	}
+	// Client sign-in's refusals come before the sentinels they match
+	// (ErrConflict, ErrInvalid), each with its own code and fields.
+	if p, ok := clientSignInFor(err); ok {
+		return p
+	}
+	return sentinelFor(err)
+}
+
+// sentinelFor maps err by the shared and contexts' sentinels it matches,
+// in problemFor's order.
+func sentinelFor(err error) Problem {
+	switch {
 	case errors.Is(err, identity.ErrInvalidCredentials):
 		return Problem{Status: http.StatusUnauthorized, Code: CodeInvalidCredentials, Title: "E-mail ou senha incorretos."}
 	case errors.Is(err, shared.ErrUnauthenticated):
