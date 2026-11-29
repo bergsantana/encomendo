@@ -7,15 +7,18 @@
  * Entrar and Minhas encomendas open even while the page is not published.
  */
 import { CartBar, brandStyle, StoreHeader } from '@encomendo/storefront'
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import type { Site } from './site'
+import { siteKey } from './siteContext'
 import { useCartStore } from './stores/cart'
 import { usePageStore } from './stores/page'
 import StoreMenu from './views/StoreMenu.vue'
 
 const props = defineProps<{ site: Site }>()
+
+provide(siteKey, props.site)
 
 const page = usePageStore()
 const cart = useCartStore()
@@ -27,6 +30,8 @@ if (props.site.kind === 'store') {
   void page.load(props.site.slug)
   void cart.open(props.site.slug)
 }
+
+if (props.site.kind === 'account') document.title = 'Encomendo'
 
 const open = computed(() => route.meta.anyStatus === true)
 const home = computed(() => route.name === 'home')
@@ -60,7 +65,15 @@ watch(
     </RouterLink>
   </main>
 
-  <RouterView v-else-if="site.kind === 'account'" />
+  <main
+    v-else-if="site.kind === 'account'"
+    class="plain"
+  >
+    <h1 class="plain__brand">
+      Encomendo
+    </h1>
+    <RouterView />
+  </main>
 
   <main
     v-else-if="page.status === 'idle' || page.status === 'loading'"
@@ -144,6 +157,11 @@ watch(
   max-width: 560px;
   margin: 0 auto;
   padding: 24px 16px;
+}
+.plain__brand {
+  margin: 0 0 16px;
+  font-size: 1rem;
+  color: var(--enc-ink-secondary);
 }
 .plain__retry {
   min-height: var(--enc-control-height);

@@ -63,7 +63,7 @@ test.describe('the store page, with the API mocked', () => {
     await expect(page.getByText('Chave PIX (Chave aleatória): chave-aleatoria-123')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Enviar o comprovante pelo WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\//)
     await expect(page.getByText('Enviamos a confirmação para ana@example.com.')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Entrar' })).toHaveAttribute('href', /\/entrar\?volta=/)
+    await expect(page.getByRole('link', { name: 'Entrar' })).toHaveAttribute('href', '/entrar')
     await expectNoSideScroll(page)
 
     expect(store.orders).toHaveLength(1)

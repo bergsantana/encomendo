@@ -1,4 +1,17 @@
-import type { StoreCatalog, StoreItem, StoreKit, StoreOrderRequest, StorePage, StorePlacedOrder, StoreQuote } from '@encomendo/api'
+import type {
+  ClientOrder,
+  ClientOrderSummary,
+  ClientProfile,
+  ClientSession,
+  StoreCatalog,
+  StoreItem,
+  StoreKit,
+  StoreOrderRequest,
+  StorePage,
+  StorePlacedOrder,
+  StoreQuote,
+  StoreTracking,
+} from '@encomendo/api'
 
 /** money builds an amount in cents of reais. */
 export const money = (cents: number) => ({ cents, currency: 'BRL' })
@@ -143,6 +156,65 @@ export function placedOrder(overrides: Partial<StorePlacedOrder> = {}): StorePla
     pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' },
     whatsappUrl: 'https://wa.me/5592991234567?text=Segue%20o%20comprovante',
     confirmationEmail: true,
+    ...overrides,
+  }
+}
+
+/** clientProfile is a client account. */
+export function clientProfile(overrides: Partial<ClientProfile> = {}): ClientProfile {
+  return { id: '0190f3c4-5e1a-7b2c-8d3e-0000000000a0', name: 'Ana Souza', emails: ['ana@example.com'], google: false, version: 1, ...overrides }
+}
+
+/** clientSessionOf is what a sign-in or a refresh answers. */
+export function clientSessionOf(overrides: Partial<ClientSession> = {}): ClientSession {
+  return { accessToken: 'access-1', accessExpiresAt: '2030-01-01T00:00:00Z', account: clientProfile(), ...overrides }
+}
+
+/** clientOrder is an order past the sinal, in its second step, with a pickup. */
+export function clientOrder(overrides: Partial<ClientOrder> = {}): ClientOrder {
+  return {
+    id: '0190f3c4-5e1a-7b2c-8d3e-0000000000aa',
+    store: { name: 'Alta RPM', slug: 'altarpm' },
+    number: 'P-0231',
+    steps: [
+      { label: 'Pedido recebido', state: 'done' },
+      { label: 'Em produção', state: 'current' },
+      { label: 'Pronto para retirar', state: 'upcoming' },
+    ],
+    cancelled: false,
+    awaitingDeposit: false,
+    deliveryDate: '2026-12-12',
+    handover: 'pickup',
+    pickupAddress: 'Rua das Flores, 10',
+    items: [
+      { name: 'Espelho retrovisor', quantity: 2, options: ['Cor: Vermelha'], state: 'in_production' },
+      { name: 'Manopla', quantity: 1, options: [], state: 'waiting' },
+    ],
+    total: money(24000),
+    paid: money(12000),
+    balanceDue: money(12000),
+    depositDue: money(0),
+    linked: false,
+    ...overrides,
+  }
+}
+
+/** storeTracking is the tracking view of `clientOrder`, with the store's WhatsApp. */
+export function storeTracking(order: Partial<ClientOrder> = {}, extra: Partial<StoreTracking> = {}): StoreTracking {
+  return { order: clientOrder(order), whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Sobre%20o%20pedido%20P-0231', ...extra }
+}
+
+/** orderSummary is one card of Minhas encomendas. */
+export function orderSummary(overrides: Partial<ClientOrderSummary> = {}): ClientOrderSummary {
+  return {
+    id: '0190f3c4-5e1a-7b2c-8d3e-0000000000aa',
+    store: { name: 'Alta RPM', slug: 'altarpm' },
+    number: 'P-0231',
+    step: 'Em produção',
+    cancelled: false,
+    awaitingDeposit: false,
+    deliveryDate: '2026-12-12',
+    balanceDue: money(12000),
     ...overrides,
   }
 }
