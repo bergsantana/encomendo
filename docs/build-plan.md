@@ -28,8 +28,9 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
+| 7.5 | Store page follow-ups | 0 | 7 | Planned: `docs/plans/m7_5-store-page-follow-ups.md`, ADR 0034 |
 | 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **107** | **128** | **about 84%** (83.6%) |
+|   | **All milestones** | **107** | **135** | **about 79%** (79.3%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -323,6 +324,25 @@ Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/
 
 ---
 
+## Milestone 7.5 — Store page follow-ups
+
+Goal: settle what milestone 7 left open (the sinal and the status, the swap sheet's wording, the photo rate limit, ASCII staff emails), land the CI edits that wait on the `workflow` scope, and run the Android shell walkthrough every milestone since 3.5 has deferred, on a physical phone.
+
+Plan: `docs/plans/m7_5-store-page-follow-ups.md` (steps 7.5.1–7.5.9), code design `docs/plans/m7_5-code-design.md`. Decisions: ADR 0034.
+
+- [ ] A payment that confirms the sinal, or the owner's release, moves the order to the next status of its own list, in the API and the admin (steps 7.5.1–7.5.3)
+- [ ] The store page's swap sheet reads right with every template, and "Ver tudo" is not pressed before the client answers (step 7.5.4)
+- [ ] Store page photos have their own rate rule, `store-photo` (step 7.5.5)
+- [ ] Every email the API takes is ASCII only, staff and clients alike (step 7.5.6)
+- [ ] CI runs the deploy checks, the real-stack Playwright suites and the Android shell build (step 7.5.7; the user merges)
+- [ ] The Android shell walkthrough on a physical phone covers milestones 3.5 to 7 (step 7.5.8)
+
+### Done when
+
+- [ ] The boxes of milestones 3 to 7 that waited for the device are ticked, and CI is green on `main` with every workflow
+
+---
+
 ## Milestone 8 — Hardening
 
 - [ ] Redis rate limits per IP and per user on every public route
@@ -415,3 +435,4 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-27 | The user's decision: the Android management app becomes a Capacitor shell that opens the hosted web admin (`web/apps/android`, app id `br.com.encomendo.app`, private signed APKs first, then the Play Store); the native `mobile/` app is frozen; rule 6 now means every admin screen works at desktop and phone sizes; offline use is dropped for v1; milestone 3.5 builds it | ADR 0029 |
 | 2026-11-27 | Milestone 4 order model: staff create orders in the admin; kit lines; staff-only `order_item_sourcing`; promise vs forecast dates in a per-store time zone (the user's choice); items moved by hand until M5 and stock items at lead time until M6 (the user's choice); payments by hand with voids; a new tracking link on every send (the user's choice); `Idempotency-Key` in Postgres in the write's transaction; the user's choices on roles (`order:manage`, `order:override`, `customer:write`), extras (Frete, Desconto, Sinal per order) and changes to paid orders (seller-confirmed approval, before Montagem, "Valor a devolver") | ADR 0030 |
 | 2026-11-28 | Milestone 5: online only; Compras is the only path for bought items; pending purchases are read from the order context, so orders never call purchasing; supplier orders numbered C-0001 with a summed message and no client data; defects re-bought; price paid owner-only | ADR 0031 |
+| 2026-11-29 | Milestone 7.5, the user's decisions: a confirmed sinal or the owner's release moves an order in `awaiting_deposit` to the next status of its list, as the system's move; the swap sheet's sentence carries no niche word; store page photos get their own `store-photo` rule (3000 per 10 minutes per IP); every email is ASCII | ADR 0034 |
