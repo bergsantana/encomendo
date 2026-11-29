@@ -782,7 +782,10 @@ Tests:
   - `HTTPJWKS{URL; Client *http.Client; TTL}` fetches `https://www.googleapis.com/oauth2/v3/certs`, honours `Cache-Control: max-age`, and refetches on an unknown `kid` at most once a minute;
   - `golang-jwt` `ParseWithClaims` with `WithValidMethods([]string{"RS256"})`, `WithAudience`, `WithIssuedAt` and a leeway of 30 s, plus issuer in the two Google forms.
   - `testdata/` has a fake JWKS, and `NewFakeJWKS(t)` signs test tokens.
-- `email_code.go`: `LoginCodeKey` derives from `AUTH_RESET_CODE_KEY` with a label (HKDF-style HMAC). No new secret.
+  - Amended in 7.10: the fake is `adapter/auth/googletest` (`NewFakeJWKS(t)` serves a JWK set over `httptest` and signs tokens). Its RSA keys are drawn at start, never committed: a private key in the repository would fail the gitleaks scan. A dev JWKS for `GOOGLE_JWKS_URL` is 7.12's (a dev-only signer built on the same package).
+  - Amended in 7.10: the verifier also refuses `email_verified: false` with `ErrGoogleEmailUnverified`, on an otherwise valid token; the use case checks it again. A key set that can't be fetched is `shared.ErrUnavailable` (503), never `google_invalid`.
+- `email_code.go`: `DeriveLoginCodeKey` derives from `AUTH_RESET_CODE_KEY` with a label (HKDF-style HMAC). No new secret.
+- `adapter/redis` (amended in 7.10): `OneTimeTokens` under `g:ott:{purpose}:{hash hex}` with `GETDEL`, failing closed; `CodeSendLimiter` counts `client-email-code` by email (`redis.CodeSendRule`, 5 an hour) for both send paths, failing open. The handler of 7.12 counts only the per-IP half of that rule.
 - **Tests:**
   - `TestGoogle_WrongAudience`
   - `TestGoogle_WrongIssuer`

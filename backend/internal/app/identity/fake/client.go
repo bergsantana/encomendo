@@ -211,6 +211,14 @@ func (f *ClientAccounts) Update(ctx context.Context, a *identity.ClientAccount) 
 	return nil
 }
 
+// has reports whether the account is stored, for fake.Store's foreign key.
+func (f *ClientAccounts) has(id shared.ClientAccountID) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.accounts[id]
+	return ok
+}
+
 // Accounts returns every stored account, for assertions.
 func (f *ClientAccounts) Accounts() []identity.ClientAccountRecord {
 	f.mu.Lock()
@@ -511,9 +519,61 @@ func (o *OneTimeTokens) Take(_ context.Context, purpose appidentity.OneTimePurpo
 	return e.value, nil
 }
 
+// Values returns every stored value, expired ones included, for checking
+// what reached the store.
+func (o *OneTimeTokens) Values() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]string, 0, len(o.entries))
+	for _, e := range o.entries {
+		out = append(out, e.value)
+	}
+	return out
+}
+
 // Len returns how many values are stored, expired ones included.
 func (o *OneTimeTokens) Len() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return len(o.entries)
+}
+
+// CodeSendLimiter is a CodeSendLimiter that counts every email's sends. It
+// allows every send until RefuseAfter sets a limit, past which, like the
+// Redis limiter, it does not count a refused send.
+type CodeSendLimiter struct {
+	mu    sync.Mutex
+	limit int // 0 for none
+	sends map[string]int
+	calls []string
+}
+
+// NewCodeSendLimiter returns a limiter that allows every send.
+func NewCodeSendLimiter() *CodeSendLimiter { return &CodeSendLimiter{sends: map[string]int{}} }
+
+// RefuseAfter makes Allow refuse an email once it was allowed n sends; 0
+// allows every send again.
+func (l *CodeSendLimiter) RefuseAfter(n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.limit = n
+}
+
+// Allow implements CodeSendLimiter.
+func (l *CodeSendLimiter) Allow(_ context.Context, email identity.Email) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, email.Key())
+	if l.limit > 0 && l.sends[email.Key()] >= l.limit {
+		return appidentity.CodeSendLimitedError{Wait: time.Hour}
+	}
+	l.sends[email.Key()]++
+	return nil
+}
+
+// Calls returns the key of the email of every Allow call, oldest first.
+func (l *CodeSendLimiter) Calls() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.calls)
 }

@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -348,11 +349,39 @@ type GoogleVerifier interface {
 	// Verify checks idToken's signature against Google's keys, its issuer,
 	// audience (this app's client id), azp, times, and that its nonce claim
 	// is nonce, and returns what it says about its person. It returns
-	// identity.ErrGoogleTokenInvalid for a token that fails any check, and
-	// any other error only when the check could not run (Google's keys
-	// unreachable), never for a bad token. It does not judge
-	// email_verified: the use case does.
+	// identity.ErrGoogleTokenInvalid for a token that fails any check,
+	// identity.ErrGoogleEmailUnverified for a valid token whose email
+	// Google has not verified, and any other error only when the check
+	// could not run (Google's keys unreachable), never for a bad token. The
+	// use case checks EmailVerified again, so a verifier that let one
+	// through still signs no one in.
 	Verify(ctx context.Context, idToken, nonce string) (identity.GoogleClaims, error)
+}
+
+// CodeSendLimiter bounds how many sign-in codes go to one email, whichever
+// path sends them: "Receber código" and a Google sign-in that needs a code
+// (ADR 0033, rule client-email-code by email; adapter/redis). Without it the
+// Google path would mail any address without limit.
+type CodeSendLimiter interface {
+	// Allow counts one code for email, by its key (any case), and returns
+	// nil while the email is within the limit, or a CodeSendLimitedError
+	// past it; a refused send is not counted. A count it cannot make is
+	// allowed (ADR 0021: limits fail open), so it returns no other error.
+	Allow(ctx context.Context, email identity.Email) error
+}
+
+// CodeSendLimitedError means the email was sent as many sign-in codes as it
+// may for now; Wait is how long until the next would go. It matches no
+// sentinel: the handler maps it with errors.As to 429 rate_limited and its
+// Retry-After (step 7.12). The answer is the same with or without an
+// account, so it tells no one whether the email has one.
+type CodeSendLimitedError struct {
+	Wait time.Duration
+}
+
+// Error implements error; it never carries the email.
+func (e CodeSendLimitedError) Error() string {
+	return fmt.Sprintf("identity: too many sign-in codes for this email, next in %v", e.Wait)
 }
 
 // LoginCodeEmail is the "Seu código para entrar" message. It names no

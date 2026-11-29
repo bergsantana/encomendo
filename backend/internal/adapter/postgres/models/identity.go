@@ -44,39 +44,58 @@ func (m User) ToDomain() (*identity.User, error) {
 	})
 }
 
-// RefreshFamily maps refresh_families, staff families only.
+// RefreshFamily maps refresh_families, of either audience. The table's
+// checks keep user_id set exactly for backoffice and client_account_id
+// exactly for client (0002_identity).
 type RefreshFamily struct {
-	ID        string     `gorm:"column:id;primaryKey"`
-	Audience  string     `gorm:"column:audience"`
-	UserID    string     `gorm:"column:user_id"`
-	RevokedAt *time.Time `gorm:"column:revoked_at"`
+	ID              string     `gorm:"column:id;primaryKey"`
+	Audience        string     `gorm:"column:audience"`
+	UserID          *string    `gorm:"column:user_id"`
+	ClientAccountID *string    `gorm:"column:client_account_id"`
+	RevokedAt       *time.Time `gorm:"column:revoked_at"`
 }
 
 // TableName returns refresh_families.
 func (RefreshFamily) TableName() string { return "refresh_families" }
 
-// FamilyFromDomain returns the row of a staff family.
+// FamilyFromDomain returns the row of f under the audience f.Audience()
+// says. A family of neither audience gets none, which the table refuses.
 func FamilyFromDomain(f identity.RefreshFamily) RefreshFamily {
-	return RefreshFamily{
-		ID: shared.ID(f.ID).String(), Audience: string(shared.AudienceBackoffice), UserID: f.User.String(),
-		RevokedAt: nullTime(f.RevokedAt),
+	m := RefreshFamily{ID: shared.ID(f.ID).String(), Audience: string(f.Audience()), RevokedAt: nullTime(f.RevokedAt)}
+	if !f.User.IsZero() {
+		s := f.User.String()
+		m.UserID = &s
 	}
+	if !f.ClientAccount.IsZero() {
+		s := f.ClientAccount.String()
+		m.ClientAccountID = &s
+	}
+	return m
 }
 
-// ToDomain rebuilds the family.
+// ToDomain rebuilds the family. It returns an error for a row whose owner
+// does not match its audience, which the table's checks never store.
 func (m RefreshFamily) ToDomain() (identity.RefreshFamily, error) {
 	id, err := parseID[identity.FamilyID](m.ID)
 	if err != nil {
 		return identity.RefreshFamily{}, err
 	}
-	user, err := parseID[shared.UserID](m.UserID)
+	f := identity.RefreshFamily{ID: id, RevokedAt: zeroTime(m.RevokedAt)}
+	switch aud := shared.Audience(m.Audience); {
+	case aud == shared.AudienceBackoffice && m.UserID != nil && m.ClientAccountID == nil:
+		f.User, err = parseID[shared.UserID](*m.UserID)
+	case aud == shared.AudienceClient && m.ClientAccountID != nil && m.UserID == nil:
+		f.ClientAccount, err = parseID[shared.ClientAccountID](*m.ClientAccountID)
+	default:
+		return identity.RefreshFamily{}, fmt.Errorf("refresh family %s: its owner does not match audience %q", m.ID, m.Audience)
+	}
 	if err != nil {
 		return identity.RefreshFamily{}, err
 	}
-	return identity.RefreshFamily{ID: id, User: user, RevokedAt: zeroTime(m.RevokedAt)}, nil
+	return f, nil
 }
 
-// RefreshToken maps refresh_tokens, staff tokens only.
+// RefreshToken maps refresh_tokens, of either audience.
 type RefreshToken struct {
 	ID           string     `gorm:"column:id;primaryKey"`
 	FamilyID     string     `gorm:"column:family_id"`
@@ -94,10 +113,11 @@ type RefreshToken struct {
 // TableName returns refresh_tokens.
 func (RefreshToken) TableName() string { return "refresh_tokens" }
 
-// TokenFromDomain returns the row of a staff token.
-func TokenFromDomain(t identity.RefreshToken) RefreshToken {
+// TokenFromDomain returns the row of a token of audience aud. The composite
+// key (family_id, audience) refuses it unless its family has aud.
+func TokenFromDomain(aud shared.Audience, t identity.RefreshToken) RefreshToken {
 	m := RefreshToken{
-		ID: shared.ID(t.ID).String(), FamilyID: shared.ID(t.Family).String(), Audience: string(shared.AudienceBackoffice),
+		ID: shared.ID(t.ID).String(), FamilyID: shared.ID(t.Family).String(), Audience: string(aud),
 		TokenHash: t.Hash[:], AccessJTI: t.AccessJTI.String(), ExpiresAt: t.ExpiresAt, UsedAt: nullTime(t.UsedAt),
 		SupersededAt: nullTime(t.SupersededAt), CreatedAt: t.CreatedAt,
 	}
@@ -184,6 +204,130 @@ func (m ResetCode) ToDomain() (identity.PasswordResetCode, error) {
 	}
 	c := identity.PasswordResetCode{
 		ID: id, User: user, CreatedAt: m.CreatedAt.UTC(), ExpiresAt: m.ExpiresAt.UTC(), Attempts: m.Attempts,
+		UsedAt: zeroTime(m.UsedAt),
+	}
+	copy(c.Hash[:], m.CodeHash)
+	return c, nil
+}
+
+// ClientAccount maps client_accounts. A client with no name has a NULL
+// name: the column's check refuses an empty one.
+type ClientAccount struct {
+	ID      string  `gorm:"column:id;primaryKey"`
+	Name    *string `gorm:"column:name"`
+	Version int     `gorm:"column:version"`
+}
+
+// TableName returns client_accounts.
+func (ClientAccount) TableName() string { return "client_accounts" }
+
+// ClientAccountFromDomain returns the row of a.
+func ClientAccountFromDomain(a *identity.ClientAccount) ClientAccount {
+	m := ClientAccount{ID: a.ID().String(), Version: a.Version()}
+	if a.Name() != "" {
+		name := a.Name()
+		m.Name = &name
+	}
+	return m
+}
+
+// ToDomain rebuilds the account.
+func (m ClientAccount) ToDomain() (*identity.ClientAccount, error) {
+	id, err := parseID[shared.ClientAccountID](m.ID)
+	if err != nil {
+		return nil, err
+	}
+	r := identity.ClientAccountRecord{ID: id, Version: m.Version}
+	if m.Name != nil {
+		r.Name = *m.Name
+	}
+	return identity.RestoreClientAccount(r)
+}
+
+// ClientIdentity maps client_identities: exactly one of Email and
+// GoogleSub is set. The row's id is the repository's; the domain names an
+// identity by its email or sub.
+type ClientIdentity struct {
+	ID              string  `gorm:"column:id;primaryKey"`
+	ClientAccountID string  `gorm:"column:client_account_id"`
+	Email           *string `gorm:"column:email"`
+	GoogleSub       *string `gorm:"column:google_sub"`
+}
+
+// TableName returns client_identities.
+func (ClientIdentity) TableName() string { return "client_identities" }
+
+// ClientIdentityFromDomain returns the row of i under the row id id.
+func ClientIdentityFromDomain(id shared.ID, i identity.ClientIdentity) ClientIdentity {
+	m := ClientIdentity{ID: id.String(), ClientAccountID: i.Account().String()}
+	switch i.Kind() {
+	case identity.ByEmail:
+		email := i.Email().String()
+		m.Email = &email
+	case identity.ByGoogle:
+		sub := i.GoogleSub()
+		m.GoogleSub = &sub
+	}
+	return m
+}
+
+// ToDomain rebuilds the identity.
+func (m ClientIdentity) ToDomain() (identity.ClientIdentity, error) {
+	account, err := parseID[shared.ClientAccountID](m.ClientAccountID)
+	if err != nil {
+		return identity.ClientIdentity{}, err
+	}
+	switch {
+	case m.Email != nil && m.GoogleSub == nil:
+		email, err := identity.ParseEmail(*m.Email)
+		if err != nil {
+			return identity.ClientIdentity{}, fmt.Errorf("client identity %s: stored email: %w", m.ID, err)
+		}
+		return identity.NewEmailIdentity(account, email)
+	case m.GoogleSub != nil && m.Email == nil:
+		return identity.NewGoogleIdentity(account, *m.GoogleSub)
+	default:
+		return identity.ClientIdentity{}, fmt.Errorf("client identity %s: neither an email nor a Google sub", m.ID)
+	}
+}
+
+// LoginCode maps client_login_codes.
+type LoginCode struct {
+	ID        string     `gorm:"column:id;primaryKey"`
+	Email     string     `gorm:"column:email"`
+	CodeHash  []byte     `gorm:"column:code_hash"`
+	ExpiresAt time.Time  `gorm:"column:expires_at"`
+	Attempts  int        `gorm:"column:attempts"`
+	UsedAt    *time.Time `gorm:"column:used_at"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+}
+
+// TableName returns client_login_codes.
+func (LoginCode) TableName() string { return "client_login_codes" }
+
+// LoginCodeFromDomain returns the row of c.
+func LoginCodeFromDomain(c identity.ClientLoginCode) LoginCode {
+	return LoginCode{
+		ID: shared.ID(c.ID).String(), Email: c.Email.String(), CodeHash: c.Hash[:], ExpiresAt: c.ExpiresAt,
+		Attempts: c.Attempts, UsedAt: nullTime(c.UsedAt), CreatedAt: c.CreatedAt,
+	}
+}
+
+// ToDomain rebuilds the code.
+func (m LoginCode) ToDomain() (identity.ClientLoginCode, error) {
+	id, err := parseID[identity.LoginCodeID](m.ID)
+	if err != nil {
+		return identity.ClientLoginCode{}, err
+	}
+	email, err := identity.ParseEmail(m.Email)
+	if err != nil {
+		return identity.ClientLoginCode{}, fmt.Errorf("login code %s: stored email: %w", m.ID, err)
+	}
+	if len(m.CodeHash) != len(identity.CodeHash{}) {
+		return identity.ClientLoginCode{}, fmt.Errorf("login code %s: stored hash is %d bytes", m.ID, len(m.CodeHash))
+	}
+	c := identity.ClientLoginCode{
+		ID: id, Email: email, CreatedAt: m.CreatedAt.UTC(), ExpiresAt: m.ExpiresAt.UTC(), Attempts: m.Attempts,
 		UsedAt: zeroTime(m.UsedAt),
 	}
 	copy(c.Hash[:], m.CodeHash)

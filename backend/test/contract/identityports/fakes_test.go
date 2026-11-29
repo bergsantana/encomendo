@@ -1,6 +1,7 @@
 package identityports
 
 import (
+	"context"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -45,9 +46,18 @@ func fakeClient(*testing.T) ClientHarness {
 
 func fakeClientRefresh(t *testing.T) ClientRefreshHarness {
 	h := fakeRefresh(t)
+	accounts := fake.NewClientAccounts()
+	h.Refresh.(*fake.Store).UseClientAccounts(accounts)
 	return ClientRefreshHarness{
-		RefreshHarness:   h,
-		NewClientAccount: func(*testing.T) shared.ClientAccountID { return shared.ClientAccountID(h.NewID()) },
+		RefreshHarness: h,
+		NewClientAccount: func(t *testing.T) shared.ClientAccountID {
+			a, err := identity.NewClientAccount(shared.ClientAccountID(h.NewID()), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			in(t, h.Tx, func(ctx context.Context) error { return accounts.Insert(ctx, a) })
+			return a.ID()
+		},
 	}
 }
 
@@ -64,6 +74,18 @@ func TestFakeOneTimeTokens_Contract(t *testing.T) {
 			Tokens: fake.NewOneTimeTokens(clock),
 			Wait:   func(_ *testing.T, d time.Duration) { clock.Advance(d) },
 			NewID:  sharedfake.NewIDs(clock).NewID,
+		}
+	})
+}
+
+func TestFakeCodeSendLimiter_Contract(t *testing.T) {
+	RunCodeSendLimiterContract(t, func(*testing.T) SendLimitHarness {
+		l := fake.NewCodeSendLimiter()
+		l.RefuseAfter(5)
+		var n atomic.Int64
+		return SendLimitHarness{
+			Limiter: l, Limit: 5,
+			NewEmail: func(*testing.T) string { return fmt.Sprintf("envio%d@ex.com", n.Add(1)) },
 		}
 	})
 }

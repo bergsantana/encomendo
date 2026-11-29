@@ -21,6 +21,9 @@ type ClientDeps struct {
 	Google   GoogleVerifier
 	Mailer   LoginCodeMailer
 	OneTime  OneTimeTokens
+	// SendLimit counts the codes sent to each email, on both send paths
+	// (ADR 0033, "No residue left").
+	SendLimit CodeSendLimiter
 	// LoginCodeKey is the server key sign-in codes are stored under (an
 	// HMAC, ADR 0033). It must be secret, at least MinResetCodeKeyLength
 	// bytes, and not the reset code key itself: adapter/auth derives it from
@@ -38,13 +41,14 @@ type ClientDeps struct {
 // them only from a store page scope. ClientProfile and RenameClient run in
 // the client principal's own scope.
 type ClientService struct {
-	base     *Service
-	accounts ClientAccounts
-	codes    LoginCodes
-	google   GoogleVerifier
-	mailer   LoginCodeMailer
-	oneTime  OneTimeTokens
-	codeKey  []byte
+	base      *Service
+	accounts  ClientAccounts
+	codes     LoginCodes
+	google    GoogleVerifier
+	mailer    LoginCodeMailer
+	oneTime   OneTimeTokens
+	sendLimit CodeSendLimiter
+	codeKey   []byte
 }
 
 // errMissingClientDeps stops the API at start when a client port is missing.
@@ -58,7 +62,7 @@ func NewClientService(d Deps, c ClientDeps) (*ClientService, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Accounts == nil || c.Codes == nil || c.Google == nil || c.Mailer == nil || c.OneTime == nil {
+	if c.Accounts == nil || c.Codes == nil || c.Google == nil || c.Mailer == nil || c.OneTime == nil || c.SendLimit == nil {
 		return nil, errMissingClientDeps
 	}
 	if len(c.LoginCodeKey) < MinResetCodeKeyLength {
@@ -69,7 +73,7 @@ func NewClientService(d Deps, c ClientDeps) (*ClientService, error) {
 	}
 	return &ClientService{
 		base: base, accounts: c.Accounts, codes: c.Codes, google: c.Google,
-		mailer: c.Mailer, oneTime: c.OneTime, codeKey: c.LoginCodeKey,
+		mailer: c.Mailer, oneTime: c.OneTime, sendLimit: c.SendLimit, codeKey: c.LoginCodeKey,
 	}, nil
 }
 

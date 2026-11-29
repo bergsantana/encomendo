@@ -52,10 +52,10 @@ type SMTPConfig struct {
 	RequireTLS bool
 }
 
-// SMTP sends the emails of milestone 2 over SMTP, with the standard
+// SMTP sends the emails of milestones 2 and 7 over SMTP, with the standard
 // library's net/smtp and no new dependency (ADR 0011). It implements
-// appidentity.ResetCodeMailer and apptenancy.InvitationMailer. The text is
-// pt-BR plain text.
+// appidentity.ResetCodeMailer, appidentity.LoginCodeMailer and
+// apptenancy.InvitationMailer. The text is pt-BR plain text.
 type SMTP struct {
 	cfg  SMTPConfig
 	from mail.Address
@@ -67,6 +67,7 @@ type SMTP struct {
 var (
 	_ appidentity.ResetCodeMailer = (*SMTP)(nil)
 	_ apptenancy.InvitationMailer = (*SMTP)(nil)
+	_ appidentity.LoginCodeMailer = (*SMTP)(nil)
 )
 
 // NewSMTP returns the mailer. It returns an error for a sender address, an
@@ -100,15 +101,43 @@ Seu código para criar uma nova senha no Encomendo é:
 Ele vale por %d minutos. Se você não pediu uma nova senha, ignore este e-mail: sua senha continua a mesma.
 `, e.Name.String(), e.Code.Reveal(), int(identity.ResetCodeLifetime/time.Minute))
 	msg := s.compose(e.To.String(), "Seu código para criar uma nova senha", body)
+	s.sendLater(ctx, e.To.String(), msg, "reset code email not sent")
+}
+
+// sendLater delivers msg on its own goroutine, with its own timeout, on a
+// context the request's end does not cancel, and logs a failure as failed,
+// a fixed text: never the address or the message.
+func (s *SMTP) sendLater(ctx context.Context, to string, msg []byte, failed string) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.Timeout)
 		defer cancel()
-		if err := s.deliver(ctx, e.To.String(), msg); err != nil {
-			s.log.Error("reset code email not sent", "err", err)
+		if err := s.deliver(ctx, to, msg); err != nil {
+			s.log.Error(failed, "err", err)
 		}
 	}()
+}
+
+// SendLoginCode sends a client's sign-in code ("Código", ADR 0033) and
+// returns at once, as SendResetCode does: the delivery runs on its own
+// goroutine with its own timeout, so every valid email gets its answer in
+// the same time, with or without an account, and a request that ends does
+// not stop it. A failure is logged without the address or the code, never
+// returned.
+func (s *SMTP) SendLoginCode(ctx context.Context, e appidentity.LoginCodeEmail) {
+	subject, body := loginCodeText(e.Code)
+	s.sendLater(ctx, e.To.String(), s.compose(e.To.String(), subject, body), "login code email not sent")
+}
+
+// loginCodeText is the "Código" email of docs/product/design-document.md
+// ("E-mails to clients"), word for word. It names no account and no store:
+// a code goes to any email.
+func loginCodeText(code identity.LoginCode) (subject, body string) {
+	subject = "Seu código Encomendo: " + code.Reveal()
+	body = fmt.Sprintf("Use o código %s para entrar. Ele vale por %d minutos. Se não foi você, ignore este e-mail.\n",
+		code.Reveal(), int(identity.LoginCodeLifetime/time.Minute))
+	return subject, body
 }
 
 // SendInvitation sends the "Convite" email before it returns. It returns an
@@ -131,8 +160,8 @@ O convite vale até %s. Se você não esperava este convite, ignore este e-mail.
 	return s.deliver(ctx, e.To.String(), msg)
 }
 
-// Wait returns once every reset code in flight has been sent or has failed,
-// for a clean shutdown and for tests.
+// Wait returns once every reset or login code in flight has been sent or
+// has failed, for a clean shutdown and for tests.
 func (s *SMTP) Wait() { s.wg.Wait() }
 
 // brazilTime is where the dates in the emails are read: Brasília time, UTC-3,
