@@ -63,6 +63,25 @@ func (l *RateLimiter) Allow(ctx context.Context, key string, limit int, window t
 	return ok, wait
 }
 
+// AllowStrict is Allow for a limit that protects someone else, which must
+// not open when it cannot be checked: a count it cannot make is an error,
+// logged at error like Allow's; the attempt may or may not have been
+// counted (a timeout can fire after the script ran). A request
+// that ended first returns its own error, silently. Use it only where the
+// caller sends nothing on error (the store page's confirmation email, ADR
+// 0033); every other limit fails open through Allow (ADR 0021).
+func (l *RateLimiter) AllowStrict(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
+	ok, wait, err := l.count(ctx, key, limit, window)
+	if err != nil {
+		if ctx.Err() == nil {
+			// Only the rule goes to the log, as in Allow.
+			l.log.ErrorContext(ctx, "rate limit not checked; the attempt is refused", "rule", ruleOf(key), "err", err)
+		}
+		return false, 0, err
+	}
+	return ok, wait, nil
+}
+
 func (l *RateLimiter) count(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
 	if limit < 1 || window < time.Millisecond {
 		return false, 0, fmt.Errorf("rate limit: %d per %v is not a limit", limit, window)
