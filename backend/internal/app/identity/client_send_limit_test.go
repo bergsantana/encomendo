@@ -4,10 +4,29 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 )
+
+// TestLoginWithGoogle_GoogleLinkKeepsNoAddress: the googleLink's stored
+// value names the email only by an HMAC tag, so no address sits in Redis
+// in clear (ADR 0021; security review of 7.10), and the link still works.
+func TestLoginWithGoogle_GoogleLinkKeepsNoAddress(t *testing.T) {
+	t.Parallel()
+	c := newClientHarness(t)
+	need, code := c.needsCode(t, "5005", "eva@outlook.com")
+	for _, v := range c.oneTime.Values() {
+		if strings.Contains(strings.ToLower(v), "eva@outlook.com") {
+			t.Errorf("a stored one-time value carries the address: %q", v)
+		}
+	}
+	s, err := c.verify("EVA@outlook.com", code, ipA, need.Link.Reveal())
+	if err != nil || !s.Account.Google {
+		t.Errorf("the link with its code, the email in another case: %+v, %v", s.Account, err)
+	}
+}
 
 // TestRequestEmailCode_SendLimitPerEmail: past the email's send limit
 // nothing is stored or sent, the limit counts the email in any case, and

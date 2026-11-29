@@ -78,6 +78,18 @@ func TestFakeOneTimeTokens_Contract(t *testing.T) {
 	})
 }
 
+func TestFakeCodeSendLimiter_Contract(t *testing.T) {
+	RunCodeSendLimiterContract(t, func(*testing.T) SendLimitHarness {
+		l := fake.NewCodeSendLimiter()
+		l.RefuseAfter(5)
+		var n atomic.Int64
+		return SendLimitHarness{
+			Limiter: l, Limit: 5,
+			NewEmail: func(*testing.T) string { return fmt.Sprintf("envio%d@ex.com", n.Add(1)) },
+		}
+	})
+}
+
 func TestFakeUsers_Contract(t *testing.T) { RunUsersContract(t, fakeUsers) }
 
 func TestFakeRefreshTokens_Contract(t *testing.T) { RunRefreshTokensContract(t, fakeRefresh) }

@@ -22,8 +22,8 @@ var loginKey = []byte("the login code key, also 32 bytes or more")
 
 // The client IP pseudonyms of the tests.
 const (
-	ipA = "ip-pseudonym-a"
-	ipB = "ip-pseudonym-b"
+	ipA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	ipB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
 type clientHarness struct {

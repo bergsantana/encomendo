@@ -37,6 +37,15 @@ type FakeJWKS struct {
 	order        []string
 	cacheControl string
 	fetches      int
+	failWith     int // an HTTP status to answer instead of the set, or 0
+}
+
+// FailWith makes the next fetches answer status instead of the set, as
+// Google down would; 0 serves the set again.
+func (f *FakeJWKS) FailWith(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failWith = status
 }
 
 // NewFakeJWKS starts a fake with one 2048-bit key, named "test-key-1",
@@ -90,6 +99,10 @@ func (f *FakeJWKS) serve(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fetches++
+	if f.failWith != 0 {
+		w.WriteHeader(f.failWith)
+		return
+	}
 	keys := make([]map[string]string, 0, len(f.order))
 	for _, kid := range f.order {
 		pub := f.keys[kid].PublicKey

@@ -2,6 +2,9 @@ package identity
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -174,7 +177,7 @@ func (c *ClientService) askForCode(ctx context.Context, claims identity.GoogleCl
 	if err != nil {
 		return fmt.Errorf("draw googleLink: %w", err)
 	}
-	if err := c.oneTime.Put(ctx, PurposeGoogleLink, link.Hash(), linkValue(claims.Sub, claims.Email), GoogleLinkLifetime); err != nil {
+	if err := c.oneTime.Put(ctx, PurposeGoogleLink, link.Hash(), c.linkValue(claims.Sub, claims.Email), GoogleLinkLifetime); err != nil {
 		return fmt.Errorf("store googleLink: %w", err)
 	}
 	if err := c.sendCode(ctx, claims.Email); err != nil {
@@ -183,14 +186,27 @@ func (c *ClientService) askForCode(ctx context.Context, claims identity.GoogleCl
 	return GoogleNeedsEmailCodeError{Email: claims.Email, Link: link}
 }
 
-// linkSeparator joins a googleLink's sub and email key. A Google sub is
+// linkSeparator joins a googleLink's sub and email tag. A Google sub is
 // visible ASCII (identity.NewGoogleIdentity), so it never holds one.
 const linkSeparator = "\x00"
 
-// linkValue is what a googleLink holds: the Google account and the email it
-// may link through, never sent to the client (security review of 7.1).
-func linkValue(sub string, email identity.Email) string {
-	return sub + linkSeparator + email.Key()
+// linkEmailLabel keeps the email tag of a googleLink apart from the code
+// hashes made under the same key.
+const linkEmailLabel = "google link email\x00"
+
+// linkValue is what a googleLink holds: the Google account and a tag of the
+// email it may link through, never sent to the client (security review of
+// 7.1). The email is kept only as an HMAC under the login code key, so no
+// address sits in Redis in clear (ADR 0021; security review of 7.10).
+func (c *ClientService) linkValue(sub string, email identity.Email) string {
+	return sub + linkSeparator + c.linkEmailTag(email)
+}
+
+func (c *ClientService) linkEmailTag(email identity.Email) string {
+	m := hmac.New(sha256.New, c.codeKey)
+	m.Write([]byte(linkEmailLabel))
+	m.Write([]byte(email.Key()))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // pendingLink is a googleLink presented with a code. Its value is taken at
@@ -218,7 +234,7 @@ func (c *ClientService) finishLink(ctx context.Context, acct *identity.ClientAcc
 		link.taken, link.value = true, v
 	}
 	sub, bound, ok := strings.Cut(link.value, linkSeparator)
-	if !ok || bound != email.Key() {
+	if !ok || !hmac.Equal([]byte(bound), []byte(c.linkEmailTag(email))) {
 		return fmt.Errorf("googleLink of another email: %w", identity.ErrGoogleTokenInvalid)
 	}
 	owner, err := c.accounts.ByGoogleSub(ctx, sub)

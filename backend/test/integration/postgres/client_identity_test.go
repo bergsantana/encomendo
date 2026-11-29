@@ -192,6 +192,24 @@ func TestLoginCodes_AttemptsNeverPassFive(t *testing.T) {
 	}
 }
 
+// TestLoginCodes_LockNewestRefusesANonASCIIEmail: its lock key would not
+// fold as citext does, so only an ASCII email may be locked.
+func TestLoginCodes_LockNewestRefusesANonASCIIEmail(t *testing.T) {
+	t.Parallel()
+	h := clientHarness(t)
+	email, err := identity.ParseEmail("josé-" + suffix() + "@teste.encomendo.com.br")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
+		_, err := h.Codes.LockNewest(ctx, email)
+		return err
+	})
+	if err == nil || errors.Is(err, shared.ErrNotFound) || errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("LockNewest of a non-ASCII email: %v; want a server error", err)
+	}
+}
+
 // TestClientRepositories_WorkInEveryScopeButTheStore: the client tables are
 // global, and 0021's fence shuts out only the store page scope; the client
 // principal's own scope ("Seu nome"), a staff scope, a user or a tenant

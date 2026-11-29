@@ -25,9 +25,10 @@ func jwkJSON(t *testing.T, bits int, extra string) string {
 func TestParseJWKS_KeepsOnlyRS256SigningKeys(t *testing.T) {
 	t.Parallel()
 	good := jwkJSON(t, 2048, `,"use":"sig","alg":"RS256"`)
-	keys, err := parseJWKS(strings.NewReader(`{"keys":[` + good + `,{"kty":"EC","kid":"ec"}]}`))
+	short := strings.Replace(jwkJSON(t, 1024, ""), `"kid":"k"`, `"kid":"short"`, 1)
+	keys, err := parseJWKS(strings.NewReader(`{"keys":[` + good + `,{"kty":"EC","kid":"ec"},` + short + `]}`))
 	if err != nil || len(keys) != 1 || keys["k"] == nil {
-		t.Fatalf("keys = %v, %v; want the RSA key alone", keys, err)
+		t.Fatalf("keys = %v, %v; want the usable RSA key alone, the short one left out", keys, err)
 	}
 	for name, body := range map[string]string{
 		"a 1024-bit key":         `{"keys":[` + jwkJSON(t, 1024, "") + `]}`,

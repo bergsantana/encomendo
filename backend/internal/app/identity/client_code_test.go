@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,7 +219,7 @@ func TestVerifyEmailCode_OneIPCannotLockOut(t *testing.T) {
 
 	// The ceiling per email from any IP still holds: fifty in all.
 	for i := range 4 {
-		_ = c.spendWrong(t, "cliente@ex.com", fmt.Sprintf("ip-%d", i), identity.LoginBudgetPerIP)
+		_ = c.spendWrong(t, "cliente@ex.com", fmt.Sprintf("%064d", i), identity.LoginBudgetPerIP)
 	}
 	if _, err := c.verify("cliente@ex.com", c.requestCode(t, "cliente@ex.com"), ipB, ""); !errors.Is(err, identity.ErrCodeAttempts) {
 		t.Errorf("after fifty wrong tries: %v, want ErrCodeAttempts", err)
@@ -261,6 +262,14 @@ func TestVerifyEmailCode_BadInputSpendsNoAttempt(t *testing.T) {
 	err = verify(appidentity.VerifyCodeInput{Email: "cliente@ex.com", Code: code.Reveal()})
 	if err == nil || errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("no client IP: %v; want a server error, never a refusal", err)
+	}
+	// A raw address, or anything but a pseudonym, would fail every wrong
+	// try's insert and roll its count back; so it fails a right code too.
+	for _, ip := range []string{"203.0.113.7", strings.ToUpper(ipA), ipA[:63]} {
+		err = verify(appidentity.VerifyCodeInput{Email: "cliente@ex.com", Code: code.Reveal(), ClientIP: ip})
+		if err == nil || errors.Is(err, shared.ErrInvalid) {
+			t.Errorf("client IP %q: %v; want a server error, never a sign-in or a refusal", ip, err)
+		}
 	}
 	err = verify(appidentity.VerifyCodeInput{Email: "cliente@ex.com", Code: code.Reveal(), ClientIP: ipA, GoogleLink: "nope"})
 	if !errors.Is(err, identity.ErrGoogleTokenInvalid) {

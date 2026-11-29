@@ -101,13 +101,20 @@ Seu código para criar uma nova senha no Encomendo é:
 Ele vale por %d minutos. Se você não pediu uma nova senha, ignore este e-mail: sua senha continua a mesma.
 `, e.Name.String(), e.Code.Reveal(), int(identity.ResetCodeLifetime/time.Minute))
 	msg := s.compose(e.To.String(), "Seu código para criar uma nova senha", body)
+	s.sendLater(ctx, e.To.String(), msg, "reset code email not sent")
+}
+
+// sendLater delivers msg on its own goroutine, with its own timeout, on a
+// context the request's end does not cancel, and logs a failure as failed,
+// a fixed text: never the address or the message.
+func (s *SMTP) sendLater(ctx context.Context, to string, msg []byte, failed string) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.Timeout)
 		defer cancel()
-		if err := s.deliver(ctx, e.To.String(), msg); err != nil {
-			s.log.Error("reset code email not sent", "err", err)
+		if err := s.deliver(ctx, to, msg); err != nil {
+			s.log.Error(failed, "err", err)
 		}
 	}()
 }
@@ -120,16 +127,7 @@ Ele vale por %d minutos. Se você não pediu uma nova senha, ignore este e-mail:
 // returned.
 func (s *SMTP) SendLoginCode(ctx context.Context, e appidentity.LoginCodeEmail) {
 	subject, body := loginCodeText(e.Code)
-	msg := s.compose(e.To.String(), subject, body)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.Timeout)
-		defer cancel()
-		if err := s.deliver(ctx, e.To.String(), msg); err != nil {
-			s.log.Error("login code email not sent", "err", err)
-		}
-	}()
+	s.sendLater(ctx, e.To.String(), s.compose(e.To.String(), subject, body), "login code email not sent")
 }
 
 // loginCodeText is the "Código" email of docs/product/design-document.md

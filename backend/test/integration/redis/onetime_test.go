@@ -203,6 +203,19 @@ func newCodeSendLimiter(t *testing.T, url string, log *slog.Logger) (*redis.Code
 	return l, clock
 }
 
+func TestCodeSendLimiter_Contract(t *testing.T) {
+	t.Parallel()
+	identityports.RunCodeSendLimiterContract(t, func(t *testing.T) identityports.SendLimitHarness {
+		l, _ := newCodeSendLimiter(t, redisURL, slog.New(slog.DiscardHandler))
+		return identityports.SendLimitHarness{
+			Limiter: l, Limit: redis.CodeSendRule().Limit,
+			NewEmail: func(*testing.T) string {
+				return "envio-" + strings.ReplaceAll(pgtest.NewID().String(), "-", "") + "@ex.com"
+			},
+		}
+	})
+}
+
 func clientEmail(t *testing.T, s string) identity.Email {
 	t.Helper()
 	e, err := identity.ParseClientEmail(s)

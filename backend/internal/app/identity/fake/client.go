@@ -519,6 +519,18 @@ func (o *OneTimeTokens) Take(_ context.Context, purpose appidentity.OneTimePurpo
 	return e.value, nil
 }
 
+// Values returns every stored value, expired ones included, for checking
+// what reached the store.
+func (o *OneTimeTokens) Values() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]string, 0, len(o.entries))
+	for _, e := range o.entries {
+		out = append(out, e.value)
+	}
+	return out
+}
+
 // Len returns how many values are stored, expired ones included.
 func (o *OneTimeTokens) Len() int {
 	o.mu.Lock()

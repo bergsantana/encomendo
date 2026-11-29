@@ -35,27 +35,39 @@ const (
 	minRSABits = 2048
 )
 
+// staleGrace is how long past its expiry a set still serves the kids it
+// holds when refetching it fails, so a Google outage, or a request that
+// broke off mid-fetch, does not stop Google sign-in at once. Google keeps a
+// retired key in its set for days, so this admits no key Google never
+// published.
+const staleGrace = 6 * time.Hour
+
 // HTTPJWKS reads Google's key set over HTTP and keeps it as long as its
 // Cache-Control max-age says, at most maxJWKSAge and at least
 // jwksRefetchEvery. An unknown kid refetches the set at most once per
 // jwksRefetchEvery. It implements JWKSSource and is safe for concurrent
-// use: one fetch runs at a time, and callers wait for it.
+// use: a kid of the fresh set is read without waiting, and one fetch runs
+// at a time while other callers that need it wait.
 type HTTPJWKS struct {
 	url    string
 	client *http.Client
 	clock  appshared.Clock
 
-	mu        sync.Mutex
+	fetchMu sync.Mutex // held for a whole fetch, so only one runs
+
+	mu        sync.RWMutex // guards the fields below, never held for I/O
 	keys      map[string]*rsa.PublicKey
 	expires   time.Time // when keys go stale
 	lastFetch time.Time // when the last fetch started, successful or not
 	lastErr   error     // what the last fetch failed with, or nil
 }
 
-// NewHTTPJWKS returns the key set at url (GoogleCertsURL in production; a
-// fake set's URL, GOOGLE_JWKS_URL, in development) read with client, whose
-// Timeout bounds every fetch. It returns an error for a URL that is not
-// http(s), a nil client, a client without a timeout, or a nil clock.
+// NewHTTPJWKS returns the key set at url read with client, whose Timeout
+// bounds every fetch. Production must pass GoogleCertsURL: whoever serves
+// the set decides who signs in, so a plain-http or other URL is for a fake
+// set in development only (GOOGLE_JWKS_URL), which the configuration must
+// refuse elsewhere. It returns an error for a URL that is not http(s), a
+// nil client, a client without a timeout, or a nil clock.
 func NewHTTPJWKS(url string, client *http.Client, clock appshared.Clock) (*HTTPJWKS, error) {
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 		return nil, errors.New("auth: the Google key set URL must be http(s)")
@@ -66,57 +78,92 @@ func NewHTTPJWKS(url string, client *http.Client, clock appshared.Clock) (*HTTPJ
 	return &HTTPJWKS{url: url, client: client, clock: clock}, nil
 }
 
+// jwksState is what Key reads of the cache at one moment.
+type jwksState struct {
+	key       *rsa.PublicKey // nil when the set lacks the kid
+	expires   time.Time
+	lastFetch time.Time
+	lastErr   error
+}
+
+func (j *HTTPJWKS) state(kid string) jwksState {
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	return jwksState{key: j.keys[kid], expires: j.expires, lastFetch: j.lastFetch, lastErr: j.lastErr}
+}
+
 // Key returns the key named kid. A stale set is fetched again first; a kid
 // the fresh set lacks fetches it again only if the last fetch is at least
-// jwksRefetchEvery old. It returns ErrUnknownKID when the kid is still
-// missing, and an error when the set can't be fetched or read.
+// jwksRefetchEvery old. When the fetch fails, a kid of the stale set is
+// still served for staleGrace. It returns ErrUnknownKID when the kid is
+// still missing, and an error when the set can't be fetched or read.
 func (j *HTTPJWKS) Key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
 	now := j.clock.Now()
-	if key, ok := j.keys[kid]; ok && now.Before(j.expires) {
-		return key, nil
+	if s := j.state(kid); s.key != nil && now.Before(s.expires) {
+		return s.key, nil
+	}
+	j.fetchMu.Lock()
+	defer j.fetchMu.Unlock()
+	s := j.state(kid) // a fetch may have ended while this one waited
+	if s.key != nil && now.Before(s.expires) {
+		return s.key, nil
 	}
 	// A set fetched less than jwksRefetchEvery ago is fresh (cacheAge never
 	// keeps one shorter), unless that fetch failed: then its error stands
 	// for the rest of the minute, so an outage costs one fetch a minute.
-	if !j.lastFetch.IsZero() && now.Sub(j.lastFetch) < jwksRefetchEvery {
-		if j.lastErr != nil {
-			return nil, j.lastErr
+	if !s.lastFetch.IsZero() && now.Sub(s.lastFetch) < jwksRefetchEvery {
+		if s.lastErr == nil {
+			return nil, ErrUnknownKID
 		}
-		return nil, ErrUnknownKID
+		return j.staleOr(s, now, s.lastErr)
 	}
-	j.lastFetch = now
-	if j.lastErr = j.fetch(ctx, now); j.lastErr != nil {
-		return nil, j.lastErr
+	// The fetch is the cache's, not the request's: a caller that hangs up
+	// must not leave a failure for every other sign-in. client.Timeout
+	// bounds it.
+	keys, age, err := j.fetch(context.WithoutCancel(ctx))
+	j.mu.Lock()
+	j.lastFetch, j.lastErr = now, err
+	if err == nil {
+		j.keys, j.expires = keys, now.Add(age)
 	}
-	if key, ok := j.keys[kid]; ok {
+	j.mu.Unlock()
+	if err != nil {
+		return j.staleOr(s, now, err)
+	}
+	if key, ok := keys[kid]; ok {
 		return key, nil
 	}
 	return nil, ErrUnknownKID
 }
 
-// fetch replaces the set. Call with j.mu held. A failed fetch keeps the
-// old set as it was.
-func (j *HTTPJWKS) fetch(ctx context.Context, now time.Time) error {
+// staleOr returns the kid's key from a set that went stale less than
+// staleGrace ago, and err otherwise.
+func (*HTTPJWKS) staleOr(s jwksState, now time.Time, err error) (*rsa.PublicKey, error) {
+	if s.key != nil && now.Before(s.expires.Add(staleGrace)) {
+		return s.key, nil
+	}
+	return nil, err
+}
+
+// fetch reads the set and how long to keep it. Call with j.fetchMu held.
+func (j *HTTPJWKS) fetch(ctx context.Context) (map[string]*rsa.PublicKey, time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, j.url, nil)
 	if err != nil {
-		return fmt.Errorf("google keys request: %w", err)
+		return nil, 0, fmt.Errorf("google keys request: %w", err)
 	}
 	res, err := j.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("fetch google keys: %w", err)
+		return nil, 0, fmt.Errorf("fetch google keys: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }() // the body is read or abandoned by now
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("fetch google keys: status %d", res.StatusCode)
+		return nil, 0, fmt.Errorf("fetch google keys: status %d", res.StatusCode)
 	}
 	keys, err := parseJWKS(io.LimitReader(res.Body, maxJWKSBody))
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
-	j.keys, j.expires = keys, now.Add(cacheAge(res.Header.Get("Cache-Control")))
-	return nil
+	return keys, cacheAge(res.Header.Get("Cache-Control")), nil
 }
 
 // cacheAge reads max-age from a Cache-Control header, clamped to
@@ -150,8 +197,9 @@ type jwk struct {
 	E   string `json:"e"`
 }
 
-// parseJWKS reads a JWK set and keeps its RS256 signing keys. A set with
-// none, or with a malformed RSA key, is an error.
+// parseJWKS reads a JWK set and keeps its usable RS256 signing keys. A
+// malformed or short key is left out, so one odd key does not stop every
+// sign-in; a set left with none is an error.
 func parseJWKS(r io.Reader) (map[string]*rsa.PublicKey, error) {
 	var set struct {
 		Keys []jwk `json:"keys"`
@@ -164,14 +212,12 @@ func parseJWKS(r io.Reader) (map[string]*rsa.PublicKey, error) {
 		if k.Kty != "RSA" || k.Kid == "" || (k.Use != "" && k.Use != "sig") || (k.Alg != "" && k.Alg != "RS256") {
 			continue
 		}
-		key, err := rsaKey(k)
-		if err != nil {
-			return nil, fmt.Errorf("read google key %q: %w", k.Kid, err)
+		if key, err := rsaKey(k); err == nil {
+			keys[k.Kid] = key
 		}
-		keys[k.Kid] = key
 	}
 	if len(keys) == 0 {
-		return nil, errors.New("read google keys: no RS256 signing key")
+		return nil, errors.New("read google keys: no usable RS256 signing key")
 	}
 	return keys, nil
 }

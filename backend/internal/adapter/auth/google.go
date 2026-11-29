@@ -131,6 +131,11 @@ func (g *GoogleVerifier) key(ctx context.Context, t *jwt.Token) (*rsa.PublicKey,
 // nonce, sub and email, then email_verified last, so an unverified email
 // is told apart only on an otherwise valid token.
 func (g *GoogleVerifier) claims(c googleClaims, nonce string) (identity.GoogleClaims, error) {
+	// The parser checks iat only when it is there; Google always sends it,
+	// so a token without one is not Google's.
+	if c.IssuedAt == nil {
+		return identity.GoogleClaims{}, googleRefusal(errors.New("no iat"))
+	}
 	if c.Issuer != googleIssuer && c.Issuer != googleIssuerShort {
 		return identity.GoogleClaims{}, googleRefusal(errors.New("issuer is not Google"))
 	}

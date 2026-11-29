@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,6 +138,7 @@ func TestGoogle_Expired(t *testing.T) {
 	for name, edit := range map[string]func(jwt.MapClaims){
 		"expired past the leeway":  func(c jwt.MapClaims) { c["exp"] = now.Add(-time.Minute).Unix() },
 		"no exp":                   func(c jwt.MapClaims) { delete(c, "exp") },
+		"no iat":                   func(c jwt.MapClaims) { delete(c, "iat") },
 		"issued in the future":     func(c jwt.MapClaims) { c["iat"] = now.Add(time.Minute).Unix() },
 		"not valid before a while": func(c jwt.MapClaims) { c["nbf"] = now.Add(time.Minute).Unix() },
 	} {
@@ -330,6 +332,73 @@ func TestGoogle_KeysUnreachableIsUnavailable(t *testing.T) {
 		if !errors.Is(err, shared.ErrUnavailable) || errors.Is(err, identity.ErrGoogleTokenInvalid) {
 			t.Fatalf("err = %v, want ErrUnavailable alone", err)
 		}
+	}
+}
+
+// TestHTTPJWKS_AHungUpRequestDoesNotFailTheNext: the fetch is the cache's,
+// not the request's, so a caller that breaks off mid-fetch leaves no
+// failure behind for every other sign-in (security review of 7.10).
+func TestHTTPJWKS_AHungUpRequestDoesNotFailTheNext(t *testing.T) {
+	t.Parallel()
+	e := newGoogle(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := e.verifier.Verify(ctx, e.sign(t, nil), googleNonce); err != nil {
+		t.Fatalf("a request already gone: %v; the fetch must not take its context", err)
+	}
+	if _, err := e.verify(e.sign(t, nil)); err != nil || e.fake.Fetches() != 1 {
+		t.Errorf("the next request: %v after %d fetches", err, e.fake.Fetches())
+	}
+}
+
+// TestHTTPJWKS_ServesTheStaleSetWhileGoogleIsDown: a failed refetch keeps
+// the kids already known for staleGrace, so an outage at the hourly expiry
+// does not stop Google sign-in; a kid never seen is still unavailable.
+func TestHTTPJWKS_ServesTheStaleSetWhileGoogleIsDown(t *testing.T) {
+	t.Parallel()
+	e := newGoogle(t)
+	if _, err := e.verify(e.sign(t, nil)); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.FailWith(http.StatusServiceUnavailable)
+	e.clock.Advance(2 * time.Hour) // stale
+	if _, err := e.verify(e.sign(t, nil)); err != nil || e.fake.Fetches() != 2 {
+		t.Errorf("a known kid with Google down: %v after %d fetches; want the stale key", err, e.fake.Fetches())
+	}
+	unknown := googletest.SignWith(t, "never-seen", googletest.NewKey(t), e.claims())
+	if _, err := e.verify(unknown); !errors.Is(err, shared.ErrUnavailable) {
+		t.Errorf("an unknown kid with Google down: %v, want ErrUnavailable", err)
+	}
+	e.clock.Advance(7 * time.Hour) // past the grace
+	if _, err := e.verify(e.sign(t, nil)); !errors.Is(err, shared.ErrUnavailable) {
+		t.Errorf("a known kid long past the grace: %v, want ErrUnavailable", err)
+	}
+	e.fake.FailWith(0)
+	e.clock.Advance(time.Minute)
+	if _, err := e.verify(e.sign(t, nil)); err != nil {
+		t.Errorf("after Google is back: %v", err)
+	}
+}
+
+// TestHTTPJWKS_ConcurrentColdCallsFetchOnce: callers that all need the set
+// wait for one fetch.
+func TestHTTPJWKS_ConcurrentColdCallsFetchOnce(t *testing.T) {
+	t.Parallel()
+	e := newGoogle(t)
+	token := e.sign(t, nil)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := e.verify(token); err != nil {
+				t.Errorf("Verify: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := e.fake.Fetches(); n != 1 {
+		t.Errorf("%d fetches for 20 cold calls; want 1", n)
 	}
 }
 

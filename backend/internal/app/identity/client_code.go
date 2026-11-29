@@ -15,6 +15,24 @@ import (
 // attacker could lock everyone out. It is a wiring bug: a 500.
 var errNoClientIP = errors.New("identity: a sign-in code check needs the client IP's pseudonym")
 
+// isIPPseudonym reports whether s has the form of ratelimit.Pseudonyms.IP,
+// 64 lower-case hex digits, which client_login_attempts checks. Anything
+// else is refused before any attempt: the check would fail every wrong
+// try's insert and roll the count back, while a right code, which records
+// no attempt, still signed in, so guesses would cost nothing (security
+// review of 7.10).
+func isIPPseudonym(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := range len(s) {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // RequestEmailCode ("Receber código") stores a new six-digit code for the
 // email and has it emailed after the commit, off the request path. It reads
 // no account, so the answer and its timing are the same for every valid
@@ -136,7 +154,7 @@ func (c *ClientService) parseAttempt(in VerifyCodeInput) (codeAttempt, error) {
 	if err := shared.MergeValidation(emailErr, codeErr); err != nil {
 		return codeAttempt{}, err
 	}
-	if in.ClientIP == "" {
+	if !isIPPseudonym(in.ClientIP) {
 		return codeAttempt{}, errNoClientIP
 	}
 	a := codeAttempt{email: email, code: code, ip: in.ClientIP}
