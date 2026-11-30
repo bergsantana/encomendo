@@ -2,13 +2,14 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { contaOrigin, ownClientAddresses, pixKey, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
 import { updateSettings } from './m6-support'
+import { statusAfterDeposit } from './m8-support'
 import {
   apiSession,
   createStore,
   expectNoSideScroll,
   expectNoWhatsappRequests,
   expectThumbSized,
-  latestEmail,
+  mailpitUrl,
   signUp,
   unique,
   watchWhatsapp,
@@ -58,19 +59,44 @@ function watchWire(page: Page, watched: Watched): void {
   })
 }
 
-/** code is the six-digit access code in the text of an email. */
-function code(text: string): string {
-  const found = /\b(\d{6})\b/.exec(text)
-  expect(found, `a 6-digit code in ${text}`).not.toBeNull()
-  return found?.[1] ?? ''
+/**
+ * emailedCode waits until Mailpit holds `count` access-code emails for
+ * `email` and returns the code of the newest. Other mail to the same address
+ * (the order's confirmation, which the worker's relay sends on its own clock)
+ * has no code and is never counted, so it can arrive before or after.
+ */
+export async function emailedCode(request: APIRequestContext, email: string, count: number): Promise<string> {
+  let newest = ''
+  await expect
+    .poll(
+      async () => {
+        const found = await request.get(`${mailpitUrl}/api/v1/search`, { params: { query: `to:${email}` } })
+        expect(found.ok(), `Mailpit at ${mailpitUrl} answered ${found.status()}`).toBe(true)
+        const messages = ((await found.json()) as { messages?: { ID: string }[] }).messages ?? []
+        const codes: string[] = []
+        // Mailpit lists newest first.
+        for (const { ID } of messages) {
+          const message = await request.get(`${mailpitUrl}/api/v1/message/${ID}`)
+          expect(message.ok(), `Mailpit at ${mailpitUrl} answered ${message.status()}`).toBe(true)
+          // The code email says "Use o código 123456 para entrar." (adapter/notify loginCodeText); nothing else in a mail is a code.
+          const match = /Use o código (\d{6}) para entrar/.exec(((await message.json()) as { Text: string }).Text)
+          if (match?.[1] !== undefined) codes.push(match[1])
+        }
+        newest = codes[0] ?? ''
+        return codes.length
+      },
+      { message: `${count} access-code email(s) to ${email} in Mailpit`, timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(count)
+  return newest
 }
 
-/** signInWithCode asks for the code of `email` on an open Entrar page and types it; `count` is how many emails the address holds then. */
-async function signInWithCode(page: Page, request: APIRequestContext, email: string, count: number): Promise<void> {
+/** signInWithCode asks for the code of `email` on an open Entrar page and types it; `count` is how many access-code emails the address holds then. */
+export async function signInWithCode(page: Page, request: APIRequestContext, email: string, count: number): Promise<void> {
   await page.getByLabel('E-mail').fill(email)
   await page.getByRole('button', { name: 'Receber código' }).click()
   await expect(page.getByText(`Enviamos um código de 6 dígitos para ${email}.`)).toBeVisible()
-  await page.getByLabel('Código').fill(code(await latestEmail(request, email, count)))
+  await page.getByLabel('Código').fill(await emailedCode(request, email, count))
   await page.getByRole('button', { name: 'Entrar' }).click()
 }
 
@@ -240,7 +266,18 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await payment.getByRole('button', { name: 'Registrar', exact: true }).click()
   await expect(admin.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
 
-  // The sinal releases the order but the team moves its status: the items get their word then.
+  // The sinal moves the order on its own (ADR 0034): to the first status after the last one that waits for it, read from the store's list.
+  const moved = await statusAfterDeposit(api)
+  await expect(admin.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
+  await expect(admin.getByRole('main').getByText(moved.label, { exact: true }).first()).toBeVisible()
+  await expect(admin.getByText(`O sistema moveu para ${moved.label}`)).toBeVisible()
+  // The client's tracking page shows the same step, by its client label, instead of "Aguardando o sinal".
+  await shop.reload()
+  await expect(shop.getByRole('listitem').filter({ hasText: 'Agora' })).toContainText(moved.clientLabel)
+  await expect(shop.getByText('Aguardando o sinal. A data é confirmada quando a loja recebe o sinal.')).toHaveCount(0)
+  await sized()
+
+  // The team moves the order from there: the items get their word then.
   await admin.getByRole('button', { name: /^Mover para / }).first().click()
   await expect(admin.getByText('Fornecedor e custo são fixados no sinal.')).toHaveCount(0)
 
@@ -266,7 +303,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await shop.goto(`${storeOrigin(owner.slug)}/minhas-encomendas`)
   await expect(shop.getByRole('heading', { name: 'Minhas encomendas' })).toBeVisible()
   await expect(shop.getByText(`Conta: ${client.email}`)).toBeVisible()
-  const card = shop.locator('a.card').filter({ hasText: 'P-0001' })
+  const card = shop.getByRole('link').filter({ hasText: 'P-0001' })
   await expect(card).toHaveCount(1)
   await expect(card).toContainText(storeName)
   await sized()
@@ -282,7 +319,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await expect(conta.getByRole('heading', { name: 'Entrar' })).toBeVisible()
   await signInWithCode(conta, request, client.email, 2)
   await expect(conta).toHaveURL(`${contaOrigin()}/minhas-encomendas`)
-  await expect(conta.locator('a.card').filter({ hasText: 'P-0001' })).toHaveCount(1)
+  await expect(conta.getByRole('link').filter({ hasText: 'P-0001' })).toHaveCount(1)
   if (phone) await expectNoSideScroll(conta)
 
   // Nothing a client's browser got or did is internal.

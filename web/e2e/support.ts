@@ -67,8 +67,10 @@ export async function logOut(page: Page): Promise<void> {
 /**
  * latestEmail polls Mailpit until `count` messages for `to` have arrived
  * and returns the text body of the newest one. Mailpit lists newest first.
+ * `timeout` is how long to wait: the staff notice for a store page order goes
+ * out with the worker's outbox relay, which runs every 30 seconds.
  */
-export async function latestEmail(request: APIRequestContext, to: string, count = 1): Promise<string> {
+export async function latestEmail(request: APIRequestContext, to: string, count = 1, timeout = 15_000): Promise<string> {
   let text = ''
   await expect
     .poll(
@@ -76,13 +78,14 @@ export async function latestEmail(request: APIRequestContext, to: string, count 
         const found = await request.get(`${mailpitUrl}/api/v1/search`, { params: { query: `to:${to}` } })
         expect(found.ok(), `Mailpit at ${mailpitUrl} answered ${found.status()}`).toBe(true)
         const messages = ((await found.json()) as { messages?: { ID: string }[] }).messages ?? []
-        if (messages.length < count) return false
-        const message = await request.get(`${mailpitUrl}/api/v1/message/${messages[0].ID}`)
+        const newest = messages[0]
+        if (messages.length < count || newest === undefined) return false
+        const message = await request.get(`${mailpitUrl}/api/v1/message/${newest.ID}`)
         text = ((await message.json()) as { Text: string }).Text
         return true
       },
       // Reset codes go out off the request path: give slow CI time.
-      { message: `${count} email(s) to ${to} in Mailpit`, timeout: 15_000 },
+      { message: `${count} email(s) to ${to} in Mailpit`, timeout },
     )
     .toBe(true)
   return text
@@ -95,19 +98,32 @@ export interface Api {
 }
 
 /**
- * apiSession logs `email` in through the API and returns a caller for it.
- * Node cannot resolve *.localhost the way Chromium does, so it calls the
- * stack by address and keeps the admin Host header nginx routes on. A new
- * login has the account's only store selected, so call it after the store
+ * apiLogin logs `email` in through the API and returns what a call needs: the
+ * stack's address, the headers nginx routes on (Node cannot resolve
+ * *.localhost the way Chromium does, so it calls the stack by address and
+ * keeps the admin Host) and the session's bearer. The session also picks a
+ * client address of its own, as signUp's calls do (see ownClientAddress), so
+ * parallel specs never share the per-IP sign-in limit (ADR 0021); the local
+ * compose stack trusts the private ranges for it.
+ */
+async function apiLogin(request: APIRequestContext, email: string): Promise<{ base: string; headers: Record<string, string> }> {
+  const admin = new URL(process.env.E2E_BASE_URL ?? '')
+  const base = `http://127.0.0.1:${admin.port}`
+  // 198.18.0.0/15 is the benchmarking range: public as far as the API is concerned, never a real client.
+  const address = `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`
+  const json = { 'content-type': 'application/json', host: admin.host, 'x-forwarded-for': address }
+  const login = await request.post(`${base}/auth/login`, { headers: json, data: { email, password } })
+  expect(login.status(), 'API login').toBe(200)
+  return { base, headers: { ...json, authorization: `Bearer ${((await login.json()) as { accessToken: string }).accessToken}` } }
+}
+
+/**
+ * apiSession logs `email` in through the API and returns a caller for it. A
+ * new login has the account's only store selected, so call it after the store
  * exists.
  */
 export async function apiSession(request: APIRequestContext, email: string): Promise<Api> {
-  const admin = new URL(process.env.E2E_BASE_URL ?? '')
-  const base = `http://127.0.0.1:${admin.port}`
-  const json = { 'content-type': 'application/json', host: admin.host }
-  const login = await request.post(`${base}/auth/login`, { headers: json, data: { email, password } })
-  expect(login.status(), 'API login').toBe(200)
-  const headers = { ...json, authorization: `Bearer ${((await login.json()) as { accessToken: string }).accessToken}` }
+  const { base, headers } = await apiLogin(request, email)
   return {
     async send<T>(method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown, extra?: Record<string, string>): Promise<T> {
       const response = await request.fetch(`${base}${path}`, { method, headers: { ...headers, ...extra }, data })
@@ -115,6 +131,12 @@ export async function apiSession(request: APIRequestContext, email: string): Pro
       return (await response.json()) as T
     },
   }
+}
+
+/** apiStatus logs `email` in and returns the status of a GET on `path`, for the calls a role must be refused. */
+export async function apiStatus(request: APIRequestContext, email: string, path: string): Promise<number> {
+  const { base, headers } = await apiLogin(request, email)
+  return (await request.get(`${base}${path}`, { headers })).status()
 }
 
 /** Catalog names and identifies what seedCatalog made: two items and a kit holding both. */
@@ -205,6 +227,16 @@ export function expectNoWhatsappRequests(watch: WhatsappWatch): void {
   expect(watch.requests.filter((url) => /(^|\.)(wa\.me|whatsapp\.com|whatsapp\.net)(\/|:|$)/.test(new URL(url).host + '/')), 'requests to WhatsApp').toEqual([])
   expect(watch.popups, 'pages the browser opened').toEqual([])
   expect(watch.requests.length, 'the browser made requests').toBeGreaterThan(0)
+}
+
+/**
+ * openedLink is the `index`th wa.me link the app tried to open. It fails the
+ * test when the app opened fewer, so a spec can read the link as a string.
+ */
+export async function openedLink(watch: WhatsappWatch, index: number): Promise<string> {
+  const link = (await watch.opened())[index]
+  expect(link, `the ${index + 1}th link the app opened`).toBeDefined()
+  return link ?? ''
 }
 
 /**

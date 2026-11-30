@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, noClientData, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, noClientData, openedLink, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
 
 // Compras and Receber itens against the real stack (see admin.spec.ts for how
 // to run it). An owner sells a bought item and records the deposit; the item
@@ -98,7 +98,7 @@ test.describe('Compras against the real stack', () => {
     const sentOrder = (await (await sentResponse).json()) as { whatsappUrl: string }
     await expect(page.getByRole('status').filter({ hasText: 'Pedido de compra C-0001 criado.' })).toBeVisible()
     await expect.poll(async () => (await whatsapp.opened()).length).toBe(1)
-    const [supplierLink] = await whatsapp.opened()
+    const supplierLink = await openedLink(whatsapp, 0)
     expect(supplierLink.startsWith(`https://wa.me/${bought.supplierPhone}`)).toBe(true)
     expect(supplierLink, 'the app opens exactly the link the API answered').toBe(sentOrder.whatsappUrl)
     const supplierText = new URL(supplierLink).searchParams.get('text') ?? ''
@@ -176,7 +176,7 @@ test.describe('Compras against the real stack', () => {
     await page.getByRole('article', { name: bought.supplier }).getByRole('button', { name: 'Enviar pelo WhatsApp' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pedido de compra C-0002 criado.' })).toBeVisible()
     await expect.poll(async () => (await whatsapp.opened()).length).toBe(2)
-    const replacementLink = (await whatsapp.opened())[1]
+    const replacementLink = await openedLink(whatsapp, 1)
     expect(replacementLink.startsWith(`https://wa.me/${bought.supplierPhone}`)).toBe(true)
     // The replacement's message has no client data either.
     const replacementText = new URL(replacementLink).searchParams.get('text') ?? ''

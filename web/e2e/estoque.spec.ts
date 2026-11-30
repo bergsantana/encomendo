@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { menuLink, seedSupplier } from './m6-support'
-import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, openedLink, signUp, unique, watchWhatsapp } from './support'
 
 // Estoque against the real stack (see admin.spec.ts for how to run it). An
 // owner turns Estoque on in Configurações, makes an item of origin Estoque
@@ -155,7 +155,7 @@ test.describe('Estoque against the real stack', () => {
     await card.getByRole('button', { name: 'Enviar pelo WhatsApp' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pedido de compra C-0001 criado.' })).toBeVisible()
     await expect.poll(async () => (await whatsapp.opened()).length).toBe(1)
-    const text = new URL((await whatsapp.opened())[0]).searchParams.get('text') ?? ''
+    const text = new URL(await openedLink(whatsapp, 0)).searchParams.get('text') ?? ''
     expect(text).toContain('C-0001')
     expect(text).toContain(`3× ${camiseta}`)
 

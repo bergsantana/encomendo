@@ -9,6 +9,7 @@ import {
   expectThumbSized,
   itemPhoto,
   noClientData,
+  openedLink,
   openMenu,
   placeOrder,
   seedBoughtItem,
@@ -215,7 +216,7 @@ test.describe('Compras and Receber itens at phone size, against the real stack',
     await expect(page.getByRole('status').filter({ hasText: 'Pedido de compra C-0002 criado.' })).toBeVisible()
     await expect.poll(async () => (await whatsapp.opened()).length).toBe(2)
     // The replacement's message has no client data either.
-    const replacementLink = (await whatsapp.opened())[1]
+    const replacementLink = await openedLink(whatsapp, 1)
     expect(replacementLink.startsWith(`https://wa.me/${bought.supplierPhone}`)).toBe(true)
     expect(new URL(replacementLink).searchParams.get('text') ?? '').not.toMatch(noClientData)
 
