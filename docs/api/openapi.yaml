@@ -6504,6 +6504,7 @@ components:
     Permission:
       type: string
       enum:
+        - audit:read
         - catalog:read
         - catalog:write
         - customer:write
