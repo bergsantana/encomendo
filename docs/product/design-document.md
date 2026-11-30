@@ -820,7 +820,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - Empty: "Nenhum kit no momento." (with the filter on: "Nenhum kit para {valor}.").
 - **Kit (detail):** photos, name, description, its items ("{qtd}× {peça}"), each swappable one with "Trocar". Price block "Kit: R$ {preço}", and when it differs "Separados: R$ {soma}".
   - **Trocar {peça}** (sheet): the alternatives with their price difference ("+ R$ 120,00", "− R$ 40,00", "Mesmo preço") and "Pronto em até {dias} dias" when it changes the date. Button "Usar esta". "Voltar ao original".
-  - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit passa a custar a soma das {peças}: R$ {soma}."
+  - A kit that loses its discount on a swap says so before the client confirms: "Com esta troca o kit perde o desconto e passa a custar R$ {soma}." (Reworded in milestone 8: "a soma das {peças}" fitted only a feminine niche word.)
   - The client options of each item ("Cor da costura") as required choices, with "+ R$ {extra}" and "+ {n} dias" when they add them. "Escolha {opção}."
   - Button "Adicionar ao pedido". After it: "Kit adicionado ao pedido." with "Ver pedido".
   - A link to a kit the store no longer offers: "Este kit não está mais disponível."
@@ -935,6 +935,47 @@ Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Client
   - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente, e o link do pedido muda: quem tinha o link antigo não consegue mais abrir o pedido." "Desvincular" / "Voltar"; after it: "Pedido desvinculado. Envie o link novo ao cliente." with "Enviar pelo WhatsApp", which opens through the same path as "Abrir o WhatsApp"). If the order is no longer in an account: "Este pedido não está mais na conta de um cliente. Recarregue para ver a situação atual." with "Recarregar".
   - **Histórico** gains "Pedido feito pela página da loja", "O cliente adicionou o pedido à conta dele" and "Ana desvinculou o pedido da conta do cliente".
 - **Hoje, "Precisa de você":** "{P-0231} {cliente} Pedido da loja, aguardando o sinal." for each store page order still waiting, newest first, as the other entries name the order and the customer; from day 4 it reads "Aguardando o sinal há {n} dias." as for any order.
+
+## Milestone 8 screens
+
+Drafted by Claude on 2026-11-29 for milestone 8, for the user to review in the plan's PR (ADR 0034). The messages in "Account and store screens" and the date and money conventions of "Milestone 4 screens" apply here too.
+
+### Atividade (admin; Dono and Admin)
+
+- Menu entry "Atividade", after Equipe. Title "Atividade da loja". Under it: "Quem mudou o quê na loja nos últimos 12 meses."
+- **Filters:** "Área" ("Todas", "Pedidos", "Clientes", "Catálogo", "Fornecedores", "Compras", "Estoque", "Produção", "Página da loja", "Equipe", "Configurações"), "Pessoa" ("Todas", then the team, then "O sistema", "A página da loja", "O cliente"), "De" and "Até" (dd/mm/aaaa), "Limpar filtros". On the phone they sit in a full-screen sheet "Filtros", opened by "Filtrar" ("Filtrar (2)" with two active), with "Ver resultados" and "Fechar".
+- **Entries,** newest first, grouped under "Hoje", "Ontem" or the date:
+  - "{quem} {criou | alterou | excluiu} {o assunto}", with the time ("14:32") and the area as a tag.
+  - {quem}: the member's name, "O sistema", "A página da loja", or "O cliente". A member who left: their name, or "Ex-membro" when it is unknown.
+  - With no one signed in (an invitation accepted, or the store's creation at sign-up), the sentence names no one: "{nome} entrou na equipe pelo convite." or "A loja foi criada.", and other such changes read "{O assunto} foi {criado | alterado | excluído}." These entries are listed under "Pessoa: Todas" only.
+  - {o assunto}: "o pedido P-0231", "o cliente {nome}", "o item {nome}", "o kit {nome}", "a categoria {nome}", "o campo {nome}", "o fornecedor {nome}", "o pedido de compra C-0012", "o item de estoque {nome}", "o trabalho de {item} (P-0231)", "as etapas da produção", "as configurações", "a página da loja", "o convite para {e-mail}", "a participação de {nome} na equipe".
+  - Button "Ver alterações" opens the entry: one line per field, "{campo}: {de} → {para}". On creation, "{campo}: {para}"; on deletion, "{campo}: {de}". Empty values read "vazio". Yes or no: "Sim" or "Não". Money: "R$ 1.234,56". Dates: dd/mm/aaaa.
+  - Changes to a child of the subject say whose: "Item {nome}: Situação: A comprar → Comprado", "Pagamento de R$ 300,00 (Pix): Anulado: Não → Sim".
+- **Costs:** the Dono sees cost and price-paid fields; the Admin never does, and an entry made only of them is not listed for the Admin.
+- "Carregar mais". While loading: "Carregando a atividade…". Empty: "Nada mudou neste período." (with filters: "Nada encontrado com estes filtros."). When it cannot be read: the connection or server sentence with "Tentar de novo".
+
+### Minha conta (admin; every role)
+
+- In the menu's account block, above "Trocar de loja": "Minha conta".
+- Title "Minha conta". "Nome", "E-mail" (read only), "Loja: {loja}", "Papel: {Dono | Admin | Funcionário | Visualizador}".
+- Group "Avisos por e-mail": switch "Avisar quando chegar um pedido pela página da loja", hint "Vale só para esta loja." Saved at once: "Aviso ligado." / "Aviso desligado." Another device changed it meanwhile: "Este aviso foi alterado em outro lugar. Recarregue para ver como está." Saving fails: "Não foi possível salvar. Tente de novo." and the switch returns to where it was.
+
+### E-mail to staff: new store page order
+
+- Subject: "Novo pedido na página da loja: P-0231"
+- Body: "A {loja} recebeu o pedido P-0231 pela página da loja.", "{n} itens · Total R$ {total} · Sinal a confirmar R$ {sinal}" ("1 item" for one), "Abrir o pedido: {link}", then "Você recebe este aviso porque ligou Avisos por e-mail em Minha conta. Para desligar: {link de Minha conta}". Never the client's name, phone, e-mail or address.
+
+### Excluir minha conta (store app, Minhas encomendas)
+
+- Under "Sair": the plain button "Excluir minha conta".
+- Dialog "Excluir sua conta?": "Suas encomendas saem desta lista, mas continuam nas lojas. Os links de acompanhamento que você recebeu continuam funcionando. Isso não pode ser desfeito." Buttons "Excluir conta" and "Cancelar" (the keyboard lands on "Cancelar").
+- After it: the client is signed out and sees "Sua conta foi excluída." on Entrar. When it fails: "Não foi possível excluir a conta. Tente de novo." inside the dialog.
+
+### Changes elsewhere
+
+- **Histórico** (order screen) gains "O sistema moveu para {status}" (after the sinal, or after "Liberar sem sinal") and "O cliente excluiu a conta".
+- **Staff e-mails** (Criar conta, Convidar para a equipe, Esqueci a senha) refuse letters with accents and other non-ASCII characters with "Confira o e-mail.", as client e-mails do.
+- **Store page:** after the sinal is recorded, "Acompanhar pedido" shows the order at its next step instead of "Aguardando o sinal".
 
 ## Visual identity
 

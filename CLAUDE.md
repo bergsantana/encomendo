@@ -108,6 +108,10 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Pedido da loja | an order with `order.OriginStore`, placed by `apporder.ForStorefront.Place`; its contact is `order.PlacedContact` (ADR 0033) |
 | Código de acesso (cliente) | `identity.LoginCode`, the client's 6-digit email code (ADR 0033) |
 | Adicionar às minhas encomendas / Desvincular da conta do cliente | the claim (`store_claim_order`, first claim wins) / `Order.UnlinkClient` (ADR 0033) |
+| Atividade (da loja), alteração | `audit.Entry`, explained from `audit_log` by `domain/audit`'s field catalogue and read by `app/audit` with `identity.PermAuditRead` (`audit:read`, owner and admin); cost fields for the owner only (ADR 0034) |
+| Avisos por e-mail, aviso de pedido da loja | the member's switch `tenancy.Membership.NotifiesStoreOrders`; the email is `apporder.StaffNotices.StoreOrderPlaced`, run by the outbox relay (`app/relay`) in `cmd/worker` (ADR 0034) |
+| Minha conta (equipe) | the caller's own membership in the selected store: `apptenancy.Members.Mine` |
+| Excluir minha conta (cliente) | `appidentity.ClientAccounts.DeleteAccount`, through the store function `client_delete_account`; the stores keep their orders and customers (ADR 0034) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.
 
