@@ -196,17 +196,10 @@ func TestLoginCodes_AttemptsNeverPassFive(t *testing.T) {
 // fold as citext does, so only an ASCII email may be locked.
 func TestLoginCodes_LockNewestRefusesANonASCIIEmail(t *testing.T) {
 	t.Parallel()
-	h := clientHarness(t)
-	email, err := identity.ParseEmail("josé-" + suffix() + "@teste.encomendo.com.br")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = h.Tx.WithinTx(context.Background(), func(ctx context.Context) error {
-		_, err := h.Codes.LockNewest(ctx, email)
-		return err
-	})
-	if err == nil || errors.Is(err, shared.ErrNotFound) || errors.Is(err, shared.ErrInvalid) {
-		t.Errorf("LockNewest of a non-ASCII email: %v; want a server error", err)
+	// Since ADR 0034 no identity.Email can hold a non-ASCII byte, so a
+	// look-alike address never reaches LockNewest's advisory lock at all.
+	if _, err := identity.ParseEmail("josé-" + suffix() + "@teste.encomendo.com.br"); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("ParseEmail of a non-ASCII email: %v; want it refused", err)
 	}
 }
 
