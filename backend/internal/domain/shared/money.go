@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 )
 
 // Money errors. Each matches ErrInvalid.
@@ -122,6 +123,31 @@ func (m *Money) UnmarshalJSON(b []byte) error {
 	}
 	*m = parsed
 	return nil
+}
+
+// PtBR writes the amount the Brazilian way for text the backend writes for
+// people, such as emails and wa.me messages: "R$ 1.234,56", "-R$ 0,50". Any
+// other currency keeps its code in front, as "USD 12,00".
+func (m Money) PtBR() string {
+	sign := ""
+	abs := uint64(m.cents) //nolint:gosec // two's complement: negated below, so MinInt64 keeps its magnitude
+	if m.cents < 0 {
+		sign = "-"
+		abs = -abs
+	}
+	whole := strconv.FormatUint(abs/100, 10)
+	var b strings.Builder
+	for i := range len(whole) {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteByte(whole[i])
+	}
+	symbol := m.currency
+	if symbol == "BRL" {
+		symbol = "R$"
+	}
+	return fmt.Sprintf("%s%s %s,%02d", sign, symbol, b.String(), abs%100)
 }
 
 // String formats the amount for logs and test failures, such as "BRL 12.34".
