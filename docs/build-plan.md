@@ -28,8 +28,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
-| 8 | Hardening | 0 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
-|   | **All milestones** | **107** | **133** | **about 80%** (80.5%) |
+| 8 | Hardening | 1 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
+|   | **All milestones** | **108** | **133** | **about 81%** (81.2%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -335,7 +335,7 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 - [ ] Outbox relay in `cmd/worker`, built with its first event handler: the staff email on a store page order, with each member's "Avisos por e-mail" switch in Minha conta (moved from milestone 6 on 2026-11-28, ADR 0032; steps 8.5, 8.6, 8.9, 8.11, 8.14)
 - [ ] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11)
 - [ ] The sinal, or the owner's release, moves an order waiting for it to the next status of its own list, recorded as the system's (M7.5; steps 8.2, 8.6, 8.14, 8.15)
-- [ ] Staff emails are ASCII only, like clients' (M7.5; step 8.3)
+- [x] Staff emails are ASCII only, like clients' (M7.5; step 8.3: `identity.ParseEmail` refuses non-ASCII, `ParseClientEmail` is gone, Google's hosted domain compares ASCII-only)
 - [ ] Client account deletion: "Excluir minha conta" unlinks every store's orders and customers, keeps the stores' records and the tracking links, and ends every session (steps 8.5, 8.8, 8.13, 8.15)
 - [ ] Store names sort the way Portuguese sorts them: a pt-BR collation in the repository and the fake, and the order stated in the port contract suite (milestone 2 kept byte order: "Água" after "Zebra"; decided by the user on 2026-11-26). Extended to every name-sorted list on 2026-11-29 (steps 8.5, 8.10)
 
