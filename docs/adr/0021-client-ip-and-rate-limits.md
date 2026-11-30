@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-26
+- Amended by ADR 0034 (milestone 8, step 8.12): a ceiling on every route that had no rule. New rules `api-ip`, `health`, `admin-read`, `admin-write`, `me-read`, `me-write` and `store-photo`; `/auth/switch-tenant` now counts under `api-ip`, and only the two logouts stay unlimited. The keys, the pseudonyms and fail-open on Redis errors below apply to them unchanged. Where this ADR says "switching and logout have no limit", read ADR 0034.
 
 ## Context
 

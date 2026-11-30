@@ -119,7 +119,7 @@ func TestClientIP_TrustsOnlyItsList(t *testing.T) {
 	}
 }
 
-// TestRules_MatchTheADR pins every number to the table in ADR 0021, so a
+// TestRules_MatchTheADR pins every number to the tables in ADR 0021 and ADR 0034, so a
 // changed limit changes the ADR too.
 func TestRules_MatchTheADR(t *testing.T) {
 	t.Parallel()
@@ -143,6 +143,11 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"client-email-code-verify ip 30 10m0s", "client-email-code-verify email 10 10m0s",
 		"client-google-nonce ip 60 10m0s", "client-google ip 60 10m0s",
 		"client-refresh ip 300 10m0s",
+		// The ceilings on every route (ADR 0034, step 8.12).
+		"api-ip ip 300 10m0s", "health ip 120 1m0s",
+		"admin-read user 600 1m0s", "admin-write user 120 1m0s",
+		"me-read client 300 1m0s", "me-write client 30 1m0s",
+		"store-photo ip 3000 10m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {
@@ -154,6 +159,19 @@ func TestRules_MatchTheADR(t *testing.T) {
 		}
 		if strings.Contains(r.Name, ":") {
 			t.Errorf("rule name %q has a colon, which would break keys", r.Name)
+		}
+	}
+}
+
+func TestReadMethod(t *testing.T) {
+	t.Parallel()
+
+	for method, want := range map[string]bool{
+		http.MethodGet: true, http.MethodHead: true,
+		http.MethodPost: false, http.MethodPut: false, http.MethodPatch: false, http.MethodDelete: false,
+	} {
+		if got := ratelimit.ReadMethod(method); got != want {
+			t.Errorf("ReadMethod(%s) = %v, want %v", method, got, want)
 		}
 	}
 }

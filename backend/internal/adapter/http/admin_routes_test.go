@@ -124,6 +124,12 @@ func (activeStores) CheckStore(context.Context) error { return nil }
 
 func adminRouterWith(t *testing.T, uc *tenancyReached, stores middleware.StoreChecker) http.Handler {
 	t.Helper()
+	return adminRouterLimited(t, uc, stores, &countingLimiter{})
+}
+
+// adminRouterLimited is adminRouterWith counting its limits with lim.
+func adminRouterLimited(t *testing.T, uc *tenancyReached, stores middleware.StoreChecker, lim *countingLimiter) http.Handler {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	p, err := ratelimit.NewPseudonyms([]byte(strings.Repeat("k", ratelimit.MinKeyLength)))
 	if err != nil {
@@ -144,7 +150,7 @@ func adminRouterWith(t *testing.T, uc *tenancyReached, stores middleware.StoreCh
 	h := orderHandlers(t, &uc.calls)
 	h.Health, h.Tenancy, h.Catalog, h.Suppliers = handler.NewHealth(log, time.Second), ten, cat, sup
 	router, err := NewRouter(log, h,
-		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: stores})
+		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: stores, RateLimits: routerLimits(lim)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +255,8 @@ func TestNewRouter_RefusesAdminWithoutAuthn(t *testing.T) {
 	}
 	h := Handlers{Health: handler.NewHealth(log, time.Second), Tenancy: ten}
 	for name, opts := range map[string]RouterOptions{
-		"no authn":                 {Stores: activeStores{}},
-		"no suspended-store check": {Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log)},
+		"no authn":                 {Stores: activeStores{}, RateLimits: routerLimits(&countingLimiter{})},
+		"no suspended-store check": {Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), RateLimits: routerLimits(&countingLimiter{})},
 	} {
 		if _, err := NewRouter(log, h, opts); err == nil {
 			t.Errorf("the admin routes were mounted with %s", name)
