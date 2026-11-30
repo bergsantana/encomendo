@@ -8170,7 +8170,8 @@ components:
     AuditMemberActor:
       type: object
       additionalProperties: false
-      required: [kind, userId, name]
+      required: [kind, name]
+      description: A staff member. `userId` is absent only when the row named no user it can show ("Ex-membro").
       properties:
         kind:
           type: string

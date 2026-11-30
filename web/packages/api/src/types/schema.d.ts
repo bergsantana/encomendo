@@ -4034,13 +4034,14 @@ export interface components {
          *     spans stores, ever reaches a store.
          */
         AuditActor: components["schemas"]["AuditMemberActor"] | components["schemas"]["AuditOtherActor"];
+        /** @description A staff member. `userId` is absent only when the row named no user it can show ("Ex-membro"). */
         AuditMemberActor: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "member";
-            userId: components["schemas"]["Uuid"];
+            userId?: components["schemas"]["Uuid"];
             /** @description "Ex-membro" when the name is unknown. */
             name: string;
         };
