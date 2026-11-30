@@ -126,9 +126,9 @@ test.describe('Pedidos against the real stack', () => {
     await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(`${day}/${month}/${year}`)
     await expect(page.getByText(`Elisa Prado alterou a entrega de ${before} para ${day}/${month}/${year}`)).toBeVisible()
 
-    // The status moves; the items have not arrived, so the guard says so.
-    await page.getByRole('button', { name: 'Mover para Aprovado' }).click()
+    // The sinal already moved the order, on its own, to the status after the one that waits for it (ADR 0034); the items have not arrived, so the guard says so.
     await expect(status(page, 'Aprovado')).toBeVisible()
+    await expect(page.getByText('O sistema moveu para Aprovado')).toBeVisible()
     await page.getByRole('button', { name: 'Mover para Pronto' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'Nem todos os itens chegaram e foram conferidos.' })).toBeVisible()
 

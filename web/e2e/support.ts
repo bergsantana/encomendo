@@ -67,8 +67,10 @@ export async function logOut(page: Page): Promise<void> {
 /**
  * latestEmail polls Mailpit until `count` messages for `to` have arrived
  * and returns the text body of the newest one. Mailpit lists newest first.
+ * `timeout` is how long to wait: the staff notice for a store page order goes
+ * out with the worker's outbox relay, which runs every 30 seconds.
  */
-export async function latestEmail(request: APIRequestContext, to: string, count = 1): Promise<string> {
+export async function latestEmail(request: APIRequestContext, to: string, count = 1, timeout = 15_000): Promise<string> {
   let text = ''
   await expect
     .poll(
@@ -82,7 +84,7 @@ export async function latestEmail(request: APIRequestContext, to: string, count 
         return true
       },
       // Reset codes go out off the request path: give slow CI time.
-      { message: `${count} email(s) to ${to} in Mailpit`, timeout: 15_000 },
+      { message: `${count} email(s) to ${to} in Mailpit`, timeout },
     )
     .toBe(true)
   return text

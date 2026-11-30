@@ -184,8 +184,8 @@ test.describe('against the real stack', () => {
     await page.getByRole('link', { name: 'P-0001' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
 
-    // The items are bought and received in Compras and Receber itens, then the order moves to Pronto.
-    await page.getByRole('button', { name: 'Mover para Aprovado' }).click()
+    // The release moved the order to Aprovado on its own (ADR 0034). The items are bought and received in Compras and Receber itens, then the order moves to Pronto.
+    await expect(status(page, 'Aprovado')).toBeVisible()
     await goTo(page, 'Compras', 'Compras')
     const supplierCard = page.getByRole('article', { name: 'Escapes do Sul' })
     await expectNoSideScroll(page)
