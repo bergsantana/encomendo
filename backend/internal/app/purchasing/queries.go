@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
@@ -40,11 +41,11 @@ func groupBySupplier(items []ToBuyItem) []supplierGroup {
 	return groups
 }
 
-// sortGroups puts suppliers by name, then id.
+// sortGroups puts suppliers by name in pt-BR order (ADR 0034), then id.
 func sortGroups(groups []supplierGroup) {
 	slices.SortStableFunc(groups, func(a, b supplierGroup) int {
 		return cmp.Or(
-			cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)),
+			appshared.ComparePtBR(a.name, b.name),
 			strings.Compare(a.id.String(), b.id.String()),
 		)
 	})

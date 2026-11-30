@@ -4,32 +4,14 @@
 // import it; production code sorts in SQL.
 package ptbr
 
-import (
-	"sync"
+import appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
-)
-
-// collators holds idle collators. A collator is not safe for concurrent use
-// and costs a table build to make, so each call takes one from the pool and
-// puts it back.
-var collators = sync.Pool{
-	New: func() any { return collate.New(language.BrazilianPortuguese) },
-}
-
-// Compare orders two names the way encomendo_ptbr does, using
-// golang.org/x/text/collate with language.BrazilianPortuguese: accents sort
-// next to their letter, "ana" next to "Ana", and digits compare by character
-// ("item 10" before "item 2"). It returns 0 only for identical text; a caller
-// breaks that tie with the id, as the SQL does.
-//
-// It is safe for concurrent use.
-func Compare(a, b string) int {
-	c := collators.Get().(*collate.Collator)
-	defer collators.Put(c)
-	return c.CompareString(a, b)
-}
+// Compare orders two names the way encomendo_ptbr does. It is
+// appshared.ComparePtBR, the one production comparer, so a fake and the
+// application sort alike; it returns 0 only for identical text, and a caller
+// breaks that tie with the id, as the SQL does. It is safe for concurrent
+// use.
+func Compare(a, b string) int { return appshared.ComparePtBR(a, b) }
 
 // Scrambled returns names in another, fixed order, so a suite inserts them
 // out of order and a run repeats. It walks the list by a stride that shares

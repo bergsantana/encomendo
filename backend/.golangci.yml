@@ -101,9 +101,9 @@ linters:
             - $gostd
             - github.com/bergsantana/encomendo/backend/internal/domain
             - github.com/bergsantana/encomendo/backend/internal/testkit
-            # testkit/ptbr sorts names the way the Postgres collation does
-            # (ADR 0034).
-            - golang.org/x/text
+            # testkit/ptbr is the production name comparer under the name the
+            # fakes use (ADR 0034).
+            - github.com/bergsantana/encomendo/backend/internal/app/shared
         # testkit is for tests too: it imports "testing", which no binary
         # should carry, and builds data no request should see. The fakes
         # and the contract suites are test support, so they may use it.
