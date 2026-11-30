@@ -86,13 +86,13 @@ info:
 
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` (or `405` when
-    the path is served for another method) until the plan
-    step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. Marked today: the milestone 8 operations
+    the path is served for another method) until the plan step named there
+    serves it and removes the mark. The end-to-end suite checks both halves.
+    Nothing is marked today: step 8.13 served the milestone 8 operations
     (`listAudit`, `getMyMembership`, `setStoreOrderNotices` and
-    `deleteClientAccount`), served by step 8.13. Step 8.13 also serves the
-    `429` every operation now lists, and the userless `status` and the
-    `client_deleted` history entries come with steps 8.6 and 8.5.
+    `deleteClientAccount`) and the `429` every operation lists. The
+    userless `status` and the `client_deleted` history entries come with
+    the order and account steps (8.5, 8.6 and 8.8).
 
     ## Rate limits on every route (ADR 0034, amending ADR 0021)
 
@@ -803,7 +803,6 @@ paths:
       operationId: getMyMembership
       summary: '"Minha conta": the caller''s own membership in the selected store.'
       description: Any role. The switch is per store.
-      x-unserved: "8.13"
       security:
         - bearerAuth: []
       responses:
@@ -831,7 +830,6 @@ paths:
         Any role, for the caller's own membership in the selected store only.
         `version` is the membership's, from `getMyMembership`; a stale one is
         `409 version_conflict`.
-      x-unserved: "8.13"
       security:
         - bearerAuth: []
       requestBody:
@@ -881,7 +879,6 @@ paths:
         `id` and `nextCursor` are opaque: they say nothing about other
         stores' activity or how many writes happened, and only this server
         reads them back.
-      x-unserved: "8.13"
       security:
         - bearerAuth: []
       parameters:
@@ -5127,7 +5124,6 @@ paths:
         links keep working. The answer clears the client refresh cookie with
         the attributes it was set with. Sends `Origin`, like every client
         account write.
-      x-unserved: "8.13"
       security:
         - clientBearer: []
       responses:

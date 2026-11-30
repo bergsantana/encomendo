@@ -41,6 +41,7 @@ type clientReached struct {
 	calls    int
 	caller   shared.Principal
 	deadline time.Time
+	deleted  shared.ID // the access jti of the last DeleteClientAccount
 }
 
 func (u *clientReached) hit(ctx context.Context) error {
@@ -82,7 +83,10 @@ func (u *clientReached) RenameClient(ctx context.Context, _ string, _ int) (appi
 	return u.ClientProfile(ctx)
 }
 
-func (u *clientReached) DeleteClientAccount(ctx context.Context, _ shared.ID) error {
+func (u *clientReached) DeleteClientAccount(ctx context.Context, jti shared.ID) error {
+	u.mu.Lock()
+	u.deleted = jti
+	u.mu.Unlock()
 	_, err := u.ClientProfile(ctx)
 	return err
 }
@@ -115,7 +119,7 @@ func clientRouter(t *testing.T, uc *clientReached, l *countingLimiter, google bo
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Cookie: cookie, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +295,7 @@ func TestNewRouter_RefusesClientRoutesWithoutTheirGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Cookie: cookie, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
