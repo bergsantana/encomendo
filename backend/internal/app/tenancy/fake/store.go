@@ -23,6 +23,8 @@ import (
 // that writes in the wrong scope is a bug and a 500.
 var ErrRowSecurity = errors.New("fake: new row violates row-level security policy")
 
+var _ apptenancy.MemberNotices = (*Store)(nil)
+
 type memberKey struct {
 	tenant shared.TenantID
 	user   shared.UserID
@@ -354,6 +356,53 @@ func (s *Store) UpdateRole(ctx context.Context, m *tenancy.Membership) error {
 	r.Role, r.Version = m.Role(), r.Version+1
 	s.members[key] = r
 	return nil
+}
+
+// UpdateStoreOrderNotices implements MemberNotices. Like the real
+// repository it writes the switch and the version only: the role stays as
+// stored.
+func (s *Store) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membership) error {
+	scope, err := s.enter(ctx, "UpdateStoreOrderNotices")
+	if err != nil {
+		return err
+	}
+	defer s.mu.Unlock()
+	key := memberKey{m.TenantID(), m.UserID()}
+	r, ok := s.members[key]
+	if !ok || !sees(scope, m.TenantID()) || r.Version != m.Version() {
+		return shared.ErrVersionConflict
+	}
+	sharedfake.KeepOnRollback(ctx, &s.mu, s.members, key)
+	r.StoreOrderNotices, r.Version = m.NotifiesStoreOrders(), r.Version+1
+	s.members[key] = r
+	return nil
+}
+
+// NotifiedOfStoreOrders implements MemberNotices.
+func (s *Store) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	scope, err := s.enter(ctx, "NotifiedOfStoreOrders")
+	if err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+	var team []tenancy.MembershipRecord
+	for k, r := range s.members {
+		if k.tenant == tenant && sees(scope, tenant) && r.StoreOrderNotices {
+			team = append(team, r)
+		}
+	}
+	slices.SortFunc(team, func(a, b tenancy.MembershipRecord) int {
+		return cmp.Or(a.JoinedAt.Compare(b.JoinedAt), strings.Compare(a.User.String(), b.User.String()))
+	})
+	out := make([]*tenancy.Membership, 0, len(team))
+	for _, r := range team {
+		m, err := tenancy.RestoreMembership(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // DeleteMembership implements Members.

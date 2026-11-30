@@ -23,6 +23,16 @@ type UseCases interface {
 	RevokeInvitation(ctx context.Context, id shared.InvitationID) error
 }
 
+// MyMembership is the driving port of Minha conta's own membership: what the
+// /me/notifications handlers call (step 8.13). It is apart from UseCases so
+// the handlers that don't use it keep their fakes; *Service implements both.
+type MyMembership interface {
+	// Mine returns the caller's own membership in the selected store.
+	Mine(ctx context.Context) (MyMembershipView, error)
+	// SetNotifications sets the caller's own "Avisos por e-mail" switch.
+	SetNotifications(ctx context.Context, in SetNotificationsInput) (MyMembershipView, error)
+}
+
 // The repository ports. Every table behind them is tenant-scoped under RLS
 // (0007_rls_policies), so a method sees only the rows of the tenant in the
 // transaction's scope: with another tenant's id it finds nothing and writes
@@ -88,6 +98,22 @@ type Members interface {
 	// DeleteMembership removes the user from the store. It returns
 	// shared.ErrNotFound when they were not a member.
 	DeleteMembership(ctx context.Context, tenant shared.TenantID, user shared.UserID) error
+}
+
+// MemberNotices stores the members' "Avisos por e-mail" switch (ADR 0034).
+// It is apart from Members so the change reaches one port at a time; the
+// same repository implements both. Its methods run inside a transaction.
+type MemberNotices interface {
+	// UpdateStoreOrderNotices stores m's switch while the stored version is
+	// still m.Version(), and stores the next version. It returns
+	// shared.ErrVersionConflict otherwise, or when the membership is gone.
+	// It changes nothing else of the membership.
+	UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membership) error
+	// NotifiedOfStoreOrders returns the store's members whose switch is on,
+	// oldest member first. The read is rooted in memberships: it never
+	// starts from the global users table, and a system scope sees only its
+	// own store's rows.
+	NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error)
 }
 
 // Invitations stores invitations. An invitation is open until it is
