@@ -41,7 +41,7 @@ type outboxRow struct {
 
 // ClaimDue leases the store's due events, oldest first, skipping rows
 // another worker holds (FOR UPDATE SKIP LOCKED), in one statement: their
-// retry time moves to leaseUntil.
+// retry time moves to leaseUntil and their attempts grow by one.
 func (*OutboxRelay) ClaimDue(ctx context.Context, now time.Time, limit int, leaseUntil time.Time) ([]relay.Event, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -52,7 +52,7 @@ func (*OutboxRelay) ClaimDue(ctx context.Context, now time.Time, limit int, leas
 		return nil, err
 	}
 	var rows []outboxRow
-	err = db.Raw(`UPDATE outbox_events SET next_attempt_at = ?
+	err = db.Raw(`UPDATE outbox_events SET next_attempt_at = ?, attempts = attempts + 1
 		WHERE tenant_id = ? AND id IN (
 			SELECT id FROM outbox_events
 			WHERE tenant_id = ? AND published_at IS NULL AND failed_at IS NULL

@@ -117,11 +117,13 @@ func (s *Store) ClaimDue(ctx context.Context, now time.Time, limit int, leaseUnt
 	if len(out) > limit {
 		out = out[:limit]
 	}
-	for _, e := range out {
+	for i, e := range out {
 		sharedfake.KeepOnRollback(ctx, &s.mu, s.rows, e.ID)
 		r := s.rows[e.ID]
 		r.NextAt = leaseUntil
+		r.Event.Attempts++
 		s.rows[e.ID] = r
+		out[i] = r.Event
 	}
 	return out, nil
 }

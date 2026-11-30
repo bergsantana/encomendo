@@ -28,7 +28,9 @@ type harness struct {
 	panicOn string
 	// deadline is the last hand-over's deadline, from now.
 	deadline time.Duration
-	svc      *relay.Service
+	// cancel, when set, is called by the handler before it succeeds.
+	cancel context.CancelFunc
+	svc    *relay.Service
 }
 
 func newHarness(t *testing.T) *harness {
@@ -44,6 +46,9 @@ func newHarness(t *testing.T) *harness {
 				panic("smtp: ana@loja.com.br") // the stored text must not carry it
 			}
 			h.seen = append(h.seen, string(payload))
+			if h.cancel != nil {
+				h.cancel()
+			}
 			return h.fail
 		},
 	})
@@ -164,8 +169,8 @@ func TestDrain_AStoreFailureLeavesTheEventLeased(t *testing.T) {
 		t.Fatal("Drain hid the outbox's failure")
 	}
 	r, _ := h.store.Row(id)
-	if !r.PublishedAt.IsZero() || r.Event.Attempts != 0 || !r.NextAt.Equal(start.Add(relay.Lease)) {
-		t.Errorf("row = %+v, want it unpublished, no attempt counted, leased until %v", r, start.Add(relay.Lease))
+	if !r.PublishedAt.IsZero() || r.Event.Attempts != 1 || !r.NextAt.Equal(start.Add(relay.Lease)) {
+		t.Errorf("row = %+v, want it unpublished, the claim's attempt counted, leased until %v", r, start.Add(relay.Lease))
 	}
 	h.store.Fail("MarkPublished", nil)
 	if d, _ := h.svc.Drain(asSystem(t, a)); d.Published != 0 {
@@ -217,6 +222,49 @@ func TestDrain_EachHandOverHasADeadline(t *testing.T) {
 	}
 	if h.deadline <= 0 || h.deadline > relay.HandlerTimeout {
 		t.Errorf("handler deadline in %v, want within %v", h.deadline, relay.HandlerTimeout)
+	}
+}
+
+func TestDrain_AnEventThatNeverGotMarkedIsGivenUpUnrun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := h.store1(t)
+	// MaxAttempts claims, none marked: each killed the worker.
+	h.store.Put(fake.Row{Tenant: a, Event: relay.Event{ID: 1, Name: "order.created", Payload: []byte(`{}`), Attempts: relay.MaxAttempts}})
+	d, err := h.svc.Drain(asSystem(t, a))
+	if err != nil || d.Failed != 1 || len(h.seen) != 0 {
+		t.Fatalf("drained %+v (err %v), seen %v; want it failed without running", d, err, h.seen)
+	}
+	if r, _ := h.store.Row(1); r.FailedAt.IsZero() || r.Event.Attempts != relay.MaxAttempts+1 {
+		t.Errorf("row = %+v, want failed", r)
+	}
+}
+
+func TestDrain_ShutdownStillMarksWhatWentOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := h.store1(t)
+	sent := h.store.Add(a, "order.created", `{"n":1}`)
+	left := h.store.Add(a, "order.created", `{"n":2}`)
+	ctx, cancel := context.WithCancel(asSystem(t, a))
+	defer cancel()
+	h.cancel = cancel // the worker is told to stop while the first email goes out
+
+	if _, err := h.svc.Drain(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the shutdown", err)
+	}
+	if r, _ := h.store.Row(sent); r.PublishedAt.IsZero() {
+		t.Error("the event whose email went out was not marked, so it would go out again")
+	}
+	if r, _ := h.store.Row(left); !r.PublishedAt.IsZero() || len(h.seen) != 1 {
+		t.Errorf("row = %+v, seen %v; want the second left for after the lease", r, h.seen)
+	}
+}
+
+func TestLease_OutlastsAWholeBatch(t *testing.T) {
+	t.Parallel()
+	if worst := relay.BatchSize * (relay.HandlerTimeout + relay.MarkTimeout); relay.Lease <= worst {
+		t.Errorf("Lease %v, want more than a batch's worst case %v, or a second worker sends the same email", relay.Lease, worst)
 	}
 }
 

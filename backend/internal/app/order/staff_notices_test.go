@@ -236,6 +236,41 @@ func TestStoreOrderPlaced_NoEmailOutReturnsTheErrorForTheRelayToRetry(t *testing
 	}
 }
 
+// cancellingMail sends the first notice, then runs out of time.
+type cancellingMail struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (m *cancellingMail) SendStoreOrderNotice(ctx context.Context, _ apporder.StoreOrderNotice) error {
+	m.calls++
+	if m.calls == 1 {
+		m.cancel()
+		return nil
+	}
+	return ctx.Err()
+}
+
+func TestStoreOrderPlaced_OutOfTimeIsRetriedEvenAfterSomeWentOut(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	_, id := h.place(h.page(), t, nil)
+	ctx, cancel := context.WithCancel(h.system(t))
+	defer cancel()
+	mail := &cancellingMail{cancel: cancel}
+	svc, err := apporder.NewStaffNotices(apporder.NoticeDeps{
+		Repo: h.repo, Workflows: h.workflows, Audience: fake.NewRecipients(apporder.Audience{StoreName: "Alta RPM",
+			Recipients: []apporder.Recipient{recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com")}}),
+		Mail: mail, Tx: h.tx, AdminOrigin: adminOrigin,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StoreOrderPlaced(ctx, id); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the deadline, so Ana is not left out", err)
+	}
+}
+
 func TestStoreOrderPlaced_ReadFailuresReturnTheError(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)

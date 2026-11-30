@@ -117,9 +117,10 @@ func parseAdminOrigin(s string) (string, error) {
 // StoreOrderPlaced emails every member whose "Avisos por e-mail" is on
 // about the store page order id, one message each, trying them all. It
 // returns an error, so the outbox relay retries the event, only when no
-// message went out: a retry sends to everyone again, so one bad address
-// never re-sends the email to the members who got it, and that member
-// misses this one notice (ADR 0034). An order that is
+// message went out or the deadline ended the sends: a retry sends to
+// everyone again, so one bad address never re-sends the email to the
+// members who got it, and that member misses this one notice (ADR 0034).
+// An order that is
 // not from the store page, or is gone, sends nothing and returns nil. The
 // text carries no client data. Only the system principal may call it
 // (authz.RequireSystem).
@@ -156,7 +157,10 @@ func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) 
 			first = err
 		}
 	}
-	if sent == 0 && first != nil {
+	// Out of time is retried even after some went out: the members not yet
+	// tried would miss it otherwise, and a few duplicates are what at least
+	// once allows.
+	if first != nil && (sent == 0 || ctx.Err() != nil) {
 		return fmt.Errorf("send the store order notice of %s: %w", id, first)
 	}
 	return nil

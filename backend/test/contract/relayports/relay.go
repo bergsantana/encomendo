@@ -77,6 +77,11 @@ func claimDue(t *testing.T, h Harness) {
 		if len(got) != 2 || got[0].ID != first || got[1].ID != second || got[0].Name != "order.created" {
 			t.Errorf("claimed %+v, want events %d and %d", got, first, second)
 		}
+		// The claim counts the attempt, so an event that kills the worker
+		// still runs out of attempts.
+		if len(got) == 2 && (got[0].Attempts != 1 || got[1].Attempts != 1) {
+			t.Errorf("claimed %+v, want each claim counted as an attempt", got)
+		}
 		// The two are leased now: a second claim gets only the third.
 		rest, err := h.Store.ClaimDue(ctx, h.Now, 10, lease)
 		if err != nil {
@@ -93,8 +98,8 @@ func claimDue(t *testing.T, h Harness) {
 		if err != nil {
 			return err
 		}
-		if len(again) != 3 {
-			t.Errorf("after the lease, claimed %+v, want the three unmarked events back", again)
+		if len(again) != 3 || again[0].Attempts != 2 {
+			t.Errorf("after the lease, claimed %+v, want the three unmarked events back, the first on its second attempt", again)
 		}
 		return nil
 	})
@@ -129,8 +134,8 @@ func marks(t *testing.T, h Harness) {
 		if err != nil {
 			return err
 		}
-		if len(later) != 1 || later[0].ID != retry || later[0].Attempts != 1 {
-			t.Errorf("due a minute later = %+v, want the retried event with one attempt", later)
+		if len(later) != 1 || later[0].ID != retry || later[0].Attempts != 2 {
+			t.Errorf("due a minute later = %+v, want the retried event on its second attempt", later)
 		}
 		return nil
 	})
