@@ -342,6 +342,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Minha conta": the caller's own membership in the selected store.
+         * @description Any role. The switch is per store.
+         */
+        get: operations["getMyMembership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/membership/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Avisos por e-mail": turn the store page order email on or off for the caller.
+         * @description Any role, for the caller's own membership in the selected store only.
+         *     `version` is the membership's, from `getMyMembership`; a stale one is
+         *     `409 version_conflict`.
+         */
+        put: operations["setStoreOrderNotices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Atividade da loja, newest first.
+         * @description Needs `audit:read` (Dono and Admin). Each entry is one write: the rows
+         *     one transaction changed, explained (ADR 0034). Only catalogued fields
+         *     appear, never ids, versions or hashes; cost and price-paid fields
+         *     reach only the Dono, and an entry made only of them is left out for
+         *     everyone else. Rows are kept 12 months.
+         *
+         *     `from` and `to` are civil dates in the store's time zone, both
+         *     included. `memberId` filters on the staff member who acted; entries by
+         *     the system, the store page or a client are listed only without it.
+         */
+        get: operations["listAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/members/{userId}/role": {
         parameters: {
             query?: never;
@@ -2678,7 +2748,17 @@ export interface paths {
         /** "Seu nome". */
         put: operations["renameClient"];
         post?: never;
-        delete?: never;
+        /**
+         * "Excluir minha conta".
+         * @description Deletes the calling client account (ADR 0034). Every session of the
+         *     account ends, on every device. Its orders are unlinked from it in
+         *     every store, which keeps them, with "O cliente excluiu a conta" in
+         *     the order's history; the stores' customer records stay; tracking
+         *     links keep working. The answer clears the client refresh cookie with
+         *     the attributes it was set with. Sends `Origin`, like every client
+         *     account write.
+         */
+        delete: operations["deleteClientAccount"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3920,6 +4000,89 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
         };
+        /** @description The caller's own membership in the selected store ("Minha conta"). */
+        MyMembership: {
+            storeId: components["schemas"]["Uuid"];
+            storeName: string;
+            role: components["schemas"]["Role"];
+            /** @description "Avisar quando chegar um pedido pela página da loja". On by default for the Dono only. */
+            notifyStoreOrders: boolean;
+            version: number;
+        };
+        StoreOrderNoticesInput: {
+            storeOrders: boolean;
+            version: number;
+        };
+        /** @enum {string} */
+        AuditArea: "pedidos" | "clientes" | "catalogo" | "fornecedores" | "compras" | "estoque" | "producao" | "pagina_da_loja" | "equipe" | "configuracoes";
+        /**
+         * @description Who acted: a staff `member`; the worker (`system`, "O sistema"); the
+         *     `store` page; a `client` account; or `anonymous`, a write with no one
+         *     signed in (an invitation accepted, a store created at sign-up).
+         * @enum {string}
+         */
+        AuditActorKind: "member" | "system" | "store" | "client" | "anonymous";
+        AuditActor: {
+            kind: components["schemas"]["AuditActorKind"];
+            /** @description With `member`. */
+            userId?: components["schemas"]["Uuid"];
+            /** @description With `member`; "Ex-membro" when the name is unknown. */
+            name?: string;
+        };
+        /** @enum {string} */
+        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "stock_item" | "production_job" | "production_stages" | "storefront";
+        /** @description What the write was about. The web builds the sentence from the kind, with its fixed article. */
+        AuditSubject: {
+            kind: components["schemas"]["AuditSubjectKind"];
+            /** @description The subject's id, when it has one the admin can open. */
+            id?: string;
+            /** @description Its name or number ("P-0231"); absent when the reader may not read it, so the kind's word is shown. */
+            label?: string;
+        };
+        /** @description A field's value; its `kind` says how to show it. Money is integer cents. */
+        AuditValue: string | number | boolean | string[] | null;
+        AuditChange: {
+            /**
+             * @description What happened to the row that holds the field.
+             * @enum {string}
+             */
+            row: "insert" | "update" | "delete";
+            /**
+             * @description For a change to a child of the subject, whose it is, as the
+             *     design document words it ("Item {nome}", "Pagamento de R$ 300,00
+             *     (Pix)"). Absent for the subject's own fields.
+             */
+            part?: string;
+            /** @description A stable key, for tests; show `label`. */
+            field: string;
+            /** @description The field's pt-BR name. */
+            label: string;
+            /** @enum {string} */
+            kind: "text" | "money" | "date" | "datetime" | "number" | "bool" | "list";
+            /** @description Absent on an insert. */
+            from?: components["schemas"]["AuditValue"];
+            /** @description Absent on a delete. */
+            to?: components["schemas"]["AuditValue"];
+            /** @description With `money`. */
+            currency?: string;
+        };
+        AuditEntry: {
+            /** @description Stable across pages. */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            actor: components["schemas"]["AuditActor"];
+            /** @enum {string} */
+            action: "created" | "changed" | "deleted";
+            area: components["schemas"]["AuditArea"];
+            subject: components["schemas"]["AuditSubject"];
+            changes: components["schemas"]["AuditChange"][];
+        };
+        AuditPage: {
+            items: components["schemas"]["AuditEntry"][];
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+        };
         /** @description The client's choice for one of a catalog item's options. */
         OptionChoice: {
             /** @description The catalog item the option belongs to (the loose item, or an item of the kit). */
@@ -4360,7 +4523,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -4391,6 +4554,15 @@ export interface components {
          *     - `client_linked` (the client added the order to their account, `by`
          *       null) and `client_unlinked` (`by` the staff member) carry no
          *       account id, email or name.
+         *
+         *     Milestone 8 (ADR 0034):
+         *
+         *     - a `status` entry with no `by` is the system's: recording the sinal,
+         *       or "Liberar sem sinal", moved an order waiting for it to the next
+         *       status of its list ("O sistema moveu para {status}"). It follows
+         *       the `payment` or `released` entry of the same moment.
+         *     - `client_deleted` (no `by`): the client deleted their account, which
+         *       unlinked the order. It carries no account id, email or name.
          */
         HistoryEntry: {
             kind: components["schemas"]["HistoryKind"];
@@ -6233,6 +6405,7 @@ export interface operations {
                     "application/json": components["schemas"]["Status"];
                 };
             };
+            429: components["responses"]["RateLimited"];
         };
     };
     getReadiness: {
@@ -6253,6 +6426,7 @@ export interface operations {
                     "application/json": components["schemas"]["Status"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             /** @description A dependency is failing. Only check names are returned. */
             503: {
                 headers: {
@@ -6394,6 +6568,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6659,6 +6834,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6688,6 +6864,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6716,6 +6893,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6752,6 +6930,94 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getMyMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's membership. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMembership"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setStoreOrderNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreOrderNoticesInput"];
+            };
+        };
+        responses: {
+            /** @description The membership, saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMembership"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listAudit: {
+        parameters: {
+            query?: {
+                /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: number;
+                area?: components["schemas"]["AuditArea"];
+                memberId?: components["schemas"]["Uuid"];
+                from?: components["schemas"]["CivilDate"];
+                to?: components["schemas"]["CivilDate"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6795,6 +7061,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6823,6 +7090,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6897,6 +7165,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6920,6 +7189,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6949,6 +7219,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["NameTaken"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -6982,6 +7253,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7014,6 +7286,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["NameTaken"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7037,6 +7310,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7066,6 +7340,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["NameTaken"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7098,6 +7373,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["NameTaken"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7122,6 +7398,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7156,6 +7433,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7184,6 +7462,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7210,6 +7489,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7242,6 +7522,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7274,6 +7555,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7318,6 +7600,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7350,6 +7633,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7391,6 +7675,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PhotoLimit"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7422,6 +7707,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7447,6 +7733,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7479,6 +7766,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7508,6 +7796,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["ItemArchived"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7534,6 +7823,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7574,6 +7864,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7606,6 +7897,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7638,6 +7930,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7678,6 +7971,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7719,6 +8013,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PhotoLimit"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7750,6 +8045,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7775,6 +8071,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7836,6 +8133,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7864,6 +8162,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7890,6 +8189,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7922,6 +8222,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7945,6 +8246,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -7975,6 +8277,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["WorkflowNotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8005,6 +8308,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8034,6 +8338,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["CustomerConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8060,6 +8365,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8092,6 +8398,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CustomerConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8122,6 +8429,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8164,6 +8472,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8202,6 +8511,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8228,6 +8538,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8260,6 +8571,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8292,6 +8604,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8324,6 +8637,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8358,6 +8672,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8392,6 +8707,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8432,6 +8748,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8465,6 +8782,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8497,6 +8815,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8524,6 +8843,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8556,6 +8876,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8587,6 +8908,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8610,6 +8932,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8639,6 +8962,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8662,6 +8986,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8691,6 +9016,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8721,6 +9047,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8758,6 +9085,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["PurchaseConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8785,6 +9113,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8818,6 +9147,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8851,6 +9181,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8884,6 +9215,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8917,6 +9249,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -8940,6 +9273,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9007,6 +9341,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9030,6 +9365,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9056,6 +9392,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9082,6 +9419,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9105,6 +9443,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9143,6 +9482,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9169,6 +9509,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9203,6 +9544,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9233,6 +9575,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["StockConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9265,6 +9608,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StockConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9303,6 +9647,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["StockConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9335,6 +9680,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StockConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9367,6 +9713,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["StockConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9404,6 +9751,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["StockConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9427,6 +9775,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9455,6 +9804,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9479,6 +9829,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9512,6 +9863,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9545,6 +9897,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9578,6 +9931,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9611,6 +9965,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9644,6 +9999,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9677,6 +10033,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9710,6 +10067,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9733,6 +10091,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9762,6 +10121,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["ProductionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9785,6 +10145,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9811,6 +10172,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -9837,6 +10199,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10088,6 +10451,7 @@ export interface operations {
                     "text/html": string;
                 };
             };
+            429: components["responses"]["ClientRateLimited"];
         };
     };
     requestClientEmailCode: {
@@ -10258,6 +10622,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["ClientUnauthenticated"];
+            429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
         };
     };
@@ -10287,6 +10652,31 @@ export interface operations {
             401: components["responses"]["ClientUnauthenticated"];
             403: components["responses"]["ClientCrossOrigin"];
             409: components["responses"]["ClientVersionConflict"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    deleteClientAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is gone and the cookie cleared. */
+            204: {
+                headers: {
+                    /** @description The client refresh cookie, expired. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ClientUnauthenticated"];
+            403: components["responses"]["ClientCrossOrigin"];
+            429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
         };
     };
@@ -10314,6 +10704,7 @@ export interface operations {
             };
             400: components["responses"]["ClientInvalid"];
             401: components["responses"]["ClientUnauthenticated"];
+            429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
         };
     };
@@ -10339,6 +10730,7 @@ export interface operations {
             };
             401: components["responses"]["ClientUnauthenticated"];
             404: components["responses"]["ClientNotFound"];
+            429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
         };
     };
@@ -10354,6 +10746,7 @@ export interface operations {
             200: components["responses"]["Storefront"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10377,6 +10770,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10407,6 +10801,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10428,6 +10823,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10449,6 +10845,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10470,6 +10867,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10491,6 +10889,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10544,6 +10943,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10565,6 +10965,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["PortalConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10586,6 +10987,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10609,6 +11011,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10632,6 +11035,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };
@@ -10664,6 +11068,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

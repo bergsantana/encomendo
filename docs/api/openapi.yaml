@@ -87,12 +87,29 @@ info:
     An operation marked `x-unserved` is written ahead of the server so the
     apps can build against it; the server answers it `404` until the plan
     step named there serves it and removes the mark. The end-to-end suite
-    checks both halves. No operation is marked today: client sign-in and
-    the client account are served since step 7.12, and the store page, the
-    portal, Minhas encomendas' order reads and `unlinkOrderClient` since
-    step 7.13, which also serves the fields milestone 7 adds to operations
-    already served (an order's `origin`, `contact`, `clientLinked` and
-    `sourcingPending`; `listOrders`'s `origin`; the `store_order` need).
+    checks both halves. Marked today: the milestone 8 operations
+    (`listAudit`, `getMyMembership`, `setStoreOrderNotices` and
+    `deleteClientAccount`), served by step 8.13. Step 8.13 also serves the
+    `429` every operation now lists, and the userless `status` and the
+    `client_deleted` history entries come with steps 8.6 and 8.5.
+
+    ## Rate limits on every route (ADR 0034, amending ADR 0021)
+
+    Every operation can answer `429` with `Retry-After`, except the two
+    logouts, which must always work:
+
+    - **Per user or client account,** after authentication: 600 reads (GET)
+      and 120 writes a minute for staff on `/api/v1/admin/*`; 300 reads and
+      30 writes a minute for a client on `/api/v1/me`.
+    - **Per IP, only for refused tokens,** on `/api/v1/admin/*` and
+      `/api/v1/me`: 300 requests with a missing, bad or expired token per 10
+      minutes. A signed-in request never spends it, so a website or a shared
+      carrier address cannot lock a shop out.
+    - **The health probes:** 120 a minute per IP.
+    - **Store page photos** have their own budget (`store-photo`, 3000 per 10
+      minutes per IP); the page, catalog, kit and head keep `store-page`.
+    - The limits already in ADR 0021 (sign-in, invitations, uploads, the
+      store page) stay as they were.
 
     ## Store page and client accounts (ADR 0033)
 
@@ -211,6 +228,8 @@ tags:
     description: Minhas encomendas — the client account and its orders from every store.
   - name: portal
     description: Página da loja — template, look, sections, information, PIX key, publishing (ADR 0033).
+  - name: audit
+    description: Atividade da loja, who changed what in the store (ADR 0034). Dono and Admin.
 
 paths:
   /healthz:
@@ -227,6 +246,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Status"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /readyz:
     get:
       tags: [health]
@@ -246,6 +267,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 
   /auth/signup:
     post:
@@ -397,6 +420,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -666,6 +691,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -699,6 +726,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -726,6 +755,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -758,6 +789,132 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/membership:
+    get:
+      tags: [members]
+      operationId: getMyMembership
+      summary: '"Minha conta": the caller''s own membership in the selected store.'
+      description: Any role. The switch is per store.
+      x-unserved: "8.13"
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The caller's membership.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyMembership"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/membership/notifications:
+    put:
+      tags: [members]
+      operationId: setStoreOrderNotices
+      summary: '"Avisos por e-mail": turn the store page order email on or off for the caller.'
+      description: |
+        Any role, for the caller's own membership in the selected store only.
+        `version` is the membership's, from `getMyMembership`; a stale one is
+        `409 version_conflict`.
+      x-unserved: "8.13"
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreOrderNoticesInput"
+      responses:
+        "200":
+          description: The membership, saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyMembership"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/audit:
+    get:
+      tags: [audit]
+      operationId: listAudit
+      summary: Atividade da loja, newest first.
+      description: |
+        Needs `audit:read` (Dono and Admin). Each entry is one write: the rows
+        one transaction changed, explained (ADR 0034). Only catalogued fields
+        appear, never ids, versions or hashes; cost and price-paid fields
+        reach only the Dono, and an entry made only of them is left out for
+        everyone else. Rows are kept 12 months.
+
+        `from` and `to` are civil dates in the store's time zone, both
+        included. `memberId` filters on the staff member who acted; entries by
+        the system, the store page or a client are listed only without it.
+      x-unserved: "8.13"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: area
+          in: query
+          schema:
+            $ref: "#/components/schemas/AuditArea"
+        - name: memberId
+          in: query
+          schema:
+            $ref: "#/components/schemas/Uuid"
+        - name: from
+          in: query
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+        - name: to
+          in: query
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+      responses:
+        "200":
+          description: One page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -802,6 +959,8 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -829,6 +988,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -903,6 +1064,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -925,6 +1088,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -955,6 +1120,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/NameTaken"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -994,6 +1161,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/NameTaken"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     delete:
@@ -1020,6 +1189,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1042,6 +1213,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -1072,6 +1245,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/NameTaken"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1112,6 +1287,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/NameTaken"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     delete:
@@ -1132,6 +1309,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1162,6 +1341,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -1193,6 +1374,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1219,6 +1402,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -1256,6 +1441,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1292,6 +1479,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1337,6 +1526,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1373,6 +1564,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1427,6 +1620,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PhotoLimit"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1461,6 +1656,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1484,6 +1681,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1513,6 +1712,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -1543,6 +1744,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/ItemArchived"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1569,6 +1772,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -1607,6 +1812,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1643,6 +1850,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1679,6 +1888,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1719,6 +1930,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1764,6 +1977,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PhotoLimit"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1798,6 +2013,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1821,6 +2038,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1892,6 +2111,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -1920,6 +2141,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -1946,6 +2169,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -1980,6 +2205,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2005,6 +2232,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2043,6 +2272,8 @@ paths:
           $ref: "#/components/responses/WorkflowNotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2071,6 +2302,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -2103,6 +2336,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/CustomerConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2129,6 +2364,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -2167,6 +2404,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/CustomerConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2209,6 +2448,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2246,6 +2487,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -2303,6 +2546,8 @@ paths:
           $ref: "#/components/responses/OrderConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2329,6 +2574,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -2379,6 +2626,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2428,6 +2677,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2468,6 +2719,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2513,6 +2766,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2555,6 +2810,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2602,6 +2859,8 @@ paths:
           $ref: "#/components/responses/OrderConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2642,6 +2901,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2682,6 +2943,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2714,6 +2977,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2753,6 +3018,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2783,6 +3050,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2807,6 +3076,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2836,6 +3107,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2867,6 +3140,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2904,6 +3179,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2932,6 +3209,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     post:
@@ -2973,6 +3252,8 @@ paths:
           $ref: "#/components/responses/PurchaseConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -2999,6 +3280,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3041,6 +3324,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3077,6 +3362,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3117,6 +3404,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3157,6 +3446,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3183,6 +3474,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3266,6 +3559,8 @@ paths:
           $ref: "#/components/responses/PurchaseConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3292,6 +3587,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3319,6 +3616,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3350,6 +3649,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3375,6 +3676,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3421,6 +3724,8 @@ paths:
           $ref: "#/components/responses/PurchaseConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3445,6 +3750,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/PurchaseConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3487,6 +3794,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3522,6 +3831,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/StockConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3554,6 +3865,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/StockConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3597,6 +3910,8 @@ paths:
           $ref: "#/components/responses/StockConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3636,6 +3951,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/StockConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3672,6 +3989,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/StockConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3714,6 +4033,8 @@ paths:
           $ref: "#/components/responses/StockConflict"
         "422":
           $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3736,6 +4057,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3770,6 +4093,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3798,6 +4123,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3837,6 +4164,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3873,6 +4202,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3909,6 +4240,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3948,6 +4281,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -3984,6 +4319,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4020,6 +4357,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4056,6 +4395,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4081,6 +4422,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
     put:
@@ -4114,6 +4457,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/ProductionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4136,6 +4481,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4167,6 +4514,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4195,6 +4544,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4510,6 +4861,8 @@ paths:
             text/html:
               schema:
                 type: string
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
 
   /auth/client/email-code:
     post:
@@ -4712,6 +5065,8 @@ paths:
                 $ref: "#/components/schemas/ClientProfile"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
           $ref: "#/components/responses/ClientServerFailure"
     put:
@@ -4741,6 +5096,40 @@ paths:
           $ref: "#/components/responses/ClientCrossOrigin"
         "409":
           $ref: "#/components/responses/ClientVersionConflict"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
+        "5XX":
+          $ref: "#/components/responses/ClientServerFailure"
+
+    delete:
+      tags: [me]
+      operationId: deleteClientAccount
+      summary: '"Excluir minha conta".'
+      description: |
+        Deletes the calling client account (ADR 0034). Every session of the
+        account ends, on every device. Its orders are unlinked from it in
+        every store, which keeps them, with "O cliente excluiu a conta" in
+        the order's history; the stores' customer records stay; tracking
+        links keep working. The answer clears the client refresh cookie with
+        the attributes it was set with. Sends `Origin`, like every client
+        account write.
+      x-unserved: "8.13"
+      security:
+        - clientBearer: []
+      responses:
+        "204":
+          description: The account is gone and the cookie cleared.
+          headers:
+            Set-Cookie:
+              description: The client refresh cookie, expired.
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/ClientUnauthenticated"
+        "403":
+          $ref: "#/components/responses/ClientCrossOrigin"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
           $ref: "#/components/responses/ClientServerFailure"
 
@@ -4769,6 +5158,8 @@ paths:
           $ref: "#/components/responses/ClientInvalid"
         "401":
           $ref: "#/components/responses/ClientUnauthenticated"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
           $ref: "#/components/responses/ClientServerFailure"
 
@@ -4793,6 +5184,8 @@ paths:
           $ref: "#/components/responses/ClientUnauthenticated"
         "404":
           $ref: "#/components/responses/ClientNotFound"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
         "5XX":
           $ref: "#/components/responses/ClientServerFailure"
 
@@ -4811,6 +5204,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4833,6 +5228,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4873,6 +5270,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4901,6 +5300,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4929,6 +5330,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4957,6 +5360,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -4987,6 +5392,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5051,6 +5458,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5079,6 +5488,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/PortalConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5107,6 +5518,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5129,6 +5542,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5151,6 +5566,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -5193,6 +5610,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/OrderConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -7685,6 +8104,155 @@ components:
         name:
           type: string
 
+    MyMembership:
+      type: object
+      additionalProperties: false
+      required: [storeId, storeName, role, notifyStoreOrders, version]
+      description: The caller's own membership in the selected store ("Minha conta").
+      properties:
+        storeId:
+          $ref: "#/components/schemas/Uuid"
+        storeName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        notifyStoreOrders:
+          type: boolean
+          description: '"Avisar quando chegar um pedido pela página da loja". On by default for the Dono only.'
+        version:
+          type: integer
+    StoreOrderNoticesInput:
+      type: object
+      additionalProperties: false
+      required: [storeOrders, version]
+      properties:
+        storeOrders:
+          type: boolean
+        version:
+          type: integer
+    AuditArea:
+      type: string
+      enum: [pedidos, clientes, catalogo, fornecedores, compras, estoque, producao, pagina_da_loja, equipe, configuracoes]
+    AuditActorKind:
+      type: string
+      description: |
+        Who acted: a staff `member`; the worker (`system`, "O sistema"); the
+        `store` page; a `client` account; or `anonymous`, a write with no one
+        signed in (an invitation accepted, a store created at sign-up).
+      enum: [member, system, store, client, anonymous]
+    AuditActor:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/AuditActorKind"
+        userId:
+          $ref: "#/components/schemas/Uuid"
+          description: With `member`.
+        name:
+          type: string
+          description: With `member`; "Ex-membro" when the name is unknown.
+    AuditSubjectKind:
+      type: string
+      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, stock_item, production_job, production_stages, storefront]
+    AuditSubject:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: What the write was about. The web builds the sentence from the kind, with its fixed article.
+      properties:
+        kind:
+          $ref: "#/components/schemas/AuditSubjectKind"
+        id:
+          type: string
+          description: The subject's id, when it has one the admin can open.
+        label:
+          type: string
+          description: Its name or number ("P-0231"); absent when the reader may not read it, so the kind's word is shown.
+    AuditValue:
+      description: A field's value; its `kind` says how to show it. Money is integer cents.
+      oneOf:
+        - type: string
+        - type: integer
+        - type: boolean
+        - type: array
+          items:
+            type: string
+        - type: "null"
+    AuditChange:
+      type: object
+      additionalProperties: false
+      required: [row, field, label, kind]
+      properties:
+        row:
+          type: string
+          enum: [insert, update, delete]
+          description: What happened to the row that holds the field.
+        part:
+          type: string
+          description: |
+            For a change to a child of the subject, whose it is, as the
+            design document words it ("Item {nome}", "Pagamento de R$ 300,00
+            (Pix)"). Absent for the subject's own fields.
+        field:
+          type: string
+          description: A stable key, for tests; show `label`.
+        label:
+          type: string
+          description: The field's pt-BR name.
+        kind:
+          type: string
+          enum: [text, money, date, datetime, number, bool, list]
+        from:
+          $ref: "#/components/schemas/AuditValue"
+          description: Absent on an insert.
+        to:
+          $ref: "#/components/schemas/AuditValue"
+          description: Absent on a delete.
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: With `money`.
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, at, actor, action, area, subject, changes]
+      properties:
+        id:
+          type: string
+          description: Stable across pages.
+        at:
+          type: string
+          format: date-time
+        actor:
+          $ref: "#/components/schemas/AuditActor"
+        action:
+          type: string
+          enum: [created, changed, deleted]
+        area:
+          $ref: "#/components/schemas/AuditArea"
+        subject:
+          $ref: "#/components/schemas/AuditSubject"
+        changes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/AuditChange"
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+
     OptionChoice:
       type: object
       additionalProperties: false
@@ -8509,7 +9077,7 @@ components:
           description: Absent on the last page.
     HistoryKind:
       type: string
-      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked]
+      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked, client_deleted]
     HistoryEntry:
       type: object
       required: [kind, at]
@@ -8543,6 +9111,15 @@ components:
         - `client_linked` (the client added the order to their account, `by`
           null) and `client_unlinked` (`by` the staff member) carry no
           account id, email or name.
+
+        Milestone 8 (ADR 0034):
+
+        - a `status` entry with no `by` is the system's: recording the sinal,
+          or "Liberar sem sinal", moved an order waiting for it to the next
+          status of its list ("O sistema moveu para {status}"). It follows
+          the `payment` or `released` entry of the same moment.
+        - `client_deleted` (no `by`): the client deleted their account, which
+          unlinked the order. It carries no account id, email or name.
       properties:
         kind:
           $ref: "#/components/schemas/HistoryKind"

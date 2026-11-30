@@ -151,6 +151,7 @@ type Subject struct{ Kind SubjectKind; ID string; Label string } // Label empty 
 type Change struct {
 	Table    string
 	Row      RowAction
+	Part     string // for a child row, whose it is: "Item {nome}", "Pagamento de R$ 300,00 (Pix)"; empty for the subject's own
 	Field    string
 	Label    string
 	Kind     FieldKind
