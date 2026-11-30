@@ -530,11 +530,16 @@ The rules are ADR 0034's table.
 func (l *RateLimits) ByPrincipal(read, write ratelimit.Rule) Middleware
 ```
 
-- **`ByIPOnRefusal(rule)`** wraps authn. It lets a request with a valid token through without counting. A request that authn refuses, for a missing, bad or expired token or the wrong audience, counts against the IP. Past the limit it answers `429` with `Retry-After` before authn runs. So signed-in staff are limited only by their principal, and a website or a stranger on the same NAT can't lock a shop out.
+- **`ByIPOnRefusal(rule, authn)`** wraps authn:
+  - It lets a request with a valid token through without counting.
+  - A request that authn refuses with `401`, for a missing, malformed, forged or wrong-audience token, counts against the IP. Past the limit the answer is `429` with `Retry-After` in place of the `401`.
+  - Authn runs on every request, past the limit too, because the `Limiter` can count but not peek. Each request past the limit costs one signature check, bounded by `MaxTokenLength`. A valid token still passes while a stranger has spent the IP's budget, so signed-in staff are limited only by their principal, and a website or a stranger on the same NAT can't lock a shop out.
+  - A genuine but expired token (`appidentity.ErrAccessTokenExpired`) is never counted and always gets its `401`: the web client refreshes only after a `401`. The verifier proves "genuine" by verifying the token again at a moment inside its own lifetime. Authn reports it to the middleware through the request's context. The exemption covers tokens expired up to 24 hours (`auth.ExpiredTokenWindow`); an older genuine token is an ordinary counted refusal.
+  - A refusal that is not a `401`, such as `503` for an unreadable denylist, is replayed as authn made it and not counted.
 - **The chains:**
   - admin: `ByIPOnRefusal(api-ip, Require(backoffice))` → `ByPrincipal(admin-read, admin-write)` → `activeStore` → handler;
   - `/me`: origin check on writes (first, as on `/auth`) → `ByIPOnRefusal(api-ip, RequireClient)` → `ByPrincipal(me-read, me-write)`;
-  - `/auth/switch-tenant`: `ByIP(api-ip)`, since it has no bearer;
+  - `/auth/switch-tenant`: `ByIP(switch-tenant)`, a rule of its own, since it has no bearer and must not share `api-ip`'s budget with a flood of junk tokens;
   - `/healthz` and `/readyz`: `ByIP(health)`;
   - store photos swap `store-page` for `store-photo`.
 - **The route table:**

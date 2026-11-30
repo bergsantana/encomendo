@@ -10,11 +10,11 @@ import (
 )
 
 // checkStoreOptions refuses store page handlers without what guards them: a
-// store route that ran without its Host resolution would serve no scope, and
-// one without its limits would serve unmetered (ADR 0021).
+// store route that ran without its Host resolution would serve no scope.
+// The rate limits are checked for every route by checkOptions (ADR 0034).
 func checkStoreOptions(h Handlers, opts RouterOptions) error {
-	if h.Store != nil && (opts.Storefront == nil || opts.RateLimits == nil || opts.Authn == nil || opts.ClientGuard == nil) {
-		return errors.New("router: the /api/v1/store routes need the store host middleware, the rate limits, authn and the client origin check")
+	if h.Store != nil && (opts.Storefront == nil || opts.Authn == nil || opts.ClientGuard == nil) {
+		return errors.New("router: the /api/v1/store routes need the store host middleware, authn and the client origin check")
 	}
 	if h.ClientOrders != nil && (opts.Authn == nil || h.Me == nil) {
 		return errors.New("router: the /api/v1/me/orders routes need authn and the /api/v1/me handlers they mount with")
@@ -52,7 +52,7 @@ func storeRoutes(s *handler.Store) []storeRoute {
 			pattern: "POST " + base + "/track/{token}/claim", rule: ratelimit.StoreTrackingByIP, suspended: true, bearer: true,
 			origin: true, handle: s.Claim,
 		},
-		{pattern: "GET " + base + "/photos/{photoId}", rule: ratelimit.StorePageByIP, handle: s.Photo},
+		{pattern: "GET " + base + "/photos/{photoId}", rule: ratelimit.StorePhotoByIP, handle: s.Photo},
 	}
 }
 
@@ -61,7 +61,7 @@ func storeRoutes(s *handler.Store) []storeRoute {
 // spend a visitor's budget; the per-IP limit before anything is read; then
 // the Host's store, which sets the store page scope and must run before the
 // client bearer is read, which leaves that scope as it is (ADR 0033).
-func mountStore(mux *http.ServeMux, s *handler.Store, opts RouterOptions) {
+func mountStore(routes *routeTable, s *handler.Store, opts RouterOptions) {
 	for _, rt := range storeRoutes(s) {
 		var mws []middleware.Middleware
 		if rt.origin {
@@ -76,9 +76,10 @@ func mountStore(mux *http.ServeMux, s *handler.Store, opts RouterOptions) {
 		if rt.bearer {
 			mws = append(mws, opts.Authn.OptionalClient())
 		}
-		mux.Handle(rt.pattern, middleware.Chain(rt.handle, mws...))
+		routes.handle(rt.pattern, []ratelimit.Rule{rt.rule}, rt.handle, mws...)
 	}
-	// The head fragment answers 200 with tags whatever the middleware says.
-	head := middleware.Chain(http.HandlerFunc(s.Head), opts.RateLimits.ByIP(ratelimit.StorePageByIP), opts.Storefront.Open())
-	mux.Handle("GET /api/v1/store/head", handler.HeadFallback(head))
+	// The head fragment answers 200 with tags whatever the middleware says,
+	// so its fallback wraps the limit and the store resolution.
+	routes.handle("GET /api/v1/store/head", []ratelimit.Rule{ratelimit.StorePageByIP}, http.HandlerFunc(s.Head),
+		handler.HeadFallback, opts.RateLimits.ByIP(ratelimit.StorePageByIP), opts.Storefront.Open())
 }
