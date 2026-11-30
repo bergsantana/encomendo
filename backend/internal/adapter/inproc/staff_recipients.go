@@ -34,7 +34,7 @@ func (a *StaffRecipients) StoreOrderAudience(ctx context.Context) (apporder.Audi
 	}
 	out := apporder.Audience{StoreName: aud.StoreName, Recipients: make([]apporder.Recipient, len(aud.Recipients))}
 	for i, r := range aud.Recipients {
-		out.Recipients[i] = apporder.Recipient{User: r.User, Name: r.Name, Email: r.Email}
+		out.Recipients[i] = apporder.Recipient{Email: r.Email}
 	}
 	return out, nil
 }

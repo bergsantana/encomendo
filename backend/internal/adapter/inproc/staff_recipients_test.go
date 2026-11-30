@@ -8,7 +8,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
-	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
 type tenancyNotices struct {
@@ -26,16 +25,15 @@ func TestStaffRecipients_MapsTheAudienceAndPassesErrorsThrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := shared.UserID{1}
 	port := inproc.NewStaffRecipients(tenancyNotices{aud: apptenancy.Audience{
-		StoreName: "Alta RPM", Recipients: []apptenancy.Recipient{{User: user, Name: "Dona", Email: email}},
+		StoreName: "Alta RPM", Recipients: []apptenancy.Recipient{{Email: email}},
 	}})
 	got, err := port.StoreOrderAudience(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.StoreName != "Alta RPM" || len(got.Recipients) != 1 ||
-		got.Recipients[0].User != user || got.Recipients[0].Name != "Dona" || got.Recipients[0].Email != email {
+		got.Recipients[0].Email != email {
 		t.Errorf("audience = %+v", got)
 	}
 

@@ -28,7 +28,7 @@ func staffNoticeText(f storeOrderFacts) (subject, body string) {
 	subject = "Novo pedido na página da loja: " + f.Number.String()
 	body = strings.Join([]string{
 		fmt.Sprintf("A %s recebeu o pedido %s pela página da loja.", oneLine(f.Store), f.Number),
-		fmt.Sprintf("%s · Total %s · Sinal a confirmar %s", itemsText(f.Lines), formatMoney(f.Total), formatMoney(f.Deposit)),
+		fmt.Sprintf("%s · Total %s · Sinal a confirmar %s", itemsText(f.Lines), f.Total.PtBR(), f.Deposit.PtBR()),
 		"Abrir o pedido: " + f.OrderURL,
 		"Você recebe este aviso porque ligou Avisos por e-mail em Minha conta. Para desligar: " + f.AccountURL,
 	}, "\n\n") + "\n"
@@ -47,27 +47,4 @@ func itemsText(n int) string {
 // never add a line to the email.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-// formatMoney writes an amount the Brazilian way: "R$ 1.234,56". Another
-// currency keeps its code in front.
-func formatMoney(m shared.Money) string {
-	cents := m.Cents()
-	sign := ""
-	if cents < 0 {
-		sign, cents = "-", -cents
-	}
-	whole := fmt.Sprintf("%d", cents/100)
-	var b strings.Builder
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			b.WriteByte('.')
-		}
-		b.WriteRune(r)
-	}
-	symbol := m.Currency()
-	if symbol == "BRL" {
-		symbol = "R$"
-	}
-	return fmt.Sprintf("%s%s %s,%02d", sign, symbol, b.String(), cents%100)
 }

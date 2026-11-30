@@ -3,15 +3,31 @@ package tenancy_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-func (h *harness) notices() *apptenancy.Notices {
-	return apptenancy.NewNotices(apptenancy.Deps{Tenants: h.store, Notices: h.store, Users: h.users, Tx: h.tx})
+func (h *harness) notices(t *testing.T) *apptenancy.Notices {
+	t.Helper()
+	n, err := apptenancy.NewNotices(apptenancy.Deps{Tenants: h.store, Notices: h.store, Users: h.users, Tx: h.tx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// emailsOf lists the addresses of an audience, in order.
+func emailsOf(a apptenancy.Audience) []string {
+	out := []string{}
+	for _, r := range a.Recipients {
+		out = append(out, r.Email.String())
+	}
+	return out
 }
 
 func systemOf(t *testing.T, tenant shared.TenantID) context.Context {
@@ -201,12 +217,11 @@ func TestStoreOrderAudience_OnlyMembersWithTheSwitchOn(t *testing.T) {
 	tm := h.team(t)
 	other, _ := h.newStore(t, "outra")
 
-	got, err := h.notices().StoreOrderAudience(systemOf(t, tm.store))
+	got, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.StoreName != "Loja altarpm" || len(got.Recipients) != 1 || got.Recipients[0].User != tm.owner ||
-		got.Recipients[0].Email.String() != "altarpm@ex.com" || got.Recipients[0].Name != "Dona altarpm" {
+	if got.StoreName != "Loja altarpm" || !slices.Equal(emailsOf(got), []string{"altarpm@ex.com"}) {
 		t.Fatalf("audience = %+v, want the owner only", got)
 	}
 
@@ -221,20 +236,16 @@ func TestStoreOrderAudience_OnlyMembersWithTheSwitchOn(t *testing.T) {
 	if _, err := h.svc.SetNotifications(tm.as(t, tm.owner, shared.RoleOwner), apptenancy.SetNotificationsInput{StoreOrders: false, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = h.notices().StoreOrderAudience(systemOf(t, tm.store))
+	got, err = h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var users []shared.UserID
-	for _, r := range got.Recipients {
-		users = append(users, r.User)
-	}
-	if len(users) != 2 || users[0] != tm.admin || users[1] != tm.viewer {
-		t.Errorf("recipients = %v, want the admin then the viewer (oldest first)", users)
+	if emails := emailsOf(got); !slices.Equal(emails, []string{"adm@ex.com", "vie@ex.com"}) {
+		t.Errorf("recipients = %v, want the admin then the viewer (oldest first)", emails)
 	}
 
 	// The other store's audience is its own owner, never this store's members.
-	if o, err := h.notices().StoreOrderAudience(systemOf(t, other)); err != nil || o.StoreName != "Loja outra" || len(o.Recipients) != 1 {
+	if o, err := h.notices(t).StoreOrderAudience(systemOf(t, other)); err != nil || o.StoreName != "Loja outra" || len(o.Recipients) != 1 {
 		t.Errorf("other store = %+v, %v", o, err)
 	}
 }
@@ -246,7 +257,7 @@ func TestStoreOrderAudience_NoRecipientsIsAnEmptyList(t *testing.T) {
 	if _, err := h.svc.SetNotifications(tm.as(t, tm.owner, shared.RoleOwner), apptenancy.SetNotificationsInput{StoreOrders: false, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := h.notices().StoreOrderAudience(systemOf(t, tm.store))
+	got, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
 	if err != nil || got.Recipients == nil || len(got.Recipients) != 0 {
 		t.Errorf("audience = %+v, %v; want a store name and no recipients", got, err)
 	}
@@ -262,9 +273,89 @@ func TestStoreOrderAudience_LeavesOutAnUnusableEmail(t *testing.T) {
 	if _, err := h.svc.SetNotifications(as(t, legacy, tm.store, shared.RoleAdmin), apptenancy.SetNotificationsInput{StoreOrders: true, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := h.notices().StoreOrderAudience(systemOf(t, tm.store))
-	if err != nil || len(got.Recipients) != 1 || got.Recipients[0].User != tm.owner {
+	got, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
+	if err != nil || !slices.Equal(emailsOf(got), []string{"altarpm@ex.com"}) {
 		t.Errorf("audience = %+v, %v; want the owner only", got, err)
+	}
+}
+
+func TestStoreOrderAudience_AMemberWhoWasRemovedIsGone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	if _, err := h.svc.SetNotifications(tm.as(t, tm.staff, shared.RoleStaff), apptenancy.SetNotificationsInput{StoreOrders: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.notices(t).StoreOrderAudience(systemOf(t, tm.store)); !slices.Contains(emailsOf(got), "sta@ex.com") {
+		t.Fatalf("before the removal: %v, want the staff member in", emailsOf(got))
+	}
+	if err := h.svc.RemoveMember(tm.as(t, tm.owner, shared.RoleOwner), tm.staff); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
+	if err != nil || !slices.Equal(emailsOf(got), []string{"altarpm@ex.com"}) {
+		t.Errorf("after the removal: %v, %v; want the owner only", emailsOf(got), err)
+	}
+}
+
+func TestStoreOrderAudience_APendingInvitationIsNotInIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	if _, err := h.svc.InviteMember(tm.as(t, tm.owner, shared.RoleOwner), apptenancy.InviteMemberInput{Email: "convidado@ex.com", Role: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
+	if err != nil || !slices.Equal(emailsOf(got), []string{"altarpm@ex.com"}) {
+		t.Errorf("audience = %v, %v; want the owner only", emailsOf(got), err)
+	}
+}
+
+func TestStoreOrderAudience_RefusesTheStorePageScope(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	page := appshared.WithScope(context.Background(), appshared.Scope{TenantID: tm.store, Store: true})
+	if _, err := h.notices(t).StoreOrderAudience(page); !errors.Is(err, shared.ErrUnauthenticated) {
+		t.Errorf("a store page with no caller: err = %v, want ErrUnauthenticated", err)
+	}
+	// A system principal on a store page scope keeps that scope, so the use
+	// case fails closed instead of reading with the page's rights.
+	p, err := shared.NewSystemPrincipal(tm.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.notices(t).StoreOrderAudience(authz.WithPrincipal(page, p)); !errors.Is(err, authz.ErrScopeMismatch) {
+		t.Errorf("a system principal on a store page: err = %v, want ErrScopeMismatch", err)
+	}
+}
+
+func TestNewNotices_RefusesAMissingPort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	good := apptenancy.Deps{Tenants: h.store, Notices: h.store, Users: h.users, Tx: h.tx}
+	for name, edit := range map[string]func(*apptenancy.Deps){
+		"no tenants": func(d *apptenancy.Deps) { d.Tenants = nil },
+		"no notices": func(d *apptenancy.Deps) { d.Notices = nil },
+		"no users":   func(d *apptenancy.Deps) { d.Users = nil },
+		"no tx":      func(d *apptenancy.Deps) { d.Tx = nil },
+	} {
+		d := good
+		edit(&d)
+		if _, err := apptenancy.NewNotices(d); err == nil {
+			t.Errorf("%s: Notices were made", name)
+		}
+	}
+}
+
+func TestSetNotifications_WithoutTheNoticesPortIsAnError(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	svc := apptenancy.NewService(apptenancy.Deps{Tenants: h.store, Members: h.store, Tx: h.tx})
+	_, err := svc.SetNotifications(tm.as(t, tm.staff, shared.RoleStaff), apptenancy.SetNotificationsInput{StoreOrders: true, Version: 1})
+	if err == nil {
+		t.Error("SetNotifications worked with no MemberNotices port")
 	}
 }
 
@@ -272,7 +363,7 @@ func TestStoreOrderAudience_SystemOnly(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	tm := h.team(t)
-	n := h.notices()
+	n := h.notices(t)
 	for name, ctx := range map[string]context.Context{
 		"an owner":  tm.as(t, tm.owner, shared.RoleOwner),
 		"an admin":  tm.as(t, tm.admin, shared.RoleAdmin),
@@ -292,12 +383,12 @@ func TestStoreOrderAudience_ReadFailuresPass(t *testing.T) {
 	h := newHarness(t)
 	tm := h.team(t)
 	h.store.Fail("NotifiedOfStoreOrders", errBoom)
-	if _, err := h.notices().StoreOrderAudience(systemOf(t, tm.store)); !errors.Is(err, errBoom) {
+	if _, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store)); !errors.Is(err, errBoom) {
 		t.Errorf("err = %v, want the read error", err)
 	}
 	h.store.Fail("NotifiedOfStoreOrders", nil)
 	h.users.Fail(errBoom)
-	if _, err := h.notices().StoreOrderAudience(systemOf(t, tm.store)); !errors.Is(err, errBoom) {
+	if _, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store)); !errors.Is(err, errBoom) {
 		t.Errorf("err = %v, want the directory error", err)
 	}
 }

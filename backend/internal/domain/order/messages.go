@@ -27,7 +27,7 @@ func TrackingMessage(f MessageFacts, link string) string {
 // cliente"), with its tracking link.
 func CreatedMessage(f MessageFacts, link string) string {
 	return fmt.Sprintf("Olá, %s! Aqui é da %s. Recebemos seu pedido %s, total %s. O sinal é %s. Acompanhe por este link: %s",
-		f.CustomerFirstName, f.Store, f.Number, formatMoney(f.Total), formatMoney(f.Deposit), link)
+		f.CustomerFirstName, f.Store, f.Number, f.Total.PtBR(), f.Deposit.PtBR(), link)
 }
 
 // DateChangedMessage warns the client that the delivery date changed. It
@@ -47,33 +47,10 @@ func DateChangedMessage(f MessageFacts) string {
 func ChangedMessage(f MessageFacts) string {
 	refund := ""
 	if f.Refund.Cents() > 0 {
-		refund = " Valor a devolver: " + formatMoney(f.Refund) + "."
+		refund = " Valor a devolver: " + f.Refund.PtBR() + "."
 	}
 	return fmt.Sprintf("Olá, %s! Aqui é da %s. Como combinamos, seu pedido %s foi alterado. Novo total: %s. Entrega prevista: %s.%s Qualquer dúvida, é só responder esta mensagem.",
-		f.CustomerFirstName, f.Store, f.Number, formatMoney(f.Total), formatDate(f.NewDate), refund)
-}
-
-// formatMoney writes an amount the Brazilian way: "R$ 1.234,56". Other
-// currencies keep their code in front.
-func formatMoney(m shared.Money) string {
-	cents := m.Cents()
-	sign := ""
-	if cents < 0 {
-		sign, cents = "-", -cents
-	}
-	whole := fmt.Sprintf("%d", cents/100)
-	var b strings.Builder
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			b.WriteByte('.')
-		}
-		b.WriteRune(r)
-	}
-	symbol := m.Currency()
-	if symbol == "BRL" {
-		symbol = "R$"
-	}
-	return fmt.Sprintf("%s%s %s,%02d", sign, symbol, b.String(), cents%100)
+		f.CustomerFirstName, f.Store, f.Number, f.Total.PtBR(), formatDate(f.NewDate), refund)
 }
 
 // formatDate writes a day as "dd/mm/aaaa".

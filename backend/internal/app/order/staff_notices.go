@@ -28,12 +28,9 @@ type Audience struct {
 	Recipients []Recipient
 }
 
-// Recipient is one member who gets staff notices.
-type Recipient struct {
-	User  shared.UserID
-	Name  string
-	Email identity.Email
-}
+// Recipient is one member who gets staff notices. Only the address crosses
+// the port: the notice names no one.
+type Recipient struct{ Email identity.Email }
 
 // StaffMailer sends staff notices (adapter/notify, step 8.11).
 type StaffMailer interface {
@@ -130,36 +127,44 @@ func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) 
 		return err
 	}
 	var (
-		notice  storeOrderFacts
-		members Audience
-		send    bool
+		facts    storeOrderFacts
+		audience Audience
+		found    bool
 	)
 	// The reads share one transaction; the emails go out after it, so no
 	// connection waits on a mail server.
 	err = n.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		o, found, err := n.storeOrder(ctx, by.TenantID(), id)
-		if err != nil || !found {
-			return err
-		}
-		if members, err = n.d.Audience.StoreOrderAudience(ctx); err != nil {
-			return fmt.Errorf("audience of the store order notice: %w", err)
-		}
-		if notice, err = n.facts(o, members.StoreName); err != nil {
-			return err
-		}
-		send = true
-		return nil
+		var err error
+		facts, audience, found, err = n.read(ctx, by.TenantID(), id)
+		return err
 	})
-	if err != nil || !send {
+	if err != nil || !found {
 		return err
 	}
-	subject, body := staffNoticeText(notice)
-	for _, r := range members.Recipients {
+	subject, body := staffNoticeText(facts)
+	for _, r := range audience.Recipients {
 		if err := n.d.Mail.SendStoreOrderNotice(ctx, StoreOrderNotice{To: r.Email, Subject: subject, Body: body}); err != nil {
 			return fmt.Errorf("send the store order notice of %s: %w", id, err)
 		}
 	}
 	return nil
+}
+
+// read gathers what the email needs: the order's facts and the audience.
+// found is false when the order is gone or is not from the store page, and
+// nothing else is read then.
+func (n *StaffNotices) read(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (facts storeOrderFacts, audience Audience, found bool, err error) {
+	o, found, err := n.storeOrder(ctx, tenant, id)
+	if err != nil || !found {
+		return storeOrderFacts{}, Audience{}, false, err
+	}
+	if audience, err = n.d.Audience.StoreOrderAudience(ctx); err != nil {
+		return storeOrderFacts{}, Audience{}, false, fmt.Errorf("audience of the store order notice: %w", err)
+	}
+	if facts, err = n.facts(o, audience.StoreName); err != nil {
+		return storeOrderFacts{}, Audience{}, false, err
+	}
+	return facts, audience, true, nil
 }
 
 // storeOrder reads the order and reports whether it is one a notice is

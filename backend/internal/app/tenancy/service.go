@@ -15,8 +15,9 @@ import (
 type Deps struct {
 	Tenants Tenants
 	Members Members
-	// Notices stores the members' email switch. It is required by Mine,
-	// SetNotifications and Notices, and by nothing else.
+	// Notices stores the members' email switch. Only SetNotifications and
+	// NewNotices use it; SetNotifications returns an error while it is nil,
+	// and NewNotices refuses it.
 	Notices     MemberNotices
 	Invitations Invitations
 	Users       UserDirectory

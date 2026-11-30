@@ -2,6 +2,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -10,6 +11,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
 )
+
+// errNoNotices means the Service was built without Deps.Notices, a wiring
+// bug that must not become a nil dereference in a request.
+var errNoNotices = errors.New("tenancy: the service has no MemberNotices port (Deps.Notices)")
 
 // Mine returns the caller's own membership in the selected store, with the
 // store's name and the state of "Avisos por e-mail". Any staff role may call
@@ -63,9 +68,15 @@ func (s *Service) SetNotifications(ctx context.Context, in SetNotificationsInput
 	if !by.HasTenant() {
 		return MyMembershipView{}, authz.ErrTenantRequired
 	}
+	if s.notices == nil {
+		return MyMembershipView{}, errNoNotices
+	}
+	// A plain read, not LockMembershipOf: two submits from one member would
+	// each hold the share lock and then wait on the other's update. The
+	// version predicate of UpdateStoreOrderNotices is the optimistic lock.
 	var view MyMembershipView
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
-		m, err := s.members.LockMembershipOf(ctx, by.TenantID(), by.UserID())
+		m, err := s.members.MembershipOf(ctx, by.TenantID(), by.UserID())
 		if err != nil {
 			return fmt.Errorf("read the caller's membership: %w", err)
 		}
@@ -91,12 +102,9 @@ type Audience struct {
 	Recipients []Recipient
 }
 
-// Recipient is one member who gets staff notices.
-type Recipient struct {
-	User  shared.UserID
-	Name  string
-	Email identity.Email
-}
+// Recipient is one member who gets staff notices. Only the address leaves
+// tenancy: the notice names no one.
+type Recipient struct{ Email identity.Email }
 
 // Notices answers the order context's question "who gets the store page
 // order email?" (adapter/inproc maps it to order's StaffRecipients port).
@@ -107,9 +115,20 @@ type Notices struct {
 	tx      appshared.TxManager
 }
 
-// NewNotices returns Notices over d's Tenants, Notices, Users and Tx.
-func NewNotices(d Deps) *Notices {
-	return &Notices{tenants: d.Tenants, notices: d.Notices, users: d.Users, tx: d.Tx}
+// NewNotices returns Notices over d's Tenants, Notices, Users and Tx, or an
+// error naming the first of them that is missing.
+func NewNotices(d Deps) (*Notices, error) {
+	switch {
+	case d.Tenants == nil:
+		return nil, errors.New("tenancy notices: Tenants is required")
+	case d.Notices == nil:
+		return nil, errors.New("tenancy notices: Notices is required")
+	case d.Users == nil:
+		return nil, errors.New("tenancy notices: Users is required")
+	case d.Tx == nil:
+		return nil, errors.New("tenancy notices: Tx is required")
+	}
+	return &Notices{tenants: d.Tenants, notices: d.Notices, users: d.Users, tx: d.Tx}, nil
 }
 
 // StoreOrderAudience returns the name of the store of the system scope and
@@ -169,7 +188,7 @@ func (n *Notices) recipients(ctx context.Context, ms []*tenancy.Membership) ([]R
 		if err != nil {
 			continue
 		}
-		out = append(out, Recipient{User: m.UserID(), Name: u.Name, Email: email})
+		out = append(out, Recipient{Email: email})
 	}
 	return out, nil
 }

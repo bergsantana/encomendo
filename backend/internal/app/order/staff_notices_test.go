@@ -25,13 +25,13 @@ type noticeKit struct {
 	mail       *fake.StaffMail
 }
 
-func recipient(t *testing.T, h *harness, name, email string) apporder.Recipient {
+func recipient(t *testing.T, email string) apporder.Recipient {
 	t.Helper()
 	e, err := identity.ParseEmail(email)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apporder.Recipient{User: shared.UserID(h.ids.NewID()), Name: name, Email: e}
+	return apporder.Recipient{Email: e}
 }
 
 func (h *harness) noticeKit(t *testing.T, rs ...apporder.Recipient) noticeKit {
@@ -92,7 +92,7 @@ func TestStoreOrderPlaced_SystemOnly(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	_, id := h.place(h.page(), t, nil)
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	for name, ctx := range map[string]context.Context{
 		"an owner":   h.owner(t),
 		"a store":    h.page(),
@@ -115,7 +115,7 @@ func TestStoreOrderPlaced_SkipsWhatIsNotAStorePageOrder(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	admin := h.create(h.staff(t), t, nil).Order
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 
 	if err := k.svc.StoreOrderPlaced(h.system(t), admin.ID); err != nil {
 		t.Errorf("an admin order: %v", err)
@@ -132,7 +132,7 @@ func TestStoreOrderPlaced_AnotherStoresOrderIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	_, id := h.place(h.page(), t, nil)
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	p, err := shared.NewSystemPrincipal(shared.TenantID(h.ids.NewID()))
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestStoreOrderPlaced_OneEmailPerOptedInMember(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	v, id := h.place(h.page(), t, nil)
-	dona, ana := recipient(t, h, "Dona", "dona@alta.com"), recipient(t, h, "Ana", "ana@alta.com")
+	dona, ana := recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com")
 	k := h.noticeKit(t, dona, ana)
 
 	if err := k.svc.StoreOrderPlaced(h.system(t), id); err != nil {
@@ -180,7 +180,7 @@ func TestStoreOrderPlaced_CountsItemsLikeTheCart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	if err := k.svc.StoreOrderPlaced(h.system(t), h.orderNumbered(t, v.Number)); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestStoreOrderPlaced_AFailedEmailReturnsTheErrorForTheRelayToRetry(t *testi
 	h := storeHarness(t)
 	_, id := h.place(h.page(), t, nil)
 	k := h.noticeKit(t,
-		recipient(t, h, "Dona", "dona@alta.com"), recipient(t, h, "Ana", "ana@alta.com"), recipient(t, h, "Beto", "beto@alta.com"))
+		recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com"), recipient(t, "beto@alta.com"))
 	k.mail.FailAt(2, errMailDown)
 
 	err := k.svc.StoreOrderPlaced(h.system(t), id)
@@ -229,7 +229,7 @@ func TestStoreOrderPlaced_ReadFailuresReturnTheError(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	_, id := h.place(h.page(), t, nil)
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 
 	k.recipients.Fail(errMailDown)
 	if err := k.svc.StoreOrderPlaced(h.system(t), id); !errors.Is(err, errMailDown) {
@@ -260,7 +260,7 @@ func TestStoreOrderPlaced_TheTextHasNoClientData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := h.noticeKit(t, recipient(t, h, "Dona", "dona@alta.com"))
+	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	if err := k.svc.StoreOrderPlaced(h.system(t), h.orderNumbered(t, v.Number)); err != nil {
 		t.Fatal(err)
 	}
