@@ -13,6 +13,8 @@ Docker Compose for development and production. Decision: `docs/adr/0007-compose-
 | `web/test/run.sh`, `caddy/test/run.sh` | Docker-only checks of nginx (SSI head, Referrer-Policy, CSP, log masks) and of Caddy (module, Caddyfile, log filter). |
 | `caddy/Caddyfile` | TLS and reverse proxy in production: the admin and API hosts, and the store pages' wildcard. |
 | `postgres/` | `init.sql` (dev roles), `init-prod.sh` (prod roles from env), `database.sqlinc` (shared grants). |
+| `postgres/Dockerfile` | Production Postgres: Debian 17 plus WAL-G, with WAL archiving on (`postgresql.backup.conf`), and the `backup` sidecar's scripts. Published by `release.yml` as `{IMAGE_REPO}/postgres`. |
+| `docker-compose.backup.yml` | Overlay for `scripts/backup-drill.sh` only: the same two backup services against Silo, plus a scratch server to restore into. |
 | `prod.env.example` | Template for `deploy/.env.prod`. |
 
 ## Development
@@ -46,7 +48,7 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up 
 `up` runs the `migrate` service first; the API starts only after it succeeds. `make prod-config` checks the file against your env file.
 
 - The Postgres roles are created from the env file only when the data volume is empty. Changing a password later means `ALTER ROLE` by hand and updating the env file.
-- Backups are not set up yet (milestone 8: backup and restore drill).
+- Backups: set up once, before the first real data: see "Backups" below. `up` refuses to start without the backup variables and the key file.
 - An existing database needs the worker's role created once by hand, before the release with migration `0019_worker`: see below.
 - Store pages on `{slug}.encomendo.com.br` need the Cloudflare token, the wildcard DNS record and the Google client: see "Store pages" below, and set them up before the release that carries milestone 7.
 
@@ -65,6 +67,21 @@ A store's page lives at `{slug}.{BASE_DOMAIN}`, and `conta.{BASE_DOMAIN}` is the
 On the stack, `https://x.{BASE_DOMAIN}` for any `x` reaches nginx's store app (an unknown store shows its not-found page); `/auth/client/*` on the bare domain is `404` from Caddy; admin, API and their certificates are unchanged. Caddy writes no access log; nginx's access log keeps no query string, no tracking token and no Referer, and Caddy's error log is masked the same way.
 
 Checks: `deploy/web/test/run.sh` and `deploy/caddy/test/run.sh` (docker only; the first builds the web image, which takes a few minutes).
+
+### Backups
+
+Postgres archives its WAL continuously, and the `backup` sidecar takes a base backup every night at 03:30 (America/Sao_Paulo), both with WAL-G into the R2 bucket `encomendo-backups`, encrypted with a key that only exists as a file. That restores the database to any minute of the last 14 days. The full guide, with the production steps in order, the key's custody, the alerts and the measured drill, is `docs/operations/backup-restore.md`. In short:
+
+- `deploy/.env.prod` gets `BACKUP_S3_PREFIX`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY`, `BACKUP_SECRET_KEY`, `ENCOMENDO_BACKUP_PASSWORD` and `WALG_KEY_FILE` (see `prod.env.example`). The backup token is its own, scoped to that one bucket; the photos' token cannot reach it.
+- The key file is made once with `openssl rand -hex 32`, owned by uid 999 (the `postgres` user in the image) with mode 0400, and a second copy is kept away from this host. Without it no backup can be read.
+- The bucket needs a 14-day bucket lock and a 15-day lifecycle rule. They are the only retention: nothing in this repository deletes a backup, so the token that writes them cannot erase them.
+- `scripts/backup-status.sh` exits 1 when the last base backup is older than 26 hours or WAL has waited more than 15 minutes to be archived. Run it from cron on the host.
+- `scripts/backup-drill.sh` proves the whole chain on a throwaway local stack, and is run again on the host before launch.
+- The sidecar runs as the role `encomendo_backup` (no superuser, no replication, no table). `init-prod.sh` creates it on a new volume; an existing database needs the role created once, with the SQL in the guide.
+
+**The image moved from Alpine to Debian**, because WAL-G's binary does not run on Alpine's musl (the reason is in `deploy/postgres/Dockerfile`). A data volume made by the old `postgres:17-alpine` image needs two things before the first start of the new image, both in the guide: the files' owner changes from uid 70 to 999, and every index is rebuilt (`REINDEX DATABASE encomendo`), because Alpine's musl and Debian's glibc sort text differently. A new volume needs neither.
+
+**Upgrading the Postgres image's ICU** (a new base image digest) can change how `encomendo_ptbr`, the pt-BR collation that a later migration adds, sorts. After such an upgrade, run `REINDEX DATABASE encomendo` and then `ALTER COLLATION encomendo_ptbr REFRESH VERSION` as `encomendo_owner`, or Postgres warns about a collation version mismatch and indexes on names can be wrong. Bump the digest, run `scripts/backup-drill.sh`, then do these.
 
 ### The worker's database role
 
