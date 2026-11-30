@@ -13,8 +13,11 @@ import (
 
 // Deps are the Service's and the Lookup's ports. Every one is required.
 type Deps struct {
-	Tenants     Tenants
-	Members     Members
+	Tenants Tenants
+	Members Members
+	// Notices stores the members' email switch. It is required by Mine,
+	// SetNotifications and Notices, and by nothing else.
+	Notices     MemberNotices
 	Invitations Invitations
 	Users       UserDirectory
 	Workflows   WorkflowPresets
@@ -33,6 +36,7 @@ type Deps struct {
 type Service struct {
 	tenants     Tenants
 	members     Members
+	notices     MemberNotices
 	invitations Invitations
 	users       UserDirectory
 	workflows   WorkflowPresets
@@ -48,7 +52,7 @@ type Service struct {
 // NewService returns a Service over d.
 func NewService(d Deps) *Service {
 	return &Service{
-		tenants: d.Tenants, members: d.Members, invitations: d.Invitations,
+		tenants: d.Tenants, members: d.Members, notices: d.Notices, invitations: d.Invitations,
 		users: d.Users, workflows: d.Workflows, mailer: d.Mailer,
 		tx: d.Tx, clock: d.Clock, ids: d.IDs, secrets: d.Secrets, events: d.Events,
 		slugs: d.Slugs,
