@@ -38,6 +38,8 @@ export const useLoginStore = defineStore('login', () => {
   const formError = ref<string | null>(null)
   /** notice explains why a code was sent, when the client did not ask for it by e-mail. */
   const notice = ref<string | null>(null)
+  /** accountDeleted says the client just deleted their account, so Entrar greets them with "Sua conta foi excluída." */
+  const accountDeleted = ref(false)
   const busy = ref(false)
   const resendIn = ref(0)
   /** googleLink is the single-use token a `google_needs_email_code` answer sent; it goes back with the code. */
@@ -100,6 +102,7 @@ export const useLoginStore = defineStore('login', () => {
     email.value = email.value.trim()
     code.value = ''
     notice.value = null
+    accountDeleted.value = false
     step.value = 'code'
     startCountdown()
   }
@@ -227,10 +230,16 @@ export const useLoginStore = defineStore('login', () => {
     code.value = ''
     clearErrors()
     notice.value = null
+    accountDeleted.value = false
     googleLink.value = undefined
     nonce.value = null
     googleReady.value = true
     busy.value = false
+  }
+
+  /** showAccountDeleted makes Entrar say the account is gone; call it after `reset`, which clears it. */
+  function showAccountDeleted(): void {
+    accountDeleted.value = true
   }
 
   /** dispose stops the resend countdown when the screen goes away. */
@@ -246,6 +255,7 @@ export const useLoginStore = defineStore('login', () => {
     codeError,
     formError,
     notice,
+    accountDeleted,
     busy,
     resendIn,
     resendLabel,
@@ -259,6 +269,7 @@ export const useLoginStore = defineStore('login', () => {
     prepareGoogle,
     loginWithGoogle,
     googleUnavailable,
+    showAccountDeleted,
     reset,
     dispose,
   }

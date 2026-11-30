@@ -37,3 +37,12 @@ export function listClientOrders(client: HttpClient, page: PageRequest = {}): Pr
 export function getClientOrder(client: HttpClient, orderId: string): Promise<StoreTracking> {
   return client.get<StoreTracking>(`${me}/orders/${encodeURIComponent(orderId)}`)
 }
+
+/**
+ * deleteClientAccount calls DELETE /api/v1/me ("Excluir minha conta"). Every
+ * session of the account ends and the server clears the client cookie; the
+ * orders stay in their stores, unlinked, and tracking links keep working.
+ */
+export async function deleteClientAccount(client: HttpClient): Promise<void> {
+  await client.delete<unknown>(me)
+}

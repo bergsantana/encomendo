@@ -1,4 +1,4 @@
-import { ApiError, type ClientProfile, type ClientSession, claimStoreOrder, logoutClient } from '@encomendo/api'
+import { ApiError, type ClientProfile, type ClientSession, claimStoreOrder, deleteClientAccount, logoutClient } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
@@ -104,6 +104,25 @@ export const useClientStore = defineStore('client', () => {
   }
 
   /**
+   * deleteAccount is "Excluir minha conta": the server ends every session of
+   * the account and unlinks its orders (they stay in their stores), then this
+   * page drops the session too. It returns an error sentence when the account
+   * was not deleted, for the dialog to show; the client stays signed in then.
+   */
+  async function deleteAccount(): Promise<string | null> {
+    try {
+      await deleteClientAccount(api)
+    } catch {
+      // A refused refresh may have dropped the session meanwhile: the holder says.
+      sync()
+      return 'Não foi possível excluir a conta. Tente de novo.'
+    }
+    clientSession.clear()
+    sync()
+    return null
+  }
+
+  /**
    * claimOrder adds the order of a tracking token to the signed-in account.
    * The token is only ever sent to the claim route; it is never kept.
    */
@@ -131,5 +150,5 @@ export const useClientStore = defineStore('client', () => {
     return signedIn.value ? claimOrder(token) : null
   }
 
-  return { session, profile, restored, restoreFailed, signedIn, emails, sync, ensureRestored, retryRestore, signIn, setProfile, signOut, claimOrder, claimAfterSignIn }
+  return { session, profile, restored, restoreFailed, signedIn, emails, sync, ensureRestored, retryRestore, signIn, setProfile, signOut, deleteAccount, claimOrder, claimAfterSignIn }
 })

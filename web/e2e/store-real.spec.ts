@@ -54,7 +54,7 @@ test.describe('the store page against the real stack', () => {
     await shop.getByRole('button', { name: `Trocar ${swap.swappable}` }).click()
     const sheet = shop.getByRole('dialog', { name: /^Trocar / })
     await expect(sheet).toContainText('+ R$ 110,00')
-    await expect(sheet).toContainText(/Com esta troca o kit passa a custar a soma das \S+: R\$\s910,00\./)
+    await expect(sheet).toContainText(/Com esta troca o kit perde o desconto e passa a custar R\$\s910,00\./)
     await sheet.getByRole('button', { name: `Usar esta (${swap.instead})` }).click()
     await expect(shop.getByText(`1× ${swap.instead}`)).toBeVisible()
     await shop.getByRole('button', { name: 'Adicionar ao pedido' }).click()

@@ -190,7 +190,7 @@ describe('the kit', () => {
     const sheet = wrapper.get('[role="dialog"]')
     expect(say(sheet)).toContain('+ R$ 120,00')
     expect(say(sheet)).toContain('Pronto em até 14 dias')
-    expect(say(sheet)).toContain('Com esta troca o kit passa a custar a soma das peças: R$ 1.020,00.')
+    expect(say(sheet)).toContain('Com esta troca o kit perde o desconto e passa a custar R$ 1.020,00.')
 
     await sheet.findAll('button').find((candidate) => candidate.text() === 'Usar esta')?.trigger('click')
     await settle()
