@@ -111,13 +111,14 @@ This is where things stand:
 - **The labels are pt-BR strings in the backend,** like the supplier message and the problem titles. That keeps one source. They use no niche word.
 - **Subject labels that aren't in the rows** (an order's number for a payment, an item's name for an order item) are read in the reader's own staff transaction, through each context's read use case with its normal permission. When the reader lacks the permission, the subject's generic word is shown. They are never read in a system scope from the API, because only `cmd/worker` makes system principals and the staff-only tables refuse a system scope anyway.
 - **RLS stays `staff_read`.** As with `item_costs`, the owner-only rule lives in the app layer, because RLS doesn't know roles. `audit:read` is held by `owner` and `admin`.
-- **New triggers** on `item_costs`, `suppliers`, `supplier_items`, `supplier_orders`, `purchase_lines`, `purchase_line_costs`, `receipts`, `stock_items`, `stock_movements`, `production_jobs` and `production_stages`.
+- **New triggers** on `item_costs`, `suppliers`, `supplier_items`, `supplier_orders`, `purchase_lines`, `purchase_line_costs`, `stock_items`, `stock_movements`, `production_jobs` and `production_stages`.
 - **The cost columns** include `item_costs.cost_cents`, `supplier_items.cost_cents` and `purchase_line_costs.paid_cost_cents`, which is the price paid.
-- **A schema-driven test** fails when any column of an audited table whose name contains `cost`, `paid` or `margin` isn't catalogued as a cost. So a new cost column can't slip through.
+- **A schema-driven test** fails when any column of an audited table whose name contains `cost`, `paid` or `margin` (`safety_margin`, a number of days, excepted) isn't catalogued as a cost. So a new cost column can't slip through.
 - **Still not audited:**
   - `order_item_sourcing`, a snapshot already shown by the order;
   - `order_messages`, which is itself a log;
   - `stock_reservations`, which is derived;
+  - `receipts`, which hold only who received and when: the purchase lines they move carry the change;
   - `photos` and `receipt_photos`, which are keys only;
   - `idempotency_keys`.
 - **The purge** is `app/audit.Purge`, run nightly by the worker in each store's system scope. A `DELETE` policy, paired with a `SELECT` policy for the system scope (a delete reads first, and `staff_read` needs a user), lets it remove only rows older than 12 months.
