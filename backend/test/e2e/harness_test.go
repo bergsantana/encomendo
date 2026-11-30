@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -218,10 +219,21 @@ var linkToken = regexp.MustCompile(`/convite#token=([A-Za-z0-9_-]+)`)
 // returns the token in its link.
 func invitationLink(t *testing.T, to string) string {
 	t.Helper()
+	return waitForMatch(t, to, linkToken, "invitation email")
+}
+
+// waitForMatch polls Mailpit for up to 15 seconds until an email to the
+// address holds a match of re, and returns the match's first group. It is
+// the one way the suite reads codes and links out of mail. A match listed
+// in skip is an earlier code the caller already used.
+func waitForMatch(t *testing.T, to string, re *regexp.Regexp, what string, skip ...string) string {
+	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if token := findInvitation(t, to); token != "" {
-			return token
+		for _, m := range mailsTo(t, to) {
+			if match := re.FindStringSubmatch(m.Text); match != nil && !slices.Contains(skip, match[1]) {
+				return match[1]
+			}
 		}
 		select {
 		case <-t.Context().Done():
@@ -229,23 +241,7 @@ func invitationLink(t *testing.T, to string) string {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	t.Fatalf("no invitation email for %s in Mailpit", to)
-	return ""
-}
-
-func findInvitation(t *testing.T, to string) string {
-	t.Helper()
-	var list struct {
-		Messages []struct{ ID string } `json:"messages"`
-	}
-	getJSON(t, mailpitURL+"/api/v1/search?query="+strings.ReplaceAll("to:"+to, "@", "%40"), &list)
-	for _, m := range list.Messages {
-		var msg struct{ Text string }
-		getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &msg)
-		if match := linkToken.FindStringSubmatch(msg.Text); match != nil {
-			return match[1]
-		}
-	}
+	t.Fatalf("no %s for %s in Mailpit", what, to)
 	return ""
 }
 
@@ -329,8 +325,9 @@ func waitForMail(t *testing.T, to, subject string) mailMessage {
 
 // waitOutboxRelayed polls until the store has no outbox event left for the
 // relay, so an email that has not arrived by then never will: the proof
-// behind "this member got no email". It reads as the database superuser, as
-// suspend does.
+// behind "this member got no email". It reads as the database superuser
+// because outbox_events is under row level security that only the relay's
+// system scope passes, and the API gives no way to read it.
 func waitOutboxRelayed(t *testing.T, store string) {
 	t.Helper()
 	db, err := sql.Open("pgx", platformDBURL)
@@ -358,19 +355,74 @@ func waitOutboxRelayed(t *testing.T, store string) {
 	t.Fatalf("store %s still has outbox events for the relay after 30s: is the worker running?", store)
 }
 
-// internalKeys are what no store page, tracking or client area answer may
-// hold: suppliers, costs, margins and "Pode atrasar" (CLAUDE.md rule 7).
-// They are matched as JSON keys or words, case-sensitive, so a catalog word
-// such as "Costura" does not trip them.
-var internalKeys = []string{`"cost`, `"supplier`, `"margin`, `"safetyMargin`, `"leadDays`, `"expected`, `"alert`, "at_risk", "Pode atrasar", "Atrasada"}
+// internalWords are the words no key of a store page, tracking or client
+// area answer may contain, in any case: suppliers, costs, margins and
+// "Pode atrasar" (CLAUDE.md rule 7), and the staff-only dates and notes
+// next to them. Every schema those routes use was checked against them: no
+// client key holds one (the keys are in internal/adapter/http/handler/dto,
+// store_responses.go and client.go, and the schemas in openapi.yaml).
+var internalWords = []string{
+	"cost", "supplier", "margin", "alert", "risk", "arrival", "forecast", "customer", "tenant",
+	"lead", "expected", "stage", "checknote",
+}
 
-// assertNoInternal fails t when the raw answer of what holds an internal
-// field, or one of the extra words (a supplier's name, say).
+// internalValues are alert kinds, banned as whole string values: a
+// substring test would trip over "template" and the like.
+var internalValues = []string{"at_risk", "late"}
+
+// internalPhrases are what the client never reads, anywhere in the text.
+var internalPhrases = []string{"Pode atrasar", "Atrasada"}
+
+// assertNoInternal decodes the raw answer of what and fails t when any key
+// at any depth holds an internal word, when a string value is an alert
+// kind, when a phrase of "Pode atrasar" appears, or when the raw answer
+// holds one of the extra words (an id or a name only staff know).
 func assertNoInternal(t *testing.T, what string, raw []byte, extra ...string) {
 	t.Helper()
-	for _, secret := range append(append([]string{}, internalKeys...), extra...) {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Errorf("%s is not JSON: %v: %s", what, err, raw)
+		return
+	}
+	walkInternal(t, what, "$", doc)
+	for _, secret := range append(append([]string{}, internalPhrases...), extra...) {
 		if strings.Contains(string(raw), secret) {
 			t.Errorf("%s holds %q: %s", what, secret, raw)
 		}
 	}
+}
+
+func walkInternal(t *testing.T, what, path string, node any) {
+	t.Helper()
+	switch n := node.(type) {
+	case map[string]any:
+		for key, child := range n {
+			for _, word := range internalWords {
+				if strings.Contains(strings.ToLower(key), word) {
+					t.Errorf("%s has the key %s.%s, which holds %q", what, path, key, word)
+				}
+			}
+			walkInternal(t, what, path+"."+key, child)
+		}
+	case []any:
+		for i, child := range n {
+			walkInternal(t, what, fmt.Sprintf("%s[%d]", path, i), child)
+		}
+	case string:
+		for _, value := range internalValues {
+			if n == value {
+				t.Errorf("%s has the value %q at %s", what, n, path)
+			}
+		}
+	}
+}
+
+// rawOf encodes an answer's body again, to check it as bytes.
+func rawOf(t *testing.T, a answer) []byte {
+	t.Helper()
+	raw, err := json.Marshal(a.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

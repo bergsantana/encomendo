@@ -3,7 +3,6 @@
 package e2e_test
 
 import (
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -239,12 +238,8 @@ func TestOrders_ChangingTheDateOnlyMakesALink(t *testing.T) {
 	if !sawDate {
 		t.Errorf("history %v has no date change", history.Body["items"])
 	}
-	var mail struct {
-		Messages []struct{ ID string } `json:"messages"`
-	}
-	getJSON(t, mailpitURL+"/api/v1/search?query="+url.QueryEscape("to:"+s.email), &mail)
-	if len(mail.Messages) != 0 {
-		t.Errorf("the customer got %d emails, want none: nothing is sent automatically", len(mail.Messages))
+	if mails := mailsTo(t, s.email); len(mails) != 0 {
+		t.Errorf("the customer got %d emails, want none: nothing is sent automatically", len(mails))
 	}
 }
 

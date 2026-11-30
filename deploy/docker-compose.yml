@@ -129,7 +129,7 @@ services:
       WORKER_INTERVAL: ${WORKER_INTERVAL:-1h}
       # The outbox relay (ADR 0034): the staff email of store page orders.
       APP_ENV: development
-      OUTBOX_INTERVAL: ${OUTBOX_INTERVAL:-5s} # 5s is the relay's floor; the e2e tests wait on it. Production (docker-compose.prod.yml) sets its own.
+      OUTBOX_INTERVAL: ${OUTBOX_INTERVAL:-5s} # 5s is the relay's floor; the e2e tests wait on it. Production (docker-compose.prod.yml) does not set it and keeps the 30s code default.
       ADMIN_ORIGIN: http://admin.localhost:${WEB_PORT:-8080}
       SMTP_ADDR: mailpit:1025
       SMTP_FROM: nao-responda@encomendo.localhost
