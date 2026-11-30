@@ -179,8 +179,9 @@ func TestSystemOrStaffPolicies(t *testing.T) {
 }
 
 // TestPlatformPolicies pins the platform role's store list (security review
-// of 6.1, M4): exactly three SELECT policies for encomendo_platform alone,
-// and no other policy names that role.
+// of 6.1, M4): one SELECT policy per table it reads, for encomendo_platform
+// alone, and no other policy names that role. 0023 adds the outbox, where
+// its column grants keep it to which stores have work.
 func TestPlatformPolicies(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -188,6 +189,7 @@ func TestPlatformPolicies(t *testing.T) {
 		FROM pg_policies WHERE schemaname = 'public' AND 'encomendo_platform' = ANY(roles)`)
 	want := []string{
 		"daily_checks platform_list SELECT encomendo_platform true",
+		"outbox_events platform_list SELECT encomendo_platform true",
 		"tenant_settings platform_list SELECT encomendo_platform true",
 		"tenants platform_list SELECT encomendo_platform true",
 	}
