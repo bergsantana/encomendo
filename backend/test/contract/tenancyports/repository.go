@@ -12,6 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // Harness is the tenancy repositories with what the suite needs to use
@@ -19,6 +20,7 @@ import (
 type Harness struct {
 	Tenants     apptenancy.Tenants
 	Members     apptenancy.Members
+	Notices     apptenancy.MemberNotices
 	Invitations apptenancy.Invitations
 	Tx          appshared.TxManager
 	NewID       func() shared.ID
@@ -113,7 +115,10 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("a team has one membership per person and one owner", func(t *testing.T) { membersKeys(t, newHarness(t)) })
 	t.Run("the team pages oldest first", func(t *testing.T) { membersPage(t, newHarness(t)) })
 	t.Run("roles change optimistically and members leave", func(t *testing.T) { membersChange(t, newHarness(t)) })
+	t.Run("the store order email switch is stored with its version", func(t *testing.T) { noticesSwitch(t, newHarness(t)) })
+	t.Run("the audience is the switched-on members of the store", func(t *testing.T) { noticesAudience(t, newHarness(t)) })
 	t.Run("a user's stores are visible in their own scope", func(t *testing.T) { membershipsOfUser(t, newHarness(t)) })
+	t.Run("a user's stores sort the way Portuguese does", func(t *testing.T) { membershipsOfUserPtBR(t, newHarness(t)) })
 	t.Run("invitations read back and keep one open per email", func(t *testing.T) { invitationsReadBack(t, newHarness(t)) })
 	t.Run("pending invitations page newest first", func(t *testing.T) { invitationsPending(t, newHarness(t)) })
 	t.Run("invitation updates are conditional", func(t *testing.T) { invitationsConditional(t, newHarness(t)) })
@@ -365,6 +370,38 @@ func membershipsOfUser(t *testing.T, h Harness) {
 	check(appshared.Scope{UserID: h.NewUser(t)})
 }
 
+// membershipsOfUserPtBR joins one user to stores named by the contract names,
+// created in a scrambled order, and expects the store picker in pt-BR order
+// (ADR 0034). Stores that share a name tie on the id, which the test cannot
+// predict, so the contract names must all differ.
+func membershipsOfUserPtBR(t *testing.T, h Harness) {
+	user := h.NewUser(t)
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
+		tn, _ := h.store(t, name)
+		h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+			m, err := tenancy.RestoreMembership(tenancy.MembershipRecord{Tenant: tn.ID(), User: user, Role: shared.RoleViewer, Version: 1, JoinedAt: h.Now})
+			if err != nil {
+				return err
+			}
+			return h.Members.InsertMembership(ctx, m)
+		})
+	}
+	h.in(t, appshared.Scope{UserID: user}, func(ctx context.Context) error {
+		list, err := h.Members.MembershipsOfUser(ctx, user)
+		if err != nil {
+			t.Fatalf("MembershipsOfUser: %v", err)
+		}
+		var got []string
+		for _, m := range list {
+			got = append(got, m.Tenant.Name().String())
+		}
+		if !slices.Equal(got, ptbrnames.ContractNames) {
+			t.Errorf("store names = %q, want %q", got, ptbrnames.ContractNames)
+		}
+		return nil
+	})
+}
+
 func (h Harness) invitation(t *testing.T, tenant shared.TenantID, sender shared.UserID, email string, created time.Time) *tenancy.Invitation {
 	t.Helper()
 	addr, err := identity.ParseEmail(email)
@@ -509,5 +546,122 @@ func compare(a, b string) int {
 func needsTx(t *testing.T, h Harness) {
 	if _, err := h.Tenants.TenantByID(context.Background(), shared.TenantID(h.NewID())); !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("outside a transaction: %v, want ErrNoTransaction", err)
+	}
+}
+
+func systemScope(tenant shared.TenantID) appshared.Scope {
+	return appshared.Scope{TenantID: tenant, System: true}
+}
+
+// noticesSwitch checks that the switch is stored on insert, changes only
+// itself and the version, is optimistic, and survives a role change.
+func noticesSwitch(t *testing.T, h Harness) {
+	tn, owner := h.store(t, "Alta")
+	user := h.member(t, tn.ID(), shared.RoleStaff, h.Now)
+	h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+		if got, err := h.Members.MembershipOf(ctx, tn.ID(), owner); err != nil || !got.NotifiesStoreOrders() {
+			t.Errorf("the owner's membership reads back with the switch on = %v, %v; want on", got != nil && got.NotifiesStoreOrders(), err)
+		}
+		m, err := h.Members.MembershipOf(ctx, tn.ID(), user)
+		if err != nil {
+			return err
+		}
+		if m.NotifiesStoreOrders() {
+			t.Error("a new member starts with the switch off")
+		}
+		stale := *m
+		if err := m.SetStoreOrderNotices(user, true); err != nil {
+			return err
+		}
+		if err := h.Notices.UpdateStoreOrderNotices(ctx, m); err != nil {
+			t.Fatalf("UpdateStoreOrderNotices: %v", err)
+		}
+		if err := h.Notices.UpdateStoreOrderNotices(ctx, &stale); !errors.Is(err, shared.ErrVersionConflict) {
+			t.Errorf("a stale switch: %v, want ErrVersionConflict", err)
+		}
+		return h.switchSurvivesRoleChange(ctx, t, tn.ID(), user)
+	})
+	h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+		gone, err := tenancy.RestoreMembership(tenancy.MembershipRecord{Tenant: tn.ID(), User: shared.UserID(h.NewID()), Role: shared.RoleStaff, Version: 1, JoinedAt: h.Now})
+		if err != nil {
+			return err
+		}
+		if err := h.Notices.UpdateStoreOrderNotices(ctx, gone); !errors.Is(err, shared.ErrVersionConflict) {
+			t.Errorf("a membership that is gone: %v, want ErrVersionConflict", err)
+		}
+		return nil
+	})
+}
+
+// switchSurvivesRoleChange reads the member whose switch was just turned on,
+// checks version 2 and the role the switch left alone, then changes the role
+// and checks the switch stays on.
+func (h Harness) switchSurvivesRoleChange(ctx context.Context, t *testing.T, tenant shared.TenantID, user shared.UserID) error {
+	got, err := h.Members.MembershipOf(ctx, tenant, user)
+	if err != nil || !got.NotifiesStoreOrders() || got.Version() != 2 || got.Role() != shared.RoleStaff {
+		t.Errorf("after the switch: %+v, %v; want it on at version 2, role unchanged", got, err)
+		return nil
+	}
+	if err := got.ChangeRole(shared.RoleAdmin); err != nil {
+		return err
+	}
+	if err := h.Members.UpdateRole(ctx, got); err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+	if after, _ := h.Members.MembershipOf(ctx, tenant, user); after == nil || !after.NotifiesStoreOrders() || after.Role() != shared.RoleAdmin {
+		t.Errorf("after a role change: %+v; want the switch still on", after)
+	}
+	return nil
+}
+
+// noticesAudience checks the audience read in a system scope: only members
+// of that store, only with the switch on, oldest first, none after leaving.
+func noticesAudience(t *testing.T, h Harness) {
+	tn, owner := h.store(t, "Alta")
+	other, otherOwner := h.store(t, "Outra")
+	second := h.member(t, tn.ID(), shared.RoleStaff, h.Now.Add(2*time.Hour))
+	first := h.member(t, tn.ID(), shared.RoleAdmin, h.Now.Add(time.Hour))
+	h.member(t, tn.ID(), shared.RoleViewer, h.Now.Add(3*time.Hour)) // switch off
+	for _, u := range []shared.UserID{second, first} {
+		h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+			m, err := h.Members.MembershipOf(ctx, tn.ID(), u)
+			if err != nil {
+				return err
+			}
+			if err := m.SetStoreOrderNotices(u, true); err != nil {
+				return err
+			}
+			return h.Notices.UpdateStoreOrderNotices(ctx, m)
+		})
+	}
+	ids := func(ms []*tenancy.Membership) []shared.UserID {
+		out := make([]shared.UserID, len(ms))
+		for i, m := range ms {
+			out[i] = m.UserID()
+		}
+		return out
+	}
+	read := func(tenant shared.TenantID, sc appshared.Scope) []shared.UserID {
+		var got []shared.UserID
+		h.in(t, sc, func(ctx context.Context) error {
+			ms, err := h.Notices.NotifiedOfStoreOrders(ctx, tenant)
+			got = ids(ms)
+			return err
+		})
+		return got
+	}
+	want := []shared.UserID{owner, first, second}
+	if got := read(tn.ID(), systemScope(tn.ID())); !slices.Equal(got, want) {
+		t.Errorf("audience = %v, want %v (owner, then by joined time)", got, want)
+	}
+	if got := read(other.ID(), systemScope(tn.ID())); len(got) != 0 {
+		t.Errorf("another store's audience from this store's scope = %v, want none", got)
+	}
+	if got := read(other.ID(), systemScope(other.ID())); !slices.Equal(got, []shared.UserID{otherOwner}) {
+		t.Errorf("the other store's audience = %v, want only its owner", got)
+	}
+	h.in(t, storeScope(tn.ID()), func(ctx context.Context) error { return h.Members.DeleteMembership(ctx, tn.ID(), first) })
+	if got := read(tn.ID(), systemScope(tn.ID())); !slices.Equal(got, []shared.UserID{owner, second}) {
+		t.Errorf("audience after a member left = %v, want %v", got, []shared.UserID{owner, second})
 	}
 }

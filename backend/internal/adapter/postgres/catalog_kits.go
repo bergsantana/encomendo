@@ -119,7 +119,8 @@ func (*Kits) ByID(ctx context.Context, tenant shared.TenantID, id shared.KitID) 
 	return kits[0], nil
 }
 
-// List returns one page of the store's kits by lower(name), then id.
+// List returns one page of the store's kits by name in pt-BR order
+// (encomendo_ptbr), then id.
 func (*Kits) List(ctx context.Context, tenant shared.TenantID, filter appcatalog.KitFilter, page shared.PageRequest) (shared.Page[*catalog.Kit], error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -148,7 +149,7 @@ func (*Kits) List(ctx context.Context, tenant shared.TenantID, filter appcatalog
 }
 
 // Published returns the published kits that are not archived, by
-// lower(name) then id.
+// name in pt-BR order (encomendo_ptbr), then id.
 func (*Kits) Published(ctx context.Context, tenant shared.TenantID) ([]*catalog.Kit, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -156,7 +157,7 @@ func (*Kits) Published(ctx context.Context, tenant shared.TenantID) ([]*catalog.
 	}
 	var rows []models.Kit
 	err = db.Where("tenant_id = ? AND published AND archived_at IS NULL", tenant.String()).
-		Order("lower(name), id").Find(&rows).Error
+		Order("name COLLATE encomendo_ptbr, id").Find(&rows).Error
 	if err != nil {
 		return nil, wrap("read published kits", err)
 	}

@@ -335,7 +335,7 @@ func (s *Store) MembershipsOfUser(ctx context.Context, user shared.UserID) ([]ap
 		out = append(out, apptenancy.StoreMembership{Tenant: t, Membership: m})
 	}
 	slices.SortFunc(out, func(a, b apptenancy.StoreMembership) int {
-		return cmp.Or(strings.Compare(a.Tenant.Name().String(), b.Tenant.Name().String()), strings.Compare(a.Tenant.ID().String(), b.Tenant.ID().String()))
+		return cmp.Or(appshared.ComparePtBR(a.Tenant.Name().String(), b.Tenant.Name().String()), strings.Compare(a.Tenant.ID().String(), b.Tenant.ID().String()))
 	})
 	return out, nil
 }

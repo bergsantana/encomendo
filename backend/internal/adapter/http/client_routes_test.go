@@ -82,6 +82,11 @@ func (u *clientReached) RenameClient(ctx context.Context, _ string, _ int) (appi
 	return u.ClientProfile(ctx)
 }
 
+func (u *clientReached) DeleteClientAccount(ctx context.Context, _ shared.ID) error {
+	_, err := u.ClientProfile(ctx)
+	return err
+}
+
 const (
 	storeHost  = "altarpm.encomendo.com.br"
 	storeSelf  = "https://" + storeHost

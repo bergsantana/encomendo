@@ -271,7 +271,7 @@ func (f *Memberships) MembershipsOf(ctx context.Context, user shared.UserID) ([]
 		}
 	}
 	slices.SortFunc(out, func(a, b appidentity.Membership) int {
-		if c := strings.Compare(a.Tenant.Name, b.Tenant.Name); c != 0 {
+		if c := appshared.ComparePtBR(a.Tenant.Name, b.Tenant.Name); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Tenant.ID.String(), b.Tenant.ID.String())

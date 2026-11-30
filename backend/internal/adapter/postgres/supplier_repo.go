@@ -71,7 +71,8 @@ func (*Suppliers) ByID(ctx context.Context, tenant shared.TenantID, id shared.Su
 	return m.ToDomain()
 }
 
-// List returns one page of the store's suppliers by lower(name), then id.
+// List returns one page of the store's suppliers by name in pt-BR order
+// (encomendo_ptbr), then id.
 func (*Suppliers) List(ctx context.Context, tenant shared.TenantID, filter appsupplier.ListFilter, page shared.PageRequest) (shared.Page[*supplier.Supplier], error) {
 	db, err := conn(ctx)
 	if err != nil {

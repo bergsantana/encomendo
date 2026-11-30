@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -185,7 +186,7 @@ func (r *Repo) Templates(ctx context.Context) ([]portal.Template, error) {
 		case b.Key == portal.GenericKey && a.Key != portal.GenericKey:
 			return 1
 		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return cmp.Or(appshared.ComparePtBR(a.Name, b.Name), strings.Compare(string(a.Key), string(b.Key)))
 	})
 	return out, nil
 }

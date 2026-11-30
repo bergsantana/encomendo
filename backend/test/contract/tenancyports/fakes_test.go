@@ -19,7 +19,7 @@ func TestFakeRepository_Contract(t *testing.T) {
 		store := fake.NewStore()
 		var n atomic.Int64
 		return Harness{
-			Tenants: store, Members: store, Invitations: store,
+			Tenants: store, Members: store, Notices: store, Invitations: store,
 			Tx:      sharedfake.NewTxManager(),
 			NewID:   ids.NewID,
 			NewUser: func(*testing.T) shared.UserID { return shared.UserID(ids.NewID()) },

@@ -375,11 +375,10 @@ func (s *Service) Purge(ctx context.Context) (int64, error)
 func (c *ClientAccounts) DeleteAccount(ctx context.Context) error
 ```
 
-- **Order:**
-  1. revoke every client family of the account with the existing family revoke, which returns the recent access `jti`s;
-  2. put them, and the caller's own `jti`, on the denylist;
-  3. call `ClientAccounts.Delete(ctx, account)`, which runs `SELECT client_unlink_own_orders()`, then deletes the login codes and the account.
-- A denylist failure before the delete stops it, as at logout (ADR 0013). After the delete there is nothing left to deny.
+- **Order (as built in step 8.8):**
+  1. `RefreshTokens.RevokeClientFamilies` locks the account row (so a sign-in elsewhere waits), then every client family of the account, revokes them, and returns their recent access `jti`s;
+  2. `ClientAccounts.Delete(ctx, account)` refuses unless the transaction's scope is exactly that account's own, runs `SELECT client_unlink_own_orders()`, then deletes the login codes and the account;
+  3. after commit, the `jti`s and the caller's own go on the denylist on a detached context. A Redis failure then leaves only tokens of a deleted account, which reach nothing.
 - The handler clears the cookie with the logout helper, so the `Domain`, `Path`, `Secure` and `SameSite` match how it was set.
 
 ---

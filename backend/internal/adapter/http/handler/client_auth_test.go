@@ -79,6 +79,11 @@ func (u *clientUseCases) RenameClient(_ context.Context, name string, version in
 	return u.profile, u.err
 }
 
+func (u *clientUseCases) DeleteClientAccount(_ context.Context, accessJTI shared.ID) error {
+	u.got = []any{accessJTI}
+	return u.err
+}
+
 func pseudonyms(t *testing.T) ratelimit.Pseudonyms {
 	t.Helper()
 	p, err := ratelimit.NewPseudonyms(bytes.Repeat([]byte{7}, ratelimit.MinKeyLength))

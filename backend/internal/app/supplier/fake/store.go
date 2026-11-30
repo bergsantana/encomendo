@@ -177,9 +177,9 @@ func (s *Store) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.
 	return out, nil
 }
 
-// compare orders suppliers by name, then id.
+// compare orders suppliers by name in pt-BR order, then id.
 func compare(a, b supplier.Record) int {
-	return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
+	return cmp.Or(appshared.ComparePtBR(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
 }
 
 // pageOf cuts one page from rows, which are sorted by compare, and issues
