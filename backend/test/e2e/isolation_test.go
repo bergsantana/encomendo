@@ -198,8 +198,9 @@ func TestTokens_EveryProtectedRouteRefusesABadToken(t *testing.T) {
 			if op.unserved != "" {
 				// Written ahead of the server: it must not be served yet, so
 				// the mark goes the moment it is (see the spec's "Operations
-				// not served yet").
-				if got := call(t, op.method, op.url, op.body, tokens["expired"]); got.Status != 404 {
+				// not served yet"): 404, or 405 when the path is served for
+				// another method.
+				if got := call(t, op.method, op.url, op.body, tokens["expired"]); got.Status != 404 && got.Status != 405 {
 					t.Errorf("marked x-unserved (%s) but answered %d %v: serve it fully and remove the mark", op.unserved, got.Status, got.Body)
 				}
 				return

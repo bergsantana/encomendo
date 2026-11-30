@@ -16,6 +16,9 @@ type Created struct {
 	Number   Number            `json:"number"`
 	Workflow shared.WorkflowID `json:"workflow"`
 	Version  int               `json:"version"`
+	// Origin is where the order was made. Events stored before milestone 8
+	// have none; read a missing origin as OriginAdmin (ADR 0034).
+	Origin Origin `json:"origin"`
 }
 
 // EventName implements appshared.Event.

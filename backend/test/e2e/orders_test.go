@@ -149,9 +149,12 @@ func TestOrders_FromQuoteToHandover(t *testing.T) {
 		t.Errorf("a payment without a key = %d %v, want 400 idempotency_key_required", a.Status, a.Body)
 	}
 
-	// Sourcing, then the item arrives and is checked.
+	// The sinal moved the order to sourcing on its own (ADR 0034); then the
+	// item arrives and is checked.
 	o = s.order(t, id)
-	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/advance", map[string]any{"to": "purchasing", "version": version(o)}, s.owner.access), 200, "advance to purchasing").Body
+	if st, _ := o["status"].(map[string]any); st["key"] != "purchasing" {
+		t.Fatalf("after the sinal: status %v, want purchasing, moved by the system", o["status"])
+	}
 	early := call(t, "POST", "/api/v1/admin/orders/"+id+"/advance", map[string]any{"to": "assembling", "version": version(o)}, s.owner.access)
 	if early.Status != 409 || early.str("guard") != "items_not_ready" {
 		t.Fatalf("advance before the items arrive = %d %v, want 409 guard_failed items_not_ready", early.Status, early.Body)

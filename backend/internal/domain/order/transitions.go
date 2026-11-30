@@ -17,7 +17,9 @@ import (
 // handover or cancel, ErrInvalidTransition past awaiting_deposit,
 // ErrAlreadyReleased when the deposit is paid or the owner already released
 // it, and shared.ErrInvalid without a user or today. A deposit that was
-// voided can be replaced by a release: the release date becomes today.
+// voided can be replaced by a release: the release date becomes today. An
+// order waiting for its deposit then moves on, as the system (see
+// moveOnFromDeposit).
 func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Time) error {
 	if by.UserID().IsZero() || today.IsZero() {
 		return fmt.Errorf("order: release needs who and today: %w", shared.ErrInvalid)
@@ -37,7 +39,33 @@ func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Ti
 	o.releasedBy = by.UserID()
 	o.release(today)
 	o.addHistory(HistoryEntry{Kind: HistoryReleased, By: by.UserID(), At: now})
+	o.moveOnFromDeposit(now)
 	return nil
+}
+
+// moveOnFromDeposit moves an order whose status is in awaiting_deposit to
+// the first status after that phase, once the deposit is paid or the owner
+// released it. The move is the system's: its history entry has no user
+// (product rule, ADR 0034: the sinal, or "Liberar sem sinal", moves the
+// order to the next status of its own list). It branches on the phase only
+// (rule 9). It does nothing when the order is in another phase, or when a
+// guard of the move does not hold, such as a list that goes straight to
+// ready with items still to arrive: the payment or the release stands, and
+// staff move the order themselves.
+func (o *Order) moveOnFromDeposit(now time.Time) {
+	from := o.status
+	if from.Phase != workflow.PhaseAwaitingDeposit {
+		return
+	}
+	next, ok := o.workflow.FirstAfter(workflow.PhaseAwaitingDeposit)
+	if !ok || o.workflow.CanMove(from.Key, next.Key) != nil {
+		return
+	}
+	if o.checkGuards(from.Phase, o.workflow.PhasesEntered(from.Key, next.Key), nil) != nil {
+		return
+	}
+	o.status = next
+	o.addHistory(HistoryEntry{Kind: HistoryStatus, At: now, From: from, To: next})
 }
 
 // hasDeposit reports whether deposit payments reach the deposit due, and

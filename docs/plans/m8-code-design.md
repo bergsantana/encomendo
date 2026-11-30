@@ -27,33 +27,14 @@ Tests: every preset; a list where `awaiting_deposit` has two statuses (a fixture
 
 ### 1.2 `domain/order` (step 8.2)
 
-**The sinal moves the status.** ADR 0034 settles how to read the answer.
+**The sinal moves the status.** ADR 0034 settles how to read the answer. *As built in step 8.2:*
 
-```go
-// PaymentResult says what a recorded payment did to the order.
-type PaymentResult struct {
-	DepositConfirmed bool
-	// Moved is set when the confirmation moved a waiting order on.
-	Moved *StatusMove
-}
-
-// StatusMove is a status change the system made.
-type StatusMove struct{ From, To workflow.StatusKey; Phase workflow.Phase }
-
-// RecordPayment … (contract as today). When the payment first confirms the
-// deposit and the order's status is in awaiting_deposit, it also moves the
-// order to o.workflow.FirstAfter(awaiting_deposit), checking the guard of
-// every phase it enters, and records a HistoryStatus entry with no user.
-func (o *Order) RecordPayment(s PaymentSpec) (PaymentResult, error)
-
-// Release … (contract as today) and the same move, returned.
-func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Time) (*StatusMove, error)
-```
-
-- **One move, shared by both.** `moveOnFromDeposit(now)` holds it.
-  - It is a no-op when the status is not in `awaiting_deposit`. That covers a staff order with "Liberar compras antes do sinal" that has already moved, or a second confirmation after a void.
-  - A guard that fails (it shouldn't, since the deposit or the release is what the guard asks for) returns the error, and the payment isn't recorded. One rule: the sinal and its move commit together or not at all.
-- **The history entry:** `HistoryEntry{Kind: HistoryStatus, From, To, At: now}` with a zero `By`. It is the first userless status entry. 8.14 renders it.
+- `RecordPayment` and `Release` keep their signatures. When the payment first confirms the deposit, or the owner releases the order, `moveOnFromDeposit(now)` runs:
+  - it is a no-op unless the status is in `awaiting_deposit`. That covers a staff order with "Liberar compras antes do sinal" that has already moved, a draft, and a second confirmation after a void;
+  - otherwise it moves the order to `o.workflow.FirstAfter(awaiting_deposit)` when that move's guards hold.
+- **A guard that fails means no move,** not an error. In a list that goes straight to `ready` with items still to arrive, the sinal is still recorded and staff move the order. Refusing the payment would be worse.
+- **The history entry:** `HistoryEntry{Kind: HistoryStatus, From, To, At: now}` with a zero `By`, the first userless status entry. The admin already renders it as "O sistema moveu para {status}".
+- **The app layer compares the status** before and after (`systemMove` in `app/order/moves.go`) and publishes `order.Advanced` after `PaymentRecorded`/`DepositConfirmed` or `Released`. That avoids a new return type across 43 test call sites.
 - **`Created` gains `Origin`:**
 
   ```go
@@ -173,7 +154,7 @@ func Explain(rows []Row, v Viewer) []Entry
   - `supplier_items.cost_cents`;
   - `purchase_line_costs.paid_cost_cents` (the price paid; `purchase_lines` itself holds none).
   - `order_item_sourcing` isn't audited.
-- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` is missing from the catalogue or isn't `Cost: true`.
+- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` (`safety_margin` excepted: days, not money) is missing from the catalogue or isn't `Cost: true`.
 - **Labels** follow the screens' own words, such as "Preço", "Prazo de produção (dias)", "No portal", "Chave PIX", "Papel", "WhatsApp" and "Entrega prevista". 8.4 takes them from `docs/product/design-document.md`, screen by screen.
 
 Tests: the plan's 8.4 list. `FuzzExplain` feeds random JSON objects as `Old` and `New`.
@@ -207,7 +188,7 @@ CREATE INDEX audit_log_tenant_xact_idx ON audit_log (tenant_id, xact_id);
 GRANT INSERT (xact_id, actor_kind) ON audit_log TO encomendo_store_fn;  -- its column-level INSERT grant (0021)
 
 -- new audit triggers: item_costs, suppliers, supplier_items, supplier_orders, purchase_lines,
--- purchase_line_costs, receipts, stock_items, stock_movements, production_jobs, production_stages
+-- purchase_line_costs, stock_items, stock_movements, production_jobs, production_stages
 
 -- retention: only the worker's system scope, only rows past 12 months.
 -- A DELETE reads first, and staff_read needs a user, so the purge needs its own SELECT policy.
@@ -386,6 +367,14 @@ func (s *Service) Purge(ctx context.Context) (int64, error)
 ```
 
 - `Filter{Area *audit.Area; ActorKind *audit.ActorKind; Member *shared.UserID; From, To *shared.CivilDate}`. The area becomes its tables through the catalogue; `Member` implies `ActorKind = member`; `anonymous` entries are listed only with neither filter.
+- **From the review of 8.4:**
+  - `Viewer{Store, SeesCosts}` is built from the principal on every call, and `Row.Tenant` comes from the row: `Explain` drops another store's rows;
+  - the repository filters on `tenant_id` too, not on RLS alone;
+  - only opaque ids leave the service (never `Xact`, `FirstRow`, a row id or `Change.Table`), with a test that no decimal transaction or row id appears in the JSON;
+  - `userId` and `name` only for `member` actors;
+  - pages are never cached, and raw `Old`/`New` are never logged;
+  - for a reader who doesn't see costs, the query that picks transactions leaves out `item_costs` and `purchase_line_costs` rows, so cost-only transactions don't empty an Admin's page or hint at the owner's edits;
+  - the area filter applies to entries after `Explain`.
 - A member who has left keeps their name, because `users` is global. An unknown id shows as "Ex-membro".
 - `identity.PermAuditRead = "audit:read"` is granted to `owner` and `admin`. The pinned permission list in the identity tests changes with it.
 

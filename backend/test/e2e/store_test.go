@@ -282,6 +282,10 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	if staff["sourcingPending"] != false || len(items) == 0 || items[0].(map[string]any)["supplier"] == nil {
 		t.Errorf("after the sinal the sourcing is missing: pending %v, items %v", staff["sourcingPending"], staff["items"])
 	}
+	// The sinal moves a store page order past "Aguardando o sinal" by itself (ADR 0034).
+	if st, _ := staff["status"].(map[string]any); st["phase"] == "awaiting_deposit" {
+		t.Errorf("after the sinal the order still waits: status %v", staff["status"])
+	}
 	track = must(t, site(t, "GET", s.slug, "/api/v1/store/track/"+token, nil, ""), 200, "track after the sinal")
 	if o, _ := track.Body["order"].(map[string]any); o["awaitingDeposit"] != false || o["deliveryDate"] == nil {
 		t.Errorf("tracking after the sinal = %v", track.Body)

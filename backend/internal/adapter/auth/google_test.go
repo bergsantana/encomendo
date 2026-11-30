@@ -300,10 +300,12 @@ func TestGoogle_NoSubOrEmail(t *testing.T) {
 	t.Parallel()
 	e := newGoogle(t)
 	for name, edit := range map[string]func(jwt.MapClaims){
-		"no sub":           func(c jwt.MapClaims) { delete(c, "sub") },
-		"no email":         func(c jwt.MapClaims) { delete(c, "email") },
-		"not an email":     func(c jwt.MapClaims) { c["email"] = "não é e-mail" },
-		"email not a text": func(c jwt.MapClaims) { c["email"] = 42 },
+		"no sub":            func(c jwt.MapClaims) { delete(c, "sub") },
+		"no email":          func(c jwt.MapClaims) { delete(c, "email") },
+		"not an email":      func(c jwt.MapClaims) { c["email"] = "não é e-mail" },
+		"non-ASCII email":   func(c jwt.MapClaims) { c["email"] = "fábio@gmail.com" },
+		"kelvin look-alike": func(c jwt.MapClaims) { c["email"] = "bob@\u212Ait.com" },
+		"email not a text":  func(c jwt.MapClaims) { c["email"] = 42 },
 	} {
 		token := e.sign(t, edit)
 		_, err := e.verify(token)

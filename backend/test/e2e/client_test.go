@@ -233,7 +233,8 @@ func TestTokens_EveryClientRouteRefusesABadToken(t *testing.T) {
 	for _, op := range clientBearerOperations(t) {
 		t.Run(op.method+" "+op.path, func(t *testing.T) {
 			if op.unserved != "" {
-				if got := send(op, bad["expired"]); got.Status != 404 {
+				// 404, or 405 when the path is served for another method (DELETE /api/v1/me).
+				if got := send(op, bad["expired"]); got.Status != 404 && got.Status != 405 {
 					t.Errorf("marked x-unserved (%s) but answered %d %v: serve it fully and remove the mark", op.unserved, got.Status, got.Body)
 				}
 				return

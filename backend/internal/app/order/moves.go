@@ -10,6 +10,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
 // RecordPayment records a payment received by hand (order:write, so staff
@@ -89,6 +90,7 @@ func (s *Service) pay(o *order.Order, in PaymentInput, w writeCtx) (shared.Payme
 		return shared.PaymentID{}, nil, err
 	}
 	id := shared.PaymentID(s.d.IDs.NewID())
+	from := o.Status()
 	confirmed, err := o.RecordPayment(order.PaymentSpec{
 		ID: id, Kind: in.Kind, Amount: amount, Method: in.Method, By: by, At: now, Today: today,
 	})
@@ -100,7 +102,18 @@ func (s *Service) pay(o *order.Order, in PaymentInput, w writeCtx) (shared.Payme
 		release, _ := o.ReleaseDate() // a confirmed deposit releases the order
 		events = append(events, order.DepositConfirmed{Order: o.ID(), ReleaseDate: release})
 	}
-	return id, events, nil
+	return id, append(events, systemMove(o, from)...), nil
+}
+
+// systemMove is the Advanced event of a move the domain made on its own: a
+// sinal or a release moves an order waiting for its deposit (ADR 0034). It
+// is empty when the status did not change.
+func systemMove(o *order.Order, from workflow.Status) []appshared.Event {
+	to := o.Status()
+	if to.Key == from.Key {
+		return nil
+	}
+	return []appshared.Event{order.Advanced{Order: o.ID(), From: from.Key, To: to.Key, Phase: to.Phase}}
 }
 
 // VoidPayment voids a wrong payment (order:override, the owner's; ADR 0030).
@@ -119,11 +132,12 @@ func (s *Service) VoidPayment(ctx context.Context, in VoidPaymentInput) (View, e
 func (s *Service) Release(ctx context.Context, in VersionInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderOverride, order: in.Order, version: in.Version,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
+			from := o.Status()
 			if err := o.Release(w.by, w.today, w.now); err != nil {
 				return nil, err
 			}
 			release, _ := o.ReleaseDate() // Release just set it
-			return []appshared.Event{order.Released{Order: o.ID(), ReleaseDate: release}}, nil
+			return append([]appshared.Event{order.Released{Order: o.ID(), ReleaseDate: release}}, systemMove(o, from)...), nil
 		}})
 }
 

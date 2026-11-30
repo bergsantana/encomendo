@@ -328,9 +328,6 @@ func TestLoginWithGoogle_UnverifiedEmailRefused(t *testing.T) {
 	if _, err := c.withGoogle(t, unverified); !errors.Is(err, identity.ErrGoogleEmailUnverified) {
 		t.Errorf("unverified: %v, want google_email_unverified", err)
 	}
-	if _, err := c.withGoogle(t, googleClaims(t, "5005", "fábio@gmail.com")); !errors.Is(err, identity.ErrGoogleTokenInvalid) {
-		t.Errorf("a non-ASCII email: %v, want google_invalid", err)
-	}
 	if _, err := c.withGoogle(t, googleClaims(t, "", "fabio@gmail.com")); !errors.Is(err, identity.ErrGoogleTokenInvalid) {
 		t.Errorf("no sub: %v, want google_invalid", err)
 	}
