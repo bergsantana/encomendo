@@ -72,6 +72,7 @@ func TestNewStaffNotices_RefusesAMissingPortOrABadOrigin(t *testing.T) {
 		"a fragment":           func(d *apporder.NoticeDeps) { d.AdminOrigin = "https://painel.encomendo.com.br#x" },
 		"a user":               func(d *apporder.NoticeDeps) { d.AdminOrigin = "https://a:b@painel.encomendo.com.br" },
 		"a lookalike of local": func(d *apporder.NoticeDeps) { d.AdminOrigin = "http://localhost.evil.com" },
+		"a name ending in it":  func(d *apporder.NoticeDeps) { d.AdminOrigin = "http://evillocalhost" },
 	} {
 		d := good
 		edit(&d)
@@ -79,7 +80,9 @@ func TestNewStaffNotices_RefusesAMissingPortOrABadOrigin(t *testing.T) {
 			t.Errorf("%s: a notice service was made", name)
 		}
 	}
-	for _, origin := range []string{adminOrigin + "/", "http://localhost:5173", "http://127.0.0.1:5173"} {
+	// admin.localhost is the compose stack's admin (deploy/docker-compose.yml):
+	// every *.localhost name is loopback (RFC 6761).
+	for _, origin := range []string{adminOrigin + "/", "http://localhost:5173", "http://127.0.0.1:5173", "http://admin.localhost:8080"} {
 		d := good
 		d.AdminOrigin = origin
 		if _, err := apporder.NewStaffNotices(d); err != nil {

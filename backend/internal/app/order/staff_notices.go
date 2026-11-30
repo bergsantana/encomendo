@@ -100,14 +100,17 @@ func NewStaffNotices(d NoticeDeps) (*StaffNotices, error) {
 }
 
 // parseAdminOrigin checks that s is a bare origin a link can be built on.
-// Plain http is only for a machine's own localhost: a staff email never
-// links to an unencrypted admin.
+// Plain http is only for a machine's own loopback: localhost, any
+// *.localhost name (RFC 6761 keeps them all on loopback; the compose stack's
+// admin is admin.localhost) or 127.0.0.1. A staff email never links to an
+// unencrypted admin anywhere else.
 func parseAdminOrigin(s string) (string, error) {
 	u, err := url.Parse(strings.TrimSuffix(s, "/"))
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", errors.New("staff notices: AdminOrigin must be an origin such as https://painel.example.com")
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	host := strings.ToLower(u.Hostname())
+	local := host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1"
 	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return "", errors.New("staff notices: AdminOrigin must be https, or http on localhost")
 	}
