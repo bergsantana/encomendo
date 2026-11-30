@@ -28,6 +28,8 @@ describe('the milestone 7 history entries (ADR 0033)', () => {
     ['an order made by staff', { kind: 'created', at, by: ana }, 'Ana criou o pedido'],
     ['a claim by the client', { kind: 'client_linked', at, by: null }, 'O cliente adicionou o pedido à conta dele'],
     ['an unlink', { kind: 'client_unlinked', at, by: ana }, 'Ana desvinculou o pedido da conta do cliente'],
+    ['the client deleting their account', { kind: 'client_deleted', at, by: null }, 'O cliente excluiu a conta'],
+    ['a move the sinal made', { kind: 'status', at, by: null, to: { key: 'confirmado', label: 'Confirmado', clientLabel: 'Confirmado', phase: 'confirmed' } }, 'O sistema moveu para Confirmado'],
   ])('words %s', (_, entry, text) => {
     expect(historyText(entry, [])).toBe(text)
   })
