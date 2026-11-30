@@ -1,0 +1,422 @@
+package audit
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// RowData is one row's columns as audit_row() stored them (to_jsonb of the
+// row, without its *_hash columns).
+type RowData = map[string]json.RawMessage
+
+// Field is one column that may be shown.
+type Field struct {
+	Column string
+	Label  string // pt-BR, no niche word; "{Montagem}" is the store's assembly word
+	Kind   FieldKind
+	Cost   bool              // a cost or price-paid column, shown only to a reader who SeesCosts
+	Values map[string]string // for a coded column, each code's pt-BR name; a code not listed is shown as stored
+}
+
+// Parent names the subject a child row belongs to.
+type Parent struct {
+	Column string
+	Kind   SubjectKind
+}
+
+// Table says how one audited table is explained.
+//
+// A row whose Parents name a subject (the first column that is not null
+// wins) is a child of that subject, such as a payment of its order. A row
+// with no parent, or of a table with none, is its own subject: Subject,
+// with its id in IDColumn ("" for a store-wide subject such as the
+// settings).
+type Table struct {
+	Name     string
+	Area     Area
+	Subject  SubjectKind
+	IDColumn string
+	Parents  []Parent
+	// Label names the subject from its own row; nil when the rows do not
+	// carry it, and the app looks it up. It never reads a cost column.
+	Label func(RowData) string
+	// Part says whose a child row is ("Item Banco de couro"); nil for none.
+	// It never reads a cost column.
+	Part           func(RowData) string
+	CurrencyColumn string // the column with the money fields' currency
+	Fields         []Field
+}
+
+// Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020 and
+// 0023). A migration test compares it with the tables that have an audit
+// trigger, and every column whose name holds "cost", "paid" or "margin"
+// with the fields flagged Cost.
+func Catalogue() []Table {
+	var out []Table
+	for _, group := range [][]Table{
+		teamTables(), {settingsTable()}, catalogTables(), supplierTables(), customerTables(),
+		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()},
+	} {
+		out = append(out, group...)
+	}
+	return out
+}
+
+// tableNamed returns the catalogue entry of a table, and false when the
+// table is not audited or not explained.
+func tableNamed(name string) (Table, bool) {
+	for _, t := range Catalogue() {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Table{}, false
+}
+
+var roles = map[string]string{"owner": "Dono", "admin": "Admin", "staff": "Funcionário", "viewer": "Visualizador"}
+
+func teamTables() []Table {
+	return []Table{
+		{Name: "memberships", Area: AreaTeam, Subject: SubjectMembership, IDColumn: "user_id", Fields: []Field{
+			{Column: "role", Label: "Papel", Kind: KindText, Values: roles},
+			{Column: "notify_store_orders", Label: "Avisos por e-mail", Kind: KindBool},
+		}},
+		{Name: "invitations", Area: AreaTeam, Subject: SubjectInvitation, IDColumn: "id", Label: text("email"), Fields: []Field{
+			{Column: "email", Label: "E-mail", Kind: KindText},
+			{Column: "role", Label: "Papel", Kind: KindText, Values: roles},
+			{Column: "expires_at", Label: "Vale até", Kind: KindDateTime},
+			{Column: "accepted_at", Label: "Aceito em", Kind: KindDateTime},
+			{Column: "revoked_at", Label: "Cancelado em", Kind: KindDateTime},
+		}},
+	}
+}
+
+func settingsTable() Table {
+	return Table{Name: "tenant_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+		{Column: "deposit_percent", Label: "Sinal (%)", Kind: KindNumber},
+		{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
+		{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
+		{Column: "purchase_before_deposit", Label: "Liberar compras antes do sinal", Kind: KindBool},
+		{Column: "stock_enabled", Label: "Usar Estoque", Kind: KindBool},
+		{Column: "production_enabled", Label: "Usar Produção própria", Kind: KindBool},
+		{Column: "weekly_capacity", Label: "Capacidade por semana", Kind: KindNumber},
+		{Column: "whatsapp_phone", Label: "WhatsApp da loja", Kind: KindText},
+		{Column: "time_zone", Label: "Fuso horário", Kind: KindText, Values: map[string]string{
+			"America/Sao_Paulo": "Horário de Brasília", "America/Manaus": "Horário do Amazonas (Manaus)",
+			"America/Rio_Branco": "Horário do Acre (Rio Branco)", "America/Noronha": "Horário de Fernando de Noronha",
+		}},
+	}}
+}
+
+var sourcingModes = map[string]string{"to_order": "Sob encomenda", "stock": "Estoque", "in_house": "Produção própria"}
+
+func catalogTables() []Table {
+	return []Table{
+		{Name: "categories", Area: AreaCatalog, Subject: SubjectCategory, IDColumn: "id", Label: text("name"), Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "position", Label: "Posição", Kind: KindNumber},
+		}},
+		{Name: "attributes", Area: AreaCatalog, Subject: SubjectAttribute, IDColumn: "id", Label: text("name"), Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "position", Label: "Posição", Kind: KindNumber},
+		}},
+		{Name: "items", Area: AreaCatalog, Subject: SubjectItem, IDColumn: "id", Label: text("name"), CurrencyColumn: "currency", Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "description", Label: "Descrição", Kind: KindText},
+			{Column: "sourcing_mode", Label: "Origem", Kind: KindText, Values: sourcingModes},
+			{Column: "price_cents", Label: "Preço", Kind: KindMoney},
+			{Column: "production_days", Label: "Dias de produção", Kind: KindNumber},
+			{Column: "published", Label: "No portal", Kind: KindBool},
+			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
+		}},
+		{Name: "item_costs", Area: AreaCatalog, Subject: SubjectItem, Parents: []Parent{{"item_id", SubjectItem}},
+			Part: fixed("Custo de produção"), CurrencyColumn: "currency", Fields: []Field{
+				{Column: "cost_cents", Label: "Custo de produção", Kind: KindMoney, Cost: true},
+			}},
+		{Name: "kits", Area: AreaCatalog, Subject: SubjectKit, IDColumn: "id", Label: text("name"), CurrencyColumn: "currency", Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "description", Label: "Descrição", Kind: KindText},
+			{Column: "price_cents", Label: "Preço", Kind: KindMoney},
+			{Column: "swap_discount", Label: "Na troca", Kind: KindText, Values: map[string]string{"keep": "Manter o desconto", "lose": "Cobrar a soma avulsa"}},
+			{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
+			{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
+			{Column: "published", Label: "No portal", Kind: KindBool},
+			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
+		}},
+	}
+}
+
+func supplierTables() []Table {
+	return []Table{
+		{Name: "suppliers", Area: AreaSuppliers, Subject: SubjectSupplier, IDColumn: "id", Label: text("name"), Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "whatsapp_phone", Label: "WhatsApp", Kind: KindText},
+		}},
+		{Name: "supplier_items", Area: AreaCatalog, Subject: SubjectItem, Parents: []Parent{{"item_id", SubjectItem}},
+			Part:           coded("role", map[string]string{"main": "Fornecedor principal", "backup": "Fornecedor reserva"}),
+			CurrencyColumn: "currency", Fields: []Field{
+				{Column: "lead_days", Label: "Prazo do fornecedor (dias)", Kind: KindNumber},
+				{Column: "cost_cents", Label: "Custo", Kind: KindMoney, Cost: true},
+			}},
+	}
+}
+
+func customerTables() []Table {
+	return []Table{
+		{Name: "customers", Area: AreaCustomers, Subject: SubjectCustomer, IDColumn: "id", Label: text("name"), Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "whatsapp_phone", Label: "WhatsApp", Kind: KindText},
+			{Column: "email", Label: "E-mail", Kind: KindText},
+			{Column: "notes", Label: "Observações", Kind: KindText},
+		}},
+		{Name: "customer_addresses", Area: AreaCustomers, Subject: SubjectCustomer, Parents: []Parent{{"customer_id", SubjectCustomer}},
+			Part: prefixed("Endereço", "label"), Fields: []Field{
+				{Column: "label", Label: "Nome do endereço", Kind: KindText},
+				{Column: "cep", Label: "CEP", Kind: KindText},
+				{Column: "street", Label: "Rua", Kind: KindText},
+				{Column: "number", Label: "Número", Kind: KindText},
+				{Column: "complement", Label: "Complemento", Kind: KindText},
+				{Column: "district", Label: "Bairro", Kind: KindText},
+				{Column: "city", Label: "Cidade", Kind: KindText},
+				{Column: "state", Label: "UF", Kind: KindText},
+			}},
+	}
+}
+
+var itemStatuses = map[string]string{
+	"to_buy": "A comprar", "sent_to_supplier": "Enviado ao fornecedor", "in_transit": "A caminho",
+	"received": "Recebido", "reserved": "Reservado do estoque", "planned": "Na fila",
+	"in_production": "Em produção", "ready": "Pronto", "installed": "Instalado",
+}
+
+// G101 reads "credito" as a credential; these are the payment method codes
+// of the API contract.
+var paymentMethods = map[string]string{ //nolint:gosec // see above
+	"pix": "Pix", "dinheiro": "Dinheiro", "cartao_credito": "Cartão de crédito",
+	"cartao_debito": "Cartão de débito", "transferencia": "Transferência", "outro": "Outro",
+}
+
+func orderTables() []Table {
+	return []Table{
+		{Name: "orders", Area: AreaOrders, Subject: SubjectOrder, IDColumn: "id", Label: numbered("P-", "number"), CurrencyColumn: "currency", Fields: []Field{
+			{Column: "delivery_date", Label: "Entrega prevista", Kind: KindDate},
+			{Column: "deposit_percent", Label: "Sinal (%)", Kind: KindNumber},
+			{Column: "deposit_confirmed_cents", Label: "Sinal confirmado", Kind: KindMoney},
+			{Column: "release_date", Label: "Liberado em", Kind: KindDate},
+			{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
+			{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
+			{Column: "subtotal_cents", Label: "Subtotal", Kind: KindMoney},
+			{Column: "freight_cents", Label: "Frete", Kind: KindMoney},
+			{Column: "discount_cents", Label: "Desconto", Kind: KindMoney},
+			{Column: "handover", Label: "Entrega ou retirada", Kind: KindText, Values: map[string]string{"delivery": "Entrega", "pickup": "Retirada"}},
+			{Column: "handed_over_at", Label: "Entregue em", Kind: KindDateTime},
+			{Column: "cancelled_at", Label: "Cancelado em", Kind: KindDateTime},
+			{Column: "cancel_reason", Label: "Motivo do cancelamento", Kind: KindText},
+		}},
+		{Name: "order_lines", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+			Part: lineName, Fields: []Field{
+				{Column: "price_cents", Label: "Preço", Kind: KindMoney},
+			}},
+		{Name: "order_items", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+			Part: itemName, Fields: []Field{
+				{Column: "quantity", Label: "Quantidade", Kind: KindNumber},
+				{Column: "status", Label: "Situação", Kind: KindText, Values: itemStatuses},
+				{Column: "check_result", Label: "Conferência", Kind: KindText, Values: map[string]string{"ok": "Tudo certo", "defective": "Com defeito"}},
+				{Column: "expected_date", Label: "Previsto", Kind: KindDate},
+				{Column: "arrived_on", Label: "Chegou em", Kind: KindDate},
+			}},
+		{Name: "payments", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+			Part: paymentName, CurrencyColumn: "currency", Fields: []Field{
+				{Column: "kind", Label: "Tipo", Kind: KindText, Values: map[string]string{"deposit": "Sinal", "balance": "Saldo"}},
+				{Column: "amount_cents", Label: "Valor", Kind: KindMoney},
+				{Column: "method", Label: "Forma", Kind: KindText, Values: paymentMethods},
+				{Column: "voided_at", Label: "Anulado em", Kind: KindDateTime},
+				{Column: "void_reason", Label: "Motivo da anulação", Kind: KindText},
+			}},
+	}
+}
+
+var lineStatuses = map[string]string{
+	"pending": "A comprar", "sent": "Enviado", "in_transit": "A caminho",
+	"received": "Recebido", "defective": "Com defeito", "cancelled": "Cancelado",
+}
+
+func purchasingTables() []Table {
+	return []Table{
+		{Name: "supplier_orders", Area: AreaPurchasing, Subject: SubjectSupplierOrder, IDColumn: "id", Label: numbered("C-", "number"), Fields: []Field{
+			{Column: "supplier_name", Label: "Fornecedor", Kind: KindText},
+			{Column: "promised_date", Label: "Prazo do fornecedor", Kind: KindDate},
+			{Column: "sent_at", Label: "Enviado em", Kind: KindDateTime},
+			{Column: "in_transit_at", Label: "A caminho desde", Kind: KindDateTime},
+			{Column: "undone_at", Label: "Desfeito em", Kind: KindDateTime},
+		}},
+		{Name: "purchase_lines", Area: AreaPurchasing, Subject: SubjectPurchaseLine, IDColumn: "id", Label: text("name"),
+			Parents: []Parent{{"supplier_order_id", SubjectSupplierOrder}, {"order_id", SubjectOrder}},
+			Part:    prefixed("Linha", "name"), Fields: []Field{
+				{Column: "quantity", Label: "Quantidade", Kind: KindNumber},
+				{Column: "status", Label: "Situação", Kind: KindText, Values: lineStatuses},
+				{Column: "promised_date", Label: "Prazo do fornecedor", Kind: KindDate},
+				{Column: "check_note", Label: "Nota do recebimento", Kind: KindText},
+				{Column: "received_on", Label: "Recebido em", Kind: KindDate},
+			}},
+		{Name: "purchase_line_costs", Area: AreaPurchasing, Subject: SubjectPurchaseLine, IDColumn: "line_id",
+			CurrencyColumn: "currency", Fields: []Field{
+				{Column: "cost_cents", Label: "Custo previsto", Kind: KindMoney, Cost: true},
+				{Column: "paid_cost_cents", Label: "Preço pago", Kind: KindMoney, Cost: true},
+			}},
+	}
+}
+
+func stockTables() []Table {
+	return []Table{
+		{Name: "stock_items", Area: AreaStock, Subject: SubjectStockItem, IDColumn: "id", Fields: []Field{
+			{Column: "min_quantity", Label: "Estoque mínimo", Kind: KindNumber},
+		}},
+		{Name: "stock_movements", Area: AreaStock, Subject: SubjectStockItem, Parents: []Parent{{"stock_item_id", SubjectStockItem}},
+			Part: coded("kind", movementKinds), Fields: []Field{
+				{Column: "kind", Label: "Movimento", Kind: KindText, Values: movementKinds},
+				{Column: "quantity", Label: "Quantidade", Kind: KindNumber},
+				{Column: "reason", Label: "Motivo", Kind: KindText, Values: map[string]string{
+					"count": "Contagem", "loss": "Perda", "damage": "Avaria", "correction": "Correção",
+				}},
+				{Column: "note", Label: "Observação", Kind: KindText},
+			}},
+	}
+}
+
+var movementKinds = map[string]string{
+	"entry": "Entrada", "adjustment": "Ajuste", "receipt": "Recebimento", "consumption": "Consumo", "write_off": "Baixa",
+}
+
+func productionTables() []Table {
+	return []Table{
+		{Name: "production_jobs", Area: AreaProduction, Subject: SubjectProductionJob, IDColumn: "id", Fields: []Field{
+			{Column: "state", Label: "Situação", Kind: KindText, Values: map[string]string{"queued": "Na fila", "in_stage": "Em produção", "done": "Pronto"}},
+		}},
+		{Name: "production_stages", Area: AreaProduction, Subject: SubjectProductionStages, Part: prefixed("Etapa", "name"), Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "position", Label: "Posição", Kind: KindNumber},
+		}},
+	}
+}
+
+func storefrontTable() Table {
+	return Table{Name: "storefronts", Area: AreaStorefront, Subject: SubjectStorefront, Fields: []Field{
+		{Column: "colour", Label: "Cor", Kind: KindText},
+		{Column: "pix_kind", Label: "Tipo da chave PIX", Kind: KindText, Values: map[string]string{
+			"cpf": "CPF", "cnpj": "CNPJ", "email": "E-mail", "phone": "Telefone", "random": "Chave aleatória",
+		}},
+		{Column: "pix_value", Label: "Chave PIX", Kind: KindText},
+		{Column: "pix_receiver", Label: "Nome de quem recebe", Kind: KindText},
+		{Column: "published_at", Label: "Publicada em", Kind: KindDateTime},
+	}}
+}
+
+// stringOf returns a text column of row, or "" when it is absent, null or
+// not text.
+func stringOf(row RowData, column string) string {
+	var s string
+	if raw, ok := row[column]; ok && json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return ""
+}
+
+func text(column string) func(RowData) string {
+	return func(row RowData) string { return stringOf(row, column) }
+}
+
+func fixed(s string) func(RowData) string { return func(RowData) string { return s } }
+
+func coded(column string, names map[string]string) func(RowData) string {
+	return func(row RowData) string {
+		code := stringOf(row, column)
+		if name, ok := names[code]; ok {
+			return name
+		}
+		return code
+	}
+}
+
+// prefixed is "{prefix} {column}", or the prefix alone when the column is empty.
+func prefixed(prefix, column string) func(RowData) string {
+	return func(row RowData) string {
+		return strings.TrimSpace(prefix + " " + stringOf(row, column))
+	}
+}
+
+// numbered shows a store-counted number the way the screens do: "P-0231",
+// at least four digits (ADR 0030, ADR 0031).
+func numbered(prefix, column string) func(RowData) string {
+	return func(row RowData) string {
+		var n int64
+		if raw, ok := row[column]; !ok || json.Unmarshal(raw, &n) != nil || n <= 0 {
+			return ""
+		}
+		return fmt.Sprintf("%s%04d", prefix, n)
+	}
+}
+
+// lineName is "Kit {nome}" for a kit line, from its snapshot, and "Item
+// avulso" for a loose item.
+func lineName(row RowData) string {
+	var kit struct {
+		Name string `json:"name"`
+	}
+	if raw, ok := row["kit"]; ok && json.Unmarshal(raw, &kit) == nil && kit.Name != "" {
+		// A kit is often named "Kit Scrambler" already.
+		if strings.HasPrefix(strings.ToLower(kit.Name), "kit ") {
+			return kit.Name
+		}
+		return "Kit " + kit.Name
+	}
+	return "Item avulso"
+}
+
+// itemName is "Item {nome}", from the order item's snapshot.
+func itemName(row RowData) string {
+	var snap struct {
+		Name string `json:"name"`
+	}
+	if raw, ok := row["snapshot"]; ok && json.Unmarshal(raw, &snap) == nil && snap.Name != "" {
+		return "Item " + snap.Name
+	}
+	return "Item"
+}
+
+// paymentName is "Pagamento de R$ 300,00 (Pix)": the amount a client pays is
+// not a cost.
+func paymentName(row RowData) string {
+	var cents int64
+	if raw, ok := row["amount_cents"]; !ok || json.Unmarshal(raw, &cents) != nil {
+		return "Pagamento"
+	}
+	name := "Pagamento de " + formatMoney(cents, stringOf(row, "currency"))
+	if method, ok := paymentMethods[stringOf(row, "method")]; ok {
+		name += " (" + method + ")"
+	}
+	return name
+}
+
+// formatMoney writes cents as the screens do, "R$ 1.234,56" for BRL; any
+// other currency keeps its code in front.
+func formatMoney(cents int64, currency string) string {
+	sign := ""
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	whole := strconv.FormatInt(cents/100, 10)
+	var groups []string
+	for len(whole) > 3 {
+		groups = append([]string{whole[len(whole)-3:]}, groups...)
+		whole = whole[:len(whole)-3]
+	}
+	groups = append([]string{whole}, groups...)
+	symbol := "R$"
+	if currency != "" && currency != "BRL" {
+		symbol = currency
+	}
+	return fmt.Sprintf("%s%s %s,%02d", sign, symbol, strings.Join(groups, "."), cents%100)
+}

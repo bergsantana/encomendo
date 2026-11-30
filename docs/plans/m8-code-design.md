@@ -154,7 +154,7 @@ func Explain(rows []Row, v Viewer) []Entry
   - `supplier_items.cost_cents`;
   - `purchase_line_costs.paid_cost_cents` (the price paid; `purchase_lines` itself holds none).
   - `order_item_sourcing` isn't audited.
-- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` is missing from the catalogue or isn't `Cost: true`.
+- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` (`safety_margin` excepted: days, not money) is missing from the catalogue or isn't `Cost: true`.
 - **Labels** follow the screens' own words, such as "Preço", "Prazo de produção (dias)", "No portal", "Chave PIX", "Papel", "WhatsApp" and "Entrega prevista". 8.4 takes them from `docs/product/design-document.md`, screen by screen.
 
 Tests: the plan's 8.4 list. `FuzzExplain` feeds random JSON objects as `Old` and `New`.
@@ -188,7 +188,7 @@ CREATE INDEX audit_log_tenant_xact_idx ON audit_log (tenant_id, xact_id);
 GRANT INSERT (xact_id, actor_kind) ON audit_log TO encomendo_store_fn;  -- its column-level INSERT grant (0021)
 
 -- new audit triggers: item_costs, suppliers, supplier_items, supplier_orders, purchase_lines,
--- purchase_line_costs, receipts, stock_items, stock_movements, production_jobs, production_stages
+-- purchase_line_costs, stock_items, stock_movements, production_jobs, production_stages
 
 -- retention: only the worker's system scope, only rows past 12 months.
 -- A DELETE reads first, and staff_read needs a user, so the purge needs its own SELECT policy.
@@ -367,6 +367,14 @@ func (s *Service) Purge(ctx context.Context) (int64, error)
 ```
 
 - `Filter{Area *audit.Area; ActorKind *audit.ActorKind; Member *shared.UserID; From, To *shared.CivilDate}`. The area becomes its tables through the catalogue; `Member` implies `ActorKind = member`; `anonymous` entries are listed only with neither filter.
+- **From the review of 8.4:**
+  - `Viewer{Store, SeesCosts}` is built from the principal on every call, and `Row.Tenant` comes from the row: `Explain` drops another store's rows;
+  - the repository filters on `tenant_id` too, not on RLS alone;
+  - only opaque ids leave the service (never `Xact`, `FirstRow`, a row id or `Change.Table`), with a test that no decimal transaction or row id appears in the JSON;
+  - `userId` and `name` only for `member` actors;
+  - pages are never cached, and raw `Old`/`New` are never logged;
+  - for a reader who doesn't see costs, the query that picks transactions leaves out `item_costs` and `purchase_line_costs` rows, so cost-only transactions don't empty an Admin's page or hint at the owner's edits;
+  - the area filter applies to entries after `Explain`.
 - A member who has left keeps their name, because `users` is global. An unknown id shows as "Ex-membro".
 - `identity.PermAuditRead = "audit:read"` is granted to `owner` and `admin`. The pinned permission list in the identity tests changes with it.
 
