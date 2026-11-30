@@ -37,70 +37,68 @@ The ceilings of step 8.12 stay on. The local stack trusts its private-range prox
 
 ## The measurement
 
-- **Commit:** `a3eaa20` (`origin/main` after step 8.12), with `test/load/` added. Date: 2026-11-30 (UTC).
-- **Host:** AMD Ryzen 7 5800X3D, 8 cores and 16 threads (`nproc` 16), 19 GiB RAM, WSL2 (Linux 6.6.87.2), Docker 29.4.0. It was not idle: other containers ran on it, and its load average was 6 to 10 before the run. The stack had no resource limits.
+All thresholds pass. The first run (before) found a failure in "Receber itens", which was fixed in the same branch; both runs are kept here.
+
+- **Commits:** before, `a3eaa20` (`origin/main` after step 8.12) with `test/load/` added; after, `4ec5335` (this branch: that, `origin/main` as of 2026-11-30, and the fix of `PurchaseOrders`). Date: 2026-11-30 (UTC).
+- **Host:** AMD Ryzen 7 5800X3D, 8 cores and 16 threads (`nproc` 16), 19 GiB RAM, WSL2 (Linux 6.6.87.2), Docker 29.4.0. It was not idle: other containers ran on it, and its load average was 6 to 10 before the first run. The stack had no resource limits.
 - **Stack:** `make stack-up` at slot 9: `postgres:17-alpine` with default settings, `redis:7-alpine`, the API and worker images, nginx (the `web` image) and Silo, all on one Docker network. k6 ran on the same host and network, so it took CPU from the stack.
 
 ### Store page reads: passes
 
-| Metric | Result | Threshold |
-| --- | --- | --- |
-| Requests | 30001 at 100.0 per second | |
-| `http_req_duration` p95 | 5.89 ms | under 300 ms |
-| average, median, p90, max | 2.64 ms, 1.45 ms, 3.43 ms, 710 ms | |
-| `http_req_failed` | 0.00% (0 of 30001) | under 0.1% |
-| `429` | 0 | 0 |
-| Virtual users | at most 40 of 100 | |
+| Metric | Before | After | Threshold |
+| --- | --- | --- | --- |
+| Requests | 30001 at 100.0 per second | 30001 at 100.0 per second | |
+| `http_req_duration` p95 | 5.89 ms | **4.93 ms** | under 300 ms |
+| average, median, p90, max | 2.64, 1.45, 3.43, 710 ms | 2.18, 1.31, 2.70, 77.6 ms | |
+| `http_req_failed` | 0.00% (0 of 30001) | 0.00% (0 of 30001) | under 0.1% |
+| `429` | 0 | 0 | 0 |
+| Virtual users | at most 40 of 100 | at most 7 of 100 | |
 
-The max is the first requests of the run, before the 5-minute caches of the page and the catalog are warm. A 20-second run on a cold stack gave p95 43.8 ms.
+The code under test did not change between the two runs; the difference is the host's load and a warmer Docker. The max is the first requests of a run, before the 5-minute caches of the page and the catalog are warm. A 20-second run on a cold stack gave p95 43.8 ms.
 
-### Compras: "A comprar" passes alone, "Receber itens" fails
+### Compras: passes after the fix
 
 | Run | Endpoint | p95 | Median | Threshold |
 | --- | --- | --- | --- | --- |
-| `to-buy` 5 per second alone, 3 minutes (`TO_RECEIVE_RATE=0`) | "A comprar" | **200.8 ms** (avg 67 ms, max 539 ms) | 45 ms | under 500 ms: **passes** |
-| `to-buy` 5 and `to-receive` 3 per second, 3 minutes | "A comprar" | **8.42 s** (avg 2.14 s) | 817 ms | under 500 ms: **fails** |
-| the same | "Receber itens" | **11.6 s** (avg 3.86 s, max 19 s) | 3.39 s | under 500 ms: **fails** |
+| Before: `to-buy` 5 and `to-receive` 3 per second, 3 minutes | "A comprar" | 8.42 s (avg 2.14 s) | 817 ms | under 500 ms: **failed** |
+| Before: the same | "Receber itens" | 11.6 s (avg 3.86 s, max 19 s) | 3.39 s | under 500 ms: **failed** |
+| Before: `to-buy` 5 per second alone (`TO_RECEIVE_RATE=0`) | "A comprar" | 200.8 ms (avg 67 ms, max 539 ms) | 45 ms | under 500 ms: passed |
+| **After:** `to-buy` 5 and `to-receive` 3 per second, 3 minutes | "A comprar" | **51.1 ms** (avg 43 ms, max 135 ms) | 40 ms | under 500 ms: **passes** |
+| **After:** the same | "Receber itens" | **77.8 ms** (avg 64 ms, max 192 ms) | 60 ms | under 500 ms: **passes** |
 
-Failed requests and `429`s were zero in all runs. In the combined run k6 dropped 46 iterations because its virtual users ran out (`maxVUs`), and the stack served 7.7 requests per second instead of 8.
+Failed requests and `429`s were zero in every run. Before the fix k6 dropped 46 iterations because its virtual users ran out (`maxVUs`) and the stack served 7.7 requests per second instead of 8; after it, none were dropped (8.00 per second, at most 20 virtual users).
 
-The check ADR 0031 asked for, "A comprar" for a store with 500 active orders at 5 requests per second, holds with room to spare. The same screen next to "Receber itens" does not, and the cause is "Receber itens".
+The check ADR 0031 asked for, "A comprar" for a store with 500 active orders at 5 requests per second, held even before the fix. With "Receber itens" next to it, it held only after.
 
 ### What Postgres and Redis showed
 
-`docker stats` samples (every 20 seconds):
+`docker stats` samples (every 20 seconds, percentages of one core):
 
 | Phase | api | postgres | redis | web (nginx) |
 | --- | --- | --- | --- | --- |
-| Store reads | 10 to 18% CPU, 32 MiB | 0.3 to 4% CPU, 106 MiB | 2 to 17% CPU, 10 to 16 MiB | 3 to 6% CPU, 15 to 17 MiB |
-| "A comprar" alone | about 25% CPU, 36 MiB | 11 to 14% CPU, 97 MiB | | |
-| "A comprar" and "Receber itens" | **155 to 194% CPU**, 37 to 50 MiB | **89 to 128% CPU**, 102 to 128 MiB | 5 to 8% CPU | 1% CPU |
+| Store reads, after | 10 to 14% CPU, about 32 MiB | 0.3 to 3% CPU, about 106 MiB | 2 to 6% CPU, 10 to 16 MiB | 3 to 6% CPU, 15 to 17 MiB |
+| "A comprar" alone, before | about 25% CPU | 11 to 14% CPU | | |
+| "A comprar" and "Receber itens", **before** | **155 to 194% CPU**, 37 to 50 MiB | **89 to 128% CPU**, 102 to 128 MiB | 5 to 8% CPU | 1% CPU |
+| "A comprar" and "Receber itens", **after** | **41 to 53% CPU** | **17 to 26% CPU** | 0.5 to 3% CPU | |
 
-Percentages are of one core. After the combined run (both scripts, counters reset before the first):
+After the full run (both scripts, counters reset before the first):
 
-- Postgres: 5303 commits, 6.67 million buffer hits, **0 disk reads** (the whole database fits in `shared_buffers`), 10.9 million tuples returned, 0 deadlocks, 8 connections.
-- Redis: 387,889 commands (about 12 for each of the roughly 31,400 requests, the rate-limit scripts and the cache reads together), 5,093 keys, 4.96 MB. The store phase left about 5000 keys, one per address in the pool. No eviction (`noeviction` is set).
+- Postgres: 5030 commits, 2.25 million buffer hits (6.67 million before), 24 disk reads (0 before: the whole database fits in `shared_buffers`; the 24 are the first reads after the stack's fresh start), 10.8 million tuples returned, 0 deadlocks, 7 connections.
+- Redis: 231,863 commands for the roughly 31,400 requests (about 7 each: the rate-limit script and the cache reads; the earlier run counted 387,889, about 12 each, and I did not find out why they differ), 4,993 keys, 3.67 MB. The store phase leaves about 5000 keys, one per address in the pool. No eviction (`noeviction` is set).
 
-During the store reads Postgres was nearly idle: the page, the catalog and the kits come from Redis (5 minutes), so these numbers measure Redis, the API and nginx, not the database.
+During the store reads Postgres was nearly idle: the page, the catalog and the kits come from Redis (5 minutes), so those numbers measure Redis, the API and nginx, not the database.
 
-## What failed, and why
+## What failed, and how it was fixed
 
-**"Receber itens" makes one set of order queries for each order with an open line.** With the query log on, one call to `GET /api/v1/admin/purchasing/to-receive` on the seed ran about 1800 statements:
+**"Receber itens" made one set of order queries for each order with an open line.** With the query log on, one call to `GET /api/v1/admin/purchasing/to-receive` on the seed ran about 1800 statements: `orders`, `order_lines`, `order_items`, `payments`, `order_item_sourcing` and `order_item_progress`, each once for each of the 300 orders that have a line still open (the other 200 have everything to buy or received). One call took 0.6 to 1.4 s alone. At 3 per second plus "A comprar" the work needed more than the 1.5 to 2 cores the API and Postgres used, so requests queued behind each other and latency grew to seconds.
 
-| Count | Statement (per order) |
-| --- | --- |
-| 300 each | `SELECT ... FROM orders WHERE id = $1`, `order_lines`, `order_items`, `payments`, `order_item_sourcing` and `order_item_progress`, each for one order |
-| 1 | the rest of the call |
+The cause was in `app/order`: `PurchaseOrders`, which `app/purchasing` calls for every order with an open line (`ToReceive` -> `facts` -> `Orders.Orders`), loaded each order with its own `ByID`.
 
-300 is the number of orders with a line still open (the other 200 have everything to buy or received). One call takes 0.6 to 1.4 s alone. At 3 per second plus "A comprar" the work needs more than the 1.5 to 2 cores the API and Postgres used, so requests queue behind each other and latency grows to seconds.
+**The fix** adds `ByIDs(ctx, tenant, ids)` to the order repository port, built on the `loadRecords` that "A comprar" already uses (the heads in one query, then one query per table for all of them). `PurchaseOrders` calls it once, restores the orders with each workflow version loaded once, and prepares them together. A missing id still makes the call fail with `ErrNotFound`. Tests: the use case test `TestPurchaseOrders_ReadsTheOrdersInOneBatch` counts the repository's reads (it failed with 5 reads for 5 orders before the change), and three contract cases (`ByIDs`) run against the fake and Postgres. "Receber itens" went from about 1800 statements to about a dozen.
 
-The cause is in `app/purchasing`: `ToReceive` calls `facts`, which calls `Orders.Orders(ctx, ids)`, and the adapter behind it (`inproc` onto `app/order`, `PurchaseOrders`) loads each order with its own `s.load`, six queries each. `loadRecords` in `adapter/postgres/order_queries.go` already takes many orders in one pass (it is what "A comprar" uses, in about a dozen statements for all 500 orders), so the fix is to load the ids in one call.
+"A comprar" has a milder version of the same thing: one `SELECT * FROM suppliers` for each supplier group (`Suppliers.Contact`, 8 statements for 10 suppliers). It is one indexed read each, and it is not in the numbers above. Fixing it means a batch read on the supplier context's port, so it was left. Watch it if a store has many suppliers with items to buy.
 
-"A comprar" has a milder version of the same thing: 8 `SELECT * FROM suppliers` lookups for 10 suppliers (`Suppliers.Contact` per group). It does not show at this size.
-
-**Proposed fix (not part of this step, which only measures):** `PurchaseOrders` loads all `ids` with one `loadRecords` call (a `ByIDs` on the order repository), then prepares the orders in memory. That takes "Receber itens" from about 1800 statements to about a dozen, as for "A comprar". Then rerun `ONLY=compras test/load/run.sh` and write the numbers here. Until then, a store with hundreds of orders in flight has a slow "Receber itens" even for one user, and a few people opening it together slow the whole API, since every store shares one database pool.
-
-The threshold was not loosened.
+No threshold was loosened.
 
 ## The manual workflow
 
@@ -108,4 +106,5 @@ The threshold was not loosened.
 
 | Date | Where | Commit | Store reads p95 | "A comprar" p95 | "Receber itens" p95 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-11-30 | local, Ryzen 7 5800X3D, WSL2 | `a3eaa20` | 5.89 ms | 200.8 ms alone, 8.42 s with "Receber itens" | 11.6 s |
+| 2026-11-30 | local, Ryzen 7 5800X3D, WSL2, before the fix | `a3eaa20` | 5.89 ms | 8.42 s (200.8 ms alone) | 11.6 s |
+| 2026-11-30 | local, Ryzen 7 5800X3D, WSL2, after the fix | `4ec5335` | 4.93 ms | 51.1 ms | 77.8 ms |
