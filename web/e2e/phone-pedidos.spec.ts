@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, mailpitUrl, noClientData, openMenu, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { statusAfterDeposit } from './m8-support'
+import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, mailpitUrl, noClientData, openedLink, openMenu, seedCatalog, signUp, unique, watchWhatsapp } from './support'
 
 // The milestone 4 screens at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. The main path of pedidos.spec.ts runs
@@ -184,8 +185,8 @@ test.describe('against the real stack', () => {
     await page.getByRole('link', { name: 'P-0001' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
 
-    // The release moved the order to Aprovado on its own (ADR 0034). The items are bought and received in Compras and Receber itens, then the order moves to Pronto.
-    await expect(status(page, 'Aprovado')).toBeVisible()
+    // The sinal payment moved the order on its own, to the status after the one that waits for it (ADR 0034). The items are bought and received in Compras and Receber itens, then the order moves to Pronto.
+    await expect(status(page, (await statusAfterDeposit(api)).label)).toBeVisible()
     await goTo(page, 'Compras', 'Compras')
     const supplierCard = page.getByRole('article', { name: 'Escapes do Sul' })
     await expectNoSideScroll(page)
@@ -194,7 +195,7 @@ test.describe('against the real stack', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Pedido de compra C-0001 criado.' })).toBeVisible()
     // The tracking link was the first tab the app opened; the supplier's order is the second, and only a wa.me link.
     await expect.poll(() => whatsapp.opened()).toEqual([expect.stringMatching(/^https:\/\/wa\.me\//), expect.stringMatching(/^https:\/\/wa\.me\/5511987654321/)])
-    expect(new URL((await whatsapp.opened())[1]).searchParams.get('text') ?? '').not.toMatch(noClientData)
+    expect(new URL(await openedLink(whatsapp, 1)).searchParams.get('text') ?? '').not.toMatch(noClientData)
     await page.getByRole('link', { name: 'Ver pedido de compra' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido de compra C-0001' })).toBeVisible()
     await page.getByRole('link', { name: 'Receber itens' }).click()

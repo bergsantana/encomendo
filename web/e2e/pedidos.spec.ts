@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { apiSession, createStore, expectNoWhatsappRequests, latestEmail, mailpitUrl, noClientData, password, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { statusAfterDeposit } from './m8-support'
+import { apiSession, createStore, expectNoWhatsappRequests, latestEmail, mailpitUrl, noClientData, openedLink, password, seedCatalog, signUp, unique, watchWhatsapp } from './support'
 
 // Pedidos against the real stack (see admin.spec.ts for how to run it): an
 // owner chooses the store's status list, sells a kit to a new customer,
@@ -48,7 +49,8 @@ test.describe('Pedidos against the real stack', () => {
     await page.reload()
     await expect(page.getByRole('article', { name: 'Orçamento primeiro' }).getByText('Em uso')).toBeVisible()
 
-    const catalog = await seedCatalog(await apiSession(request, owner.email))
+    const api = await apiSession(request, owner.email)
+    const catalog = await seedCatalog(api)
 
     // Clientes: a new customer.
     await menu(page).getByRole('link', { name: 'Clientes' }).click()
@@ -115,7 +117,7 @@ test.describe('Pedidos against the real stack', () => {
     // __opened lives on this document (the init script runs on every load and
     // resets it), so the flow must stay inside the SPA: no reload or full navigation until it is read.
     await expect.poll(async () => (await whatsapp.opened()).length).toBe(1)
-    const [dateLink] = await whatsapp.opened()
+    const dateLink = await openedLink(whatsapp, 0)
     expect(dateLink.startsWith('https://wa.me/')).toBe(true)
     expect(dateLink, 'the app opens exactly the link the API answered').toBe(answer.whatsappUrl)
     const dateMessage = new URL(dateLink).searchParams.get('text') ?? ''
@@ -127,8 +129,9 @@ test.describe('Pedidos against the real stack', () => {
     await expect(page.getByText(`Elisa Prado alterou a entrega de ${before} para ${day}/${month}/${year}`)).toBeVisible()
 
     // The sinal already moved the order, on its own, to the status after the one that waits for it (ADR 0034); the items have not arrived, so the guard says so.
-    await expect(status(page, 'Aprovado')).toBeVisible()
-    await expect(page.getByText('O sistema moveu para Aprovado')).toBeVisible()
+    const moved = await statusAfterDeposit(api)
+    await expect(status(page, moved.label)).toBeVisible()
+    await expect(page.getByText(`O sistema moveu para ${moved.label}`)).toBeVisible()
     await page.getByRole('button', { name: 'Mover para Pronto' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'Nem todos os itens chegaram e foram conferidos.' })).toBeVisible()
 

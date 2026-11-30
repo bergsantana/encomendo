@@ -84,7 +84,7 @@ export async function statusAfterDeposit(api: Api): Promise<WorkflowStatus> {
   const last = statuses.map((status) => status.phase).lastIndexOf('awaiting_deposit')
   expect(last, 'the list has a status waiting for the sinal').toBeGreaterThanOrEqual(0)
   const next = statuses[last + 1]
-  expect(next, 'a status follows the one waiting for the sinal').toBeDefined()
+  if (next === undefined) throw new Error('no status follows the one waiting for the sinal')
   return next
 }
 

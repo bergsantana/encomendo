@@ -92,7 +92,7 @@ test.describe('without an API', () => {
 
       const role = page.getByLabel('Papel de Bruno Lima')
       await expect(role).toHaveValue('staff')
-      await expectThumbSized(role, page.getByRole('button', { name: 'Remover Bruno Lima' }), page.getByRole('button', { name: `Reenviar convite para ${invitations[0].email}` }), page.getByRole('button', { name: `Cancelar convite para ${invitations[0].email}` }))
+      await expectThumbSized(role, page.getByRole('button', { name: 'Remover Bruno Lima' }), page.getByRole('button', { name: `Reenviar convite para ${invitations[0]?.email ?? ''}` }), page.getByRole('button', { name: `Cancelar convite para ${invitations[0]?.email ?? ''}` }))
 
       // The draft change keeps its named button, inside the card.
       await role.selectOption({ label: 'Admin' })

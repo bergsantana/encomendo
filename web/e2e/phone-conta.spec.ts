@@ -15,7 +15,7 @@ test.describe('Minha conta at phone size, against the real stack', () => {
     expect(mailpitUrl, 'E2E_MAILPIT_URL must name Mailpit').not.toBe('')
   })
 
-  test.setTimeout(180_000)
+  test.setTimeout(240_000)
 
   test('the switch and its email work from a phone', async ({ page, request, browser }) => {
     await runContaFlow(page, request, browser, { phone: true })

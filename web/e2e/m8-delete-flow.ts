@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { signInWithCode } from './m7-store-flow'
-import { contaOrigin, ownClientAddresses, storeOrigin } from './m7-support'
+import { contaOrigin, storeOrigin } from './m7-support'
 import { placeStoreOrder, publishStore } from './m8-support'
 import { expectNoSideScroll, expectThumbSized, unique } from './support'
 
@@ -26,7 +26,6 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
   const store = await publishStore(admin, request, phone ? 'fonedelete' : 'delete')
   const client = unique('cliente')
   const shop = await admin.context().newPage()
-  await ownClientAddresses(shop)
   const sized = async (): Promise<void> => {
     if (phone) await expectNoSideScroll(shop)
   }
@@ -43,7 +42,7 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
   // Minhas encomendas holds the order, with "Sair" and "Excluir minha conta" under it.
   await shop.goto(`${storeOrigin(store.owner.slug)}/minhas-encomendas`)
   await expect(shop.getByRole('heading', { name: 'Minhas encomendas' })).toBeVisible()
-  const card = shop.locator('a.card').filter({ hasText: order.number })
+  const card = shop.getByRole('link').filter({ hasText: order.number })
   await expect(card).toHaveCount(1)
   const remove = shop.getByRole('button', { name: 'Excluir minha conta' })
   await expect(remove).toBeVisible()
@@ -69,16 +68,15 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
   await expect(shop.getByText('Sua conta foi excluída.')).toBeVisible()
   await sized()
 
-  // The list does not come back: the session is gone, and so is the account's list on the client area of every host.
+  // The list does not come back: the session is gone (placeStoreOrder gave the page its own client address for the code calls), and so is the account's list on the client area of every host.
   await shop.goto(`${storeOrigin(store.owner.slug)}/minhas-encomendas`)
   await expect(shop).toHaveURL(/\/entrar\?volta=\/minhas-encomendas$/)
-  await ownClientAddresses(shop)
   await signInWithCode(shop, request, client.email, 2)
   await expect(shop).toHaveURL(/\/minhas-encomendas$/)
   await expect(shop.getByRole('heading', { name: 'Minhas encomendas' })).toBeVisible()
-  await expect(shop.locator('a.card'), 'the deleted account\'s orders').toHaveCount(0)
+  await expect(shop.getByRole('link').filter({ hasText: order.number }), 'the deleted account\'s orders').toHaveCount(0)
   await shop.goto(`${contaOrigin()}/minhas-encomendas`)
-  await expect(shop.locator('a.card'), 'the orders on conta').toHaveCount(0)
+  await expect(shop.getByRole('link').filter({ hasText: order.number }), 'the orders on conta').toHaveCount(0)
 
   // The tracking link still opens the order, no longer in an account.
   await shop.goto(order.trackingLink)

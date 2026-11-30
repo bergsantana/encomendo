@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
     "api:types": "openapi-typescript ../docs/api/openapi.yaml -o packages/api/src/types/schema.d.ts",

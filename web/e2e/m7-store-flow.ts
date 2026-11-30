@@ -77,8 +77,10 @@ export async function emailedCode(request: APIRequestContext, email: string, cou
         // Mailpit lists newest first.
         for (const { ID } of messages) {
           const message = await request.get(`${mailpitUrl}/api/v1/message/${ID}`)
-          const match = /\b(\d{6})\b/.exec(((await message.json()) as { Text: string }).Text)
-          if (match !== null) codes.push(match[1])
+          expect(message.ok(), `Mailpit at ${mailpitUrl} answered ${message.status()}`).toBe(true)
+          // The code email says "Use o código 123456 para entrar." (adapter/notify loginCodeText); nothing else in a mail is a code.
+          const match = /Use o código (\d{6}) para entrar/.exec(((await message.json()) as { Text: string }).Text)
+          if (match?.[1] !== undefined) codes.push(match[1])
         }
         newest = codes[0] ?? ''
         return codes.length
@@ -301,7 +303,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await shop.goto(`${storeOrigin(owner.slug)}/minhas-encomendas`)
   await expect(shop.getByRole('heading', { name: 'Minhas encomendas' })).toBeVisible()
   await expect(shop.getByText(`Conta: ${client.email}`)).toBeVisible()
-  const card = shop.locator('a.card').filter({ hasText: 'P-0001' })
+  const card = shop.getByRole('link').filter({ hasText: 'P-0001' })
   await expect(card).toHaveCount(1)
   await expect(card).toContainText(storeName)
   await sized()
@@ -317,7 +319,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await expect(conta.getByRole('heading', { name: 'Entrar' })).toBeVisible()
   await signInWithCode(conta, request, client.email, 2)
   await expect(conta).toHaveURL(`${contaOrigin()}/minhas-encomendas`)
-  await expect(conta.locator('a.card').filter({ hasText: 'P-0001' })).toHaveCount(1)
+  await expect(conta.getByRole('link').filter({ hasText: 'P-0001' })).toHaveCount(1)
   if (phone) await expectNoSideScroll(conta)
 
   // Nothing a client's browser got or did is internal.

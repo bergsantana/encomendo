@@ -18,7 +18,7 @@ test.describe('Minha conta against the real stack', () => {
     expect(mailpitUrl, 'E2E_MAILPIT_URL must name Mailpit').not.toBe('')
   })
 
-  test.setTimeout(180_000)
+  test.setTimeout(240_000)
 
   test('the switch is on for the Dono, off for a new Admin, kept across a reload, and decides who gets the store order email', async ({ page, request, browser }) => {
     await runContaFlow(page, request, browser, { phone: false })

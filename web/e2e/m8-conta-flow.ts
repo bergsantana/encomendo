@@ -25,11 +25,18 @@ async function openAccount(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible()
 }
 
-/** mailCount is how many messages Mailpit holds for `to`. */
-async function mailCount(request: APIRequestContext, to: string): Promise<number> {
+/** mailTexts is the text of every message Mailpit holds for `to`. */
+async function mailTexts(request: APIRequestContext, to: string): Promise<string[]> {
   const found = await request.get(`${mailpitUrl}/api/v1/search`, { params: { query: `to:${to}` } })
   expect(found.ok(), `Mailpit at ${mailpitUrl} answered ${found.status()}`).toBe(true)
-  return ((await found.json()) as { messages?: unknown[] }).messages?.length ?? 0
+  const messages = ((await found.json()) as { messages?: { ID: string }[] }).messages ?? []
+  const texts: string[] = []
+  for (const { ID } of messages) {
+    const message = await request.get(`${mailpitUrl}/api/v1/message/${ID}`)
+    expect(message.ok(), `Mailpit at ${mailpitUrl} answered ${message.status()}`).toBe(true)
+    texts.push(((await message.json()) as { Text: string }).Text)
+  }
+  return texts
 }
 
 /**
@@ -84,7 +91,6 @@ export async function runContaFlow(page: Page, request: APIRequestContext, brows
     const notice = await latestEmail(request, owner.email, 1, relayWait)
     expect(notice).toContain(`recebeu o pedido ${first.number} pela página da loja`)
     expect(notice, 'the notice never names the client').not.toMatch(/Rafael|Lima|99123|4567/)
-    expect(await mailCount(request, admin.email), 'the Admin has the notice off').toBe(1)
 
     // The Admin turns it on, it is still on after a reload, and the next order mails them too.
     await adminToggle.click()
@@ -95,6 +101,10 @@ export async function runContaFlow(page: Page, request: APIRequestContext, brows
     expect(second.number).not.toBe(first.number)
     const adminNotice = await latestEmail(request, admin.email, 2, relayWait)
     expect(adminNotice).toContain(`recebeu o pedido ${second.number} pela página da loja`)
+    // Order 1 was relayed ticks ago, before the Admin turned the switch on: the Admin's mail is the invitation and this notice, and no word of order 1.
+    const adminMail = await mailTexts(request, admin.email)
+    expect(adminMail, 'the Admin\'s emails: the invitation and one notice').toHaveLength(2)
+    expect(adminMail.join('\n'), 'a notice for the order made while the switch was off').not.toContain(first.number)
     await shop.close()
   } finally {
     await admin.context.close()

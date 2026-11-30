@@ -1,7 +1,7 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 import { joinTeam, seedActivityStore } from './m8-support'
-import { apiSession, mailpitUrl, openMenu, password } from './support'
+import { apiSession, apiStatus, mailpitUrl, openMenu } from './support'
 
 // Atividade da loja against the real stack (see admin.spec.ts for how to run
 // it), at desktop width; the phone twin is phone-atividade.spec.ts. The
@@ -68,7 +68,17 @@ test.describe('Atividade against the real stack', () => {
     await page.getByLabel('Área').selectOption({ label: 'Estoque' })
     await expect(page.getByText('Nada encontrado com estes filtros.')).toBeVisible()
 
+    // Pessoa narrows by who did it: the store has only Elisa's writes, so "O sistema", "A página da loja" and "O cliente" find nothing.
+    await page.getByLabel('Área').selectOption({ label: 'Todas' })
+    await expect(page.getByText(`Elisa Prado criou o item ${store.item.name}`)).toBeVisible()
+    for (const other of ['O sistema', 'A página da loja', 'O cliente']) {
+      await page.getByLabel('Pessoa').selectOption({ label: other })
+      await expect(page.getByText('Nada encontrado com estes filtros.')).toBeVisible()
+      await expect(page.getByText(/Elisa Prado (criou|alterou)/)).toHaveCount(0)
+    }
     await page.getByLabel('Pessoa').selectOption({ label: 'Elisa Prado' })
+    await expect(page.getByText(`Elisa Prado criou o pedido ${store.orderNumber}`)).toBeVisible()
+    await expect(page.getByText('Nada encontrado com estes filtros.')).toBeHidden()
     await page.getByRole('button', { name: 'Limpar filtros' }).click()
     await expect(page.getByText(`Elisa Prado criou o item ${store.item.name}`)).toBeVisible()
     await expect(page.getByText('Nada encontrado com estes filtros.')).toBeHidden()
@@ -106,22 +116,10 @@ test.describe('Atividade against the real stack', () => {
       await expect(staff.page).toHaveURL(/\/hoje$/)
       await expect(staff.page.getByRole('heading', { name: 'Hoje' })).toBeVisible()
       await expect(staff.page.getByRole('heading', { name: 'Atividade da loja' })).toHaveCount(0)
-      await expectAuditRefused(request, staff.email)
+      expect(await apiStatus(request, staff.email, '/api/v1/admin/audit'), 'a Funcionário reading the audit').toBe(403)
     } finally {
       await admin.context.close()
       await staff.context.close()
     }
   })
 })
-
-/** expectAuditRefused signs `email` in through the API and checks GET /admin/audit answers 403: the route's guard only hides the screen, the API is the authority. */
-async function expectAuditRefused(request: APIRequestContext, email: string): Promise<void> {
-  const admin = new URL(process.env.E2E_BASE_URL ?? '')
-  const base = `http://127.0.0.1:${admin.port}`
-  const headers = { 'content-type': 'application/json', host: admin.host }
-  const login = await request.post(`${base}/auth/login`, { headers, data: { email, password } })
-  expect(login.status(), 'API login').toBe(200)
-  const token = ((await login.json()) as { accessToken: string }).accessToken
-  const refused = await request.get(`${base}/api/v1/admin/audit`, { headers: { ...headers, authorization: `Bearer ${token}` } })
-  expect(refused.status(), 'a Funcionário reading the audit').toBe(403)
-}

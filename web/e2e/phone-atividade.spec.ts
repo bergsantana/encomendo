@@ -50,7 +50,7 @@ test.describe('Atividade at phone size, against the real stack', () => {
     // The sheet: Área narrows the real log; "Ver resultados" applies it and the button counts it.
     await page.getByRole('button', { name: 'Filtrar', exact: true }).click()
     const sheet = await expectSheetFits(page, 'Filtros', ['Ver resultados', 'Fechar'])
-    await expectThumbSized(48, sheet.getByLabel('Área'), sheet.getByLabel('Pessoa'), sheet.getByLabel('De'), sheet.getByLabel('Até'), sheet.getByRole('button', { name: 'Limpar filtros' }), sheet.getByRole('button', { name: 'Ver resultados' }), sheet.getByRole('button', { name: 'Fechar' }))
+    await expectThumbSized(48, sheet.getByLabel('Área'), sheet.getByLabel('Pessoa'), sheet.getByLabel('De', { exact: true }), sheet.getByLabel('Até', { exact: true }), sheet.getByRole('button', { name: 'Limpar filtros' }), sheet.getByRole('button', { name: 'Ver resultados' }), sheet.getByRole('button', { name: 'Fechar' }))
     await sheet.getByLabel('Área').selectOption({ label: 'Pedidos' })
     await sheet.getByRole('button', { name: 'Ver resultados' }).click()
     await expect(sheet).toBeHidden()
