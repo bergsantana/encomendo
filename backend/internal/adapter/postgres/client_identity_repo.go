@@ -118,6 +118,38 @@ func (*ClientAccounts) Identities(ctx context.Context, id shared.ClientAccountID
 	return out, nil
 }
 
+// Delete removes the account id in its own client scope (0025, ADR 0034):
+// client_unlink_own_orders unlinks its orders store by store, as the one
+// role the guard trigger lets change orders.client_account_id; then the
+// account's login codes go, by its identities' emails, and the account,
+// whose identities, refresh families and tokens follow by cascade. It
+// returns shared.ErrNotFound when the account is gone. Outside the
+// account's own scope the function raises 42501, a server failure here: the
+// use case calls it only in that scope.
+func (*ClientAccounts) Delete(ctx context.Context, id shared.ClientAccountID) error {
+	db, err := conn(ctx)
+	if err != nil {
+		return err
+	}
+	var unlinked int
+	if err := db.Raw(`SELECT client_unlink_own_orders()`).Scan(&unlinked).Error; err != nil {
+		return wrap("unlink the client's orders", err)
+	}
+	emails := db.Model(&models.ClientIdentity{}).Select("email").Where("client_account_id = ? AND email IS NOT NULL", id.String())
+	if err := db.Where("email IN (?)", emails).Delete(&models.LoginCode{}).Error; err != nil {
+		return wrap("delete the client's login codes", err)
+	}
+	res := db.Where("id = ?", id.String()).Delete(&models.ClientAccount{})
+	ok, err := affected(res, "delete client account")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return shared.ErrNotFound
+	}
+	return nil
+}
+
 // Update stores a's name while the stored version is still a.Version(),
 // and the next version. It returns shared.ErrVersionConflict otherwise, and
 // in a store page scope, which sees no row.

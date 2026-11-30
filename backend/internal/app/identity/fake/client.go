@@ -211,6 +211,35 @@ func (f *ClientAccounts) Update(ctx context.Context, a *identity.ClientAccount) 
 	return nil
 }
 
+// Delete implements ClientAccounts. Like client_unlink_own_orders (0025)
+// it runs only in the account's own client scope, and refuses any other
+// with an error matching shared.ErrForbidden. It removes the account and its
+// identities; unlinking the stores' orders belongs to the order context,
+// which this fake does not hold.
+func (f *ClientAccounts) Delete(ctx context.Context, id shared.ClientAccountID) error {
+	if err := f.check(ctx, "Delete"); err != nil {
+		return err
+	}
+	s := appshared.ScopeFrom(ctx)
+	if s.ClientAccountID != id || !s.UserID.IsZero() || !s.TenantID.IsZero() || s.Store || s.System {
+		return fmt.Errorf("delete client account %v outside its own scope: %w", id, shared.ErrForbidden)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.accounts[id]; !ok {
+		return shared.ErrNotFound
+	}
+	sharedfake.KeepOnRollback(ctx, &f.mu, f.accounts, id)
+	delete(f.accounts, id)
+	for key, i := range f.identities {
+		if i.Account() == id {
+			sharedfake.KeepOnRollback(ctx, &f.mu, f.identities, key)
+			delete(f.identities, key)
+		}
+	}
+	return nil
+}
+
 // has reports whether the account is stored, for fake.Store's foreign key.
 func (f *ClientAccounts) has(id shared.ClientAccountID) bool {
 	f.mu.Lock()

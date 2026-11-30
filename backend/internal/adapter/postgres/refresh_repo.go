@@ -232,6 +232,30 @@ func (*RefreshTokens) RevokeUserFamilies(ctx context.Context, user shared.UserID
 	return jtis(db.Where("family_id IN ? AND created_at > ? AND "+audienceIs, locked, issuedSince, staff))
 }
 
+// RevokeClientFamilies locks every family of the client account, revokes
+// the live ones, and reads the jtis in a later statement, as
+// RevokeUserFamilies does. It never touches a staff family.
+func (*RefreshTokens) RevokeClientFamilies(ctx context.Context, account shared.ClientAccountID, at, issuedSince time.Time) ([]shared.ID, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	client := string(shared.AudienceClient)
+	var locked []string
+	if err := db.Model(&models.RefreshFamily{}).Clauses(forUpdate).Where("client_account_id = ? AND "+audienceIs, account.String(), client).
+		Order("id").Pluck("id", &locked).Error; err != nil {
+		return nil, wrap("lock client refresh families", err)
+	}
+	if len(locked) == 0 {
+		return []shared.ID{}, nil
+	}
+	if err := db.Model(&models.RefreshFamily{}).Where("id IN ? AND revoked_at IS NULL AND "+audienceIs, locked, client).
+		Update("revoked_at", at).Error; err != nil {
+		return nil, wrap("revoke client refresh families", err)
+	}
+	return jtis(db.Where("family_id IN ? AND created_at > ? AND "+audienceIs, locked, issuedSince, client))
+}
+
 func jtis(q *gorm.DB) ([]shared.ID, error) {
 	var raw []string
 	if err := q.Model(&models.RefreshToken{}).Order("created_at, id").Pluck("access_jti", &raw).Error; err != nil {
