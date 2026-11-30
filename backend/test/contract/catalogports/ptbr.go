@@ -8,7 +8,7 @@ import (
 
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
-	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // namesOf maps a list to the names of its elements.
@@ -23,8 +23,8 @@ func namesOf[T any](list []T, name func(T) string) []string {
 // expectNames fails the test unless got is the contract names in order.
 func expectNames(t *testing.T, what string, got []string) {
 	t.Helper()
-	if !slices.Equal(got, ptbr.ContractNames) {
-		t.Errorf("%s = %q, want %q", what, got, ptbr.ContractNames)
+	if !slices.Equal(got, ptbrnames.ContractNames) {
+		t.Errorf("%s = %q, want %q", what, got, ptbrnames.ContractNames)
 	}
 }
 
@@ -33,7 +33,7 @@ func expectNames(t *testing.T, what string, got []string) {
 // boundaries.
 func itemPtBR(t *testing.T, h Harness) {
 	tn := h.newTenant(t)
-	for _, name := range ptbr.Scrambled(ptbr.ContractNames) {
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
 		h.addItem(t, tn, itemSpec{name: name, inHouse: true, published: true})
 	}
 	h.in(t, tn.scope(), func(ctx context.Context) error {
@@ -64,7 +64,7 @@ func itemPtBR(t *testing.T, h Harness) {
 func kitPtBR(t *testing.T, h Harness) {
 	tn := h.newTenant(t)
 	it := h.addItem(t, tn, itemSpec{name: "Banco", inHouse: true})
-	for _, name := range ptbr.Scrambled(ptbr.ContractNames) {
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
 		h.addKit(t, tn, kitSpec{name: name, items: []catalog.KitItem{member(it.ID())}, published: true})
 	}
 	h.in(t, tn.scope(), func(ctx context.Context) error {
@@ -102,13 +102,13 @@ func categoriesPtBR(t *testing.T, h Harness) {
 	tn := h.newTenant(t)
 	var want []string
 	seen := map[string]bool{}
-	for _, name := range ptbr.ContractNames {
+	for _, name := range ptbrnames.ContractNames {
 		if !seen[strings.ToLower(name)] {
 			seen[strings.ToLower(name)] = true
 			want = append(want, name)
 		}
 	}
-	for _, name := range ptbr.Scrambled(want) {
+	for _, name := range ptbrnames.Scrambled(want) {
 		h.addCategory(t, tn, name, 0)
 	}
 	h.addCategory(t, tn, "Abacate", 1) // a later position sorts after every name of position 0

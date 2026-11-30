@@ -63,8 +63,8 @@ type StoreQueries interface {
 // runs inside TxManager.WithinTx and returns appshared.ErrNoTransaction
 // outside it. Other failures pass through unchanged.
 //
-// Lists order names in pt-BR order (ADR 0034), then id, so "Água" comes before
-// "Zebra" and "ana" sits next to "Ana". Paged lists take an opaque
+// Lists order names in pt-BR order (ADR 0034), then id, so "Água" comes
+// before "Zebra" and "ana" sits next to "Ana". Paged lists take an opaque
 // cursor that holds only the id of the last row of the previous page; it
 // resolves even when that row has since left the filter (renamed,
 // archived), and a cursor naming no row the scope sees is a ValidationError
@@ -224,8 +224,8 @@ type Items interface {
 	// by name in pt-BR order and then id, with cursors as described above.
 	List(ctx context.Context, tenant shared.TenantID, filter ItemFilter, page shared.PageRequest) (shared.Page[*catalog.Item], error)
 	// ActiveKitsHolding returns the kits that are not archived and hold the
-	// item as a member or as an alternative, by name in pt-BR order, then id, each
-	// once.
+	// item as a member or as an alternative, by name in pt-BR order, then id,
+	// each once.
 	ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]Reference, error)
 	// Published returns the store's published items that are not archived,
 	// by name in pt-BR order, then id. It works in any scope of the store.

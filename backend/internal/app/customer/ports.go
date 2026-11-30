@@ -60,8 +60,8 @@ type Repository interface {
 	// customer.ErrNotFound.
 	ByPhone(ctx context.Context, tenant shared.TenantID, phone string) (*customer.Customer, error)
 	// List returns one page of the store's customers narrowed by f, ordered
-	// by name in pt-BR order and then id. The cursor is opaque and holds the id of
-	// the last row of the previous page; the repository finds that row's
+	// by name in pt-BR order and then id. The cursor is opaque and holds the
+	// id of the last row of the previous page; the repository finds that row's
 	// place in the order by id, so it still works after the row was renamed
 	// or left the filter. A cursor whose id does not parse, or names no
 	// customer visible in the scope, is a ValidationError on "cursor". The

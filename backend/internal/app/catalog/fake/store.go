@@ -16,7 +16,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
-	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
 )
 
 // ErrRowSecurity is what the fake returns for a write RLS would refuse, as
@@ -183,7 +182,7 @@ type named struct {
 
 // compareNamed orders by name in pt-BR order, then id, as the port says.
 func compareNamed(a, b named) int {
-	return cmp.Or(ptbr.Compare(a.name, b.name), strings.Compare(a.id.String(), b.id.String()))
+	return cmp.Or(appshared.ComparePtBR(a.name, b.name), strings.Compare(a.id.String(), b.id.String()))
 }
 
 // pageIDs cuts one page of ids from rows, the rows the scope sees, sorted
@@ -252,7 +251,7 @@ func (s *Categories) List(ctx context.Context, tenant shared.TenantID) ([]*catal
 		}
 	}
 	slices.SortFunc(recs, func(a, b catalog.CategoryRecord) int {
-		return cmp.Or(cmp.Compare(a.Position, b.Position), ptbr.Compare(a.Name, b.Name),
+		return cmp.Or(cmp.Compare(a.Position, b.Position), appshared.ComparePtBR(a.Name, b.Name),
 			strings.Compare(a.ID.String(), b.ID.String()))
 	})
 	out := make([]*catalog.Category, 0, len(recs))

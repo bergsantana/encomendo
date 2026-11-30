@@ -11,7 +11,7 @@ import (
 	appsupplier "github.com/bergsantana/encomendo/backend/internal/app/supplier"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
-	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // Harness is the supplier repository with what the suite needs to use it.
@@ -82,7 +82,7 @@ func names(p shared.Page[*supplier.Supplier]) []string {
 // was stored, optimistic updates, ordering and paging, the filter, ByIDs,
 // and what each scope sees and may write (the staff_only policy of
 // 0009_suppliers). Most names in the suite are plain ASCII; the pt-BR case
-// pins the collation with ptbr.ContractNames (ADR 0034).
+// pins the collation with ptbrnames.ContractNames (ADR 0034).
 func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("a supplier reads back as inserted", func(t *testing.T) { insertAndGet(t, newHarness(t)) })
 	t.Run("an unknown supplier is not found", func(t *testing.T) { getUnknown(t, newHarness(t)) })
@@ -216,7 +216,7 @@ func listPages(t *testing.T, h Harness) {
 // pt-BR order across page boundaries, from the fake and from Postgres alike.
 func listPtBR(t *testing.T, h Harness) {
 	tn := h.newTenant(t)
-	for _, name := range ptbr.Scrambled(ptbr.ContractNames) {
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
 		h.add(t, tn, name)
 	}
 	h.in(t, tn.scope(), func(ctx context.Context) error {
@@ -224,8 +224,8 @@ func listPtBR(t *testing.T, h Harness) {
 		for _, s := range h.walk(ctx, t, tn, 6) {
 			got = append(got, s.Name())
 		}
-		if !slices.Equal(got, ptbr.ContractNames) {
-			t.Errorf("names across pages = %q, want %q", got, ptbr.ContractNames)
+		if !slices.Equal(got, ptbrnames.ContractNames) {
+			t.Errorf("names across pages = %q, want %q", got, ptbrnames.ContractNames)
 		}
 		return nil
 	})

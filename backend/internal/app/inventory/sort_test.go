@@ -6,6 +6,7 @@ import (
 )
 
 func TestSortViews_OrdersNamesAndChoicesInPtBR(t *testing.T) {
+	t.Parallel()
 	view := func(name string, labels ...string) StockItemView {
 		v := StockItemView{Name: name}
 		for _, l := range labels {

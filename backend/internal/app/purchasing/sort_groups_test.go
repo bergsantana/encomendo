@@ -8,6 +8,7 @@ import (
 )
 
 func TestSortGroups_OrdersSuppliersInPtBR(t *testing.T) {
+	t.Parallel()
 	// Two suppliers of one name tie, and the id breaks it.
 	lowID, highID := shared.SupplierID{0x01}, shared.SupplierID{0x02}
 	groups := []supplierGroup{

@@ -16,7 +16,6 @@ import (
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
-	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
 )
 
 // ErrRowSecurity is what the fake returns for a write RLS would refuse, as
@@ -231,7 +230,7 @@ func matches(r customer.Record, f appcustomer.ListFilter) bool {
 
 // compare orders customers by name in pt-BR order, then id.
 func compare(a, b customer.Record) int {
-	return cmp.Or(ptbr.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
+	return cmp.Or(appshared.ComparePtBR(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
 }
 
 // pageOf cuts one page from rows, which are sorted by compare, and issues

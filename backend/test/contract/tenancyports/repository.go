@@ -12,7 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
-	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // Harness is the tenancy repositories with what the suite needs to use
@@ -373,7 +373,7 @@ func membershipsOfUser(t *testing.T, h Harness) {
 // predict, so the contract names must all differ.
 func membershipsOfUserPtBR(t *testing.T, h Harness) {
 	user := h.NewUser(t)
-	for _, name := range ptbr.Scrambled(ptbr.ContractNames) {
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
 		tn, _ := h.store(t, name)
 		h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
 			m, err := tenancy.RestoreMembership(tenancy.MembershipRecord{Tenant: tn.ID(), User: user, Role: shared.RoleViewer, Version: 1, JoinedAt: h.Now})
@@ -392,8 +392,8 @@ func membershipsOfUserPtBR(t *testing.T, h Harness) {
 		for _, m := range list {
 			got = append(got, m.Tenant.Name().String())
 		}
-		if !slices.Equal(got, ptbr.ContractNames) {
-			t.Errorf("store names = %q, want %q", got, ptbr.ContractNames)
+		if !slices.Equal(got, ptbrnames.ContractNames) {
+			t.Errorf("store names = %q, want %q", got, ptbrnames.ContractNames)
 		}
 		return nil
 	})
