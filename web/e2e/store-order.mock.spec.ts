@@ -99,7 +99,7 @@ test.describe('the store page, with the API mocked', () => {
     await page.getByRole('button', { name: 'Trocar Banco Touring' }).click()
     const sheet = page.getByRole('dialog', { name: 'Trocar peça' })
     await expect(sheet).toContainText('+ R$ 120,00')
-    await expect(sheet).toContainText('Com esta troca o kit passa a custar a soma das peças: R$ 1.020,00.')
+    await expect(sheet).toContainText('Com esta troca o kit perde o desconto e passa a custar R$ 1.020,00.')
     await expectNoSideScroll(page)
     await sheet.getByRole('button', { name: /^Usar esta/ }).click()
     await expect(page.getByText('1× Banco Sport')).toBeVisible()

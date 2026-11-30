@@ -117,4 +117,24 @@ test.describe('tracking an order, with the API mocked', () => {
     await page.getByRole('button', { name: 'Adicionar às minhas encomendas' }).click()
     await expect(page.getByText('Este pedido já está em outra conta. Se foi engano, fale com a loja.')).toBeVisible()
   })
+
+  test('after the sinal is recorded the page shows the order at its next step, not "Aguardando o sinal"', async ({ page }) => {
+    await mockStore(page)
+    const client = await mockClient(page)
+    await page.goto('/p/tok_sinal')
+
+    await expect(page.getByRole('heading', { name: 'Pedido P-0300' })).toBeVisible()
+    await expect(page.getByText(/Aguardando o sinal\./)).toBeVisible()
+    await expect(page.locator('[aria-current="step"]')).toContainText('Aguardando pagamento')
+
+    // The store records the sinal: the server moves the order, and the client's next look shows it.
+    client.sinalRecorded = true
+    await page.reload()
+
+    await expect(page.getByRole('heading', { name: 'Pedido P-0300' })).toBeVisible()
+    await expect(page.locator('[aria-current="step"]')).toContainText('Pedido confirmado')
+    await expect(page.getByText(/Aguardando o sinal\./)).toBeHidden()
+    await expect(page.getByText('Entrega prevista: sáb., 12/12/2026')).toBeVisible()
+    await expectNoSideScroll(page)
+  })
 })

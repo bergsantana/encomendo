@@ -331,7 +331,7 @@ export type {
   ClientVerifyCodeRequest,
   GoogleNonce,
 } from './clientAuth'
-export { getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
+export { deleteClientAccount, getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
 export type { ClientOrderPage, ClientOrderSummary, RenameClientRequest } from './me'
 export { getMyMembership, setStoreOrderNotices } from './membership'
 export type { MyMembership, StoreOrderNoticesInput } from './membership'

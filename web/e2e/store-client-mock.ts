@@ -47,6 +47,41 @@ function order(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** beforeSinal is an order that waits for the sinal: its step is the first one, and it has no date yet. */
+function beforeSinal() {
+  return order({
+    id: otherOrderId,
+    number: 'P-0300',
+    steps: [
+      { label: 'Aguardando pagamento', state: 'current' },
+      { label: 'Pedido confirmado', state: 'upcoming' },
+      { label: 'Pronto para retirar', state: 'upcoming' },
+    ],
+    awaitingDeposit: true,
+    deliveryDate: undefined,
+    paid: money(0),
+    balanceDue: money(24000),
+    depositDue: money(12000),
+  })
+}
+
+/** afterSinal is the same order once the sinal is recorded: the server moved it to the next step and the date is confirmed. */
+function afterSinal() {
+  return order({
+    id: otherOrderId,
+    number: 'P-0300',
+    steps: [
+      { label: 'Aguardando pagamento', state: 'done' },
+      { label: 'Pedido confirmado', state: 'current' },
+      { label: 'Pronto para retirar', state: 'upcoming' },
+    ],
+    awaitingDeposit: false,
+    paid: money(12000),
+    balanceDue: money(12000),
+    depositDue: money(0),
+  })
+}
+
 const whatsappUrl = 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Sobre%20o%20pedido%20P-0231'
 
 export interface ClientMockOptions {
@@ -54,6 +89,8 @@ export interface ClientMockOptions {
   signedIn?: boolean
   /** claim is how the claim of an order answers. */
   claim?: 'claimed' | 'already_yours' | 'claimed_by_other'
+  /** deleteFails makes "Excluir minha conta" answer 503. */
+  deleteFails?: boolean
 }
 
 export interface ClientMock {
@@ -66,6 +103,10 @@ export interface ClientMock {
   names: string[]
   /** googleLogins are the bodies sent to the Google sign-in. */
   googleLogins: Record<string, unknown>[]
+  /** deletions counts the calls of "Excluir minha conta" that went through. */
+  deletions: number
+  /** sinalRecorded flips the order at /p/tok_sinal from waiting for the sinal to its next step, as the server does when the sinal is recorded. */
+  sinalRecorded: boolean
 }
 
 function json(route: Route, body: unknown, status = 200): Promise<void> {
@@ -93,7 +134,7 @@ window.google = { accounts: { id: {
 
 /** mockClient answers the tracking, sign-in and Minhas encomendas calls. */
 export async function mockClient(page: Page, options: ClientMockOptions = {}): Promise<ClientMock> {
-  const seen: ClientMock = { signedIn: options.signedIn === true, codesAsked: [], claims: [], names: [], googleLogins: [] }
+  const seen: ClientMock = { signedIn: options.signedIn === true, codesAsked: [], claims: [], names: [], googleLogins: [], deletions: 0, sinalRecorded: false }
   const claim = options.claim ?? 'claimed'
 
   await page.route('https://accounts.google.com/gsi/client', (route) => route.fulfill({ contentType: 'text/javascript', body: fakeIdentityScript }))
@@ -119,9 +160,12 @@ export async function mockClient(page: Page, options: ClientMockOptions = {}): P
     await route.fulfill({ status: 204 })
   })
 
-  await page.route('**/api/v1/store/track/*', (route) =>
-    route.request().url().endsWith('/tok_abc123') ? json(route, { order: order(), whatsappUrl }) : problem(route, 404, 'tracking_not_found'),
-  )
+  await page.route('**/api/v1/store/track/*', (route) => {
+    const url = route.request().url()
+    if (url.endsWith('/tok_abc123')) return json(route, { order: order(), whatsappUrl })
+    if (url.endsWith('/tok_sinal')) return json(route, { order: seen.sinalRecorded ? afterSinal() : beforeSinal(), whatsappUrl })
+    return problem(route, 404, 'tracking_not_found')
+  })
   await page.route('**/api/v1/store/track/*/claim', (route) => {
     if (!seen.signedIn) return problem(route, 401, 'unauthenticated')
     if (claim === 'claimed_by_other') return problem(route, 409, 'claimed_by_other')
@@ -131,6 +175,12 @@ export async function mockClient(page: Page, options: ClientMockOptions = {}): P
 
   await page.route('**/api/v1/me', async (route) => {
     if (!seen.signedIn) return problem(route, 401, 'unauthenticated')
+    if (route.request().method() === 'DELETE') {
+      if (options.deleteFails) return problem(route, 503, 'unavailable')
+      seen.deletions += 1
+      seen.signedIn = false
+      return route.fulfill({ status: 204 })
+    }
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON() as { name: string }
       seen.names.push(body.name)

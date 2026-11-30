@@ -347,8 +347,23 @@ describe('SwapSheet', () => {
   it('warns before the client confirms when the swap loses the discount', () => {
     const wrapper = mount(SwapSheet, { props: props({ swapDiscount: 'lose' }), attachTo: document.body })
 
-    expect(read(wrapper)).toContain('Com esta troca o kit passa a custar a soma das peças: R$ 1.020,00.')
+    expect(read(wrapper)).toContain('Com esta troca o kit perde o desconto e passa a custar R$ 1.020,00.')
     wrapper.unmount()
+  })
+
+  it('says it the same way in every template: the sentence holds no niche word', () => {
+    const words = [
+      { item: 'peça', items: 'Peças', assembly: 'Instalação', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' },
+      { item: 'módulo', items: 'Módulos', assembly: 'Instalação', fits: 'Telhado', fitsQuestion: 'Qual o seu telhado?' },
+      { item: 'item', items: 'Itens', assembly: 'Montagem', fits: null, fitsQuestion: null },
+    ]
+    for (const template of words) {
+      const wrapper = mount(SwapSheet, { props: { ...props({ swapDiscount: 'lose' }), words: template }, attachTo: document.body })
+
+      expect(read(wrapper)).toContain('Com esta troca o kit perde o desconto e passa a custar R$ 1.020,00.')
+      expect(read(wrapper)).not.toContain('soma')
+      wrapper.unmount()
+    }
   })
 
   it('does not warn when the discount is kept, or when there was none', () => {

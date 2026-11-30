@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { createHttpClient } from './http'
-import { getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
+import { deleteClientAccount, getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
 
 const base = 'http://conta.test'
 const me = `${base}/api/v1/me`
@@ -125,5 +125,30 @@ describe('Minhas encomendas', () => {
 
     await expect(listClientOrders(signed)).resolves.toEqual({ items: [] })
     expect(refreshes).toBe(1)
+  })
+})
+
+describe('Excluir minha conta', () => {
+  it('sends DELETE with the client token and resolves on 204', async () => {
+    let seen: { method: string; authorization: string | null } | undefined
+    server.use(
+      http.delete(me, ({ request }) => {
+        seen = { method: request.method, authorization: request.headers.get('Authorization') }
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await expect(deleteClientAccount(client)).resolves.toBeUndefined()
+    expect(seen).toEqual({ method: 'DELETE', authorization: 'Bearer client-1' })
+  })
+
+  it.each([
+    [401, 'unauthenticated'],
+    [403, 'forbidden'],
+    [429, 'rate_limited'],
+  ])('maps %i %s', async (status, code) => {
+    server.use(http.delete(me, () => problem(status, code)))
+
+    await expect(deleteClientAccount(client)).rejects.toMatchObject({ status, code })
   })
 })

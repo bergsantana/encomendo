@@ -115,6 +115,12 @@ onBeforeUnmount(login.dispose)
       Voltando para a loja…
     </p>
     <template v-else>
+      <p
+        v-if="login.accountDeleted && login.step === 'email'"
+        role="status"
+      >
+        Sua conta foi excluída.
+      </p>
       <p>Para ver todos os seus pedidos, de todas as lojas Encomendo.</p>
 
       <form
