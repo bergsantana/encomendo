@@ -27,7 +27,7 @@ Decision: ADR 0034, "Backups". Build step: 8.21. Files: `deploy/postgres/` (the 
 
 ## The measured drill
 
-`scripts/backup-drill.sh` runs on a throwaway stack of its own: Silo as the bucket, a throwaway key, nothing published on the host, torn down at the end with its volumes. It:
+`scripts/backup-drill.sh` refuses to run unless its compose project is named `enc-drill-*`, is new, and Docker is the local `default` context with no `DOCKER_HOST` (its cleanup removes volumes). It runs on a throwaway stack of its own: Silo as the bucket, a throwaway key, nothing published on the host, torn down at the end with its volumes. It:
 
 1. checks that nothing in `deploy/` or `scripts/backup-status.sh` runs `wal-g delete`;
 2. builds the image, starts Silo and Postgres with archiving, applies every migration, seeds 1000 orders (as the superuser, in this stack only);
@@ -36,7 +36,7 @@ Decision: ADR 0034, "Backups". Build step: 8.21. Files: `deploy/postgres/` (the 
 5. runs `scripts/backup-status.sh` (fine) and with a zero limit (alert);
 6. checks that a different key cannot read the backup, and that the key is in no container config, environment or log;
 7. restores into an empty scratch volume (`wal-g backup-fetch LATEST`, `restore_command = 'wal-g wal-fetch %f %p'`, `recovery_target_time = T`, promote), with `archive_mode` off so it cannot write into the backups' own prefix;
-8. checks the restored database: the goose version equals the number of the latest migration file, the order count equals the count at T (1500, not the 1800 written), RLS is enabled and forced on every tenant table (the rule of `backend/test/integration/rls`), and the five roles exist.
+8. checks the restored database: the default locale is the builtin `C.UTF-8` (the drill overlay uses production's `POSTGRES_INITDB_ARGS`), the goose version equals the number of the latest migration file, the order count equals the count at T (1500, not the 1800 written), RLS is enabled and forced on every tenant table (the rule of `backend/test/integration/rls`), and the five roles exist.
 
 Silo has no bucket lock, so the lock and the lifecycle rule are not drilled here; they are checked by hand on R2 (step 6 below).
 
@@ -82,7 +82,13 @@ Do these once, before the release that carries them, and before the first real d
    sudo sha256sum /etc/encomendo/walg.key   # write this down next to each copy, to tell them apart
    ```
    Then copy the file's content into your password manager and onto the offline copy, **before anything else uses it**. Check a copy against the checksum.
-4. **The token.** R2 > Manage API tokens > Create API token, permission **Object Read & Write**, "Apply to specific buckets only": `encomendo-backups`. Not the photos' token and not an account-wide one. Save the Access Key ID and Secret Access Key (shown once) and the account's S3 endpoint.
+
+   Two cautions about that file. **uid 999 on the host is often a real system account** (on some distributions `systemd-coredump` or similar), and Docker compose secrets are plain bind mounts, so whatever owns uid 999 on the host can read the key. Run `getent passwd 999` first: if it names an account, either pick a uid that is free on the host and run the `postgres` and `backup` services with it (`user:` in the compose file, and the same uid for the volume's owner), or accept that account as a reader. And a bind-mounted file is only as private as the host's own file permissions and root: anyone with root on the host can read the key, as they could read `.env.prod`.
+4. **The tokens.** R2 > Manage API tokens, two tokens, both with "Apply to specific buckets only": `encomendo-backups`. Not the photos' token and not an account-wide one.
+   - **Object Read & Write**: the one the stack writes with (`BACKUP_ACCESS_KEY` and `BACKUP_SECRET_KEY`).
+   - **Object Read only**: for restores (step 11), so a scratch restore never holds write access to the production prefix. `archive_mode=off` on the scratch server is then a second guard, not the only one.
+
+   Save each Access Key ID and Secret Access Key (shown once) and the account's S3 endpoint.
 5. **The role's password and the env file.** In `deploy/.env.prod` (from `prod.env.example`): `ENCOMENDO_BACKUP_PASSWORD` (`openssl rand -hex 24`), `BACKUP_S3_PREFIX=s3://encomendo-backups/production`, `BACKUP_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `BACKUP_ACCESS_KEY`, `BACKUP_SECRET_KEY`, `WALG_KEY_FILE=/etc/encomendo/walg.key`. `make prod-config` checks that every one is set.
 6. **Check the lock and the lifecycle rule really work**, since the drill cannot: after the first backup (step 8), try to delete one object with the **backup token** (for example with `aws s3 rm` against the endpoint, or from the dashboard with a test object younger than 14 days). It must be refused. Do not use a real backup object if you are unsure; upload a throwaway object under another prefix with the same token first and try to delete that.
 7. **The role, if the database already exists.** `init-prod.sh` creates `encomendo_backup` only on an empty volume. On an existing database run once, as the superuser, replacing the password with the one from the env file:
@@ -98,30 +104,42 @@ Do these once, before the release that carries them, and before the first real d
      psql -U postgres -d postgres -c '\password encomendo_backup'
    ```
    The password is typed, so it does not reach the server's log.
-8. **Deploy.** Release the version that carries the image (`{IMAGE_REPO}/postgres`), then `pull` and `up -d`. On a **new** host that is all. On a host whose data volume came from the old Alpine image, stop the stack first and, before the first start of the new image:
+8. **Deploy.** Release the version that carries the image (`{IMAGE_REPO}/postgres`; it is published by the release workflow once the workflow PR has merged, never by pushing an image built by hand), then `pull` and `up -d`. On a **new** host that is all: a new volume is made with the builtin `C.UTF-8` locale (`POSTGRES_INITDB_ARGS`), so text sorts by code point, as on the Alpine image that development and CI use.
+
+   On a host whose data volume came from the old Alpine image, the volume keeps its old locale, and its text indexes were built by Alpine's musl, which orders text differently from this image's glibc. **Until they are rebuilt, a unique index on text (`tenants.slug`, the `citext` emails, `lower(name)`) can be wrong, and a duplicate can get in.** So nothing but Postgres may run before the rebuild. Back up the old volume's files first (a `tar` of it): this is the one risky step. `<project>` is `COMPOSE_PROJECT_NAME`.
    ```bash
-   docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml down
+   compose="docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml"
+   $compose down                                                     # everything, API and worker included
    docker run --rm -v <project>_postgres-data:/data alpine chown -R 999:999 /data
-   # after the first start, rebuild the indexes (text sorts differently on Debian's glibc than on Alpine's musl):
-   docker compose ... exec postgres psql -U postgres -d encomendo -c 'REINDEX DATABASE encomendo'
+   $compose up -d postgres                                           # Postgres only: no migrate, api, worker or sidecar yet
+   $compose exec postgres psql -U postgres -d encomendo -c 'REINDEX DATABASE encomendo'
+   $compose exec postgres pg_amcheck -U postgres -d encomendo --heapallindexed --install-missing   # optional: checks every index against its table (installs the amcheck extension)
+   $compose exec postgres psql -U postgres -c 'ALTER DATABASE encomendo REFRESH COLLATION VERSION'
+   $compose up -d                                                    # now the rest
    ```
-   Back up the old volume's files first (a `tar` of it) if there is real data; this is the one risky step. `<project>` is `COMPOSE_PROJECT_NAME`.
+   `REINDEX` fails loudly if the data already holds a duplicate (two stores with one slug, two accounts with one email): fix those rows, rerun it, and only then start the rest. The old volume's databases keep libc `en_US.utf8`, which under glibc sorts text differently from CI's byte order, so an `ORDER BY` on text that has no `COLLATE` may come out in another order than the tests expect; that is the reason new volumes use `C.UTF-8` and the pt-BR sorting is a collation that is asked for by name.
 9. **See the first backup.** `docker compose ... logs -f backup` shows `base backup finished` within a minute or two. Then run `scripts/backup-status.sh`: it must exit 0.
 10. **Run the drill on the host**, so the image is proven there: `scripts/backup-drill.sh` (it uses its own project and a throwaway key and bucket; it touches nothing real). It needs a clone of the repository and builds the API image, a few minutes the first time.
-11. **Restore the real backup once, into a scratch container**, to measure the real RTO and to prove the key, the token and the bucket work together. With the stack's env loaded (`set -a; . deploy/.env.prod; set +a`):
+11. **Restore the real backup once, into a scratch container**, to measure the real RTO and to prove the key, the token and the bucket work together. Use the **read-only** token of step 4, and pass it in a file, never as `-e NAME=value` (a value on the command line shows in `ps`, `/proc` and `docker inspect`). Make `restore.env` yourself, outside the repository, readable by you only, and delete it after:
     ```bash
+    (umask 077; cat > ~/restore.env) <<'EOF'
+    WALG_S3_PREFIX=s3://encomendo-backups/production
+    AWS_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+    AWS_REGION=auto
+    AWS_ACCESS_KEY_ID=<the read-only token's id>
+    AWS_SECRET_ACCESS_KEY=<the read-only token's secret>
+    WALG_LIBSODIUM_KEY_PATH=/run/secrets/walg_key
+    WALG_LIBSODIUM_KEY_TRANSFORM=hex
+    EOF
     docker volume create restore-check
-    docker run --rm --user postgres -v restore-check:/var/lib/postgresql/data \
-      -v "$WALG_KEY_FILE:/run/secrets/walg_key:ro" \
-      -e WALG_S3_PREFIX="$BACKUP_S3_PREFIX" -e AWS_ENDPOINT="$BACKUP_ENDPOINT" -e AWS_REGION=auto \
-      -e AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY" -e AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET_KEY" \
-      -e WALG_LIBSODIUM_KEY_PATH=/run/secrets/walg_key -e WALG_LIBSODIUM_KEY_TRANSFORM=hex \
+    docker run --rm --user postgres --env-file ~/restore.env -v restore-check:/var/lib/postgresql/data \
+      -v /etc/encomendo/walg.key:/run/secrets/walg_key:ro \
       --entrypoint bash <the postgres image of this release> -c '
         time wal-g backup-fetch "$PGDATA" LATEST
         touch "$PGDATA/recovery.signal"
         echo "restore_command = '"'"'wal-g wal-fetch %f %p'"'"'" >> "$PGDATA/postgresql.auto.conf"'
     ```
-    Then start the scratch server on the same volume with the same environment, **with `-c archive_mode=off`** (so it never writes into the production prefix) and no published port, wait for `pg_is_in_recovery()` to turn false, and look: `goose_db_version`, the order counts, the newest order's time. Delete the container and the volume. Write the real times in the table above. Do this again every quarter, and after any change to the image.
+    Then start the scratch server on the same volume with the same `--env-file` and key mount, **with `-c archive_mode=off`** and no published port (the read-only token already cannot write into the production prefix; this is the second guard), wait for `pg_is_in_recovery()` to turn false, and look: `goose_db_version`, the order counts, the newest order's time. Delete the container and the volume. Write the real times in the table above. Do this again every quarter, and after any change to the image.
 12. **Set the two alerts** (next section).
 
 ## The alerts
@@ -140,3 +158,5 @@ An idle database makes no WAL, so "no recent archive" alone is not an alert: the
 ## Why the image is Debian
 
 WAL-G's release binaries are glibc programs (interpreter `/lib64/ld-linux-x86-64.so.2`). On `postgres:17-alpine` the binary fails to start with "required file not found" (checked against v3.0.10). Building WAL-G from source on musl would put a Go toolchain and an unreviewed build into the image, so `deploy/postgres/Dockerfile` is `postgres:17` (Debian 13), pinned by digest, with WAL-G v3.0.10 pinned by version and SHA-256 (`5dac31ca…2fa4`, the Ubuntu 22.04 amd64 asset, the oldest glibc offered, which runs on this image's). The major version stays 17, so the data format is unchanged. The costs: the image is about 350 MB bigger, and a volume from the Alpine image needs the owner change and a `REINDEX` (production step 8). Development and CI keep `postgres:17-alpine`; only the drill and production run the backup image.
+
+**The pins get no automatic updates.** The base image's digest and WAL-G's version and checksum are fixed in `deploy/postgres/Dockerfile`. Dependabot's `docker` entry watches `/deploy` only, and it does not look inside `deploy/postgres/`, so this Dockerfile is not covered; the workflow PR adds a `docker` entry for `/deploy/postgres`. Until then, and after, bump them on purpose: Postgres minor releases and WAL-G releases carry security fixes. After each bump run `scripts/backup-drill.sh`, and paste the new numbers into the table above.

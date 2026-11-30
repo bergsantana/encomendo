@@ -13,7 +13,7 @@ Docker Compose for development and production. Decision: `docs/adr/0007-compose-
 | `web/test/run.sh`, `caddy/test/run.sh` | Docker-only checks of nginx (SSI head, Referrer-Policy, CSP, log masks) and of Caddy (module, Caddyfile, log filter). |
 | `caddy/Caddyfile` | TLS and reverse proxy in production: the admin and API hosts, and the store pages' wildcard. |
 | `postgres/` | `init.sql` (dev roles), `init-prod.sh` (prod roles from env), `database.sqlinc` (shared grants). |
-| `postgres/Dockerfile` | Production Postgres: Debian 17 plus WAL-G, with WAL archiving on (`postgresql.backup.conf`), and the `backup` sidecar's scripts. Published by `release.yml` as `{IMAGE_REPO}/postgres`. |
+| `postgres/Dockerfile` | Production Postgres: Debian 17 plus WAL-G, with WAL archiving on (`postgresql.backup.conf`), and the `backup` sidecar's scripts. Published as `{IMAGE_REPO}/postgres` by `release.yml` once the workflow PR for it has merged. |
 | `docker-compose.backup.yml` | Overlay for `scripts/backup-drill.sh` only: the same two backup services against Silo, plus a scratch server to restore into. |
 | `prod.env.example` | Template for `deploy/.env.prod`. |
 
@@ -73,15 +73,20 @@ Checks: `deploy/web/test/run.sh` and `deploy/caddy/test/run.sh` (docker only; th
 Postgres archives its WAL continuously, and the `backup` sidecar takes a base backup every night at 03:30 (America/Sao_Paulo), both with WAL-G into the R2 bucket `encomendo-backups`, encrypted with a key that only exists as a file. That restores the database to any minute of the last 14 days. The full guide, with the production steps in order, the key's custody, the alerts and the measured drill, is `docs/operations/backup-restore.md`. In short:
 
 - `deploy/.env.prod` gets `BACKUP_S3_PREFIX`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY`, `BACKUP_SECRET_KEY`, `ENCOMENDO_BACKUP_PASSWORD` and `WALG_KEY_FILE` (see `prod.env.example`). The backup token is its own, scoped to that one bucket; the photos' token cannot reach it.
-- The key file is made once with `openssl rand -hex 32`, owned by uid 999 (the `postgres` user in the image) with mode 0400, and a second copy is kept away from this host. Without it no backup can be read.
+- The key file is made once with `openssl rand -hex 32`, owned by uid 999 (the `postgres` user in the image; check `getent passwd 999` on the host first, see the guide, step 3) with mode 0400, and a second copy is kept away from this host. Without it no backup can be read.
 - The bucket needs a 14-day bucket lock and a 15-day lifecycle rule. They are the only retention: nothing in this repository deletes a backup, so the token that writes them cannot erase them.
 - `scripts/backup-status.sh` exits 1 when the last base backup is older than 26 hours or WAL has waited more than 15 minutes to be archived. Run it from cron on the host.
 - `scripts/backup-drill.sh` proves the whole chain on a throwaway local stack, and is run again on the host before launch.
 - The sidecar runs as the role `encomendo_backup` (no superuser, no replication, no table). `init-prod.sh` creates it on a new volume; an existing database needs the role created once, with the SQL in the guide.
 
-**The image moved from Alpine to Debian**, because WAL-G's binary does not run on Alpine's musl (the reason is in `deploy/postgres/Dockerfile`). A data volume made by the old `postgres:17-alpine` image needs two things before the first start of the new image, both in the guide: the files' owner changes from uid 70 to 999, and every index is rebuilt (`REINDEX DATABASE encomendo`), because Alpine's musl and Debian's glibc sort text differently. A new volume needs neither.
+**The image moved from Alpine to Debian**, because WAL-G's binary does not run on Alpine's musl (the reason is in `deploy/postgres/Dockerfile`).
 
-**Upgrading the Postgres image's ICU** (a new base image digest) can change how `encomendo_ptbr`, the pt-BR collation that a later migration adds, sorts. After such an upgrade, run `REINDEX DATABASE encomendo` and then `ALTER COLLATION encomendo_ptbr REFRESH VERSION` as `encomendo_owner`, or Postgres warns about a collation version mismatch and indexes on names can be wrong. Bump the digest, run `scripts/backup-drill.sh`, then do these.
+- `{IMAGE_REPO}/postgres` is published by `release.yml` once the workflow PR for it has merged. Until then the image does not exist in GHCR, and a deploy that names it fails to pull; do not push one built by hand, because the host would then run an image nobody can trace to a commit.
+- **A new data volume** is made with `POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8`, so text sorts by code point, as on the Alpine image that development, CI and the integration tests run on. Without it, the Debian image defaults to glibc's `en_US.utf8`, and an `ORDER BY` on text with no `COLLATE` would sort differently in production than in the tests.
+- **A volume made by the old `postgres:17-alpine` image** ignores that setting and keeps the locale it has. It needs, before anything else starts: the files' owner changed from uid 70 to 999, and `REINDEX DATABASE encomendo`, because its text indexes (`tenants.slug`, the emails, `lower(name)`) were built by musl and glibc orders text differently; until they are rebuilt a duplicate can get into a unique index. Run it with only Postgres up, never with `up -d` for the whole stack: the exact steps are in the guide, "In production", step 8.
+- The base image's digest and WAL-G's pin are not updated automatically (Dependabot's `docker` entry does not reach `deploy/postgres/`; the workflow PR adds it). Bump them on purpose, and rerun `scripts/backup-drill.sh`.
+
+**Upgrading the Postgres image's ICU or glibc** (a new base image digest) can change how text sorts: how `encomendo_ptbr`, the pt-BR collation that a later migration adds, sorts (ICU), and how any database still on a libc locale sorts (glibc). After such an upgrade, run `REINDEX DATABASE encomendo` and then `ALTER COLLATION encomendo_ptbr REFRESH VERSION` as `encomendo_owner` (and `ALTER DATABASE encomendo REFRESH COLLATION VERSION` as the superuser), or Postgres warns about a collation version mismatch and indexes on names can be wrong. Bump the digest, run `scripts/backup-drill.sh`, then do these.
 
 ### The worker's database role
 

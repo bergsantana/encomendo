@@ -29,6 +29,8 @@ services:
     ports: !reset []
     environment:
       <<: *walg
+      # The same initdb locale as production's postgres service.
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
     secrets:
       - walg_key
 

@@ -37,6 +37,12 @@ services:
       ENCOMENDO_APP_PASSWORD: ${ENCOMENDO_APP_PASSWORD:?}
       ENCOMENDO_PLATFORM_PASSWORD: ${ENCOMENDO_PLATFORM_PASSWORD:?}
       ENCOMENDO_BACKUP_PASSWORD: ${ENCOMENDO_BACKUP_PASSWORD:?}
+      # Text sorts by code point, as on the Alpine image that development, CI
+      # and the integration tests use, and not by the Debian image's glibc
+      # en_US.utf8. Read only when the data volume is empty: a volume that
+      # already exists keeps the locale it was made with (deploy/README.md,
+      # "Backups").
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
       <<: *walg
     secrets:
       - walg_key

@@ -22,6 +22,21 @@ cd "$root"
 
 name="$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')"
 export COMPOSE_PROJECT_NAME="${DRILL_PROJECT:-enc-drill-$name}"
+
+# Local only. The cleanup below runs `down --volumes`, so it must never be able
+# to reach a real stack: refuse before anything is created, and before the
+# cleanup trap exists, so a refusal tears nothing down.
+refuse() { printf 'backup-drill: refusing to run: %s\n' "$*" >&2; exit 2; }
+case "$COMPOSE_PROJECT_NAME" in
+  enc-drill-*) ;;
+  *) refuse "the compose project must be named enc-drill-*, not '$COMPOSE_PROJECT_NAME' (DRILL_PROJECT)" ;;
+esac
+[ -z "${DOCKER_HOST:-}" ] || refuse "DOCKER_HOST is set ($DOCKER_HOST); the drill only runs on the local Docker engine"
+[ "$(docker context show)" = "default" ] || refuse "Docker context is '$(docker context show)', not 'default'"
+project_label="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+if [ -n "$(docker ps -aq --filter "$project_label")$(docker volume ls -q --filter "$project_label")" ]; then
+  refuse "compose project $COMPOSE_PROJECT_NAME already has containers or volumes; remove them or pick another DRILL_PROJECT"
+fi
 work="$(mktemp -d)"
 
 # The base stack plus the backup overlay. The overlay only reads this file's
@@ -244,6 +259,12 @@ tenant_tables="$(rsql encomendo -c "SELECT count(*) FROM pg_class c JOIN pg_attr
   WHERE c.relkind = 'r' AND c.relforcerowsecurity")"
 [ "$tenant_tables" -ge 10 ] || fail "only $tenant_tables tables with forced RLS; the check looks at the wrong thing"
 echo "    RLS enabled and forced on all $tenant_tables tenant tables"
+
+# New volumes get the builtin C.UTF-8 locale, so text sorts by code point like
+# the Alpine image the tests run on (deploy/README.md, "Backups").
+provider="$(rsql postgres -c "SELECT concat(datlocprovider, ':', datlocale) FROM pg_database WHERE datname = 'encomendo'")"
+[ "$provider" = "b:C.UTF-8" ] || fail "encomendo's locale is '$provider', want the builtin C.UTF-8 (b:C.UTF-8)"
+echo "    default locale: builtin C.UTF-8"
 
 roles="$(rsql postgres -c "SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN
   ('encomendo_owner', 'encomendo_app', 'encomendo_platform', 'encomendo_store_fn', 'encomendo_backup')")"
