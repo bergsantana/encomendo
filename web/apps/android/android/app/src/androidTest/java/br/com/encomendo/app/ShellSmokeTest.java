@@ -61,11 +61,11 @@ public class ShellSmokeTest {
     public final TestWatcher evidence = new TestWatcher() {
         @Override
         protected void failed(Throwable error, Description description) {
-            File dir = context.getExternalFilesDir("smoke");
-            if (dir == null) {
-                return;
-            }
             try {
+                File dir = context.getExternalFilesDir("smoke");
+                if (dir == null) {
+                    return;
+                }
                 device.takeScreenshot(new File(dir, "screen.png"));
                 device.dumpWindowHierarchy(new File(dir, "hierarchy.xml"));
             } catch (Exception e) {
@@ -91,18 +91,18 @@ public class ShellSmokeTest {
         // The login page: its heading and its button both read "Entrar".
         assertNotNull("the login page did not load; is the stack up and `adb reverse tcp:8080 tcp:8080` set?",
             waitForLabel("Entrar", LOAD_MS));
-        UiObject2 submit = device.wait(Until.findObject(By.clazz(BUTTON).text("Entrar")), SHORT_MS);
-        assertNotNull("the Entrar button is not in the accessibility tree", submit);
-
         List<UiObject2> fields = waitForFields(2);
         fields.get(0).setText(email);
         fields.get(1).setText(password);
+        // Found after typing: the page re-renders as the form fills, which makes an earlier node stale.
+        UiObject2 submit = device.wait(Until.findObject(By.pkg(APP).clazz(BUTTON).text("Entrar")), SHORT_MS);
+        assertNotNull("the Entrar button is not in the accessibility tree", submit);
         submit.click();
 
         // A session with one store goes straight to Hoje; with several, the picker comes first.
         assertTrue("neither Hoje nor the store picker opened after Entrar",
-            device.wait(Until.hasObject(By.text(Pattern.compile("Hoje|Escolha a loja"))), SIGN_IN_MS));
-        if (device.hasObject(By.text("Escolha a loja"))) {
+            device.wait(Until.hasObject(By.pkg(APP).text(Pattern.compile("Hoje|Escolha a loja"))), SIGN_IN_MS));
+        if (device.hasObject(By.pkg(APP).text("Escolha a loja"))) {
             chooseStore(required(args, "smokeStore"));
         }
 
@@ -130,8 +130,8 @@ public class ShellSmokeTest {
     /** waitForLabel waits for a node whose text, or failing that its description, is exactly label. */
     private UiObject2 waitForLabel(String label, long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
-        BySelector byText = By.text(label);
-        BySelector byDesc = By.desc(label);
+        BySelector byText = By.pkg(APP).text(label);
+        BySelector byDesc = By.pkg(APP).desc(label);
         while (true) {
             long left = deadline - System.currentTimeMillis();
             UiObject2 found = device.wait(Until.findObject(byText), Math.max(1, Math.min(left, 2_000)));
@@ -150,7 +150,7 @@ public class ShellSmokeTest {
         BySelector input = By.clazz(EDIT_TEXT).pkg(APP);
         List<UiObject2> fields = device.findObjects(input);
         while (fields.size() < count && System.currentTimeMillis() < deadline) {
-            device.waitForIdle(500);
+            device.wait(Until.hasObject(input), 500);
             fields = device.findObjects(input);
         }
         assertTrue("the login form lists " + fields.size() + " inputs, expected " + count, fields.size() >= count);

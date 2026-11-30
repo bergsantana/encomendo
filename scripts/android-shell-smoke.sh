@@ -44,7 +44,7 @@ api() {
   curl --fail-with-body --silent --show-error --resolve "admin.localhost:$port:127.0.0.1" \
     -X "$method" -H 'Content-Type: application/json' \
     -H "X-Forwarded-For: 198.18.$((RANDOM % 256)).$((1 + RANDOM % 254))" \
-    "${auth[@]}" -d "$body" "$base$path"
+    ${auth[@]+"${auth[@]}"} -d "$body" "$base$path"
 }
 
 json_field() {
@@ -84,12 +84,14 @@ output="$(adb shell am instrument -w \
   "$package.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')" || true
 printf '%s\n' "$output"
 
-if grep -q '^OK (' <<<"$output"; then
+# Exactly one test: "OK (0 tests)" (a class that matched nothing) is not a pass.
+if grep -qx 'OK (1 test)' <<<"$output"; then
   echo "android-shell-smoke: passed"
   exit 0
 fi
 
 evidence="$android/android/app/build/smoke-evidence"
+rm -rf "$evidence" # no files from an older run next to this one's
 mkdir -p "$evidence"
 adb pull "/sdcard/Android/data/$package/files/smoke/." "$evidence" >/dev/null 2>&1 || true
 echo "android-shell-smoke: FAILED (screen and accessibility tree, if saved: $evidence)" >&2
