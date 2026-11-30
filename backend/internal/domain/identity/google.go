@@ -3,6 +3,7 @@ package identity
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -38,12 +39,22 @@ func (c GoogleClaims) EmailTrusted() bool {
 	if !c.EmailVerified || c.Email.IsZero() {
 		return false
 	}
-	if _, err := ParseClientEmail(c.Email.String()); err != nil {
-		return false
-	}
 	domain := c.Email.Key()[strings.LastIndexByte(c.Email.Key(), '@')+1:]
 	if domain == "gmail.com" {
 		return true
 	}
-	return c.HostedDomain != "" && strings.EqualFold(c.HostedDomain, domain)
+	// ASCII-only folding, like the email itself: trust never rests on
+	// Unicode case folding of what Google sent (ADR 0034).
+	return c.HostedDomain != "" && asciiLower(c.HostedDomain) == domain
+}
+
+// asciiLower lower-cases s when it is all ASCII, and returns "" otherwise,
+// which never equals an email's domain.
+func asciiLower(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return ""
+		}
+	}
+	return strings.ToLower(s)
 }

@@ -25,7 +25,7 @@ This is where things stand:
   - the sinal moves the status;
   - the swap sheet is reworded;
   - store page photos get their own rule;
-  - staff emails are ASCII only;
+  - staff emails are ASCII only. Since `identity.ParseEmail` itself refuses non-ASCII, so are invitation, customer and placed-contact emails, and Google's hosted domain is compared ASCII-only. A stored non-ASCII email would no longer restore; production has none;
   - Claude opens the `feat/m7-deploy-ci` PR;
   - a phone over `adb` walks M3.5 to M8.
 - **The outbox's first handler emails staff about store page orders (user).** One email per order, to each member who has "Avisos por e-mail" on. It is on by default for the Dono and off for everyone else, and each member sets it in their own "Minha conta".

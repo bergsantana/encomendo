@@ -116,7 +116,7 @@ func (c *ClientService) checkGoogle(ctx context.Context, in GoogleInput) (identi
 	}
 	// Product rule: client emails are ASCII only, Google's too (ADR 0033,
 	// "Client emails are ASCII only").
-	email, err := identity.ParseClientEmail(claims.Email.String())
+	email, err := identity.ParseEmail(claims.Email.String())
 	if err != nil || claims.Sub == "" {
 		return identity.GoogleClaims{}, fmt.Errorf("a Google token without a sub or a usable email: %w", identity.ErrGoogleTokenInvalid)
 	}

@@ -184,7 +184,7 @@ func (c *ClientAuth) decode(w http.ResponseWriter, r *http.Request, dst any) boo
 // rule is used up (ADR 0021). An email that does not parse is not counted:
 // the use case refuses it before any attempt is spent.
 func (c *ClientAuth) allowEmail(w http.ResponseWriter, r *http.Request, rule ratelimit.Rule, raw string) bool {
-	email, err := identity.ParseClientEmail(raw)
+	email, err := identity.ParseEmail(raw)
 	if err != nil {
 		return true
 	}

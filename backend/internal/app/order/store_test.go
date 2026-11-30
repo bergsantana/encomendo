@@ -656,17 +656,18 @@ func TestTrack_AwaitingDepositHasNoDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The sinal fixes the date at once; the items get their word once the
-	// team moves the order past the sinal's status (order.ClientStateOf).
-	if v.AwaitingDeposit || v.DeliveryDate == nil || *v.DeliveryDate != placed.ReadyBy || v.Items[0].State != "" ||
+	// The sinal fixes the date at once and moves the order past the sinal's
+	// status (ADR 0034), so the items get their word (order.ClientStateOf)
+	// without the team moving it.
+	if v.AwaitingDeposit || v.DeliveryDate == nil || *v.DeliveryDate != placed.ReadyBy ||
 		v.Paid.Cents() != 50_000 || v.BalanceDue.Cents() != 50_000 || !v.DepositDue.IsZero() {
 		t.Errorf("after the sinal = %+v", v)
 	}
-	if _, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: id, To: "purchasing", Version: paid.Version}); err != nil {
-		t.Fatal(err)
+	if v.Items[0].State != order.ClientWaiting || v.Steps[1].State != apporder.StepDone || v.Steps[2].State != apporder.StepCurrent {
+		t.Errorf("after the sinal: items %+v steps %+v, want the next status current", v.Items, v.Steps)
 	}
-	if v, err = h.svc.Storefront().Track(h.page(), token); err != nil || v.Items[0].State != order.ClientWaiting || v.Steps[2].State != apporder.StepCurrent {
-		t.Errorf("confirmed = %+v (%v)", v, err)
+	if paid.Status.Key != "purchasing" {
+		t.Errorf("staff view after the sinal: status %q, want purchasing", paid.Status.Key)
 	}
 }
 

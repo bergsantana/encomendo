@@ -218,7 +218,7 @@ func TestCodeSendLimiter_Contract(t *testing.T) {
 
 func clientEmail(t *testing.T, s string) identity.Email {
 	t.Helper()
-	e, err := identity.ParseClientEmail(s)
+	e, err := identity.ParseEmail(s)
 	if err != nil {
 		t.Fatal(err)
 	}
