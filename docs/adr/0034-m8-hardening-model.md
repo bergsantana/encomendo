@@ -113,7 +113,7 @@ This is where things stand:
 - **RLS stays `staff_read`.** As with `item_costs`, the owner-only rule lives in the app layer, because RLS doesn't know roles. `audit:read` is held by `owner` and `admin`.
 - **New triggers** on `item_costs`, `suppliers`, `supplier_items`, `supplier_orders`, `purchase_lines`, `purchase_line_costs`, `receipts`, `stock_items`, `stock_movements`, `production_jobs` and `production_stages`.
 - **The cost columns** include `item_costs.cost_cents`, `supplier_items.cost_cents` and `purchase_line_costs.paid_cost_cents`, which is the price paid.
-- **A schema-driven test** fails when any column of an audited table whose name contains `cost`, `paid` or `margin` isn't catalogued as a cost. So a new cost column can't slip through.
+- **A schema-driven test** fails when any column of an audited table whose name contains `cost`, `paid` or `margin` (`safety_margin`, a number of days, excepted) isn't catalogued as a cost. So a new cost column can't slip through.
 - **Still not audited:**
   - `order_item_sourcing`, a snapshot already shown by the order;
   - `order_messages`, which is itself a log;

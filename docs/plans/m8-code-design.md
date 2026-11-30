@@ -173,7 +173,7 @@ func Explain(rows []Row, v Viewer) []Entry
   - `supplier_items.cost_cents`;
   - `purchase_line_costs.paid_cost_cents` (the price paid; `purchase_lines` itself holds none).
   - `order_item_sourcing` isn't audited.
-- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` is missing from the catalogue or isn't `Cost: true`.
+- **`TestCatalogue_CostColumnsFlagged`,** in 8.5's integration package, reads `information_schema.columns` for every audited table. It fails when a column whose name contains `cost`, `paid` or `margin` (`safety_margin` excepted: days, not money) is missing from the catalogue or isn't `Cost: true`.
 - **Labels** follow the screens' own words, such as "Preço", "Prazo de produção (dias)", "No portal", "Chave PIX", "Papel", "WhatsApp" and "Entrega prevista". 8.4 takes them from `docs/product/design-document.md`, screen by screen.
 
 Tests: the plan's 8.4 list. `FuzzExplain` feeds random JSON objects as `Old` and `New`.
