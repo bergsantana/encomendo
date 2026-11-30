@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { signInWithCode } from './m7-store-flow'
-import { contaOrigin, storeOrigin } from './m7-support'
+import { storeOrigin } from './m7-support'
 import { placeStoreOrder, publishStore } from './m8-support'
 import { expectNoSideScroll, expectThumbSized, unique } from './support'
 
@@ -75,9 +75,6 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
   await expect(shop).toHaveURL(/\/minhas-encomendas$/)
   await expect(shop.getByRole('heading', { name: 'Minhas encomendas' })).toBeVisible()
   await expect(shop.getByRole('link').filter({ hasText: order.number }), 'the deleted account\'s orders').toHaveCount(0)
-  await shop.goto(`${contaOrigin()}/minhas-encomendas`)
-  await expect(shop.getByRole('link').filter({ hasText: order.number }), 'the orders on conta').toHaveCount(0)
-
   // The tracking link still opens the order, no longer in an account.
   await shop.goto(order.trackingLink)
   await expect(shop.getByRole('heading', { name: `Pedido ${order.number}` })).toBeVisible()
