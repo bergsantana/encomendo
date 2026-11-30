@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,34 @@ func (*Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.Order
 		return order.Record{}, err
 	}
 	return recs[0], nil
+}
+
+// ByIDs implements apporder.Repository: the heads of ids in one query, then
+// loadRecords reads the rest of all of them with one query per table. Heads
+// come back in the order of ids, each once; an id the store has no order for
+// is left out (RLS hides another store's, so it is absent too).
+func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.OrderID) ([]order.Record, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	db, err := conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := make([]string, 0, len(ids))
+	rank := make(map[string]int, len(ids))
+	for _, id := range ids {
+		if _, dup := rank[id.String()]; !dup {
+			rank[id.String()] = len(want)
+			want = append(want, id.String())
+		}
+	}
+	var heads []models.Order
+	if err := db.Where("tenant_id = ? AND id IN ?", tenant.String(), want).Find(&heads).Error; err != nil {
+		return nil, wrap("read orders", err)
+	}
+	sort.Slice(heads, func(i, j int) bool { return rank[heads[i].ID] < rank[heads[j].ID] })
+	return loadRecords(ctx, db, tenant, heads)
 }
 
 // loadRecords reads the lines, items, sourcing and payments of heads, all of
