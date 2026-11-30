@@ -158,7 +158,7 @@ func storeRouter(t *testing.T, uc *storeReached, orders *meOrdersReached, l *cou
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: &clientReached{}, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: &clientReached{}, Cookie: clientCookie(t), Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}

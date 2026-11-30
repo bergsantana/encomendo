@@ -177,6 +177,7 @@ This is where things stand:
   - **It is declared `SET app.tenant_id = ''`,** so Postgres puts the caller's value back on every exit, an error or a later early `RETURN` included. Attaching a custom setting to a function needs a one-time `GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner`, given by the superuser in `deploy/postgres/database.sqlinc`.
   - **No lock is taken.** A claim that links another order meanwhile makes the account's `DELETE` cascade into the guard trigger, and the whole transaction fails safely; the client tries again.
   - **Its only new grant** is `INSERT` on `order_status_history`. It already held `SELECT` and `UPDATE (client_account_id)` on `orders`.
+- **The client origin check exempts a bodyless `DELETE` from the Content-Type rule:** one with no body and no Content-Type header. The request has no body, so the web client sends no Content-Type, and a browser preflights a `DELETE` whatever its headers, which is all the rule forces on a `POST`. The Origin check still applies.
 - `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data. The stores' audit rows of the unlinked orders keep the account's id in `old_row` until the 12-month purge.
 - **`customers.client_account_id` is not touched.** Nothing ever writes it, so there is nothing to clear, and reaching it would open customers outside the store scope.
 - **The orders and the store's customer rows stay.** They are the store's records of a sale.

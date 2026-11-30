@@ -42,13 +42,17 @@ type Handlers struct {
 	// Portal is the page builder, under /api/v1/admin/portal, and the niche
 	// words.
 	Portal *handler.Portal
+	// Audit is Atividade da loja and Membership is Minha conta's own
+	// membership, both under /api/v1/admin (ADR 0034).
+	Audit      *handler.Audit
+	Membership *handler.Membership
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
-		h.Inventory != nil || h.Production != nil
+		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -296,6 +300,7 @@ func mountMe(routes *routeTable, m *handler.Me, orders *handler.ClientOrders, op
 	}
 	mine("GET /api/v1/me", m.Profile)
 	mine("PUT /api/v1/me", m.Rename)
+	mine("DELETE /api/v1/me", m.DeleteAccount)
 	if orders != nil {
 		mine("GET /api/v1/me/orders", orders.List)
 		mine("GET /api/v1/me/orders/{orderId}", orders.Get)
@@ -342,6 +347,13 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	}
 	if h.Portal != nil {
 		maps.Copy(routes, portalRoutes(h.Portal))
+	}
+	if h.Audit != nil {
+		routes["GET /api/v1/admin/audit"] = h.Audit.List
+	}
+	if h.Membership != nil {
+		routes["GET /api/v1/admin/membership"] = h.Membership.Get
+		routes["PUT /api/v1/admin/membership/notifications"] = h.Membership.SetNotifications
 	}
 	return routes
 }

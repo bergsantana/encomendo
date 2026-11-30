@@ -62,12 +62,12 @@ func NewAuthn(verifier TokenVerifier, denylist DenylistReader, log *slog.Logger)
 func (a *Authn) Require(aud shared.Audience) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, err := a.authenticate(r, aud)
+			c, err := a.authenticate(r, aud)
 			if err != nil {
 				respond.Error(w, r, a.log, err)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))
+			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), c.Principal)))
 		})
 	}
 }
@@ -99,12 +99,12 @@ func (a *Authn) OptionalClient() Middleware {
 				next.ServeHTTP(w, r)
 				return
 			}
-			p, err := a.authenticate(r, shared.AudienceClient)
+			c, err := a.authenticate(r, shared.AudienceClient)
 			if err != nil {
 				respond.StoreError(w, r, a.log, err)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))
+			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), c.Principal)))
 		})
 	}
 }
@@ -115,23 +115,24 @@ func (a *Authn) OptionalClient() Middleware {
 func (a *Authn) RequireClient() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, err := a.authenticate(r, shared.AudienceClient)
+			c, err := a.authenticate(r, shared.AudienceClient)
 			if err != nil {
 				respond.StoreError(w, r, a.log, err)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), p)))
+			ctx := WithAccessJTI(authz.WithPrincipal(r.Context(), c.Principal), c.JTI)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
-// authenticate returns the principal of r's access token for aud.
-func (a *Authn) authenticate(r *http.Request, aud shared.Audience) (shared.Principal, error) {
+// authenticate returns the verified claims of r's access token for aud.
+func (a *Authn) authenticate(r *http.Request, aud shared.Audience) (appidentity.AccessClaims, error) {
 	ctx := r.Context()
 	raw, reason := bearerToken(r.Header)
 	if reason != "" {
 		a.log.DebugContext(ctx, "access token refused", "reason", reason)
-		return shared.Principal{}, errNoToken
+		return appidentity.AccessClaims{}, errNoToken
 	}
 	claims, err := a.verifier.Verify(ctx, raw, aud)
 	if errors.Is(err, shared.ErrUnauthenticated) {
@@ -140,27 +141,27 @@ func (a *Authn) authenticate(r *http.Request, aud shared.Audience) (shared.Princ
 		}
 		// The verifier's text names the reason, never the token (ADR 0019).
 		a.log.DebugContext(ctx, "access token refused", "reason", err.Error())
-		return shared.Principal{}, err
+		return appidentity.AccessClaims{}, err
 	}
 	if err != nil {
-		return shared.Principal{}, fmt.Errorf("authn: verify access token: %w", err)
+		return appidentity.AccessClaims{}, fmt.Errorf("authn: verify access token: %w", err)
 	}
 	if claims.Principal.Audience() != aud {
 		// A verifier that answers for another audience is a bug; fail closed.
-		return shared.Principal{}, fmt.Errorf("authn: verifier returned a %s principal for a %s route",
+		return appidentity.AccessClaims{}, fmt.Errorf("authn: verifier returned a %s principal for a %s route",
 			claims.Principal.Audience(), aud)
 	}
 	// Check the error first: Denied answers (false, err) when Redis fails,
 	// and reading the bool alone would let a revoked token through.
 	denied, err := a.denylist.Denied(ctx, claims.JTI)
 	if err != nil {
-		return shared.Principal{}, fmt.Errorf("authn: %w: %w", shared.ErrUnavailable, err)
+		return appidentity.AccessClaims{}, fmt.Errorf("authn: %w: %w", shared.ErrUnavailable, err)
 	}
 	if denied {
 		a.log.DebugContext(ctx, "access token refused", "reason", "denylisted")
-		return shared.Principal{}, fmt.Errorf("authn: access token denylisted: %w", shared.ErrUnauthenticated)
+		return appidentity.AccessClaims{}, fmt.Errorf("authn: access token denylisted: %w", shared.ErrUnauthenticated)
 	}
-	return claims.Principal, nil
+	return claims, nil
 }
 
 // bearerToken returns the token of the request's one Authorization header in

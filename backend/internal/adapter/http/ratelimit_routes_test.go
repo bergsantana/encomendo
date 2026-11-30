@@ -97,6 +97,7 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 		Tenancy: &handler.Tenancy{}, Catalog: &handler.Catalog{}, Suppliers: &handler.Suppliers{}, Workflows: &handler.Workflows{},
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},
 		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{}, Portal: &handler.Portal{},
+		Audit: &handler.Audit{}, Membership: &handler.Membership{},
 	}
 	router, table, err := buildRouter(log, h, RouterOptions{
 		AuthGuard: passThrough, ClientGuard: passThrough, ContaGuard: passThrough,
