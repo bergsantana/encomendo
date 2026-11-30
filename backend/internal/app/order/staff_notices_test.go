@@ -203,7 +203,7 @@ func TestStoreOrderPlaced_NoRecipientsSendsNothing(t *testing.T) {
 	}
 }
 
-func TestStoreOrderPlaced_AFailedEmailReturnsTheErrorForTheRelayToRetry(t *testing.T) {
+func TestStoreOrderPlaced_OneFailedEmailStopsNoOtherAndRetriesNothing(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	_, id := h.place(h.page(), t, nil)
@@ -211,17 +211,28 @@ func TestStoreOrderPlaced_AFailedEmailReturnsTheErrorForTheRelayToRetry(t *testi
 		recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com"), recipient(t, "beto@alta.com"))
 	k.mail.FailAt(2, errMailDown)
 
+	if err := k.svc.StoreOrderPlaced(h.system(t), id); err != nil {
+		t.Fatalf("err = %v, want nil: a retry would email Dona and Beto again", err)
+	}
+	sent := k.mail.Sent()
+	if len(sent) != 2 || sent[0].To.String() != "dona@alta.com" || sent[1].To.String() != "beto@alta.com" {
+		t.Errorf("sent = %+v, want Dona and Beto: Ana's failure stops no one", sent)
+	}
+}
+
+func TestStoreOrderPlaced_NoEmailOutReturnsTheErrorForTheRelayToRetry(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	_, id := h.place(h.page(), t, nil)
+	k := h.noticeKit(t, recipient(t, "ana@alta.com"))
+	k.mail.FailAt(1, errMailDown)
+
 	err := k.svc.StoreOrderPlaced(h.system(t), id)
 	if !errors.Is(err, errMailDown) {
 		t.Fatalf("err = %v, want the mail error", err)
 	}
-	if got := len(k.mail.Sent()); got != 1 {
-		t.Errorf("sent %d emails, want 1: the first failure stops the rest", got)
-	}
-	for _, addr := range []string{"ana@alta.com", "dona@alta.com"} {
-		if strings.Contains(err.Error(), addr) {
-			t.Errorf("the error carries %q: %v", addr, err)
-		}
+	if strings.Contains(err.Error(), "ana@alta.com") {
+		t.Errorf("the error carries the address: %v", err)
 	}
 }
 

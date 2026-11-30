@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +24,11 @@ type harness struct {
 	ids   *sharedfake.IDs
 	seen  []string
 	fail  error
-	svc   *relay.Service
+	// panicOn is a payload the handler panics on.
+	panicOn string
+	// deadline is the last hand-over's deadline, from now.
+	deadline time.Duration
+	svc      *relay.Service
 }
 
 func newHarness(t *testing.T) *harness {
@@ -31,7 +36,13 @@ func newHarness(t *testing.T) *harness {
 	clock := sharedfake.NewClock(start)
 	h := &harness{store: fake.NewStore(), clock: clock, ids: sharedfake.NewIDs(clock)}
 	svc, err := relay.NewService(h.store, sharedfake.NewTxManager(), clock, map[string]relay.Handler{
-		"order.created": func(_ context.Context, payload json.RawMessage) error {
+		"order.created": func(ctx context.Context, payload json.RawMessage) error {
+			if d, ok := ctx.Deadline(); ok {
+				h.deadline = time.Until(d)
+			}
+			if string(payload) == h.panicOn {
+				panic("smtp: ana@loja.com.br") // the stored text must not carry it
+			}
 			h.seen = append(h.seen, string(payload))
 			return h.fail
 		},
@@ -143,7 +154,7 @@ func TestDrain_BatchesUpToTheLimit(t *testing.T) {
 	}
 }
 
-func TestDrain_AStoreFailureRollsTheBatchBack(t *testing.T) {
+func TestDrain_AStoreFailureLeavesTheEventLeased(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	a := h.store1(t)
@@ -152,8 +163,60 @@ func TestDrain_AStoreFailureRollsTheBatchBack(t *testing.T) {
 	if _, err := h.svc.Drain(asSystem(t, a)); err == nil {
 		t.Fatal("Drain hid the outbox's failure")
 	}
-	if r, _ := h.store.Row(id); !r.PublishedAt.IsZero() || r.Event.Attempts != 0 {
-		t.Errorf("row = %+v, want it untouched, to be handed over again", r)
+	r, _ := h.store.Row(id)
+	if !r.PublishedAt.IsZero() || r.Event.Attempts != 0 || !r.NextAt.Equal(start.Add(relay.Lease)) {
+		t.Errorf("row = %+v, want it unpublished, no attempt counted, leased until %v", r, start.Add(relay.Lease))
+	}
+	h.store.Fail("MarkPublished", nil)
+	if d, _ := h.svc.Drain(asSystem(t, a)); d.Published != 0 {
+		t.Error("a leased event was handed over again before its lease ended")
+	}
+	h.clock.Advance(relay.Lease)
+	if d, err := h.svc.Drain(asSystem(t, a)); err != nil || d.Published != 1 {
+		t.Errorf("after the lease: %+v (err %v), want the event handed over again", d, err)
+	}
+}
+
+func TestDrain_APanickingHandlerFailsOnlyItsEvent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := h.store1(t)
+	before := h.store.Add(a, "order.created", `{"n":1}`)
+	bad := h.store.Add(a, "order.created", `{"n":"bad"}`)
+	after := h.store.Add(a, "order.created", `{"n":3}`)
+	h.panicOn = `{"n":"bad"}`
+
+	d, err := h.svc.Drain(asSystem(t, a))
+	if err != nil || d.Published != 2 || d.Retried != 1 || len(d.Errors) != 1 {
+		t.Fatalf("drained %+v (err %v), want two published and the panicking one retried", d, err)
+	}
+	for _, id := range []int64{before, after} {
+		if r, _ := h.store.Row(id); r.PublishedAt.IsZero() {
+			t.Errorf("event %d was not published", id)
+		}
+	}
+	r, _ := h.store.Row(bad)
+	if r.Event.Attempts != 1 || !r.NextAt.Equal(start.Add(relay.Backoff(1))) || r.LastError != "the handler failed" {
+		t.Errorf("panicking event = %+v, want one attempt, a retry and no panic text", r)
+	}
+	if got := d.Errors[0].Err.Error(); strings.Contains(got, "ana@") {
+		t.Errorf("the panic's value reached the error: %q", got)
+	}
+	if d, _ := h.svc.Drain(asSystem(t, a)); d.Published != 0 {
+		t.Errorf("a published event was handed over again: %+v", d)
+	}
+}
+
+func TestDrain_EachHandOverHasADeadline(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := h.store1(t)
+	h.store.Add(a, "order.created", `{}`)
+	if _, err := h.svc.Drain(asSystem(t, a)); err != nil {
+		t.Fatal(err)
+	}
+	if h.deadline <= 0 || h.deadline > relay.HandlerTimeout {
+		t.Errorf("handler deadline in %v, want within %v", h.deadline, relay.HandlerTimeout)
 	}
 }
 

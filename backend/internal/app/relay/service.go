@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -24,7 +25,18 @@ const (
 	MaxBackoff   = time.Hour
 	// Retention is how long a published event is kept.
 	Retention = 30 * 24 * time.Hour
+	// HandlerTimeout bounds one hand-over; Lease is how long a claimed event
+	// stays out of other workers' reach, longer than a whole batch's
+	// hand-overs would take in the worst case, so a worker that dies
+	// mid-batch hands its events back once the lease ends.
+	HandlerTimeout = 30 * time.Second
+	Lease          = 5 * time.Minute
 )
+
+// errHandlerPanicked is what a panicking handler counts as: an ordinary
+// failure, retried and in time given up. The panic value is never kept: it
+// could hold an event's data.
+var errHandlerPanicked = errors.New("relay: the handler panicked")
 
 // failedText is what the outbox keeps about a failure: never the error's
 // text, which could carry a payload value or an address.
@@ -76,77 +88,96 @@ type HandlerError struct {
 
 // Drain hands the scope's due events to their handlers, in batches of
 // BatchSize, at most MaxBatches a call. It runs in a store's system scope
-// only (authz.RequireSystem). A handler's failure is recorded on its event
-// and returned in Drained, never as Drain's error; Drain fails only when
-// the outbox itself cannot be read or marked, and then that batch rolls
-// back whole, to be handed over again.
+// only (authz.RequireSystem). Each batch is claimed with a Lease in a short
+// transaction; each handler then runs on its own, outside any transaction,
+// within HandlerTimeout, and each event is marked in a transaction of its
+// own, so a slow mail server holds no lock and a later failure never sends
+// an earlier event again. A handler's failure or panic is recorded on its
+// event and returned in Drained, never as Drain's error; Drain fails only
+// when the outbox itself cannot be read or marked, and the leased events
+// are then handed over again after the lease.
 func (s *Service) Drain(ctx context.Context) (Drained, error) {
 	if _, err := authz.RequireSystem(ctx); err != nil {
 		return Drained{}, err
 	}
 	var d Drained
 	for range MaxBatches {
-		claimed, err := s.batch(ctx, &d)
-		if err != nil || claimed < BatchSize {
+		events, err := s.claim(ctx)
+		if err != nil {
 			return d, err
+		}
+		for _, e := range events {
+			if err := s.handOver(ctx, e, &d); err != nil {
+				return d, err
+			}
+		}
+		if len(events) < BatchSize {
+			return d, nil
 		}
 	}
 	return d, nil
 }
 
-// batch claims one batch and hands each event over, in one transaction.
-func (s *Service) batch(ctx context.Context, d *Drained) (int, error) {
-	var claimed int
-	var tally Drained
+// claim leases one batch of the scope's due events.
+func (s *Service) claim(ctx context.Context) ([]Event, error) {
+	var events []Event
 	err := s.tx.WithinTx(ctx, func(ctx context.Context) error {
 		now := s.clock.Now()
-		events, err := s.store.ClaimDue(ctx, now, BatchSize)
-		if err != nil {
-			return err
-		}
-		claimed = len(events)
-		for _, e := range events {
-			if err := s.handOver(ctx, e, now, &tally); err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		events, err = s.store.ClaimDue(ctx, now, BatchSize, now.Add(Lease))
+		return err
 	})
-	if err == nil {
-		d.add(tally)
-	}
-	return claimed, err
+	return events, err
 }
 
-// handOver runs e's handler in a transaction of its own, nested in the
-// batch's, so a failed handler rolls back alone, then marks the event.
-func (s *Service) handOver(ctx context.Context, e Event, now time.Time, d *Drained) error {
+// handOver runs e's handler, then marks the event in a transaction of its
+// own.
+func (s *Service) handOver(ctx context.Context, e Event, d *Drained) error {
 	h, ok := s.handlers[e.Name]
 	if !ok {
 		d.Skipped++
-		return s.store.MarkPublished(ctx, e.ID, now)
+		return s.mark(ctx, func(ctx context.Context, now time.Time) error { return s.store.MarkPublished(ctx, e.ID, now) })
 	}
-	err := s.tx.WithinTx(ctx, func(ctx context.Context) error { return h(ctx, e.Payload) })
-	if err == nil {
-		d.Published++
-		return s.store.MarkPublished(ctx, e.ID, now)
+	if err := run(ctx, h, e.Payload); err != nil {
+		return s.failed(ctx, e, err, d)
 	}
+	d.Published++
+	return s.mark(ctx, func(ctx context.Context, now time.Time) error { return s.store.MarkPublished(ctx, e.ID, now) })
+}
+
+// failed records a failed hand-over: a retry with backoff, or a failed
+// event after MaxAttempts.
+func (s *Service) failed(ctx context.Context, e Event, err error, d *Drained) error {
 	d.Errors = append(d.Errors, HandlerError{Event: e.ID, Name: e.Name, Err: err})
 	attempts := e.Attempts + 1
 	if attempts >= MaxAttempts {
 		d.Failed++
-		return s.store.MarkFailed(ctx, e.ID, attempts, now, failedText)
+		return s.mark(ctx, func(ctx context.Context, now time.Time) error {
+			return s.store.MarkFailed(ctx, e.ID, attempts, now, failedText)
+		})
 	}
 	d.Retried++
-	return s.store.MarkRetry(ctx, e.ID, attempts, now.Add(Backoff(attempts)), failedText)
+	return s.mark(ctx, func(ctx context.Context, now time.Time) error {
+		return s.store.MarkRetry(ctx, e.ID, attempts, now.Add(Backoff(attempts)), failedText)
+	})
 }
 
-func (d *Drained) add(o Drained) {
-	d.Published += o.Published
-	d.Skipped += o.Skipped
-	d.Retried += o.Retried
-	d.Failed += o.Failed
-	d.Errors = append(d.Errors, o.Errors...)
+// mark runs one mark in its own short transaction, at the clock's now.
+func (s *Service) mark(ctx context.Context, fn func(ctx context.Context, now time.Time) error) error {
+	return s.tx.WithinTx(ctx, func(ctx context.Context) error { return fn(ctx, s.clock.Now()) })
+}
+
+// run calls h within HandlerTimeout and turns a panic into
+// errHandlerPanicked, so one bad event never stops the rest of the outbox.
+func run(ctx context.Context, h Handler, payload json.RawMessage) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, HandlerTimeout)
+	defer cancel()
+	defer func() {
+		if recover() != nil {
+			err = errHandlerPanicked
+		}
+	}()
+	return h(ctx, payload)
 }
 
 // Backoff is the wait after the attempts-th failure: FirstBackoff, doubled

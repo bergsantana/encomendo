@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
+	"github.com/bergsantana/encomendo/backend/internal/app/relay"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
@@ -59,7 +60,7 @@ func TestOutboxRelay_TwoWorkersClaimDisjointBatches(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		_ = h.Tx.WithinTx(ctx, func(ctx context.Context) error {
-			got, err := h.Store.ClaimDue(ctx, h.Now, 6)
+			got, err := h.Store.ClaimDue(ctx, h.Now, 6, h.Now.Add(relay.Lease))
 			if err != nil {
 				t.Error(err)
 			}
@@ -75,7 +76,7 @@ func TestOutboxRelay_TwoWorkersClaimDisjointBatches(t *testing.T) {
 	first := <-firstClaimed
 	var second []int64
 	if err := h.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		got, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		got, err := h.Store.ClaimDue(ctx, h.Now, 10, h.Now.Add(relay.Lease))
 		for _, e := range got {
 			second = append(second, e.ID)
 		}

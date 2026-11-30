@@ -255,7 +255,8 @@ func (w worker) relayRound(ctx context.Context) {
 func (w worker) drain(ctx context.Context, tenant shared.TenantID) {
 	defer func() {
 		if r := recover(); r != nil {
-			w.log.Error("outbox relay panicked", "tenant", tenant.String(), "panic", fmt.Sprint(r))
+			// The type only: a panic's value could hold an event's data.
+			w.log.Error("outbox relay panicked", "tenant", tenant.String(), "panic", fmt.Sprintf("%T", r))
 		}
 	}()
 	sctx, ok := w.systemContext(ctx, tenant)
@@ -310,21 +311,32 @@ func (w worker) round(ctx context.Context) {
 }
 
 // purge runs each retention purge of one store, after its daily check. A
-// purge that fails is logged and runs again on the store's next check.
+// purge that fails or panics is logged and runs again on the store's next
+// check; the other purges still run.
 func (w worker) purge(ctx context.Context, tenant shared.TenantID) {
 	sctx, ok := w.systemContext(ctx, tenant)
 	if !ok {
 		return
 	}
 	for what, p := range w.purgers {
-		n, err := p.Purge(sctx)
-		switch {
-		case errors.Is(err, context.Canceled):
-		case err != nil:
-			w.log.Error("purge", "what", what, "tenant", tenant.String(), "err", err)
-		case n > 0:
-			w.log.Info("purge", "what", what, "tenant", tenant.String(), "deleted", n)
+		w.purgeOne(sctx, tenant, what, p)
+	}
+}
+
+// purgeOne runs one purge, recovering its panic.
+func (w worker) purgeOne(ctx context.Context, tenant shared.TenantID, what string, p purger) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log.Error("purge panicked", "what", what, "tenant", tenant.String(), "panic", fmt.Sprintf("%T", r))
 		}
+	}()
+	n, err := p.Purge(ctx)
+	switch {
+	case errors.Is(err, context.Canceled):
+	case err != nil:
+		w.log.Error("purge", "what", what, "tenant", tenant.String(), "err", err)
+	case n > 0:
+		w.log.Info("purge", "what", what, "tenant", tenant.String(), "deleted", n)
 	}
 }
 
@@ -334,7 +346,8 @@ func (w worker) purge(ctx context.Context, tenant shared.TenantID) {
 func (w worker) check(ctx context.Context, tenant shared.TenantID) {
 	defer func() {
 		if r := recover(); r != nil {
-			w.log.Error("daily check panicked", "tenant", tenant.String(), "panic", fmt.Sprint(r))
+			// The type only: a panic's value could hold a client's data.
+			w.log.Error("daily check panicked", "tenant", tenant.String(), "panic", fmt.Sprintf("%T", r))
 		}
 	}()
 	sctx, ok := w.systemContext(ctx, tenant)

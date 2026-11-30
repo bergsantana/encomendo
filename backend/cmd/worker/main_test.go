@@ -201,6 +201,9 @@ func TestRelayRound_DrainsEachStoreInItsOwnScope(t *testing.T) {
 			t.Errorf("the logs lack %q: %s", want, logs.String())
 		}
 	}
+	if strings.Contains(logs.String(), "a stored record") {
+		t.Errorf("the panic's value was logged: %s", logs.String())
+	}
 }
 
 // TestRound_PurgesEachCheckedStore: after its daily check, each due store
@@ -215,6 +218,25 @@ func TestRound_PurgesEachCheckedStore(t *testing.T) {
 	w.round(context.Background())
 	if len(audit.seen) != 1 || audit.seen[0] != a || len(outbox.seen) != 1 {
 		t.Errorf("purged audit %v and outbox %v, want store a only (b was checked today)", audit.seen, outbox.seen)
+	}
+}
+
+// TestRound_APanickingPurgeStopsNoOtherPurge: a purge's panic is logged by
+// its type only, and the store's other purge still runs.
+func TestRound_APanickingPurgeStopsNoOtherPurge(t *testing.T) {
+	t.Parallel()
+	a := shared.TenantID(shared.NewV7(1, [10]byte{1}))
+	var logs bytes.Buffer
+	audit, outbox := &scoped{panic: a}, &scoped{}
+	w := worker{stores: stores{{Tenant: a, TimeZone: "America/Sao_Paulo"}},
+		checker: &checks{}, purgers: map[string]purger{"audit": audit, "outbox": outbox},
+		clock: fixedClock(time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)), log: slog.New(slog.NewTextHandler(&logs, nil))}
+	w.round(context.Background())
+	if len(audit.seen) != 1 || len(outbox.seen) != 1 {
+		t.Errorf("purged audit %v and outbox %v, want both once", audit.seen, outbox.seen)
+	}
+	if !strings.Contains(logs.String(), "purge panicked") || strings.Contains(logs.String(), "a stored record") {
+		t.Errorf("want the panic logged by its type only: %s", logs.String())
 	}
 }
 

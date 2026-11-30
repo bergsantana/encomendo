@@ -62,12 +62,14 @@ This is where things stand:
   - So only the system scope reads, changes or deletes events. The M7 store fence keeps the store page scope out as well.
 - **`last_error`** holds the error's kind and a fixed text, never an email address or the payload.
 - **No separate worker role (considered, declined).** The API and the worker share `encomendo_app`, so an SQL injection in the API could set `app.system` and reach the relay's rights. But the same injection could already set `app.tenant_id` to another store, which is worse. A worker-only login role would add a production step and protect little. Revisit this if the API ever stops sharing the role's tenant powers.
-- **A batch** is claimed with `FOR UPDATE SKIP LOCKED`, so two workers never handle the same event, and handled in its own transaction.
+- **A batch** is claimed with `FOR UPDATE SKIP LOCKED` in one short transaction that leases its events: their `next_attempt_at` moves 5 minutes ahead, so two workers never handle the same event, and a worker that dies leaves them due again when the lease ends.
+  - Each handler then runs outside any transaction, within 30 seconds, and a panic counts as an ordinary failure. Each event is marked in a transaction of its own. So a slow mail server holds no lock or connection, a panicking event never wedges the outbox, and a later failure never sends an earlier event again.
 - **Delivery is at least once.**
   - A handler that succeeds marks the event published.
   - A failure adds an attempt and sets `next_attempt_at` with exponential backoff (1 minute doubling, at most 1 hour).
   - After 10 attempts the event is set `failed_at`, logged as an error and left for a person to look at.
   - A crash between sending and marking can send an email twice. That is accepted.
+  - The store page order email tries every recipient and fails, to be retried, only when none went out. A retry would email everyone again, so a member whose message fails while others' go out misses that one notice.
 - **An event name with no handler** is marked published at once, so the queue never fills with events nobody reads.
 - **The migration marks every existing event published.** They had no consumer when they were written, so relaying them now would email staff about orders that may be weeks old.
 - The relay polls every `OUTBOX_INTERVAL` (default 30 s), apart from the daily check's `WORKER_INTERVAL`.

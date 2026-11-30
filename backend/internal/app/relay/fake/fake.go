@@ -100,7 +100,7 @@ func (s *Store) enter(ctx context.Context, method string) (shared.TenantID, erro
 }
 
 // ClaimDue implements relay.Store.
-func (s *Store) ClaimDue(ctx context.Context, now time.Time, limit int) ([]relay.Event, error) {
+func (s *Store) ClaimDue(ctx context.Context, now time.Time, limit int, leaseUntil time.Time) ([]relay.Event, error) {
 	tenant, err := s.enter(ctx, "ClaimDue")
 	if err != nil {
 		return nil, err
@@ -116,6 +116,12 @@ func (s *Store) ClaimDue(ctx context.Context, now time.Time, limit int) ([]relay
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	if len(out) > limit {
 		out = out[:limit]
+	}
+	for _, e := range out {
+		sharedfake.KeepOnRollback(ctx, &s.mu, s.rows, e.ID)
+		r := s.rows[e.ID]
+		r.NextAt = leaseUntil
+		s.rows[e.ID] = r
 	}
 	return out, nil
 }

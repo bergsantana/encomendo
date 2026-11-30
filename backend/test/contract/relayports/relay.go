@@ -68,20 +68,33 @@ func claimDue(t *testing.T, h Harness) {
 	h.Seed(t, h.A, Seeded{Name: "gave up", FailedAt: ptr(h.Now.Add(-time.Hour))})
 	third := h.Seed(t, h.A, Seeded{Name: "order.created"})
 	h.Seed(t, h.B, Seeded{Name: "order.created"})
+	lease := h.Now.Add(relay.Lease)
 	in(t, h, h.A, func(ctx context.Context) error {
-		got, err := h.Store.ClaimDue(ctx, h.Now, 2)
+		got, err := h.Store.ClaimDue(ctx, h.Now, 2, lease)
 		if err != nil {
 			return err
 		}
 		if len(got) != 2 || got[0].ID != first || got[1].ID != second || got[0].Name != "order.created" {
 			t.Errorf("claimed %+v, want events %d and %d", got, first, second)
 		}
-		all, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		// The two are leased now: a second claim gets only the third.
+		rest, err := h.Store.ClaimDue(ctx, h.Now, 10, lease)
 		if err != nil {
 			return err
 		}
-		if len(all) != 3 || all[2].ID != third {
-			t.Errorf("claimed %+v, want the store's three due events", all)
+		if len(rest) != 1 || rest[0].ID != third {
+			t.Errorf("claimed %+v, want only event %d, the others being leased", rest, third)
+		}
+		return nil
+	})
+	// Once the lease ends, an event no one marked is due again.
+	in(t, h, h.A, func(ctx context.Context) error {
+		again, err := h.Store.ClaimDue(ctx, lease, 10, lease.Add(relay.Lease))
+		if err != nil {
+			return err
+		}
+		if len(again) != 3 {
+			t.Errorf("after the lease, claimed %+v, want the three unmarked events back", again)
 		}
 		return nil
 	})
@@ -105,14 +118,14 @@ func marks(t *testing.T, h Harness) {
 		if err := h.Store.MarkPublished(ctx, theirs, h.Now); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("marking another store's event: %v, want ErrNotFound", err)
 		}
-		due, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		due, err := h.Store.ClaimDue(ctx, h.Now, 10, h.Now.Add(relay.Lease))
 		if err != nil {
 			return err
 		}
 		if len(due) != 0 {
 			t.Errorf("due after the marks = %+v, want none", due)
 		}
-		later, err := h.Store.ClaimDue(ctx, h.Now.Add(time.Minute), 10)
+		later, err := h.Store.ClaimDue(ctx, h.Now.Add(time.Minute), 10, h.Now.Add(relay.Lease))
 		if err != nil {
 			return err
 		}
@@ -122,7 +135,7 @@ func marks(t *testing.T, h Harness) {
 		return nil
 	})
 	in(t, h, h.B, func(ctx context.Context) error {
-		due, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		due, err := h.Store.ClaimDue(ctx, h.Now, 10, h.Now.Add(relay.Lease))
 		if err != nil || len(due) != 1 || due[0].ID != theirs {
 			t.Errorf("store B's due = %+v (err %v), want its event untouched", due, err)
 		}
@@ -143,7 +156,7 @@ func purge(t *testing.T, h Harness) {
 		if n != 1 {
 			t.Errorf("purged %d, want only store A's old published event", n)
 		}
-		due, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		due, err := h.Store.ClaimDue(ctx, h.Now, 10, h.Now.Add(relay.Lease))
 		if err != nil || len(due) != 1 || due[0].ID != pending {
 			t.Errorf("after the purge, due = %+v (err %v), want the pending one kept", due, err)
 		}
@@ -160,13 +173,13 @@ func scopes(t *testing.T, h Harness) {
 		t.Fatal(err)
 	}
 	err = h.Tx.WithinTx(authz.WithPrincipal(context.Background(), staff), func(ctx context.Context) error {
-		_, err := h.Store.ClaimDue(ctx, h.Now, 10)
+		_, err := h.Store.ClaimDue(ctx, h.Now, 10, h.Now.Add(relay.Lease))
 		return err
 	})
 	if !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("a staff scope claiming: %v, want ErrForbidden", err)
 	}
-	if _, err := h.Store.ClaimDue(system(t, h.A), h.Now, 10); !errors.Is(err, appshared.ErrNoTransaction) {
+	if _, err := h.Store.ClaimDue(system(t, h.A), h.Now, 10, h.Now.Add(relay.Lease)); !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("outside a transaction: %v, want ErrNoTransaction", err)
 	}
 }

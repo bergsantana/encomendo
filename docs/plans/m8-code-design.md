@@ -306,7 +306,7 @@ type StaffNotices struct{ /* repo Repository; tx; audience StaffRecipients; mail
 func (s *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) error
 ```
 
-The text comes from `staffNoticeText(store, number, items, total, deposit, orderURL, accountURL)` in `texts.go`, in the wording of the design document. It is sent to each recipient in turn, and the first failure returns.
+The text comes from `staffNoticeText(store, number, items, total, deposit, orderURL, accountURL)` in `texts.go`, in the wording of the design document. It is sent to each recipient in turn; a failure stops no other, and the error returns, so the relay retries, only when no message went out (changed by the 8.11 review).
 
 ### 3.2 `app/tenancy` (step 8.6)
 

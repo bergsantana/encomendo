@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/relay"
@@ -38,9 +39,10 @@ type outboxRow struct {
 	Attempts int             `gorm:"column:attempts"`
 }
 
-// ClaimDue locks the store's due events, oldest first, skipping rows
-// another worker holds (FOR UPDATE SKIP LOCKED).
-func (*OutboxRelay) ClaimDue(ctx context.Context, now time.Time, limit int) ([]relay.Event, error) {
+// ClaimDue leases the store's due events, oldest first, skipping rows
+// another worker holds (FOR UPDATE SKIP LOCKED), in one statement: their
+// retry time moves to leaseUntil.
+func (*OutboxRelay) ClaimDue(ctx context.Context, now time.Time, limit int, leaseUntil time.Time) ([]relay.Event, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
@@ -50,13 +52,17 @@ func (*OutboxRelay) ClaimDue(ctx context.Context, now time.Time, limit int) ([]r
 		return nil, err
 	}
 	var rows []outboxRow
-	err = db.Raw(`SELECT id, name, payload, attempts FROM outbox_events
-		WHERE tenant_id = ? AND published_at IS NULL AND failed_at IS NULL
-		  AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-		ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`, tenant.String(), now, limit).Scan(&rows).Error
+	err = db.Raw(`UPDATE outbox_events SET next_attempt_at = ?
+		WHERE tenant_id = ? AND id IN (
+			SELECT id FROM outbox_events
+			WHERE tenant_id = ? AND published_at IS NULL AND failed_at IS NULL
+			  AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+			ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED)
+		RETURNING id, name, payload, attempts`, leaseUntil, tenant.String(), tenant.String(), now, limit).Scan(&rows).Error
 	if err != nil {
 		return nil, wrap("claim outbox events", err)
 	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID }) // RETURNING keeps no order
 	out := make([]relay.Event, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, relay.Event{ID: r.ID, Name: r.Name, Payload: r.Payload, Attempts: r.Attempts})
