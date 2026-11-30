@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -86,19 +87,25 @@ func (l *RateLimits) countIP(r *http.Request, rule ratelimit.Rule) (ok bool, wai
 //   - a request authn lets through reaches the next handler and is never
 //     counted, so signed-in staff are limited by their principal alone, and
 //     a website or a stranger behind the same NAT cannot lock a shop out;
-//   - a request authn refuses with 401 (a missing, bad, expired,
+//   - a request authn refuses with 401 (a missing, malformed, forged,
 //     wrong-audience or denylisted token) is counted against the client's
 //     address; once the rule is used up, the answer is 429 rate_limited with
 //     Retry-After in place of the 401, and a refused count never extends the
 //     block (ADR 0021);
+//   - a token that is genuine but expired (appidentity.ErrAccessTokenExpired,
+//     which authn reports through the request's context) is never counted
+//     and always gets its 401: the web client refreshes only after a 401, so
+//     a 429 would end a live session because someone else spent the budget;
 //   - any other refusal, such as 503 when the denylist cannot be read, is
 //     answered as authn made it and is not counted.
 //
 // There is no uncounted peek at the budget, so authn runs on every request,
-// including those from an address past its limit. That costs one token
-// check, and it is what lets a valid token through while a stranger's
-// budget is spent. authn's refusal is held in memory and either replaced or
-// replayed; the next handler's answer never is.
+// including those from an address past its limit. That costs one signature
+// check (bounded by auth.MaxTokenLength), and it is what lets a valid token
+// through while a stranger's budget is spent. authn's refusal is held in
+// memory and either replaced or replayed; the next handler's answer is
+// never held, so a 401 from the handler itself is not a refusal and is not
+// counted.
 func (l *RateLimits) ByIPOnRefusal(rule ratelimit.Rule, authn Middleware) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,11 +115,12 @@ func (l *RateLimits) ByIPOnRefusal(rule ratelimit.Rule, authn Middleware) Middle
 				next.ServeHTTP(w, ar)
 			})
 			held := &heldResponse{header: http.Header{}}
-			authn(through).ServeHTTP(held, r)
+			note := &expiryNote{}
+			authn(through).ServeHTTP(held, r.WithContext(context.WithValue(r.Context(), expiryNoteKey{}, note)))
 			if passed {
 				return
 			}
-			if held.status == http.StatusUnauthorized {
+			if held.status == http.StatusUnauthorized && !note.expired {
 				if ok, wait := l.countIP(r, rule); !ok {
 					respond.RateLimited(w, r, wait)
 					return
@@ -123,7 +131,26 @@ func (l *RateLimits) ByIPOnRefusal(rule ratelimit.Rule, authn Middleware) Middle
 	}
 }
 
-// heldResponse keeps an answer in memory so it can be replayed or dropped.
+// expiryNote is how authn tells ByIPOnRefusal that the token it refused was
+// genuine and only expired. It travels in the request's context, so no
+// header or body parse is needed and nothing reaches the client.
+type expiryNote struct{ expired bool }
+
+type expiryNoteKey struct{}
+
+// noteExpired records, if a ByIPOnRefusal wraps the request, that the token
+// authn refused was expired and no more.
+func noteExpired(ctx context.Context) {
+	if n, ok := ctx.Value(expiryNoteKey{}).(*expiryNote); ok {
+		n.expired = true
+	}
+}
+
+// heldResponse keeps authn's refusal in memory so it can be replayed or
+// dropped. Headers authn sets before passing a request on are dropped with
+// it (it sets none today), and it has no Unwrap, so no Flusher or Hijacker
+// reaches authn: both are fine for the small refusals it holds, and the
+// next handler writes to the real writer.
 type heldResponse struct {
 	header http.Header
 	status int

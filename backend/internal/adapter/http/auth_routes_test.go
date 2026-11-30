@@ -258,8 +258,8 @@ func TestRouter_AuthRoutesServeNativeClientsUnderTheDeadline(t *testing.T) {
 	}
 }
 
-// Each limited route counts its own per-IP rule, and logout without one
-// never count (ADRs 0021 and 0034: switching has api-ip, logout none).
+// Each limited route counts its own per-IP rule, and logout counts none
+// (ADRs 0021 and 0034: switching has its own rule).
 func TestRouter_AuthRoutesCountTheirPerIPRule(t *testing.T) {
 	t.Parallel()
 
@@ -267,7 +267,7 @@ func TestRouter_AuthRoutesCountTheirPerIPRule(t *testing.T) {
 		"/auth/signup": "signup", "/auth/login": "login", "/auth/refresh": "refresh",
 		"/auth/password-reset": "password-reset", "/auth/password-reset/confirm": "password-reset-confirm",
 		"/auth/invitations/preview": "invitation-preview", "/auth/invitations/accept": "invitation-accept",
-		"/auth/switch-tenant": "api-ip", "/auth/logout": "",
+		"/auth/switch-tenant": "switch-tenant", "/auth/logout": "",
 	}
 	for path, rule := range want {
 		t.Run(path, func(t *testing.T) {

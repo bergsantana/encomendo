@@ -76,15 +76,17 @@ type RouterOptions struct {
 	ClientGuard middleware.Middleware
 	ContaGuard  middleware.Middleware
 	// Storefront resolves the store of a store page Host. Required with
-	// Handlers.Store, with RateLimits, Authn and ClientGuard.
+	// Handlers.Store, with Authn and ClientGuard.
 	Storefront *middleware.Storefront
 }
 
 // NewRouter returns the API handler: every route, wrapped in the middleware
 // stack. Order matters: the request ID is set first so every log line has it,
 // and Logging wraps Recover so a recovered panic is logged as a 500. It
-// returns an error for /auth handlers without their cross-origin check or
-// rate limits, which would mount routes that fail every request or none.
+// returns an error when the rate limits are missing, since every route has a
+// rule (ADR 0034), and for a handler group without the guards it needs
+// (see checkOptions), which would mount routes that fail every request or
+// serve without a check.
 func NewRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, error) {
 	router, _, err := buildRouter(log, h, opts)
 	return router, err
@@ -125,21 +127,27 @@ func principalRule(pattern string, read, write ratelimit.Rule) ratelimit.Rule {
 	return write
 }
 
-// buildRouter is NewRouter, and also returns the routes it registered.
-func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, []route, error) {
+// checkOptions refuses handlers without what guards them, so the router
+// never mounts a route that would fail every request or serve unmetered.
+func checkOptions(h Handlers, opts RouterOptions) error {
 	if opts.RateLimits == nil {
-		return nil, nil, errors.New("router: every route needs the rate limits (ADR 0034)")
+		return errors.New("router: every route needs the rate limits (ADR 0034)")
 	}
 	if h.Auth != nil && opts.AuthGuard == nil {
-		return nil, nil, errors.New("router: the /auth routes need the cross-origin check and the rate limits")
+		return errors.New("router: the /auth routes need the cross-origin check")
 	}
 	if h.hasAdmin() && (opts.Authn == nil || opts.Stores == nil) {
-		return nil, nil, errors.New("router: the admin routes need authn and the suspended-store check")
+		return errors.New("router: the admin routes need authn and the suspended-store check")
 	}
 	if err := checkClientOptions(h, opts); err != nil {
-		return nil, nil, err
+		return err
 	}
-	if err := checkStoreOptions(h, opts); err != nil {
+	return checkStoreOptions(h, opts)
+}
+
+// buildRouter is NewRouter, and also returns the routes it registered.
+func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, []route, error) {
+	if err := checkOptions(h, opts); err != nil {
 		return nil, nil, err
 	}
 	routes := &routeTable{mux: http.NewServeMux()}
@@ -179,14 +187,14 @@ type authRoute struct {
 }
 
 // authRoutes are the nine /auth operations of the contract. Switching has
-// the api-ip rule, since it has no bearer to key on; logout has no limit,
+// its own per-IP rule, since it has no bearer to key on; logout has no limit,
 // because it must always work (ADRs 0021 and 0034).
 func authRoutes(a *handler.Auth) []authRoute {
 	return []authRoute{
 		{"POST /auth/signup", &ratelimit.SignUpByIP, a.SignUp},
 		{"POST /auth/login", &ratelimit.LogInByIP, a.LogIn},
 		{"POST /auth/refresh", &ratelimit.RefreshByIP, a.Refresh},
-		{"POST /auth/switch-tenant", &ratelimit.APIByIP, a.SwitchTenant},
+		{"POST /auth/switch-tenant", &ratelimit.SwitchTenantByIP, a.SwitchTenant},
 		{"POST /auth/logout", nil, a.LogOut},
 		{"POST /auth/password-reset", &ratelimit.PasswordResetByIP, a.RequestPasswordReset},
 		{"POST /auth/password-reset/confirm", &ratelimit.PasswordResetConfirmByIP, a.ConfirmPasswordReset},
@@ -222,7 +230,7 @@ func mountAuthRoutes(routes *routeTable, list []authRoute, opts RouterOptions, g
 // routes that would answer every call, or none.
 func checkClientOptions(h Handlers, opts RouterOptions) error {
 	if h.ClientAuth != nil && opts.ClientGuard == nil {
-		return errors.New("router: the /auth/client routes need the client origin check and the rate limits")
+		return errors.New("router: the /auth/client routes need the client origin check")
 	}
 	if h.ClientAuth != nil && h.ClientAuth.GoogleEnabled() && opts.ContaGuard == nil {
 		return errors.New("router: the Google routes need the conta origin check")
@@ -275,9 +283,10 @@ func mountClientAuth(routes *routeTable, c *handler.ClientAuth, opts RouterOptio
 // the same checks.
 func mountMe(routes *routeTable, m *handler.Me, orders *handler.ClientOrders, opts RouterOptions) {
 	mine := func(pattern string, h http.HandlerFunc) {
+		method, _, _ := strings.Cut(pattern, " ")
 		rule := principalRule(pattern, ratelimit.MeReadByClient, ratelimit.MeWriteByClient)
 		var mws []middleware.Middleware
-		if rule == ratelimit.MeWriteByClient {
+		if !ratelimit.ReadMethod(method) {
 			mws = append(mws, opts.ClientGuard)
 		}
 		mws = append(mws,

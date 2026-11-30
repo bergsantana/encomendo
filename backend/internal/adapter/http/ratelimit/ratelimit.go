@@ -103,10 +103,14 @@ var (
 // The ceilings of ADR 0034, which amends ADR 0021: a rule on every route
 // that had none. APIByIP runs in middleware.RateLimits.ByIPOnRefusal and
 // counts only the requests authn refuses; the per-user and per-client
-// rules run in middleware.RateLimits.ByPrincipal, after authn; HealthByIP
-// and StorePhotoByIP run in ByIP.
+// rules run in middleware.RateLimits.ByPrincipal, after authn;
+// SwitchTenantByIP, HealthByIP and StorePhotoByIP run in ByIP.
 var (
 	APIByIP = Rule{Name: "api-ip", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+	// SwitchTenantByIP counts every /auth/switch-tenant request. It has a
+	// rule of its own, not APIByIP: a flood of junk tokens at the admin
+	// routes must not block a signed-in member from "Trocar de loja".
+	SwitchTenantByIP = Rule{Name: "switch-tenant", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
 	// HealthByIP covers /healthz and /readyz, which nginx proxies publicly
 	// and which ping Postgres and Redis.
 	HealthByIP       = Rule{Name: "health", Kind: KindIP, Limit: 120, Window: time.Minute}
@@ -141,7 +145,7 @@ func Rules() []Rule {
 		StoreClaimByClient, StoreConfirmationEmailByEmail,
 		ClientEmailCodeByIP, ClientEmailCodeByEmail, ClientEmailCodeVerifyByIP, ClientEmailCodeVerifyByEmail,
 		ClientGoogleNonceByIP, ClientGoogleByIP, ClientRefreshByIP,
-		APIByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
+		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 	}
 }
 

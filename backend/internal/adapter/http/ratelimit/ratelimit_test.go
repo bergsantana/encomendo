@@ -119,8 +119,8 @@ func TestClientIP_TrustsOnlyItsList(t *testing.T) {
 	}
 }
 
-// TestRules_MatchTheADR pins every number to the tables in ADR 0021 and ADR 0034, so a
-// changed limit changes the ADR too.
+// TestRules_MatchTheADR pins every number to the tables in ADR 0021 and
+// ADR 0034, so a changed limit changes the ADR too.
 func TestRules_MatchTheADR(t *testing.T) {
 	t.Parallel()
 
@@ -144,7 +144,7 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"client-google-nonce ip 60 10m0s", "client-google ip 60 10m0s",
 		"client-refresh ip 300 10m0s",
 		// The ceilings on every route (ADR 0034, step 8.12).
-		"api-ip ip 300 10m0s", "health ip 120 1m0s",
+		"api-ip ip 300 10m0s", "switch-tenant ip 300 10m0s", "health ip 120 1m0s",
 		"admin-read user 600 1m0s", "admin-write user 120 1m0s",
 		"me-read client 300 1m0s", "me-write client 30 1m0s",
 		"store-photo ip 3000 10m0s",

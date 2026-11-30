@@ -10,11 +10,11 @@ import (
 )
 
 // checkStoreOptions refuses store page handlers without what guards them: a
-// store route that ran without its Host resolution would serve no scope, and
-// one without its limits would serve unmetered (ADR 0021).
+// store route that ran without its Host resolution would serve no scope.
+// The rate limits are checked for every route by checkOptions (ADR 0034).
 func checkStoreOptions(h Handlers, opts RouterOptions) error {
-	if h.Store != nil && (opts.Storefront == nil || opts.RateLimits == nil || opts.Authn == nil || opts.ClientGuard == nil) {
-		return errors.New("router: the /api/v1/store routes need the store host middleware, the rate limits, authn and the client origin check")
+	if h.Store != nil && (opts.Storefront == nil || opts.Authn == nil || opts.ClientGuard == nil) {
+		return errors.New("router: the /api/v1/store routes need the store host middleware, authn and the client origin check")
 	}
 	if h.ClientOrders != nil && (opts.Authn == nil || h.Me == nil) {
 		return errors.New("router: the /api/v1/me/orders routes need authn and the /api/v1/me handlers they mount with")

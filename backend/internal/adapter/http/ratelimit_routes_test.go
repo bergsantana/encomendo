@@ -117,8 +117,12 @@ func isPrincipalRule(r ratelimit.Rule) bool {
 	return r.Kind == ratelimit.KindUser || r.Kind == ratelimit.KindClient
 }
 
+// isPrincipalRoute reports whether pattern is an admin route or a /api/v1/me
+// one (itself or under it), which sit behind authn. /api/v1/members, say, is
+// neither.
 func isPrincipalRoute(pattern string) bool {
-	return strings.Contains(pattern, " /api/v1/admin/") || strings.Contains(pattern, " /api/v1/me")
+	_, path, _ := strings.Cut(pattern, " ")
+	return strings.HasPrefix(path, "/api/v1/admin/") || path == "/api/v1/me" || strings.HasPrefix(path, "/api/v1/me/")
 }
 
 // The router registers exactly the operations of the contract it serves,
@@ -136,7 +140,8 @@ func TestRouter_EveryRouteHasARule(t *testing.T) {
 	}
 	slices.Sort(patterns)
 	if want := specOperations(t); !slices.Equal(patterns, want) {
-		t.Fatalf("the router registers\n%v\nthe contract serves\n%v", patterns, want)
+		t.Fatalf("the router registers\n%v\nthe contract serves\n%v\n"+
+			"(an operation the contract marks x-unserved is left out until its step serves it and removes the mark)", patterns, want)
 	}
 
 	for _, rt := range table {
@@ -492,6 +497,23 @@ func mustTenancy(t *testing.T, uc *tenancyReached, p ratelimit.Pseudonyms, log *
 		t.Fatal(err)
 	}
 	return ten
+}
+
+// A flood of junk tokens that spends api-ip does not block switching
+// stores: /auth/switch-tenant counts under a rule of its own.
+func TestRouter_SwitchTenantDoesNotShareAPIIP(t *testing.T) {
+	t.Parallel()
+
+	lim := &countingLimiter{refuse: map[string]bool{"api-ip": true}}
+	uc := &reached{}
+	rec := httptest.NewRecorder()
+	authRouter(t, uc, lim).ServeHTTP(rec, authRequest("/auth/switch-tenant", nil))
+	if rec.Code == http.StatusTooManyRequests || uc.calls != 1 {
+		t.Errorf("answered %d with %d use-case calls, want the use case reached", rec.Code, uc.calls)
+	}
+	if got := lim.asked(ratelimit.SwitchTenantByIP); len(got) != 1 || len(lim.asked(ratelimit.APIByIP)) != 0 {
+		t.Errorf("counted %v, want only switch-tenant", lim.keys)
+	}
 }
 
 // NewRouter refuses to mount any route without the rate limits.
