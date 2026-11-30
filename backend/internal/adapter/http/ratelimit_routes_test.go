@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"encoding/base64"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,11 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
+	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
@@ -497,6 +504,76 @@ func mustTenancy(t *testing.T, uc *tenancyReached, p ratelimit.Pseudonyms, log *
 		t.Fatal(err)
 	}
 	return ten
+}
+
+// With the address's api-ip budget spent, a genuine token that expired
+// within the window still gets its 401 (so the web client refreshes), and one
+// that expired longer ago is an ordinary refusal: counted, so 429. It runs
+// the real verifier, authn and limiter together.
+func TestRouter_ExpiredTokenExemptionEndsAfterTheWindow(t *testing.T) {
+	t.Parallel()
+
+	seed := base64.StdEncoding.EncodeToString([]byte("a seed of thirty-two varied byte"))
+	key, err := auth.ParseKey(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := auth.NewKeySet(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	clock := sharedfake.NewClock(now)
+	issuer, err := auth.NewAccessTokens(keys, "https://api.test", clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal, err := shared.NewBackofficePrincipal(shared.UserID(shared.ID{1}), shared.TenantID(shared.ID{2}), shared.RoleOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := appidentity.AccessClaims{
+		Principal: principal, JTI: shared.ID{3}, IssuedAt: now, ExpiresAt: now.Add(identity.AccessTokenLifetime),
+	}
+	raw, err := issuer.Issue(context.Background(), claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	log := slog.New(slog.DiscardHandler)
+	p, err := ratelimit.NewPseudonyms([]byte(strings.Repeat("k", ratelimit.MinKeyLength)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lim := &countingLimiter{enforce: true}
+	router, err := NewRouter(log, Handlers{Health: handler.NewHealth(log, time.Second), Tenancy: mustTenancy(t, &tenancyReached{}, p, log)},
+		RouterOptions{RateLimits: routerLimits(lim), Authn: middleware.NewAuthn(issuer, openDenylist{}, log), Stores: activeStores{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(token string) int {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, adminGet(token))
+		return rec.Code
+	}
+
+	for range ratelimit.APIByIP.Limit {
+		if code := status("junk"); code != http.StatusUnauthorized {
+			t.Fatalf("a junk token answered %d, want 401 while the budget lasts", code)
+		}
+	}
+	if code := status("junk"); code != http.StatusTooManyRequests {
+		t.Fatalf("a junk token past the budget answered %d, want 429", code)
+	}
+
+	clock.Set(claims.ExpiresAt.Add(time.Hour))
+	if code := status(raw); code != http.StatusUnauthorized {
+		t.Errorf("a token expired an hour ago answered %d, want 401", code)
+	}
+	clock.Set(claims.ExpiresAt.Add(auth.ExpiredTokenWindow + time.Second))
+	if code := status(raw); code != http.StatusTooManyRequests {
+		t.Errorf("a token expired past the window answered %d, want 429 like any refused token", code)
+	}
 }
 
 // A flood of junk tokens that spends api-ip does not block switching

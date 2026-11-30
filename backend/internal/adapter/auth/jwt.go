@@ -163,14 +163,23 @@ func (a *AccessTokens) Verify(_ context.Context, raw string, aud shared.Audience
 	return out, nil
 }
 
-// genuineWhenLapsed reports whether raw, which expired at exp, would verify
-// for aud one second before exp: signature, typ, kid, issuer, audience, the
-// times and the claims that make a principal. The parser reports every
-// failure together, so an expired token that is also forged or for another
-// audience cannot be told apart from the first error alone; this check
-// answers for the expiry only.
+// ExpiredTokenWindow is how long after its expiry a genuine access token is
+// still reported as expired (appidentity.ErrAccessTokenExpired), which keeps
+// it out of the per-IP count (ADR 0034). A tab left open overnight must still
+// get its 401 and refresh cleanly, so the window is a day. It is bounded
+// because a token minted for free (any email can get a client code) would
+// otherwise be a never-counted 401 for ever: one older than this falls back
+// to the ordinary, counted refusal.
+const ExpiredTokenWindow = 24 * time.Hour
+
+// genuineWhenLapsed reports whether raw, which expired at exp no more than
+// ExpiredTokenWindow ago, would verify for aud one second before exp:
+// signature, typ, kid, issuer, audience, the times and the claims that make
+// a principal. The parser reports every failure together, so an expired
+// token that is also forged or for another audience cannot be told apart
+// from the first error alone; this check answers for the expiry only.
 func (a *AccessTokens) genuineWhenLapsed(raw string, aud shared.Audience, exp *jwt.NumericDate) bool {
-	if exp == nil {
+	if exp == nil || a.clock.Now().Sub(exp.Time) > ExpiredTokenWindow {
 		return false
 	}
 	at := exp.Add(-time.Second)

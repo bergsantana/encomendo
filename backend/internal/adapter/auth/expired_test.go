@@ -9,7 +9,9 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -28,6 +30,37 @@ func TestAccessTokens_ExpiredGenuineTokenSaysSo(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), raw) {
 		t.Error("the error carries the token")
+	}
+}
+
+// The exemption is bounded: a genuine token is said to be expired for
+// ExpiredTokenWindow after its exp, and an older one is an ordinary refusal,
+// so a free token cannot be a never-counted 401 for ever.
+func TestAccessTokens_ExpiredTokenWindow(t *testing.T) {
+	t.Parallel()
+
+	exp := start.Add(identity.AccessTokenLifetime)
+	for name, tc := range map[string]struct {
+		at   time.Time
+		want bool
+	}{
+		"just expired":             {exp.Add(time.Minute), true},
+		"at the end of the window": {exp.Add(auth.ExpiredTokenWindow), true},
+		"a second past it":         {exp.Add(auth.ExpiredTokenWindow + time.Second), false},
+		"a week later":             {exp.Add(7 * 24 * time.Hour), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			raw := f.issue(t, f.staff(t))
+			f.clock.Set(tc.at)
+
+			mustRefuse(t, f.tokens, raw, shared.AudienceBackoffice)
+			_, err := f.tokens.Verify(context.Background(), raw, shared.AudienceBackoffice)
+			if got := errors.Is(err, appidentity.ErrAccessTokenExpired); got != tc.want {
+				t.Errorf("Verify: %v; said expired = %v, want %v", err, got, tc.want)
+			}
+		})
 	}
 }
 
