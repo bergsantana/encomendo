@@ -16,7 +16,9 @@ const (
 	// the Lease must outlast the whole batch's hand-overs.
 	BatchSize = 10
 	// MaxBatches is how many batches one store drains per round, so a busy
-	// store never starves the others.
+	// store never starves the others. A batch with a failed hand-over also
+	// ends the store's round: a mail server that is down costs each round
+	// one batch per store, not MaxBatches.
 	MaxBatches = 25
 	// MaxAttempts is how many failed hand-overs mark an event failed.
 	MaxAttempts = 10
@@ -118,7 +120,9 @@ func (s *Service) Drain(ctx context.Context) (Drained, error) {
 				return d, err
 			}
 		}
-		if len(events) < BatchSize {
+		// The whole batch is handed over even after a failure: its events
+		// are leased, and would wait out the lease otherwise.
+		if len(events) < BatchSize || len(d.Errors) > 0 {
 			return d, nil
 		}
 	}

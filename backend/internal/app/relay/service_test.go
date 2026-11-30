@@ -159,6 +159,20 @@ func TestDrain_BatchesUpToTheLimit(t *testing.T) {
 	}
 }
 
+func TestDrain_AFailedHandOverEndsTheStoresRound(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := h.store1(t)
+	for i := range 3 * relay.BatchSize {
+		h.store.Add(a, "order.created", fmt.Sprintf(`{"n":%d}`, i))
+	}
+	h.fail = errors.New("smtp down")
+	d, err := h.svc.Drain(asSystem(t, a))
+	if err != nil || d.Retried != relay.BatchSize || len(h.seen) != relay.BatchSize {
+		t.Errorf("drained %+v (err %v), seen %d; want one batch, all of it, then the round over", d, err, len(h.seen))
+	}
+}
+
 func TestDrain_AStoreFailureLeavesTheEventLeased(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

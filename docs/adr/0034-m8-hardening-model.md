@@ -72,6 +72,8 @@ This is where things stand:
   - After 10 attempts the event is set `failed_at`, logged as an error and left for a person to look at.
   - A crash between sending and marking can send an email twice. That is accepted.
   - The store page order email tries every recipient. It fails, to be retried, when none went out or when the handler's minute ran out. A retry emails everyone again, so a member whose message alone fails misses that one notice.
+  - A known limit: with a mail server so slow that each message takes its whole 10 seconds, a store with more than about 6 opted-in members never gets through the minute, and the last members miss the notice after 10 attempts. A per-recipient sent marker fixes it if teams grow that large.
+- **A round** drains at most 25 batches per store, and a batch with a failed hand-over ends that store's round, so a mail server that is down costs each round one batch per store and the daily check is not held up for hours.
 - **An event name with no handler** is marked published at once, so the queue never fills with events nobody reads.
 - **The migration marks every existing event published.** They had no consumer when they were written, so relaying them now would email staff about orders that may be weeks old.
 - The relay polls every `OUTBOX_INTERVAL` (default 30 s), apart from the daily check's `WORKER_INTERVAL`.
