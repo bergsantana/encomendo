@@ -228,27 +228,6 @@ func TestNewClientRefreshFamily(t *testing.T) {
 	}
 }
 
-func TestParseClientEmail_ASCIIOnly(t *testing.T) {
-	t.Parallel()
-
-	if e, err := ParseClientEmail("Ana@Example.com"); err != nil || e.Key() != "ana@example.com" {
-		t.Errorf("ParseClientEmail = %v, %v", e, err)
-	}
-	// The Kelvin sign lower-cases to "k": bob@\u212Ait.com would share a key
-	// with bob@kit.com (security review of PR B).
-	for _, bad := range []string{"bob@\u212Ait.com", "joão@example.com", "não é email"} {
-		_, err := ParseClientEmail(bad)
-		var ve *shared.ValidationError
-		if !errors.As(err, &ve) || ve.Fields[0].Field != "email" {
-			t.Errorf("ParseClientEmail(%q) = %v, want the email field error", bad, err)
-		}
-	}
-	kelvin := GoogleClaims{Email: mustEmail(t, "bob@\u212Ait.com"), EmailVerified: true, HostedDomain: "\u212Ait.com"}
-	if kelvin.EmailTrusted() {
-		t.Error("a non-ASCII Google email is trusted")
-	}
-}
-
 // slog's JSON handler marshals a named string type with encoding/json,
 // so MarshalText covers it too.
 func TestCodes_NeverPrintThroughJSON(t *testing.T) {

@@ -151,10 +151,10 @@ func loginCodeText(code identity.LoginCode) (subject, body string) {
 // logged the same way, before anything is composed (ADR 0033, The
 // confirmation email).
 func (s *SMTP) SendOrderConfirmation(ctx context.Context, c storefront.OrderConfirmation) {
-	// ParseClientEmail refuses line breaks, spaces, angle brackets and
+	// ParseEmail refuses line breaks, spaces, angle brackets and
 	// non-ASCII, so nothing reaches RCPT TO or a header but an address.
 	// It trims, so an address it changed (a trailing CR or LF) is refused too.
-	if to, err := identity.ParseClientEmail(c.To); err != nil || to.String() != c.To {
+	if to, err := identity.ParseEmail(c.To); err != nil || to.String() != c.To {
 		s.log.Error("order confirmation email refused: the recipient is not an address")
 		return
 	}

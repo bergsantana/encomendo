@@ -25,13 +25,14 @@ func invitable(r shared.Role) bool {
 }
 
 // Membership is one person's place in one store's team ("Equipe"): their
-// role there.
+// role there, and whether they get the email for each store page order.
 type Membership struct {
-	tenant   shared.TenantID
-	user     shared.UserID
-	role     shared.Role
-	version  int
-	joinedAt time.Time
+	tenant            shared.TenantID
+	user              shared.UserID
+	role              shared.Role
+	version           int
+	joinedAt          time.Time
+	storeOrderNotices bool
 }
 
 // NewOwnerMembership returns the membership of a store's creator. It returns
@@ -51,7 +52,10 @@ func newMembership(tenant shared.TenantID, user shared.UserID, role shared.Role,
 	if tenant.IsZero() || user.IsZero() || !role.Valid() {
 		return nil, fmt.Errorf("new membership of %v in %v: %w", user, tenant, ErrInvalidMembership)
 	}
-	return &Membership{tenant: tenant, user: user, role: role, version: 1, joinedAt: now}, nil
+	return &Membership{
+		tenant: tenant, user: user, role: role, version: 1, joinedAt: now,
+		storeOrderNotices: role == shared.RoleOwner,
+	}, nil
 }
 
 // MembershipRecord is a membership as a repository stores it.
@@ -61,6 +65,8 @@ type MembershipRecord struct {
 	Role     shared.Role
 	Version  int
 	JoinedAt time.Time
+	// StoreOrderNotices is the member's store page order email switch.
+	StoreOrderNotices bool
 }
 
 // RestoreMembership rebuilds a stored membership. It returns
@@ -75,6 +81,7 @@ func RestoreMembership(r MembershipRecord) (*Membership, error) {
 		return nil, err
 	}
 	m.version = r.Version
+	m.storeOrderNotices = r.StoreOrderNotices
 	return m, nil
 }
 
@@ -92,6 +99,15 @@ func (m *Membership) Version() int { return m.version }
 
 // JoinedAt returns when the member joined.
 func (m *Membership) JoinedAt() time.Time { return m.joinedAt }
+
+// NotifiesStoreOrders reports whether the member gets the store page order
+// email. New owners start with it on, every other role with it off; a role
+// change keeps it.
+func (m *Membership) NotifiesStoreOrders() bool { return m.storeOrderNotices }
+
+// SetStoreOrderNotices sets whether the member gets the store page order
+// email. It is the member's own choice and works for any role.
+func (m *Membership) SetStoreOrderNotices(on bool) { m.storeOrderNotices = on }
 
 // Allows reports whether the member's role grants perm.
 func (m *Membership) Allows(perm identity.Permission) bool { return identity.Allows(m.role, perm) }

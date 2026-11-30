@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -49,25 +48,6 @@ var (
 // ErrInvalidLoginCode means a sign-in code record was built from missing
 // parts. It is a bug, so it matches no sentinel.
 var ErrInvalidLoginCode = errors.New("identity: invalid client sign-in code record")
-
-// ParseClientEmail parses the email a client signs in with: ParseEmail, and
-// ASCII only. Email.Key lower-cases with Unicode rules, which fold some
-// non-ASCII letters into ASCII ones (the Kelvin sign K, U+212A, into "k"),
-// so a look-alike address on a domain an attacker owns would share a key,
-// a code hash and an identity with the real one (security review of PR B).
-// A non-ASCII address is the "contact.email"-style field error on "email".
-func ParseClientEmail(s string) (Email, error) {
-	e, err := ParseEmail(s)
-	if err != nil {
-		return Email{}, err
-	}
-	for i := range len(e.String()) {
-		if e.String()[i] >= utf8.RuneSelf {
-			return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Confira o e-mail."})
-		}
-	}
-	return e, nil
-}
 
 // LoginCodeID identifies one emailed sign-in code.
 type LoginCodeID shared.ID

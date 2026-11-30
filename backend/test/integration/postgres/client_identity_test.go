@@ -75,7 +75,7 @@ func storedCode(t *testing.T, h identityports.ClientHarness, email identity.Emai
 
 func newClientEmail(t *testing.T, h identityports.ClientHarness) identity.Email {
 	t.Helper()
-	e, err := identity.ParseClientEmail(h.NewEmail(t))
+	e, err := identity.ParseEmail(h.NewEmail(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestLoginCodes_LockNewestWaitsForTheFirst(t *testing.T) {
 	s := env.Seeder(t)
 	email := newClientEmail(t, h)
 	code := storedCode(t, h, email)
-	upper, err := identity.ParseClientEmail(strings.ToUpper(email.String()))
+	upper, err := identity.ParseEmail(strings.ToUpper(email.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
