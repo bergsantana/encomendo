@@ -186,6 +186,8 @@ func TestGoogleClaims_EmailTrusted(t *testing.T) {
 		{"a Workspace domain the token names", GoogleClaims{Email: mustEmail(t, "ana@loja.com.br"), EmailVerified: true, HostedDomain: "Loja.com.br"}, true},
 		{"another domain with no hd", GoogleClaims{Email: mustEmail(t, "ana@loja.com.br"), EmailVerified: true}, false},
 		{"an hd that is not the email's domain", GoogleClaims{Email: mustEmail(t, "ana@outra.com"), EmailVerified: true, HostedDomain: "loja.com.br"}, false},
+		// "K" is the Kelvin sign: Unicode folding would make it "kit.com".
+		{"an hd that only folds to the domain through Unicode", GoogleClaims{Email: mustEmail(t, "ana@kit.com"), EmailVerified: true, HostedDomain: "\u212Ait.com"}, false},
 		{"gmail as a subdomain", GoogleClaims{Email: mustEmail(t, "ana@gmail.com.evil.io"), EmailVerified: true}, false},
 		{"no email", GoogleClaims{EmailVerified: true}, false},
 	}
@@ -225,27 +227,6 @@ func TestNewClientRefreshFamily(t *testing.T) {
 		if err := build(); !errors.Is(err, ErrInvalidRefreshToken) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-}
-
-func TestParseClientEmail_ASCIIOnly(t *testing.T) {
-	t.Parallel()
-
-	if e, err := ParseClientEmail("Ana@Example.com"); err != nil || e.Key() != "ana@example.com" {
-		t.Errorf("ParseClientEmail = %v, %v", e, err)
-	}
-	// The Kelvin sign lower-cases to "k": bob@\u212Ait.com would share a key
-	// with bob@kit.com (security review of PR B).
-	for _, bad := range []string{"bob@\u212Ait.com", "joão@example.com", "não é email"} {
-		_, err := ParseClientEmail(bad)
-		var ve *shared.ValidationError
-		if !errors.As(err, &ve) || ve.Fields[0].Field != "email" {
-			t.Errorf("ParseClientEmail(%q) = %v, want the email field error", bad, err)
-		}
-	}
-	kelvin := GoogleClaims{Email: mustEmail(t, "bob@\u212Ait.com"), EmailVerified: true, HostedDomain: "\u212Ait.com"}
-	if kelvin.EmailTrusted() {
-		t.Error("a non-ASCII Google email is trusted")
 	}
 }
 

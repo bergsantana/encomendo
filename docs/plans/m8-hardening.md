@@ -312,6 +312,11 @@ That branch isn't edited here. When it is planned, those rows go.
 ### 8.9 Repositories
 
 - **Goal:** code design 5.1. Ticks: the adapter parts of the outbox, audit, retention and deletion boxes.
+- **The member's switch, from 8.3's review:** until this step, Postgres doesn't map `MembershipRecord.StoreOrderNotices`, so every membership reads back with it off. This step:
+  - maps it both ways and writes it on insert;
+  - persists `SetNotifications` with its version check;
+  - makes sure the role update never resets it;
+  - adds a tenancy contract case for a stored switch.
 - **Model:** sonnet. The queries are written; Opus reviews the relay claim.
 - **Files:** `backend/internal/adapter/postgres/` (`audit_repo.go`, `outbox_relay.go`, `tenancy_repo.go`, `client_identity_repo.go`, `models/audit.go`), `backend/test/contract/`, `backend/test/integration/postgres/`.
 - **Tests:**

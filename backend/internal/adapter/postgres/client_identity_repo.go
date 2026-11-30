@@ -150,8 +150,8 @@ type LoginCodes struct{}
 // NewLoginCodes returns the sign-in codes repository.
 func NewLoginCodes() *LoginCodes { return &LoginCodes{} }
 
-// errNonASCIIEmail refuses to lock an email ParseClientEmail would refuse.
-// It matches no sentinel: only a caller that skipped ParseClientEmail
+// errNonASCIIEmail refuses to lock an email ParseEmail would refuse.
+// It matches no sentinel: only a caller that skipped ParseEmail
 // passes one.
 var errNonASCIIEmail = errors.New("postgres: sign-in emails are ASCII only")
 
@@ -180,11 +180,11 @@ func (*LoginCodes) LockNewest(ctx context.Context, email identity.Email) (identi
 	if err != nil {
 		return identity.ClientLoginCode{}, err
 	}
-	// Client emails are ASCII (identity.ParseClientEmail), so Key is the
+	// Client emails are ASCII (identity.ParseEmail), so Key is the
 	// lower case citext compares with. A non-ASCII one could lock on a key
 	// that citext's own folding disagrees with, and two verifications of
 	// one address would run at once: only a bug passes one, so it is a 500.
-	if _, err := identity.ParseClientEmail(email.String()); err != nil {
+	if _, err := identity.ParseEmail(email.String()); err != nil {
 		return identity.ClientLoginCode{}, errNonASCIIEmail
 	}
 	if err := db.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", loginLockPrefix+email.Key()).Error; err != nil {

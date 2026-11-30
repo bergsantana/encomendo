@@ -302,7 +302,7 @@ func TestClientAuth_VerifyEmailCode_Refusals(t *testing.T) {
 func TestClientAuth_LoginWithGoogle(t *testing.T) {
 	t.Parallel()
 
-	email, err := identity.ParseClientEmail("ana@empresa.com.br")
+	email, err := identity.ParseEmail("ana@empresa.com.br")
 	if err != nil {
 		t.Fatal(err)
 	}

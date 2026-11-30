@@ -17,7 +17,7 @@ import (
 
 func mustClientEmail(t *testing.T, s string) identity.Email {
 	t.Helper()
-	e, err := identity.ParseClientEmail(s)
+	e, err := identity.ParseEmail(s)
 	if err != nil {
 		t.Fatal(err)
 	}

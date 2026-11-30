@@ -148,6 +148,91 @@ func TestMembership_ManagesTeam(t *testing.T) {
 	}
 }
 
+func TestNewMembership_StoreOrderSwitchFollowsTheRole(t *testing.T) {
+	t.Parallel()
+
+	owner, err := NewOwnerMembership(tenantID, ownerID, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !owner.NotifiesStoreOrders() {
+		t.Error("a new owner starts with the store order email off")
+	}
+	for _, role := range []shared.Role{shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer} {
+		sp := spec(t)
+		sp.Role = role
+		inv, err := NewInvitation(sp, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := NewMembershipFrom(inv, staffID, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.NotifiesStoreOrders() {
+			t.Errorf("a new %s starts with the store order email on, want off", role)
+		}
+	}
+}
+
+func TestMembership_SetStoreOrderNotices(t *testing.T) {
+	t.Parallel()
+
+	m := member(t, shared.RoleStaff)
+	if err := m.SetStoreOrderNotices(m.UserID(), true); err != nil || !m.NotifiesStoreOrders() {
+		t.Errorf("own switch on: err %v, on %v", err, m.NotifiesStoreOrders())
+	}
+	if err := m.SetStoreOrderNotices(m.UserID(), false); err != nil || m.NotifiesStoreOrders() {
+		t.Errorf("own switch off: err %v, on %v", err, m.NotifiesStoreOrders())
+	}
+}
+
+func TestMembership_SetStoreOrderNotices_OnlyTheMemberSetsIt(t *testing.T) {
+	t.Parallel()
+
+	// Not even the owner turns someone else's email on (ADR 0034).
+	m := member(t, shared.RoleViewer)
+	someoneElse := ownerID
+	if err := m.SetStoreOrderNotices(someoneElse, true); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("err = %v, want ErrForbidden", err)
+	}
+	if m.NotifiesStoreOrders() {
+		t.Error("another member's call turned the switch on")
+	}
+}
+
+func TestMembership_ChangeRoleKeepsTheStoreOrderSwitch(t *testing.T) {
+	t.Parallel()
+
+	for _, on := range []bool{true, false} {
+		m := member(t, shared.RoleStaff)
+		if err := m.SetStoreOrderNotices(m.UserID(), on); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ChangeRole(shared.RoleAdmin); err != nil {
+			t.Fatal(err)
+		}
+		if m.NotifiesStoreOrders() != on {
+			t.Errorf("switch was %v before the role change and %v after", on, m.NotifiesStoreOrders())
+		}
+	}
+}
+
+func TestRestoreMembership_TakesTheStoredSwitch(t *testing.T) {
+	t.Parallel()
+
+	// The stored value wins over the role's default: an owner may have turned
+	// it off, a staff member on.
+	for role, on := range map[shared.Role]bool{shared.RoleOwner: false, shared.RoleStaff: true} {
+		m, err := RestoreMembership(MembershipRecord{
+			Tenant: tenantID, User: staffID, Role: role, Version: 1, JoinedAt: t0, StoreOrderNotices: on,
+		})
+		if err != nil || m.NotifiesStoreOrders() != on {
+			t.Errorf("%s restored with %v: got %v, %v", role, on, m.NotifiesStoreOrders(), err)
+		}
+	}
+}
+
 func TestErrOwnerFixed_IsForbidden(t *testing.T) {
 	t.Parallel()
 

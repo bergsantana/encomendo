@@ -24,6 +24,8 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
       return 'O cliente adicionou o pedido à conta dele'
     case 'client_unlinked':
       return `${who} desvinculou o pedido da conta do cliente`
+    case 'client_deleted':
+      return 'O cliente excluiu a conta'
     case 'status':
       return `${who} moveu para ${entry.to?.label ?? ''}`.trim()
     case 'item':

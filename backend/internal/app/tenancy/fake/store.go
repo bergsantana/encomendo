@@ -257,7 +257,7 @@ func (s *Store) InsertMembership(ctx context.Context, m *tenancy.Membership) err
 		}
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.members, key)
-	s.members[key] = tenancy.MembershipRecord{Tenant: m.TenantID(), User: m.UserID(), Role: m.Role(), Version: m.Version(), JoinedAt: m.JoinedAt()}
+	s.members[key] = tenancy.MembershipRecord{Tenant: m.TenantID(), User: m.UserID(), Role: m.Role(), Version: m.Version(), JoinedAt: m.JoinedAt(), StoreOrderNotices: m.NotifiesStoreOrders()}
 	return nil
 }
 

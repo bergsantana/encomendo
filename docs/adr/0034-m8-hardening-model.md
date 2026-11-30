@@ -25,7 +25,7 @@ This is where things stand:
   - the sinal moves the status;
   - the swap sheet is reworded;
   - store page photos get their own rule;
-  - staff emails are ASCII only;
+  - staff emails are ASCII only. Since `identity.ParseEmail` itself refuses non-ASCII, so are invitation, customer and placed-contact emails, and Google's hosted domain is compared ASCII-only. A stored non-ASCII email would no longer restore; production has none;
   - Claude opens the `feat/m7-deploy-ci` PR;
   - a phone over `adb` walks M3.5 to M8.
 - **The outbox's first handler emails staff about store page orders (user).** One email per order, to each member who has "Avisos por e-mail" on. It is on by default for the Dono and off for everyone else, and each member sets it in their own "Minha conta".
@@ -103,9 +103,11 @@ This is where things stand:
   - Old rows are backfilled: `member` with a user, `store` for order rows inserted with none, `anonymous` for the rest.
 - **The field catalogue** in `domain/audit` lists, for each audited table:
   - its area, its subject, and the fields that may be shown;
-  - each field's pt-BR label, its kind (text, money, date, number, yes/no, reference), and whether it is a cost.
+  - each field's pt-BR label, its kind (text, money, date, date and time, number, yes/no, list), and whether it is a cost.
 - **A field the catalogue doesn't list is never shown,** so a new column stays out of the view until someone labels it. Ids, tenant ids, versions, timestamps and `*_hash` columns are never listed.
 - **Cost fields** are dropped unless the reader `SeesCosts`. A row left with no field, such as an `item_costs` row for an Admin, is dropped whole.
+- **Entry ids and page cursors are opaque.** `xact_id` and `audit_log.id` count for the whole cluster, so showing them would let a store watch other stores' activity. The id is an HMAC of the store, the transaction and its first row, and the cursor is sealed (AES-GCM). Both use a key derived from the reset-code key, as ADR 0021 derives the rate-limit key. Only the server reads them back, under RLS.
+- **Only a staff member's entry names the actor.** A client account id spans stores, so a `client` actor carries its kind alone.
 - **The labels are pt-BR strings in the backend,** like the supplier message and the problem titles. That keeps one source. They use no niche word.
 - **Subject labels that aren't in the rows** (an order's number for a payment, an item's name for an order item) are read in the reader's own staff transaction, through each context's read use case with its normal permission. When the reader lacks the permission, the subject's generic word is shown. They are never read in a system scope from the API, because only `cmd/worker` makes system principals and the staff-only tables refuse a system scope anyway.
 - **RLS stays `staff_read`.** As with `item_costs`, the owner-only rule lives in the app layer, because RLS doesn't know roles. `audit:read` is held by `owner` and `admin`.
