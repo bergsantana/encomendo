@@ -37,8 +37,10 @@ func fakeRefresh(t *testing.T) RefreshHarness {
 func fakeClient(*testing.T) ClientHarness {
 	ids := sharedfake.NewIDs(sharedfake.NewClock(start))
 	var n atomic.Int64
+	accounts, codes := fake.NewClientAccounts(), fake.NewLoginCodes()
+	accounts.UseLoginCodes(codes)
 	return ClientHarness{
-		Accounts: fake.NewClientAccounts(), Codes: fake.NewLoginCodes(), Tx: sharedfake.NewTxManager(),
+		Accounts: accounts, Codes: codes, Tx: sharedfake.NewTxManager(),
 		NewEmail: func(*testing.T) string { return fmt.Sprintf("cliente%d@ex.com", n.Add(1)) },
 		NewID:    ids.NewID, Now: start,
 	}
