@@ -365,19 +365,38 @@ func TestLoadWorker(t *testing.T) {
 	if _, err := LoadWorker(env(nil)); err == nil {
 		t.Fatal("LoadWorker returned no error without its URLs")
 	}
-	cfg, err := LoadWorker(env(map[string]string{
+	base := map[string]string{
 		"DATABASE_URL": "postgres://app@db/encomendo", "PLATFORM_DATABASE_URL": "postgres://platform@db/encomendo",
-		"REDIS_URL": "redis://redis:6379/0",
-	}))
+		"REDIS_URL": "redis://redis:6379/0", "SMTP_ADDR": "mailpit:1025", "SMTP_FROM": "naoresponda@encomendo.com.br",
+		"SMTP_REQUIRE_TLS": "false", "ADMIN_ORIGIN": "http://localhost:5173",
+	}
+	with := func(extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	cfg, err := LoadWorker(env(base))
 	if err != nil {
 		t.Fatalf("LoadWorker: %v", err)
 	}
-	if cfg.PlatformDatabase.URL != "postgres://platform@db/encomendo" || cfg.Interval != time.Hour {
+	if cfg.PlatformDatabase.URL != "postgres://platform@db/encomendo" || cfg.Interval != time.Hour ||
+		cfg.OutboxInterval != 30*time.Second || cfg.SMTP.Addr != "mailpit:1025" || cfg.AdminOrigin != "http://localhost:5173" {
 		t.Errorf("cfg = %+v", cfg)
 	}
-	if _, err := LoadWorker(env(map[string]string{
-		"DATABASE_URL": "x", "PLATFORM_DATABASE_URL": "y", "REDIS_URL": "z", "WORKER_INTERVAL": "10s",
-	})); err == nil {
-		t.Error("a 10s interval was accepted")
+	for name, extra := range map[string]map[string]string{
+		"a 10s interval":                 {"WORKER_INTERVAL": "10s"},
+		"a 1s outbox interval":           {"OUTBOX_INTERVAL": "1s"},
+		"no SMTP":                        {"SMTP_ADDR": ""},
+		"no admin origin":                {"ADMIN_ORIGIN": ""},
+		"plain http admin in production": {"APP_ENV": "production", "SMTP_REQUIRE_TLS": "true"},
+	} {
+		if _, err := LoadWorker(env(with(extra))); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }

@@ -860,3 +860,24 @@ func TestPurge_AClockMovingForwardPurgesMore(t *testing.T) {
 		t.Errorf("Purge a year on = %d, %v; want 1", n, err)
 	}
 }
+
+func TestPurger_TheWorkersPurgeNeedsNoKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.itemRename(t, 1, now.AddDate(0, -13, 0), "velho")
+	h.itemRename(t, 2, at(1), "novo")
+	if _, err := appaudit.NewPurger(nil, h.tx, h.clock); err == nil {
+		t.Error("a purger without rows was built")
+	}
+	p, err := appaudit.NewPurger(h.rows, h.tx, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Purge(h.as(t, shared.RoleOwner)); !errors.Is(err, authz.ErrNotSystem) {
+		t.Errorf("an owner purging: %v, want ErrNotSystem", err)
+	}
+	n, err := p.Purge(h.system(t, h.tenant))
+	if err != nil || n != 1 {
+		t.Errorf("purged %d (err %v), want the one row past 12 months", n, err)
+	}
+}

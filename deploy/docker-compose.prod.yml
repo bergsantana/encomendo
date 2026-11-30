@@ -156,6 +156,14 @@ services:
       DATABASE_URL: postgres://encomendo_app:${ENCOMENDO_APP_PASSWORD}@postgres:5432/encomendo?sslmode=disable
       PLATFORM_DATABASE_URL: postgres://encomendo_platform:${ENCOMENDO_PLATFORM_PASSWORD:?}@postgres:5432/encomendo?sslmode=disable
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      # The outbox relay sends the staff email of store page orders (ADR 0034),
+      # through the same SMTP server as the API.
+      APP_ENV: production
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      SMTP_ADDR: ${SMTP_ADDR:?}
+      SMTP_FROM: ${SMTP_FROM:?}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

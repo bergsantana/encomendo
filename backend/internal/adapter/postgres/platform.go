@@ -59,3 +59,29 @@ func (p *PlatformStores) Active(ctx context.Context) ([]DueStore, error) {
 	}
 	return out, nil
 }
+
+// WithPendingEvents returns the active stores that have an outbox event due
+// by now, in id order (ADR 0034). The platform role reads only the outbox's
+// tenant and state columns (0023): never an event's name or payload. A
+// suspended store's events wait until it is active again.
+func (p *PlatformStores) WithPendingEvents(ctx context.Context, now time.Time) ([]shared.TenantID, error) {
+	var ids []string
+	err := p.db.gorm.WithContext(ctx).Raw(`SELECT DISTINCT o.tenant_id
+		FROM outbox_events o
+		JOIN tenants t ON t.id = o.tenant_id AND t.status = 'active'
+		WHERE o.published_at IS NULL AND o.failed_at IS NULL
+		  AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)
+		ORDER BY o.tenant_id`, now).Scan(&ids).Error
+	if err != nil {
+		return nil, wrap("list the stores with pending events", err)
+	}
+	out := make([]shared.TenantID, 0, len(ids))
+	for _, s := range ids {
+		id, err := shared.ParseTenantID(s)
+		if err != nil {
+			return nil, fmt.Errorf("stored store id: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
