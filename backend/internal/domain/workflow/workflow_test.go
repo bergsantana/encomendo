@@ -99,6 +99,41 @@ func TestWorkflow_First(t *testing.T) {
 	}
 }
 
+func TestWorkflow_FirstAfter(t *testing.T) {
+	t.Parallel()
+	// The status the sinal moves an order to, in every preset: the very next one.
+	want := map[string]StatusKey{
+		"encomenda_montagem": "purchasing", "orcamento_primeiro": "approved",
+		"producao_propria": "queued", "pronta_entrega": "picking",
+	}
+	for _, p := range seededPresets() {
+		got, ok := p.build(t).FirstAfter(PhaseAwaitingDeposit)
+		if !ok || got.Key != want[p.key] {
+			t.Errorf("%s: FirstAfter(awaiting_deposit) = %q %v, want %q", p.key, got.Key, ok, want[p.key])
+		}
+	}
+
+	// Two waiting statuses: the move skips both, to the next phase's first.
+	twoWaiting := preset{id: "01a20ada-2c00-7000-8000-0000000000aa", key: "two_waiting", name: "Duas esperas", statuses: []Status{
+		st("draft", "Rascunho", "Pedido recebido", PhaseDraft),
+		st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
+		st("awaiting_pix", "Aguardando Pix", "Aguardando o Pix", PhaseAwaitingDeposit),
+		st("confirmed", "Confirmado", "Confirmado", PhaseConfirmed),
+		st("ready", "Pronto", "Pronto", PhaseReady),
+		st("delivered", "Entregue", "Entregue", PhaseHandedOver),
+	}}.build(t)
+	if got, ok := twoWaiting.FirstAfter(PhaseAwaitingDeposit); !ok || got.Key != "confirmed" {
+		t.Errorf("two waiting statuses: FirstAfter = %q %v, want confirmed", got.Key, ok)
+	}
+
+	w := seededPresets()[0].build(t)
+	for _, p := range []Phase{PhaseHandedOver, PhaseConfirmed, PhaseCancelled} {
+		if got, ok := w.FirstAfter(p); ok {
+			t.Errorf("FirstAfter(%s) = %q, want none (last phase, or not in the list)", p, got.Key)
+		}
+	}
+}
+
 func TestWorkflow_HasPhase(t *testing.T) {
 	t.Parallel()
 	w := seededPresets()[1].build(t) // orcamento_primeiro: has confirmed, no assembling

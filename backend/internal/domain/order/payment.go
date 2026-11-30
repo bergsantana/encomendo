@@ -99,7 +99,9 @@ type PaymentSpec struct {
 // when they did not before. The deposit due is then fixed at that amount.
 // Unless the owner released the order, the release date becomes Today and
 // every date counts from it; the promise follows unless it was changed by
-// hand (ADR 0030). It returns ErrOrderClosed after
+// hand (ADR 0030). A confirmation on an order waiting for its deposit also
+// moves the order on, as the system (see moveOnFromDeposit). It returns
+// ErrOrderClosed after
 // handover or cancel, a ValidationError for an unknown kind or method or an
 // amount that is not above zero, and ErrPaymentExceedsDue for an amount
 // above the balance due.
@@ -134,6 +136,7 @@ func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) 
 	if o.releasedBy.IsZero() {
 		o.release(s.Today)
 	}
+	o.moveOnFromDeposit(s.At)
 	return true, nil
 }
 
