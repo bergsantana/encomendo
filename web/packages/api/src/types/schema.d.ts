@@ -4052,7 +4052,7 @@ export interface components {
             kind: "system" | "store" | "client" | "anonymous";
         };
         /** @enum {string} */
-        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "stock_item" | "production_job" | "production_stages" | "storefront";
+        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront";
         /** @description What the write was about. The web builds the sentence from the kind, with its fixed article. */
         AuditSubject: {
             kind: components["schemas"]["AuditSubjectKind"];
@@ -4086,7 +4086,12 @@ export interface components {
             part?: string;
             /** @description A stable key, for tests; show `label`. */
             field: string;
-            /** @description The field's pt-BR name. */
+            /**
+             * @description The field's pt-BR name. It may hold the token `{Montagem}`, the
+             *     store's own word for its final step (Montagem, Instalação …),
+             *     which the screen replaces from the store's words, as
+             *     Configurações does ("Dias de {Montagem}").
+             */
             label: string;
             /** @enum {string} */
             kind: "text" | "money" | "date" | "datetime" | "number" | "bool" | "list";

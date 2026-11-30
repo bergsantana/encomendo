@@ -8192,7 +8192,7 @@ components:
           enum: [system, store, client, anonymous]
     AuditSubjectKind:
       type: string
-      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, stock_item, production_job, production_stages, storefront]
+      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, purchase_line, stock_item, production_job, production_stages, storefront]
     AuditSubject:
       type: object
       additionalProperties: false
@@ -8244,7 +8244,11 @@ components:
           description: A stable key, for tests; show `label`.
         label:
           type: string
-          description: The field's pt-BR name.
+          description: |
+            The field's pt-BR name. It may hold the token `{Montagem}`, the
+            store's own word for its final step (Montagem, Instalação …),
+            which the screen replaces from the store's words, as
+            Configurações does ("Dias de {Montagem}").
         kind:
           type: string
           enum: [text, money, date, datetime, number, bool, list]
