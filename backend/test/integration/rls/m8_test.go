@@ -204,8 +204,13 @@ func TestAuditPurge_OnlyTheSystemScopeAndOldRows(t *testing.T) {
 		}
 		return n
 	}
-	if n := purge(storeA(w)); n != 0 {
-		t.Errorf("a staff scope deleted %d audit rows, want 0", n)
+	for name, scope := range map[string]appshared.Scope{
+		"staff": storeA(w), "store page": {TenantID: w.a, Store: true}, "client": asClient(w.account),
+		"invitation or sign-up": {TenantID: w.a},
+	} {
+		if n := purge(scope); n != 0 {
+			t.Errorf("a %s scope deleted %d audit rows, want 0", name, n)
+		}
 	}
 	if n := purge(appshared.Scope{TenantID: w.a, System: true}); n != 1 {
 		t.Errorf("store A's system scope deleted %d rows, want only its one older than 12 months", n)
@@ -376,34 +381,117 @@ func TestClientUnlinkOwnOrders_OnlyAClientsOwnScope(t *testing.T) {
 			t.Errorf("%s: err = %v, want 42501", name, err)
 		}
 	}
-	// A failure inside the loop (a forced one: the first account's order in
-	// store B holds a history kind the check refuses) rolls back and puts
-	// the setting back before the error reaches the caller's savepoint.
-	err := inScope(t, app, asClient(c.first), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SAVEPOINT before`); err != nil {
-			return err
+}
+
+// TestClientUnlinkOwnOrders_AllOrNothing: a failure in the second store
+// (forced by a trigger the superuser adds for this test's order only)
+// reaches the caller, and the first store's order is linked again once the
+// statement rolls back.
+func TestClientUnlinkOwnOrders_AllOrNothing(t *testing.T) {
+	t.Parallel()
+	c := seedClients(t)
+	db := env.Seeder(t).DB()
+	inB := c.firstOrders[1]
+	fn := "fail_unlink_" + strings.ReplaceAll(pgtest.NewID().String(), "-", "")
+	for _, stmt := range []string{
+		`CREATE FUNCTION ` + fn + `() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN IF NEW.order_id = '` + inB + `'::uuid AND NEW.kind = 'client_deleted' THEN
+				RAISE EXCEPTION 'forced failure' USING ERRCODE = 'P0001'; END IF; RETURN NEW; END $$`,
+		`CREATE TRIGGER ` + fn + ` BEFORE INSERT ON order_status_history FOR EACH ROW EXECUTE FUNCTION ` + fn + `()`,
+	} {
+		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatal(err)
 		}
-		if _, err := tx.ExecContext(ctx, `SET LOCAL statement_timeout = '1ms'`); err != nil {
-			return err
+	}
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DROP TRIGGER `+fn+` ON order_status_history`)
+		_, _ = db.ExecContext(context.Background(), `DROP FUNCTION `+fn+`()`)
+	})
+	app := env.Open(t, pgtest.App)
+	err := inScopeCommit(t, app, asClient(c.first), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `SELECT client_unlink_own_orders()`)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "forced failure") {
+		t.Fatalf("err = %v, want the forced failure", err)
+	}
+	for _, id := range c.firstOrders {
+		var linked bool
+		if err := db.QueryRowContext(t.Context(), `SELECT client_account_id IS NOT NULL FROM orders WHERE id = $1`, id).Scan(&linked); err != nil || !linked {
+			t.Errorf("order %s: linked %v (err %v), want it still linked after the failure", id, linked, err)
 		}
-		_, callErr := tx.ExecContext(ctx, `SELECT client_unlink_own_orders(), pg_sleep(0.05)`)
-		if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT before`); err != nil {
-			return err
+	}
+}
+
+// TestAuditRow_StorePageWritesAsTheStore: the audit rows of a store page
+// order carry actor_kind 'store', and a store scope cannot label its rows
+// as a member's (0023's store_own_order).
+func TestAuditRow_StorePageWritesAsTheStore(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	var p placed
+	err := inScopeCommit(t, app, appshared.Scope{TenantID: w.a, Store: true}, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		p, err = place(ctx, tx, w.a, newStoreOrder())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := tableNames(t, env.Seeder(t).DB(), `SELECT DISTINCT actor_kind FROM audit_log
+		WHERE tenant_id = $1 AND (new_row ->> 'id' = $2 OR new_row ->> 'order_id' = $2)`, w.a.String(), p.order)
+	if !slices.Equal(kinds, []string{"store"}) {
+		t.Errorf("actor kinds of a store page order's rows = %v, want [store]", kinds)
+	}
+	err = inScope(t, app, appshared.Scope{TenantID: w.a, Store: true}, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (tenant_id, table_name, action, new_row, actor_kind)
+			VALUES ($1, 'orders', 'insert', jsonb_build_object('id', $2::text), 'member')`, w.a.String(), p.order)
+		return err
+	})
+	if !refused(err) {
+		t.Errorf("a store scope labelling its row 'member': err = %v, want 42501", err)
+	}
+}
+
+// TestFence_StoreAndSystemTogetherGetNoRelayRights: a scope that sets both
+// flags (the TxManager never does) is still fenced by 0021's store policies.
+func TestFence_StoreAndSystemTogetherGetNoRelayRights(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	err := inScope(t, app, appshared.Scope{TenantID: w.a, Store: true, System: true}, func(ctx context.Context, tx *sql.Tx) error {
+		if n, err := count(ctx, tx, `SELECT count(*) FROM outbox_events`); err != nil || n != 0 {
+			t.Errorf("reads %d events (err %v), want 0", n, err)
 		}
-		if callErr == nil {
-			t.Skip("could not force a failure inside the call")
-		}
-		var tenant string
-		if err := tx.QueryRowContext(ctx, `SELECT current_setting('app.tenant_id', true)`).Scan(&tenant); err != nil {
-			return err
-		}
-		if tenant != "" {
-			t.Errorf("after a failed call app.tenant_id = %q, want empty", tenant)
+		for _, stmt := range []string{
+			`UPDATE outbox_events SET published_at = now() WHERE tenant_id = $1`,
+			`DELETE FROM outbox_events WHERE tenant_id = $1`,
+			`DELETE FROM audit_log WHERE tenant_id = $1`,
+		} {
+			res, err := tx.ExecContext(ctx, stmt, w.a.String())
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 0 {
+				t.Errorf("%q changed %d rows", stmt, n)
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMemberships_UpdatableColumns pins what encomendo_app may update on a
+// membership: the role (team management) and, since 0023, the switch.
+func TestMemberships_UpdatableColumns(t *testing.T) {
+	t.Parallel()
+	got := tableNames(t, env.Seeder(t).DB(), `SELECT column_name FROM information_schema.column_privileges
+		WHERE table_name = 'memberships' AND grantee = 'encomendo_app' AND privilege_type = 'UPDATE'`)
+	if want := []string{"notify_store_orders", "role", "updated_at", "version"}; !slices.Equal(got, want) {
+		t.Errorf("encomendo_app updates %v of memberships, want %v", got, want)
 	}
 }
 

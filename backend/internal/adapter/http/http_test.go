@@ -19,7 +19,7 @@ import (
 func testRouter() http.Handler {
 	log := slog.New(slog.DiscardHandler)
 	health := handler.NewHealth(log, time.Second, handler.Check{Name: "postgres", Run: func(context.Context) error { return nil }})
-	router, err := NewRouter(log, Handlers{Health: health}, RouterOptions{HSTS: true})
+	router, err := NewRouter(log, Handlers{Health: health}, RouterOptions{HSTS: true, RateLimits: routerLimits(&countingLimiter{})})
 	if err != nil {
 		panic(err)
 	}

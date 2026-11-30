@@ -307,8 +307,8 @@ func TestNewRouter_RefusesClientRoutesWithoutTheirGuards(t *testing.T) {
 		"client auth without its origin check": {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{RateLimits: limits, ContaGuard: guard}},
 		"client auth without rate limits":      {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{ClientGuard: guard, ContaGuard: guard}},
 		"Google without the conta check":       {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{ClientGuard: guard, RateLimits: limits}},
-		"me without authn":                     {Handlers{Health: health, Me: me}, RouterOptions{ClientGuard: guard}},
-		"me without its origin check":          {Handlers{Health: health, Me: me}, RouterOptions{Authn: authn}},
+		"me without authn":                     {Handlers{Health: health, Me: me}, RouterOptions{ClientGuard: guard, RateLimits: limits}},
+		"me without its origin check":          {Handlers{Health: health, Me: me}, RouterOptions{Authn: authn, RateLimits: limits}},
 	} {
 		if _, err := NewRouter(log, c.h, c.opts); err == nil {
 			t.Errorf("mounted %s", name)

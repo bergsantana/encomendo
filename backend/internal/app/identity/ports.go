@@ -155,6 +155,16 @@ type AccessClaims struct {
 	ExpiresAt time.Time
 }
 
+// ErrAccessTokenExpired means a genuine access token, one whose signature,
+// typ, kid, issuer, audience and claims all verify, whose only fault is that
+// its expiry has passed. A verifier returns it joined with its own
+// invalid-token error, so it is still a 401 (it matches
+// shared.ErrUnauthenticated), and the authn middleware reads it to keep an
+// expired token out of the per-IP count: the web client refreshes only after
+// a 401, so a 429 here would end a live session (ADR 0034). A forged,
+// malformed or wrong-audience token never matches it.
+var ErrAccessTokenExpired = fmt.Errorf("identity: access token expired: %w", shared.ErrUnauthenticated)
+
 // ErrIncompleteAccessClaims means claims an issuer must refuse to sign: no
 // principal, a principal of neither the backoffice nor the client audience
 // (a system principal is never a token's, ADR 0032), no jti, or a lifetime that is not more than zero and at most

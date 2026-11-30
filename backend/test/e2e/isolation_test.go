@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -193,20 +194,25 @@ func TestTokens_EveryProtectedRouteRefusesABadToken(t *testing.T) {
 	if len(ops) < 9 {
 		t.Fatalf("found %d protected operations, want at least the nine admin ones", len(ops))
 	}
-	for _, op := range ops {
+	for i, op := range ops {
+		// Each operation's refusals come from its own client address: the
+		// api-ip budget (ADR 0034) counts refused tokens per address, and the
+		// local stack trusts its private-range proxies (ADR 0021), so the
+		// forwarded address is the one counted.
+		from := map[string]string{"X-Forwarded-For": fmt.Sprintf("198.51.%d.%d", 100+i/250, 1+i%250)}
 		t.Run(op.method+" "+op.path, func(t *testing.T) {
 			if op.unserved != "" {
 				// Written ahead of the server: it must not be served yet, so
 				// the mark goes the moment it is (see the spec's "Operations
 				// not served yet"): 404, or 405 when the path is served for
 				// another method.
-				if got := call(t, op.method, op.url, op.body, tokens["expired"]); got.Status != 404 && got.Status != 405 {
+				if got := callWith(t, op.method, op.url, op.body, tokens["expired"], from); got.Status != 404 && got.Status != 405 {
 					t.Errorf("marked x-unserved (%s) but answered %d %v: serve it fully and remove the mark", op.unserved, got.Status, got.Body)
 				}
 				return
 			}
 			for name, token := range tokens {
-				got := call(t, op.method, op.url, op.body, token)
+				got := callWith(t, op.method, op.url, op.body, token, from)
 				if got.Status != 401 || got.str("code") != "unauthenticated" {
 					t.Errorf("with a %s token = %d %v, want 401 unauthenticated", name, got.Status, got.Body)
 				}
