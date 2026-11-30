@@ -7,7 +7,7 @@
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 import { nextTick, onMounted, useTemplateRef } from 'vue'
 
-defineProps<{
+const props = defineProps<{
   error: string | null
   busy: boolean
 }>()
@@ -18,6 +18,11 @@ const emit = defineEmits<{
 }>()
 
 const cancel = useTemplateRef('cancel')
+
+// While the request is in flight the dialog stays: closing it now would hide an error that may still come.
+function close(): void {
+  if (!props.busy) emit('close')
+}
 
 // BaseDialog moves the keyboard to the dialog itself one tick after it mounts; this runs after it.
 onMounted(async () => {
@@ -30,7 +35,7 @@ onMounted(async () => {
 <template>
   <BaseDialog
     title="Excluir sua conta?"
-    @close="emit('close')"
+    @close="close"
   >
     <div class="form">
       <p
@@ -50,7 +55,8 @@ onMounted(async () => {
         </BaseButton>
         <BaseButton
           ref="cancel"
-          @click="emit('close')"
+          :disabled="busy"
+          @click="close"
         >
           Cancelar
         </BaseButton>
@@ -68,7 +74,7 @@ p {
   margin: 0;
 }
 [role='alert'] {
-  color: var(--enc-danger-text, var(--enc-ink));
+  color: var(--enc-status-alert-text);
   font-weight: 600;
 }
 .buttons {

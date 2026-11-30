@@ -10,11 +10,13 @@ import type { Member } from '@encomendo/api'
 import { BaseButton, BaseInput, BaseSelect, type SelectOption } from '@encomendo/ui'
 import { computed } from 'vue'
 
+import { areaLabels, areaOrder } from '../areas'
 import { type ActivityFilters, isArea, memberPerson, noFilters } from '../store'
-import { areaLabels, areaOrder } from '../sentences'
 
 const props = defineProps<{
   team: readonly Member[]
+  /** dateError is the message of a refused period; it sits under "Até". */
+  dateError?: string | null
 }>()
 
 const filters = defineModel<ActivityFilters>({ required: true })
@@ -69,6 +71,7 @@ const to = computed({
       v-model="to"
       type="date"
       label="Até"
+      :error="dateError ?? null"
     />
     <BaseButton @click="filters = { ...noFilters }">
       Limpar filtros

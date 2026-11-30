@@ -14,6 +14,8 @@ import ActivityFilters from './ActivityFilters.vue'
 const props = defineProps<{
   filters: Filters
   team: readonly Member[]
+  /** dateError keeps a refused period in front of the client: the sheet stays open until it is fixed. */
+  dateError?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -33,6 +35,7 @@ const draft = ref<Filters>({ ...props.filters })
     <ActivityFilters
       v-model="draft"
       :team="team"
+      :date-error="dateError"
     />
     <div class="enc-sheet-actions">
       <BaseButton

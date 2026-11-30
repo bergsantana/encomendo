@@ -1,7 +1,8 @@
 import type { AuditEntry } from '@encomendo/api'
 import { describe, expect, it } from 'vitest'
 
-import { areaLabels, areaOrder, entrySentence } from './sentences'
+import { areaLabels, areaOrder } from './areas'
+import { entrySentence } from './sentences'
 
 function entry(overrides: Partial<AuditEntry>): AuditEntry {
   return {

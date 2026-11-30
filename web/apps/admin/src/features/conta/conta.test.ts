@@ -105,23 +105,49 @@ describe('Minha conta', () => {
     ])
   })
 
-  it('flips at once, waits for the answer, and cannot be flipped twice meanwhile', async () => {
+  it('flips at once, waits for the answer, ignores a second change meanwhile, and keeps the keyboard on the switch', async () => {
     const answer = gate()
+    const saved: unknown[] = []
     server.use(
       http.get('*/api/v1/admin/membership', () => HttpResponse.json(mine)),
-      http.put('*/api/v1/admin/membership/notifications', async () => {
+      http.put('*/api/v1/admin/membership/notifications', async ({ request }) => {
+        saved.push(await request.json())
         await answer.opened
         return HttpResponse.json({ ...mine, notifyStoreOrders: false, version: 5 })
       }),
     )
     const { wrapper } = await openAccount()
+    ;(toggle(wrapper).element as HTMLInputElement).focus()
 
     await toggle(wrapper).setValue(false)
 
     expect((toggle(wrapper).element as HTMLInputElement).checked).toBe(false)
-    expect(toggle(wrapper).attributes('disabled')).toBeDefined()
+    // Not `disabled`: a disabled control drops the keyboard's place.
+    expect(toggle(wrapper).attributes('disabled')).toBeUndefined()
+    expect(toggle(wrapper).attributes('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(toggle(wrapper).element)
+
+    await toggle(wrapper).setValue(true)
+    expect((toggle(wrapper).element as HTMLInputElement).checked).toBe(false)
     answer.open()
-    await waitFor(() => expect(toggle(wrapper).attributes('disabled')).toBeUndefined())
+    await waitFor(() => expect(toggle(wrapper).attributes('aria-disabled')).toBe('false'))
+    expect(saved).toEqual([{ storeOrders: false, version: 4 }])
+  })
+
+  it('has its live region in the page from the start, saying "Carregando…" while it reads', async () => {
+    const answer = gate()
+    server.use(
+      http.get('*/api/v1/admin/membership', async () => {
+        await answer.opened
+        return HttpResponse.json(mine)
+      }),
+    )
+    const { wrapper } = await openApp('/minha-conta')
+    expect(wrapper.get('[role=status]').text()).toBe('Carregando…')
+
+    answer.open()
+    await waitFor(() => expect(wrapper.text()).toContain('Loja: Alta RPM'))
+    expect(wrapper.get('[role=status]').text()).toBe('')
   })
 
   it('puts the switch back and says so when saving fails', async () => {
@@ -135,7 +161,7 @@ describe('Minha conta', () => {
 
     await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Não foi possível salvar. Tente de novo.'))
     expect((toggle(wrapper).element as HTMLInputElement).checked).toBe(true)
-    expect(wrapper.find('[role=status]').exists()).toBe(false)
+    expect(wrapper.get('[role=status]').text()).toBe('')
   })
 
   it('tells of a change made elsewhere, puts the switch back, and "Recarregar" reads the current state', async () => {

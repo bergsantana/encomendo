@@ -490,6 +490,31 @@ describe('Excluir minha conta', () => {
     expect(wrapper.text()).toContain('P-0231')
   })
 
+  it('cannot be cancelled or escaped while the request is in flight, so a late failure is never lost', async () => {
+    let release = () => {}
+    const answer = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.delete('*/api/v1/me', async () => {
+        await answer
+        return problem(503, 'unavailable')
+      }),
+    )
+    const { wrapper } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+
+    expect(inDialog(wrapper, 'Cancelar').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
+    await inDialog(wrapper, 'Cancelar').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+
+    release()
+    await settle()
+
+    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Não foi possível excluir a conta. Tente de novo.')
+    expect(inDialog(wrapper, 'Cancelar').attributes('disabled')).toBeUndefined()
+  })
+
   it('can try again after a failure, and the old message is gone when the dialog is opened anew', async () => {
     let fail = true
     const calls = serveDeletion(() => (fail ? problem(503, 'unavailable') : new HttpResponse(null, { status: 204 })))

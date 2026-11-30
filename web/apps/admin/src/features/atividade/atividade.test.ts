@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { AdminPermission } from '../../permissions'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
-import { authSession, problem } from '../../testing/fixtures'
+import { authSession, gate, problem } from '../../testing/fixtures'
 import { encomendaMontagem, settingsUsing } from '../../testing/orders'
 import { todayHandler } from '../../testing/today'
 import { waitFor } from '../../testing/waits'
@@ -196,10 +196,27 @@ describe('the Atividade screen', () => {
     signedInAs(audit)
     serveAudit({ items: [] })
     const { wrapper } = await openActivity()
-    expect(wrapper.text()).toContain('Nada mudou neste período.')
+    expect(wrapper.get('[role=status]').text()).toBe('Nada mudou neste período.')
 
     await field(wrapper, 'Área').setValue('compras')
-    await waitFor(() => expect(wrapper.text()).toContain('Nada encontrado com estes filtros.'))
+    await waitFor(() => expect(wrapper.get('[role=status]').text()).toBe('Nada encontrado com estes filtros.'))
+  })
+
+  it('keeps its live region in the page from the start, saying "Carregando a atividade…" while it reads', async () => {
+    signedInAs(audit)
+    const answer = gate()
+    server.use(
+      http.get('*/api/v1/admin/audit', async () => {
+        await answer.opened
+        return HttpResponse.json({ items: [first] })
+      }),
+    )
+    const { wrapper } = await openApp('/atividade')
+    expect(wrapper.get('[role=status]').text()).toBe('Carregando a atividade…')
+
+    answer.open()
+    await waitFor(() => expect(wrapper.text()).toContain('Ana Souza alterou o pedido P-0231'))
+    expect(wrapper.get('[role=status]').text()).toBe('')
   })
 
   it('reads the next page with the cursor on "Carregar mais", and the button goes with the last page', async () => {
@@ -229,14 +246,43 @@ describe('the Atividade screen', () => {
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 
-  it('explains a refused period', async () => {
+  it('retries the page that failed on "Tentar de novo", not the list from the start', async () => {
+    signedInAs(audit)
+    const seen: URL[] = []
+    let failSecond = true
+    server.use(
+      http.get('*/api/v1/admin/audit', ({ request }) => {
+        const url = new URL(request.url)
+        seen.push(url)
+        if (url.searchParams.get('cursor') === null) return HttpResponse.json({ items: [first], nextCursor: 'c2' })
+        return failSecond ? problem(503, 'unavailable', 'Fora do ar') : HttpResponse.json({ items: [second] })
+      }),
+    )
+    const { wrapper } = await openActivity()
+    await button(wrapper, 'Carregar mais').trigger('click')
+    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('O servidor não respondeu. Tente de novo em instantes.'))
+    expect(wrapper.findAll('li.entry')).toHaveLength(1)
+
+    failSecond = false
+    await button(wrapper, 'Tentar de novo').trigger('click')
+    await waitFor(() => expect(wrapper.findAll('li.entry')).toHaveLength(2))
+
+    expect(seen.map((url) => url.searchParams.get('cursor'))).toEqual([null, 'c2', 'c2'])
+  })
+
+  it('explains a refused period next to the date fields, not at the top of the page', async () => {
     signedInAs(audit)
     const seen = serveAudit({ items: [] })
     const { wrapper } = await openActivity()
     server.use(http.get('*/api/v1/admin/audit', () => problem(400, 'invalid', 'Dados inválidos')))
 
     await field(wrapper, 'De').setValue('2026-11-20')
-    await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Confira as datas: "De" não pode ser depois de "Até".'))
+
+    const message = 'Confira as datas: "De" não pode ser depois de "Até".'
+    await waitFor(() => expect(wrapper.find('.enc-field__error').text()).toBe(message))
+    expect(field(wrapper, 'Até').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('.alert').exists()).toBe(false)
+    expect(wrapper.get('[role=status]').text()).toBe('')
     expect(seen).toHaveLength(1)
   })
 })
@@ -306,6 +352,27 @@ describe('the phone\'s "Filtros" sheet', () => {
     await waitFor(() => expect(lastQuery(seen)).toEqual({ area: 'estoque', from: '2026-11-01', limit: '50' }))
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(button(wrapper, 'Filtrar (2)').exists()).toBe(true)
+  })
+
+  it('stays open with the message when the period is refused, and closes once it is accepted', async () => {
+    signedInAs(audit)
+    const seen = serveAudit({ items: [first] })
+    const { wrapper } = await openActivity()
+    await button(wrapper, 'Filtrar').trigger('click')
+    server.use(http.get('*/api/v1/admin/audit', () => problem(400, 'invalid', 'Dados inválidos')))
+
+    await field(sheet(wrapper), 'De').setValue('2026-11-20')
+    await button(sheet(wrapper), 'Ver resultados').trigger('click')
+
+    await waitFor(() => expect(sheet(wrapper).find('.enc-field__error').text()).toBe('Confira as datas: "De" não pode ser depois de "Até".'))
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+
+    const accepted = serveAudit({ items: [first] })
+    await field(sheet(wrapper), 'De').setValue('')
+    await button(sheet(wrapper), 'Ver resultados').trigger('click')
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
+    expect(accepted).toHaveLength(1)
+    expect(seen).toHaveLength(1)
   })
 
   it('drops its choices on "Fechar"', async () => {

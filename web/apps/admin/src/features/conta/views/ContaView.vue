@@ -7,7 +7,7 @@
  */
 import { BaseButton } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 
 import { roleLabel } from '../../members/roles'
 import { useSessionStore } from '../../../stores/session'
@@ -28,8 +28,16 @@ watch(
   { immediate: true },
 )
 
+/** statusText is what the live region says: the wait for the membership, or that the switch was saved. */
+const statusText = computed(() => (loading.value && membership.value === null && loadError.value === null ? 'Carregando…' : (notice.value ?? '')))
+
 async function toggled(event: Event): Promise<void> {
   if (!(event.target instanceof HTMLInputElement)) return
+  // The switch stays enabled while saving, so the keyboard keeps its place; a change meanwhile is put back.
+  if (saving.value) {
+    event.target.checked = shown.value
+    return
+  }
   shown.value = event.target.checked
   if (!(await store.setStoreOrders(shown.value))) shown.value = membership.value?.notifyStoreOrders ?? false
 }
@@ -61,58 +69,52 @@ async function toggled(event: Event): Promise<void> {
         Tentar de novo
       </BaseButton>
     </div>
-    <p
-      v-else-if="loading && membership === null"
-      class="muted"
-    >
-      Carregando…
-    </p>
 
-    <template v-if="membership">
-      <p>Loja: {{ membership.storeName }}</p>
-      <p>Papel: {{ roleLabel(membership.role) }}</p>
+    <div class="rest">
+      <template v-if="membership">
+        <p>Loja: {{ membership.storeName }}</p>
+        <p>Papel: {{ roleLabel(membership.role) }}</p>
 
-      <fieldset>
-        <legend>Avisos por e-mail</legend>
-        <label class="enc-check">
-          <input
-            type="checkbox"
-            role="switch"
-            :checked="shown"
-            :disabled="saving"
-            :aria-describedby="hintId"
-            @change="toggled"
+        <fieldset>
+          <legend>Avisos por e-mail</legend>
+          <label class="enc-check">
+            <input
+              type="checkbox"
+              role="switch"
+              :checked="shown"
+              :aria-disabled="saving"
+              :aria-describedby="hintId"
+              @change="toggled"
+            >
+            Avisar quando chegar um pedido pela página da loja
+          </label>
+          <p
+            :id="hintId"
+            class="muted"
           >
-          Avisar quando chegar um pedido pela página da loja
-        </label>
-        <p
-          :id="hintId"
-          class="muted"
-        >
-          Vale só para esta loja.
-        </p>
-        <p
-          v-if="notice"
-          role="status"
-        >
-          {{ notice }}
-        </p>
-        <div
-          v-if="saveError"
-          class="alert"
-        >
-          <p role="alert">
-            {{ saveError }}
+            Vale só para esta loja.
           </p>
-          <BaseButton
-            v-if="conflict"
-            @click="store.open()"
+          <div
+            v-if="saveError"
+            class="alert"
           >
-            Recarregar
-          </BaseButton>
-        </div>
-      </fieldset>
-    </template>
+            <p role="alert">
+              {{ saveError }}
+            </p>
+            <BaseButton
+              v-if="conflict"
+              @click="store.open()"
+            >
+              Recarregar
+            </BaseButton>
+          </div>
+        </fieldset>
+      </template>
+      <!-- Always in the page, so a screen reader hears the text arrive: "Carregando…", "Aviso ligado.". -->
+      <p role="status">
+        {{ statusText }}
+      </p>
+    </div>
   </section>
 </template>
 
@@ -126,6 +128,11 @@ async function toggled(event: Event): Promise<void> {
 h1,
 p {
   margin: 0;
+}
+.rest {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .facts {
   display: flex;

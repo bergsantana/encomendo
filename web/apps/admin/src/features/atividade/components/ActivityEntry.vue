@@ -11,7 +11,8 @@ import { computed, ref, useId } from 'vue'
 
 import { changeText } from '../changes'
 import { formatTime } from '../days'
-import { areaLabels, entrySentence } from '../sentences'
+import { areaLabels } from '../areas'
+import { entrySentence } from '../sentences'
 
 const props = defineProps<{
   entry: AuditEntry
@@ -22,7 +23,10 @@ const props = defineProps<{
 
 const open = ref(false)
 const changesId = useId()
-const lines = computed(() => props.entry.changes.map((change) => changeText(change, { assembly: props.assembly }, props.timeZone)))
+// Money lines keep tabular figures, so amounts line up from one line to the next.
+const lines = computed(() =>
+  props.entry.changes.map((change) => ({ text: changeText(change, { assembly: props.assembly }, props.timeZone), money: change.kind === 'money' })),
+)
 </script>
 
 <template>
@@ -51,8 +55,9 @@ const lines = computed(() => props.entry.changes.map((change) => changeText(chan
       <li
         v-for="(line, index) in lines"
         :key="index"
+        :class="{ 'enc-number': line.money }"
       >
-        {{ line }}
+        {{ line.text }}
       </li>
     </ul>
   </li>
@@ -91,8 +96,9 @@ const lines = computed(() => props.entry.changes.map((change) => changeText(chan
 .tag {
   padding: 1px 8px;
   border-radius: var(--enc-radius-badge);
-  background: var(--enc-status-planned-fill);
-  color: var(--enc-status-planned-text);
+  border: 1px solid var(--enc-hairline);
+  background: var(--enc-ground);
+  color: var(--enc-ink-secondary);
   font-size: 12px;
   font-weight: 600;
 }

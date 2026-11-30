@@ -115,13 +115,13 @@ onBeforeUnmount(login.dispose)
       Voltando para a loja…
     </p>
     <template v-else>
-      <p
-        v-if="login.accountDeleted && login.step === 'email'"
-        role="status"
-      >
-        Sua conta foi excluída.
-      </p>
-      <p>Para ver todos os seus pedidos, de todas as lojas Encomendo.</p>
+      <div class="login__intro">
+        <!-- Always in the page, so a screen reader hears the text arrive. -->
+        <p role="status">
+          {{ login.accountDeleted && login.step === 'email' ? 'Sua conta foi excluída.' : '' }}
+        </p>
+        <p>Para ver todos os seus pedidos, de todas as lojas Encomendo.</p>
+      </div>
 
       <form
         v-if="login.step === 'email'"
@@ -226,6 +226,10 @@ onBeforeUnmount(login.dispose)
 .login p {
   margin: 0;
 }
+.login__intro {
+  display: grid;
+  gap: 4px;
+}
 .login__form {
   display: grid;
   gap: 12px;
@@ -247,7 +251,7 @@ onBeforeUnmount(login.dispose)
   text-decoration: none;
 }
 .login__error {
-  color: var(--enc-danger-text, var(--enc-ink));
+  color: var(--enc-status-alert-text);
   font-weight: 600;
 }
 </style>

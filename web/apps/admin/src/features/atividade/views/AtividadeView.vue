@@ -19,7 +19,7 @@ import FiltersSheet from '../components/FiltersSheet.vue'
 import { type ActivityFilters as Filters, useActivityStore } from '../store'
 
 const store = useActivityStore()
-const { entries, filters, team, loading, loadingMore, error, loaded, hasMore, activeFilters } = storeToRefs(store)
+const { entries, filters, team, loading, loadingMore, error, dateError, loaded, hasMore, activeFilters } = storeToRefs(store)
 const { timeZone } = storeToRefs(useStoreFeaturesStore())
 const { words } = storeToRefs(useWordsStore())
 const canRead = usePermission('audit:read')
@@ -27,6 +27,13 @@ const router = useRouter()
 const sheetOpen = ref(false)
 
 const filterButton = computed(() => (activeFilters.value > 0 ? `Filtrar (${activeFilters.value})` : 'Filtrar'))
+/** statusText is what the live region says: the wait, or that nothing was found; empty when the list speaks for itself. */
+const statusText = computed(() => {
+  if (entries.value.length > 0) return ''
+  if (loading.value) return 'Carregando a atividade…'
+  if (!loaded.value || error.value !== null || dateError.value !== null) return ''
+  return activeFilters.value > 0 ? 'Nada encontrado com estes filtros.' : 'Nada mudou neste período.'
+})
 const desktopFilters = computed({
   get: () => filters.value,
   set: (next: Filters) => void store.apply(next),
@@ -38,23 +45,34 @@ watch(canRead, (allowed) => {
   if (!allowed) void router.replace({ name: 'hoje' })
 })
 
+// A refused period keeps the sheet open, with the message in it, instead of hiding it behind the list.
 async function applySheet(next: Filters): Promise<void> {
-  sheetOpen.value = false
   await store.apply(next)
+  if (dateError.value === null) sheetOpen.value = false
 }
 </script>
 
 <template>
   <section class="activity">
-    <h1>Atividade da loja</h1>
-    <p class="muted">
-      Quem mudou o quê na loja nos últimos 12 meses.
-    </p>
+    <div class="intro">
+      <h1>Atividade da loja</h1>
+      <p class="muted">
+        Quem mudou o quê na loja nos últimos 12 meses.
+      </p>
+      <!-- Always in the page, so a screen reader hears the text arrive: loading, or nothing found. -->
+      <p
+        role="status"
+        class="muted"
+      >
+        {{ statusText }}
+      </p>
+    </div>
 
     <div class="filters-row">
       <ActivityFilters
         v-model="desktopFilters"
         :team="team"
+        :date-error="dateError"
       />
     </div>
     <BaseButton
@@ -67,6 +85,7 @@ async function applySheet(next: Filters): Promise<void> {
       v-if="sheetOpen"
       :filters="filters"
       :team="team"
+      :date-error="dateError"
       @apply="applySheet"
       @close="sheetOpen = false"
     />
@@ -78,7 +97,7 @@ async function applySheet(next: Filters): Promise<void> {
       <p role="alert">
         {{ error }}
       </p>
-      <BaseButton @click="store.reload()">
+      <BaseButton @click="store.retry()">
         Tentar de novo
       </BaseButton>
     </div>
@@ -89,18 +108,6 @@ async function applySheet(next: Filters): Promise<void> {
       :assembly="words.assembly"
       :time-zone="timeZone"
     />
-    <p
-      v-else-if="loading"
-      class="muted"
-    >
-      Carregando a atividade…
-    </p>
-    <p
-      v-else-if="loaded && !error"
-      class="muted"
-    >
-      {{ activeFilters > 0 ? 'Nada encontrado com estes filtros.' : 'Nada mudou neste período.' }}
-    </p>
 
     <BaseButton
       v-if="hasMore"
@@ -122,6 +129,14 @@ async function applySheet(next: Filters): Promise<void> {
 h1,
 p {
   margin: 0;
+}
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.intro > h1 {
+  margin-bottom: 4px;
 }
 .muted {
   color: var(--enc-ink-secondary);

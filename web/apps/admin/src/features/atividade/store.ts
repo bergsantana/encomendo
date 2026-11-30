@@ -4,7 +4,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
-import { areaOrder } from './sentences'
+import { areaOrder } from './areas'
 
 /** ActivityFilters are the choices of the screen; an empty string is "Todas" or "not set". */
 export interface ActivityFilters {
@@ -65,6 +65,10 @@ export const useActivityStore = defineStore('activity', () => {
   const loading = ref(false)
   const loadingMore = ref(false)
   const error = ref<string | null>(null)
+  /** dateError is a refused period, shown next to "De" and "Até"; the page-level `error` stays for everything else. */
+  const dateError = ref<string | null>(null)
+  /** loadMoreFailed says the last failure was a page after the first, so "Tentar de novo" asks for that page again. */
+  const loadMoreFailed = ref(false)
   /** loaded is true once a read answered, so "Nada mudou" never shows before the first answer. */
   const loaded = ref(false)
   const hasMore = computed(() => nextCursor.value !== undefined)
@@ -72,8 +76,10 @@ export const useActivityStore = defineStore('activity', () => {
   const activeFilters = computed(() => Object.values(filters.value).filter((value) => value !== '').length)
   let read = 0
 
-  function message(failure: ApiError): string {
-    return errorMessage(failure, { invalid: badDates, forbidden: lostPermission })
+  /** fail files a refusal where it belongs: a refused period next to the date fields, anything else at the top. */
+  function fail(failure: ApiError): void {
+    if (failure.code === 'invalid') dateError.value = badDates
+    else error.value = errorMessage(failure, { forbidden: lostPermission })
   }
 
   async function loadTeam(): Promise<void> {
@@ -90,6 +96,8 @@ export const useActivityStore = defineStore('activity', () => {
     loading.value = true
     loadingMore.value = false
     error.value = null
+    dateError.value = null
+    loadMoreFailed.value = false
     entries.value = []
     nextCursor.value = undefined
     try {
@@ -100,7 +108,7 @@ export const useActivityStore = defineStore('activity', () => {
       loaded.value = true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
-      if (mine === read) error.value = message(failure)
+      if (mine === read) fail(failure)
     } finally {
       if (mine === read) loading.value = false
     }
@@ -126,6 +134,7 @@ export const useActivityStore = defineStore('activity', () => {
     const mine = ++read
     loadingMore.value = true
     error.value = null
+    loadMoreFailed.value = false
     try {
       const page = await listAudit(api, toRequest(filters.value), { cursor, limit: pageSize })
       if (mine !== read) return
@@ -133,11 +142,19 @@ export const useActivityStore = defineStore('activity', () => {
       nextCursor.value = page.nextCursor
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
-      if (mine === read) error.value = message(failure)
+      if (mine !== read) return
+      fail(failure)
+      loadMoreFailed.value = true
     } finally {
       if (mine === read) loadingMore.value = false
     }
   }
 
-  return { entries, filters, team, loading, loadingMore, error, loaded, hasMore, activeFilters, open, apply, reload, loadMore }
+  /** retry is "Tentar de novo": the page that failed, not the whole list from the start. */
+  async function retry(): Promise<void> {
+    if (loadMoreFailed.value) await loadMore()
+    else await reload()
+  }
+
+  return { entries, filters, team, loading, loadingMore, error, dateError, loaded, hasMore, activeFilters, open, apply, reload, loadMore, retry }
 })
