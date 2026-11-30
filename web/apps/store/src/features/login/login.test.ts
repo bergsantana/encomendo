@@ -80,6 +80,15 @@ async function enterCode(wrapper: Parameters<typeof field>[0], code: string): Pr
 }
 
 describe('Entrar with an e-mail code', () => {
+  it('has its live region in the page from the start, empty until there is something to say', async () => {
+    serveStore(server)
+    serveSession(server, null)
+    const { wrapper } = await openStore('/entrar')
+    await settle()
+
+    expect(wrapper.get('[role=status]').text()).toBe('')
+  })
+
   it('asks for the e-mail, sends the code and shows the code step with the wait to resend', async () => {
     const { posts } = serveAuth()
     serveStore(server)

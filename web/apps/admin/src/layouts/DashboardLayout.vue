@@ -6,6 +6,7 @@
  * Estoque · Catálogo · Clientes · Financeiro · Página da loja. Each feature adds its entry
  * when it ships; Produção and Estoque show only when the tenant turns them on.
  * Equipe comes after them, for the roles that manage the team, then
+ * Atividade for the roles that read the log (Dono and Admin), then
  * Configurações for the owner. The foot of
  * the menu shows who is signed in, in which store, and logs out; App leaves
  * for login once the session has ended.
@@ -54,6 +55,7 @@ const items: MenuItem[] = [
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
+  { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
   { label: 'Configurações', to: { name: 'settings' }, permission: 'settings:write' },
 ]
 
@@ -232,6 +234,12 @@ watch(isPhone, (phone) => {
       </RouterLink>
       <div class="account">
         <span class="account-name">{{ user?.name }}</span>
+        <RouterLink
+          :to="{ name: 'account' }"
+          class="account-link"
+        >
+          Minha conta
+        </RouterLink>
         <RouterLink
           v-if="memberships.length > 1"
           :to="{ name: 'stores' }"

@@ -60,7 +60,7 @@ const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && props.
           v-if="losesDiscount"
           class="swap__notice"
         >
-          Com esta troca o kit passa a custar a soma das {{ words.items.toLocaleLowerCase('pt-BR') }}: {{ formatMoney(alternative.kitPrice) }}.
+          Com esta troca o kit perde o desconto e passa a custar {{ formatMoney(alternative.kitPrice) }}.
         </p>
         <BaseButton
           :disabled="current === alternative.itemId"

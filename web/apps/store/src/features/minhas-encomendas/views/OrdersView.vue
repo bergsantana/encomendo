@@ -4,8 +4,9 @@
  * and on `conta`: one card per order, newest first, with the store, the
  * number, the current step by its client label, the date or "Aguardando o
  * sinal" and "Falta R$ …". Tapping a card opens its tracking view. Not signed
- * in goes to Entrar. "Seu nome" renames the account and "Sair" ends the
- * session.
+ * in goes to Entrar. "Seu nome" renames the account, "Sair" ends the
+ * session and "Excluir minha conta" deletes the account, after asking: the
+ * client then lands on Entrar with "Sua conta foi excluída.".
  */
 import { formatMoney, formatWeekdayDate } from '@encomendo/storefront'
 import { BaseButton, BaseInput } from '@encomendo/ui'
@@ -18,6 +19,7 @@ import { useClientStore } from '../../../stores/client'
 import { useTrackingStore } from '../../tracking/store'
 import { logoSrc } from '../../tracking/storeLogo'
 import { useLoginStore } from '../../login/store'
+import DeleteAccountDialog from '../components/DeleteAccountDialog.vue'
 import { useOrdersStore } from '../store'
 import { useSessionGuard } from '../useSessionGuard'
 
@@ -34,6 +36,9 @@ const leftMessage = ref(false)
 const leaving = ref(false)
 useSessionGuard(() => '/minhas-encomendas', () => leaving.value)
 const leaveError = ref<string | null>(null)
+const confirmingDelete = ref(false)
+const deleting = ref(false)
+const deleteError = ref<string | null>(null)
 const email = computed(() => client.emails[0])
 
 watch(
@@ -71,6 +76,30 @@ async function leave(): Promise<void> {
   tracking.reset()
   login.reset()
   leftMessage.value = true
+}
+
+/** deleteAccount is "Excluir conta" in the dialog: it signs the client out for good and sends them to Entrar with the message. */
+async function deleteAccount(): Promise<void> {
+  deleting.value = true
+  deleteError.value = null
+  // The guard would send a client whose session just ended to Entrar with a `volta`; this goes without one.
+  leaving.value = true
+  deleteError.value = await client.deleteAccount()
+  deleting.value = false
+  if (deleteError.value !== null) {
+    leaving.value = false
+    return
+  }
+  orders.reset()
+  tracking.reset()
+  login.reset()
+  login.showAccountDeleted()
+  await router.replace({ name: 'entrar' })
+}
+
+function closeDelete(): void {
+  confirmingDelete.value = false
+  deleteError.value = null
 }
 
 function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; deliveryDate?: string }): string | null {
@@ -249,6 +278,16 @@ function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; delive
       >
         {{ leaveError }}
       </p>
+      <BaseButton @click="confirmingDelete = true">
+        Excluir minha conta
+      </BaseButton>
+      <DeleteAccountDialog
+        v-if="confirmingDelete"
+        :error="deleteError"
+        :busy="deleting"
+        @confirm="deleteAccount"
+        @close="closeDelete"
+      />
     </template>
   </div>
 </template>

@@ -1,4 +1,4 @@
-import { enableAutoUnmount } from '@vue/test-utils'
+import { enableAutoUnmount, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -372,6 +372,167 @@ describe('Sair', () => {
     expect(clientSession.current()).not.toBeNull()
     expect(wrapper.text()).toContain('O servidor não respondeu. Tente de novo em instantes.')
     expect(wrapper.text()).not.toContain('Você saiu da sua conta.')
+  })
+})
+
+describe('Excluir minha conta', () => {
+  /** inDialog finds a button of the open dialog by its visible text. */
+  function inDialog(wrapper: VueWrapper, name: string) {
+    const found = wrapper.get('[role=dialog]').findAll('button').find((candidate) => candidate.text() === name)
+    if (found === undefined) throw new Error(`no button ${name} in the dialog`)
+    return found
+  }
+
+  /** serveDeletion answers DELETE /me and records the bearer of each call. */
+  function serveDeletion(answer: () => Response = () => new HttpResponse(null, { status: 204 })) {
+    const calls: (string | null)[] = []
+    server.use(
+      http.delete('*/api/v1/me', ({ request }) => {
+        calls.push(request.headers.get('Authorization'))
+        return answer()
+      }),
+    )
+    return calls
+  }
+
+  async function openOrders() {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [orderSummary()] } })
+    const app = await openStore('/minhas-encomendas')
+    await settle()
+    return app
+  }
+
+  it('sits under "Sair" as a plain button and asks before it deletes anything', async () => {
+    const calls = serveDeletion()
+    const { wrapper } = await openOrders()
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels.indexOf('Excluir minha conta')).toBe(labels.indexOf('Sair') + 1)
+
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+
+    const dialog = wrapper.get('[role=dialog]')
+    expect(dialog.get('h2').text()).toBe('Excluir sua conta?')
+    expect(say(dialog)).toContain('Suas encomendas saem desta lista, mas continuam nas lojas. Os links de acompanhamento que você recebeu continuam funcionando. Isso não pode ser desfeito.')
+    expect(dialog.findAll('button').map((b) => b.text())).toEqual(['Excluir conta', 'Cancelar'])
+    expect(calls).toEqual([])
+  })
+
+  it('puts the keyboard on "Cancelar", not on the button that cannot be undone', async () => {
+    const { wrapper } = await openOrders()
+
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    await settle()
+
+    expect(document.activeElement).toBe(inDialog(wrapper, 'Cancelar').element)
+  })
+
+  it('"Cancelar" closes the dialog and changes nothing', async () => {
+    const calls = serveDeletion()
+    const { wrapper } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+
+    await inDialog(wrapper, 'Cancelar').trigger('click')
+    await settle()
+
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(calls).toEqual([])
+    expect(clientSession.current()).not.toBeNull()
+  })
+
+  it('deletes with the client token, signs out, forgets the list and says so on Entrar', async () => {
+    const calls = serveDeletion()
+    const { wrapper, router } = await openOrders()
+    const login = useLoginStore()
+    login.email = 'bia@example.com'
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+    await settle()
+
+    expect(calls).toEqual(['Bearer access-1'])
+    expect(clientSession.current()).toBeNull()
+    expect(router.currentRoute.value.name).toBe('entrar')
+    expect(router.currentRoute.value.query.volta).toBeUndefined()
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.get('[role=status]').text()).toBe('Sua conta foi excluída.')
+    expect(wrapper.text()).not.toContain('P-0231')
+    expect(login.email).toBe('')
+  })
+
+  it('stops saying so once the client asks for a code', async () => {
+    serveDeletion()
+    const { wrapper } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+    await settle()
+    server.use(http.post('*/auth/client/email-code', () => new HttpResponse(null, { status: 204 })))
+
+    await field(wrapper, 'E-mail').setValue('bia@example.com')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    expect(wrapper.text()).not.toContain('Sua conta foi excluída.')
+  })
+
+  it('keeps the dialog open with the message, and the client signed in, when it fails', async () => {
+    serveDeletion(() => problem(503, 'unavailable'))
+    const { wrapper, router } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+    await settle()
+
+    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Não foi possível excluir a conta. Tente de novo.')
+    expect(clientSession.current()).not.toBeNull()
+    expect(router.currentRoute.value.name).toBe('minhas-encomendas')
+    expect(wrapper.text()).toContain('P-0231')
+  })
+
+  it('cannot be cancelled or escaped while the request is in flight, so a late failure is never lost', async () => {
+    let release = () => {}
+    const answer = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.delete('*/api/v1/me', async () => {
+        await answer
+        return problem(503, 'unavailable')
+      }),
+    )
+    const { wrapper } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+
+    expect(inDialog(wrapper, 'Cancelar').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role=dialog]').trigger('keydown', { key: 'Escape' })
+    await inDialog(wrapper, 'Cancelar').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+
+    release()
+    await settle()
+
+    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Não foi possível excluir a conta. Tente de novo.')
+    expect(inDialog(wrapper, 'Cancelar').attributes('disabled')).toBeUndefined()
+  })
+
+  it('can try again after a failure, and the old message is gone when the dialog is opened anew', async () => {
+    let fail = true
+    const calls = serveDeletion(() => (fail ? problem(503, 'unavailable') : new HttpResponse(null, { status: 204 })))
+    const { wrapper, router } = await openOrders()
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+    await settle()
+
+    await inDialog(wrapper, 'Cancelar').trigger('click')
+    await button(wrapper, 'Excluir minha conta').trigger('click')
+    expect(wrapper.find('[role=dialog] [role=alert]').exists()).toBe(false)
+
+    fail = false
+    await inDialog(wrapper, 'Excluir conta').trigger('click')
+    await settle()
+
+    expect(calls).toHaveLength(2)
+    expect(router.currentRoute.value.name).toBe('entrar')
   })
 })
 
