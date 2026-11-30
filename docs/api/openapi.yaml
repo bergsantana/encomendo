@@ -105,6 +105,8 @@ info:
       `/api/v1/me`: 300 requests with a missing, bad or expired token per 10
       minutes. A signed-in request never spends it, so a website or a shared
       carrier address cannot lock a shop out.
+    - **`/auth/switch-tenant`,** which has no bearer: 300 per 10 minutes per
+      IP.
     - **The health probes:** 120 a minute per IP.
     - **Store page photos** have their own budget (`store-photo`, 3000 per 10
       minutes per IP); the page, catalog, kit and head keep `store-page`.
@@ -870,8 +872,14 @@ paths:
         everyone else. Rows are kept 12 months.
 
         `from` and `to` are civil dates in the store's time zone, both
-        included. `memberId` filters on the staff member who acted; entries by
-        the system, the store page or a client are listed only without it.
+        included. `actorKind` filters on who acted ("Pessoa: O sistema", "A
+        página da loja", "O cliente"); `memberId` narrows `member` to one
+        staff member and implies it. Entries with no one signed in
+        (`anonymous`) are listed only with neither filter.
+
+        `id` and `nextCursor` are opaque: they say nothing about other
+        stores' activity or how many writes happened, and only this server
+        reads them back.
       x-unserved: "8.13"
       security:
         - bearerAuth: []
@@ -888,6 +896,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/AuditArea"
+        - name: actorKind
+          in: query
+          schema:
+            type: string
+            enum: [member, system, store, client]
         - name: memberId
           in: query
           schema:
@@ -8141,18 +8154,42 @@ components:
         signed in (an invitation accepted, a store created at sign-up).
       enum: [member, system, store, client, anonymous]
     AuditActor:
+      description: |
+        Who acted. Only a staff `member` carries an id and a name; every
+        other kind carries its kind alone, so no client account id, which
+        spans stores, ever reaches a store.
+      oneOf:
+        - $ref: "#/components/schemas/AuditMemberActor"
+        - $ref: "#/components/schemas/AuditOtherActor"
+      discriminator:
+        propertyName: kind
+        mapping:
+          member: "#/components/schemas/AuditMemberActor"
+          system: "#/components/schemas/AuditOtherActor"
+          store: "#/components/schemas/AuditOtherActor"
+          client: "#/components/schemas/AuditOtherActor"
+          anonymous: "#/components/schemas/AuditOtherActor"
+    AuditMemberActor:
+      type: object
+      additionalProperties: false
+      required: [kind, userId, name]
+      properties:
+        kind:
+          type: string
+          enum: [member]
+        userId:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          description: '"Ex-membro" when the name is unknown.'
+    AuditOtherActor:
       type: object
       additionalProperties: false
       required: [kind]
       properties:
         kind:
-          $ref: "#/components/schemas/AuditActorKind"
-        userId:
-          $ref: "#/components/schemas/Uuid"
-          description: With `member`.
-        name:
           type: string
-          description: With `member`; "Ex-membro" when the name is unknown.
+          enum: [system, store, client, anonymous]
     AuditSubjectKind:
       type: string
       enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, stock_item, production_job, production_stages, storefront]
@@ -8169,9 +8206,15 @@ components:
           description: The subject's id, when it has one the admin can open.
         label:
           type: string
-          description: Its name or number ("P-0231"); absent when the reader may not read it, so the kind's word is shown.
+          description: |
+            Its name or number ("P-0231"); absent when the reader may not
+            read it, so the kind's word is shown. Never built from a cost or
+            price-paid column.
     AuditValue:
-      description: A field's value; its `kind` says how to show it. Money is integer cents.
+      description: |
+        A field's value; its `kind` says how to show it. Money is integer
+        cents. Text can be what a client typed on the store page: show it as
+        plain text, never as HTML.
       oneOf:
         - type: string
         - type: integer
@@ -8194,7 +8237,8 @@ components:
           description: |
             For a change to a child of the subject, whose it is, as the
             design document words it ("Item {nome}", "Pagamento de R$ 300,00
-            (Pix)"). Absent for the subject's own fields.
+            (Pix)"). Absent for the subject's own fields. Never built from a
+            cost or price-paid column.
         field:
           type: string
           description: A stable key, for tests; show `label`.
@@ -8222,7 +8266,7 @@ components:
       properties:
         id:
           type: string
-          description: Stable across pages.
+          description: Opaque and stable across pages.
         at:
           type: string
           format: date-time

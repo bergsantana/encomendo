@@ -400,8 +400,14 @@ export interface paths {
          *     everyone else. Rows are kept 12 months.
          *
          *     `from` and `to` are civil dates in the store's time zone, both
-         *     included. `memberId` filters on the staff member who acted; entries by
-         *     the system, the store page or a client are listed only without it.
+         *     included. `actorKind` filters on who acted ("Pessoa: O sistema", "A
+         *     página da loja", "O cliente"); `memberId` narrows `member` to one
+         *     staff member and implies it. Entries with no one signed in
+         *     (`anonymous`) are listed only with neither filter.
+         *
+         *     `id` and `nextCursor` are opaque: they say nothing about other
+         *     stores' activity or how many writes happened, and only this server
+         *     reads them back.
          */
         get: operations["listAudit"];
         put?: never;
@@ -4022,12 +4028,28 @@ export interface components {
          * @enum {string}
          */
         AuditActorKind: "member" | "system" | "store" | "client" | "anonymous";
-        AuditActor: {
-            kind: components["schemas"]["AuditActorKind"];
-            /** @description With `member`. */
-            userId?: components["schemas"]["Uuid"];
-            /** @description With `member`; "Ex-membro" when the name is unknown. */
-            name?: string;
+        /**
+         * @description Who acted. Only a staff `member` carries an id and a name; every
+         *     other kind carries its kind alone, so no client account id, which
+         *     spans stores, ever reaches a store.
+         */
+        AuditActor: components["schemas"]["AuditMemberActor"] | components["schemas"]["AuditOtherActor"];
+        AuditMemberActor: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "member";
+            userId: components["schemas"]["Uuid"];
+            /** @description "Ex-membro" when the name is unknown. */
+            name: string;
+        };
+        AuditOtherActor: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "system" | "store" | "client" | "anonymous";
         };
         /** @enum {string} */
         AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "stock_item" | "production_job" | "production_stages" | "storefront";
@@ -4036,10 +4058,18 @@ export interface components {
             kind: components["schemas"]["AuditSubjectKind"];
             /** @description The subject's id, when it has one the admin can open. */
             id?: string;
-            /** @description Its name or number ("P-0231"); absent when the reader may not read it, so the kind's word is shown. */
+            /**
+             * @description Its name or number ("P-0231"); absent when the reader may not
+             *     read it, so the kind's word is shown. Never built from a cost or
+             *     price-paid column.
+             */
             label?: string;
         };
-        /** @description A field's value; its `kind` says how to show it. Money is integer cents. */
+        /**
+         * @description A field's value; its `kind` says how to show it. Money is integer
+         *     cents. Text can be what a client typed on the store page: show it as
+         *     plain text, never as HTML.
+         */
         AuditValue: string | number | boolean | string[] | null;
         AuditChange: {
             /**
@@ -4050,7 +4080,8 @@ export interface components {
             /**
              * @description For a change to a child of the subject, whose it is, as the
              *     design document words it ("Item {nome}", "Pagamento de R$ 300,00
-             *     (Pix)"). Absent for the subject's own fields.
+             *     (Pix)"). Absent for the subject's own fields. Never built from a
+             *     cost or price-paid column.
              */
             part?: string;
             /** @description A stable key, for tests; show `label`. */
@@ -4067,7 +4098,7 @@ export interface components {
             currency?: string;
         };
         AuditEntry: {
-            /** @description Stable across pages. */
+            /** @description Opaque and stable across pages. */
             id: string;
             /** Format: date-time */
             at: string;
@@ -6995,6 +7026,7 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: number;
                 area?: components["schemas"]["AuditArea"];
+                actorKind?: "member" | "system" | "store" | "client";
                 memberId?: components["schemas"]["Uuid"];
                 from?: components["schemas"]["CivilDate"];
                 to?: components["schemas"]["CivilDate"];

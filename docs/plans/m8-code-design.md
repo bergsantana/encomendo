@@ -385,7 +385,7 @@ func (s *Service) List(ctx context.Context, f Filter, page shared.PageRequest) (
 func (s *Service) Purge(ctx context.Context) (int64, error)
 ```
 
-- `Filter{Area *audit.Area; Member *shared.UserID; From, To *shared.CivilDate}`. The area becomes its tables through the catalogue.
+- `Filter{Area *audit.Area; ActorKind *audit.ActorKind; Member *shared.UserID; From, To *shared.CivilDate}`. The area becomes its tables through the catalogue; `Member` implies `ActorKind = member`; `anonymous` entries are listed only with neither filter.
 - A member who has left keeps their name, because `users` is global. An unknown id shows as "Ex-membro".
 - `identity.PermAuditRead = "audit:read"` is granted to `owner` and `admin`. The pinned permission list in the identity tests changes with it.
 
@@ -458,7 +458,7 @@ func (s *Service) Drain(ctx context.Context) (Drained, error)
 - **`audit_repo.go`:** `AuditRows.Page` runs two queries:
   1. the page of transactions: `SELECT xact_id, max(at) AS at, min(id) FROM audit_log WHERE <filter> GROUP BY xact_id HAVING (max(at), xact_id) < (?, ?) ORDER BY 2 DESC, 1 DESC LIMIT ?`;
   2. their rows, read with GORM `Where("xact_id IN ?")`, mapped by `models.AuditRow.toDomain()`.
-  - The cursor is `(at, xact)`.
+  - The cursor is `(at, xact)`, **sealed** with AES-GCM under a key derived from the reset-code key (`HMAC(reset key, "encomendo audit cursor v1")`). The entry id is `HMAC(key, tenant ‖ xact ‖ first row id)`, hex, 32 characters. Neither reveals a counter (ADR 0034).
   - The filter on actor and dates applies to the rows, so an entry shows when any of its rows match.
 - **`outbox_relay.go`:** `ClaimDue` is a `Raw` `SELECT … FOR UPDATE SKIP LOCKED LIMIT ?` and the marks are GORM `Updates` with maps. It needs a system scope's transaction and refuses any other with `appshared.ErrForbidden`.
 - **`tenancy_repo.go`:** the membership switch and the audience query (members joined to users, `notify_store_orders = true`).
@@ -564,7 +564,10 @@ None new. Filter errors use `invalid` with the field named. A too-many answer is
 - `TestAuditDTO_AdminHasNoCostFields`. It runs real `app/audit` over fakes seeded with a transaction that touches `item_costs`, `supplier_items` (cost) and `purchase_lines` (price paid):
   - the Admin's answer has none of those fields, and no entry made only of them;
   - the owner's answer has them all.
-- `TestAuditDTO_NeverShowsHashesOrIds`: no `*_hash`, `tenant_id`, `version` or row id appears in any change.
+- `TestAuditDTO_NeverShowsHashesOrIds`: no `*_hash`, `tenant_id`, `version` or row id appears in any change, and the entry `id` and the cursor contain no transaction or row number in clear.
+- **The Admin's whole JSON is scanned,** not only `changes[].field`: no seeded cost amount appears anywhere, `part`, `subject.label` and every `from`/`to` included.
+- **Actors:** a `client`, `store`, `system` or `anonymous` actor carries `kind` alone.
+- **`client_deleted` history entries** carry only `kind`, `at` and `by: null`.
 - `TestMeDelete_*`: cookie cleared, origin required, staff token `401`.
 
 ---
