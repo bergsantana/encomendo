@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -42,6 +43,7 @@ const maxReason = 200
 type AccessTokens struct {
 	keys    KeySet
 	issuer  string
+	clock   appshared.Clock
 	parsers map[shared.Audience]*jwt.Parser
 }
 
@@ -52,21 +54,26 @@ func NewAccessTokens(keys KeySet, issuer string, clock appshared.Clock) (*Access
 	if keys.signing.IsZero() || strings.TrimSpace(issuer) == "" || clock == nil {
 		return nil, errors.New("auth: access tokens need keys, an issuer and a clock")
 	}
-	a := &AccessTokens{keys: keys, issuer: issuer, parsers: map[shared.Audience]*jwt.Parser{}}
+	a := &AccessTokens{keys: keys, issuer: issuer, clock: clock, parsers: map[shared.Audience]*jwt.Parser{}}
 	for _, aud := range []shared.Audience{shared.AudienceBackoffice, shared.AudienceClient} {
 		// One parser per audience: the audience is a parser option.
-		a.parsers[aud] = jwt.NewParser(
-			jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
-			jwt.WithIssuer(issuer),
-			jwt.WithAudience(string(aud)),
-			jwt.WithExpirationRequired(),
-			jwt.WithIssuedAt(),
-			jwt.WithLeeway(identity.AccessTokenLeeway),
-			jwt.WithTimeFunc(clock.Now),
-			jwt.WithStrictDecoding(),
-		)
+		a.parsers[aud] = a.parserAt(aud, clock.Now)
 	}
 	return a, nil
+}
+
+// parserAt is the parser of aud's tokens, reading the time from now.
+func (a *AccessTokens) parserAt(aud shared.Audience, now func() time.Time) *jwt.Parser {
+	return jwt.NewParser(
+		jwt.WithValidMethods([]string{jwt.SigningMethodEdDSA.Alg()}),
+		jwt.WithIssuer(a.issuer),
+		jwt.WithAudience(string(aud)),
+		jwt.WithExpirationRequired(),
+		jwt.WithIssuedAt(),
+		jwt.WithLeeway(identity.AccessTokenLeeway),
+		jwt.WithTimeFunc(now),
+		jwt.WithStrictDecoding(),
+	)
 }
 
 // String shows the issuer and the kids only.
@@ -125,6 +132,12 @@ func (a *AccessTokens) Issue(_ context.Context, c appidentity.AccessClaims) (str
 // wiring bug: its error is not ErrInvalidToken, so it is a 500, not a 401
 // that would send every client into a refresh loop. Verify does not check
 // the denylist; the authn middleware does.
+//
+// A token that is genuine in every way but expired is refused as an
+// ErrInvalidToken that also matches appidentity.ErrAccessTokenExpired, so the
+// authn middleware can tell it from a forgery (ADR 0034). "Genuine" is
+// proved, not assumed: the token is verified again at a moment inside its
+// own lifetime, and only a token that then passes every check counts.
 func (a *AccessTokens) Verify(_ context.Context, raw string, aud shared.Audience) (appidentity.AccessClaims, error) {
 	parser, ok := a.parsers[aud]
 	if !ok {
@@ -138,6 +151,9 @@ func (a *AccessTokens) Verify(_ context.Context, raw string, aud shared.Audience
 	}
 	var body claims
 	if _, err := parser.ParseWithClaims(raw, &body, a.key); err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) && a.genuineWhenLapsed(raw, aud, body.ExpiresAt) {
+			return appidentity.AccessClaims{}, fmt.Errorf("%w: %w", ErrInvalidToken, appidentity.ErrAccessTokenExpired)
+		}
 		return appidentity.AccessClaims{}, refusal(err)
 	}
 	out, err := body.accessClaims()
@@ -145,6 +161,34 @@ func (a *AccessTokens) Verify(_ context.Context, raw string, aud shared.Audience
 		return appidentity.AccessClaims{}, refusal(err)
 	}
 	return out, nil
+}
+
+// ExpiredTokenWindow is how long after its expiry a genuine access token is
+// still reported as expired (appidentity.ErrAccessTokenExpired), which keeps
+// it out of the per-IP count (ADR 0034). A tab left open overnight must still
+// get its 401 and refresh cleanly, so the window is a day. It is bounded
+// because a token minted for free (any email can get a client code) would
+// otherwise be a never-counted 401 for ever: one older than this falls back
+// to the ordinary, counted refusal.
+const ExpiredTokenWindow = 24 * time.Hour
+
+// genuineWhenLapsed reports whether raw, which expired at exp no more than
+// ExpiredTokenWindow ago, would verify for aud one second before exp:
+// signature, typ, kid, issuer, audience, the times and the claims that make
+// a principal. The parser reports every failure together, so an expired
+// token that is also forged or for another audience cannot be told apart
+// from the first error alone; this check answers for the expiry only.
+func (a *AccessTokens) genuineWhenLapsed(raw string, aud shared.Audience, exp *jwt.NumericDate) bool {
+	if exp == nil || a.clock.Now().Sub(exp.Time) > ExpiredTokenWindow {
+		return false
+	}
+	at := exp.Add(-time.Second)
+	var again claims
+	if _, err := a.parserAt(aud, func() time.Time { return at }).ParseWithClaims(raw, &again, a.key); err != nil {
+		return false
+	}
+	_, err := again.accessClaims()
+	return err == nil
 }
 
 // refusal is ErrInvalidToken with err's text, capped. The reason goes in as

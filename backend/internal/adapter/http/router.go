@@ -58,8 +58,9 @@ type RouterOptions struct {
 	// built in main because it validates the admin origin). Required when
 	// Handlers.Auth is set.
 	AuthGuard middleware.Middleware
-	// RateLimits applies the per-IP rules (ADR 0021). Required when
-	// Handlers.Auth is set.
+	// RateLimits applies the per-IP rules (ADR 0021) and the ceilings on
+	// every route (ADR 0034). Always required: even the health routes have
+	// a rule.
 	RateLimits *middleware.RateLimits
 	// Authn checks the access token on /api/v1/admin/*. Required when any
 	// admin handler group is set.
@@ -75,54 +76,106 @@ type RouterOptions struct {
 	ClientGuard middleware.Middleware
 	ContaGuard  middleware.Middleware
 	// Storefront resolves the store of a store page Host. Required with
-	// Handlers.Store, with RateLimits, Authn and ClientGuard.
+	// Handlers.Store, with Authn and ClientGuard.
 	Storefront *middleware.Storefront
 }
 
 // NewRouter returns the API handler: every route, wrapped in the middleware
 // stack. Order matters: the request ID is set first so every log line has it,
 // and Logging wraps Recover so a recovered panic is logged as a 500. It
-// returns an error for /auth handlers without their cross-origin check or
-// rate limits, which would mount routes that fail every request or none.
+// returns an error when the rate limits are missing, since every route has a
+// rule (ADR 0034), and for a handler group without the guards it needs
+// (see checkOptions), which would mount routes that fail every request or
+// serve without a check.
 func NewRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, error) {
-	if h.Auth != nil && (opts.AuthGuard == nil || opts.RateLimits == nil) {
-		return nil, errors.New("router: the /auth routes need the cross-origin check and the rate limits")
+	router, _, err := buildRouter(log, h, opts)
+	return router, err
+}
+
+// route is one registered pattern and the rules that limit it, as the
+// recording builder saw them. The rules a route lists are what its
+// middleware is meant to apply; TestRouter_EveryRouteHasARule proves each
+// one with a limiter that refuses it.
+type route struct {
+	pattern string
+	rules   []ratelimit.Rule
+}
+
+// routeTable is the one place a route is registered (ADR 0034). It owns the
+// mux, which nothing else can reach, so no route is mounted around it, and
+// it records every pattern with its rules.
+type routeTable struct {
+	mux      *http.ServeMux
+	recorded []route
+}
+
+// handle registers h under pattern behind mws, the first of them the
+// outermost, and records rules as the pattern's limits. A route with no rules
+// is a deliberate exemption: the two logouts, which must always work.
+func (t *routeTable) handle(pattern string, rules []ratelimit.Rule, h http.Handler, mws ...middleware.Middleware) {
+	t.recorded = append(t.recorded, route{pattern: pattern, rules: rules})
+	t.mux.Handle(pattern, middleware.Chain(h, mws...))
+}
+
+// principalRule is the rule of the principal's ceiling that applies to
+// pattern: read for a GET, write for any other method (ADR 0034).
+func principalRule(pattern string, read, write ratelimit.Rule) ratelimit.Rule {
+	method, _, _ := strings.Cut(pattern, " ")
+	if ratelimit.ReadMethod(method) {
+		return read
+	}
+	return write
+}
+
+// checkOptions refuses handlers without what guards them, so the router
+// never mounts a route that would fail every request or serve unmetered.
+func checkOptions(h Handlers, opts RouterOptions) error {
+	if opts.RateLimits == nil {
+		return errors.New("router: every route needs the rate limits (ADR 0034)")
+	}
+	if h.Auth != nil && opts.AuthGuard == nil {
+		return errors.New("router: the /auth routes need the cross-origin check")
 	}
 	if h.hasAdmin() && (opts.Authn == nil || opts.Stores == nil) {
-		return nil, errors.New("router: the admin routes need authn and the suspended-store check")
+		return errors.New("router: the admin routes need authn and the suspended-store check")
 	}
 	if err := checkClientOptions(h, opts); err != nil {
-		return nil, err
+		return err
 	}
-	if err := checkStoreOptions(h, opts); err != nil {
-		return nil, err
-	}
-	mux := http.NewServeMux()
+	return checkStoreOptions(h, opts)
+}
 
-	mux.HandleFunc("GET /healthz", h.Health.Live)
-	mux.HandleFunc("GET /readyz", h.Health.Ready)
+// buildRouter is NewRouter, and also returns the routes it registered.
+func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler, []route, error) {
+	if err := checkOptions(h, opts); err != nil {
+		return nil, nil, err
+	}
+	routes := &routeTable{mux: http.NewServeMux()}
+
+	routes.handle("GET /healthz", []ratelimit.Rule{ratelimit.HealthByIP}, http.HandlerFunc(h.Health.Live), opts.RateLimits.ByIP(ratelimit.HealthByIP))
+	routes.handle("GET /readyz", []ratelimit.Rule{ratelimit.HealthByIP}, http.HandlerFunc(h.Health.Ready), opts.RateLimits.ByIP(ratelimit.HealthByIP))
 	if h.Auth != nil {
-		mountAuth(mux, h.Auth, opts)
+		mountAuth(routes, h.Auth, opts)
 	}
 	if h.ClientAuth != nil {
-		mountClientAuth(mux, h.ClientAuth, opts)
+		mountClientAuth(routes, h.ClientAuth, opts)
 	}
 	if h.Me != nil {
-		mountMe(mux, h.Me, h.ClientOrders, opts)
+		mountMe(routes, h.Me, h.ClientOrders, opts)
 	}
 	if h.Store != nil {
-		mountStore(mux, h.Store, opts)
+		mountStore(routes, h.Store, opts)
 	}
 	if h.hasAdmin() {
-		mountAdmin(mux, h, opts.Authn, middleware.ActiveStore(opts.Stores, log))
+		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
 	}
 
-	return middleware.Chain(withProblemFallback(mux),
+	return middleware.Chain(withProblemFallback(routes.mux),
 		middleware.RequestID,
 		middleware.Logging(log),
 		middleware.Recover(log),
 		middleware.SecurityHeaders(opts.HSTS),
-	), nil
+	), routes.recorded, nil
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -133,14 +186,15 @@ type authRoute struct {
 	handle  http.HandlerFunc
 }
 
-// authRoutes are the nine /auth operations of the contract. Switching and
-// logout have no per-IP limit (ADR 0021).
+// authRoutes are the nine /auth operations of the contract. Switching has
+// its own per-IP rule, since it has no bearer to key on; logout has no limit,
+// because it must always work (ADRs 0021 and 0034).
 func authRoutes(a *handler.Auth) []authRoute {
 	return []authRoute{
 		{"POST /auth/signup", &ratelimit.SignUpByIP, a.SignUp},
 		{"POST /auth/login", &ratelimit.LogInByIP, a.LogIn},
 		{"POST /auth/refresh", &ratelimit.RefreshByIP, a.Refresh},
-		{"POST /auth/switch-tenant", nil, a.SwitchTenant},
+		{"POST /auth/switch-tenant", &ratelimit.SwitchTenantByIP, a.SwitchTenant},
 		{"POST /auth/logout", nil, a.LogOut},
 		{"POST /auth/password-reset", &ratelimit.PasswordResetByIP, a.RequestPasswordReset},
 		{"POST /auth/password-reset/confirm", &ratelimit.PasswordResetConfirmByIP, a.ConfirmPasswordReset},
@@ -154,21 +208,29 @@ func authRoutes(a *handler.Auth) []authRoute {
 // one matters: the cross-origin check first, so a cross-site page cannot
 // spend its visitors' rate-limit budgets; then the deadline; then the
 // per-IP limit, before the body is read (ADRs 0010, 0019 and 0021).
-func mountAuth(mux *http.ServeMux, a *handler.Auth, opts RouterOptions) {
-	for _, rt := range authRoutes(a) {
-		mws := []middleware.Middleware{opts.AuthGuard, middleware.Deadline(middleware.AuthDeadline)}
+func mountAuth(routes *routeTable, a *handler.Auth, opts RouterOptions) {
+	mountAuthRoutes(routes, authRoutes(a), opts, opts.AuthGuard)
+}
+
+// mountAuthRoutes mounts routes behind guard, the deadline and each one's
+// per-IP rule, in that order.
+func mountAuthRoutes(routes *routeTable, list []authRoute, opts RouterOptions, guard middleware.Middleware) {
+	for _, rt := range list {
+		mws := []middleware.Middleware{guard, middleware.Deadline(middleware.AuthDeadline)}
+		var rules []ratelimit.Rule
 		if rt.rule != nil {
+			rules = []ratelimit.Rule{*rt.rule}
 			mws = append(mws, opts.RateLimits.ByIP(*rt.rule))
 		}
-		mux.Handle(rt.pattern, middleware.Chain(rt.handle, mws...))
+		routes.handle(rt.pattern, rules, rt.handle, mws...)
 	}
 }
 
 // checkClientOptions refuses client handlers without what guards them:
 // routes that would answer every call, or none.
 func checkClientOptions(h Handlers, opts RouterOptions) error {
-	if h.ClientAuth != nil && (opts.ClientGuard == nil || opts.RateLimits == nil) {
-		return errors.New("router: the /auth/client routes need the client origin check and the rate limits")
+	if h.ClientAuth != nil && opts.ClientGuard == nil {
+		return errors.New("router: the /auth/client routes need the client origin check")
 	}
 	if h.ClientAuth != nil && h.ClientAuth.GoogleEnabled() && opts.ContaGuard == nil {
 		return errors.New("router: the Google routes need the conta origin check")
@@ -203,33 +265,40 @@ func clientAuthRoutes(c *handler.ClientAuth) (self, conta []authRoute) {
 // the staff ones: the origin check first, so another site or store cannot
 // spend a visitor's budgets; then the deadline; then the per-IP limit,
 // before the body is read.
-func mountClientAuth(mux *http.ServeMux, c *handler.ClientAuth, opts RouterOptions) {
+func mountClientAuth(routes *routeTable, c *handler.ClientAuth, opts RouterOptions) {
 	self, conta := clientAuthRoutes(c)
-	mount := func(routes []authRoute, guard middleware.Middleware) {
-		for _, rt := range routes {
-			mws := []middleware.Middleware{guard, middleware.Deadline(middleware.AuthDeadline)}
-			if rt.rule != nil {
-				mws = append(mws, opts.RateLimits.ByIP(*rt.rule))
-			}
-			mux.Handle(rt.pattern, middleware.Chain(rt.handle, mws...))
-		}
-	}
-	mount(self, opts.ClientGuard)
-	mount(conta, opts.ContaGuard)
+	mountAuthRoutes(routes, self, opts, opts.ClientGuard)
+	mountAuthRoutes(routes, conta, opts, opts.ContaGuard)
 }
 
 // mountMe mounts the client account behind the client audience: a staff
-// token, or none, is 401. The write checks its origin first. The store page
-// middleware never runs here, so the scope is the account's alone
-// (authz.RequireClient). Minhas encomendas, its two reads, goes behind the
-// same check.
-func mountMe(mux *http.ServeMux, m *handler.Me, orders *handler.ClientOrders, opts RouterOptions) {
-	client := opts.Authn.RequireClient()
-	mux.Handle("GET /api/v1/me", middleware.Chain(http.HandlerFunc(m.Profile), client))
-	mux.Handle("PUT /api/v1/me", middleware.Chain(http.HandlerFunc(m.Rename), opts.ClientGuard, client))
+// token, or none, is 401. The order in front of each route (ADR 0034):
+//  1. on a write, the origin check, so another site cannot spend a client's
+//     budget or refuse them;
+//  2. the api-ip rule around authn, which counts only a refused token;
+//  3. the client account's me-read or me-write ceiling, after authn.
+//
+// The store page middleware never runs here, so the scope is the account's
+// alone (authz.RequireClient). Minhas encomendas, its two reads, goes behind
+// the same checks.
+func mountMe(routes *routeTable, m *handler.Me, orders *handler.ClientOrders, opts RouterOptions) {
+	mine := func(pattern string, h http.HandlerFunc) {
+		method, _, _ := strings.Cut(pattern, " ")
+		rule := principalRule(pattern, ratelimit.MeReadByClient, ratelimit.MeWriteByClient)
+		var mws []middleware.Middleware
+		if !ratelimit.ReadMethod(method) {
+			mws = append(mws, opts.ClientGuard)
+		}
+		mws = append(mws,
+			opts.RateLimits.ByIPOnRefusal(ratelimit.APIByIP, opts.Authn.RequireClient()),
+			opts.RateLimits.ByPrincipal(ratelimit.MeReadByClient, ratelimit.MeWriteByClient))
+		routes.handle(pattern, []ratelimit.Rule{ratelimit.APIByIP, rule}, h, mws...)
+	}
+	mine("GET /api/v1/me", m.Profile)
+	mine("PUT /api/v1/me", m.Rename)
 	if orders != nil {
-		mux.Handle("GET /api/v1/me/orders", middleware.Chain(http.HandlerFunc(orders.List), client))
-		mux.Handle("GET /api/v1/me/orders/{orderId}", middleware.Chain(http.HandlerFunc(orders.Get), client))
+		mine("GET /api/v1/me/orders", orders.List)
+		mine("GET /api/v1/me/orders/{orderId}", orders.Get)
 	}
 }
 
@@ -465,17 +534,29 @@ func worksInAStore(pattern string) bool { return pattern != "POST /api/v1/admin/
 
 // mountAdmin mounts every admin route behind authn for the backoffice
 // audience: a client account's token is a 401 here, and so is none
-// (docs/architecture.md section 5.1). Every route that works in a store
-// then refuses a suspended one (ADR 0022). Bearer tokens are not sent by
-// the browser on its own, so these routes need no cross-origin check.
-func mountAdmin(mux *http.ServeMux, h Handlers, authn *middleware.Authn, activeStore middleware.Middleware) {
-	staff := authn.Require(shared.AudienceBackoffice)
+// (docs/architecture.md section 5.1). The order in front of each route
+// (ADR 0034):
+//  1. the api-ip rule around authn, which counts only a refused token;
+//  2. the staff user's admin-read or admin-write ceiling, after authn and
+//     before the suspended-store check, so a suspended store's staff cannot
+//     hammer the API for free;
+//  3. the suspended-store check on every route that works in a store (ADR
+//     0022).
+//
+// Bearer tokens are not sent by the browser on its own, so these routes
+// need no cross-origin check.
+func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, activeStore middleware.Middleware) {
+	staff := opts.Authn.Require(shared.AudienceBackoffice)
 	for pattern, h := range adminRoutes(h) {
-		mws := []middleware.Middleware{staff}
+		rule := principalRule(pattern, ratelimit.AdminReadByUser, ratelimit.AdminWriteByUser)
+		mws := []middleware.Middleware{
+			opts.RateLimits.ByIPOnRefusal(ratelimit.APIByIP, staff),
+			opts.RateLimits.ByPrincipal(ratelimit.AdminReadByUser, ratelimit.AdminWriteByUser),
+		}
 		if worksInAStore(pattern) {
 			mws = append(mws, activeStore)
 		}
-		mux.Handle(pattern, middleware.Chain(h, mws...))
+		routes.handle(pattern, []ratelimit.Rule{ratelimit.APIByIP, rule}, h, mws...)
 	}
 }
 
