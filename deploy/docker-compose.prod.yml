@@ -4,15 +4,30 @@
 #   docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml pull
 #   docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up -d
 #
-# Images (api, web, caddy) come from GHCR, built by release.yml on a v* tag. Only Caddy is
+# Images (api, web, caddy, postgres) come from GHCR, built by release.yml on a v* tag. Only Caddy is
 # published; Postgres, Redis, the API and nginx live on the internal network.
 # Runbook: deploy/README.md. Decision: docs/adr/0007-compose-dev-and-deploy.md.
 
 name: ${COMPOSE_PROJECT_NAME:-encomendo}
 
+# WAL-G's settings (docs/operations/backup-restore.md). Only postgres, which
+# archives its WAL, and backup, which takes the nightly base backup, get them.
+# The encryption key is not here: it is the walg_key secret, a file.
+x-walg: &walg
+  WALG_S3_PREFIX: ${BACKUP_S3_PREFIX:?set BACKUP_S3_PREFIX, e.g. s3://encomendo-backups/production}
+  AWS_ENDPOINT: ${BACKUP_ENDPOINT:?set BACKUP_ENDPOINT, e.g. https://<account id>.r2.cloudflarestorage.com}
+  AWS_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY:?}
+  AWS_SECRET_ACCESS_KEY: ${BACKUP_SECRET_KEY:?}
+  AWS_REGION: auto
+  WALG_LIBSODIUM_KEY_PATH: /run/secrets/walg_key
+  WALG_LIBSODIUM_KEY_TRANSFORM: hex
+
 services:
+  # Debian Postgres 17 with WAL-G and WAL archiving on (deploy/postgres/Dockerfile),
+  # published by release.yml. An existing volume made by the old Alpine image
+  # needs the steps in deploy/README.md, "Backups", before this starts.
   postgres:
-    image: postgres:17-alpine
+    image: ${IMAGE_REPO:?set IMAGE_REPO, e.g. ghcr.io/bergsantana/encomendo}/postgres:${VERSION:?set VERSION, e.g. 1.2.3}
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -21,6 +36,16 @@ services:
       ENCOMENDO_OWNER_PASSWORD: ${ENCOMENDO_OWNER_PASSWORD:?}
       ENCOMENDO_APP_PASSWORD: ${ENCOMENDO_APP_PASSWORD:?}
       ENCOMENDO_PLATFORM_PASSWORD: ${ENCOMENDO_PLATFORM_PASSWORD:?}
+      ENCOMENDO_BACKUP_PASSWORD: ${ENCOMENDO_BACKUP_PASSWORD:?}
+      # Text sorts by code point, as on the Alpine image that development, CI
+      # and the integration tests use, and not by the Debian image's glibc
+      # en_US.utf8. Read only when the data volume is empty: a volume that
+      # already exists keeps the locale it was made with (deploy/README.md,
+      # "Backups").
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
+      <<: *walg
+    secrets:
+      - walg_key
     volumes:
       - ./postgres/init-prod.sh:/docker-entrypoint-initdb.d/001-init.sh:ro
       - ./postgres/database.sqlinc:/docker-entrypoint-initdb.d/database.sqlinc:ro
@@ -30,6 +55,28 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+
+  # The nightly base backup, from the same image. It connects as
+  # encomendo_backup, never as postgres, and mounts the data volume read only.
+  # Retention is the bucket's lock and lifecycle rule: nothing here deletes.
+  backup:
+    image: ${IMAGE_REPO}/postgres:${VERSION}
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ["/usr/local/bin/backup-loop.sh"]
+    environment:
+      <<: *walg
+      PGHOST: postgres
+      PGUSER: encomendo_backup
+      PGPASSWORD: ${ENCOMENDO_BACKUP_PASSWORD}
+    secrets:
+      - walg_key
+    volumes:
+      - postgres-data:/var/lib/postgresql/data:ro
+      - backup-state:/var/lib/backup
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   redis:
     image: redis:7-alpine
@@ -174,8 +221,16 @@ networks:
         - subnet: fd00:30::/64
           ip_range: fd00:30::8000/113
 
+# The key is a file on the host (README, "Backups"), mounted at
+# /run/secrets/walg_key for postgres and backup only. The user the containers
+# run as (uid 999) must be able to read it.
+secrets:
+  walg_key:
+    file: ${WALG_KEY_FILE:?set WALG_KEY_FILE to the path of the WAL-G key file on the host}
+
 volumes:
   postgres-data:
+  backup-state:
   redis-data:
   caddy-data:
   caddy-config:
