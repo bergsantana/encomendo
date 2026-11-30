@@ -28,8 +28,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
-| 8 | Hardening | 0 | 10 | Not started |
-|   | **All milestones** | **107** | **128** | **about 84%** (83.6%) |
+| 8 | Hardening | 0 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
+|   | **All milestones** | **107** | **133** | **about 80%** (80.5%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -325,16 +325,35 @@ Plan: `docs/plans/m7-store-page.md` (steps 7.1–7.21), code design `docs/plans/
 
 ## Milestone 8 — Hardening
 
-- [ ] Redis rate limits per IP and per user on every public route
-- [ ] Outbox relay in `cmd/worker`, built with its first event handler (moved from milestone 6 on 2026-11-28: no milestone 6 feature reads an event, ADR 0032)
-- [ ] Audit log views for the owner (desktop and phone)
-- [ ] API e2e suite: sign up → tenant → workflow → items and kit → order on the store page → deposit → purchases → receive → assemble → delivery or pickup (`test/e2e`)
-- [ ] Playwright suites for the main admin and store flows against docker compose
-- [ ] Playwright flows at phone size for the order and receiving screens, and a smoke test of the Android shell
-- [ ] Nightly mutation testing on `internal/domain`
-- [ ] Load test of store page reads
-- [ ] Backup and restore drill, written up in `docs/`
-- [ ] Store names sort the way Portuguese sorts them: a pt-BR collation in the repository and the fake, and the order stated in the port contract suite (milestone 2 kept byte order: "Água" after "Zebra"; decided by the user on 2026-11-26)
+Goal: every public route limited, events relayed, the store's changes visible to its managers, the whole product proven end to end on every client, data that survives losing the host, and names that sort the way Portuguese sorts them. Milestone 7's leftovers ("M7.5", answered 2026-11-29) are folded in.
+
+Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m8-code-design.md`. Decisions: ADR 0034 (amends ADR 0021's rate limits).
+
+### Backend
+
+- [ ] Redis rate limits per IP and per user on every public route: per-user read and write ceilings on admin and `/me`, a per-IP ceiling on every route without a rule, the `store-photo` rule, and a test that fails on a route with no rule (step 8.12)
+- [ ] Outbox relay in `cmd/worker`, built with its first event handler: the staff email on a store page order, with each member's "Avisos por e-mail" switch in Minha conta (moved from milestone 6 on 2026-11-28, ADR 0032; steps 8.5, 8.6, 8.9, 8.11, 8.14)
+- [ ] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11)
+- [ ] The sinal, or the owner's release, moves an order waiting for it to the next status of its own list, recorded as the system's (M7.5; steps 8.2, 8.6, 8.14, 8.15)
+- [ ] Staff emails are ASCII only, like clients' (M7.5; step 8.3)
+- [ ] Client account deletion: "Excluir minha conta" unlinks every store's orders and customers, keeps the stores' records and the tracking links, and ends every session (steps 8.5, 8.8, 8.13, 8.15)
+- [ ] Store names sort the way Portuguese sorts them: a pt-BR collation in the repository and the fake, and the order stated in the port contract suite (milestone 2 kept byte order: "Água" after "Zebra"; decided by the user on 2026-11-26). Extended to every name-sorted list on 2026-11-29 (steps 8.5, 8.10)
+
+### Web: admin and store app, desktop and phone
+
+- [ ] Audit log views for the Dono and the Admin, costs for the Dono only (desktop and phone) (Atividade; steps 8.4, 8.5, 8.7, 8.13, 8.14)
+- [ ] The swap sheet says "Com esta troca o kit perde o desconto e passa a custar R$ …", with no article or niche word (M7.5; step 8.15)
+
+### Tests and delivery
+
+- [ ] API e2e suite: sign up → tenant → workflow → items and kit → order on the store page → deposit → purchases → receive → assemble → delivery or pickup (`test/e2e`) (step 8.16)
+- [ ] Playwright suites for the main admin and store flows against docker compose, in CI (steps 8.18, 8.23)
+- [ ] Playwright flows at phone size for the order and receiving screens, and a smoke test of the Android shell (steps 8.22, 8.23)
+- [ ] Nightly mutation testing on `internal/domain` (step 8.19)
+- [ ] Load test of store page reads (and of Compras for a busy store, ADR 0031) (step 8.20)
+- [ ] Backup and restore drill, written up in `docs/` (step 8.21)
+
+**Also in M8, ticking earlier boxes:** step 8.24 walks M3.5 to M8 through the Android shell on the user's phone, and step 8.17 opens `feat/m7-deploy-ci` for the user's approval.
 
 ---
 
@@ -351,7 +370,7 @@ These are checked in every milestone. Use them to spot a layer that is falling b
 | Web types generated from OpenAPI | Working (`make api-types`, checked in `web.yml`) |
 | Management on every device: each admin screen at desktop and phone size, opened by the Android shell (ADR 0029) | Hoje, Equipe and Catálogo on desktop; their phone layouts and the shell are milestone 3.5. The native app (`mobile/`) is frozen with Hoje, Equipe and Catálogo built |
 | Client visibility (no suppliers, costs, margins, "Pode atrasar" for clients) | The milestone 3 tests: public view types carry no cost or margin, the RLS staff-only case reads zero rows in a store page scope, and costs reach the owner only. The store page routes and their end-to-end test land in milestone 7 |
-| ADRs | 0001–0033 written |
+| ADRs | 0001–0034 written |
 
 ## Order of migrations
 
@@ -404,6 +423,7 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-25 | The Android management menu is a navigation drawer, its entries in the web's order and filtered by permission; a screen whose permission goes leaves for Hoje | ADR 0020 |
 | 2026-11-26 | v1 scope for milestones 3–7: payments by hand, preset workflows only, Vite SPA with server-set meta tags, subdomains only, per-kit swap discount, R2 photos, Cloudflare DNS-01, Google sign-in in M7 | ADR 0023 |
 | 2026-11-28 | Milestone 6: stock reserved at release, per item and the options marked "Separa o estoque", a short item bought whole; restock lines in Compras; the board drives in-house items through the store's stage list; capacity in units per week as a tenant setting, the forecast computed on read; the daily check writes history only; the outbox relay moved to milestone 8 | ADR 0032 |
+| 2026-11-29 | Milestone 8 (with M7.5 folded in): the sinal and the owner's release move a waiting order to the first status after `awaiting_deposit`; the outbox relay runs store by store in the system scope with backoff and `failed_at`, old events marked published; its first handler emails opted-in staff about store page orders, with no client data; a read-only `audit` context with a field catalogue and cost fields for the owner only, `audit:read` for Dono and Admin, new triggers on internal tables, 12-month retention; per-user and per-IP rate-limit ceilings with a route coverage test; the ICU collation `encomendo_ptbr` on every name list; client account deletion through a store function; WAL-G backups to a separate encrypted R2 bucket; k6, gremlins and a CI emulator; every workflow edit approved by the user | ADR 0034 |
 | 2026-11-28 | Milestone 7: store page orders through the one order write path, always waiting for the sinal; the store page scope marked in the database (`app.store`) and fenced from every table outside an allow-list, guarded by `authz.RequireStore`; order tables take only a brand-new store order from it, customers and payments staff-only; `SECURITY DEFINER` store functions owned by the `NOLOGIN` role `encomendo_store_fn` (slug, customer by phone, stock yes or no, started units, order by token, claim, unlink) and a trigger on `client_account_id`; the sourcing snapshot at the first staff save; client reads only through three column-restricted views; email code and Google (on `conta` only) client sign-in with a `__Secure-` cookie on the base domain; photos by a 302 to a signed URL; meta tags by nginx SSI; templates as a seeded table; PIX key, palette, publish switch and store information on `storefronts` | ADR 0033 |
 | 2026-11-26 | Milestone 3: internal tables staff-only in RLS, item costs in their own table; stores create categories and fields; options are choices with extra price and days; photos by signed URL to R2, MinIO in dev and tests | ADR 0024 |
 | 2026-11-26 | Milestone 3 plan: costs and margins owner-only (`identity.SeesCosts`), `catalog:read` for every role, cost per supplier item, catalog writes item sourcing (no cycle with `supplier`), `items.ready_days` for the store page, owner-picked swap alternatives, attributes as value lists, archive only, suppliers created inside the item form | ADR 0025 |
