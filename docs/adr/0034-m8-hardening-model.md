@@ -62,12 +62,18 @@ This is where things stand:
   - So only the system scope reads, changes or deletes events. The M7 store fence keeps the store page scope out as well.
 - **`last_error`** holds the error's kind and a fixed text, never an email address or the payload.
 - **No separate worker role (considered, declined).** The API and the worker share `encomendo_app`, so an SQL injection in the API could set `app.system` and reach the relay's rights. But the same injection could already set `app.tenant_id` to another store, which is worse. A worker-only login role would add a production step and protect little. Revisit this if the API ever stops sharing the role's tenant powers.
-- **A batch** is claimed with `FOR UPDATE SKIP LOCKED`, so two workers never handle the same event, and handled in its own transaction.
+- **A batch** of 10 events is claimed with `FOR UPDATE SKIP LOCKED` in one short transaction that leases them: their `next_attempt_at` moves ahead by the lease, and their `attempts` grow by one.
+  - The lease (about 17 minutes) is longer than the batch's worst case, 10 hand-overs of at most a minute and 10 marks of at most 10 seconds, so two workers never handle the same event. A worker that dies leaves the events due again when the lease ends.
+  - The claim counts the attempt, so an event that kills the worker before it is marked still runs out of attempts. Once past 10, it is set failed without running.
+  - Each handler then runs outside any transaction, within a minute, and a panic counts as an ordinary failure. Each event is marked in a transaction of its own, which outlives a shutdown by up to 10 seconds. So a slow mail server holds no lock or connection, a panicking event never wedges the outbox, and a later failure never sends an earlier event again.
 - **Delivery is at least once.**
   - A handler that succeeds marks the event published.
   - A failure adds an attempt and sets `next_attempt_at` with exponential backoff (1 minute doubling, at most 1 hour).
   - After 10 attempts the event is set `failed_at`, logged as an error and left for a person to look at.
   - A crash between sending and marking can send an email twice. That is accepted.
+  - The store page order email tries every recipient. It fails, to be retried, when none went out or when the handler's minute ran out. A retry emails everyone again, so a member whose message alone fails misses that one notice.
+  - A known limit: with a mail server so slow that each message takes its whole 10 seconds, a store with more than about 6 opted-in members never gets through the minute, and the last members miss the notice after 10 attempts. A per-recipient sent marker fixes it if teams grow that large.
+- **A round** drains at most 25 batches per store, and a batch with a failed hand-over ends that store's round, so a mail server that is down costs each round one batch per store and the daily check is not held up for hours.
 - **An event name with no handler** is marked published at once, so the queue never fills with events nobody reads.
 - **The migration marks every existing event published.** They had no consumer when they were written, so relaying them now would email staff about orders that may be weeks old.
 - The relay polls every `OUTBOX_INTERVAL` (default 30 s), apart from the daily check's `WORKER_INTERVAL`.
@@ -127,7 +133,8 @@ This is where things stand:
 
 | Rule | Keyed on | Limit | Window | Where |
 | --- | --- | --- | --- | --- |
-| `api-ip` | IP | 300 | 10 minutes | every `/api/v1/admin`, `/api/v1/me` and `/auth/switch-tenant` route: counts only requests whose token authn refuses |
+| `api-ip` | IP | 300 | 10 minutes | every `/api/v1/admin` and `/api/v1/me` route: counts only requests whose token authn refuses (a genuine but expired token is never counted) |
+| `switch-tenant` | IP | 300 | 10 minutes | `POST /auth/switch-tenant`, every request (it has no bearer, and its own rule so a flood of junk tokens at the admin routes can't block "Trocar de loja") |
 | `health` | IP | 120 | 1 minute | `GET /healthz`, `GET /readyz` (`/readyz` is proxied publicly by nginx and pings Postgres and Redis) |
 | `admin-read` | user | 600 | 1 minute | every admin `GET`, after authn |
 | `admin-write` | user | 120 | 1 minute | every other admin method, after authn |
@@ -136,7 +143,9 @@ This is where things stand:
 | `store-photo` | IP | 3000 | 10 minutes | `GET /api/v1/store/photos/{photoId}`, in place of `store-page` (M7.5) |
 
 - **The per-user ceilings run in a middleware after authn,** not in the handlers. A ceiling is the same for every route, unlike ADR 0021's per-email caps. The specific per-user caps in handlers (photo uploads, invitations, new stores) stay as they are and count as well.
-- **`api-ip` counts only failed authentication.** Authenticated traffic is limited only by its principal. A per-IP ceiling on every request would let any website a staff member opens, with no-cors requests, or a stranger behind the same carrier NAT, lock a whole shop out of the admin for ten minutes. A request with no token or a bad one spends the IP's budget, and past it gets `429` before authn runs again.
+- **`api-ip` counts only failed authentication.** Authenticated traffic is limited only by its principal. A per-IP ceiling on every request would let any website a staff member opens, with no-cors requests, or a stranger behind the same carrier NAT, lock a whole shop out of the admin for ten minutes. A request with no token or a bad one spends the IP's budget, and past it gets `429` instead of `401`.
+  - **Authn still runs on every request, including those past the limit.** The `Limiter` can only count, not peek, so the middleware runs authn first and counts only if authn refuses. Each request past the limit costs one signature check (bounded by `MaxTokenLength`, 2048 bytes). It is also what lets a valid token through while a stranger has spent the IP's budget.
+  - **A genuine but expired token is the exception:** one whose signature, `typ`, `kid`, issuer, audience and claims all verify, and whose only fault is a passed `exp`. It is never counted and always gets its `401`, never a `429`. The web client refreshes only after a `401`, and an access token lives 15 minutes, so a `429` would end every session on an IP whose budget a stranger spent. The verifier proves "genuine" by verifying the token again at a moment inside its own lifetime (`appidentity.ErrAccessTokenExpired`), so a forged token with a past `exp` never gets the exception. The exemption covers tokens expired for up to 24 hours (`auth.ExpiredTokenWindow`), so a tab left open overnight still refreshes; an older token is an ordinary, counted refusal, since a free account could otherwise keep one for ever. A client can tell a genuine expired token from a forged one only once the IP's budget is spent (401 against 429), which grants nothing: the answer reveals nothing about a token the client does not already hold. A 503 from an unreadable denylist is not counted either.
 - **On `/me` writes, the origin check runs before any limit,** as on `/auth`, so a cross-site page can't spend a client's budget.
 - **Exempt:** `POST /auth/logout` and `POST /auth/client/logout`, because a logout must always work.
 - **Every route registers through one recording builder,** and the mux is unexported. The router test checks the recorded table against the paths in `openapi.yaml` too, and proves each rule with a limiter that refuses.
@@ -157,15 +166,19 @@ This is where things stand:
 
 ### Client account deletion
 
-- `DELETE /api/v1/me` first revokes every refresh family of the account through the existing revoke, which denylists their recent access tokens, so other devices end too. Then it calls `client_delete_account()`.
-- **`client_delete_account()`** is a `SECURITY DEFINER` function owned by `encomendo_store_fn`:
+- `DELETE /api/v1/me` first revokes every refresh family of the account through the existing revoke, which denylists their recent access tokens, so other devices end too. Then, in the same transaction, the repository:
+  - calls `client_unlink_own_orders()`;
+  - deletes the account's login codes (by its identities' emails) with `encomendo_app`'s own grants of 0002;
+  - deletes the account. The cascade removes the identities, families and tokens.
+- **`client_unlink_own_orders()`** is a `SECURITY DEFINER` function owned by `encomendo_store_fn`, the one role the 0021 guard trigger lets change `orders.client_account_id`:
   - **It takes no parameter.** It acts on `current_client_account_id()`, and raises unless the scope is a client's: no user, no store page and no system flag.
-  - **It is declared `SET app.tenant_id = ''`,** so Postgres restores the caller's tenant on every exit, errors included. No hand-written restore can be skipped.
-  - **It locks the account row first,** so a claim at the same moment waits.
-  - **It collects the stores** of the account's linked orders (`array_agg(DISTINCT tenant_id)`) before it changes any setting.
-  - **For each store,** it sets that store's tenant for the function's run, clears `client_account_id` on the store's orders (the guard trigger and the audit rows hold), and adds the history entry "O cliente excluiu a conta".
-  - **Then it deletes** the account's login codes (by its identities' emails) and the account. The cascade removes the identities, families and tokens.
-  - `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data.
+  - **It collects the stores** of the account's linked orders (`array_agg(DISTINCT tenant_id)`) while the client read policy still applies, before it changes any setting.
+  - **For each store,** it sets that store's tenant, clears `client_account_id` on the store's orders (the guard trigger and the audit rows hold), and adds the history entry "O cliente excluiu a conta" (kind `client_deleted`).
+  - **It is declared `SET app.tenant_id = ''`,** so Postgres puts the caller's value back on every exit, an error or a later early `RETURN` included. Attaching a custom setting to a function needs a one-time `GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner`, given by the superuser in `deploy/postgres/database.sqlinc`.
+  - **No lock is taken.** A claim that links another order meanwhile makes the account's `DELETE` cascade into the guard trigger, and the whole transaction fails safely; the client tries again.
+  - **Its only new grant** is `INSERT` on `order_status_history`. It already held `SELECT` and `UPDATE (client_account_id)` on `orders`.
+- **The client origin check exempts a bodyless `DELETE` from the Content-Type rule:** one with no body and no Content-Type header. The request has no body, so the web client sends no Content-Type, and a browser preflights a `DELETE` whatever its headers, which is all the rule forces on a `POST`. The Origin check still applies.
+- `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data. The stores' audit rows of the unlinked orders keep the account's id in `old_row` until the 12-month purge.
 - **`customers.client_account_id` is not touched.** Nothing ever writes it, so there is nothing to clear, and reaching it would open customers outside the store scope.
 - **The orders and the store's customer rows stay.** They are the store's records of a sale.
 - **Tracking links keep working.** Unlinking by a store rotates the link because the store took the order from someone. Here the client leaves on their own, and the link in their messages is still theirs.

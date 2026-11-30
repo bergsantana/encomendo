@@ -281,14 +281,18 @@ func TestAuditLog_NoUserScopeWritesButCannotRead(t *testing.T) {
 	}
 }
 
-// TestAuditLogPolicies pins the pair 0010 gives audit_log: inserts checked
-// against the tenant alone, reads needing a staff user too, nothing else.
+// TestAuditLogPolicies pins the pair 0010 gives audit_log (inserts checked
+// against the tenant alone, reads needing a staff user too) and the
+// worker's purge of 0023: only a system scope, only rows past 12 months.
 func TestAuditLogPolicies(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
 	got := tableNames(t, db, `SELECT policyname || ' ' || cmd || ' ' || coalesce(qual, '-') || ' ' || coalesce(with_check, '-')
 		FROM pg_policies WHERE schemaname = 'public' AND tablename = 'audit_log' AND permissive = 'PERMISSIVE'`)
+	const purge = "((tenant_id = current_tenant_id()) AND current_is_system() AND (at < (now() - '1 year'::interval)))"
 	want := []string{
+		"audit_purge DELETE " + purge + " -",
+		"audit_purge_read SELECT " + purge + " -",
 		"audit_write INSERT - (tenant_id = current_tenant_id())",
 		"staff_read SELECT " + staffOnlyQual + " -",
 	}

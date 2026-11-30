@@ -8,17 +8,71 @@ import (
 	"testing"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
 func me(t *testing.T, uc *clientUseCases) *handler.Me {
 	t.Helper()
-	h, err := handler.NewMe(handler.MeDeps{UseCases: uc, Log: slog.New(slog.DiscardHandler)})
+	cookie, err := handler.NewClientCookie("encomendo.com.br", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := handler.NewMe(handler.MeDeps{UseCases: uc, Cookie: cookie, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// Excluir minha conta takes the jti from the verified token's context, ends
+// with 204 and clears the cookie as logout does (ADR 0034).
+func TestMe_DeleteAccount(t *testing.T) {
+	t.Parallel()
+
+	jti := mustID("01936d1e-8b5a-7c2e-9f3a-0000000000a1")
+	uc := &clientUseCases{}
+	r := httptest.NewRequest(http.MethodDelete, "/api/v1/me", strings.NewReader(`{"jti":"01936d1e-8b5a-7c2e-9f3a-0000000000ff"}`))
+	r = r.WithContext(middleware.WithAccessJTI(r.Context(), jti))
+	rec := httptest.NewRecorder()
+	me(t, uc).DeleteAccount(rec, r)
+	checkContract(t, r, rec)
+	wantNoStore(t, rec)
+	if got, _ := uc.got.([]any); rec.Code != http.StatusNoContent || len(got) != 1 || got[0] != jti {
+		t.Errorf("%d, deleted with %v, want the token's jti and not the body's", rec.Code, uc.got)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body = %q, want none", rec.Body.String())
+	}
+	if c := sessionCookie(t, rec); c.MaxAge >= 0 || c.Value != "" || c.Domain != "encomendo.com.br" || c.Path != "/auth/client" ||
+		!c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Name != handler.SecureClientCookie {
+		t.Errorf("cleared cookie = %+v", c)
+	}
+}
+
+func TestMe_DeleteAccount_RefusalsKeepTheCookie(t *testing.T) {
+	t.Parallel()
+
+	jti := mustID("01936d1e-8b5a-7c2e-9f3a-0000000000a1")
+	for name, c := range map[string]struct {
+		ctx  func(*http.Request) *http.Request
+		err  error
+		want int
+	}{
+		"no verified token":    {func(r *http.Request) *http.Request { return r }, nil, http.StatusUnauthorized},
+		"the account is gone":  {func(r *http.Request) *http.Request { return r.WithContext(middleware.WithAccessJTI(r.Context(), jti)) }, shared.ErrUnauthenticated, http.StatusUnauthorized},
+		"a store failure":      {func(r *http.Request) *http.Request { return r.WithContext(middleware.WithAccessJTI(r.Context(), jti)) }, shared.ErrUnavailable, http.StatusServiceUnavailable},
+		"not a client account": {func(r *http.Request) *http.Request { return r.WithContext(middleware.WithAccessJTI(r.Context(), jti)) }, shared.ErrForbidden, http.StatusForbidden},
+	} {
+		r := c.ctx(httptest.NewRequest(http.MethodDelete, "/api/v1/me", nil))
+		rec := httptest.NewRecorder()
+		me(t, &clientUseCases{err: c.err}).DeleteAccount(rec, r)
+		checkContract(t, r, rec)
+		if rec.Code != c.want || rec.Header().Values("Set-Cookie") != nil {
+			t.Errorf("%s: %d, cookie %v, want %d and the cookie kept", name, rec.Code, rec.Header().Values("Set-Cookie"), c.want)
+		}
+	}
 }
 
 func profileView() appidentity.ClientProfileView {

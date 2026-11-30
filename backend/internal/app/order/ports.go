@@ -49,6 +49,12 @@ type Repository interface {
 	// ByID returns the stored order, or ErrNotFound. Outside a staff scope
 	// the staff-only sourcing comes back empty.
 	ByID(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (order.Record, error)
+	// ByIDs returns the stored orders of ids that the store has, each once,
+	// in the order ids first name them, in one read: a screen that needs
+	// hundreds of orders never loads them one by one. An id the store does
+	// not have is left out, not an error; the caller counts. Like ByID,
+	// outside a staff scope the staff-only sourcing comes back empty.
+	ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.OrderID) ([]order.Record, error)
 	// AddMessage records a wa.me message made for an order. Its text never
 	// holds a tracking link (ADR 0030, Amendments).
 	AddMessage(ctx context.Context, m Message) error

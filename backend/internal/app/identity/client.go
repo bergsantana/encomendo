@@ -226,6 +226,50 @@ func (c *ClientService) ClientProfile(ctx context.Context) (ClientProfileView, e
 	return r.view(), nil
 }
 
+// DeleteClientAccount ("Excluir minha conta") deletes the calling client
+// account (ADR 0034). In one transaction it revokes every refresh family
+// of the account, so every device's session ends, then deletes the
+// account: its orders are unlinked in every store, which keeps them and
+// its customer records, and its tracking links keep working. After commit
+// it denylists the recent access tokens of those families and accessJTI,
+// the caller's own, on a context the request's end does not cancel. A
+// failure leaves the families and the account as they were. It returns
+// what ClientProfile refuses, shared.ErrUnauthenticated for an account
+// that is already gone, and store failures.
+func (c *ClientService) DeleteClientAccount(ctx context.Context, accessJTI shared.ID) error {
+	p, err := authz.RequireClient(ctx)
+	if err != nil {
+		return err
+	}
+	now := c.base.clock.Now()
+	var jtis []shared.ID
+	err = c.base.tx.WithinTx(ctx, func(ctx context.Context) error {
+		revoked, err := c.base.refresh.RevokeClientFamilies(ctx, p.ClientAccountID(), now, now.Add(-identity.DenylistWindow))
+		if err != nil {
+			return fmt.Errorf("revoke client families: %w", err)
+		}
+		jtis = revoked
+		err = c.accounts.Delete(ctx, p.ClientAccountID())
+		if errors.Is(err, shared.ErrNotFound) {
+			return fmt.Errorf("client account %v gone: %w", p.ClientAccountID(), shared.ErrUnauthenticated)
+		}
+		if err != nil {
+			return fmt.Errorf("delete client account: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !accessJTI.IsZero() {
+		jtis = append(jtis, accessJTI)
+	}
+	dctx, cancel := detached(ctx)
+	defer cancel()
+	c.base.deny(dctx, jtis, now)
+	return nil
+}
+
 // RenameClient sets the caller's name ("Seu nome"; blank clears it) on the
 // account at version (PUT /api/v1/me). It returns what ClientProfile
 // refuses, a ValidationError on "name", and shared.ErrVersionConflict when

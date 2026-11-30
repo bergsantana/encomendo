@@ -93,7 +93,8 @@ var errNotSelf = fmt.Errorf("client route called from another origin: %w", share
 //     all one site;
 //   - Sec-Fetch-Site same-origin, when sent;
 //   - then exactly one Content-Type, application/json, as CrossOrigin
-//     checks it.
+//     checks it, except on a DELETE (Excluir minha conta), which has no
+//     body and which browsers always preflight.
 //
 // Each refusal is 403 forbidden, or 400 invalid for the Content-Type, as a
 // closed StoreProblem. The reason goes to the debug log, never the header
@@ -118,7 +119,7 @@ func selfOrigin(hosts StoreHosts, contaOnly bool, log *slog.Logger) Middleware {
 				respond.StoreError(w, r, log, errNotSelf)
 				return
 			}
-			if !jsonBody(r.Header) {
+			if !bodylessDelete(r) && !jsonBody(r.Header) {
 				respond.StoreError(w, r, log, shared.NewValidationError(shared.FieldError{
 					Field: "Content-Type", Message: "Envie o corpo em JSON (application/json).",
 				}))
@@ -161,6 +162,15 @@ func selfOriginReason(r *http.Request, hosts StoreHosts, contaOnly bool) string 
 
 // jsonBody reports whether h has exactly one Content-Type, and it is
 // application/json.
+// bodylessDelete reports whether r is a DELETE with no body and no
+// Content-Type, which the Content-Type rule lets through: the web client
+// sends no Content-Type without a body, and browsers preflight a DELETE
+// anyway, which is all the rule forces on a POST (ADR 0034). A DELETE that
+// carries a body, or names its type, is checked like any write.
+func bodylessDelete(r *http.Request) bool {
+	return r.Method == http.MethodDelete && r.ContentLength == 0 && len(r.Header.Values("Content-Type")) == 0
+}
+
 func jsonBody(h http.Header) bool {
 	types := h.Values("Content-Type")
 	if len(types) != 1 {

@@ -35,7 +35,7 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 	for _, l := range f.Lines {
 		writeLine(&b, l)
 	}
-	fmt.Fprintf(&b, "\nTotal %s\nSinal para confirmar %s\n", formatMoney(f.Total), formatMoney(f.Deposit))
+	fmt.Fprintf(&b, "\nTotal %s\nSinal para confirmar %s\n", f.Total.PtBR(), f.Deposit.PtBR())
 	if f.Pix != nil {
 		fmt.Fprintf(&b, "\nChave PIX (%s): %s\n", pixKindLabel(f.Pix.Kind), f.Pix.Key)
 		if f.Pix.Receiver != "" {
@@ -74,7 +74,7 @@ func writeLine(b *strings.Builder, l apporder.StoreQuoteLine) {
 func receiptText(number string, deposit shared.Money, hasPix bool) string {
 	text := fmt.Sprintf("Olá! Fiz o pedido %s pela página da loja.", number)
 	if hasPix {
-		text += fmt.Sprintf(" Segue o comprovante do sinal de %s.", formatMoney(deposit))
+		text += fmt.Sprintf(" Segue o comprovante do sinal de %s.", deposit.PtBR())
 	}
 	return text
 }
@@ -108,29 +108,6 @@ func pixKindLabel(k portal.PixKind) string {
 // oneLine replaces line breaks and tabs by spaces.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-// formatMoney writes an amount the Brazilian way: "R$ 1.234,56". Another
-// currency keeps its code in front.
-func formatMoney(m shared.Money) string {
-	cents := m.Cents()
-	sign := ""
-	if cents < 0 {
-		sign, cents = "-", -cents
-	}
-	whole := fmt.Sprintf("%d", cents/100)
-	var b strings.Builder
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			b.WriteByte('.')
-		}
-		b.WriteRune(r)
-	}
-	symbol := m.Currency()
-	if symbol == "BRL" {
-		symbol = "R$"
-	}
-	return fmt.Sprintf("%s%s %s,%02d", sign, symbol, b.String(), cents%100)
 }
 
 // formatDate writes a day as "dd/mm/aaaa".

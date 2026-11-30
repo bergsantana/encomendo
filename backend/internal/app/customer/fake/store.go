@@ -228,9 +228,9 @@ func matches(r customer.Record, f appcustomer.ListFilter) bool {
 	return digits != "" && strings.Contains(r.Phone, digits)
 }
 
-// compare orders customers by lower-cased name, then id.
+// compare orders customers by name in pt-BR order, then id.
 func compare(a, b customer.Record) int {
-	return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID.String(), b.ID.String()))
+	return cmp.Or(appshared.ComparePtBR(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
 }
 
 // pageOf cuts one page from rows, which are sorted by compare, and issues

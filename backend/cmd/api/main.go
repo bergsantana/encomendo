@@ -26,6 +26,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/storage"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
+	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appclientarea "github.com/bergsantana/encomendo/backend/internal/app/clientarea"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
@@ -123,6 +124,7 @@ type services struct {
 	portal     *apportal.Service
 	storefront *appstorefront.Service
 	clientarea *appclientarea.Service
+	audit      *appaudit.Service
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -234,6 +236,12 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	if orderH.Production, err = handler.NewProduction(handler.ProductionDeps{UseCases: svc.production, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
+	if orderH.Audit, err = handler.NewAudit(handler.AuditDeps{UseCases: svc.audit, Log: log}); err != nil {
+		return apihttp.Handlers{}, err
+	}
+	if orderH.Membership, err = handler.NewMembership(handler.MembershipDeps{UseCases: svc.tenancy, Log: log}); err != nil {
+		return apihttp.Handlers{}, err
+	}
 	if orderH.ClientAuth, orderH.Me, err = buildClientHandlers(cfg, log, svc); err != nil {
 		return apihttp.Handlers{}, err
 	}
@@ -282,7 +290,7 @@ func buildClientHandlers(cfg config.Config, log *slog.Logger, svc services) (*ha
 	if err != nil {
 		return nil, nil, err
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: svc.clients, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: svc.clients, Cookie: cookie, Log: log})
 	return clientAuth, me, err
 }
 
@@ -334,12 +342,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	base := basePorts{tx: tx, ids: ids, cache: redis.NewCache(w.cache, log), clock: clock, secrets: secrets}
 	users := postgres.NewUsers()
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, base.cache)
-	tenancyDeps := apptenancy.Deps{
-		Tenants: postgres.NewTenants(), Members: postgres.NewMembers(), Invitations: postgres.NewInvitations(),
-		Users: inproc.NewTenancyUsers(appidentity.NewDirectory(users)), Workflows: inproc.NewTenancyWorkflows(workflows),
-		Mailer: w.mail, Tx: tx, Clock: clock, IDs: ids, Secrets: secrets, Events: postgres.NewOutbox(),
-		Slugs: slugPolicy(cfg),
-	}
+	tenancyDeps := buildTenancyDeps(cfg, w, base, users, workflows)
 	lookup := apptenancy.NewLookup(tenancyDeps)
 	identityDeps := appidentity.Deps{
 		Users: users, Refresh: postgres.NewRefreshTokens(), ResetCodes: postgres.NewResetCodes(),
@@ -375,10 +378,17 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	if err != nil {
 		return services{}, err
 	}
+	audit, err := buildAudit(cfg, base, auditContexts{
+		users: users, tenancy: tenancySvc, orders: orders, catalog: catalog, suppliers: suppliers,
+		customers: customers, purchasing: purchasing, inventory: inventory,
+	})
+	if err != nil {
+		return services{}, err
+	}
 	return services{
 		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
-		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos,
+		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
 	}, nil
 }
 
@@ -611,5 +621,49 @@ func newPhotoStore(c config.Storage, log *slog.Logger) (*storage.S3, error) {
 func closeAndLog(log *slog.Logger, name string, closeFn func() error) {
 	if err := closeFn(); err != nil {
 		log.Error("close failed", "resource", name, "err", err)
+	}
+}
+
+// auditContexts are what Atividade da loja reads: the account directory for
+// names, and each context's own read use case for labels (ADR 0034).
+type auditContexts struct {
+	users      *postgres.Users
+	tenancy    *apptenancy.Service
+	orders     *apporder.Service
+	catalog    *appcatalog.Service
+	suppliers  *appsupplier.Service
+	customers  *appcustomer.Service
+	purchasing *apppurchasing.Service
+	inventory  *appinventory.Service
+}
+
+// buildAudit wires app/audit. Its cursor and entry-id key is derived from the
+// reset-code key, so no new secret is configured (ADR 0021, ADR 0034).
+func buildAudit(cfg config.Config, base basePorts, c auditContexts) (*appaudit.Service, error) {
+	key, err := appaudit.DeriveKey(cfg.Auth.ResetCodeKey)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := inproc.NewAuditLabels(inproc.AuditLabelSources{
+		Orders: c.orders, Catalog: c.catalog, Suppliers: c.suppliers, Customers: c.customers,
+		Purchasing: c.purchasing, Stock: c.inventory,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return appaudit.NewService(
+		postgres.NewAuditRows(), inproc.NewAuditNames(inproc.NewTenancyUsers(appidentity.NewDirectory(c.users))), labels, inproc.NewAuditStoreZone(c.tenancy),
+		base.tx, base.clock, key)
+}
+
+// buildTenancyDeps are the ports of the tenancy service. The members' email
+// switch is stored through the same repository as the memberships (ADR 0034).
+func buildTenancyDeps(cfg config.Config, w wiring, base basePorts, users *postgres.Users, workflows *appworkflow.Service) apptenancy.Deps {
+	return apptenancy.Deps{
+		Tenants: postgres.NewTenants(), Members: postgres.NewMembers(), Invitations: postgres.NewInvitations(),
+		Users: inproc.NewTenancyUsers(appidentity.NewDirectory(users)), Notices: postgres.NewMembers(),
+		Workflows: inproc.NewTenancyWorkflows(workflows),
+		Mailer:    w.mail, Tx: base.tx, Clock: base.clock, IDs: base.ids, Secrets: base.secrets, Events: postgres.NewOutbox(),
+		Slugs: slugPolicy(cfg),
 	}
 }

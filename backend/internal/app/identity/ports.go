@@ -108,6 +108,10 @@ type RefreshTokens interface {
 	// user: it locks them all FOR UPDATE first, then revokes them and reads
 	// the jtis in later statements, for the same reason.
 	RevokeUserFamilies(ctx context.Context, user shared.UserID, at, issuedSince time.Time) ([]shared.ID, error)
+	// RevokeClientFamilies does the same for every family of the client
+	// account: locked first, then revoked, then the jtis read in a later
+	// statement. It never touches a staff family.
+	RevokeClientFamilies(ctx context.Context, account shared.ClientAccountID, at, issuedSince time.Time) ([]shared.ID, error)
 }
 
 // ResetCodes stores password reset codes (ADR 0011).
@@ -150,6 +154,16 @@ type AccessClaims struct {
 	IssuedAt  time.Time
 	ExpiresAt time.Time
 }
+
+// ErrAccessTokenExpired means a genuine access token, one whose signature,
+// typ, kid, issuer, audience and claims all verify, whose only fault is that
+// its expiry has passed. A verifier returns it joined with its own
+// invalid-token error, so it is still a 401 (it matches
+// shared.ErrUnauthenticated), and the authn middleware reads it to keep an
+// expired token out of the per-IP count: the web client refreshes only after
+// a 401, so a 429 here would end a live session (ADR 0034). A forged,
+// malformed or wrong-audience token never matches it.
+var ErrAccessTokenExpired = fmt.Errorf("identity: access token expired: %w", shared.ErrUnauthenticated)
 
 // ErrIncompleteAccessClaims means claims an issuer must refuse to sign: no
 // principal, a principal of neither the backoffice nor the client audience
@@ -282,6 +296,7 @@ type ClientUseCases interface {
 	LogoutClient(ctx context.Context, refresh string) error
 	ClientProfile(ctx context.Context) (ClientProfileView, error)
 	RenameClient(ctx context.Context, name string, version int) (ClientProfileView, error)
+	DeleteClientAccount(ctx context.Context, accessJTI shared.ID) error
 }
 
 // ClientAccounts stores client accounts and their identities
@@ -310,6 +325,13 @@ type ClientAccounts interface {
 	// a.Version(), and stores the next version. It returns
 	// shared.ErrVersionConflict otherwise.
 	Update(ctx context.Context, a *identity.ClientAccount) error
+	// Delete removes the account id, in that account's own client scope:
+	// it unlinks the account's orders in every store (each gets "O cliente
+	// excluiu a conta"; the stores keep their orders and customers), then
+	// deletes the account's login codes and the account, whose identities,
+	// refresh families and tokens go with it (0025, ADR 0034). It returns
+	// shared.ErrNotFound for an account that is gone.
+	Delete(ctx context.Context, id shared.ClientAccountID) error
 }
 
 // LoginCodes stores client sign-in codes (client_login_codes) and the wrong

@@ -14,7 +14,8 @@ import (
 // names per store ignoring case, optimistic updates, the in-use refusal,
 // rollback and tenant isolation.
 func RunCategoriesContract(t *testing.T, newHarness func(t *testing.T) Harness) {
-	t.Run("categories list by position, then lower(name)", func(t *testing.T) { categoriesOrder(t, newHarness(t)) })
+	t.Run("categories list by position, then name", func(t *testing.T) { categoriesOrder(t, newHarness(t)) })
+	t.Run("category names sort the way Portuguese does", func(t *testing.T) { categoriesPtBR(t, newHarness(t)) })
 	t.Run("a category name is unique per store, ignoring case", func(t *testing.T) { categoryNames(t, newHarness(t)) })
 	t.Run("category updates are optimistic", func(t *testing.T) { categoryUpdate(t, newHarness(t)) })
 	t.Run("a category in use cannot be deleted", func(t *testing.T) { categoryDelete(t, newHarness(t)) })
@@ -48,7 +49,7 @@ func categoriesOrder(t *testing.T, h Harness) {
 			got = append(got, c.Name())
 		}
 		if err != nil || !slices.Equal(got, []string{"Rodas", "alças", "Bancos", "Carenagens"}) {
-			t.Errorf("List = %v, %v; want by position, then lower(name)", got, err)
+			t.Errorf("List = %v, %v; want by position, then name", got, err)
 		}
 		return nil
 	})

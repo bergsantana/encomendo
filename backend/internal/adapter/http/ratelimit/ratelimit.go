@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -99,7 +100,40 @@ var (
 	ClientRefreshByIP     = Rule{Name: "client-refresh", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
 )
 
-// Rules returns every rule of ADR 0021, for checks that cover them all.
+// The ceilings of ADR 0034, which amends ADR 0021: a rule on every route
+// that had none. APIByIP runs in middleware.RateLimits.ByIPOnRefusal and
+// counts only the requests authn refuses; the per-user and per-client
+// rules run in middleware.RateLimits.ByPrincipal, after authn;
+// SwitchTenantByIP, HealthByIP and StorePhotoByIP run in ByIP.
+var (
+	APIByIP = Rule{Name: "api-ip", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+	// SwitchTenantByIP counts every /auth/switch-tenant request. It has a
+	// rule of its own, not APIByIP: a flood of junk tokens at the admin
+	// routes must not block a signed-in member from "Trocar de loja".
+	SwitchTenantByIP = Rule{Name: "switch-tenant", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+	// HealthByIP covers /healthz and /readyz, which nginx proxies publicly
+	// and which ping Postgres and Redis.
+	HealthByIP       = Rule{Name: "health", Kind: KindIP, Limit: 120, Window: time.Minute}
+	AdminReadByUser  = Rule{Name: "admin-read", Kind: KindUser, Limit: 600, Window: time.Minute}
+	AdminWriteByUser = Rule{Name: "admin-write", Kind: KindUser, Limit: 120, Window: time.Minute}
+	// MeReadByClient and MeWriteByClient are keyed on the client account,
+	// never on a staff user, so the two never share a count.
+	MeReadByClient  = Rule{Name: "me-read", Kind: KindClient, Limit: 300, Window: time.Minute}
+	MeWriteByClient = Rule{Name: "me-write", Kind: KindClient, Limit: 30, Window: time.Minute}
+	// StorePhotoByIP replaces StorePageByIP on GET /api/v1/store/photos/{photoId}:
+	// one store page loads dozens of photos, so the page's ceiling would
+	// refuse a shopper on a busy catalog.
+	StorePhotoByIP = Rule{Name: "store-photo", Kind: KindIP, Limit: 3000, Window: 10 * time.Minute}
+)
+
+// ReadMethod reports whether method counts against a read ceiling: GET and
+// HEAD do, every other method is a write (ADR 0034).
+func ReadMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
+}
+
+// Rules returns every rule of ADR 0021 and ADR 0034, for checks that cover
+// them all.
 func Rules() []Rule {
 	return []Rule{
 		SignUpByIP, SignUpByEmail, LogInByIP, LogInByEmail, RefreshByIP,
@@ -111,6 +145,7 @@ func Rules() []Rule {
 		StoreClaimByClient, StoreConfirmationEmailByEmail,
 		ClientEmailCodeByIP, ClientEmailCodeByEmail, ClientEmailCodeVerifyByIP, ClientEmailCodeVerifyByEmail,
 		ClientGoogleNonceByIP, ClientGoogleByIP, ClientRefreshByIP,
+		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 	}
 }
 

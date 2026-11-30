@@ -41,6 +41,7 @@ type clientReached struct {
 	calls    int
 	caller   shared.Principal
 	deadline time.Time
+	deleted  shared.ID // the access jti of the last DeleteClientAccount
 }
 
 func (u *clientReached) hit(ctx context.Context) error {
@@ -82,6 +83,14 @@ func (u *clientReached) RenameClient(ctx context.Context, _ string, _ int) (appi
 	return u.ClientProfile(ctx)
 }
 
+func (u *clientReached) DeleteClientAccount(ctx context.Context, jti shared.ID) error {
+	u.mu.Lock()
+	u.deleted = jti
+	u.mu.Unlock()
+	_, err := u.ClientProfile(ctx)
+	return err
+}
+
 const (
 	storeHost  = "altarpm.encomendo.com.br"
 	storeSelf  = "https://" + storeHost
@@ -110,7 +119,7 @@ func clientRouter(t *testing.T, uc *clientReached, l *countingLimiter, google bo
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Cookie: cookie, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +295,7 @@ func TestNewRouter_RefusesClientRoutesWithoutTheirGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Log: log})
+	me, err := handler.NewMe(handler.MeDeps{UseCases: uc, Cookie: cookie, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,8 +311,8 @@ func TestNewRouter_RefusesClientRoutesWithoutTheirGuards(t *testing.T) {
 		"client auth without its origin check": {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{RateLimits: limits, ContaGuard: guard}},
 		"client auth without rate limits":      {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{ClientGuard: guard, ContaGuard: guard}},
 		"Google without the conta check":       {Handlers{Health: health, ClientAuth: withGoogle}, RouterOptions{ClientGuard: guard, RateLimits: limits}},
-		"me without authn":                     {Handlers{Health: health, Me: me}, RouterOptions{ClientGuard: guard}},
-		"me without its origin check":          {Handlers{Health: health, Me: me}, RouterOptions{Authn: authn}},
+		"me without authn":                     {Handlers{Health: health, Me: me}, RouterOptions{ClientGuard: guard, RateLimits: limits}},
+		"me without its origin check":          {Handlers{Health: health, Me: me}, RouterOptions{Authn: authn, RateLimits: limits}},
 	} {
 		if _, err := NewRouter(log, c.h, c.opts); err == nil {
 			t.Errorf("mounted %s", name)

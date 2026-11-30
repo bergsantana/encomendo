@@ -346,7 +346,7 @@ func TestStoreFnRole(t *testing.T) {
 		WHERE c.relowner = 'encomendo_store_fn'::regrole`)
 	want := []string{
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
-		"client_orders v security_barrier=true", "staff_unlink_client true", "store_claim_order true",
+		"client_orders v security_barrier=true", "client_unlink_own_orders true", "staff_unlink_client true", "store_claim_order true",
 		"store_customer true", "store_first_deposit_status true", "store_order_by_token true",
 		"store_order_claimed_now true", "store_order_is_new true", "store_started_units true", "store_stock_available true", "store_tenant true",
 	}

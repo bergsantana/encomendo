@@ -43,14 +43,14 @@ type Categories struct{}
 // NewCategories returns the categories repository.
 func NewCategories() *Categories { return &Categories{} }
 
-// List returns every category of the store, by position, lower(name), id.
+// List returns every category of the store, by position, name in pt-BR order, id.
 func (*Categories) List(ctx context.Context, tenant shared.TenantID) ([]*catalog.Category, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var rows []models.Category
-	err = db.Where("tenant_id = ?", tenant.String()).Order("position, lower(name), id").Find(&rows).Error
+	err = db.Where("tenant_id = ?", tenant.String()).Order("position, name COLLATE encomendo_ptbr, id").Find(&rows).Error
 	if err != nil {
 		return nil, wrap("list categories", err)
 	}

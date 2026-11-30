@@ -46,6 +46,7 @@ func newClientHarness(t *testing.T) *clientHarness {
 		limit: fake.NewCodeSendLimiter(),
 	}
 	h.store.UseClientAccounts(c.accounts)
+	c.accounts.UseLoginCodes(c.codes)
 	svc, err := appidentity.NewClientService(h.deps(resetKey), c.clientDeps(loginKey))
 	if err != nil {
 		t.Fatal(err)

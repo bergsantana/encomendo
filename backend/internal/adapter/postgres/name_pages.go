@@ -58,8 +58,9 @@ func decodeNameCursor(cursor string) (string, error) {
 	return id.String(), nil
 }
 
-// namePage is one keyset page of a tenant table ordered by lower(name), then
-// id. Narrow adds the caller's filters to the page query.
+// namePage is one keyset page of a tenant table ordered by name in pt-BR
+// order (the encomendo_ptbr collation, ADR 0034), then id. Narrow adds the
+// caller's filters to the page query.
 type namePage struct {
 	table  string
 	tenant shared.TenantID
@@ -85,11 +86,11 @@ func namePageRows[M any](db *gorm.DB, p namePage, idOf func(M) string) ([]M, str
 		if err != nil {
 			return nil, "", err
 		}
-		q = q.Where("(lower(name), id) > (?, ?)", key, id)
+		q = q.Where("(name COLLATE encomendo_ptbr, id) > (?, ?)", key, id)
 	}
 	var rows []M
 	limit := p.req.Limit()
-	if err := q.Order("lower(name), id").Limit(limit + 1).Find(&rows).Error; err != nil {
+	if err := q.Order("name COLLATE encomendo_ptbr, id").Limit(limit + 1).Find(&rows).Error; err != nil {
 		return nil, "", wrap("list "+p.table, err)
 	}
 	if len(rows) <= limit {
@@ -99,11 +100,11 @@ func namePageRows[M any](db *gorm.DB, p namePage, idOf func(M) string) ([]M, str
 	return rows, encodeNameCursor(idOf(rows[limit-1])), nil
 }
 
-// cursorKey returns lower(name) of the row a cursor names.
+// cursorKey returns the name of the row a cursor names.
 func cursorKey(db *gorm.DB, table string, tenant shared.TenantID, id string) (string, error) {
 	var keys []string
 	err := db.Table(table).Where("tenant_id = ? AND id = ?", tenant.String(), id).
-		Limit(1).Pluck("lower(name)", &keys).Error
+		Limit(1).Pluck("name", &keys).Error
 	if err != nil {
 		return "", wrap("read cursor row of "+table, err)
 	}

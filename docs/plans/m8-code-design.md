@@ -249,38 +249,25 @@ GRANT USAGE … -- collations need no grant; the app role uses them by name
 - The customer prefix search keeps `lower(c.name) LIKE lower(?)`.
 - Down restores the 0011 and 0012 indexes and drops the collation.
 
-### 2.3 `0025_client_account_delete.sql`
+### 2.3 `0025_client_account_delete.sql` (as built)
 
-```sql
--- client_delete_account(): no parameter; SECURITY DEFINER; owned by encomendo_store_fn;
--- SET search_path = pg_catalog, public, pg_temp; SET app.tenant_id = '' (restored by
--- Postgres on every exit, errors included); EXECUTE to encomendo_app only.
---   0. raise unless current_client_account_id() IS NOT NULL, current_user_id() IS NULL,
---      NOT current_is_store(), NOT current_is_system()
---   1. SELECT 1 FROM client_accounts WHERE id = current_client_account_id() FOR UPDATE
---   2. stores := array_agg(DISTINCT tenant_id) of orders WHERE client_account_id = the account
---      (read before any setting changes, while the client policy applies)
---   3. FOREACH tenant IN ARRAY stores:
---        PERFORM set_config('app.tenant_id', tenant::text, true);
---        UPDATE orders SET client_account_id = NULL WHERE tenant_id = tenant AND client_account_id = the account;
---        INSERT INTO order_status_history (… kind 'client_deleted' …) for each of those orders
---   4. DELETE FROM client_login_codes WHERE email IN (the account's identity emails)
---   5. DELETE FROM client_accounts WHERE id = the account  -- cascades to identities, families, tokens
-```
-
-- **The history kind** `client_deleted` joins the `order_status_history.kind` check.
-- **Grants to `encomendo_store_fn`, and only these:**
-  - `DELETE` on `client_accounts` (the cascade runs as the owner);
-  - `SELECT (client_account_id, email)` on `client_identities`;
-  - `DELETE` on `client_login_codes`;
-  - `INSERT` on `order_status_history`.
-  - It already holds `UPDATE (client_account_id)` on `orders`, and each policy it needs is named `TO encomendo_store_fn`, as 0021's are.
-- **`customers.client_account_id` is not touched.** Nothing writes it (`<-:false`, no grant). Optionally the migration adds `CHECK (client_account_id IS NULL)` to make that explicit, after confirming that no row has one.
-- **`client_login_attempts` stay** for their existing purge.
-- **RLS and function tests:**
-  - two client accounts with orders in two stores each. Deleting A leaves B's links, unlinks A's in both stores (audit rows under each store with `actor_kind = 'client'`, a `client_deleted` history entry each), and removes every client row of A;
-  - a staff, store page, system or no-client scope raises;
-  - after the call, `current_setting('app.tenant_id')` is the caller's again, also when the function raised half-way (a forced failure in a test).
+- `client_unlink_own_orders() RETURNS int`, a `SECURITY DEFINER` function owned by `encomendo_store_fn`. The comment block of 0025 and ADR 0034 give the details:
+  - client scope only;
+  - stores collected first;
+  - per store, the tenant set, orders unlinked and a `client_deleted` history entry (`gen_random_uuid()` ids, like trigger-written rows);
+  - `SET app.tenant_id = ''` on the function, so Postgres restores the caller's setting on every exit (`GRANT SET ON PARAMETER` in `database.sqlinc`).
+- 0023 also adds, from the review of 8.5:
+  - a check that a `member` row names a user;
+  - `store_own_order` requiring `actor_kind = 'store'` for the store page's rows;
+  - a backfill that labels the store page's earlier customers and claims as `store`.
+- The repository then deletes the login codes and the account with `encomendo_app`'s grants; the cascade takes the rest.
+- The history kind `client_deleted` joins the check.
+- The function's only new grant is `INSERT` on `order_status_history`.
+- RLS tests (`m8_test.go`):
+  - deleting account A unlinks its orders in both stores, each with one `client_deleted` entry and one client audit row, and leaves B's link;
+  - the account is gone;
+  - the caller's tenant setting is empty again;
+  - every non-client scope is refused.
 
 ---
 
@@ -319,7 +306,7 @@ type StaffNotices struct{ /* repo Repository; tx; audience StaffRecipients; mail
 func (s *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) error
 ```
 
-The text comes from `staffNoticeText(store, number, items, total, deposit, orderURL, accountURL)` in `texts.go`, in the wording of the design document. It is sent to each recipient in turn, and the first failure returns.
+The text comes from `staffNoticeText(store, number, items, total, deposit, orderURL, accountURL)` in `texts.go`, in the wording of the design document. It is sent to each recipient in turn; a failure stops no other, and the error returns, so the relay retries, only when no message went out (changed by the 8.11 review).
 
 ### 3.2 `app/tenancy` (step 8.6)
 
@@ -388,11 +375,10 @@ func (s *Service) Purge(ctx context.Context) (int64, error)
 func (c *ClientAccounts) DeleteAccount(ctx context.Context) error
 ```
 
-- **Order:**
-  1. revoke every client family of the account with the existing family revoke, which returns the recent access `jti`s;
-  2. put them, and the caller's own `jti`, on the denylist;
-  3. call `ClientAccountStore.Delete(ctx)`, which runs `SELECT client_delete_account()`.
-- A denylist failure before the delete stops it, as at logout (ADR 0013). After the delete there is nothing left to deny.
+- **Order (as built in step 8.8):**
+  1. `RefreshTokens.RevokeClientFamilies` locks the account row (so a sign-in elsewhere waits), then every client family of the account, revokes them, and returns their recent access `jti`s;
+  2. `ClientAccounts.Delete(ctx, account)` refuses unless the transaction's scope is exactly that account's own, runs `SELECT client_unlink_own_orders()`, then deletes the login codes and the account;
+  3. after commit, the `jti`s and the caller's own go on the denylist on a detached context. A Redis failure then leaves only tokens of a deleted account, which reach nothing.
 - The handler clears the cookie with the logout helper, so the `Domain`, `Path`, `Secure` and `SameSite` match how it was set.
 
 ---
@@ -530,11 +516,16 @@ The rules are ADR 0034's table.
 func (l *RateLimits) ByPrincipal(read, write ratelimit.Rule) Middleware
 ```
 
-- **`ByIPOnRefusal(rule)`** wraps authn. It lets a request with a valid token through without counting. A request that authn refuses, for a missing, bad or expired token or the wrong audience, counts against the IP. Past the limit it answers `429` with `Retry-After` before authn runs. So signed-in staff are limited only by their principal, and a website or a stranger on the same NAT can't lock a shop out.
+- **`ByIPOnRefusal(rule, authn)`** wraps authn:
+  - It lets a request with a valid token through without counting.
+  - A request that authn refuses with `401`, for a missing, malformed, forged or wrong-audience token, counts against the IP. Past the limit the answer is `429` with `Retry-After` in place of the `401`.
+  - Authn runs on every request, past the limit too, because the `Limiter` can count but not peek. Each request past the limit costs one signature check, bounded by `MaxTokenLength`. A valid token still passes while a stranger has spent the IP's budget, so signed-in staff are limited only by their principal, and a website or a stranger on the same NAT can't lock a shop out.
+  - A genuine but expired token (`appidentity.ErrAccessTokenExpired`) is never counted and always gets its `401`: the web client refreshes only after a `401`. The verifier proves "genuine" by verifying the token again at a moment inside its own lifetime. Authn reports it to the middleware through the request's context. The exemption covers tokens expired up to 24 hours (`auth.ExpiredTokenWindow`); an older genuine token is an ordinary counted refusal.
+  - A refusal that is not a `401`, such as `503` for an unreadable denylist, is replayed as authn made it and not counted.
 - **The chains:**
   - admin: `ByIPOnRefusal(api-ip, Require(backoffice))` → `ByPrincipal(admin-read, admin-write)` → `activeStore` → handler;
   - `/me`: origin check on writes (first, as on `/auth`) → `ByIPOnRefusal(api-ip, RequireClient)` → `ByPrincipal(me-read, me-write)`;
-  - `/auth/switch-tenant`: `ByIP(api-ip)`, since it has no bearer;
+  - `/auth/switch-tenant`: `ByIP(switch-tenant)`, a rule of its own, since it has no bearer and must not share `api-ip`'s budget with a flood of junk tokens;
   - `/healthz` and `/readyz`: `ByIP(health)`;
   - store photos swap `store-page` for `store-photo`.
 - **The route table:**
