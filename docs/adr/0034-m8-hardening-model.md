@@ -165,7 +165,7 @@ This is where things stand:
   - **It takes no parameter.** It acts on `current_client_account_id()`, and raises unless the scope is a client's: no user, no store page and no system flag.
   - **It collects the stores** of the account's linked orders (`array_agg(DISTINCT tenant_id)`) while the client read policy still applies, before it changes any setting.
   - **For each store,** it sets that store's tenant, clears `client_account_id` on the store's orders (the guard trigger and the audit rows hold), and adds the history entry "O cliente excluiu a conta" (kind `client_deleted`).
-  - **It puts the caller's tenant setting back** on return. The loop runs in its own block, so a failure rolls back the `set_config` calls with the rest of its work. Only a superuser may attach a custom setting such as `app.tenant_id` to a function's `SET` clause.
+  - **It is declared `SET app.tenant_id = ''`,** so Postgres puts the caller's value back on every exit, an error or a later early `RETURN` included. Attaching a custom setting to a function needs a one-time `GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner`, given by the superuser in `deploy/postgres/database.sqlinc`.
   - **No lock is taken.** A claim that links another order meanwhile makes the account's `DELETE` cascade into the guard trigger, and the whole transaction fails safely; the client tries again.
   - **Its only new grant** is `INSERT` on `order_status_history`. It already held `SELECT` and `UPDATE (client_account_id)` on `orders`.
 - `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data.

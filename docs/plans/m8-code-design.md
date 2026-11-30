@@ -255,7 +255,11 @@ GRANT USAGE … -- collations need no grant; the app role uses them by name
   - client scope only;
   - stores collected first;
   - per store, the tenant set, orders unlinked and a `client_deleted` history entry (`gen_random_uuid()` ids, like trigger-written rows);
-  - the setting restored.
+  - `SET app.tenant_id = ''` on the function, so Postgres restores the caller's setting on every exit (`GRANT SET ON PARAMETER` in `database.sqlinc`).
+- 0023 also adds, from the review of 8.5:
+  - a check that a `member` row names a user;
+  - `store_own_order` requiring `actor_kind = 'store'` for the store page's rows;
+  - a backfill that labels the store page's earlier customers and claims as `store`.
 - The repository then deletes the login codes and the account with `encomendo_app`'s grants; the cascade takes the rest.
 - The history kind `client_deleted` joins the check.
 - The function's only new grant is `INSERT` on `order_status_history`.

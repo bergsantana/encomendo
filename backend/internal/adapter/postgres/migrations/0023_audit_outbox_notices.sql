@@ -31,9 +31,24 @@ ALTER TABLE audit_log
 ALTER TABLE audit_log NO FORCE ROW LEVEL SECURITY;
 UPDATE audit_log SET actor_kind = CASE
     WHEN actor_user_id IS NOT NULL THEN 'member'
-    WHEN action = 'insert' AND table_name IN ('orders', 'order_lines', 'order_items') THEN 'store'
+    -- the store page's own writes before 0023: its new orders, the customers
+    -- store_customer made, and the claims that linked an order to an account
+    WHEN action = 'insert' AND table_name IN ('orders', 'order_lines', 'order_items', 'customers') THEN 'store'
+    WHEN action = 'update' AND table_name = 'orders' AND old_row ->> 'client_account_id' IS NULL
+        AND new_row ->> 'client_account_id' IS NOT NULL THEN 'store'
     ELSE 'anonymous' END;
 ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+-- A member's row names the member: nothing else may claim to be one.
+ALTER TABLE audit_log ADD CONSTRAINT audit_log_member_has_user CHECK (actor_kind <> 'member' OR actor_user_id IS NOT NULL);
+-- The store page writes only the audit rows of its own new order (0021), and
+-- now also only as 'store': it cannot label them as a member's.
+DROP POLICY store_own_order ON audit_log;
+CREATE POLICY store_own_order ON audit_log AS RESTRICTIVE FOR INSERT TO encomendo_app
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE action = 'insert' AND old_row IS NULL AND actor_user_id IS NULL AND actor_kind = 'store'
+            AND table_name IN ('orders', 'order_lines', 'order_items')
+            AND store_order_is_new(CASE WHEN table_name = 'orders' THEN (new_row ->> 'id')::uuid
+                ELSE (new_row ->> 'order_id')::uuid END) END);
 CREATE INDEX audit_log_tenant_xact_idx ON audit_log (tenant_id, xact_id);
 
 -- audit_row as in 0005, plus the transaction and the kind of actor. Inside
@@ -208,5 +223,13 @@ BEGIN
 END
 $$;
 -- +goose StatementEnd
+DROP POLICY store_own_order ON audit_log;
+CREATE POLICY store_own_order ON audit_log AS RESTRICTIVE FOR INSERT TO encomendo_app
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE action = 'insert' AND old_row IS NULL AND actor_user_id IS NULL
+            AND table_name IN ('orders', 'order_lines', 'order_items')
+            AND store_order_is_new(CASE WHEN table_name = 'orders' THEN (new_row ->> 'id')::uuid
+                ELSE (new_row ->> 'order_id')::uuid END) END);
+ALTER TABLE audit_log DROP CONSTRAINT audit_log_member_has_user;
 DROP INDEX audit_log_tenant_xact_idx;
 ALTER TABLE audit_log DROP COLUMN actor_kind, DROP COLUMN xact_id;

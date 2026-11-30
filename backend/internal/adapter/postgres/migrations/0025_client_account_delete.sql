@@ -14,14 +14,12 @@
 -- - It takes no parameter: it acts on current_client_account_id(), and only
 --   in a client's own scope (no user, no store page, no system flag), so no
 --   one can name another account.
--- - The caller's tenant setting is put back on every exit, so a store's
---   tenant set inside the loop never outlives the call: the client's
---   transaction must never read a store's rows through tenant_read. The
---   loop runs in its own block; if anything in it fails, the block's
---   rollback undoes the set_config calls with the rest of its work, and the
---   error goes on. On success the function restores the value itself. (A
---   SET clause on the function would do this too, but only a superuser may
---   attach a custom setting such as app.tenant_id to a function.)
+-- - SET app.tenant_id = '' on the function: Postgres puts the caller's value
+--   back on every exit, an error included, so a store's tenant set inside
+--   the loop never outlives the call (the client's transaction must never
+--   read a store's rows through tenant_read). Attaching a custom setting to
+--   a function needs GRANT SET ON PARAMETER app.tenant_id to the migration
+--   role, which deploy/postgres/database.sqlinc gives once.
 -- - No lock is taken on the account: a claim that links another order
 --   while this runs makes the repository's DELETE of the account cascade
 --   into the guard trigger, and the whole transaction fails, safely; the
@@ -49,9 +47,9 @@ ALTER TABLE order_status_history ADD CONSTRAINT order_status_history_kind_check
 CREATE FUNCTION client_unlink_own_orders() RETURNS int
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
     SET search_path = pg_catalog, public, pg_temp
+    SET app.tenant_id = ''
     AS $$
 DECLARE
-    original text := current_setting('app.tenant_id', true);
     account uuid := current_client_account_id();
     stores uuid[];
     store uuid;
@@ -63,23 +61,18 @@ BEGIN
     END IF;
     SELECT coalesce(array_agg(DISTINCT o.tenant_id), '{}') INTO stores
     FROM orders o WHERE o.client_account_id = account;
-    BEGIN
-        FOREACH store IN ARRAY stores LOOP
-            PERFORM set_config('app.tenant_id', store::text, true);
-            WITH gone AS (
-                UPDATE orders o SET client_account_id = NULL
-                WHERE o.tenant_id = store AND o.client_account_id = account
-                RETURNING o.tenant_id, o.id
-            )
-            INSERT INTO order_status_history (tenant_id, id, order_id, kind, by_user, at, detail)
-            SELECT g.tenant_id, gen_random_uuid(), g.id, 'client_deleted', NULL, now(), '{}'::jsonb FROM gone g;
-            GET DIAGNOSTICS n = ROW_COUNT;
-            unlinked := unlinked + n;
-        END LOOP;
-    EXCEPTION WHEN OTHERS THEN
-        RAISE; -- the block's rollback has already put app.tenant_id back
-    END;
-    PERFORM set_config('app.tenant_id', coalesce(original, ''), true);
+    FOREACH store IN ARRAY stores LOOP
+        PERFORM set_config('app.tenant_id', store::text, true);
+        WITH gone AS (
+            UPDATE orders o SET client_account_id = NULL
+            WHERE o.tenant_id = store AND o.client_account_id = account
+            RETURNING o.tenant_id, o.id
+        )
+        INSERT INTO order_status_history (tenant_id, id, order_id, kind, by_user, at, detail)
+        SELECT g.tenant_id, gen_random_uuid(), g.id, 'client_deleted', NULL, now(), '{}'::jsonb FROM gone g;
+        GET DIAGNOSTICS n = ROW_COUNT;
+        unlinked := unlinked + n;
+    END LOOP;
     RETURN unlinked;
 END
 $$;
