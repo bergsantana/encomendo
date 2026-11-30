@@ -238,11 +238,7 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	if order["awaitingDeposit"] != true || order["deliveryDate"] != nil || order["number"] != number {
 		t.Errorf("tracking = %v", track.Body)
 	}
-	for _, secret := range []string{sellerSupplier, "40000", "costCents", "expected", "Pode atrasar"} {
-		if strings.Contains(string(raw), secret) {
-			t.Errorf("the tracking page holds %q: %s", secret, raw)
-		}
-	}
+	assertNoInternal(t, "the tracking page", raw, sellerSupplier, "40000")
 	for _, bad := range []string{"abc", strings.Repeat("A", 43), strings.Repeat("A", 100)} {
 		if a := site(t, "GET", s.slug, "/api/v1/store/track/"+bad, nil, ""); a.Status != 404 || a.str("code") != "tracking_not_found" {
 			t.Errorf("tracking %q = %d %v", bad, a.Status, a.Body)

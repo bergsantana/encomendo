@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -208,6 +209,7 @@ func (s *session) newStore(t *testing.T, name string) string {
 func (s *session) switchTo(t *testing.T, store string) {
 	t.Helper()
 	s.take(must(t, call(t, "POST", "/auth/switch-tenant", map[string]any{"tenantId": store, "refreshToken": s.refresh}, ""), 200, "switch"))
+	s.store = store
 }
 
 var linkToken = regexp.MustCompile(`/convite#token=([A-Za-z0-9_-]+)`)
@@ -278,5 +280,97 @@ func suspend(t *testing.T, store string) {
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		t.Fatalf("suspending %s changed %d rows (%v), want 1", store, n, err)
+	}
+}
+
+// mailMessage is one email in Mailpit.
+type mailMessage struct {
+	ID, Subject, Text string
+}
+
+// mailsTo returns every email Mailpit holds for the address to, newest first.
+func mailsTo(t *testing.T, to string) []mailMessage {
+	t.Helper()
+	var list struct {
+		Messages []mailMessage `json:"messages"`
+	}
+	getJSON(t, mailpitURL+"/api/v1/search?query="+url.QueryEscape("to:"+to), &list)
+	out := make([]mailMessage, 0, len(list.Messages))
+	for _, m := range list.Messages {
+		var full mailMessage
+		getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &full)
+		full.ID = m.ID
+		out = append(out, full)
+	}
+	return out
+}
+
+// waitForMail polls Mailpit until an email to the address has exactly this
+// subject, for at most 30 seconds: the staff notice goes out by the
+// worker's outbox relay, which polls every few seconds (ADR 0034).
+func waitForMail(t *testing.T, to, subject string) mailMessage {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, m := range mailsTo(t, to) {
+			if m.Subject == subject {
+				return m
+			}
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	t.Fatalf("no email %q to %s in Mailpit after 30s: is the worker running?", subject, to)
+	return mailMessage{}
+}
+
+// waitOutboxRelayed polls until the store has no outbox event left for the
+// relay, so an email that has not arrived by then never will: the proof
+// behind "this member got no email". It reads as the database superuser, as
+// suspend does.
+func waitOutboxRelayed(t *testing.T, store string) {
+	t.Helper()
+	db, err := sql.Open("pgx", platformDBURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		var pending int
+		err := db.QueryRowContext(t.Context(),
+			`SELECT count(*) FROM outbox_events WHERE tenant_id = $1 AND published_at IS NULL AND failed_at IS NULL`, store).Scan(&pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pending == 0 {
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	t.Fatalf("store %s still has outbox events for the relay after 30s: is the worker running?", store)
+}
+
+// internalKeys are what no store page, tracking or client area answer may
+// hold: suppliers, costs, margins and "Pode atrasar" (CLAUDE.md rule 7).
+// They are matched as JSON keys or words, case-sensitive, so a catalog word
+// such as "Costura" does not trip them.
+var internalKeys = []string{`"cost`, `"supplier`, `"margin`, `"safetyMargin`, `"leadDays`, `"expected`, `"alert`, "at_risk", "Pode atrasar", "Atrasada"}
+
+// assertNoInternal fails t when the raw answer of what holds an internal
+// field, or one of the extra words (a supplier's name, say).
+func assertNoInternal(t *testing.T, what string, raw []byte, extra ...string) {
+	t.Helper()
+	for _, secret := range append(append([]string{}, internalKeys...), extra...) {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("%s holds %q: %s", what, secret, raw)
+		}
 	}
 }
