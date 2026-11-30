@@ -12,8 +12,10 @@ import (
 var (
 	t0    = time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
 	ana   = shared.UserID(shared.NewV7(t0.UnixMilli(), [10]byte{7}))
-	owner = Viewer{SeesCosts: true}
-	admin = Viewer{SeesCosts: false}
+	store = shared.TenantID(shared.NewV7(t0.UnixMilli(), [10]byte{8}))
+	other = shared.TenantID(shared.NewV7(t0.UnixMilli(), [10]byte{9}))
+	owner = Viewer{Store: store, SeesCosts: true}
+	admin = Viewer{Store: store, SeesCosts: false}
 )
 
 // data builds a row's columns from Go values.
@@ -31,7 +33,7 @@ func data(t *testing.T, kv ...any) RowData {
 }
 
 func row(id int64, xact uint64, table string, action RowAction, old, new RowData) Row {
-	return Row{ID: id, Xact: xact, At: t0, Table: table, Action: action, Actor: ana, ActorKind: ActorMember, Old: old, New: new}
+	return Row{Tenant: store, ID: id, Xact: xact, At: t0, Table: table, Action: action, Actor: ana, ActorKind: ActorMember, Old: old, New: new}
 }
 
 func fields(e Entry) []string {
@@ -228,7 +230,7 @@ func FuzzExplain(f *testing.F) {
 		_ = json.Unmarshal([]byte(oldJSON), &old) // invalid JSON is a nil row: Explain must cope
 		_ = json.Unmarshal([]byte(newJSON), &new)
 		for _, v := range []Viewer{owner, admin} {
-			for _, e := range Explain([]Row{{ID: 1, Xact: 1, Table: table, Action: RowAction(action), Old: old, New: new}}, v) {
+			for _, e := range Explain([]Row{{Tenant: store, ID: 1, Xact: 1, Table: table, Action: RowAction(action), Old: old, New: new}}, v) {
 				for _, c := range e.Changes {
 					if !v.SeesCosts && strings.Contains(c.Field, "cost") {
 						t.Errorf("a cost field reached a viewer without costs: %+v", c)
@@ -268,5 +270,21 @@ func TestExplain_NewestFirstAndValueShapes(t *testing.T) {
 		RowData{"id": json.RawMessage(`"k1"`), "archived_at": json.RawMessage(`false`), "name": json.RawMessage(` "Kit" `)})
 	if got := Explain([]Row{odd}, owner); len(got) != 0 {
 		t.Errorf("entries = %+v, want none", got)
+	}
+}
+
+func TestExplain_OnlyTheReadersStore(t *testing.T) {
+	t.Parallel()
+	// A client deleting their account writes, in one transaction, the rows
+	// of every store they bought from.
+	mine := row(1, 40, "orders", RowUpdate, data(t, "id", "o1", "number", 7, "freight_cents", 0), data(t, "id", "o1", "number", 7, "freight_cents", 5))
+	theirs := row(2, 40, "orders", RowUpdate, data(t, "id", "o2", "number", 9, "freight_cents", 0), data(t, "id", "o2", "number", 9, "freight_cents", 5))
+	theirs.Tenant = other
+	got := Explain([]Row{mine, theirs}, owner)
+	if len(got) != 1 || got[0].Subject.ID != "o1" {
+		t.Errorf("entries = %+v, want only the reader's store's order", got)
+	}
+	if got := Explain([]Row{mine}, Viewer{SeesCosts: true}); len(got) != 0 {
+		t.Errorf("a viewer with no store got %+v, want nothing", got)
 	}
 }

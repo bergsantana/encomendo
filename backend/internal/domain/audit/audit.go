@@ -124,6 +124,7 @@ const (
 // Row is one audit_log row as the repository reads it. Old is absent on an
 // insert and New on a delete.
 type Row struct {
+	Tenant    shared.TenantID // the store the row belongs to
 	ID        int64
 	Xact      uint64 // 0 for rows written before 0023: such a row is its own entry
 	At        time.Time
@@ -136,6 +137,10 @@ type Row struct {
 
 // Viewer is who reads the log, as far as the log cares.
 type Viewer struct {
+	// Store is the reader's store. A row of any other store is dropped:
+	// one transaction can write under several stores (a client deleting
+	// their account), and RLS is not the only guard (ADR 0034).
+	Store shared.TenantID
 	// SeesCosts is identity.SeesCosts of the reader's role: only the owner.
 	SeesCosts bool
 }

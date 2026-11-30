@@ -15,10 +15,16 @@ var jsonNull = json.RawMessage("null")
 // children, such as an order with its items and payments. Rows of tables
 // not in the catalogue, columns it does not list, and cost columns for a
 // viewer who does not see costs are dropped; an entry left with no change
-// is dropped (ADR 0034).
+// is dropped (ADR 0034). Only rows of v.Store are read.
 func Explain(rows []Row, v Viewer) []Entry {
+	var own []Row
+	for _, r := range rows {
+		if !v.Store.IsZero() && r.Tenant == v.Store {
+			own = append(own, r)
+		}
+	}
 	var out []Entry
-	for _, group := range byTransaction(rows) {
+	for _, group := range byTransaction(own) {
 		out = append(out, explainTransaction(group, v)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {

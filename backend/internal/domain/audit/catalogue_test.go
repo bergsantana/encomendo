@@ -69,11 +69,9 @@ func TestCatalogue_FlagsEveryCostColumn(t *testing.T) {
 
 // looksLikeCost is the rule step 8.5's schema test applies to every column
 // of an audited table: a cost, a price paid or a profit margin. "Margem de
-// segurança" (safety_margin_days) is days, not money.
+// segurança" (safety_margin_days, that exact column) is days, not money.
 func looksLikeCost(column string) bool {
-	if strings.Contains(column, "safety_margin") {
-		return false
-	}
+	column = strings.ReplaceAll(column, "safety_margin_days", "")
 	return strings.Contains(column, "cost") || strings.Contains(column, "paid") || strings.Contains(column, "margin")
 }
 
@@ -152,5 +150,17 @@ func TestValid(t *testing.T) {
 	}
 	if Area("vendas").Valid() || ActorKind("robot").Valid() {
 		t.Error("an unknown area or actor kind is valid")
+	}
+}
+
+func TestLooksLikeCost(t *testing.T) {
+	t.Parallel()
+	for column, want := range map[string]bool{
+		"cost_cents": true, "paid_cost_cents": true, "margin_cents": true, "safety_margin_days": false,
+		"safety_margin_cost_cents": true, "price_cents": false,
+	} {
+		if got := looksLikeCost(column); got != want {
+			t.Errorf("looksLikeCost(%s) = %v, want %v", column, got, want)
+		}
 	}
 }
