@@ -22,11 +22,21 @@ const MinKeyLength = 32
 // from, so the two uses stay apart (ADR 0021, ADR 0034).
 const keyLabel = "encomendo audit cursor v1"
 
+// MinResetCodeKeyLength is the shortest reset-code key DeriveKey takes. It
+// equals app/identity's MinResetCodeKeyLength, which this context does not
+// import: a weak source key would make the derived one weak too.
+const MinResetCodeKeyLength = 32
+
 // DeriveKey derives the audit key from the reset-code key:
 // HMAC-SHA256(resetCodeKey, label), as ADR 0021 derives the rate-limit key.
-// The composition root passes the result to NewService.
-func DeriveKey(resetCodeKey []byte) []byte {
-	return mac(resetCodeKey, []byte(keyLabel))
+// The composition root passes the result to NewService. It returns an error
+// for a key shorter than MinResetCodeKeyLength, so a worker wired for Purge
+// alone cannot start with a weak one.
+func DeriveKey(resetCodeKey []byte) ([]byte, error) {
+	if len(resetCodeKey) < MinResetCodeKeyLength {
+		return nil, fmt.Errorf("audit: the reset code key has %d bytes, want at least %d", len(resetCodeKey), MinResetCodeKeyLength)
+	}
+	return mac(resetCodeKey, []byte(keyLabel)), nil
 }
 
 func mac(key []byte, parts ...[]byte) []byte {

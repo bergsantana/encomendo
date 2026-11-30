@@ -27,6 +27,14 @@ type Position struct {
 // and its latest row time is within From (included) and To (excluded). Page
 // returns every row of a qualifying transaction that belongs to Tenant and
 // is not in SkipTables, so one write is never cut in the middle.
+//
+// A transaction's "latest row time", its "first row id" (so its Position)
+// and the From and To window are computed only over those returned rows: the
+// rows of Tenant that are not in SkipTables. A row of another store (one
+// transaction can write under several, such as a client deleting their
+// account) or a skipped cost row never moves a transaction's place or lets
+// it in or out of the window, so the Position the service rebuilds from the
+// returned rows is the one the query ordered by.
 type RowFilter struct {
 	// Tenant is the reader's store. The repository filters on it as well as
 	// on RLS, which is only the third line of defense (ADR 0034).
@@ -51,7 +59,8 @@ type RowPage struct {
 type Rows interface {
 	// Page returns at most limit whole transactions that match f and come
 	// after position (the first page when after is nil), ordered by
-	// (latest row time, Xact, first row id) descending.
+	// (latest row time, Xact, first row id) descending, each computed over
+	// the rows Page returns (see RowFilter).
 	Page(ctx context.Context, f RowFilter, after *Position, limit int) (RowPage, error)
 	// Purge deletes the rows of tenant older than before and returns how
 	// many. It never touches another store's rows.

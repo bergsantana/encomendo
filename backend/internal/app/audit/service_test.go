@@ -207,12 +207,49 @@ func TestNewService_NamesTheMissingPort(t *testing.T) {
 
 func TestDeriveKey_IsStableAndSeparatedFromTheSource(t *testing.T) {
 	t.Parallel()
-	a, b := appaudit.DeriveKey(key), appaudit.DeriveKey(key)
+	a, err := appaudit.DeriveKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := appaudit.DeriveKey(key)
 	if !bytes.Equal(a, b) || len(a) < appaudit.MinKeyLength || bytes.Equal(a, key) {
 		t.Errorf("DeriveKey = %x from %x", a, key)
 	}
-	if bytes.Equal(a, appaudit.DeriveKey(bytes.Repeat([]byte{8}, 32))) {
-		t.Error("two source keys derived the same audit key")
+	other, err := appaudit.DeriveKey(bytes.Repeat([]byte{8}, 32))
+	if err != nil || bytes.Equal(a, other) {
+		t.Errorf("two source keys derived the same audit key (%v)", err)
+	}
+}
+
+func TestDeriveKey_RefusesAShortResetCodeKey(t *testing.T) {
+	t.Parallel()
+	for _, short := range [][]byte{nil, {}, bytes.Repeat([]byte{1}, appaudit.MinResetCodeKeyLength-1)} {
+		if got, err := appaudit.DeriveKey(short); err == nil || got != nil {
+			t.Errorf("DeriveKey(%d bytes) = %x, %v; want an error", len(short), got, err)
+		}
+	}
+	if _, err := appaudit.DeriveKey(bytes.Repeat([]byte{1}, appaudit.MinResetCodeKeyLength)); err != nil {
+		t.Errorf("a key of the minimum length: %v", err)
+	}
+}
+
+func TestList_AMemberRowWithNoUserIsAFormerMemberWithoutAnID(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.rows.Add(audit.Row{
+		Tenant: h.tenant, ID: 1, Xact: xactBase + 1, At: at(1), Table: "items", Action: audit.RowUpdate, ActorKind: audit.ActorMember,
+		Old: data(t, "id", h.itemID, "name", "Banco", "currency", "BRL"),
+		New: data(t, "id", h.itemID, "name", "Banco 2", "currency", "BRL"),
+	})
+	got := mustList(h.as(t, shared.RoleOwner), t, h, appaudit.Filter{}, page(t, "", 0))
+	if len(got.Items) != 1 {
+		t.Fatalf("page = %s", jsonOf(t, got))
+	}
+	if a := got.Items[0].Actor; a.UserID != nil || a.Name != appaudit.FormerMemberName || a.Kind != audit.ActorMember {
+		t.Errorf("actor = %+v", a)
+	}
+	if strings.Contains(jsonOf(t, got), "userId") || strings.Contains(jsonOf(t, got), "0000-0000-0000") {
+		t.Errorf("an all-zero id reached the page: %s", jsonOf(t, got))
 	}
 }
 

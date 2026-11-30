@@ -231,6 +231,10 @@ func actorOf(e audit.Entry, names map[shared.UserID]string) ActorView {
 	if e.ActorKind != audit.ActorMember {
 		return ActorView{Kind: e.ActorKind}
 	}
+	if e.Actor.IsZero() {
+		// A member row with no user: never show an all-zero id.
+		return ActorView{Kind: audit.ActorMember, Name: FormerMemberName}
+	}
 	id := e.Actor
 	name := names[id]
 	if name == "" {
