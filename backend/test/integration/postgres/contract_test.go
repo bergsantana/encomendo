@@ -4,10 +4,7 @@ package postgres_test
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -60,14 +57,15 @@ func TestOutbox_Contract(t *testing.T) {
 	})
 }
 
-// TestOutbox_AppCannotReadTheOutbox: the API only appends events; the worker
-// relays them in milestone 6, under its own role.
-func TestOutbox_AppCannotReadTheOutbox(t *testing.T) {
+// TestOutbox_AppReadsNothingOutsideTheSystemScope: the API only appends
+// events; since 0023 encomendo_app may read them, but only in a store's
+// system scope, where the worker's relay runs (ADR 0034). With no scope at
+// all it reads nothing.
+func TestOutbox_AppReadsNothingOutsideTheSystemScope(t *testing.T) {
 	t.Parallel()
 	app := env.Open(t, pgtest.App)
-	_, err := app.ExecContext(t.Context(), `SELECT 1 FROM outbox_events LIMIT 1`)
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
-		t.Errorf("encomendo_app reading outbox_events: err = %v, want permission denied (42501)", err)
+	var n int
+	if err := app.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_events`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("encomendo_app reading outbox_events with no scope: %d rows (err %v), want 0", n, err)
 	}
 }

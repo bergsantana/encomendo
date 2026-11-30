@@ -123,6 +123,13 @@ SQL
 
 It has no password. If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before milestone 7 needs the same, or `make dev-down` with its volume removed.
 
+Milestone 8's `0025_client_account_delete` gives one of those functions a `SET app.tenant_id` clause, which needs a grant only the superuser can give. A new volume gets it from `database.sqlinc`. A database created before milestone 8 needs it once, **before** the release with `0025`:
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo -c 'GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner'
+```
+
 `0021` also refuses the store addresses milestone 7 reserves (`domain/tenancy` `ReservedSlugs`, such as `loja`, `blog` or `login`). If a store already has one, `migrate` stops at `0021`; rename that store's slug first.
 
 ### Client addresses and IPv6

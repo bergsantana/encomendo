@@ -10,6 +10,12 @@
 GRANT pg_read_all_settings TO encomendo_backup WITH INHERIT TRUE;
 GRANT EXECUTE ON FUNCTION pg_backup_start(text, boolean), pg_backup_stop(boolean) TO encomendo_backup;
 
+-- The store function client_unlink_own_orders (0025) declares
+-- SET app.tenant_id = '', so Postgres restores the caller's tenant on every
+-- exit; attaching a custom setting to a function needs this grant (Postgres
+-- 15+), given once by the superuser (ADR 0034).
+GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner;
+
 CREATE DATABASE encomendo OWNER encomendo_owner;
 
 \connect encomendo
