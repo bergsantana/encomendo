@@ -263,6 +263,29 @@ func TestAuditDTO_NonMemberActorsCarryTheirKindAlone(t *testing.T) {
 	}
 }
 
+// A member row whose user is gone is "Ex-membro" with a name and no id, and
+// the page still validates against the contract.
+func TestAuditDTO_FormerMemberHasANameAndNoID(t *testing.T) {
+	t.Parallel()
+
+	rig := newAuditRig(t)
+	rig.rows.Add(audit.Row{
+		Tenant: rig.tenant, ID: visRow + 1, Xact: visXact + 1, At: auditAt, Table: "items", Action: audit.RowUpdate, ActorKind: audit.ActorMember,
+		Old: rowData(t, "id", visItem, "name", "Banco", "currency", "BRL"), New: rowData(t, "id", visItem, "name", "Banco 2", "currency", "BRL"),
+	})
+	var page struct {
+		Items []struct {
+			Actor map[string]any `json:"actor"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(rig.list(shared.RoleOwner, "")), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || len(page.Items[0].Actor) != 2 || page.Items[0].Actor["name"] != "Ex-membro" {
+		t.Errorf("actor = %v, want kind member and name Ex-membro only", page.Items)
+	}
+}
+
 // A client_deleted history entry of an order carries its kind, its time and
 // a null by, and nothing of the account (ADR 0034).
 func TestHistoryEntry_ClientDeletedCarriesNothingOfTheAccount(t *testing.T) {

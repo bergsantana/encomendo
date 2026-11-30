@@ -115,13 +115,14 @@ func TestMembership_SetNotifications(t *testing.T) {
 		want int
 		code string
 	}{
-		"no version":      {nil, `{"storeOrders":true}`, http.StatusBadRequest, "invalid"},
-		"no switch":       {nil, `{"version":4}`, http.StatusBadRequest, "invalid"},
-		"a text switch":   {nil, `{"storeOrders":"sim","version":4}`, http.StatusBadRequest, "invalid"},
-		"an unknown key":  {nil, `{"storeOrders":true,"version":4,"role":"owner"}`, http.StatusBadRequest, "invalid"},
-		"a stale version": {shared.ErrVersionConflict, `{"storeOrders":true,"version":1}`, http.StatusConflict, "version_conflict"},
-		"no caller":       {shared.ErrUnauthenticated, `{"storeOrders":true,"version":4}`, http.StatusUnauthorized, "unauthenticated"},
-		"a client token":  {shared.ErrForbidden, `{"storeOrders":true,"version":4}`, http.StatusForbidden, "forbidden"},
+		"no version":        {nil, `{"storeOrders":true}`, http.StatusBadRequest, "invalid"},
+		"no switch":         {nil, `{"version":4}`, http.StatusBadRequest, "invalid"},
+		"a text switch":     {nil, `{"storeOrders":"sim","version":4}`, http.StatusBadRequest, "invalid"},
+		"an unknown key":    {nil, `{"storeOrders":true,"version":4,"role":"owner"}`, http.StatusBadRequest, "invalid"},
+		"a stale version":   {shared.ErrVersionConflict, `{"storeOrders":true,"version":1}`, http.StatusConflict, "version_conflict"},
+		"no caller":         {shared.ErrUnauthenticated, `{"storeOrders":true,"version":4}`, http.StatusUnauthorized, "unauthenticated"},
+		"a client token":    {shared.ErrForbidden, `{"storeOrders":true,"version":4}`, http.StatusForbidden, "forbidden"},
+		"a membership gone": {shared.ErrNotFound, `{"storeOrders":true,"version":4}`, http.StatusForbidden, "forbidden"},
 	} {
 		uc := &membershipCases{err: c.err}
 		r, rec := put(uc, c.body)

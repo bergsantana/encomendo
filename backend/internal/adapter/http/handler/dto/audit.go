@@ -68,14 +68,20 @@ func NewAuditEntry(e appaudit.EntryView) AuditEntry {
 	}
 }
 
-// newAuditActor keeps the id and the name for a staff member only.
+// newAuditActor keeps the name, and the id when there is one, for a staff
+// member only. A member whose account is gone has a name ("Ex-membro") and
+// no id, so the name is always set and the id only when known.
 func newAuditActor(a appaudit.ActorView) AuditActor {
 	out := AuditActor{Kind: string(a.Kind)}
-	if a.Kind != audit.ActorMember || a.UserID == nil {
+	if a.Kind != audit.ActorMember {
 		return out
 	}
-	id, name := a.UserID.String(), a.Name
-	out.UserID, out.Name = &id, &name
+	name := a.Name
+	out.Name = &name
+	if a.UserID != nil {
+		id := a.UserID.String()
+		out.UserID = &id
+	}
 	return out
 }
 
