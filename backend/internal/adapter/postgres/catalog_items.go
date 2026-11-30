@@ -381,8 +381,8 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 	}, nil
 }
 
-// List returns one page of the store's items by lower(name), then id. In a
-// scope with no user it is empty.
+// List returns one page of the store's items by name in pt-BR order
+// (encomendo_ptbr), then id. In a scope with no user it is empty.
 func (*Items) List(ctx context.Context, tenant shared.TenantID, filter appcatalog.ItemFilter, page shared.PageRequest) (shared.Page[*catalog.Item], error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -419,8 +419,8 @@ func narrowItems(q *gorm.DB, f appcatalog.ItemFilter) *gorm.DB {
 }
 
 // ActiveKitsHolding returns the kits that are not archived and hold the item
-// as a member or as an alternative, by lower(name) then id, each once
-// (ADR 0027).
+// as a member or as an alternative, by name in pt-BR order (encomendo_ptbr),
+// then id, each once (ADR 0027).
 func (*Items) ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]appcatalog.Reference, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -431,7 +431,7 @@ func (*Items) ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id 
 		Where(`(EXISTS (SELECT 1 FROM kit_items ki WHERE ki.tenant_id = kits.tenant_id AND ki.kit_id = kits.id AND ki.item_id = ?)
 			OR EXISTS (SELECT 1 FROM kit_item_alternatives ka WHERE ka.tenant_id = kits.tenant_id AND ka.kit_id = kits.id AND ka.alternative_item_id = ?))`,
 			id.String(), id.String()).
-		Order("lower(name), id").Find(&rows).Error
+		Order("name COLLATE encomendo_ptbr, id").Find(&rows).Error
 	if err != nil {
 		return nil, wrap("read kits holding an item", err)
 	}
@@ -447,9 +447,9 @@ func (*Items) ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id 
 }
 
 // Published returns the published items that are not archived, by
-// lower(name) then id, in any scope of the store. It reads only items,
-// item_attribute_values and customization_options, never a staff-only table
-// (ADR 0025).
+// name in pt-BR order (encomendo_ptbr), then id, in any scope of the store.
+// It reads only items, item_attribute_values and customization_options,
+// never a staff-only table (ADR 0025).
 func (*Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcatalog.PublishedItem, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -457,7 +457,7 @@ func (*Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcatal
 	}
 	var rows []models.Item
 	err = db.Where("tenant_id = ? AND published AND archived_at IS NULL", tenant.String()).
-		Order("lower(name), id").Find(&rows).Error
+		Order("name COLLATE encomendo_ptbr, id").Find(&rows).Error
 	if err != nil {
 		return nil, wrap("read published items", err)
 	}

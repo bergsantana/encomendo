@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -169,17 +172,24 @@ func choiceViews(cat CatalogItem, choices []shared.ChoiceID) []ChoiceView {
 	return out
 }
 
-// sortViews orders views by item name, then by choices, ignoring case, so
-// a list reads the same on every call.
+// sortViews orders views by item name, then by choices, in pt-BR order (the
+// order encomendo_ptbr gives names, ADR 0034), so a list reads the same on
+// every call. The names come from the catalog, another context, so the sort
+// happens here and not in SQL.
 func sortViews[T any](vs []T, view func(T) StockItemView) {
-	label := func(v StockItemView) string {
-		parts := []string{strings.ToLower(v.Name)}
-		for _, c := range v.Choices {
-			parts = append(parts, strings.ToLower(c.Label))
+	c := collate.New(language.BrazilianPortuguese) // not safe to share: one per sort
+	compare := func(a, b StockItemView) int {
+		if r := c.CompareString(a.Name, b.Name); r != 0 {
+			return r
 		}
-		return strings.Join(parts, "\x00")
+		for i := 0; i < min(len(a.Choices), len(b.Choices)); i++ {
+			if r := c.CompareString(a.Choices[i].Label, b.Choices[i].Label); r != 0 {
+				return r
+			}
+		}
+		return cmp.Compare(len(a.Choices), len(b.Choices))
 	}
-	slices.SortStableFunc(vs, func(a, b T) int { return cmp.Compare(label(view(a)), label(view(b))) })
+	slices.SortStableFunc(vs, func(x, y T) int { return compare(view(x), view(y)) })
 }
 
 // sortedIDs returns ids once each, in byte order: the order every caller

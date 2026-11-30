@@ -100,13 +100,20 @@ linters:
           allow:
             - $gostd
             - github.com/bergsantana/encomendo/backend/internal/domain
+            - github.com/bergsantana/encomendo/backend/internal/testkit
+            # testkit/ptbr sorts names the way the Postgres collation does
+            # (ADR 0034).
+            - golang.org/x/text
         # testkit is for tests too: it imports "testing", which no binary
-        # should carry, and builds data no request should see.
+        # should carry, and builds data no request should see. The fakes
+        # and the contract suites are test support, so they may use it.
         testkit-for-tests:
           list-mode: lax
           files:
             - "$all"
             - "!$test"
+            - "!**/internal/app/**/fake/**"
+            - "!**/test/**"
           deny:
             - pkg: github.com/bergsantana/encomendo/backend/internal/testkit
               desc: testkit is for tests only

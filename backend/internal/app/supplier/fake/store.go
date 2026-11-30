@@ -15,6 +15,7 @@ import (
 	appsupplier "github.com/bergsantana/encomendo/backend/internal/app/supplier"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
+	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
 )
 
 // ErrRowSecurity is what the fake returns for a write RLS would refuse, as
@@ -177,9 +178,9 @@ func (s *Store) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.
 	return out, nil
 }
 
-// compare orders suppliers by name, then id.
+// compare orders suppliers by name in pt-BR order, then id.
 func compare(a, b supplier.Record) int {
-	return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
+	return cmp.Or(ptbr.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
 }
 
 // pageOf cuts one page from rows, which are sorted by compare, and issues

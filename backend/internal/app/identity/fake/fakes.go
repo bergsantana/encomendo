@@ -15,6 +15,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
 )
 
 // ErrUnreadableHash is what Hasher.Verify returns for a hash it did not
@@ -271,7 +272,7 @@ func (f *Memberships) MembershipsOf(ctx context.Context, user shared.UserID) ([]
 		}
 	}
 	slices.SortFunc(out, func(a, b appidentity.Membership) int {
-		if c := strings.Compare(a.Tenant.Name, b.Tenant.Name); c != 0 {
+		if c := ptbr.Compare(a.Tenant.Name, b.Tenant.Name); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Tenant.ID.String(), b.Tenant.ID.String())

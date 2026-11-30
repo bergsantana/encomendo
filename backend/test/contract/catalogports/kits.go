@@ -76,6 +76,7 @@ func RunKitsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("kit updates are optimistic", func(t *testing.T) { kitUpdate(t, newHarness(t)) })
 	t.Run("a kit holds only its store's items", func(t *testing.T) { kitForeignItem(t, newHarness(t)) })
 	t.Run("the kit list orders, pages and filters", func(t *testing.T) { kitList(t, newHarness(t)) })
+	t.Run("the kit list sorts names the way Portuguese does", func(t *testing.T) { kitPtBR(t, newHarness(t)) })
 	t.Run("the published kits", func(t *testing.T) { kitPublished(t, newHarness(t)) })
 	t.Run("another store's kits are invisible", func(t *testing.T) { kitIsolation(t, newHarness(t)) })
 	t.Run("an archived kit cannot be inserted", func(t *testing.T) { kitArchivedInsert(t, newHarness(t)) })

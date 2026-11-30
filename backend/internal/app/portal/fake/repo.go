@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/testkit/ptbr"
 )
 
 // ErrRowSecurity is what the fake returns for a write RLS would refuse, as
@@ -185,7 +187,7 @@ func (r *Repo) Templates(ctx context.Context) ([]portal.Template, error) {
 		case b.Key == portal.GenericKey && a.Key != portal.GenericKey:
 			return 1
 		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return cmp.Or(ptbr.Compare(a.Name, b.Name), strings.Compare(string(a.Key), string(b.Key)))
 	})
 	return out, nil
 }
