@@ -1,10 +1,9 @@
-import type { AuditEntry, AuditPage, Member } from '@encomendo/api'
+import type { AuditEntry, AuditPage, Member, Permission } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { AdminPermission } from '../../permissions'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate, problem } from '../../testing/fixtures'
 import { encomendaMontagem, settingsUsing } from '../../testing/orders'
@@ -22,7 +21,7 @@ afterEach(closeApps)
 beforeAll(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-29T18:00:00Z') }))
 afterAll(() => vi.useRealTimers())
 
-const audit: AdminPermission[] = ['order:read', 'members:manage', 'audit:read']
+const audit: Permission[] = ['order:read', 'members:manage', 'audit:read']
 const ana: Member = { userId: authSession().user.id, name: 'Ana Souza', email: 'ana@altarpm.com.br', role: 'owner', joinedAt: '2026-11-01T12:00:00Z' }
 const bruno: Member = { userId: '0190f3c4-5e1a-7b2c-8d3e-00000000beef', name: 'Bruno Lima', email: 'bruno@example.com', role: 'admin', joinedAt: '2026-11-20T12:00:00Z' }
 
@@ -61,7 +60,7 @@ const third = entry({
   changes: [{ row: 'update', field: 'assembly_days', label: 'Dias de {Montagem}', kind: 'number', from: 3, to: 5 }],
 })
 
-function signedInAs(permissions: AdminPermission[], role: 'owner' | 'admin' | 'staff' = 'owner') {
+function signedInAs(permissions: Permission[], role: 'owner' | 'admin' | 'staff' = 'owner') {
   server.use(http.post('*/auth/refresh', () => HttpResponse.json(authSession({ role, permissions }))))
 }
 

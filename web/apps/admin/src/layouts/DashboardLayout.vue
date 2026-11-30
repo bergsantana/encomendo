@@ -17,12 +17,12 @@
  * gives focus back to the button, and choosing an entry closes it and moves
  * focus to the page.
  */
+import type { Permission } from '@encomendo/api'
 import { BaseButton, IconMenu2, IconX, trapTab, useIsPhone } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
-import type { AdminPermission } from '../permissions'
 import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
 import { useStoreFeaturesStore } from '../stores/storeFeatures'
@@ -34,9 +34,9 @@ interface MenuItem {
   /** alsoOn lists other routes of the same screen, such as a customer's own address, that keep the entry marked. */
   alsoOn?: string[]
   /** permission hides the entry from roles without it; the route and the API check it again. */
-  permission?: AdminPermission
+  permission?: Permission
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
-  unless?: AdminPermission
+  unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
   feature?: 'stock' | 'production'
 }
