@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -123,13 +124,17 @@ func (*ClientAccounts) Identities(ctx context.Context, id shared.ClientAccountID
 // role the guard trigger lets change orders.client_account_id; then the
 // account's login codes go, by its identities' emails, and the account,
 // whose identities, refresh families and tokens follow by cascade. It
-// returns shared.ErrNotFound when the account is gone. Outside the
-// account's own scope the function raises 42501, a server failure here: the
-// use case calls it only in that scope.
+// returns shared.ErrNotFound when the account is gone, and an error
+// matching shared.ErrForbidden unless the transaction's scope is exactly
+// that account's own: the client tables have no RLS, so this check is what
+// keeps one account from deleting another (security review of step 8.8).
 func (*ClientAccounts) Delete(ctx context.Context, id shared.ClientAccountID) error {
 	db, err := conn(ctx)
 	if err != nil {
 		return err
+	}
+	if id.IsZero() || txScope(ctx) != (appshared.Scope{ClientAccountID: id}) {
+		return fmt.Errorf("delete client account %v outside its own scope: %w", id, shared.ErrForbidden)
 	}
 	var unlinked int
 	if err := db.Raw(`SELECT client_unlink_own_orders()`).Scan(&unlinked).Error; err != nil {

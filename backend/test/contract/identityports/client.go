@@ -84,6 +84,7 @@ func RunClientAccountsContract(t *testing.T, newHarness func(t *testing.T) Clien
 	t.Run("a store page scope sees and writes nothing", func(t *testing.T) { accountsFenced(t, newHarness(t)) })
 	t.Run("needs a transaction", func(t *testing.T) { accountsNeedTx(t, newHarness(t)) })
 	t.Run("an account deletes itself, in its own scope", func(t *testing.T) { accountsDelete(t, newHarness(t)) })
+	t.Run("an account deletes only itself and its own codes", func(t *testing.T) { accountsDeleteOnlyItsOwn(t, newHarness(t)) })
 }
 
 // clientScope is the client area's scope of account: no store, no user.
@@ -116,6 +117,34 @@ func accountsDelete(t *testing.T, h ClientHarness) {
 	if !errors.Is(err, shared.ErrNotFound) {
 		t.Errorf("deleting again: %v, want ErrNotFound", err)
 	}
+}
+
+// accountsDeleteOnlyItsOwn: an account's scope never deletes another
+// account, and deleting an account takes its login codes and no other's.
+func accountsDeleteOnlyItsOwn(t *testing.T, h ClientHarness) {
+	a, mine := h.account(t)
+	b, other := h.account(t)
+	h.code(t, mine, h.Now) // stored by the helper
+	h.code(t, other, h.Now)
+	err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, b.ID()) })
+	if !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("deleting another account from a's scope: %v, want ErrForbidden", err)
+	}
+	if err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, a.ID()) }); err != nil {
+		t.Fatal(err)
+	}
+	in(t, h.Tx, func(ctx context.Context) error {
+		if _, err := h.Accounts.ByID(ctx, b.ID()); err != nil {
+			t.Errorf("the other account after a's deletion: %v, want it kept", err)
+		}
+		if _, err := h.Codes.LockNewest(ctx, mine); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("the deleted account's code: %v, want ErrNotFound", err)
+		}
+		if _, err := h.Codes.LockNewest(ctx, other); err != nil {
+			t.Errorf("the other account's code: %v, want it kept", err)
+		}
+		return nil
+	})
 }
 
 func accountsReadBack(t *testing.T, h ClientHarness) {

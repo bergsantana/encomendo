@@ -76,6 +76,7 @@ func (f *faults) check(ctx context.Context, method string) error {
 // and in a store page scope sees no row and writes none.
 type ClientAccounts struct {
 	faults
+	codes      *LoginCodes // set by UseLoginCodes: Delete takes the account's codes too, as Postgres does
 	mu         sync.Mutex
 	accounts   map[shared.ClientAccountID]identity.ClientAccountRecord
 	identities map[string]identity.ClientIdentity // by "email:"+key or "google:"+sub
@@ -231,13 +232,38 @@ func (f *ClientAccounts) Delete(ctx context.Context, id shared.ClientAccountID) 
 	}
 	sharedfake.KeepOnRollback(ctx, &f.mu, f.accounts, id)
 	delete(f.accounts, id)
+	var emails []identity.Email
 	for key, i := range f.identities {
 		if i.Account() == id {
+			if i.Kind() != identity.ByGoogle {
+				emails = append(emails, i.Email())
+			}
 			sharedfake.KeepOnRollback(ctx, &f.mu, f.identities, key)
 			delete(f.identities, key)
 		}
 	}
+	if f.codes != nil {
+		f.codes.dropCodes(ctx, emails)
+	}
 	return nil
+}
+
+// UseLoginCodes links the login code store whose codes Delete removes for
+// the deleted account's emails, as the Postgres adapter does.
+func (f *ClientAccounts) UseLoginCodes(c *LoginCodes) { f.codes = c }
+
+// dropCodes removes every code of emails, undone on rollback.
+func (f *LoginCodes) dropCodes(ctx context.Context, emails []identity.Email) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, code := range f.codes {
+		for _, e := range emails {
+			if code.Email.Key() == e.Key() {
+				sharedfake.KeepOnRollback(ctx, &f.mu, f.codes, id)
+				delete(f.codes, id)
+			}
+		}
+	}
 }
 
 // has reports whether the account is stored, for fake.Store's foreign key.
