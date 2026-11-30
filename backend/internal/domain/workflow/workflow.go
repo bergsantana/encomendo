@@ -71,6 +71,24 @@ func (w Workflow) Status(k StatusKey) (Status, bool) {
 // in phase draft.
 func (w Workflow) First() Status { return w.statuses[0] }
 
+// FirstAfter returns the first status of the list after the last status of
+// phase p, and false when p is not in the list or nothing follows it. It
+// never returns Cancelled. The sinal uses it: an order waiting for its
+// deposit moves on to FirstAfter(PhaseAwaitingDeposit), even in a list
+// with more than one waiting status (ADR 0034).
+func (w Workflow) FirstAfter(p Phase) (Status, bool) {
+	last := -1
+	for i, s := range w.statuses {
+		if s.Phase == p {
+			last = i
+		}
+	}
+	if last < 0 || last+1 >= len(w.statuses) {
+		return Status{}, false
+	}
+	return w.statuses[last+1], true
+}
+
 // HasPhase reports whether any status of the workflow is in phase p. The
 // deadline uses it: a workflow without assembling has 0 assembly days.
 // PhaseCancelled is never held by a status, so it reports false.

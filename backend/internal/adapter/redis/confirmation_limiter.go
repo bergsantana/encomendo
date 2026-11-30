@@ -45,7 +45,7 @@ func NewConfirmationLimiter(l *RateLimiter, names ratelimit.Pseudonyms) (*Confir
 // is not an ASCII email address (the error never names it) and when Redis
 // cannot count.
 func (c *ConfirmationLimiter) Allow(ctx context.Context, recipient string) (bool, error) {
-	email, err := identity.ParseClientEmail(recipient)
+	email, err := identity.ParseEmail(recipient)
 	if err != nil {
 		return false, errors.New("redis: the confirmation recipient is not an email address")
 	}

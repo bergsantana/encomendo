@@ -38,7 +38,7 @@ const (
 
 func (h ClientHarness) email(t *testing.T) identity.Email {
 	t.Helper()
-	e, err := identity.ParseClientEmail(h.NewEmail(t))
+	e, err := identity.ParseEmail(h.NewEmail(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func accountsReadBack(t *testing.T, h ClientHarness) {
 		}
 		return h.Accounts.AddIdentity(ctx, bySecond)
 	})
-	upper, _ := identity.ParseClientEmail(strings.ToUpper(email.String()))
+	upper, _ := identity.ParseEmail(strings.ToUpper(email.String()))
 	in(t, h.Tx, func(ctx context.Context) error {
 		for name, read := range map[string]func() (*identity.ClientAccount, error){
 			"id":    func() (*identity.ClientAccount, error) { return h.Accounts.ByID(ctx, a.ID()) },
@@ -124,7 +124,7 @@ func accountsUnique(t *testing.T, h ClientHarness) {
 	sub := "sub-" + h.NewID().String()
 	byGoogle, _ := identity.NewGoogleIdentity(a.ID(), sub)
 	in(t, h.Tx, func(ctx context.Context) error { return h.Accounts.AddIdentity(ctx, byGoogle) })
-	upper, _ := identity.ParseClientEmail(strings.ToUpper(email.String()))
+	upper, _ := identity.ParseEmail(strings.ToUpper(email.String()))
 	sameEmail, _ := identity.NewEmailIdentity(b.ID(), upper)
 	sameSub, _ := identity.NewGoogleIdentity(b.ID(), sub)
 	for name, i := range map[string]identity.ClientIdentity{"email in another case": sameEmail, "sub": sameSub} {
@@ -242,7 +242,7 @@ func codesNewest(t *testing.T, h ClientHarness) {
 	h.code(t, email, h.Now)
 	newer := h.code(t, email, h.Now.Add(time.Second))
 	h.code(t, h.email(t), h.Now.Add(time.Minute)) // another email's
-	upper, _ := identity.ParseClientEmail(strings.ToUpper(email.String()))
+	upper, _ := identity.ParseEmail(strings.ToUpper(email.String()))
 	in(t, h.Tx, func(ctx context.Context) error {
 		got, err := h.Codes.LockNewest(ctx, upper)
 		if err != nil || got.ID != newer.ID || got.Hash != newer.Hash || !got.ExpiresAt.Equal(newer.ExpiresAt) || got.Attempts != 0 || !got.UsedAt.IsZero() {
@@ -312,7 +312,7 @@ func codesBudgets(t *testing.T, h ClientHarness) {
 				t.Fatalf("AddWrongAttempt = %v, %v", ok, err)
 			}
 		}
-		upper, _ := identity.ParseClientEmail(strings.ToUpper(email.String()))
+		upper, _ := identity.ParseEmail(strings.ToUpper(email.String()))
 		fromIP, total, err := h.Codes.WrongAttemptsSince(ctx, upper, ipA, h.Now.Add(-identity.LoginBudgetWindow))
 		if err != nil || fromIP != 2 || total != 3 {
 			t.Errorf("WrongAttemptsSince = %d from ip-a, %d in all, %v; want 2, 3", fromIP, total, err)

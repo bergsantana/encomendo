@@ -28,10 +28,22 @@ type Email struct {
 // non-empty labels, no spaces or invisible characters, and 3 to 254
 // characters in all. It returns a ValidationError on the field "email".
 // Whether the mailbox exists is never checked here.
+//
+// The address is ASCII only. Email.Key lower-cases with Unicode rules, which
+// fold some non-ASCII letters into ASCII ones (the Kelvin sign K, U+212A,
+// into "k"), so a look-alike address on a domain an attacker owns would
+// share a key, a code hash and an identity with the real one (security
+// review of PR B). A well-formed but non-ASCII address is refused with
+// "Confira o e-mail.".
 func ParseEmail(s string) (Email, error) {
 	s = strings.TrimSpace(s)
 	if !looksLikeEmail(s) {
 		return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Informe um e-mail válido."})
+	}
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Confira o e-mail."})
+		}
 	}
 	return Email{s: s}, nil
 }
