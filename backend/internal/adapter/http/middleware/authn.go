@@ -135,6 +135,9 @@ func (a *Authn) authenticate(r *http.Request, aud shared.Audience) (shared.Princ
 	}
 	claims, err := a.verifier.Verify(ctx, raw, aud)
 	if errors.Is(err, shared.ErrUnauthenticated) {
+		if errors.Is(err, appidentity.ErrAccessTokenExpired) {
+			noteExpired(ctx)
+		}
 		// The verifier's text names the reason, never the token (ADR 0019).
 		a.log.DebugContext(ctx, "access token refused", "reason", err.Error())
 		return shared.Principal{}, err

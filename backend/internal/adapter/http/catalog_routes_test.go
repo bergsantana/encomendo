@@ -255,7 +255,7 @@ func TestNewRouter_RefusesCatalogWithoutAuthn(t *testing.T) {
 		"catalog":   {Health: handler.NewHealth(log, time.Second), Catalog: cat},
 		"suppliers": {Health: handler.NewHealth(log, time.Second), Suppliers: sup},
 	} {
-		if _, err := NewRouter(log, h, RouterOptions{}); err == nil {
+		if _, err := NewRouter(log, h, RouterOptions{RateLimits: routerLimits(&countingLimiter{})}); err == nil {
 			t.Errorf("the %s routes were mounted without authn", name)
 		}
 	}

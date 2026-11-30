@@ -127,7 +127,8 @@ This is where things stand:
 
 | Rule | Keyed on | Limit | Window | Where |
 | --- | --- | --- | --- | --- |
-| `api-ip` | IP | 300 | 10 minutes | every `/api/v1/admin`, `/api/v1/me` and `/auth/switch-tenant` route: counts only requests whose token authn refuses |
+| `api-ip` | IP | 300 | 10 minutes | every `/api/v1/admin` and `/api/v1/me` route: counts only requests whose token authn refuses (a genuine but expired token is never counted) |
+| `switch-tenant` | IP | 300 | 10 minutes | `POST /auth/switch-tenant`, every request (it has no bearer, and its own rule so a flood of junk tokens at the admin routes can't block "Trocar de loja") |
 | `health` | IP | 120 | 1 minute | `GET /healthz`, `GET /readyz` (`/readyz` is proxied publicly by nginx and pings Postgres and Redis) |
 | `admin-read` | user | 600 | 1 minute | every admin `GET`, after authn |
 | `admin-write` | user | 120 | 1 minute | every other admin method, after authn |
@@ -136,7 +137,9 @@ This is where things stand:
 | `store-photo` | IP | 3000 | 10 minutes | `GET /api/v1/store/photos/{photoId}`, in place of `store-page` (M7.5) |
 
 - **The per-user ceilings run in a middleware after authn,** not in the handlers. A ceiling is the same for every route, unlike ADR 0021's per-email caps. The specific per-user caps in handlers (photo uploads, invitations, new stores) stay as they are and count as well.
-- **`api-ip` counts only failed authentication.** Authenticated traffic is limited only by its principal. A per-IP ceiling on every request would let any website a staff member opens, with no-cors requests, or a stranger behind the same carrier NAT, lock a whole shop out of the admin for ten minutes. A request with no token or a bad one spends the IP's budget, and past it gets `429` before authn runs again.
+- **`api-ip` counts only failed authentication.** Authenticated traffic is limited only by its principal. A per-IP ceiling on every request would let any website a staff member opens, with no-cors requests, or a stranger behind the same carrier NAT, lock a whole shop out of the admin for ten minutes. A request with no token or a bad one spends the IP's budget, and past it gets `429` instead of `401`.
+  - **Authn still runs on every request, including those past the limit.** The `Limiter` can only count, not peek, so the middleware runs authn first and counts only if authn refuses. Each request past the limit costs one signature check (bounded by `MaxTokenLength`, 2048 bytes). It is also what lets a valid token through while a stranger has spent the IP's budget.
+  - **A genuine but expired token is the exception:** one whose signature, `typ`, `kid`, issuer, audience and claims all verify, and whose only fault is a passed `exp`. It is never counted and always gets its `401`, never a `429`. The web client refreshes only after a `401`, and an access token lives 15 minutes, so a `429` would end every session on an IP whose budget a stranger spent. The verifier proves "genuine" by verifying the token again at a moment inside its own lifetime (`appidentity.ErrAccessTokenExpired`), so a forged token with a past `exp` never gets the exception. The exemption covers tokens expired for up to 24 hours (`auth.ExpiredTokenWindow`), so a tab left open overnight still refreshes; an older token is an ordinary, counted refusal, since a free account could otherwise keep one for ever. A client can tell a genuine expired token from a forged one only once the IP's budget is spent (401 against 429), which grants nothing: the answer reveals nothing about a token the client does not already hold. A 503 from an unreadable denylist is not counted either.
 - **On `/me` writes, the origin check runs before any limit,** as on `/auth`, so a cross-site page can't spend a client's budget.
 - **Exempt:** `POST /auth/logout` and `POST /auth/client/logout`, because a logout must always work.
 - **Every route registers through one recording builder,** and the mux is unexported. The router test checks the recorded table against the paths in `openapi.yaml` too, and proves each rule with a limiter that refuses.

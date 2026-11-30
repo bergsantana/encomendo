@@ -78,15 +78,21 @@ func (u *reached) AcceptInvitation(ctx context.Context, _ appidentity.AcceptInvi
 	return appidentity.AuthResult{}, u.hit(ctx)
 }
 
-// countingLimiter refuses every key whose rule is in refuse, and counts
-// every call.
+// countingLimiter counts every call and refuses by rule:
+//   - refuse names rules whose per-IP keys are refused;
+//   - refuseRule names rules whose keys are refused, of any kind;
+//   - enforce makes it a real limiter: past the limit it was asked with, a
+//     key is refused, and a refused attempt is not counted.
 type countingLimiter struct {
-	mu     sync.Mutex
-	refuse map[string]bool
-	keys   []string
+	mu         sync.Mutex
+	refuse     map[string]bool
+	refuseRule map[string]bool
+	enforce    bool
+	counts     map[string]int
+	keys       []string
 }
 
-func (l *countingLimiter) Allow(_ context.Context, key string, _ int, _ time.Duration) (bool, time.Duration) {
+func (l *countingLimiter) Allow(_ context.Context, key string, limit int, _ time.Duration) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.keys = append(l.keys, key)
@@ -95,7 +101,34 @@ func (l *countingLimiter) Allow(_ context.Context, key string, _ int, _ time.Dur
 			return false, time.Minute
 		}
 	}
+	for rule := range l.refuseRule {
+		if strings.HasPrefix(key, "g:rl:"+rule+":") {
+			return false, time.Minute
+		}
+	}
+	if l.enforce {
+		if l.counts == nil {
+			l.counts = map[string]int{}
+		}
+		if l.counts[key] >= limit {
+			return false, time.Minute
+		}
+		l.counts[key]++
+	}
 	return true, 0
+}
+
+// asked returns the keys of rule the limiter was asked to count.
+func (l *countingLimiter) asked(rule ratelimit.Rule) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, k := range l.keys {
+		if strings.HasPrefix(k, "g:rl:"+rule.Name+":"+rule.Kind+":") {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func authRouter(t *testing.T, uc appidentity.UseCases, l *countingLimiter) http.Handler {
@@ -225,8 +258,8 @@ func TestRouter_AuthRoutesServeNativeClientsUnderTheDeadline(t *testing.T) {
 	}
 }
 
-// Each limited route counts its own per-IP rule, and the two without one
-// never count (ADR 0021).
+// Each limited route counts its own per-IP rule, and logout counts none
+// (ADRs 0021 and 0034: switching has its own rule).
 func TestRouter_AuthRoutesCountTheirPerIPRule(t *testing.T) {
 	t.Parallel()
 
@@ -234,7 +267,7 @@ func TestRouter_AuthRoutesCountTheirPerIPRule(t *testing.T) {
 		"/auth/signup": "signup", "/auth/login": "login", "/auth/refresh": "refresh",
 		"/auth/password-reset": "password-reset", "/auth/password-reset/confirm": "password-reset-confirm",
 		"/auth/invitations/preview": "invitation-preview", "/auth/invitations/accept": "invitation-accept",
-		"/auth/switch-tenant": "", "/auth/logout": "",
+		"/auth/switch-tenant": "switch-tenant", "/auth/logout": "",
 	}
 	for path, rule := range want {
 		t.Run(path, func(t *testing.T) {
