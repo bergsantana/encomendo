@@ -17,7 +17,9 @@ The Android management app (ADR 0029): a Capacitor project whose WebView opens t
 | `android/app/src/main/java/br/com/encomendo/app/` | `MainActivity` (hardening, Back, the WebView check), `WebViewSupport`, `NativeBridgeLockdown` (plugins the page must not reach), `NavigationPolicy` and `LockedWebViewClient` (navigation and frame lock), `PhotoChoice` and `PhotoChooser` (photo input). |
 | `android/app/src/{main,debug}/res/xml/network_security_config.xml` | HTTPS only in release; plain HTTP for the local stack in debug. |
 | `*.test.ts`, `android/app/src/test/` | Vitest checks of the config and the Android files; JUnit tests of every decision above. |
+| `android/app/src/androidTest/` | `ShellSmokeTest`, the UiAutomator smoke test that runs on a device (see Smoke test). |
 | `../../../scripts/android-shell-docker.sh`, `android-shell-guard-test.sh` | Gradle in the SDK container; the release guard checks. |
+| `../../../scripts/android-shell-smoke.sh` | Builds, signs up a test owner and runs the smoke test on a device. |
 
 `cap sync` writes files that are git-ignored and must not be edited: `android/app/src/main/assets/` (the synced config and `www/`), `android/capacitor-cordova-android-plugins/`, and `android/app/src/main/res/xml/config.xml`. It also rewrites `android/capacitor.settings.gradle` and `android/app/capacitor.build.gradle`, which are committed.
 
@@ -160,6 +162,30 @@ The admin's photo input (`<input type="file" accept="image/jpeg,image/png,image/
 - Back goes back in the admin's history (through `@capacitor/app`, so the page's own guards, such as a confirm-on-discard, still run). With no history left, the app goes to the background, as Android's own Back does, and keeps the session.
 - When the admin cannot load, the WebView shows `www/index.html`. "Tentar de novo" loads the admin URL again. The offline page is never kept in the back history.
 - On a WebView that cannot lock the bridge down: "Para abrir o Encomendo, atualize o {WebView} deste aparelho na Play Store e abra o app de novo." and "Atualizar na Play Store" (drafted, for review in `docs/product/design-document.md`).
+
+## Smoke test
+
+`ShellSmokeTest` (UiAutomator, `android/app/src/androidTest/`) opens the debug shell, waits for the admin's login page inside the WebView, signs in, picks the store if the picker shows, and checks that "Hoje" opens with the shell still in front. It proves what the unit tests cannot: the WebView loads the admin through `adb reverse`, the locked-down bridge leaves the page working, and a session starts. It does not test the lockdown itself (`NavigationPolicyTest` and the other JUnit tests do).
+
+The account comes from instrumentation arguments, never from the source: `smokeEmail` and `smokePassword` (required), `smokeStore` (the store's name, only for an account with several stores). The script below makes a fresh owner and store for each run through `POST /auth/signup` and `POST /api/v1/admin/tenants`, so it leaves test accounts in the local database and nothing else.
+
+### On a phone, or an emulator, over adb
+
+From the repository root, with `make stack-up` running, one device in `adb devices` (set `ANDROID_SERIAL` if there are several), Docker, Node, pnpm and `(cd web && pnpm install --frozen-lockfile)` done:
+
+```bash
+scripts/android-shell-smoke.sh
+```
+
+It syncs and builds the debug shell and the test APK (`:app:assembleDebug :app:assembleDebugAndroidTest`, in the SDK container), signs up the owner, runs `adb reverse tcp:8080 tcp:8080` (and `9000`), installs both APKs on a clean slate (the shell is uninstalled first, so no session is left over), and runs `adb shell am instrument`. It prints the test output and exits non-zero unless it ends with `OK (1 test)`. On a failure the test saves a screenshot and the accessibility tree on the device, and the script copies them to `web/apps/android/android/app/build/smoke-evidence/`.
+
+To run the test from Android Studio or `./gradlew connectedDebugAndroidTest` instead, sync with `sync:debug`, run `adb reverse`, sign up the owner yourself, and pass the arguments (`-Pandroid.testInstrumentationRunnerArguments.smokeEmail=...`). The container script cannot do that: Gradle in the container does not reach the host's adb.
+
+The page is read through the accessibility tree. UiAutomator connects as an accessibility service, and that makes Chromium's WebView expose web content as nodes, so a stock emulator needs no setting. If the failure's `hierarchy.xml` shows the shell with no web nodes (some vendor ROMs), turn on any accessibility service in Settings and run again. The two web inputs are found by class, in page order (e-mail, then password), so the login form must keep that order.
+
+### In CI
+
+`.github/workflows/android-shell.yml` runs the script nightly and on demand (`workflow_dispatch`). The `ubuntu-latest` runner enables KVM with a udev rule, starts the stack with `make stack-up`, and `reactivecircus/android-emulator-runner` (pinned by commit) boots an API 34 `google_apis` x86_64 emulator and runs `scripts/android-shell-smoke.sh`. It is not a pull request check: an emulator boot is minutes, and the Playwright jobs already cover the admin itself.
 
 ## Device checks
 

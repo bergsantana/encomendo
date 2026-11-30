@@ -39,6 +39,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode shellVersionCode
         versionName System.getenv('VERSION_NAME') ?: '0.2.0'
+        // The smoke test (src/androidTest, scripts/android-shell-smoke.sh) runs on a device with this runner.
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -81,6 +83,11 @@ dependencies {
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    // The shell smoke test: JUnit 4 on the device (ext:junit), its runner, and UiAutomator, which reads
+    // the WebView's page through the accessibility tree. Test-only: none of it reaches the APK.
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test:runner:$androidxTestRunnerVersion"
+    androidTestImplementation "androidx.test.uiautomator:uiautomator:$uiAutomatorVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 
