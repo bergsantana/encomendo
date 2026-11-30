@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -246,7 +245,7 @@ func (*Members) Memberships(ctx context.Context, tenant shared.TenantID, page sh
 }
 
 // MembershipsOfUser returns every membership of the user with its store,
-// sorted by store name, then id.
+// sorted by store name in pt-BR order (encomendo_ptbr, ADR 0034), then id.
 func (*Members) MembershipsOfUser(ctx context.Context, user shared.UserID) ([]apptenancy.StoreMembership, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -264,22 +263,23 @@ func (*Members) MembershipsOfUser(ctx context.Context, user shared.UserID) ([]ap
 		ids[i] = r.TenantID
 	}
 	var stores []models.Tenant
-	if err := db.Where("id IN ?", ids).Find(&stores).Error; err != nil {
+	if err := db.Where("id IN ?", ids).Order("name COLLATE encomendo_ptbr, id").Find(&stores).Error; err != nil {
 		return nil, wrap("read stores of user", err)
 	}
 	return joinStores(rows, stores)
 }
 
-// joinStores pairs each membership with its store and sorts them by store
-// name, then id. A store the scope cannot read is no membership to show.
+// joinStores pairs each membership with its store, in the order of stores,
+// which the query sorted by name. A store the scope cannot read is no
+// membership to show.
 func joinStores(rows []models.Membership, stores []models.Tenant) ([]apptenancy.StoreMembership, error) {
-	byID := make(map[string]models.Tenant, len(stores))
-	for _, s := range stores {
-		byID[s.ID] = s
-	}
-	out := make([]apptenancy.StoreMembership, 0, len(rows))
+	byStore := make(map[string]models.Membership, len(rows))
 	for _, r := range rows {
-		s, ok := byID[r.TenantID]
+		byStore[r.TenantID] = r
+	}
+	out := make([]apptenancy.StoreMembership, 0, len(stores))
+	for _, s := range stores {
+		r, ok := byStore[s.ID]
 		if !ok {
 			continue
 		}
@@ -293,12 +293,6 @@ func joinStores(rows []models.Membership, stores []models.Tenant) ([]apptenancy.
 		}
 		out = append(out, apptenancy.StoreMembership{Tenant: t, Membership: m})
 	}
-	slices.SortFunc(out, func(a, b apptenancy.StoreMembership) int {
-		if c := cmp.Compare(a.Tenant.Name().String(), b.Tenant.Name().String()); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Tenant.ID().String(), b.Tenant.ID().String())
-	})
 	return out, nil
 }
 

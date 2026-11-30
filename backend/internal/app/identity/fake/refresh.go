@@ -222,6 +222,17 @@ func (s *Store) RevokeUserFamilies(ctx context.Context, user shared.UserID, at, 
 	}, at, issuedSince), nil
 }
 
+// RevokeClientFamilies implements RefreshTokens.
+func (s *Store) RevokeClientFamilies(ctx context.Context, account shared.ClientAccountID, at, issuedSince time.Time) ([]shared.ID, error) {
+	if err := s.enter(ctx, "RevokeClientFamilies"); err != nil {
+		return nil, err
+	}
+	defer s.mu.Unlock()
+	return s.revoke(ctx, func(f identity.RefreshFamily) bool {
+		return !account.IsZero() && f.ClientAccount == account && (s.anyAudience || f.Audience() == shared.AudienceClient)
+	}, at, issuedSince), nil
+}
+
 func (s *Store) revoke(ctx context.Context, match func(identity.RefreshFamily) bool, at, issuedSince time.Time) []shared.ID {
 	revoked := map[identity.FamilyID]bool{}
 	for id, f := range s.families {

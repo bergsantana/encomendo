@@ -108,6 +108,10 @@ type RefreshTokens interface {
 	// user: it locks them all FOR UPDATE first, then revokes them and reads
 	// the jtis in later statements, for the same reason.
 	RevokeUserFamilies(ctx context.Context, user shared.UserID, at, issuedSince time.Time) ([]shared.ID, error)
+	// RevokeClientFamilies does the same for every family of the client
+	// account: locked first, then revoked, then the jtis read in a later
+	// statement. It never touches a staff family.
+	RevokeClientFamilies(ctx context.Context, account shared.ClientAccountID, at, issuedSince time.Time) ([]shared.ID, error)
 }
 
 // ResetCodes stores password reset codes (ADR 0011).
@@ -292,6 +296,7 @@ type ClientUseCases interface {
 	LogoutClient(ctx context.Context, refresh string) error
 	ClientProfile(ctx context.Context) (ClientProfileView, error)
 	RenameClient(ctx context.Context, name string, version int) (ClientProfileView, error)
+	DeleteClientAccount(ctx context.Context, accessJTI shared.ID) error
 }
 
 // ClientAccounts stores client accounts and their identities
@@ -320,6 +325,13 @@ type ClientAccounts interface {
 	// a.Version(), and stores the next version. It returns
 	// shared.ErrVersionConflict otherwise.
 	Update(ctx context.Context, a *identity.ClientAccount) error
+	// Delete removes the account id, in that account's own client scope:
+	// it unlinks the account's orders in every store (each gets "O cliente
+	// excluiu a conta"; the stores keep their orders and customers), then
+	// deletes the account's login codes and the account, whose identities,
+	// refresh families and tokens go with it (0025, ADR 0034). It returns
+	// shared.ErrNotFound for an account that is gone.
+	Delete(ctx context.Context, id shared.ClientAccountID) error
 }
 
 // LoginCodes stores client sign-in codes (client_login_codes) and the wrong

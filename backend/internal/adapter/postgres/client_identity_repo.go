@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -116,6 +117,42 @@ func (*ClientAccounts) Identities(ctx context.Context, id shared.ClientAccountID
 		out = append(out, i)
 	}
 	return out, nil
+}
+
+// Delete removes the account id in its own client scope (0025, ADR 0034):
+// client_unlink_own_orders unlinks its orders store by store, as the one
+// role the guard trigger lets change orders.client_account_id; then the
+// account's login codes go, by its identities' emails, and the account,
+// whose identities, refresh families and tokens follow by cascade. It
+// returns shared.ErrNotFound when the account is gone, and an error
+// matching shared.ErrForbidden unless the transaction's scope is exactly
+// that account's own: the client tables have no RLS, so this check is what
+// keeps one account from deleting another (security review of step 8.8).
+func (*ClientAccounts) Delete(ctx context.Context, id shared.ClientAccountID) error {
+	db, err := conn(ctx)
+	if err != nil {
+		return err
+	}
+	if id.IsZero() || txScope(ctx) != (appshared.Scope{ClientAccountID: id}) {
+		return fmt.Errorf("delete client account %v outside its own scope: %w", id, shared.ErrForbidden)
+	}
+	var unlinked int
+	if err := db.Raw(`SELECT client_unlink_own_orders()`).Scan(&unlinked).Error; err != nil {
+		return wrap("unlink the client's orders", err)
+	}
+	emails := db.Model(&models.ClientIdentity{}).Select("email").Where("client_account_id = ? AND email IS NOT NULL", id.String())
+	if err := db.Where("email IN (?)", emails).Delete(&models.LoginCode{}).Error; err != nil {
+		return wrap("delete the client's login codes", err)
+	}
+	res := db.Where("id = ?", id.String()).Delete(&models.ClientAccount{})
+	ok, err := affected(res, "delete client account")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return shared.ErrNotFound
+	}
+	return nil
 }
 
 // Update stores a's name while the stored version is still a.Version(),

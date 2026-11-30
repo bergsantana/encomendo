@@ -12,6 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // Harness is the tenancy repositories with what the suite needs to use
@@ -117,6 +118,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("the store order email switch is stored with its version", func(t *testing.T) { noticesSwitch(t, newHarness(t)) })
 	t.Run("the audience is the switched-on members of the store", func(t *testing.T) { noticesAudience(t, newHarness(t)) })
 	t.Run("a user's stores are visible in their own scope", func(t *testing.T) { membershipsOfUser(t, newHarness(t)) })
+	t.Run("a user's stores sort the way Portuguese does", func(t *testing.T) { membershipsOfUserPtBR(t, newHarness(t)) })
 	t.Run("invitations read back and keep one open per email", func(t *testing.T) { invitationsReadBack(t, newHarness(t)) })
 	t.Run("pending invitations page newest first", func(t *testing.T) { invitationsPending(t, newHarness(t)) })
 	t.Run("invitation updates are conditional", func(t *testing.T) { invitationsConditional(t, newHarness(t)) })
@@ -366,6 +368,38 @@ func membershipsOfUser(t *testing.T, h Harness) {
 	check(appshared.Scope{UserID: user}, alfa, beta)
 	check(appshared.Scope{TenantID: beta.ID(), UserID: user}, beta)
 	check(appshared.Scope{UserID: h.NewUser(t)})
+}
+
+// membershipsOfUserPtBR joins one user to stores named by the contract names,
+// created in a scrambled order, and expects the store picker in pt-BR order
+// (ADR 0034). Stores that share a name tie on the id, which the test cannot
+// predict, so the contract names must all differ.
+func membershipsOfUserPtBR(t *testing.T, h Harness) {
+	user := h.NewUser(t)
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
+		tn, _ := h.store(t, name)
+		h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+			m, err := tenancy.RestoreMembership(tenancy.MembershipRecord{Tenant: tn.ID(), User: user, Role: shared.RoleViewer, Version: 1, JoinedAt: h.Now})
+			if err != nil {
+				return err
+			}
+			return h.Members.InsertMembership(ctx, m)
+		})
+	}
+	h.in(t, appshared.Scope{UserID: user}, func(ctx context.Context) error {
+		list, err := h.Members.MembershipsOfUser(ctx, user)
+		if err != nil {
+			t.Fatalf("MembershipsOfUser: %v", err)
+		}
+		var got []string
+		for _, m := range list {
+			got = append(got, m.Tenant.Name().String())
+		}
+		if !slices.Equal(got, ptbrnames.ContractNames) {
+			t.Errorf("store names = %q, want %q", got, ptbrnames.ContractNames)
+		}
+		return nil
+	})
 }
 
 func (h Harness) invitation(t *testing.T, tenant shared.TenantID, sender shared.UserID, email string, created time.Time) *tenancy.Invitation {

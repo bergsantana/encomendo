@@ -1,11 +1,8 @@
 package postgres
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -162,15 +159,16 @@ func (*Storefronts) Template(ctx context.Context, key portal.TemplateKey) (porta
 	return parseTemplate(rows[0])
 }
 
-// Templates implements appportal.Repository: Genérico first, then by name
-// ignoring case, as the fake orders them.
+// Templates implements appportal.Repository: Genérico first, then by name in
+// pt-BR order (encomendo_ptbr, ADR 0034), then key, as the fake orders them.
 func (*Storefronts) Templates(ctx context.Context) ([]portal.Template, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var rows []templateRow
-	if err := db.Raw(`SELECT key, name, data FROM templates`).Scan(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT key, name, data FROM templates
+		ORDER BY key <> ?, name COLLATE encomendo_ptbr, key`, string(portal.GenericKey)).Scan(&rows).Error; err != nil {
 		return nil, wrap("list templates", err)
 	}
 	out := make([]portal.Template, 0, len(rows))
@@ -181,16 +179,6 @@ func (*Storefronts) Templates(ctx context.Context) ([]portal.Template, error) {
 		}
 		out = append(out, t)
 	}
-	slices.SortStableFunc(out, func(a, b portal.Template) int {
-		ag, bg := a.Key == portal.GenericKey, b.Key == portal.GenericKey
-		if ag != bg {
-			if ag {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
 	return out, nil
 }
 

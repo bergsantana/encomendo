@@ -169,17 +169,23 @@ func choiceViews(cat CatalogItem, choices []shared.ChoiceID) []ChoiceView {
 	return out
 }
 
-// sortViews orders views by item name, then by choices, ignoring case, so
-// a list reads the same on every call.
+// sortViews orders views by item name, then by choices, in pt-BR order (the
+// order encomendo_ptbr gives names, ADR 0034), so a list reads the same on
+// every call. The names come from the catalog, another context, so the sort
+// happens here and not in SQL.
 func sortViews[T any](vs []T, view func(T) StockItemView) {
-	label := func(v StockItemView) string {
-		parts := []string{strings.ToLower(v.Name)}
-		for _, c := range v.Choices {
-			parts = append(parts, strings.ToLower(c.Label))
+	compare := func(a, b StockItemView) int {
+		if r := appshared.ComparePtBR(a.Name, b.Name); r != 0 {
+			return r
 		}
-		return strings.Join(parts, "\x00")
+		for i := 0; i < min(len(a.Choices), len(b.Choices)); i++ {
+			if r := appshared.ComparePtBR(a.Choices[i].Label, b.Choices[i].Label); r != 0 {
+				return r
+			}
+		}
+		return cmp.Compare(len(a.Choices), len(b.Choices))
 	}
-	slices.SortStableFunc(vs, func(a, b T) int { return cmp.Compare(label(view(a)), label(view(b))) })
+	slices.SortStableFunc(vs, func(x, y T) int { return compare(view(x), view(y)) })
 }
 
 // sortedIDs returns ids once each, in byte order: the order every caller
