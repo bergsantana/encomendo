@@ -115,9 +115,12 @@ func parseAdminOrigin(s string) (string, error) {
 }
 
 // StoreOrderPlaced emails every member whose "Avisos por e-mail" is on
-// about the store page order id, one message each, stopping at the first
-// that fails: the error returns so the outbox relay retries the event (at
-// least once; a member may get the email twice, ADR 0034). An order that is
+// about the store page order id, one message each, trying them all. It
+// returns an error, so the outbox relay retries the event, only when no
+// message went out or the deadline ended the sends: a retry sends to
+// everyone again, so one bad address never re-sends the email to the
+// members who got it, and that member misses this one notice (ADR 0034).
+// An order that is
 // not from the store page, or is gone, sends nothing and returns nil. The
 // text carries no client data. Only the system principal may call it
 // (authz.RequireSystem).
@@ -142,10 +145,23 @@ func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) 
 		return err
 	}
 	subject, body := staffNoticeText(facts)
+	var first error
+	sent := 0
 	for _, r := range audience.Recipients {
-		if err := n.d.Mail.SendStoreOrderNotice(ctx, StoreOrderNotice{To: r.Email, Subject: subject, Body: body}); err != nil {
-			return fmt.Errorf("send the store order notice of %s: %w", id, err)
+		err := n.d.Mail.SendStoreOrderNotice(ctx, StoreOrderNotice{To: r.Email, Subject: subject, Body: body})
+		if err == nil {
+			sent++
+			continue
 		}
+		if first == nil {
+			first = err
+		}
+	}
+	// Out of time is retried even after some went out: the members not yet
+	// tried would miss it otherwise, and a few duplicates are what at least
+	// once allows.
+	if first != nil && (sent == 0 || ctx.Err() != nil) {
+		return fmt.Errorf("send the store order notice of %s: %w", id, first)
 	}
 	return nil
 }

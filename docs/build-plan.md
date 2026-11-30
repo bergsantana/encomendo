@@ -333,7 +333,7 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 
 - [x] Redis rate limits per IP and per user on every public route: per-user read and write ceilings on admin and `/me`, a per-IP ceiling on every route without a rule, the `store-photo` rule, and a test that fails on a route with no rule (step 8.12: `api-ip` counts only refused tokens, a genuine token expired up to 24 hours excepted; `switch-tenant`, `health`, `store-photo`; every route through one recording builder, checked against `openapi.yaml`)
 - [ ] Outbox relay in `cmd/worker`, built with its first event handler: the staff email on a store page order, with each member's "Avisos por e-mail" switch in Minha conta (moved from milestone 6 on 2026-11-28, ADR 0032; steps 8.5, 8.6, 8.9, 8.11, 8.14)
-- [ ] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11)
+- [x] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11) (`audit.Purger` and `relay.Service.Purge`, run by `cmd/worker` after each store's daily check, under 0023's system-only delete policies)
 - [ ] The sinal, or the owner's release, moves an order waiting for it to the next status of its own list, recorded as the system's (M7.5; steps 8.2, 8.6, 8.14, 8.15)
 - [x] Staff emails are ASCII only, like clients' (M7.5; step 8.3: `identity.ParseEmail` refuses non-ASCII, `ParseClientEmail` is gone, Google's hosted domain compares ASCII-only)
 - [ ] Client account deletion: "Excluir minha conta" unlinks every store's orders and customers, keeps the stores' records and the tracking links, and ends every session (steps 8.5, 8.8, 8.13, 8.15)
