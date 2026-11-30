@@ -53,6 +53,13 @@ type InviteMemberInput struct {
 	Role  string
 }
 
+// SetNotificationsInput sets the caller's own switch (PUT
+// /api/v1/admin/me/notifications), with the version read.
+type SetNotificationsInput struct {
+	StoreOrders bool
+	Version     int
+}
+
 // TenantView is a store (the Tenant schema).
 type TenantView struct {
 	ID        shared.TenantID
@@ -92,6 +99,16 @@ type MemberView struct {
 	Email    string
 	Role     shared.Role
 	JoinedAt time.Time
+}
+
+// MyMembershipView is the caller's own membership in the selected store
+// (the MyMembership schema).
+type MyMembershipView struct {
+	Store             shared.TenantID
+	StoreName         string
+	Role              shared.Role
+	NotifyStoreOrders bool
+	Version           int
 }
 
 // InvitationView is a pending invitation (the Invitation schema). The link

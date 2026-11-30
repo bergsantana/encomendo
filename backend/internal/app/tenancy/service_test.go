@@ -48,7 +48,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.workflows = fake.NewWorkflows(h.preset)
 	deps := apptenancy.Deps{
-		Tenants: h.store, Members: h.store, Invitations: h.store,
+		Tenants: h.store, Members: h.store, Notices: h.store, Invitations: h.store,
 		Users: h.users, Workflows: h.workflows, Mailer: h.mailer,
 		Tx: h.tx, Clock: h.clock, IDs: h.ids, Secrets: h.secrets, Events: h.events,
 		Slugs: tenancy.NewSlugPolicy("painel", "api-encomendo"),
@@ -59,6 +59,7 @@ func newHarness(t *testing.T) *harness {
 }
 
 var _ apptenancy.UseCases = (*apptenancy.Service)(nil)
+var _ apptenancy.MyMembership = (*apptenancy.Service)(nil)
 
 // user adds a staff account to the directory.
 func (h *harness) user(t *testing.T, name, email string) shared.UserID {

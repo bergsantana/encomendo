@@ -500,9 +500,14 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	got := tableNames(t, db, `SELECT DISTINCT c.relname FROM pg_trigger g
 		JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_proc p ON p.oid = g.tgfoid
 		WHERE p.proname = 'audit_row' AND NOT g.tgisinternal`)
+	// 0023 adds the internal tables: Atividade is read by the Dono and the
+	// Admin only, and the app drops cost columns for the Admin (ADR 0034).
+	// It must match domain/audit's catalogue (TestCatalogue_NamesAreUniqueAndKnown).
 	want := []string{
-		"attributes", "categories", "customer_addresses", "customers", "invitations", "items", "kits",
-		"memberships", "order_items", "order_lines", "orders", "payments", "storefronts", "tenant_settings",
+		"attributes", "categories", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits",
+		"memberships", "order_items", "order_lines", "orders", "payments", "production_jobs", "production_stages",
+		"purchase_line_costs", "purchase_lines", "stock_items", "stock_movements", "storefronts", "supplier_items",
+		"supplier_orders", "suppliers", "tenant_settings",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("audited tables = %v, want %v", got, want)

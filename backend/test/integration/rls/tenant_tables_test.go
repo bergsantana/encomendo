@@ -72,6 +72,10 @@ type tenantTable struct {
 	// seeded tables get one row per store from seed, written by insert as
 	// the superuser; the milestone 2 tables are seeded by hand above.
 	seeded bool
+	// systemReads marks a table only the worker's system scope reads (the
+	// outbox relay, 0023): the select case reads as store A's system scope,
+	// and TestOutbox_OnlyTheSystemScopeReads checks every other scope.
+	systemReads bool
 }
 
 func (tt tenantTable) can(op string) bool { return strings.Contains(tt.grants, op) }
@@ -113,14 +117,14 @@ var platformTables = []tenantTable{
 		},
 	},
 	{
-		name: "audit_log", column: "tenant_id", grants: "si", set: "action = 'delete'",
+		name: "audit_log", column: "tenant_id", grants: "sid", set: "action = 'delete'",
 		insert: func(_ world, tenant shared.TenantID) (string, []any) {
 			return `INSERT INTO audit_log (tenant_id, table_name, action) VALUES ($1, 'memberships', 'insert')`,
 				[]any{tenant.String()}
 		},
 	},
 	{
-		name: "outbox_events", column: "tenant_id", grants: "i", set: "name = 'other.name'",
+		name: "outbox_events", column: "tenant_id", grants: "sid", set: "name = 'other.name'", systemReads: true,
 		insert: func(_ world, tenant shared.TenantID) (string, []any) {
 			return `INSERT INTO outbox_events (tenant_id, name, payload) VALUES ($1, 'test.inserted', '{}')`,
 				[]any{tenant.String()}
@@ -157,7 +161,11 @@ func TestTenantTables(t *testing.T) {
 func storeA(w world) appshared.Scope { return appshared.Scope{TenantID: w.a, UserID: w.ownerA} }
 
 func caseSelect(t *testing.T, app *sql.DB, w world, tt tenantTable) {
-	err := inScope(t, app, storeA(w), func(ctx context.Context, tx *sql.Tx) error {
+	scope := storeA(w)
+	if tt.systemReads {
+		scope = appshared.Scope{TenantID: w.a, System: true}
+	}
+	err := inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
 		total, err := count(ctx, tx, "SELECT count(*) FROM "+tt.name)
 		if err != nil {
 			return err

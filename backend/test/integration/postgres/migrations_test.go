@@ -197,3 +197,62 @@ func TestMigration0016_DownDropsPromisedDateHistory(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// TestMigration0023_Backfills: rows written before 0023 get an actor kind
+// from what they hold, events with no consumer are marked published, and
+// only owners start with the store order email on (ADR 0034).
+func TestMigration0023_Backfills(t *testing.T) {
+	fresh := pgtest.StartForTest(t)
+	provider := fresh.Provider(t)
+	ctx := t.Context()
+	if _, err := provider.UpTo(ctx, 22); err != nil {
+		t.Fatalf("up to 22: %v", err)
+	}
+	db := fresh.Open(t, pgtest.Superuser)
+	_, err := db.ExecContext(ctx, `
+		WITH t AS (INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'loja-backfill', 'Loja') RETURNING id),
+		owner AS (INSERT INTO users (id, email, name, password_hash) VALUES (gen_random_uuid(), 'dona-backfill@teste.encomendo.com.br', 'Dona', 'x') RETURNING id),
+		staff AS (INSERT INTO users (id, email, name, password_hash) VALUES (gen_random_uuid(), 'func-backfill@teste.encomendo.com.br', 'Func', 'x') RETURNING id),
+		m AS (INSERT INTO memberships (tenant_id, user_id, role) SELECT t.id, owner.id, 'owner' FROM t, owner
+			UNION ALL SELECT t.id, staff.id, 'staff' FROM t, staff RETURNING tenant_id),
+		a AS (INSERT INTO audit_log (tenant_id, table_name, action, actor_user_id, old_row, new_row)
+			SELECT t.id, 'categories', 'insert', owner.id, NULL::jsonb, '{}'::jsonb FROM t, owner
+			UNION ALL SELECT t.id, 'orders', 'insert', NULL, NULL, '{}' FROM t
+			UNION ALL SELECT t.id, 'customers', 'insert', NULL, NULL, '{}' FROM t
+			UNION ALL SELECT t.id, 'orders', 'update', NULL, '{"client_account_id": null}'::jsonb, '{"client_account_id": "x"}'::jsonb FROM t
+			UNION ALL SELECT t.id, 'memberships', 'insert', NULL, NULL, '{}' FROM t RETURNING tenant_id)
+		INSERT INTO outbox_events (tenant_id, name, payload) SELECT id, 'order.created', '{}' FROM t`)
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 23); err != nil {
+		t.Fatalf("up to 23: %v", err)
+	}
+	var kinds string
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(table_name || '/' || action || '=' || actor_kind, ' ' ORDER BY id)
+		FROM audit_log WHERE xact_id IS NULL`).Scan(&kinds); err != nil {
+		t.Fatal(err)
+	}
+	// The last two are the seeded memberships' own trigger rows: no one signed in.
+	want := "categories/insert=member orders/insert=store customers/insert=store orders/update=store memberships/insert=anonymous" +
+		" memberships/insert=anonymous memberships/insert=anonymous"
+	if kinds != want {
+		t.Errorf("backfilled kinds = %s\nwant %s", kinds, want)
+	}
+	var pending int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM outbox_events WHERE published_at IS NULL`).Scan(&pending); err != nil || pending != 0 {
+		t.Errorf("events left pending = %d (err %v), want 0", pending, err)
+	}
+	var switches string
+	if err := db.QueryRowContext(ctx, `SELECT string_agg(role || '=' || notify_store_orders, ' ' ORDER BY role) FROM memberships`).Scan(&switches); err != nil ||
+		switches != "owner=true staff=false" {
+		t.Errorf("switches = %q (err %v), want the owner's on only", switches, err)
+	}
+	var audited int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE table_name = 'memberships' AND action = 'update'`).Scan(&audited); err != nil || audited != 0 {
+		t.Errorf("the switch backfill wrote %d audit rows (err %v), want none", audited, err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+}
