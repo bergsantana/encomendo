@@ -28,8 +28,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
-| 8 | Hardening | 2 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
-|   | **All milestones** | **109** | **133** | **about 82%** (82.0%) |
+| 8 | Hardening | 3 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
+|   | **All milestones** | **110** | **133** | **about 83%** (82.7%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -342,7 +342,7 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 ### Web: admin and store app, desktop and phone
 
 - [ ] Audit log views for the Dono and the Admin, costs for the Dono only (desktop and phone) (Atividade; steps 8.4, 8.5, 8.7, 8.13, 8.14)
-- [ ] The swap sheet says "Com esta troca o kit perde o desconto e passa a custar R$ …", with no article or niche word (M7.5; step 8.15)
+- [x] The swap sheet says "Com esta troca o kit perde o desconto e passa a custar R$ …", with no article or niche word (M7.5; step 8.15)
 
 ### Tests and delivery
 
