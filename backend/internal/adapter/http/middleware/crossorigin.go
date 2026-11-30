@@ -93,7 +93,8 @@ var errNotSelf = fmt.Errorf("client route called from another origin: %w", share
 //     all one site;
 //   - Sec-Fetch-Site same-origin, when sent;
 //   - then exactly one Content-Type, application/json, as CrossOrigin
-//     checks it.
+//     checks it, except on a DELETE (Excluir minha conta), which has no
+//     body and which browsers always preflight.
 //
 // Each refusal is 403 forbidden, or 400 invalid for the Content-Type, as a
 // closed StoreProblem. The reason goes to the debug log, never the header
@@ -118,7 +119,10 @@ func selfOrigin(hosts StoreHosts, contaOnly bool, log *slog.Logger) Middleware {
 				respond.StoreError(w, r, log, errNotSelf)
 				return
 			}
-			if !jsonBody(r.Header) {
+			// A DELETE is exempt: it has no body, so the web client sends no
+			// Content-Type, and browsers preflight a DELETE anyway, which is
+			// what the Content-Type check forces on a POST (ADR 0034).
+			if r.Method != http.MethodDelete && !jsonBody(r.Header) {
 				respond.StoreError(w, r, log, shared.NewValidationError(shared.FieldError{
 					Field: "Content-Type", Message: "Envie o corpo em JSON (application/json).",
 				}))

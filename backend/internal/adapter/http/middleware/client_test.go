@@ -267,6 +267,24 @@ func TestCrossOriginSelf_NeedsJSON(t *testing.T) {
 	}
 }
 
+// A DELETE carries no body, so the web client sends no Content-Type: the
+// browser preflights a DELETE whatever its headers, so the check that forces
+// a preflight on a POST is not needed (Excluir minha conta, ADR 0034).
+func TestCrossOriginSelf_ABodylessDeleteNeedsNoContentType(t *testing.T) {
+	t.Parallel()
+
+	mw := middleware.CrossOriginSelf(storeHosts(t, true), discard())
+	r := httptest.NewRequest(http.MethodDelete, "/api/v1/me", nil)
+	r.Host = "conta.encomendo.com.br"
+	r.Header.Set("Origin", "https://conta.encomendo.com.br")
+	if rec, reached := throughSelf(mw, r); !reached {
+		t.Errorf("a bodyless DELETE: %d %s", rec.Code, rec.Body.String())
+	}
+	r.Header.Set("Origin", "https://outra.encomendo.com.br")
+	rec, reached := throughSelf(mw, r)
+	wantRefused(t, "a DELETE from another origin", rec, reached)
+}
+
 // The Google routes are conta's only, where the button renders.
 func TestCrossOriginConta_StoreHostRefused(t *testing.T) {
 	t.Parallel()
