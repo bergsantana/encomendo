@@ -2,6 +2,7 @@
 
 - Status: proposed (the points marked "(user)" were answered on 2026-11-28; the rest was settled while planning milestone 7)
 - Date: 2026-11-28
+- Amended by ADR 0034 (2026-11-29): staff emails are ASCII only too. `identity.ParseEmail` itself refuses non-ASCII, and `ParseClientEmail` is gone.
 
 ## Context
 

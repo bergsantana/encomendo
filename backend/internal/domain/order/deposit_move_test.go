@@ -156,3 +156,41 @@ func TestRecordPayment_GuardThatFailsLeavesTheOrderWaiting(t *testing.T) {
 		t.Error("the sinal did not release the order")
 	}
 }
+
+func TestRelease_GuardThatFailsOrADraftLeavesTheStatus(t *testing.T) {
+	t.Parallel()
+	// A draft is released (the owner may do so before sending it) but is not
+	// waiting for its sinal, so the system leaves it where it is.
+	draft := testkit.NewOrder().WithItem(testkit.ItemOpts{Price: 100_000, LeadDays: 5}).Build(t)
+	if err := draft.Release(owner(t, draft), date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if draft.Status().Phase != workflow.PhaseDraft || len(systemMoves(draft)) != 0 {
+		t.Errorf("released draft at %q, want it left in draft", draft.Status().Key)
+	}
+
+	// A list that goes straight to ready, items still to arrive: no move.
+	id := shared.WorkflowID(testkit.NextID())
+	wf, err := workflow.New(id, 1, "direto_pronto", "Direto para pronto", []workflow.Status{
+		{Key: "draft", Label: "Rascunho", ClientLabel: "Pedido recebido", Phase: workflow.PhaseDraft},
+		{Key: "awaiting_deposit", Label: "Aguardando sinal", ClientLabel: "Aguardando o sinal", Phase: workflow.PhaseAwaitingDeposit},
+		{Key: "ready", Label: "Pronto", ClientLabel: "Pronto", Phase: workflow.PhaseReady},
+		{Key: "delivered", Label: "Entregue", ClientLabel: "Entregue", Phase: workflow.PhaseHandedOver},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := testkit.NewOrder().WithItem(testkit.ItemOpts{Price: 100_000, LeadDays: 5}).Spec(t)
+	spec.Workflow = wf
+	o, err := order.New(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o = restoreAt(t, o, "awaiting_deposit", nil)
+	if err := o.Release(owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if o.Status().Key != "awaiting_deposit" || len(systemMoves(o)) != 0 {
+		t.Errorf("status %q, want the released order still waiting for staff", o.Status().Key)
+	}
+}

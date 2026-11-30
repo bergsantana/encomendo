@@ -101,10 +101,9 @@ type PaymentSpec struct {
 // every date counts from it; the promise follows unless it was changed by
 // hand (ADR 0030). A confirmation on an order waiting for its deposit also
 // moves the order on, as the system (see moveOnFromDeposit). It returns
-// ErrOrderClosed after
-// handover or cancel, a ValidationError for an unknown kind or method or an
-// amount that is not above zero, and ErrPaymentExceedsDue for an amount
-// above the balance due.
+// ErrOrderClosed after handover or cancel, a ValidationError for an unknown
+// kind or method or an amount that is not above zero, and
+// ErrPaymentExceedsDue for an amount above the balance due.
 func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) {
 	if o.Closed() {
 		return false, ErrOrderClosed

@@ -106,8 +106,16 @@ func (m *Membership) JoinedAt() time.Time { return m.joinedAt }
 func (m *Membership) NotifiesStoreOrders() bool { return m.storeOrderNotices }
 
 // SetStoreOrderNotices sets whether the member gets the store page order
-// email. It is the member's own choice and works for any role.
-func (m *Membership) SetStoreOrderNotices(on bool) { m.storeOrderNotices = on }
+// email, on behalf of by. It is the member's own choice, for any role: no
+// one, an owner included, sets another member's (ADR 0034), so it returns
+// shared.ErrForbidden when by is not the member.
+func (m *Membership) SetStoreOrderNotices(by shared.UserID, on bool) error {
+	if by != m.user {
+		return fmt.Errorf("tenancy: set another member's email notices: %w", shared.ErrForbidden)
+	}
+	m.storeOrderNotices = on
+	return nil
+}
 
 // Allows reports whether the member's role grants perm.
 func (m *Membership) Allows(perm identity.Permission) bool { return identity.Allows(m.role, perm) }

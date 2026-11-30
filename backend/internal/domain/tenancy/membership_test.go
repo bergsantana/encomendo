@@ -170,7 +170,7 @@ func TestNewMembership_StoreOrderSwitchFollowsTheRole(t *testing.T) {
 			t.Fatal(err)
 		}
 		if m.NotifiesStoreOrders() {
-			t.Errorf("a new %s starts with the store order email on", role)
+			t.Errorf("a new %s starts with the store order email on, want off", role)
 		}
 	}
 }
@@ -179,13 +179,25 @@ func TestMembership_SetStoreOrderNotices(t *testing.T) {
 	t.Parallel()
 
 	m := member(t, shared.RoleStaff)
-	m.SetStoreOrderNotices(true)
-	if !m.NotifiesStoreOrders() {
-		t.Error("the switch stayed off after SetStoreOrderNotices(true)")
+	if err := m.SetStoreOrderNotices(m.UserID(), true); err != nil || !m.NotifiesStoreOrders() {
+		t.Errorf("own switch on: err %v, on %v", err, m.NotifiesStoreOrders())
 	}
-	m.SetStoreOrderNotices(false)
+	if err := m.SetStoreOrderNotices(m.UserID(), false); err != nil || m.NotifiesStoreOrders() {
+		t.Errorf("own switch off: err %v, on %v", err, m.NotifiesStoreOrders())
+	}
+}
+
+func TestMembership_SetStoreOrderNotices_OnlyTheMemberSetsIt(t *testing.T) {
+	t.Parallel()
+
+	// Not even the owner turns someone else's email on (ADR 0034).
+	m := member(t, shared.RoleViewer)
+	someoneElse := ownerID
+	if err := m.SetStoreOrderNotices(someoneElse, true); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("err = %v, want ErrForbidden", err)
+	}
 	if m.NotifiesStoreOrders() {
-		t.Error("the switch stayed on after SetStoreOrderNotices(false)")
+		t.Error("another member's call turned the switch on")
 	}
 }
 
@@ -194,7 +206,9 @@ func TestMembership_ChangeRoleKeepsTheStoreOrderSwitch(t *testing.T) {
 
 	for _, on := range []bool{true, false} {
 		m := member(t, shared.RoleStaff)
-		m.SetStoreOrderNotices(on)
+		if err := m.SetStoreOrderNotices(m.UserID(), on); err != nil {
+			t.Fatal(err)
+		}
 		if err := m.ChangeRole(shared.RoleAdmin); err != nil {
 			t.Fatal(err)
 		}

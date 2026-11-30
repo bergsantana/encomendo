@@ -186,6 +186,8 @@ func TestGoogleClaims_EmailTrusted(t *testing.T) {
 		{"a Workspace domain the token names", GoogleClaims{Email: mustEmail(t, "ana@loja.com.br"), EmailVerified: true, HostedDomain: "Loja.com.br"}, true},
 		{"another domain with no hd", GoogleClaims{Email: mustEmail(t, "ana@loja.com.br"), EmailVerified: true}, false},
 		{"an hd that is not the email's domain", GoogleClaims{Email: mustEmail(t, "ana@outra.com"), EmailVerified: true, HostedDomain: "loja.com.br"}, false},
+		// "K" is the Kelvin sign: Unicode folding would make it "kit.com".
+		{"an hd that only folds to the domain through Unicode", GoogleClaims{Email: mustEmail(t, "ana@kit.com"), EmailVerified: true, HostedDomain: "\u212Ait.com"}, false},
 		{"gmail as a subdomain", GoogleClaims{Email: mustEmail(t, "ana@gmail.com.evil.io"), EmailVerified: true}, false},
 		{"no email", GoogleClaims{EmailVerified: true}, false},
 	}
