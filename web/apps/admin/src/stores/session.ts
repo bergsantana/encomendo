@@ -3,7 +3,6 @@ import {
   type AuthSession,
   type HttpClient,
   logOut as revokeSession,
-  type Permission,
   refreshSession,
   type Session,
   switchTenant,
@@ -13,6 +12,7 @@ import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 
 import { authClient } from '../authClient'
 import { rememberStore } from '../lastStore'
+import type { AdminPermission } from '../permissions'
 import { type CookieOwner, openSessionChannel } from './sessionChannel'
 
 /** The Web Lock every tab holds around calls that set the refresh cookie, so tabs take turns (ADR 0010). */
@@ -72,7 +72,7 @@ export const useSessionStore = defineStore('session', () => {
     if (selected === undefined) return false
     return memberships.value.some((membership) => membership.tenant.id === selected.id && membership.status === 'suspended')
   })
-  const granted = computed(() => new Set<Permission>(current.value?.permissions ?? []))
+  const granted = computed(() => new Set<AdminPermission>(current.value?.permissions ?? []))
 
   /** start begins a session, or replaces it after a refresh. Calls that log in go through `begin`. */
   function start(auth: AuthSession): void {
@@ -124,7 +124,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /** can reports whether the role holds a permission. It only hides UI: the backend checks every call. */
-  function can(permission: Permission): boolean {
+  function can(permission: AdminPermission): boolean {
     return granted.value.has(permission)
   }
 

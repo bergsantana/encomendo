@@ -144,6 +144,19 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'members:manage' },
       },
       {
+        // Dono and Admin; the API checks `audit:read` again.
+        path: 'atividade',
+        name: 'activity',
+        component: () => import('../features/atividade/views/AtividadeView.vue'),
+        meta: { permission: 'audit:read' },
+      },
+      {
+        // Every role: the member's own data and their e-mail notices.
+        path: 'minha-conta',
+        name: 'account',
+        component: () => import('../features/conta/views/ContaView.vue'),
+      },
+      {
         path: 'configuracoes',
         name: 'settings',
         component: () => import('../features/settings/views/SettingsView.vue'),

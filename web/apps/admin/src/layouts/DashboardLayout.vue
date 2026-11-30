@@ -6,6 +6,7 @@
  * Estoque · Catálogo · Clientes · Financeiro · Página da loja. Each feature adds its entry
  * when it ships; Produção and Estoque show only when the tenant turns them on.
  * Equipe comes after them, for the roles that manage the team, then
+ * Atividade for the roles that read the log (Dono and Admin), then
  * Configurações for the owner. The foot of
  * the menu shows who is signed in, in which store, and logs out; App leaves
  * for login once the session has ended.
@@ -16,12 +17,12 @@
  * gives focus back to the button, and choosing an entry closes it and moves
  * focus to the page.
  */
-import type { Permission } from '@encomendo/api'
 import { BaseButton, IconMenu2, IconX, trapTab, useIsPhone } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
+import type { AdminPermission } from '../permissions'
 import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
 import { useStoreFeaturesStore } from '../stores/storeFeatures'
@@ -33,9 +34,9 @@ interface MenuItem {
   /** alsoOn lists other routes of the same screen, such as a customer's own address, that keep the entry marked. */
   alsoOn?: string[]
   /** permission hides the entry from roles without it; the route and the API check it again. */
-  permission?: Permission
+  permission?: AdminPermission
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
-  unless?: Permission
+  unless?: AdminPermission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
   feature?: 'stock' | 'production'
 }
@@ -54,6 +55,7 @@ const items: MenuItem[] = [
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
+  { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
   { label: 'Configurações', to: { name: 'settings' }, permission: 'settings:write' },
 ]
 
@@ -232,6 +234,12 @@ watch(isPhone, (phone) => {
       </RouterLink>
       <div class="account">
         <span class="account-name">{{ user?.name }}</span>
+        <RouterLink
+          :to="{ name: 'account' }"
+          class="account-link"
+        >
+          Minha conta
+        </RouterLink>
         <RouterLink
           v-if="memberships.length > 1"
           :to="{ name: 'stores' }"

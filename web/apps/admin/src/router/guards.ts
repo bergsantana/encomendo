@@ -1,6 +1,6 @@
-import type { Permission } from '@encomendo/api'
 import type { NavigationGuard, RouteLocationNormalized } from 'vue-router'
 
+import type { AdminPermission } from '../permissions'
 import { useSessionStore } from '../stores/session'
 import { pathWithoutFragment, safeRedirect } from './redirect'
 
@@ -19,7 +19,7 @@ declare module 'vue-router' {
      * permission hides the screen from roles that lack it. It implies
      * requiresAuth, and it only hides UI: the API checks the permission again.
      */
-    permission?: Permission
+    permission?: AdminPermission
     /** guestOnly sends a signed-in member to the home screen, as login does. */
     guestOnly?: boolean
   }

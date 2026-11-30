@@ -333,6 +333,20 @@ export type {
 } from './clientAuth'
 export { getClientOrder, getClientProfile, listClientOrders, renameClient } from './me'
 export type { ClientOrderPage, ClientOrderSummary, RenameClientRequest } from './me'
+export { getMyMembership, setStoreOrderNotices } from './membership'
+export type { MyMembership, StoreOrderNoticesInput } from './membership'
+export { listAudit } from './audit'
+export type {
+  AuditActor,
+  AuditArea,
+  AuditChange,
+  AuditEntry,
+  AuditFilter,
+  AuditPage,
+  AuditSubject,
+  AuditSubjectKind,
+  AuditValue,
+} from './audit'
 export {
   getStoreWords,
   getStorefront,
