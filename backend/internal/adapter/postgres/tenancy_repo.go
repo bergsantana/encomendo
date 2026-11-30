@@ -175,8 +175,14 @@ func (*Tenants) TenantBySlugForStore(ctx context.Context, slug string) (StoreTen
 // empty one.
 var errEmptyScope = errors.New("postgres: the store page's store lookup needs an empty scope")
 
-// Members implements apptenancy.Members on memberships.
+// Members implements apptenancy.Members and apptenancy.MemberNotices on
+// memberships.
 type Members struct{}
+
+var (
+	_ apptenancy.Members       = (*Members)(nil)
+	_ apptenancy.MemberNotices = (*Members)(nil)
+)
 
 // NewMembers returns the teams repository.
 func NewMembers() *Members { return &Members{} }
@@ -313,6 +319,52 @@ func (*Members) UpdateRole(ctx context.Context, m *tenancy.Membership) error {
 		return shared.ErrVersionConflict
 	}
 	return nil
+}
+
+// UpdateStoreOrderNotices stores m's "Avisos por e-mail" switch while the
+// stored version is still m.Version(). It writes the switch, the version and
+// the time only, so a role changed since m was read stays as stored.
+func (*Members) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membership) error {
+	db, err := conn(ctx)
+	if err != nil {
+		return err
+	}
+	res := db.Model(&models.Membership{}).
+		Where("tenant_id = ? AND user_id = ? AND version = ?", m.TenantID().String(), m.UserID().String(), m.Version()).
+		Updates(map[string]any{"notify_store_orders": m.NotifiesStoreOrders(), "version": m.Version() + 1, "updated_at": gorm.Expr("now()")})
+	ok, err := affected(res, "update store order notices")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return shared.ErrVersionConflict
+	}
+	return nil
+}
+
+// NotifiedOfStoreOrders returns the store's members whose switch is on,
+// oldest member first. It starts from memberships of the one store, so
+// someone who left is never in it, and it works in a system scope, which
+// the tenant_isolation policy lets read its own store's memberships.
+func (*Members) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.Membership
+	err = db.Where("tenant_id = ? AND notify_store_orders", tenant.String()).Order("created_at, user_id").Find(&rows).Error
+	if err != nil {
+		return nil, wrap("list members who get store order notices", err)
+	}
+	out := make([]*tenancy.Membership, 0, len(rows))
+	for _, r := range rows {
+		m, err := r.ToDomain()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // DeleteMembership removes the user from the store.
