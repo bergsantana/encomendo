@@ -119,10 +119,7 @@ func selfOrigin(hosts StoreHosts, contaOnly bool, log *slog.Logger) Middleware {
 				respond.StoreError(w, r, log, errNotSelf)
 				return
 			}
-			// A DELETE is exempt: it has no body, so the web client sends no
-			// Content-Type, and browsers preflight a DELETE anyway, which is
-			// what the Content-Type check forces on a POST (ADR 0034).
-			if r.Method != http.MethodDelete && !jsonBody(r.Header) {
+			if !bodylessDelete(r) && !jsonBody(r.Header) {
 				respond.StoreError(w, r, log, shared.NewValidationError(shared.FieldError{
 					Field: "Content-Type", Message: "Envie o corpo em JSON (application/json).",
 				}))
@@ -165,6 +162,15 @@ func selfOriginReason(r *http.Request, hosts StoreHosts, contaOnly bool) string 
 
 // jsonBody reports whether h has exactly one Content-Type, and it is
 // application/json.
+// bodylessDelete reports whether r is a DELETE with no body and no
+// Content-Type, which the Content-Type rule lets through: the web client
+// sends no Content-Type without a body, and browsers preflight a DELETE
+// anyway, which is all the rule forces on a POST (ADR 0034). A DELETE that
+// carries a body, or names its type, is checked like any write.
+func bodylessDelete(r *http.Request) bool {
+	return r.Method == http.MethodDelete && r.ContentLength == 0 && len(r.Header.Values("Content-Type")) == 0
+}
+
 func jsonBody(h http.Header) bool {
 	types := h.Values("Content-Type")
 	if len(types) != 1 {

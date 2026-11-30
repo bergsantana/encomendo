@@ -102,15 +102,25 @@ func TestRouter_M8AdminRoutesTakeStaffTokensOnly(t *testing.T) {
 	}
 }
 
+// bodylessDelete is DELETE /api/v1/me as the web client sends it: no body
+// and no Content-Type.
+func bodylessDelete(origin, token string) *http.Request {
+	r := clientRequest(http.MethodDelete, "/api/v1/me", storeHost, origin, token)
+	r.Body, r.ContentLength = http.NoBody, 0
+	r.Header.Del("Content-Type")
+	return r
+}
+
 // DELETE /api/v1/me goes through the /me write rules: the client origin
 // first, then a client token, and it stops the verified token's own jti.
+// Each request is sent as the web client sends it, with no body.
 func TestRouter_MeDelete(t *testing.T) {
 	t.Parallel()
 
 	for _, token := range []string{"staff", "forged", ""} {
 		uc := &clientReached{}
 		rec := httptest.NewRecorder()
-		clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, clientRequest(http.MethodDelete, "/api/v1/me", storeHost, storeSelf, token))
+		clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, bodylessDelete(storeSelf, token))
 		if rec.Code != http.StatusUnauthorized || uc.calls != 0 || rec.Header().Get("Set-Cookie") != "" {
 			t.Errorf("DELETE with token %q = %d, %d calls, cookie %q; want 401 and nothing", token, rec.Code, uc.calls, rec.Header().Get("Set-Cookie"))
 		}
@@ -118,7 +128,7 @@ func TestRouter_MeDelete(t *testing.T) {
 	for name, origin := range map[string]string{"another store": otherStore, "the admin app": adminOrigin, "none": ""} {
 		uc := &clientReached{}
 		rec := httptest.NewRecorder()
-		clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, clientRequest(http.MethodDelete, "/api/v1/me", storeHost, origin, "client"))
+		clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, bodylessDelete(origin, "client"))
 		if rec.Code != http.StatusForbidden || uc.calls != 0 {
 			t.Errorf("DELETE from %s = %d, %d calls; want 403 and nothing", name, rec.Code, uc.calls)
 		}
@@ -126,7 +136,7 @@ func TestRouter_MeDelete(t *testing.T) {
 
 	uc := &clientReached{}
 	rec := httptest.NewRecorder()
-	clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, clientRequest(http.MethodDelete, "/api/v1/me", storeHost, storeSelf, "client"))
+	clientRouter(t, uc, &countingLimiter{}, false).ServeHTTP(rec, bodylessDelete(storeSelf, "client"))
 	if rec.Code != http.StatusNoContent || uc.deleted != (shared.ID{5}) {
 		t.Errorf("DELETE with a client token = %d, stopped jti %v, want 204 and the token's own", rec.Code, uc.deleted)
 	}

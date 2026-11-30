@@ -283,6 +283,27 @@ func TestCrossOriginSelf_ABodylessDeleteNeedsNoContentType(t *testing.T) {
 	r.Header.Set("Origin", "https://outra.encomendo.com.br")
 	rec, reached := throughSelf(mw, r)
 	wantRefused(t, "a DELETE from another origin", rec, reached)
+
+	// The exemption is the bodyless DELETE's only: a body, a named type or
+	// another method still needs JSON.
+	for name, r := range map[string]*http.Request{
+		"a DELETE with a text body": httptest.NewRequest(http.MethodDelete, "/api/v1/me", strings.NewReader("x")),
+		"a POST with no type":       httptest.NewRequest(http.MethodPost, "/api/v1/me", nil),
+		"a PUT with no type":        httptest.NewRequest(http.MethodPut, "/api/v1/me", nil),
+	} {
+		r.Host = "conta.encomendo.com.br"
+		r.Header.Set("Origin", "https://conta.encomendo.com.br")
+		if rec, reached := throughSelf(mw, r); reached || rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: reached=%v %d, want 400", name, reached, rec.Code)
+		}
+	}
+	typed := httptest.NewRequest(http.MethodDelete, "/api/v1/me", nil)
+	typed.Host = "conta.encomendo.com.br"
+	typed.Header.Set("Origin", "https://conta.encomendo.com.br")
+	typed.Header.Set("Content-Type", "text/plain")
+	if rec, reached := throughSelf(mw, typed); reached || rec.Code != http.StatusBadRequest {
+		t.Errorf("a DELETE typed text/plain: reached=%v %d, want 400", reached, rec.Code)
+	}
 }
 
 // The Google routes are conta's only, where the button renders.
