@@ -24,21 +24,25 @@ var _ appaudit.Rows = (*AuditRows)(nil)
 // NewAuditRows returns the audit log repository.
 func NewAuditRows() *AuditRows { return &AuditRows{} }
 
-// auditPageSQL reads whole transactions. A transaction is a group of rows:
-// rows of one write share xact_id, and a row written before 0023 has none
-// and is its own group, told apart by its id (own). A missing xact_id counts
-// as 0, which sorts before every real one, as Position documents.
+// The audit page query reads whole transactions. A transaction is a group of
+// rows: rows of one write share xact_id, and a row written before 0023 has
+// none and is its own group, told apart by its id (own). A missing xact_id
+// counts as 0, which sorts before every real one, as Position documents.
+// The key stays a raw xid8, which has btree and hash support, so the second
+// step can use audit_log_tenant_xact_idx.
 //
 // The picked step groups the store's rows, minus the skipped tables, keeps
 // the groups that pass the filter (HAVING, built by pageHaving) and takes
 // the newest limit+1 in Position order. Its last_at, first_row and the From
 // and To window are therefore computed over exactly the rows the second step
 // returns. The second step reads every row of the picked groups, again minus
-// the skipped tables. Only fixed fragments are joined into the SQL; every
-// value is bound.
+// the skipped tables: the rows of real transactions by xact_id, and the rows
+// that are their own transaction by primary key (two index paths, joined with
+// UNION ALL, because one OR join cannot use either). Only fixed fragments
+// are joined into the SQL; every value is bound.
 const (
 	auditPickedSQL = `WITH picked AS (
-	SELECT COALESCE(xact_id::text::numeric, 0) AS xk, CASE WHEN xact_id IS NULL THEN id ELSE 0 END AS own,
+	SELECT COALESCE(xact_id, '0'::xid8) AS xk, CASE WHEN xact_id IS NULL THEN id ELSE 0 END AS own,
 		max(at) AS last_at, min(id) AS first_row
 	FROM audit_log
 	WHERE tenant_id = ?`
@@ -47,14 +51,17 @@ const (
 	auditPickedEnd = `
 	ORDER BY last_at DESC, xk DESC, first_row DESC
 	LIMIT ?)
-SELECT a.id, a.at, a.table_name, a.action, a.actor_user_id, a.actor_kind,
-	a.old_row::text AS old_row, a.new_row::text AS new_row, a.xact_id::text AS xact
-FROM picked p
-JOIN audit_log a ON a.tenant_id = ?`
-	auditRowsEnd = `
-	AND COALESCE(a.xact_id::text::numeric, 0) = p.xk
-	AND CASE WHEN a.xact_id IS NULL THEN a.id ELSE 0 END = p.own
-ORDER BY p.last_at DESC, p.xk DESC, p.first_row DESC, a.id`
+SELECT id, at, table_name, action, actor_user_id, actor_kind, old_row, new_row, xact FROM (`
+	auditRowsSelect = `
+	SELECT a.id, a.at, a.table_name, a.action, a.actor_user_id, a.actor_kind,
+		a.old_row::text AS old_row, a.new_row::text AS new_row, a.xact_id::text AS xact,
+		p.last_at, p.xk, p.first_row
+	FROM picked p JOIN audit_log a ON a.tenant_id = ?`
+	auditRowsByXact = ` AND p.own = 0 AND a.xact_id = p.xk`
+	auditRowsByID   = ` AND p.own <> 0 AND a.id = p.own`
+	auditRowsEnd    = `
+) u
+ORDER BY last_at DESC, xk DESC, first_row DESC, id`
 )
 
 // Page implements appaudit.Rows. It returns shared.ErrInvalid for a zero
@@ -91,10 +98,17 @@ func pageQuery(f appaudit.RowFilter, after *appaudit.Position, limit int) (strin
 		args = append(args, haveArgs...)
 	}
 	q.WriteString(auditPickedEnd)
-	args = append(args, limit+1, tenant)
-	if len(f.SkipTables) > 0 {
-		q.WriteString(` AND a.table_name NOT IN ?`)
-		args = append(args, f.SkipTables)
+	args = append(args, limit+1)
+	for i, join := range []string{auditRowsByXact, auditRowsByID} {
+		if i > 0 {
+			q.WriteString(` UNION ALL`)
+		}
+		q.WriteString(auditRowsSelect + join)
+		args = append(args, tenant)
+		if len(f.SkipTables) > 0 {
+			q.WriteString(` AND a.table_name NOT IN ?`)
+			args = append(args, f.SkipTables)
+		}
 	}
 	q.WriteString(auditRowsEnd)
 	return q.String(), args
@@ -130,7 +144,7 @@ func pageHaving(f appaudit.RowFilter, after *appaudit.Position) (string, []any) 
 		args = append(args, *f.To)
 	}
 	if after != nil {
-		conds = append(conds, `(max(at), COALESCE(xact_id::text::numeric, 0), min(id)) < (CAST(? AS timestamptz), CAST(? AS numeric), CAST(? AS bigint))`)
+		conds = append(conds, `(max(at), COALESCE(xact_id, '0'::xid8), min(id)) < (CAST(? AS timestamptz), CAST(CAST(? AS text) AS xid8), CAST(? AS bigint))`)
 		args = append(args, after.At, strconv.FormatUint(after.Xact, 10), after.FirstRow)
 	}
 	return strings.Join(conds, ` AND `), args

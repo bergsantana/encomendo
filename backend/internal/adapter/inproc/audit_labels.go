@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/audit"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -58,6 +60,11 @@ type (
 // context is switched off is left out; the screen then shows the kind's
 // generic word.
 //
+// A label is a nicety, never a reason to fail Atividade da loja: any other
+// error from a read use case also leaves that subject without a label, and
+// is counted (Failed) without recording the subject, so no label or id is
+// logged. Only a canceled or expired context fails the call.
+//
 // Not labelled, because no read use case answers by that id: production jobs
 // and purchase lines (the job and line ids are not in any view), and the
 // membership of a team member.
@@ -68,6 +75,7 @@ type AuditLabels struct {
 	customers  LabelCustomers
 	purchasing LabelPurchasing
 	stock      LabelStock
+	failed     atomic.Int64
 }
 
 var _ appaudit.Labels = (*AuditLabels)(nil)
@@ -105,7 +113,13 @@ func NewAuditLabels(s AuditLabelSources) (*AuditLabels, error) {
 	}, nil
 }
 
-// Labels implements appaudit.Labels.
+// Failed returns how many label reads failed since the adapter was built
+// with an error that is not just "may not read" or "gone", for a metric or a
+// log line that names no subject.
+func (a *AuditLabels) Failed() int64 { return a.failed.Load() }
+
+// Labels implements appaudit.Labels. It returns an error only when ctx has
+// ended.
 func (a *AuditLabels) Labels(ctx context.Context, subjects []audit.Subject) (map[audit.Subject]string, error) {
 	out := make(map[audit.Subject]string, len(subjects))
 	var stock []audit.Subject
@@ -116,7 +130,11 @@ func (a *AuditLabels) Labels(ctx context.Context, subjects []audit.Subject) (map
 		}
 		label, err := a.labelOf(ctx, s)
 		if err != nil {
-			return nil, fmt.Errorf("label of %s %s: %w", s.Kind, s.ID, err)
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("label of a %s: %w", s.Kind, ctx.Err())
+			}
+			a.failed.Add(1)
+			continue
 		}
 		if label != "" {
 			out[s] = label
@@ -126,15 +144,20 @@ func (a *AuditLabels) Labels(ctx context.Context, subjects []audit.Subject) (map
 		return out, nil
 	}
 	if err := a.stockLabels(ctx, stock, out); err != nil {
-		return nil, fmt.Errorf("labels of stock items: %w", err)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("labels of stock items: %w", ctx.Err())
+		}
+		a.failed.Add(1)
 	}
 	return out, nil
 }
 
 // unreadable reports whether err only means the reader may not see the
-// subject: no permission, gone, or the context switched off (Estoque).
+// subject: no permission, gone, or the context switched off (Estoque or
+// Produção). Those are not counted as failures.
 func unreadable(err error) bool {
-	return errors.Is(err, shared.ErrForbidden) || errors.Is(err, shared.ErrNotFound) || errors.Is(err, appinventory.ErrStockDisabled)
+	return errors.Is(err, shared.ErrForbidden) || errors.Is(err, shared.ErrNotFound) ||
+		errors.Is(err, appinventory.ErrStockDisabled) || errors.Is(err, appproduction.ErrProductionDisabled)
 }
 
 // labelOf reads the label of one subject; "" with no error means it has none

@@ -214,18 +214,43 @@ func TestAuditLabels_ReadsEachContextAndLeavesOutWhatTheReaderCannotRead(t *test
 	}
 }
 
-func TestAuditLabels_FailsOnAnUnexpectedErrorButNotOnAnOffContext(t *testing.T) {
+func TestAuditLabels_AFailingReadLeavesTheLabelOutAndNeverFailsThePage(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("database down")
 	so := subject(audit.SubjectSupplierOrder, tid(1))
-	if _, err := newLabels(t, &labelWorld{}, purchasingOf{boom: boom}).Labels(context.Background(), []audit.Subject{so}); !errors.Is(err, boom) {
-		t.Errorf("a failing read: %v, want it passed through", err)
+	order := subject(audit.SubjectOrder, tid(3))
+	w := &labelWorld{orders: map[shared.OrderID]string{shared.OrderID(tid(3)): "P-0001"}}
+	labels := newLabels(t, w, purchasingOf{boom: boom})
+	got, err := labels.Labels(context.Background(), []audit.Subject{so, order})
+	if err != nil {
+		t.Fatalf("a failing read: %v, want no error", err)
+	}
+	if len(got) != 1 || got[order] != "P-0001" {
+		t.Errorf("labels = %v, want only the order's", got)
+	}
+	if labels.Failed() != 1 {
+		t.Errorf("Failed = %d, want the one failed read counted", labels.Failed())
 	}
 	stock := subject(audit.SubjectStockItem, tid(2))
-	off := &labelWorld{stockErr: appinventory.ErrStockDisabled}
-	got, err := newLabels(t, off, purchasingOf{}).Labels(context.Background(), []audit.Subject{stock})
-	if err != nil || len(got) != 0 {
-		t.Errorf("Estoque off: %v, %v; want no labels and no error", got, err)
+	broken := newLabels(t, &labelWorld{stockErr: boom}, purchasingOf{})
+	if got, err := broken.Labels(context.Background(), []audit.Subject{stock}); err != nil || len(got) != 0 || broken.Failed() != 1 {
+		t.Errorf("a failing stock read: %v, %v, failed %d; want no labels, no error, one failure", got, err, broken.Failed())
+	}
+}
+
+func TestAuditLabels_OffContextsAreNotFailures_AndAnEndedContextFails(t *testing.T) {
+	t.Parallel()
+	stock := subject(audit.SubjectStockItem, tid(2))
+	labels := newLabels(t, &labelWorld{stockErr: appinventory.ErrStockDisabled}, purchasingOf{})
+	got, err := labels.Labels(context.Background(), []audit.Subject{stock})
+	if err != nil || len(got) != 0 || labels.Failed() != 0 {
+		t.Errorf("Estoque off: %v, %v, failed %d; want no labels, no error, no failure", got, err, labels.Failed())
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	so := subject(audit.SubjectSupplierOrder, tid(1))
+	if _, err := newLabels(t, &labelWorld{}, purchasingOf{boom: errors.New("x")}).Labels(ended, []audit.Subject{so}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a canceled context: %v, want context.Canceled", err)
 	}
 }
 
