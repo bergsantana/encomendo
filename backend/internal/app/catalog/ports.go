@@ -63,8 +63,8 @@ type StoreQueries interface {
 // runs inside TxManager.WithinTx and returns appshared.ErrNoTransaction
 // outside it. Other failures pass through unchanged.
 //
-// Lists order names by lower(name), then id, so "alfa" comes before
-// "Bravo" whatever the database collation. Paged lists take an opaque
+// Lists order names in pt-BR order (ADR 0034), then id, so "Água" comes
+// before "Zebra" and "ana" sits next to "Ana". Paged lists take an opaque
 // cursor that holds only the id of the last row of the previous page; it
 // resolves even when that row has since left the filter (renamed,
 // archived), and a cursor naming no row the scope sees is a ValidationError
@@ -79,7 +79,7 @@ type StoreQueries interface {
 // Categories stores the store's categories.
 type Categories interface {
 	// List returns every category of the store, by position, then
-	// lower(name), then id.
+	// name in pt-BR order, then id.
 	List(ctx context.Context, tenant shared.TenantID) ([]*catalog.Category, error)
 	// ByID returns the category, or catalog.ErrCategoryNotFound.
 	ByID(ctx context.Context, tenant shared.TenantID, id shared.CategoryID) (*catalog.Category, error)
@@ -221,14 +221,14 @@ type Items interface {
 	// in position order, which ByIDs leaves nil.
 	PublicFacts(ctx context.Context, tenant shared.TenantID, ids []shared.ItemID) ([]ItemFacts, error)
 	// List returns one page of the store's items matching filter, ordered
-	// by lower(name) and then id, with cursors as described above.
+	// by name in pt-BR order and then id, with cursors as described above.
 	List(ctx context.Context, tenant shared.TenantID, filter ItemFilter, page shared.PageRequest) (shared.Page[*catalog.Item], error)
 	// ActiveKitsHolding returns the kits that are not archived and hold the
-	// item as a member or as an alternative, by lower(name) then id, each
-	// once.
+	// item as a member or as an alternative, by name in pt-BR order, then id,
+	// each once.
 	ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]Reference, error)
 	// Published returns the store's published items that are not archived,
-	// by lower(name) then id. It works in any scope of the store.
+	// by name in pt-BR order, then id. It works in any scope of the store.
 	Published(ctx context.Context, tenant shared.TenantID) ([]PublishedItem, error)
 }
 
@@ -265,10 +265,10 @@ type Kits interface {
 	// ByID returns the kit, or catalog.ErrKitNotFound.
 	ByID(ctx context.Context, tenant shared.TenantID, id shared.KitID) (*catalog.Kit, error)
 	// List returns one page of the store's kits matching filter, ordered by
-	// lower(name) and then id, with cursors as described above.
+	// name in pt-BR order and then id, with cursors as described above.
 	List(ctx context.Context, tenant shared.TenantID, filter KitFilter, page shared.PageRequest) (shared.Page[*catalog.Kit], error)
 	// Published returns the store's published kits that are not archived,
-	// by lower(name) then id.
+	// by name in pt-BR order, then id.
 	Published(ctx context.Context, tenant shared.TenantID) ([]*catalog.Kit, error)
 }
 

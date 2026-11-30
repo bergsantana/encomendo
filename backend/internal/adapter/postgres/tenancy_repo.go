@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -175,8 +174,14 @@ func (*Tenants) TenantBySlugForStore(ctx context.Context, slug string) (StoreTen
 // empty one.
 var errEmptyScope = errors.New("postgres: the store page's store lookup needs an empty scope")
 
-// Members implements apptenancy.Members on memberships.
+// Members implements apptenancy.Members and apptenancy.MemberNotices on
+// memberships.
 type Members struct{}
+
+var (
+	_ apptenancy.Members       = (*Members)(nil)
+	_ apptenancy.MemberNotices = (*Members)(nil)
+)
 
 // NewMembers returns the teams repository.
 func NewMembers() *Members { return &Members{} }
@@ -240,7 +245,7 @@ func (*Members) Memberships(ctx context.Context, tenant shared.TenantID, page sh
 }
 
 // MembershipsOfUser returns every membership of the user with its store,
-// sorted by store name, then id.
+// sorted by store name in pt-BR order (encomendo_ptbr, ADR 0034), then id.
 func (*Members) MembershipsOfUser(ctx context.Context, user shared.UserID) ([]apptenancy.StoreMembership, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -258,22 +263,23 @@ func (*Members) MembershipsOfUser(ctx context.Context, user shared.UserID) ([]ap
 		ids[i] = r.TenantID
 	}
 	var stores []models.Tenant
-	if err := db.Where("id IN ?", ids).Find(&stores).Error; err != nil {
+	if err := db.Where("id IN ?", ids).Order("name COLLATE encomendo_ptbr, id").Find(&stores).Error; err != nil {
 		return nil, wrap("read stores of user", err)
 	}
 	return joinStores(rows, stores)
 }
 
-// joinStores pairs each membership with its store and sorts them by store
-// name, then id. A store the scope cannot read is no membership to show.
+// joinStores pairs each membership with its store, in the order of stores,
+// which the query sorted by name. A store the scope cannot read is no
+// membership to show.
 func joinStores(rows []models.Membership, stores []models.Tenant) ([]apptenancy.StoreMembership, error) {
-	byID := make(map[string]models.Tenant, len(stores))
-	for _, s := range stores {
-		byID[s.ID] = s
-	}
-	out := make([]apptenancy.StoreMembership, 0, len(rows))
+	byStore := make(map[string]models.Membership, len(rows))
 	for _, r := range rows {
-		s, ok := byID[r.TenantID]
+		byStore[r.TenantID] = r
+	}
+	out := make([]apptenancy.StoreMembership, 0, len(stores))
+	for _, s := range stores {
+		r, ok := byStore[s.ID]
 		if !ok {
 			continue
 		}
@@ -287,12 +293,6 @@ func joinStores(rows []models.Membership, stores []models.Tenant) ([]apptenancy.
 		}
 		out = append(out, apptenancy.StoreMembership{Tenant: t, Membership: m})
 	}
-	slices.SortFunc(out, func(a, b apptenancy.StoreMembership) int {
-		if c := cmp.Compare(a.Tenant.Name().String(), b.Tenant.Name().String()); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Tenant.ID().String(), b.Tenant.ID().String())
-	})
 	return out, nil
 }
 
@@ -313,6 +313,52 @@ func (*Members) UpdateRole(ctx context.Context, m *tenancy.Membership) error {
 		return shared.ErrVersionConflict
 	}
 	return nil
+}
+
+// UpdateStoreOrderNotices stores m's "Avisos por e-mail" switch while the
+// stored version is still m.Version(). It writes the switch, the version and
+// the time only, so a role changed since m was read stays as stored.
+func (*Members) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membership) error {
+	db, err := conn(ctx)
+	if err != nil {
+		return err
+	}
+	res := db.Model(&models.Membership{}).
+		Where("tenant_id = ? AND user_id = ? AND version = ?", m.TenantID().String(), m.UserID().String(), m.Version()).
+		Updates(map[string]any{"notify_store_orders": m.NotifiesStoreOrders(), "version": m.Version() + 1, "updated_at": gorm.Expr("now()")})
+	ok, err := affected(res, "update store order notices")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return shared.ErrVersionConflict
+	}
+	return nil
+}
+
+// NotifiedOfStoreOrders returns the store's members whose switch is on,
+// oldest member first. It starts from memberships of the one store, so
+// someone who left is never in it, and it works in a system scope, which
+// the tenant_isolation policy lets read its own store's memberships.
+func (*Members) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.Membership
+	err = db.Where("tenant_id = ? AND notify_store_orders", tenant.String()).Order("created_at, user_id").Find(&rows).Error
+	if err != nil {
+		return nil, wrap("list members who get store order notices", err)
+	}
+	out := make([]*tenancy.Membership, 0, len(rows))
+	for _, r := range rows {
+		m, err := r.ToDomain()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // DeleteMembership removes the user from the store.

@@ -53,6 +53,9 @@ const (
 	// apps hide Produção and Estoque when the store turned them off.
 	PermSettingsRead  Permission = "settings:read"
 	PermSettingsWrite Permission = "settings:write"
+	// PermAuditRead reads Atividade da loja, the store audit log (Dono and
+	// Admin). Cost fields in it still follow SeesCosts (ADR 0034).
+	PermAuditRead Permission = "audit:read"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -68,14 +71,14 @@ func grantsOf(role shared.Role) []Permission {
 	switch role {
 	case shared.RoleOwner:
 		return []Permission{
-			PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
+			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
 			PermSettingsRead, PermSettingsWrite,
 		}
 	case shared.RoleAdmin:
 		return []Permission{
-			PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
+			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
 			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
 			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead,
 		}

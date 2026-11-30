@@ -160,15 +160,18 @@ This is where things stand:
 
 ### Client account deletion
 
-- `DELETE /api/v1/me` first revokes every refresh family of the account through the existing revoke, which denylists their recent access tokens, so other devices end too. Then it calls `client_delete_account()`.
-- **`client_delete_account()`** is a `SECURITY DEFINER` function owned by `encomendo_store_fn`:
+- `DELETE /api/v1/me` first revokes every refresh family of the account through the existing revoke, which denylists their recent access tokens, so other devices end too. Then, in the same transaction, the repository:
+  - calls `client_unlink_own_orders()`;
+  - deletes the account's login codes (by its identities' emails) with `encomendo_app`'s own grants of 0002;
+  - deletes the account. The cascade removes the identities, families and tokens.
+- **`client_unlink_own_orders()`** is a `SECURITY DEFINER` function owned by `encomendo_store_fn`, the one role the 0021 guard trigger lets change `orders.client_account_id`:
   - **It takes no parameter.** It acts on `current_client_account_id()`, and raises unless the scope is a client's: no user, no store page and no system flag.
-  - **It is declared `SET app.tenant_id = ''`,** so Postgres restores the caller's tenant on every exit, errors included. No hand-written restore can be skipped.
-  - **It locks the account row first,** so a claim at the same moment waits.
-  - **It collects the stores** of the account's linked orders (`array_agg(DISTINCT tenant_id)`) before it changes any setting.
-  - **For each store,** it sets that store's tenant for the function's run, clears `client_account_id` on the store's orders (the guard trigger and the audit rows hold), and adds the history entry "O cliente excluiu a conta".
-  - **Then it deletes** the account's login codes (by its identities' emails) and the account. The cascade removes the identities, families and tokens.
-  - `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data.
+  - **It collects the stores** of the account's linked orders (`array_agg(DISTINCT tenant_id)`) while the client read policy still applies, before it changes any setting.
+  - **For each store,** it sets that store's tenant, clears `client_account_id` on the store's orders (the guard trigger and the audit rows hold), and adds the history entry "O cliente excluiu a conta" (kind `client_deleted`).
+  - **It is declared `SET app.tenant_id = ''`,** so Postgres puts the caller's value back on every exit, an error or a later early `RETURN` included. Attaching a custom setting to a function needs a one-time `GRANT SET ON PARAMETER app.tenant_id TO encomendo_owner`, given by the superuser in `deploy/postgres/database.sqlinc`.
+  - **No lock is taken.** A claim that links another order meanwhile makes the account's `DELETE` cascade into the guard trigger, and the whole transaction fails safely; the client tries again.
+  - **Its only new grant** is `INSERT` on `order_status_history`. It already held `SELECT` and `UPDATE (client_account_id)` on `orders`.
+- `client_login_attempts` stay for the existing purge: they are per-email abuse budgets, not account data. The stores' audit rows of the unlinked orders keep the account's id in `old_row` until the 12-month purge.
 - **`customers.client_account_id` is not touched.** Nothing ever writes it, so there is nothing to clear, and reaching it would open customers outside the store scope.
 - **The orders and the store's customer rows stay.** They are the store's records of a sale.
 - **Tracking links keep working.** Unlinking by a store rotates the link because the store took the order from someone. Here the client leaves on their own, and the link in their messages is still theirs.

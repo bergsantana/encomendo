@@ -83,6 +83,68 @@ func RunClientAccountsContract(t *testing.T, newHarness func(t *testing.T) Clien
 	t.Run("unknown accounts are not found", func(t *testing.T) { accountsNotFound(t, newHarness(t)) })
 	t.Run("a store page scope sees and writes nothing", func(t *testing.T) { accountsFenced(t, newHarness(t)) })
 	t.Run("needs a transaction", func(t *testing.T) { accountsNeedTx(t, newHarness(t)) })
+	t.Run("an account deletes itself, in its own scope", func(t *testing.T) { accountsDelete(t, newHarness(t)) })
+	t.Run("an account deletes only itself and its own codes", func(t *testing.T) { accountsDeleteOnlyItsOwn(t, newHarness(t)) })
+}
+
+// clientScope is the client area's scope of account: no store, no user.
+func clientScope(account shared.ClientAccountID) context.Context {
+	return appshared.WithScope(context.Background(), appshared.Scope{ClientAccountID: account})
+}
+
+// accountsDelete: Delete removes the account and its identities in the
+// account's own scope, leaves another account alone, and finds nothing the
+// second time (ADR 0034).
+func accountsDelete(t *testing.T, h ClientHarness) {
+	a, email := h.account(t)
+	b, other := h.account(t)
+	if err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, a.ID()) }); err != nil {
+		t.Fatalf("delete in its own scope: %v", err)
+	}
+	in(t, h.Tx, func(ctx context.Context) error {
+		if _, err := h.Accounts.ByID(ctx, a.ID()); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("ByID of the deleted account: %v, want ErrNotFound", err)
+		}
+		if _, err := h.Accounts.ByEmail(ctx, email); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("ByEmail of the deleted account: %v, want ErrNotFound", err)
+		}
+		if got, err := h.Accounts.ByEmail(ctx, other); err != nil || got.ID() != b.ID() {
+			t.Errorf("the other account: %v (err %v), want it kept", got, err)
+		}
+		return nil
+	})
+	err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, a.ID()) })
+	if !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("deleting again: %v, want ErrNotFound", err)
+	}
+}
+
+// accountsDeleteOnlyItsOwn: an account's scope never deletes another
+// account, and deleting an account takes its login codes and no other's.
+func accountsDeleteOnlyItsOwn(t *testing.T, h ClientHarness) {
+	a, mine := h.account(t)
+	b, other := h.account(t)
+	h.code(t, mine, h.Now) // stored by the helper
+	h.code(t, other, h.Now)
+	err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, b.ID()) })
+	if !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("deleting another account from a's scope: %v, want ErrForbidden", err)
+	}
+	if err := h.Tx.WithinTx(clientScope(a.ID()), func(ctx context.Context) error { return h.Accounts.Delete(ctx, a.ID()) }); err != nil {
+		t.Fatal(err)
+	}
+	in(t, h.Tx, func(ctx context.Context) error {
+		if _, err := h.Accounts.ByID(ctx, b.ID()); err != nil {
+			t.Errorf("the other account after a's deletion: %v, want it kept", err)
+		}
+		if _, err := h.Codes.LockNewest(ctx, mine); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("the deleted account's code: %v, want ErrNotFound", err)
+		}
+		if _, err := h.Codes.LockNewest(ctx, other); err != nil {
+			t.Errorf("the other account's code: %v, want it kept", err)
+		}
+		return nil
+	})
 }
 
 func accountsReadBack(t *testing.T, h ClientHarness) {

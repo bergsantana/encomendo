@@ -84,7 +84,7 @@ func TestTenancyRepositories_Contract(t *testing.T) {
 	}
 	tenancyports.RunRepositoryContract(t, func(*testing.T) tenancyports.Harness {
 		return tenancyports.Harness{
-			Tenants: postgres.NewTenants(), Members: postgres.NewMembers(), Invitations: postgres.NewInvitations(),
+			Tenants: postgres.NewTenants(), Members: postgres.NewMembers(), Notices: postgres.NewMembers(), Invitations: postgres.NewInvitations(),
 			Tx: tx, NewID: pgtest.NewID,
 			NewUser:  func(*testing.T) shared.UserID { return s.User() },
 			NewSlug:  func(*testing.T) string { return fmt.Sprintf("loja-%s%d", hex(pgtest.NewID())[:20], uniq.Add(1)) },

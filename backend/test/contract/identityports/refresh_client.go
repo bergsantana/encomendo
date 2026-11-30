@@ -46,6 +46,40 @@ func RunClientRefreshContract(t *testing.T, newHarness func(t *testing.T) Client
 	t.Run("a client family needs an existing account", func(t *testing.T) { clientRefreshNeedsAccount(t, newHarness(t)) })
 	t.Run("staff calls never touch a client family", func(t *testing.T) { clientRefreshApart(t, newHarness(t)) })
 	t.Run("client calls never touch a staff family", func(t *testing.T) { staffRefreshApart(t, newHarness(t)) })
+	t.Run("revoking an account's families touches no other", func(t *testing.T) { clientFamiliesRevoked(t, newHarness(t)) })
+}
+
+// clientFamiliesRevoked: RevokeClientFamilies revokes every family of the
+// account and returns their access jtis, and leaves another account's and
+// a staff family live (ADR 0034, "Excluir minha conta").
+func clientFamiliesRevoked(t *testing.T, h ClientRefreshHarness) {
+	mine, myTok := h.clientLogin(t)
+	other, _ := h.clientLogin(t)
+	staff, _ := h.login(t, h.account(t), h.Now)
+	in(t, h.Tx, func(ctx context.Context) error {
+		jtis, err := h.Refresh.RevokeClientFamilies(ctx, mine.ClientAccount, h.Now, h.Now.Add(-time.Hour))
+		if err != nil {
+			return err
+		}
+		if len(jtis) != 1 || jtis[0] != myTok.AccessJTI {
+			t.Errorf("jtis = %v, want the account's token's %v", jtis, myTok.AccessJTI)
+		}
+		return nil
+	})
+	in(t, h.Tx, func(ctx context.Context) error {
+		for name, f := range map[string]struct {
+			aud     shared.Audience
+			fam     identity.FamilyID
+			revoked bool
+		}{"the account's": {shared.AudienceClient, mine.ID, true}, "another account's": {shared.AudienceClient, other.ID, false},
+			"a staff": {shared.AudienceBackoffice, staff.ID, false}} {
+			got, err := h.Refresh.LockFamily(ctx, f.aud, f.fam)
+			if err != nil || got.Revoked() != f.revoked {
+				t.Errorf("%s family: revoked %v (err %v), want %v", name, got.Revoked(), err, f.revoked)
+			}
+		}
+		return nil
+	})
 }
 
 func clientRefreshReadBack(t *testing.T, h ClientRefreshHarness) {
