@@ -178,8 +178,8 @@ func loadCustomer(db *gorm.DB, cond string, args ...any) (*customer.Customer, er
 	return m.ToDomain(addresses)
 }
 
-// List returns one page of the store's customers by lower(name), then id,
-// with the count and last date of their orders.
+// List returns one page of the store's customers by name in pt-BR order
+// (encomendo_ptbr), then id, with the count and last date of their orders.
 func (*Customers) List(ctx context.Context, tenant shared.TenantID, f appcustomer.ListFilter, page shared.PageRequest) (shared.Page[appcustomer.Summary], error) {
 	db, err := conn(ctx)
 	if err != nil {

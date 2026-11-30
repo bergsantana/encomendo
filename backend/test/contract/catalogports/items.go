@@ -23,6 +23,7 @@ func RunItemsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("an item's category and values must be the store's", func(t *testing.T) { itemReferences(t, newHarness(t)) })
 	t.Run("a failed transaction undoes an item write", func(t *testing.T) { itemRollback(t, newHarness(t)) })
 	t.Run("the item list orders, pages and filters", func(t *testing.T) { itemList(t, newHarness(t)) })
+	t.Run("the item list sorts names the way Portuguese does", func(t *testing.T) { itemPtBR(t, newHarness(t)) })
 	t.Run("a cursor the repository did not issue is invalid", func(t *testing.T) { itemBadCursor(t, newHarness(t)) })
 	t.Run("ByIDs gives the facts of the items that exist", func(t *testing.T) { itemFacts(t, newHarness(t)) })
 	t.Run("the kits holding an item", func(t *testing.T) { itemKits(t, newHarness(t)) })
@@ -232,7 +233,7 @@ func itemList(t *testing.T, h Harness) {
 			}
 		}
 		if !slices.Equal(all, []string{"alfa", "Bravo Banco", "Charlie", "Delta", "Echo"}) {
-			t.Errorf("all pages = %v, want every item by lower(name)", all)
+			t.Errorf("all pages = %v, want every item by name", all)
 		}
 		cases := map[string]struct {
 			filter appcatalog.ItemFilter

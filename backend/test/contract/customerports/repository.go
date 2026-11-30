@@ -13,6 +13,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/test/contract/ptbrnames"
 )
 
 // Harness is the customer repository with what the suite needs to use it.
@@ -139,9 +140,9 @@ func specOf(c *customer.Customer, addresses ...customer.AddressSpec) customer.Sp
 // RunRepositoryContract checks the customer repository: reading back what
 // was stored, optimistic updates, the unique number, addresses replaced as a
 // set, ordering and paging, the filter, the order count, and what each scope
-// sees and may write (tenant_isolation of 0012_customers). Names in the
-// suite are ASCII letters, so the order does not depend on a database
-// collation.
+// sees and may write (tenant_isolation of 0012_customers). Most names in
+// the suite are plain ASCII; the pt-BR case pins the collation with
+// ptbrnames.ContractNames (ADR 0034).
 func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("a customer reads back as inserted", func(t *testing.T) { insertAndGet(t, newHarness(t)) })
 	t.Run("an unknown customer is not found", func(t *testing.T) { getUnknown(t, newHarness(t)) })
@@ -155,6 +156,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("a failed transaction undoes an insert", func(t *testing.T) { rollbackInsert(t, newHarness(t)) })
 	t.Run("a failed transaction undoes an update", func(t *testing.T) { rollbackUpdate(t, newHarness(t)) })
 	t.Run("the list orders by name, then id, and pages", func(t *testing.T) { listPages(t, newHarness(t)) })
+	t.Run("the list sorts names the way Portuguese does", func(t *testing.T) { listPtBR(t, newHarness(t)) })
 	t.Run("the last page ends at an exact boundary", func(t *testing.T) { listExactBoundary(t, newHarness(t)) })
 	t.Run("the list filters by name prefix and number", func(t *testing.T) { listFilter(t, newHarness(t)) })
 	t.Run("the filter is literal text", func(t *testing.T) { listFilterLiteral(t, newHarness(t)) })
@@ -438,25 +440,44 @@ func listPages(t *testing.T, h Harness) {
 		h.add(t, tn, name)
 	}
 	twinA := h.add(t, tn, "Foxtrot")
-	twinB := h.add(t, tn, "foxtrot")
+	twinB := h.add(t, tn, "Foxtrot")
 	h.in(t, tn.scope(), func(ctx context.Context) error {
 		all := h.walk(ctx, t, tn, 3)
 		var got []string
 		var twins []shared.CustomerID
 		for _, s := range all {
 			got = append(got, s.Name)
-			if s.Name == "Foxtrot" || s.Name == "foxtrot" {
+			if s.Name == "Foxtrot" {
 				twins = append(twins, s.ID)
 			}
 		}
 		want := []string{"Alfa", "bravo", "Charlie", "delta", "Echo"}
 		if !slices.Equal(got[:5], want) || len(got) != 7 {
-			t.Errorf("names across pages = %v, want %v then the two Foxtrots (case ignored)", got, want)
+			t.Errorf("names across pages = %v, want %v then the two Foxtrots", got, want)
 		}
 		wantTwins := []shared.CustomerID{twinA.ID(), twinB.ID()}
 		slices.SortFunc(wantTwins, func(a, b shared.CustomerID) int { return slices.Compare(a[:], b[:]) })
 		if !slices.Equal(twins, wantTwins) {
 			t.Errorf("equal names = %v, want them ordered by id %v", twins, wantTwins)
+		}
+		return nil
+	})
+}
+
+// listPtBR inserts the contract names in a shuffled order and expects the
+// pt-BR order across page boundaries, from the fake and from Postgres alike.
+func listPtBR(t *testing.T, h Harness) {
+	tn := h.newTenant(t)
+	for _, name := range ptbrnames.Scrambled(ptbrnames.ContractNames) {
+		h.add(t, tn, name)
+	}
+	h.in(t, tn.scope(), func(ctx context.Context) error {
+		var got []string
+		for _, s := range h.walk(ctx, t, tn, 6) {
+			got = append(got, s.Name)
+		}
+		if !slices.Equal(got, ptbrnames.ContractNames) {
+			t.Errorf("names across pages = %q, want %q", got, ptbrnames.ContractNames)
 		}
 		return nil
 	})

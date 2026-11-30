@@ -180,9 +180,9 @@ type named struct {
 	name string
 }
 
-// compareNamed orders by lower(name), then id, as the port says.
+// compareNamed orders by name in pt-BR order, then id, as the port says.
 func compareNamed(a, b named) int {
-	return cmp.Or(strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name)), strings.Compare(a.id.String(), b.id.String()))
+	return cmp.Or(appshared.ComparePtBR(a.name, b.name), strings.Compare(a.id.String(), b.id.String()))
 }
 
 // pageIDs cuts one page of ids from rows, the rows the scope sees, sorted
@@ -251,7 +251,7 @@ func (s *Categories) List(ctx context.Context, tenant shared.TenantID) ([]*catal
 		}
 	}
 	slices.SortFunc(recs, func(a, b catalog.CategoryRecord) int {
-		return cmp.Or(cmp.Compare(a.Position, b.Position), strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+		return cmp.Or(cmp.Compare(a.Position, b.Position), appshared.ComparePtBR(a.Name, b.Name),
 			strings.Compare(a.ID.String(), b.ID.String()))
 	})
 	out := make([]*catalog.Category, 0, len(recs))
