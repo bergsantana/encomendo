@@ -395,3 +395,39 @@ func TestChange_KeepsPromisedDateAndPaidCost(t *testing.T) {
 		t.Errorf("kept paid cost = %v, want R$ 410,00", c)
 	}
 }
+
+// Purchasing asks for every order with an open line at once ("Receber
+// itens"); loading them one by one cost six queries each, 1800 for a store
+// with 300 such orders, which no 3 requests a second survive
+// (docs/operations/load-test.md).
+func TestPurchaseOrders_ReadsTheOrdersInOneBatch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ids := make([]shared.OrderID, 0, 5)
+	for range 5 {
+		ids = append(ids, h.released(h.staff(t), t, nil).ID)
+	}
+	before := h.repo.Reads()
+	got, err := h.svc.PurchaseOrders(h.staff(t), ids)
+	if err != nil || len(got) != len(ids) {
+		t.Fatalf("PurchaseOrders = %d orders, %v; want %d", len(got), err, len(ids))
+	}
+	for i, v := range got {
+		if v.Order != ids[i] {
+			t.Errorf("order %d = %s, want %s, in the order asked", i, v.Order, ids[i])
+		}
+	}
+	if reads := h.repo.Reads() - before; reads != 1 {
+		t.Errorf("repository reads = %d for %d orders, want 1", reads, len(ids))
+	}
+}
+
+func TestPurchaseOrders_UnknownOrderIsNotFound(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	v := h.released(h.staff(t), t, nil)
+	_, err := h.svc.PurchaseOrders(h.staff(t), []shared.OrderID{v.ID, shared.OrderID(h.ids.NewID())})
+	if !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
