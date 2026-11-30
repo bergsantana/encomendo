@@ -358,6 +358,18 @@ func (h Harness) record(t *testing.T, s store, id shared.OrderID) order.Record {
 	return r
 }
 
+// records reads the orders of ids in s's scope, in one ByIDs call.
+func (h Harness) records(t *testing.T, s store, ids []shared.OrderID) []order.Record {
+	t.Helper()
+	var r []order.Record
+	h.in(t, s, func(ctx context.Context) error {
+		var err error
+		r, err = h.Orders.ByIDs(ctx, s.id, ids)
+		return err
+	})
+	return r
+}
+
 func (h Harness) update(s store, o *order.Order) error {
 	return h.try(s.scope(), func(ctx context.Context) error { return h.Orders.Update(ctx, o) })
 }

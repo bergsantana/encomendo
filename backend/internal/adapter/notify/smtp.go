@@ -20,6 +20,7 @@ import (
 	"time"
 
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -179,6 +180,17 @@ O convite vale até %s. Se você não esperava este convite, ignore este e-mail.
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	return s.deliver(ctx, e.To.String(), msg)
+}
+
+// SendStoreOrderNotice sends the staff email about a store page order
+// before it returns (ADR 0034), so the outbox relay can retry a failure. It
+// returns an ErrDelivery, whose text never carries the address. The subject
+// and body come complete from app/order and carry no client data.
+func (s *SMTP) SendStoreOrderNotice(ctx context.Context, n apporder.StoreOrderNotice) error {
+	msg := s.compose(n.To.String(), n.Subject, n.Body)
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	return s.deliver(ctx, n.To.String(), msg)
 }
 
 // Wait returns once every reset code, login code or order confirmation in

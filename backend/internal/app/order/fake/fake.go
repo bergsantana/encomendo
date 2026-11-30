@@ -43,6 +43,7 @@ type Orders struct {
 	settings apporder.Store                           // set by LinkStore
 	fail     error
 	raceNext bool // see ConcurrentWriteBeforeNextUpdate
+	reads    int  // calls to ByID and ByIDs, see Reads
 
 	workflows apporder.Workflows // set by Link
 	customers apporder.Customers
@@ -202,17 +203,47 @@ func (r *Orders) store(ctx context.Context, k orderKey, rec order.Record, pendin
 	r.history[k] = append(slices.Clone(r.history[k]), pending...)
 }
 
+// Reads returns how many times ByID and ByIDs were called: a test of a read
+// that must load many orders at once counts it.
+func (r *Orders) Reads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reads
+}
+
 // ByID implements apporder.Repository.
 func (r *Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (order.Record, error) {
 	if err := r.enter(ctx, tenant); err != nil {
 		return order.Record{}, err
 	}
 	defer r.mu.Unlock()
+	r.reads++
 	rec, ok := r.rows[orderKey{tenant, id}]
 	if !ok {
 		return order.Record{}, apporder.ErrNotFound
 	}
 	return rec, nil
+}
+
+// ByIDs implements apporder.Repository: one read, counted once by Reads.
+func (r *Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.OrderID) ([]order.Record, error) {
+	if err := r.enter(ctx, tenant); err != nil {
+		return nil, err
+	}
+	defer r.mu.Unlock()
+	r.reads++
+	var out []order.Record
+	seen := make(map[shared.OrderID]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if rec, ok := r.rows[orderKey{tenant, id}]; ok {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 // AddMessage implements apporder.Repository.

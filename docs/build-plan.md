@@ -28,8 +28,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 5 | Purchasing and receiving | 8 | 9 | Almost done: built and served (#89 to #97 and the close), checked on the real stack at desktop and phone size; only the camera through the Android shell waits for the device walkthrough |
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
-| 8 | Hardening | 4 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
-|   | **All milestones** | **111** | **133** | **about 83%** (83.5%) |
+| 8 | Hardening | 5 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
+|   | **All milestones** | **112** | **133** | **about 84%** (84.2%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -333,7 +333,7 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 
 - [x] Redis rate limits per IP and per user on every public route: per-user read and write ceilings on admin and `/me`, a per-IP ceiling on every route without a rule, the `store-photo` rule, and a test that fails on a route with no rule (step 8.12: `api-ip` counts only refused tokens, a genuine token expired up to 24 hours excepted; `switch-tenant`, `health`, `store-photo`; every route through one recording builder, checked against `openapi.yaml`)
 - [ ] Outbox relay in `cmd/worker`, built with its first event handler: the staff email on a store page order, with each member's "Avisos por e-mail" switch in Minha conta (moved from milestone 6 on 2026-11-28, ADR 0032; steps 8.5, 8.6, 8.9, 8.11, 8.14)
-- [ ] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11)
+- [x] Retention: audit rows older than 12 months and relayed outbox events older than 30 days are purged nightly (steps 8.5, 8.7, 8.11) (`audit.Purger` and `relay.Service.Purge`, run by `cmd/worker` after each store's daily check, under 0023's system-only delete policies)
 - [ ] The sinal, or the owner's release, moves an order waiting for it to the next status of its own list, recorded as the system's (M7.5; steps 8.2, 8.6, 8.14, 8.15)
 - [x] Staff emails are ASCII only, like clients' (M7.5; step 8.3: `identity.ParseEmail` refuses non-ASCII, `ParseClientEmail` is gone, Google's hosted domain compares ASCII-only)
 - [ ] Client account deletion: "Excluir minha conta" unlinks every store's orders and customers, keeps the stores' records and the tracking links, and ends every session (steps 8.5, 8.8, 8.13, 8.15)
@@ -350,7 +350,7 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 - [ ] Playwright suites for the main admin and store flows against docker compose, in CI (steps 8.18, 8.23)
 - [ ] Playwright flows at phone size for the order and receiving screens, and a smoke test of the Android shell (steps 8.22, 8.23)
 - [ ] Nightly mutation testing on `internal/domain` (step 8.19)
-- [ ] Load test of store page reads (and of Compras for a busy store, ADR 0031) (step 8.20)
+- [x] Load test of store page reads (and of Compras for a busy store, ADR 0031) (step 8.20: k6 in `test/load/`, store reads p95 4.9 ms at 100/s, Compras p95 51 ms and 78 ms at 5 + 3/s with 500 orders; it found an N+1 in "Receber itens", fixed with `ByIDs`; `docs/operations/load-test.md`)
 - [x] Backup and restore drill, written up in `docs/` (step 8.21: WAL-G to an encrypted R2 bucket, `scripts/backup-drill.sh` restores to a point in time on the local stack in about 13 s, `docs/operations/backup-restore.md`; the production run is the user's, before launch)
 
 **Also in M8, ticking earlier boxes:** step 8.24 walks M3.5 to M8 through the Android shell on the user's phone, and step 8.17 opens `feat/m7-deploy-ci` for the user's approval.

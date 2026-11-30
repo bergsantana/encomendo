@@ -1,0 +1,34 @@
+# gremlins settings for the nightly mutation run (docs/operations/mutation-testing.md).
+# scripts/mutation.sh passes the path (./internal/domain) and the report file;
+# everything else, the floor included, is here.
+unleash:
+  # Each worker runs the tests of one mutated package. Sized for a 4 vCPU
+  # GitHub runner. test-cpu stays unset: gremlins v0.6.0 passes "-cpu 1" to
+  # `go test` as one argument, which makes every test run fail and every
+  # mutant look killed.
+  workers: 4
+  # A mutant that makes a loop run forever is a timeout (neither killed nor
+  # lived, so it does not move the efficacy). The limit is this coefficient
+  # times the coverage run's time, which is tiny for small packages, so a low
+  # value turns slow compiles into timeouts: 5 timed out 457 of 1481 mutants.
+  timeout-coefficient: 30
+  # The domain tests are plain unit tests: no build tags, no integration suite.
+  integration: false
+  # The efficacy floor, in percent: 5 points under the first run (92.97%),
+  # rounded down. Raise it as in docs/operations/mutation-testing.md.
+  # gremlins v0.6.0 ignores --threshold-efficacy on the command line, so the
+  # floor must come from this file; scripts/mutation.sh can override it with
+  # MUTATION_FLOOR by passing a copy of this file.
+  threshold:
+    efficacy: 87
+mutants:
+  arithmetic-base:
+    enabled: true
+  conditionals-boundary:
+    enabled: true
+  conditionals-negation:
+    enabled: true
+  increment-decrement:
+    enabled: true
+  invert-negatives:
+    enabled: true

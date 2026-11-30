@@ -21,6 +21,9 @@ var roundTripCases = []contractCase{
 	{"a store page order: no user, its contact, sourcing pending", roundTripStoreOrder},
 	{"an unknown order is not found", byIDUnknown},
 	{"another store's order is not found", byIDOtherStore},
+	{"ByIDs reads whole orders in the order asked, each once", byIDsRoundTrip},
+	{"ByIDs leaves out an unknown id and another store's order", byIDsSkipsMissing},
+	{"ByIDs of no id reads nothing", byIDsEmpty},
 }
 
 func roundTripPlain(t *testing.T, h Harness) {
@@ -125,5 +128,39 @@ func handOver(h Harness, at time.Time) func(*order.Record) {
 	return func(r *order.Record) {
 		r.StatusKey = statuses[len(statuses)-1].Key
 		r.HandedOverAs, r.HandedOverAt = order.HandoverPickup, at
+	}
+}
+
+// byIDsRoundTrip: what ByIDs returns is what ByID returns for each order,
+// in the order of the ids asked (not the insert order), with a repeated id
+// once.
+func byIDsRoundTrip(t *testing.T, h Harness) {
+	s := h.newStore(t)
+	a, b, c := h.insert(t, s), h.insert(t, s, rich()), h.insert(t, s)
+	ids := []shared.OrderID{c.ID(), a.ID(), b.ID(), c.ID()}
+	got := h.records(t, s, ids)
+	want := []order.Record{c.Record(), a.Record(), b.Record()}
+	if len(got) != len(want) {
+		t.Fatalf("ByIDs returned %d orders, want %d", len(got), len(want))
+	}
+	for i := range want {
+		sameRecord(t, got[i], want[i])
+		sameRecord(t, got[i], h.record(t, s, want[i].ID))
+	}
+}
+
+func byIDsSkipsMissing(t *testing.T, h Harness) {
+	s, other := h.newStore(t), h.newStore(t)
+	mine, theirs := h.insert(t, s), h.insert(t, other)
+	got := h.records(t, s, []shared.OrderID{shared.OrderID(h.NewID()), theirs.ID(), mine.ID()})
+	if len(got) != 1 || got[0].ID != mine.ID() {
+		t.Errorf("ByIDs = %d orders, want only the store's own", len(got))
+	}
+}
+
+func byIDsEmpty(t *testing.T, h Harness) {
+	s := h.newStore(t)
+	if got := h.records(t, s, nil); len(got) != 0 {
+		t.Errorf("ByIDs(nil) = %d orders, want none", len(got))
 	}
 }

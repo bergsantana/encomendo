@@ -174,18 +174,29 @@ func boughtToBuy(orders []*order.Order, beforeDeposit, seesCosts bool) []BoughtI
 
 // PurchaseOrders returns each order of ids as purchasing needs it, in the
 // order asked, each once (order:read). It carries no cost. An order the
-// store does not have is an error matching shared.ErrNotFound.
+// store does not have is an error matching shared.ErrNotFound. The orders
+// are read in one batch and prepared together: "Receber itens" asks for
+// every order with an open line, hundreds in a busy store, and one read per
+// order cost six queries each (docs/operations/load-test.md).
 func (s *Service) PurchaseOrders(ctx context.Context, ids []shared.OrderID) ([]PurchaseOrderView, error) {
+	ids = unique(ids)
 	var out []PurchaseOrderView
 	err := s.read(ctx, identity.PermOrderRead, func(ctx context.Context, r readCtx) error {
-		for _, id := range unique(ids) {
-			o, err := s.load(ctx, r.by.TenantID(), id)
-			if err != nil {
-				return err
-			}
-			if err := s.prepare(ctx, []*order.Order{o}, r); err != nil {
-				return err
-			}
+		recs, err := s.d.Repo.ByIDs(ctx, r.by.TenantID(), ids)
+		if err != nil {
+			return fmt.Errorf("load orders: %w", err)
+		}
+		if len(recs) != len(ids) {
+			return fmt.Errorf("load orders: %d of %d found: %w", len(recs), len(ids), ErrNotFound)
+		}
+		orders, err := s.restoreAll(ctx, recs)
+		if err != nil {
+			return err
+		}
+		if err := s.prepare(ctx, orders, r); err != nil {
+			return err
+		}
+		for _, o := range orders {
 			out = append(out, purchaseOrderView(o, r.today))
 		}
 		return nil

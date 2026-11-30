@@ -266,15 +266,39 @@ func changesOf(changes []audit.Change) []ChangeView {
 // older than the retention, and returns how many. Only the worker's system
 // principal may call it (ADR 0034).
 func (s *Service) Purge(ctx context.Context) (int64, error) {
+	return (&Purger{rows: s.rows, tx: s.tx, clock: s.clock}).Purge(ctx)
+}
+
+// Purger is the retention half of the audit, for cmd/worker: it needs no
+// key, names or labels, so the worker holds no secret it does not use.
+type Purger struct {
+	rows  Rows
+	tx    appshared.TxManager
+	clock appshared.Clock
+}
+
+// NewPurger returns the audit's purge over rows. Every dependency is
+// required.
+func NewPurger(rows Rows, tx appshared.TxManager, clock appshared.Clock) (*Purger, error) {
+	if rows == nil || tx == nil || clock == nil {
+		return nil, errors.New("audit purger: Rows, Tx and Clock are required")
+	}
+	return &Purger{rows: rows, tx: tx, clock: clock}, nil
+}
+
+// Purge deletes the audit rows of the store of the system scope that are
+// older than RetentionMonths, and returns how many. Only a system principal
+// may call it (authz.RequireSystem).
+func (p *Purger) Purge(ctx context.Context) (int64, error) {
 	by, err := authz.RequireSystem(ctx)
 	if err != nil {
 		return 0, err
 	}
-	before := s.clock.Now().AddDate(0, -RetentionMonths, 0)
+	before := p.clock.Now().AddDate(0, -RetentionMonths, 0)
 	var n int64
-	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+	err = p.tx.WithinTx(ctx, func(ctx context.Context) error {
 		var err error
-		if n, err = s.rows.Purge(ctx, by.TenantID(), before); err != nil {
+		if n, err = p.rows.Purge(ctx, by.TenantID(), before); err != nil {
 			return fmt.Errorf("purge audit rows: %w", err)
 		}
 		return nil

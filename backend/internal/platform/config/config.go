@@ -242,6 +242,13 @@ type Worker struct {
 	// Interval is how often the worker wakes; each store is checked once a
 	// day from 06:00 in its own time zone, whatever the interval.
 	Interval time.Duration
+	// OutboxInterval is how often the outbox relay drains the stores with
+	// pending events (ADR 0034); minimum 5 s.
+	OutboxInterval time.Duration
+	// SMTP sends the staff notices the relay's handlers write.
+	SMTP SMTP
+	// AdminOrigin is where the links in staff notices point.
+	AdminOrigin string
 }
 
 // LoadWorker reads the configuration of cmd/worker.
@@ -254,11 +261,17 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 			SlowQueryThreshold: r.duration("DATABASE_SLOW_QUERY_THRESHOLD", time.Second),
 		}
 	}
+	env := Environment(r.str("APP_ENV", string(EnvDevelopment)))
 	cfg := Worker{
 		Log: r.log(), Database: db("DATABASE_URL"), PlatformDatabase: db("PLATFORM_DATABASE_URL"),
 		Redis: Redis{URL: r.required("REDIS_URL")}, Interval: r.duration("WORKER_INTERVAL", time.Hour),
+		OutboxInterval: r.duration("OUTBOX_INTERVAL", 30*time.Second),
+		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"),
 	}
 	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)
+	r.check(cfg.OutboxInterval >= 5*time.Second, "OUTBOX_INTERVAL must be at least 5s, got %s", cfg.OutboxInterval)
+	r.check(env.IsLocal() || strings.HasPrefix(cfg.AdminOrigin, "https://"),
+		"ADMIN_ORIGIN must be https outside development, got %q", cfg.AdminOrigin)
 	return cfg, r.err()
 }
 
