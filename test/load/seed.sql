@@ -16,7 +16,7 @@
 --
 -- Rows are given fixed ids from uid(), so store-reads.js derives the kit ids
 -- it asks for without reading the database. A rerun first removes its own
--- stores (slugs carga-*) and its user, and touches nothing else.
+-- stores and its user by those ids, and touches nothing else.
 
 \set ON_ERROR_STOP on
 
@@ -27,6 +27,12 @@ BEGIN
     END IF;
     IF current_setting('is_superuser') <> 'on' THEN
         RAISE EXCEPTION 'seed.sql must run as the postgres superuser';
+    END IF;
+    -- The production image archives WAL for the backups (ADR 0034); the local
+    -- one never does. run.sh sets the setting above itself, so this is the
+    -- check it cannot set.
+    IF current_setting('archive_mode') <> 'off' THEN
+        RAISE EXCEPTION 'seed.sql refuses to run: this server archives WAL, so it is not a local throwaway stack';
     END IF;
 END
 $guard$;
@@ -44,8 +50,10 @@ CREATE FUNCTION pg_temp.uid(kind int, a int, b int) RETURNS uuid
 -- 7 customer, 8 supplier, 9 order, 10 order line, 11 order item,
 -- 12 payment, 13 supplier order, 14 purchase line, 15 user.
 
-DELETE FROM tenants WHERE slug LIKE 'carga-%';
-DELETE FROM users WHERE email = 'carga@encomendo.localhost';
+-- By the seed's own fixed ids, never by slug or email: a real store named
+-- carga-something is not the seed's to delete.
+DELETE FROM tenants WHERE id IN (SELECT pg_temp.uid(1, s, 0) FROM generate_series(0, 50) AS s);
+DELETE FROM users WHERE id = pg_temp.uid(15, 0, 1);
 
 -- Store 0 is carga-compras; 1..50 are carga-001 .. carga-050.
 INSERT INTO tenants (id, slug, name, niche)

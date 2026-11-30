@@ -22,7 +22,8 @@ Tear the stack down with its volumes afterwards: `docker compose --env-file .env
 ### What keeps it local
 
 - `run.sh` refuses any `TARGET` whose host is not the compose network's `web` service, `localhost` or `*.localhost`. It seeds and clears Redis only through the compose project's own containers, so it cannot reach another host.
-- `seed.sql` runs as the `postgres` superuser, which bypasses row level security, and refuses to run unless the session sets `encomendo.local_throwaway=on` (`run.sh` does). It creates a user with a known password, so it must never meet a shared or production database. A rerun removes only its own stores (`carga-*`) and user.
+- `run.sh` also inspects the stack before it touches a container: the postgres container must come from `deploy/docker-compose.yml` (its `com.docker.compose.project.config_files` label, never a `docker-compose.prod` file), run the stock `postgres` image (not an `IMAGE_REPO/postgres` one) and sit beside an api whose `APP_ENV` is not `production`. The production host's project is named `encomendo` too, so the project name proves nothing. `seed.sql` itself refuses a server with `archive_mode` on (production archives WAL for the backups; the local image doesn't), and removes only the rows with its own fixed ids, never by slug or email.
+- `seed.sql` runs as the `postgres` superuser, which bypasses row level security, and refuses to run unless the session sets `encomendo.local_throwaway=on` (`run.sh` does). It creates a user with a known password, so it must never meet a shared or production database.
 
 ### The data
 

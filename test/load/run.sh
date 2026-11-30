@@ -13,8 +13,12 @@
 # test/load/results/.
 #
 # It refuses any target that is not the compose network's `web` service,
-# localhost or *.localhost: the seed has a known password and the run floods
-# the API, so neither may ever reach a shared or production host.
+# localhost or *.localhost, and any compose project whose postgres was not
+# started from deploy/docker-compose.yml with the stock postgres image, or
+# whose api runs as production: the seed has a known password and the run
+# floods the API, so neither may ever reach a shared or production host. The
+# production host's project is named `encomendo` too, so the project's name
+# is no protection.
 #
 # Environment:
 #   TARGET      base URL, default http://web:8080 (the web container, on the compose network)
@@ -55,6 +59,32 @@ export COMPOSE_PROJECT_NAME="$project"
 for svc in postgres redis api web; do
   [ -n "$("${compose[@]}" ps --status running -q "$svc")" ] || { echo "run.sh: $svc is not running; run make stack-up" >&2; exit 1; }
 done
+
+# The target check above looks only at TARGET. This one looks at what the
+# compose project actually is: the production host's project is named
+# `encomendo` too, and `compose exec postgres` would reach its database. So
+# before anything touches a container, the postgres container must come from
+# the local base file, not from the production one, with the stock postgres
+# image (production's is {IMAGE_REPO}/postgres, which archives WAL), and the
+# api must not run as production.
+inspect() { docker inspect -f "$1" "$2"; }
+refuse() { echo "run.sh: refusing to run: $1" >&2; exit 1; }
+pg="$("${compose[@]}" ps --status running -q postgres)"
+api="$("${compose[@]}" ps --status running -q api)"
+files="$(inspect '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$pg")"
+case ",$files," in
+  *docker-compose.prod*) refuse "the postgres container was started from $files, a production file" ;;
+esac
+case ",$files" in
+  *"/deploy/docker-compose.yml,"* | *"/deploy/docker-compose.yml") ;;
+  *) refuse "the postgres container was not started from deploy/docker-compose.yml (compose files: '$files')" ;;
+esac
+case "$(inspect '{{.Config.Image}}' "$pg")" in
+  */postgres:*) refuse "the postgres image is the production one (an IMAGE_REPO image)" ;;
+esac
+if inspect '{{range .Config.Env}}{{println .}}{{end}}' "$api" | grep -qx 'APP_ENV=production'; then
+  refuse "the api container runs with APP_ENV=production"
+fi
 
 if [ "$network_mode" = compose ]; then
   network_args=(--network "${project}_default")
