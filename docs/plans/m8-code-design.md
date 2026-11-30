@@ -27,33 +27,14 @@ Tests: every preset; a list where `awaiting_deposit` has two statuses (a fixture
 
 ### 1.2 `domain/order` (step 8.2)
 
-**The sinal moves the status.** ADR 0034 settles how to read the answer.
+**The sinal moves the status.** ADR 0034 settles how to read the answer. *As built in step 8.2:*
 
-```go
-// PaymentResult says what a recorded payment did to the order.
-type PaymentResult struct {
-	DepositConfirmed bool
-	// Moved is set when the confirmation moved a waiting order on.
-	Moved *StatusMove
-}
-
-// StatusMove is a status change the system made.
-type StatusMove struct{ From, To workflow.StatusKey; Phase workflow.Phase }
-
-// RecordPayment … (contract as today). When the payment first confirms the
-// deposit and the order's status is in awaiting_deposit, it also moves the
-// order to o.workflow.FirstAfter(awaiting_deposit), checking the guard of
-// every phase it enters, and records a HistoryStatus entry with no user.
-func (o *Order) RecordPayment(s PaymentSpec) (PaymentResult, error)
-
-// Release … (contract as today) and the same move, returned.
-func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Time) (*StatusMove, error)
-```
-
-- **One move, shared by both.** `moveOnFromDeposit(now)` holds it.
-  - It is a no-op when the status is not in `awaiting_deposit`. That covers a staff order with "Liberar compras antes do sinal" that has already moved, or a second confirmation after a void.
-  - A guard that fails (it shouldn't, since the deposit or the release is what the guard asks for) returns the error, and the payment isn't recorded. One rule: the sinal and its move commit together or not at all.
-- **The history entry:** `HistoryEntry{Kind: HistoryStatus, From, To, At: now}` with a zero `By`. It is the first userless status entry. 8.14 renders it.
+- `RecordPayment` and `Release` keep their signatures. When the payment first confirms the deposit, or the owner releases the order, `moveOnFromDeposit(now)` runs:
+  - it is a no-op unless the status is in `awaiting_deposit`. That covers a staff order with "Liberar compras antes do sinal" that has already moved, a draft, and a second confirmation after a void;
+  - otherwise it moves the order to `o.workflow.FirstAfter(awaiting_deposit)` when that move's guards hold.
+- **A guard that fails means no move,** not an error. In a list that goes straight to `ready` with items still to arrive, the sinal is still recorded and staff move the order. Refusing the payment would be worse.
+- **The history entry:** `HistoryEntry{Kind: HistoryStatus, From, To, At: now}` with a zero `By`, the first userless status entry. The admin already renders it as "O sistema moveu para {status}".
+- **The app layer compares the status** before and after (`systemMove` in `app/order/moves.go`) and publishes `order.Advanced` after `PaymentRecorded`/`DepositConfirmed` or `Released`. That avoids a new return type across 43 test call sites.
 - **`Created` gains `Origin`:**
 
   ```go

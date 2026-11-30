@@ -241,7 +241,7 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 		return StorePlacedView{}, fmt.Errorf("remember idempotency key: %w", err)
 	}
 	wf := o.Workflow()
-	if err := s.publish(ctx, []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version()}}); err != nil {
+	if err := s.publish(ctx, []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version(), Origin: o.Origin()}}); err != nil {
 		return StorePlacedView{}, err
 	}
 	if !p.caller.Client.IsZero() {

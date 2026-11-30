@@ -30,7 +30,7 @@ func RunCodeSendLimiterContract(t *testing.T, newHarness func(t *testing.T) Send
 
 func sendLimitEmail(t *testing.T, s string) identity.Email {
 	t.Helper()
-	e, err := identity.ParseClientEmail(s)
+	e, err := identity.ParseEmail(s)
 	if err != nil {
 		t.Fatal(err)
 	}

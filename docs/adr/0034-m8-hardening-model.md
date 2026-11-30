@@ -25,7 +25,7 @@ This is where things stand:
   - the sinal moves the status;
   - the swap sheet is reworded;
   - store page photos get their own rule;
-  - staff emails are ASCII only;
+  - staff emails are ASCII only. Since `identity.ParseEmail` itself refuses non-ASCII, so are invitation, customer and placed-contact emails, and Google's hosted domain is compared ASCII-only. A stored non-ASCII email would no longer restore; production has none;
   - Claude opens the `feat/m7-deploy-ci` PR;
   - a phone over `adb` walks M3.5 to M8.
 - **The outbox's first handler emails staff about store page orders (user).** One email per order, to each member who has "Avisos por e-mail" on. It is on by default for the Dono and off for everyone else, and each member sets it in their own "Minha conta".
@@ -174,16 +174,17 @@ This is where things stand:
 
 ### Backups
 
-- **The image.** `deploy/postgres/Dockerfile` is `postgres:17-alpine` plus a WAL-G release binary, pinned by version and SHA-256. `release.yml` publishes it as `{IMAGE_REPO}/postgres`.
+- **The image.** `deploy/postgres/Dockerfile` is the Debian `postgres:17`, pinned by digest, plus a WAL-G release binary pinned by version and SHA-256. Not Alpine: WAL-G's release binary is linked against glibc and does not start on musl, and building it from source would put an unreviewed toolchain in the image. The major version, and so the data format, is unchanged. `release.yml` publishes it as `{IMAGE_REPO}/postgres`.
+- **The locale.** A new production volume is made with `--locale-provider=builtin --builtin-locale=C.UTF-8`, so text sorts by code point like the Alpine image that development, CI and the integration tests use. A volume made by the old Alpine image keeps its locale and needs `REINDEX DATABASE encomendo`, with only Postgres running, before the API starts (`docs/operations/backup-restore.md`).
 - **Settings:**
   - `archive_mode = on`;
   - `archive_command = 'wal-g wal-push %p'`;
   - `archive_timeout = 300`, so at most 5 minutes of writes are at risk.
 - **A `backup` sidecar** from the same image shares the data volume. It runs `wal-g backup-push` every night.
-  - It connects as `encomendo_backup` (`LOGIN REPLICATION`, created by `init-prod.sh`), never as the `postgres` superuser.
+  - It connects as `encomendo_backup`, created by `init-prod.sh`, never as the `postgres` superuser. The role is `LOGIN NOREPLICATION`, which is less than the `REPLICATION` this ADR first named: `backup-push` needs only `EXECUTE` on `pg_backup_start` and `pg_backup_stop`, the predefined role `pg_read_all_settings` (it reads `data_directory`) and `CONNECT` on `encomendo`. It reads no table.
   - Retention is done by the bucket, not by `wal-g delete`. An R2 bucket lock keeps every object for 14 days, and a lifecycle rule deletes it after 15. So the backup token, which can write, can't erase recent backups.
-  - It records the time of its last success, which `scripts/backup-status.sh` reads.
-  - It also records the time of the last WAL push, so "backup older than 26 hours" and "WAL archiving stopped" can be alerted on.
+  - It records the time of its last success, which `scripts/backup-status.sh` reads. The same script reports a WAL segment waiting more than 15 minutes to be archived (or a failed attempt newer than the last success), so "backup older than 26 hours" and "WAL archiving stopped" can be alerted on.
+  - `WALG_PREVENT_WAL_OVERWRITE=true`: a segment already in the bucket is not uploaded again, so a retry after a lost answer does not run into the bucket lock.
 - **Encryption:** libsodium, with the key read from a Docker secret file (`WALG_LIBSODIUM_KEY_PATH`), never an environment variable. The user generates it, keeps a copy away from the host, and loses every backup if both copies go.
 - **The bucket** is a separate R2 bucket, `encomendo-backups`, with its own token, scoped Object Read and Write to that bucket only. The API's storage token can't reach it.
 - **Photos in R2 are not backed up in v1.** They rely on R2's durability, and a photo deleted by mistake can't be recovered. Recorded as a risk.

@@ -38,13 +38,13 @@ func isIPPseudonym(s string) bool {
 // no account, so the answer and its timing are the same for every valid
 // email, with or without an account; accounts are created only by
 // VerifyEmailCode (ADR 0033). It returns a ValidationError on "email" for a
-// malformed or non-ASCII email (identity.ParseClientEmail), a
+// malformed or non-ASCII email (identity.ParseEmail), a
 // CodeSendLimitedError once the email was sent its codes for the hour, and
 // store or randomness failures. A failure to send is the mailer's to log.
 // The per-IP limit is the handler's (docs/api/openapi.yaml); the per-email
 // one is here, so the Google path counts too.
 func (c *ClientService) RequestEmailCode(ctx context.Context, in EmailCodeInput) error {
-	email, err := identity.ParseClientEmail(in.Email)
+	email, err := identity.ParseEmail(in.Email)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (c *ClientService) VerifyEmailCode(ctx context.Context, in VerifyCodeInput)
 }
 
 func (c *ClientService) parseAttempt(in VerifyCodeInput) (codeAttempt, error) {
-	email, emailErr := identity.ParseClientEmail(in.Email)
+	email, emailErr := identity.ParseEmail(in.Email)
 	code, codeErr := identity.ParseLoginCode(in.Code)
 	if err := shared.MergeValidation(emailErr, codeErr); err != nil {
 		return codeAttempt{}, err

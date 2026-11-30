@@ -157,7 +157,7 @@ func (s *Service) build(ctx context.Context, in CreateInput, c CustomerFacts, w 
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}
-	events := []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version()}}
+	events := []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version(), Origin: o.Origin()}}
 	if in.SendToCustomer {
 		next, ok := firstOf(wf, workflow.PhaseAwaitingDeposit)
 		if !ok {
