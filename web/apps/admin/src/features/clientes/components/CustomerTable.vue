@@ -18,7 +18,7 @@ defineProps<{
 </script>
 
 <template>
-  <table class="enc-cards">
+  <table class="enc-cards enc-cards--rows">
     <caption class="enc-visually-hidden">
       Clientes da loja
     </caption>
@@ -46,7 +46,10 @@ defineProps<{
         v-for="customer in items"
         :key="customer.id"
       >
-        <th scope="row">
+        <th
+          scope="row"
+          class="enc-cards__title"
+        >
           <RouterLink
             class="name"
             :to="{ name: 'customer', params: { customerId: customer.id } }"
@@ -54,16 +57,22 @@ defineProps<{
             {{ customer.name }}
           </RouterLink>
         </th>
-        <td data-label="WhatsApp">
+        <td
+          class="enc-cards__meta"
+          data-label="WhatsApp"
+        >
           {{ formatWhatsapp(customer.phone) }}
         </td>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Pedidos"
         >
           {{ customer.orders }}
         </td>
-        <td data-label="Último pedido">
+        <td
+          class="enc-cards__meta"
+          data-label="Último pedido"
+        >
           {{ customer.lastOrderAt === undefined ? '—' : formatDate(customer.lastOrderAt, timeZone) }}
         </td>
       </tr>
@@ -98,16 +107,8 @@ tbody th {
   font-weight: 600;
 }
 
-/* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target. */
+/* Phone: the compact rows of enc-cards--rows (tokens.css); the name is the title and a 48 px target. */
 @media (max-width: 640px) {
-  table.enc-cards tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-  }
-  tbody th {
-    grid-column: 1 / -1;
-  }
   .number {
     text-align: left;
   }

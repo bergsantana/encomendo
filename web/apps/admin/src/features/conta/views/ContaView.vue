@@ -44,7 +44,7 @@ async function toggled(event: Event): Promise<void> {
 </script>
 
 <template>
-  <section class="account">
+  <section class="conta">
     <PageHeader title="Minha conta" />
 
     <dl class="facts">
@@ -119,7 +119,7 @@ async function toggled(event: Event): Promise<void> {
 </template>
 
 <style scoped>
-.account {
+.conta {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -180,7 +180,7 @@ legend {
 
 /* Phone: one full-width column. */
 @media (max-width: 640px) {
-  .account {
+  .conta {
     align-items: stretch;
   }
 }

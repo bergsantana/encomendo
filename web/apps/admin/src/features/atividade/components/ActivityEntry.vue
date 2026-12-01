@@ -41,6 +41,7 @@ const lines = computed(() =>
       </span>
     </div>
     <BaseButton
+      variant="quiet"
       :aria-expanded="open"
       :aria-controls="changesId"
       @click="open = !open"
@@ -114,10 +115,25 @@ const lines = computed(() =>
   overflow-wrap: anywhere;
 }
 
-/* Phone: the button spans the card, so it is easy to hit. */
+/*
+ * Phone: two or three lines. The sentence takes the first, then the time, the area and the quiet
+ * "Ver alterações" share one; the head's wrapper steps aside so its parts line up with the button.
+ */
 @media (max-width: 640px) {
   .entry {
-    align-items: stretch;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .head {
+    display: contents;
+  }
+  .sentence {
+    flex: 0 0 100%;
+  }
+  .entry > :deep(.enc-button) {
+    margin-left: auto;
   }
 }
 </style>

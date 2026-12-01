@@ -267,6 +267,29 @@ describe('the delay banner', () => {
     expect(banner.find('[data-kind]').exists()).toBe(false)
   })
 
+  it('says the alert in the heading and on the timeline bars, and not again in the Itens rows', async () => {
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late, risk])))
+
+    expect(wrapper.get('.banner h2').text()).toContain('1 item atrasado')
+    const timeline = wrapper.get('.timeline')
+    expect(timeline.findAll('.row [data-kind]').map((badge) => badge.text())).toEqual(['Atrasada', 'Pode atrasar'])
+    const items = wrapper.get('[aria-label="Itens"]')
+    expect(items.text()).toContain('Banco de couro Scrambler')
+    expect(items.find('[data-kind]').exists()).toBe(false)
+    expect(items.text()).not.toMatch(/Pode atrasar|Atrasada/)
+  })
+
+  it('keeps the item\'s ways out quiet and "Alterar a data de entrega" as the banner\'s one outlined button', async () => {
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])), 'admin')
+
+    const banner = wrapper.get('.banner')
+    expect(button(banner, 'Usar o fornecedor reserva (Couros Sul, 6 dias)').classes()).toContain('enc-button--quiet')
+    // A quiet button has no border, so its icon is what shows it can be pressed; the name stays the words.
+    expect(button(banner, 'Usar o fornecedor reserva (Couros Sul, 6 dias)').get('svg').attributes('aria-hidden')).toBe('true')
+    expect(button(banner, 'Alterar a data de entrega').classes()).toContain('enc-button--secondary')
+    expect(banner.findAll('button').map((b) => b.text())).toEqual(['Usar o fornecedor reserva (Couros Sul, 6 dias)', 'Alterar a data de entrega'])
+  })
+
   it('puts the ways to fix one item side by side, under that item\'s date line', async () => {
     const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])))
 
@@ -395,6 +418,15 @@ describe('"Abrir conversa no WhatsApp"', () => {
 
     expect(window.open).toHaveBeenCalledOnce()
     expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567', '_blank', 'noopener')
+  })
+
+  it('is a quiet button on the customer\'s line, in the same paragraph as the name and the phone', async () => {
+    const { wrapper } = await openOrder(asAdmin(), 'viewer')
+
+    const chat = button(wrapper.get('.order .header'), 'Abrir conversa no WhatsApp')
+    expect(chat.classes()).toContain('enc-button--quiet')
+    expect(chat.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(chat.element.parentElement?.textContent).toContain(orderAsAdmin().customer.name)
   })
 })
 
@@ -570,6 +602,24 @@ describe('"Próximo status"', () => {
     const othersId = button(wrapper, 'Outros status').attributes('aria-controls') ?? ''
     expect(wrapper.get(`#${othersId}`).findAll('button').map((b) => b.text())).toEqual(['Mover para Aguardando sinal', 'Mover para Entregue'])
     expect(button(wrapper, 'Mover para Entregue').classes()).not.toContain('enc-button--primary')
+  })
+
+  it('draws "Outros status" as a quiet button with a chevron that turns over while the list is open', async () => {
+    const state = asAdmin('confirmado')
+    const moves = state.order.workflow.statuses.filter((status) => ['aguardando_sinal', 'comprando', 'entregue'].includes(status.key))
+    state.order = { ...state.order, moves }
+    const { wrapper } = await openOrder(state)
+
+    const others = button(wrapper, 'Outros status')
+    expect(others.classes()).toContain('enc-button--quiet')
+    expect(others.text()).toBe('Outros status')
+    expect(others.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(others.get('svg').classes()).not.toContain('chevron--open')
+
+    await others.trigger('click')
+
+    expect(others.get('svg').classes()).toContain('chevron--open')
+    expect(others.attributes('aria-expanded')).toBe('true')
   })
 
   it('has no primary button when no move lies ahead, and puts every move behind "Outros status"', async () => {

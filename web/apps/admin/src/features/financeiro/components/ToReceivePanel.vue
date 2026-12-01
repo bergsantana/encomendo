@@ -33,7 +33,7 @@ defineProps<{
     </p>
     <table
       v-if="toReceive.list.length > 0"
-      class="enc-cards"
+      class="enc-cards enc-cards--rows"
     >
       <caption class="enc-visually-hidden">
         Pedidos com saldo a receber
@@ -62,7 +62,10 @@ defineProps<{
           v-for="order in toReceive.list"
           :key="order.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <RouterLink
               class="number enc-code"
               :to="{ name: 'order', params: { orderId: order.id } }"
@@ -70,17 +73,20 @@ defineProps<{
               {{ order.number }}
             </RouterLink>
           </th>
-          <td data-label="Cliente">
+          <td
+            class="enc-cards__line"
+            data-label="Cliente"
+          >
             {{ order.customer.name }}
           </td>
           <td
-            class="amount enc-number"
+            class="amount enc-number enc-cards__meta"
             data-label="Saldo"
           >
             {{ formatMoney(order.balanceDue.cents, order.balanceDue.currency) }}
           </td>
           <td
-            class="enc-number"
+            class="enc-number enc-cards__meta"
             data-label="Entrega prevista"
           >
             {{ formatCivilDate(order.deliveryDate) }}
@@ -98,7 +104,7 @@ defineProps<{
     <h2 id="to-refund-title">
       A devolver
     </h2>
-    <table class="enc-cards">
+    <table class="enc-cards enc-cards--rows enc-cards--aside">
       <caption class="enc-visually-hidden">
         Pedidos com valor a devolver
       </caption>
@@ -126,7 +132,10 @@ defineProps<{
           v-for="entry in toRefund"
           :key="entry.order.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <RouterLink
               class="number enc-code"
               :to="{ name: 'order', params: { orderId: entry.order.id } }"
@@ -134,17 +143,23 @@ defineProps<{
               {{ entry.order.number }}
             </RouterLink>
           </th>
-          <td data-label="Cliente">
+          <td
+            class="enc-cards__line"
+            data-label="Cliente"
+          >
             {{ entry.order.customer.name }}
           </td>
-          <td data-label="Status">
+          <td
+            class="enc-cards__aside"
+            data-label="Status"
+          >
             <StatusBadge
               :label="entry.order.status.label"
               :phase="entry.order.status.phase"
             />
           </td>
           <td
-            class="amount enc-number"
+            class="amount enc-number enc-cards__meta"
             data-label="Valor a devolver"
           >
             {{ formatMoney(entry.amount.cents, entry.amount.currency) }}

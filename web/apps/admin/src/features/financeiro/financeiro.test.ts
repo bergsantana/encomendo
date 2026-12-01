@@ -612,6 +612,30 @@ describe('Financeiro on the phone', () => {
     expect(tables[2]?.get('tfoot').findAll('td[data-label]').map((cell) => cell.attributes('data-label'))).toEqual(['Total', 'Custo', 'Margem'])
   })
 
+  it('makes the three tables compact rows: number as title, customer as line, money and dates as meta', async () => {
+    serve()
+
+    const { wrapper } = await openFinanceiro()
+
+    const tables = wrapper.findAll('table.enc-cards')
+    for (const table of tables) {
+      expect(table.classes()).toContain('enc-cards--rows')
+      expect(table.get('tbody th[scope=row]').classes()).toContain('enc-cards__title')
+    }
+    const receive = tables[0]?.get('tbody tr')
+    expect(receive?.get('td[data-label="Cliente"]').classes()).toContain('enc-cards__line')
+    for (const label of ['Saldo', 'Entrega prevista']) expect(receive?.get(`td[data-label="${label}"]`).classes(), label).toContain('enc-cards__meta')
+
+    expect(tables[1]?.classes()).toContain('enc-cards--aside')
+    const refund = tables[1]?.get('tbody tr')
+    expect(refund?.get('td[data-label="Cliente"]').classes()).toContain('enc-cards__line')
+    expect(refund?.get('td[data-label="Status"]').classes()).toContain('enc-cards__aside')
+    expect(refund?.get('td[data-label="Valor a devolver"]').classes()).toContain('enc-cards__meta')
+
+    const margins = tables[2]?.get('tbody tr')
+    for (const label of ['Entregue em', 'Total', 'Custo', 'Margem']) expect(margins?.get(`td[data-label="${label}"]`).classes(), label).toContain('enc-cards__meta')
+  })
+
   it('keeps the period picker labelled for a thumb: a select and, for a custom period, two day fields', async () => {
     serve()
     const { wrapper } = await openFinanceiro()

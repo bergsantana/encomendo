@@ -151,6 +151,21 @@ describe('the Atividade screen', () => {
     expect(creation.findAll('ul li').map((li) => li.text())).toEqual(['Nome: Guidão baixo', 'Preço: R$ 300,00', 'Observação: vazio'])
   })
 
+  it('keeps "Ver alterações" a quiet button beside the time and the area, not the row itself', async () => {
+    signedInAs(audit)
+    serveAudit({ items: [first] })
+    const { wrapper } = await openActivity()
+
+    const row = wrapper.get('li.entry')
+    const names = row.findAll('button').map((b) => b.text())
+    expect(names).toEqual(['Ver alterações'])
+    expect(button(row, 'Ver alterações').classes()).toContain('enc-button--quiet')
+    expect(button(row, 'Ver alterações').attributes('aria-expanded')).toBe('false')
+    expect(row.findAll('a')).toHaveLength(0)
+    expect(row.get('time').text()).not.toBe('')
+    expect(row.get('.tag').text()).toBe('Pedidos')
+  })
+
   it('puts the store\'s own word in a label with {Montagem}', async () => {
     signedInAs(audit)
     server.use(http.get('*/api/v1/admin/store-words', () => HttpResponse.json({ item: 'peça', items: 'Peças', assembly: 'Instalação', fits: null, fitsQuestion: null })))

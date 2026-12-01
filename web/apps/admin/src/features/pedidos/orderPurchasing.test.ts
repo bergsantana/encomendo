@@ -172,6 +172,17 @@ describe('"Falar com o fornecedor" on the delay banner', () => {
     expect(window.open).toHaveBeenCalledWith(chatUrl, '_blank', 'noopener')
   })
 
+  it('is a quiet button, so the banner\'s outlined "Alterar a data de entrega" stays its one main action', async () => {
+    const state = withItem({ status: 'sent_to_supplier' }, true)
+    state.purchases = [purchased({ supplierChatUrl: chatUrl })]
+    const { wrapper } = await openOrder(state)
+
+    const banner = wrapper.get('.banner')
+    expect(button(banner, 'Falar com o fornecedor (Couros Paulista)').classes()).toContain('enc-button--quiet')
+    expect(button(banner, 'Falar com o fornecedor (Couros Paulista)').get('svg').attributes('aria-hidden')).toBe('true')
+    expect(button(banner, 'Alterar a data de entrega').classes()).toContain('enc-button--secondary')
+  })
+
   it('is there also before the item was sent', async () => {
     const state = withItem({ status: 'to_buy' }, true)
     state.purchases = [toBuy({ supplierChatUrl: chatUrl })]

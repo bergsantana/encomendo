@@ -7,7 +7,7 @@
  * order's "Mais ações" menu.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton, PageHeader, StatusBadge } from '@encomendo/ui'
+import { BaseButton, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
 
 import { formatDate } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
@@ -39,7 +39,16 @@ const emit = defineEmits<{
         <p class="customer">
           <strong>{{ order.customer.name }}</strong>
           <span>{{ formatWhatsapp(order.customer.phone) }}</span>
-          <BaseButton @click="emit('chat')">
+          <BaseButton
+            class="chat"
+            variant="quiet"
+            @click="emit('chat')"
+          >
+            <IconBrandWhatsapp
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
             Abrir conversa no WhatsApp
           </BaseButton>
         </p>
@@ -78,13 +87,14 @@ p {
   color: var(--enc-ink);
 }
 
-/* Phone: the customer's button takes the row, as every phone button does. */
+/* Phone: the quiet chat button wraps under the phone number at its own width (the control height is the button's own). */
 @media (max-width: 640px) {
   .customer {
     align-self: stretch;
   }
-  .customer button {
-    flex: 1 1 100%;
+  /* A quiet button's own padding and border (14 px + 1 px) sit outside the text above it, so its icon lines up with it. */
+  .chat {
+    margin-left: -15px;
   }
 }
 </style>

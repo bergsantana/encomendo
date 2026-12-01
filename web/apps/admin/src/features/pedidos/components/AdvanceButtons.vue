@@ -11,7 +11,7 @@
  * workflow's.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton, PageSection } from '@encomendo/ui'
+import { BaseButton, IconChevronDown, PageSection } from '@encomendo/ui'
 import { computed, ref, useId, watch } from 'vue'
 
 type Move = Order['moves'][number]
@@ -75,12 +75,20 @@ function choose(move: Move): void {
       </BaseButton>
       <BaseButton
         v-if="others.length > 0"
+        class="others"
         variant="quiet"
         :aria-expanded="showOthers"
         :aria-controls="othersId"
         @click="showOthers = !showOthers"
       >
         Outros status
+        <IconChevronDown
+          class="chevron"
+          :class="{ 'chevron--open': showOthers }"
+          :size="16"
+          stroke-width="2"
+          aria-hidden="true"
+        />
       </BaseButton>
     </div>
     <div
@@ -115,6 +123,18 @@ function choose(move: Move): void {
 p {
   margin: 0;
 }
+/* "Outros status" is a button with a chevron that turns over while the list is open. */
+.others {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--enc-space-1);
+}
+.chevron {
+  transition: transform var(--enc-duration, 120ms) var(--enc-ease, ease-out);
+}
+.chevron--open {
+  transform: rotate(180deg);
+}
 [role='alert'] {
   color: var(--enc-status-alert-text);
   font-weight: 600;
@@ -123,6 +143,12 @@ p {
 @media (max-width: 640px) {
   .buttons {
     flex-direction: column;
+  }
+  /* The disclosure keeps the control height but not the row: only the primary move fills it. */
+  .others {
+    align-self: flex-start;
+    /* Same optical alignment as the other quiet buttons: the words line up with the heading above. */
+    margin-left: -15px;
   }
 }
 </style>

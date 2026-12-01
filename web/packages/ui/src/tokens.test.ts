@@ -108,3 +108,20 @@ describe('polish rules (admin)', () => {
     expect(workshop).toContain('--enc-text-section: 22px')
   })
 })
+
+describe('native controls draw in the system colours', () => {
+  it('tints the store checkboxes and radios with the tenant brand, falling back to graphite', () => {
+    expect(rule(".enc-density-store input[type='checkbox'],\\s*.enc-density-store input[type='radio']")).toContain(
+      'accent-color: var(--enc-brand, var(--enc-ink))',
+    )
+  })
+
+  it('redraws the admin search clear button as a graphite cross that stays visible and at least 20 px', () => {
+    const declarations = rule(".enc-density-admin input[type='search']::-webkit-search-cancel-button")
+    expect(declarations).toContain('background: var(--enc-ink)')
+    expect(declarations).toContain('width: 20px')
+    expect(declarations).toContain('height: 20px')
+    expect(declarations).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0/)
+    expect(tokens).toMatch(/@media \(max-width: 640px\)[\s\S]*::-webkit-search-cancel-button \{\s*width: 28px/)
+  })
+})

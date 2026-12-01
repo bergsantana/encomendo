@@ -252,7 +252,7 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - **Primary:** Graphite Ink fill, white text, graphite border. One per screen. In the workshop tier it is 64 px high.
 - **Secondary:** Clean Sheet fill, Graphite Ink text, 1 px Worn Steel border. Every other action.
 - **Disabled:** 50 % opacity, `not-allowed` cursor.
-- **Quiet:** transparent, no visible border, graphite text, for the low-weight action beside a primary or secondary ("Cancelar", "Ver todos").
+- **Quiet:** transparent, no visible border, graphite text, for the low-weight action beside a primary or secondary ("Cancelar", "Ver todos"). Alone in its block it starts with an icon (a chevron when it opens something), because without a border the icon is what shows it can be pressed.
 - **States:** hover fills secondary and quiet buttons with Hover Grey (#eceae4) and lightens the primary to Graphite Lift; pressed uses Pressed Grey (#e3e1da). Fills change over 120 ms with an ease-out curve, and not at all for people who ask for reduced motion. Keyboard focus is the 2 px yellow outline with 2 px offset, the same on every element.
 
 ### Fields
@@ -284,7 +284,7 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - White, 8 px corners (drawers square), a header with a hairline, an 18 px title, scrolling body. Full-screen on a phone with the actions in a sticky footer.
 
 ### Tables
-- Condensed 13 px. On a phone the table becomes a stack of cards using the `enc-cards` class. Lists the owner scans (orders, upcoming deliveries, stock) become compact rows of two or three lines (`enc-cards--rows`): the code and status on the first line, the customer on the second, and the numbers inline with short labels. Records with many fields keep the tall card.
+- Condensed 13 px. On a phone the table becomes a stack of cards using the `enc-cards` class. Lists the owner scans (orders, upcoming deliveries, stock, catalogue, receivables, customers) become compact rows of two or three lines (`enc-cards--rows`): the code and status on the first line, the customer on the second, and the numbers inline with short labels. Their less important fields wrap onto later lines, so a record is about four lines at most.
 
 ## Do's and Don'ts
 

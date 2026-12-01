@@ -6,11 +6,13 @@
  * chegar até". Its ways out are buttons: "Usar o fornecedor reserva" (while
  * the item is still "A comprar" and has a backup), "Falar com o fornecedor
  * ({fornecedor})" (only for an item the API sent a chat link for, which it
- * does for the roles that buy) and "Alterar a data de entrega". Which items
- * have an alert is the API's call.
+ * does for the roles that buy) and "Alterar a data de entrega". The item's
+ * ways out are quiet buttons and the date change is the banner's one outlined
+ * button, so the banner has one main action. Which items have an alert is the
+ * API's call.
  */
 import type { Order, OrderPurchase } from '@encomendo/api'
-import { BaseButton, IconAlertTriangle } from '@encomendo/ui'
+import { BaseButton, IconAlertTriangle, IconArrowsExchange, IconBrandWhatsapp } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import { formatCivilDate, formatDays } from '../../../format'
@@ -84,16 +86,30 @@ function canSwitch(item: OrderItem): boolean {
         >
           <BaseButton
             v-if="canSwitch(item) && item.backupSupplier"
+            class="fix"
+            variant="quiet"
             :disabled="busy"
             @click="emit('useBackup', item.id)"
           >
+            <IconArrowsExchange
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
             Usar o fornecedor reserva ({{ item.backupSupplier.name }}, {{ formatDays(item.backupSupplier.leadDays) }})
           </BaseButton>
           <BaseButton
             v-if="chatSupplier(item) !== null"
+            class="fix"
+            variant="quiet"
             :disabled="busy"
             @click="emit('talkToSupplier', item.id)"
           >
+            <IconBrandWhatsapp
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
             Falar com o fornecedor ({{ chatSupplier(item) }})
           </BaseButton>
         </div>
@@ -158,6 +174,15 @@ p {
   }
   .fixes {
     flex-direction: column;
+  }
+  /* A long supplier name wraps beside its icon, left-aligned, and the quiet button lines up with the text above it. */
+  .fix {
+    justify-content: flex-start;
+    height: auto;
+    min-height: var(--enc-control-height);
+    margin-left: -15px;
+    padding-block: var(--enc-space-2);
+    text-align: left;
   }
   .banner > div {
     display: flex;

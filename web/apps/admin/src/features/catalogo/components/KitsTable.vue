@@ -33,7 +33,7 @@ function margin(kit: KitSummary): string {
 </script>
 
 <template>
-  <table class="enc-cards">
+  <table class="enc-cards enc-cards--rows enc-cards--aside">
     <caption class="enc-visually-hidden">
       Kits do catálogo
     </caption>
@@ -80,7 +80,10 @@ function margin(kit: KitSummary): string {
         v-for="kit in kits"
         :key="kit.id"
       >
-        <th scope="row">
+        <th
+          scope="row"
+          class="enc-cards__title"
+        >
           <button
             type="button"
             class="name"
@@ -91,34 +94,40 @@ function margin(kit: KitSummary): string {
           <ArchivedMark v-if="kit.archived" />
         </th>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Itens"
         >
           {{ kit.itemCount }}
         </td>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Preço do kit"
         >
           {{ formatMoney(kit.price.cents, kit.price.currency) }}
         </td>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Soma avulsa"
         >
           {{ formatMoney(kit.singleItemsTotal.cents, kit.singleItemsTotal.currency) }}
         </td>
         <td
           v-if="showMargin"
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Margem"
         >
           {{ margin(kit) }}
         </td>
-        <td data-label="Prazo">
+        <td
+          class="enc-cards__meta"
+          data-label="Prazo"
+        >
           {{ formatDays(kit.totalDays) }}
         </td>
-        <td data-label="No portal">
+        <td
+          class="published enc-cards__aside"
+          data-label="No portal"
+        >
           <PublishedSwitch
             :checked="kit.published"
             :label="`Mostrar ${kit.name} na página da loja`"
@@ -165,22 +174,34 @@ tbody th {
   cursor: pointer;
 }
 
-/* Phone: the cards of enc-cards (tokens.css), two columns of fields under the name. */
+/*
+ * Phone: the compact rows of enc-cards--rows (tokens.css). The name is the title and "No portal" sits
+ * beside it, with its caption shown (tokens.css hides an aside's caption, which suits a badge but not a
+ * switch); the other fields run inline under them and wrap as needed.
+ */
 @media (max-width: 640px) {
-  table.enc-cards tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-  }
-  tbody th {
-    grid-column: 1 / -1;
-  }
   .number {
     text-align: left;
   }
   .name {
     min-height: var(--enc-control-height);
     text-align: left;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside.published {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside.published[data-label]::before {
+    position: static;
+    display: inline;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--enc-ink-secondary);
+    font-size: 12px;
+    white-space: nowrap;
   }
 }
 </style>

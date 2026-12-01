@@ -138,6 +138,30 @@ body {
   accent-color: var(--enc-ink);
 }
 
+/* The store page sets --enc-brand to the tenant's dark swatch; without it the controls stay graphite. */
+.enc-density-store input[type='checkbox'],
+.enc-density-store input[type='radio'] {
+  accent-color: var(--enc-brand, var(--enc-ink));
+}
+
+/*
+ * The native clear button of a search field ("x") is drawn by Chromium in its
+ * own blue. It stays, because clearing a search must stay possible, but it is
+ * redrawn as a graphite cross, a 20 px target (28 px on a phone) around a
+ * 12 px mark. Firefox and Safari draw their own and are left alone.
+ */
+.enc-density-admin input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 0 0 4px;
+  background: var(--enc-ink);
+  cursor: pointer;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+}
+
 /*
  * A tab answers the pointer with the grey of the other quiet controls. The
  * selected tab keeps only its yellow underline. The selector is longer than a
@@ -207,6 +231,10 @@ body {
   .enc-density-admin {
     --enc-control-height: 48px;
     --enc-text-page: 20px;
+  }
+  .enc-density-admin input[type='search']::-webkit-search-cancel-button {
+    width: 28px;
+    height: 28px;
   }
 
   /*

@@ -137,6 +137,21 @@ describe('Quadro', () => {
     expect(column(wrapper, 'Na fila').text()).toContain('Os trabalhos entram na fila quando o cliente paga o sinal.')
   })
 
+  it('keeps the heading outline whole: h1, an h2 in every column panel, then h3 for the jobs', async () => {
+    use()
+    const { wrapper } = await openProducao()
+
+    // jsdom applies no media query, so this is the structure both layouts share: the phone only hides
+    // each column's h2 visually (the tab names it), it never drops it.
+    const levels = wrapper.findAll('h1, h2, h3').map((h) => Number(h.element.tagName.slice(1)))
+    expect(levels[0]).toBe(1)
+    levels.slice(1).forEach((level, index) => expect(level).toBeLessThanOrEqual((levels[index] ?? 0) + 1))
+    for (const panel of wrapper.findAll('section.column[role=tabpanel]')) {
+      expect(panel.findAll('h2')).toHaveLength(1)
+      expect(panel.get('h2').element).toBe(panel.element.firstElementChild)
+    }
+  })
+
   it('shows on each card its item, choices, order, deadline, forecast and responsável', async () => {
     use()
     const { wrapper } = await openProducao()

@@ -32,6 +32,10 @@ defineEmits<{ click: [event: MouseEvent] }>()
 
 <style scoped>
 .enc-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--enc-space-2, 8px);
   height: var(--enc-control-height, 32px);
   padding: 0 14px;
   border-radius: var(--enc-radius-card);
