@@ -2,7 +2,9 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
 const apiTarget = process.env.API_URL ?? 'http://localhost:8081'
-const proxy = Object.fromEntries(['/api', '/auth'].map((path) => [path, apiTarget]))
+// The API tells stores apart by the request's Host, so the proxy must pass the browser's
+// Host (altarpm.localhost:5174) through, not rewrite it to the API's address.
+const proxy = Object.fromEntries(['/api', '/auth'].map((path) => [path, { target: apiTarget, changeOrigin: false }]))
 
 export default defineConfig({
   plugins: [vue()],
