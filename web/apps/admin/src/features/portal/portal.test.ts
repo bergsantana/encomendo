@@ -138,7 +138,7 @@ describe('Modelo', () => {
     const { wrapper } = await openPortal()
 
     const cards = wrapper.findAll('#panel-modelo li')
-    expect(cards.map((card) => card.get('h3').text())).toEqual(['Genérico', 'Motos'])
+    expect(cards.map((card) => card.get('h2').text())).toEqual(['Genérico', 'Motos'])
     expect(cards[0]?.text()).toContain('Itens · Montagem')
     expect(cards[0]?.text()).toContain('Em uso')
     expect(cards[1]?.text()).toContain('Peças · Moto · Instalação')

@@ -314,6 +314,10 @@ watch(isPhone, (phone) => {
   border-radius: var(--enc-radius-card);
   color: var(--enc-ink);
   text-decoration: none;
+  transition: background-color var(--enc-duration, 120ms) var(--enc-ease, ease-out);
+}
+.menu-link:hover:not(.menu-link--active) {
+  background: var(--enc-hover);
 }
 .menu-link--active {
   box-shadow: inset 3px 0 0 var(--enc-accent);
@@ -338,7 +342,10 @@ watch(isPhone, (phone) => {
   color: var(--enc-ink);
 }
 .page {
-  padding: 24px 32px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--enc-content-max, 1200px);
+  padding: var(--enc-space-5, 24px) var(--enc-space-6, 32px);
 }
 .page:focus {
   outline: none;

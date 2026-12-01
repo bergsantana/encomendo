@@ -18,7 +18,11 @@
   /* Actions */
   --enc-primary: #1b1d20;
   --enc-primary-text: #ffffff;
+  --enc-primary-hover: #34373c;
   --enc-secondary-border: #7d796f;
+  /* Hover and pressed fills for secondary and quiet controls: graphite at low strength, never a status colour. */
+  --enc-hover: #eceae4;
+  --enc-pressed: #e3e1da;
 
   /* Accent: logo mark, current selection and focus only. Never text, never status. */
   --enc-accent: #ffc800;
@@ -38,6 +42,26 @@
   --enc-status-delivered-text: #36423a;
   --enc-status-neutral-fill: var(--enc-ground);
   --enc-status-neutral-text: var(--enc-ink-secondary);
+
+  /* Spacing: a 4 px base. Group related things with the small steps, separate groups with the large ones. */
+  --enc-space-1: 4px;
+  --enc-space-2: 8px;
+  --enc-space-3: 12px;
+  --enc-space-4: 16px;
+  --enc-space-5: 24px;
+  --enc-space-6: 32px;
+
+  /* The widest the content column grows: past it a wide screen shows more ground, not longer lines. */
+  --enc-content-max: 1200px;
+
+  /* Type scale (admin): page title, section title and the big stat on a summary card. */
+  --enc-text-page: 24px;
+  --enc-text-section: 16px;
+  --enc-text-stat: 28px;
+
+  /* Motion: short and quiet, only for state changes; reduced-motion users get none of it. */
+  --enc-ease: cubic-bezier(0.2, 0, 0, 1);
+  --enc-duration: 120ms;
 
   /* Type */
   --enc-font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -67,6 +91,9 @@
  * resolved from the admin density by the time it reaches this element.
  */
 .enc-workshop {
+  /* The title and the section headings keep a clear step over the 18 px text, phone included. */
+  --enc-text-page: 28px;
+  --enc-text-section: 22px;
   --enc-body-size: 18px;
   --enc-control-height: 56px;
   --enc-primary-height: 64px;
@@ -87,6 +114,57 @@ body {
 :focus-visible {
   outline: 2px solid var(--enc-accent);
   outline-offset: 2px;
+}
+
+/*
+ * Links in the admin: ink, underlined, a thicker underline on hover. One
+ * look for every link, so the browser's blue never shows. Components that
+ * draw their own link (a menu entry, a card) set their own colour and
+ * decoration with a scoped class, which wins over this rule.
+ */
+.enc-density-admin a {
+  color: var(--enc-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.enc-density-admin a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Native radios and checkboxes draw in graphite, like the rest of the actions. */
+.enc-density-admin input[type='checkbox'],
+.enc-density-admin input[type='radio'] {
+  accent-color: var(--enc-ink);
+}
+
+/*
+ * A tab answers the pointer with the grey of the other quiet controls. The
+ * selected tab keeps only its yellow underline. The selector is longer than a
+ * component's scoped tab rule so this wins without each tab row repeating it.
+ */
+.enc-density-admin [role='tab']:not([aria-selected='true']):hover:not(:disabled) {
+  background: var(--enc-hover);
+}
+.enc-density-admin [role='tab'] {
+  transition: background-color var(--enc-duration) var(--enc-ease);
+}
+
+/* No lone word on the last line of a paragraph, and balanced headings. */
+.enc-density-admin p,
+.enc-density-admin li {
+  text-wrap: pretty;
+}
+.enc-density-admin h1,
+.enc-density-admin h2,
+.enc-density-admin h3 {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --enc-duration: 0ms;
+  }
 }
 
 /* Money and quantities: ink, bold, tabular figures. */
@@ -128,6 +206,7 @@ body {
   /* Thumb-sized controls: every BaseButton, BaseInput and BaseSelect follows. */
   .enc-density-admin {
     --enc-control-height: 48px;
+    --enc-text-page: 20px;
   }
 
   /*
@@ -191,6 +270,90 @@ body {
     border: 0;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  /* A link in a card is a thumb target, not a few pixels of text. */
+  table.enc-cards tbody td a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /*
+   * A caption beside a button says nothing the button's own name does not
+   * ("Ações" next to "Excluir"): hide it from the eye, keep it for assistive
+   * tech (the same clip as .enc-visually-hidden, never display: none).
+   */
+  table.enc-cards tbody td.enc-cards__actions[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /*
+   * enc-cards--rows: a compact card for a list read at a glance, two or three
+   * lines per record, opted into beside enc-cards (`enc-cards enc-cards--rows`).
+   * The row wraps: the title cell (`enc-cards__title`, the row header) on its
+   * own line, then the line cell (`enc-cards__line`, a customer name), then
+   * the meta cells (`enc-cards__meta`, numbers and dates with their caption
+   * in front of the value), then the actions. With `enc-cards--aside` on the
+   * table the status cell (`enc-cards__aside`) shares line 1 with the title.
+   * The captions of the line and aside cells are visually hidden (a name or a
+   * badge needs none) and stay for assistive tech.
+   * Visual order follows `order`, not the markup: the code link is the only
+   * interactive element of such a row, so reading order stays one record.
+   * Explicit modifier classes, not the :has selector, for older Android WebViews.
+   */
+  table.enc-cards--rows tbody tr {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  table.enc-cards--rows tbody .enc-cards__title {
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+  table.enc-cards--aside tbody .enc-cards__title {
+    flex: 1 1 auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside {
+    order: 2;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__line {
+    order: 3;
+    flex: 0 0 100%;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside[data-label]::before,
+  table.enc-cards--rows tbody td.enc-cards__line[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.enc-cards--rows tbody td.enc-cards__meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    order: 4;
+    flex: 0 0 auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__meta[data-label]::before {
+    display: inline;
+    color: var(--enc-ink-secondary);
+    font-size: 12px;
+  }
+  table.enc-cards--rows tbody td.enc-cards__actions {
+    order: 5;
+    flex: 0 0 100%;
   }
 
   /*

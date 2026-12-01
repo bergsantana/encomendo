@@ -8,6 +8,7 @@
  * to Hoje.
  */
 import type { StockItem } from '@encomendo/api'
+import { PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -175,7 +176,7 @@ function submitRestock(quantity: string): Promise<void> {
 
 <template>
   <section class="estoque">
-    <h1>Estoque</h1>
+    <PageHeader title="Estoque" />
 
     <section
       v-if="disabled"
@@ -342,7 +343,6 @@ function submitRestock(quantity: string): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
 }

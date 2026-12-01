@@ -5,7 +5,7 @@
  * por e-mail" with the switch for store page orders. The switch saves at
  * once and is per store.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 
@@ -45,7 +45,7 @@ async function toggled(event: Event): Promise<void> {
 
 <template>
   <section class="account">
-    <h1>Minha conta</h1>
+    <PageHeader title="Minha conta" />
 
     <dl class="facts">
       <div>
@@ -125,7 +125,6 @@ async function toggled(event: Event): Promise<void> {
   align-items: flex-start;
   gap: 12px;
 }
-h1,
 p {
   margin: 0;
 }

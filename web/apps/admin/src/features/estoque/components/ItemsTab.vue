@@ -6,7 +6,7 @@
  * and the table itself. The API decides what is low and what needs a review.
  */
 import type { StockItem, StockReview } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { computed, ref, useId } from 'vue'
 
 import { emptyMessage, loadingMessage, noMatchMessage, reviewText, stockName } from '../labels'
@@ -49,7 +49,7 @@ const filtered = computed(() => props.query.trim() !== '' || props.filter === 'l
 
 <template>
   <div class="tab">
-    <div class="toolbar">
+    <PageToolbar label="Filtros do estoque">
       <SearchBox
         v-model="text"
         :delay="300"
@@ -74,14 +74,18 @@ const filtered = computed(() => props.query.trim() !== '' || props.filter === 'l
           {{ choice.label }}
         </label>
       </fieldset>
-      <BaseButton
+      <template
         v-if="canAdjust"
-        variant="primary"
-        @click="emit('entry', null)"
+        #end
       >
-        Entrada
-      </BaseButton>
-    </div>
+        <BaseButton
+          variant="primary"
+          @click="emit('entry', null)"
+        >
+          Entrada
+        </BaseButton>
+      </template>
+    </PageToolbar>
 
     <section
       v-if="review.length > 0"
@@ -160,18 +164,16 @@ h2 {
 .muted {
   color: var(--enc-ink-secondary);
 }
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
-}
 .filter {
   display: flex;
   gap: 16px;
   margin: 0;
   padding: 0;
   border: 0;
+}
+/* As tall as the search field, so the radios sit level with it and not on its bottom edge. */
+.filter .enc-check {
+  min-height: var(--enc-control-height, 32px);
 }
 .review {
   align-self: stretch;
@@ -206,16 +208,5 @@ h2 {
 [role='alert'] {
   color: var(--enc-status-alert-text);
   font-weight: 600;
-}
-
-@media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    align-self: stretch;
-  }
-  .toolbar > :deep(.search) {
-    align-items: stretch;
-  }
 }
 </style>

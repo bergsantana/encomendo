@@ -5,7 +5,9 @@
  * b", "Entrega prevista" and the total. The status words come from the
  * order's own workflow, the badge color from its phase. An order made on the
  * store page carries the tag "Da loja" beside its number. On the phone each
- * order is a card: number and status first, then the other lines.
+ * order is a compact card (enc-cards--rows): number and status on the first
+ * line, the customer on the second, then "Itens prontos", "Entrega prevista"
+ * and the total.
  */
 import type { OrderSummary } from '@encomendo/api'
 import { StatusBadge } from '@encomendo/ui'
@@ -21,7 +23,7 @@ defineProps<{
 </script>
 
 <template>
-  <table class="enc-cards">
+  <table class="enc-cards enc-cards--rows enc-cards--aside">
     <caption class="enc-visually-hidden">
       Pedidos da loja
     </caption>
@@ -58,7 +60,10 @@ defineProps<{
         v-for="order in items"
         :key="order.id"
       >
-        <th scope="row">
+        <th
+          scope="row"
+          class="enc-cards__title"
+        >
           <RouterLink
             class="code"
             :to="{ name: 'order', params: { orderId: order.id } }"
@@ -70,11 +75,14 @@ defineProps<{
             class="from-store"
           >Da loja</span>
         </th>
-        <td data-label="Cliente">
+        <td
+          class="enc-cards__line"
+          data-label="Cliente"
+        >
           {{ order.customer.name }}
         </td>
         <td
-          class="status"
+          class="status enc-cards__aside"
           data-label="Status"
         >
           <span class="badges">
@@ -89,16 +97,19 @@ defineProps<{
           </span>
         </td>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Itens prontos"
         >
           {{ order.itemsReady }} de {{ order.itemsTotal }}
         </td>
-        <td data-label="Entrega prevista">
+        <td
+          class="enc-cards__meta"
+          data-label="Entrega prevista"
+        >
           {{ formatCivilDate(order.deliveryDate) }}
         </td>
         <td
-          class="number enc-number"
+          class="number enc-number enc-cards__meta"
           data-label="Total"
         >
           {{ formatMoney(order.total.cents, order.total.currency) }}
@@ -153,15 +164,6 @@ tbody th {
 
 /* Phone: the cards of enc-cards (tokens.css); the number is the card's title and a 48 px target. */
 @media (max-width: 640px) {
-  table.enc-cards tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
-  }
-  tbody th,
-  td.status {
-    grid-column: 1 / -1;
-  }
   .number {
     text-align: left;
   }

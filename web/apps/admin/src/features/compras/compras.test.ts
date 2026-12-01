@@ -220,6 +220,16 @@ describe('A comprar', () => {
 })
 
 describe('"Ver mensagem"', () => {
+  it('is a quiet button beside the secondary "Enviar pelo WhatsApp": one weight, not two equal ones', async () => {
+    use({})
+    const { wrapper } = await openCompras()
+    const first = card(wrapper, 'Couros Paulista')
+
+    expect(button(first, 'Ver mensagem').classes()).toContain('enc-button--quiet')
+    expect(button(first, 'Enviar pelo WhatsApp').classes()).toContain('enc-button--secondary')
+    expect(first.findAll('.actions button').map((b) => b.text())).toEqual(['Ver mensagem', 'Enviar pelo WhatsApp'])
+  })
+
   it("shows the API's text for the checked lines, and asks again when a box changes", async () => {
     const seen = use()
     const { wrapper } = await openCompras()
@@ -566,6 +576,14 @@ describe('Fornecedores', () => {
 
     expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual(['Fornecedor', 'WhatsApp'])
     expect(wrapper.findAll('tbody tr').map((row) => row.text())).toEqual(['Couros Paulista(11) 98765-4321', 'Moto Peças(92) 99123-4567'])
+  })
+
+  it('has the search and "Novo fornecedor" in the same toolbar as the other lists, the button at the end', async () => {
+    const { wrapper } = await openFornecedores()
+
+    const toolbar = wrapper.get('[role=group][aria-label="Filtros dos fornecedores"]')
+    expect(toolbar.find('.enc-toolbar__filters form[role=search]').exists()).toBe(true)
+    expect(toolbar.get('.enc-toolbar__end').text()).toBe('Novo fornecedor')
   })
 
   it('searches by name', async () => {

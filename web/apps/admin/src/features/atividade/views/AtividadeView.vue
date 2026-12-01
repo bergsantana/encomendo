@@ -5,7 +5,7 @@
  * a desktop and behind "Filtrar", in a full-screen sheet, on a phone. When a
  * change takes the permission away from the member, they are sent to Hoje.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -55,10 +55,9 @@ async function applySheet(next: Filters): Promise<void> {
 <template>
   <section class="activity">
     <div class="intro">
-      <h1>Atividade da loja</h1>
-      <p class="muted">
+      <PageHeader title="Atividade da loja">
         Quem mudou o quê na loja nos últimos 12 meses.
-      </p>
+      </PageHeader>
       <!-- Always in the page, so a screen reader hears the text arrive: loading, or nothing found. -->
       <p
         role="status"
@@ -126,17 +125,13 @@ async function applySheet(next: Filters): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
 }
 .intro {
   display: flex;
   flex-direction: column;
-  gap: 0;
-}
-.intro > h1 {
-  margin-bottom: 4px;
+  gap: var(--enc-space-1);
 }
 .muted {
   color: var(--enc-ink-secondary);

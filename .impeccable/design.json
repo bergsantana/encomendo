@@ -1,0 +1,465 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T20:43:36.667Z",
+  "title": "Design System: Encomendo",
+  "extensions": {
+    "colorMeta": {
+      "graphite-ink": {
+        "role": "primary",
+        "displayName": "Graphite Ink",
+        "canonical": "oklch(23.0% 0.007 -102)",
+        "tonalRamp": [
+          "#161616",
+          "#2f3031",
+          "#4a4c4e",
+          "#67696c",
+          "#86898c",
+          "#a8a9ac",
+          "#cacbcd",
+          "#eeeeef"
+        ]
+      },
+      "safety-yellow": {
+        "role": "accent",
+        "displayName": "Safety Yellow",
+        "canonical": "oklch(85.7% 0.175 88)",
+        "tonalRamp": [
+          "#1b1508",
+          "#3c2d02",
+          "#624700",
+          "#8b6200",
+          "#b18000",
+          "#c9a543",
+          "#e1c98e",
+          "#f9eed2"
+        ]
+      },
+      "bench-ground": {
+        "role": "neutral",
+        "displayName": "Bench Ground",
+        "canonical": "oklch(96.7% 0.005 95)",
+        "tonalRamp": [
+          "#161616",
+          "#30302e",
+          "#4c4b4a",
+          "#6a6966",
+          "#898985",
+          "#aaa9a7",
+          "#cccbca",
+          "#efeeed"
+        ]
+      },
+      "clean-sheet": {
+        "role": "neutral",
+        "displayName": "Clean Sheet",
+        "canonical": "oklch(100.0% 0.000 90)",
+        "tonalRamp": [
+          "#161616",
+          "#2f2f2f",
+          "#4b4b4b",
+          "#696969",
+          "#898989",
+          "#a9a9a9",
+          "#cbcbcb",
+          "#eeeeee"
+        ]
+      },
+      "chalk-line": {
+        "role": "neutral",
+        "displayName": "Chalk Line",
+        "canonical": "oklch(90.9% 0.010 94)",
+        "tonalRamp": [
+          "#161615",
+          "#30302e",
+          "#4c4b48",
+          "#6b6964",
+          "#8a8983",
+          "#aba9a5",
+          "#cccbc8",
+          "#efeeed"
+        ]
+      },
+      "slate-text": {
+        "role": "neutral",
+        "displayName": "Slate Text",
+        "canonical": "oklch(46.0% 0.014 -96)",
+        "tonalRamp": [
+          "#151617",
+          "#2e3032",
+          "#494c50",
+          "#666970",
+          "#858991",
+          "#a6a9b0",
+          "#c9cbd0",
+          "#edeef1"
+        ]
+      },
+      "worn-steel": {
+        "role": "neutral",
+        "displayName": "Worn Steel",
+        "canonical": "oklch(57.7% 0.016 89)",
+        "tonalRamp": [
+          "#161615",
+          "#312f2c",
+          "#4d4b46",
+          "#6c6961",
+          "#8c887f",
+          "#aca9a2",
+          "#cdcbc6",
+          "#efeeec"
+        ]
+      },
+      "hover-grey": {
+        "role": "neutral",
+        "displayName": "Hover Grey",
+        "canonical": "oklch(93.7% 0.008 91)",
+        "tonalRamp": [
+          "#161615",
+          "#302f2e",
+          "#4c4b49",
+          "#6b6965",
+          "#8a8983",
+          "#aba9a5",
+          "#cccbc9",
+          "#efeeed"
+        ]
+      },
+      "pressed-grey": {
+        "role": "neutral",
+        "displayName": "Pressed Grey",
+        "canonical": "oklch(90.9% 0.010 94)",
+        "tonalRamp": [
+          "#161615",
+          "#30302e",
+          "#4c4b48",
+          "#6b6964",
+          "#8a8983",
+          "#aba9a5",
+          "#cccbc8",
+          "#efeeed"
+        ]
+      },
+      "graphite-lift": {
+        "role": "primary",
+        "displayName": "Graphite Lift",
+        "canonical": "oklch(33.6% 0.010 -99)",
+        "tonalRamp": [
+          "#161617",
+          "#2f3031",
+          "#4a4c4f",
+          "#67696e",
+          "#86898e",
+          "#a7aaae",
+          "#cacbce",
+          "#eeeef0"
+        ]
+      },
+      "planned-text": {
+        "role": "status",
+        "displayName": "Planned (text)",
+        "canonical": "oklch(37.0% 0.025 -109)",
+        "tonalRamp": [
+          "#151618",
+          "#2c3034",
+          "#464c54",
+          "#616a75",
+          "#7e8a97",
+          "#a2abb5",
+          "#c6ccd3",
+          "#eceff2"
+        ]
+      },
+      "waiting-text": {
+        "role": "status",
+        "displayName": "Waiting (text)",
+        "canonical": "oklch(41.3% 0.113 48)",
+        "tonalRamp": [
+          "#1d140f",
+          "#40291e",
+          "#69402b",
+          "#955737",
+          "#bc744e",
+          "#d39b7e",
+          "#e9c2af",
+          "#feeae0"
+        ]
+      },
+      "assembly-text": {
+        "role": "status",
+        "displayName": "Assembly (text)",
+        "canonical": "oklch(38.2% 0.104 -109)",
+        "tonalRamp": [
+          "#11171d",
+          "#223142",
+          "#324e6c",
+          "#426c9a",
+          "#5b8cc2",
+          "#88add7",
+          "#b5ceeb",
+          "#e4f0fe"
+        ]
+      },
+      "ready-text": {
+        "role": "status",
+        "displayName": "Ready (text)",
+        "canonical": "oklch(38.8% 0.096 149)",
+        "tonalRamp": [
+          "#121813",
+          "#243426",
+          "#35543b",
+          "#477650",
+          "#61986b",
+          "#8db693",
+          "#b8d4bc",
+          "#e5f3e7"
+        ]
+      },
+      "alert-text": {
+        "role": "status",
+        "displayName": "Alert (text)",
+        "canonical": "oklch(43.7% 0.165 27)",
+        "tonalRamp": [
+          "#201210",
+          "#492320",
+          "#78332e",
+          "#aa433d",
+          "#d65d54",
+          "#e98c82",
+          "#f9b9b1",
+          "#ffe6e2"
+        ]
+      },
+      "delivered-text": {
+        "role": "status",
+        "displayName": "Delivered (text)",
+        "canonical": "oklch(36.6% 0.021 156)",
+        "tonalRamp": [
+          "#151615",
+          "#2d312e",
+          "#464e49",
+          "#626c65",
+          "#808c84",
+          "#a3aca6",
+          "#c7cdc9",
+          "#ecefed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "The big number on a summary card."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A store-page screen title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog and store section titles."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "A panel heading inside an order screen."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text and field values in the admin."
+      },
+      "body-store": {
+        "displayName": "Body (store)",
+        "purpose": "Running text on the client-facing store page."
+      },
+      "table": {
+        "displayName": "Table",
+        "purpose": "Table cells, in the condensed face."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Status badges, alert badges and chips."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Order and purchase codes such as P-0231 and C-0012."
+      }
+    },
+    "shadows": [
+      {
+        "name": "floating-layer",
+        "value": "0 4px 24px rgb(27 29 32 / 20%)",
+        "purpose": "Dialogs, drawers and the phone menu: the only layers that float."
+      },
+      {
+        "name": "selected-bar",
+        "value": "inset 3px 0 0 #ffc800",
+        "purpose": "The active menu entry."
+      },
+      {
+        "name": "selected-underline",
+        "value": "inset 0 -3px 0 #ffc800",
+        "purpose": "The selected tab."
+      },
+      {
+        "name": "selected-ring",
+        "value": "inset 0 0 0 2px #ffc800",
+        "purpose": "A selected card or option."
+      },
+      {
+        "name": "neutral-outline",
+        "value": "inset 0 0 0 1px #7d796f",
+        "purpose": "The neutral (cancelled) status badge."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "State changes on buttons: a 120 ms fill fade. Off for reduced-motion users."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action on a screen: graphite fill, 32 px on desktop.",
+      "html": "<button class=\"ds-btn-primary\">Salvar pedido</button>",
+      "css": ".ds-btn-primary{height:32px;padding:0 14px;border:1px solid var(--enc-primary, #1b1d20);border-radius:var(--enc-radius-card, 8px);background:var(--enc-primary, #1b1d20);color:var(--enc-primary-text, #fff);font:600 14px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;transition:background-color 120ms cubic-bezier(.2,0,0,1)}.ds-btn-primary:hover{background:var(--enc-primary-hover, #34373c)}.ds-btn-primary:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}.ds-btn-primary:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Every other action: white fill with a Worn Steel edge.",
+      "html": "<button class=\"ds-btn-secondary\">Alterar data</button>",
+      "css": ".ds-btn-secondary{height:32px;padding:0 14px;border:1px solid var(--enc-secondary-border, #7d796f);border-radius:var(--enc-radius-card, 8px);background:var(--enc-surface, #fff);color:var(--enc-ink, #1b1d20);font:600 14px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;transition:background-color 120ms cubic-bezier(.2,0,0,1)}.ds-btn-secondary:hover{background:var(--enc-hover, #eceae4)}.ds-btn-secondary:active{background:var(--enc-pressed, #e3e1da)}.ds-btn-secondary:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}.ds-btn-secondary:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The low-weight action beside a primary or secondary: no visible border until the pointer is over it.",
+      "html": "<button class=\"ds-btn-quiet\">Cancelar</button>",
+      "css": ".ds-btn-quiet{height:32px;padding:0 14px;border:1px solid transparent;border-radius:var(--enc-radius-card, 8px);background:transparent;color:var(--enc-ink, #1b1d20);font:600 14px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;transition:background-color 120ms cubic-bezier(.2,0,0,1)}.ds-btn-quiet:hover{background:var(--enc-hover, #eceae4)}.ds-btn-quiet:active{background:var(--enc-pressed, #e3e1da)}.ds-btn-quiet:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "A labelled field with the label always visible and the error or hint under it.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-nome\" class=\"ds-field-label\">Nome do cliente</label><input id=\"ds-nome\" class=\"ds-field-input\" value=\"Rafael Lima\"><p class=\"ds-field-hint\">Como aparece no pedido.</p></div>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:4px;font:14px 'IBM Plex Sans',system-ui,sans-serif;color:var(--enc-ink, #1b1d20)}.ds-field-label{font-weight:600}.ds-field-input{height:32px;padding:0 10px;border:1px solid var(--enc-secondary-border, #7d796f);border-radius:var(--enc-radius-card, 8px);background:var(--enc-surface, #fff);color:var(--enc-ink, #1b1d20);font:inherit}.ds-field-input:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}.ds-field-hint{margin:0;color:var(--enc-ink-secondary, #545860)}"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "status-badge-ready",
+      "description": "Order or item status as icon plus word; colour comes from the phase.",
+      "html": "<span class=\"ds-badge ds-badge-ready\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\"/><path d=\"M9 12l2 2l4 -4\"/></svg><span>Pronto</span></span> <span class=\"ds-badge ds-badge-waiting\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/><path d=\"M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\"/><path d=\"M5 17h-2v-11a1 1 0 0 1 1 -1h9v12m-4 0h6m4 0h2v-6h-8m0 -5h5l3 5\"/></svg><span>Em trânsito</span></span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:var(--enc-radius-badge, 4px);background:transparent;color:inherit;font:600 12px/16px 'IBM Plex Sans',system-ui,sans-serif;white-space:nowrap;}.ds-badge-ready{background:var(--enc-status-ready-fill, #dff1e3);color:var(--enc-status-ready-text, #145226)}.ds-badge-waiting{background:var(--enc-status-waiting-fill, #fde9d6);color:var(--enc-status-waiting-text, #7a3300)}"
+    },
+    {
+      "name": "Alert Badge",
+      "kind": "chip",
+      "refersTo": "alert-badge",
+      "description": "A delay warning such as \"Pode atrasar\", shown beside the status, never instead of it.",
+      "html": "<span class=\"ds-badge-alert\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\"/><path d=\"M12 8v4\"/><path d=\"M12 16h.01\"/></svg><span>Pode atrasar</span></span>",
+      "css": ".ds-badge-alert{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:var(--enc-radius-badge, 4px);background:var(--enc-status-alert-fill, #fbe3e3);color:var(--enc-status-alert-text, #981418);font:600 12px/16px 'IBM Plex Sans',system-ui,sans-serif;white-space:nowrap;}"
+    },
+    {
+      "name": "Summary Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A Hoje tile: a Slate Text label above a 28 px stat, in a hairline-bordered white card.",
+      "html": "<a class=\"ds-card\" href=\"#\"><span class=\"ds-card-label\">Aguardando sinal</span><span class=\"ds-card-value enc-number\">3</span></a>",
+      "css": ".ds-card{display:flex;flex-direction:column;gap:4px;box-sizing:border-box;width:200px;padding:12px 16px;border:1px solid var(--enc-hairline, #e3e1da);border-radius:var(--enc-radius-card, 8px);background:var(--enc-surface, #fff);color:var(--enc-ink, #1b1d20);font:14px 'IBM Plex Sans',system-ui,sans-serif;text-decoration:none}.ds-card:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}.ds-card-label{color:var(--enc-ink-secondary, #545860)}.ds-card-value{font-size:28px;line-height:32px;font-weight:600;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Status Tabs",
+      "kind": "nav",
+      "refersTo": "menu-link-active",
+      "description": "Plain text tabs on a hairline; the selected one is 600 weight with a 3 px yellow underline.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button role=\"tab\" aria-selected=\"true\">Todos</button><button role=\"tab\" aria-selected=\"false\">Aguardando sinal</button><button role=\"tab\" aria-selected=\"false\">Compras</button></div>",
+      "css": ".ds-tabs{display:flex;gap:4px;border-bottom:1px solid var(--enc-hairline, #e3e1da);font:14px 'IBM Plex Sans',system-ui,sans-serif}.ds-tabs [role=tab]{padding:8px 14px;border:0;background:none;color:var(--enc-ink, #1b1d20);font:inherit;white-space:nowrap;cursor:pointer}.ds-tabs [role=tab][aria-selected=true]{box-shadow:inset 0 -3px 0 var(--enc-accent, #ffc800);font-weight:600}.ds-tabs [role=tab]:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}"
+    },
+    {
+      "name": "Menu Link",
+      "kind": "nav",
+      "refersTo": "menu-link-active",
+      "description": "A side-menu entry; the current one has the Bench Ground fill and a 3 px yellow bar.",
+      "html": "<nav class=\"ds-menu\"><a class=\"ds-menu-link ds-menu-link-active\" href=\"#\">Hoje</a><a class=\"ds-menu-link\" href=\"#\">Pedidos</a><a class=\"ds-menu-link\" href=\"#\">Compras</a></nav>",
+      "css": ".ds-menu{display:flex;flex-direction:column;gap:2px;width:196px;padding:16px 12px;background:var(--enc-surface, #fff);font:14px 'IBM Plex Sans',system-ui,sans-serif}.ds-menu-link{padding:8px 10px;border-radius:var(--enc-radius-card, 8px);color:var(--enc-ink, #1b1d20);text-decoration:none}.ds-menu-link-active{box-shadow:inset 3px 0 0 var(--enc-accent, #ffc800);background:var(--enc-ground, #f5f4f0);font-weight:600}.ds-menu-link:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}"
+    },
+    {
+      "name": "Filter Chip",
+      "kind": "chip",
+      "refersTo": "button-secondary",
+      "description": "A toggle such as a category or a motorcycle model: 4 px corners, Worn Steel edge.",
+      "html": "<button class=\"ds-chip\">Honda CB 500X</button>",
+      "css": ".ds-chip{min-height:32px;padding:0 12px;border:1px solid var(--enc-secondary-border, #7d796f);border-radius:var(--enc-radius-badge, 4px);background:var(--enc-surface, #fff);color:var(--enc-ink, #1b1d20);font:600 14px 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer}.ds-chip:focus-visible{outline:2px solid var(--enc-accent, #ffc800);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Well-Kept Workshop",
+    "overview": "The system is a tidy bench: graphite tools laid out on a warm grey ground, every one with a job. The words are the product's own (P-0231, C-0012, \"Pode atrasar\", \"Tudo certo\") and the surfaces stay out of their way. Calm, plain and trustworthy. Nothing decorates; a thing is on the bench because it is used. The name and the intent come from the shared tokens file, which describes the system as \"calm, a well-kept workshop: graphite does actions, color only means status\".\n\nOne system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque \"Contagem\", Produção) enlarges everything for dirty hands: 18 px text, 56 px controls, a 64 px primary button.\n\nThe following rejections are confirmed by the project's own rules: gradients, glass effects, emoji, stock photos and donut charts.",
+    "keyCharacteristics": [
+      "Flat, hairline-bordered surfaces on a warm grey ground; depth only where a layer really floats.",
+      "One graphite primary action per screen; everything else is an outlined secondary.",
+      "Colour means status, always paired with an icon and a word, never alone.",
+      "Safety yellow marks selection and focus, never text and never status.",
+      "IBM Plex throughout: Sans for words, Condensed for dense tables, Mono for codes.",
+      "Money and quantities in bold tabular figures; codes in mono."
+    ],
+    "rules": [
+      {
+        "name": "The Colour-Means-Status Rule",
+        "body": "Outside the store's own brand swatch, a colour other than graphite, white and the greys appears only as a status, with an icon and a word.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Yellow Rule",
+        "body": "Safety Yellow marks where you are or what you are on (selection, focus, the logo). It is never text, never a status and never a fill for a button.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Money Rule",
+        "body": "Money and quantities are Graphite Ink, 600, with tabular figures (the `enc-number` class). Money is formatted from integer cents with `Intl.NumberFormat('pt-BR')`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Code Rule",
+        "body": "An order or purchase code is set in Plex Mono (`enc-code`), never in the sans.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-Until-It-Floats Rule",
+        "body": "Nothing casts a shadow at rest. A shadow means \"this sits above the page\".",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use one graphite primary button per screen and make every other action the outlined secondary.",
+      "**Do** show every status as an icon plus a word, with the colour taken from the order's phase.",
+      "**Do** format money from integer cents in bold tabular figures, and set codes in Plex Mono.",
+      "**Do** open every admin screen with `PageHeader`, title its blocks with `PageSection` and build gaps from the `--enc-space-*` steps.",
+      "**Do** keep controls at 32 px on desktop, 48 px on a phone, 56 px in workshop screens, and add the sheet footer to every dialog form.",
+      "**Do** keep the store page layout fixed, with only logo, brand colour, cover photo and section switches changing.",
+      "**Do** draw selection with Safety Yellow (an inset bar, underline or ring) and focus with the 2 px yellow outline."
+    ],
+    "donts": [
+      "**Don't** use gradients, glass effects, emoji, stock photos or donut charts.",
+      "**Don't** use Safety Yellow for text, for a status or as a button fill.",
+      "**Don't** use colour alone to mean status, or add a status colour outside the six families.",
+      "**Don't** show suppliers, costs, margins or \"Pode atrasar\" on any client surface.",
+      "**Don't** let a tenant colour reach anything but the store page's header band and main button, and never render tenant-supplied HTML or scripts.",
+      "**Don't** hard-code a status label or a niche word in a component. Labels come from the store's workflow and words from its template."
+    ]
+  }
+}

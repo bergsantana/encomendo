@@ -94,7 +94,7 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
 .cards {
   display: grid;
   grid-template-columns: repeat(var(--cards, 4), minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--enc-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -102,36 +102,52 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
 .card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--enc-space-1);
   height: 100%;
   box-sizing: border-box;
-  padding: 12px 16px;
+  padding: var(--enc-space-3) var(--enc-space-4);
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
   color: var(--enc-ink);
   text-decoration: none;
+  transition:
+    background-color var(--enc-duration) var(--enc-ease),
+    border-color var(--enc-duration) var(--enc-ease);
+}
+/* A card is a link: greys on hover and press tell it can be opened. */
+.card:hover {
+  border-color: var(--enc-secondary-border);
+  background: var(--enc-hover);
+}
+.card:active {
+  background: var(--enc-pressed);
 }
 .label {
   color: var(--enc-ink-secondary);
 }
 .value {
-  font-size: 28px;
-  line-height: 32px;
+  font-size: var(--enc-text-stat);
+  line-height: 1.15;
 }
 /* A sentence such as "12 de 40 unidades" is smaller than a count. */
 .value--text {
   font-size: 18px;
-  line-height: 32px;
 }
 
-/* Phone: two cards a row, each a thumb-sized target. */
+/* Phone: two compact cards a row; label over number, still a 44 px target. */
 @media (max-width: 640px) {
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--enc-space-2);
   }
   .card {
-    min-height: var(--enc-control-height);
+    gap: 0;
+    padding: var(--enc-space-2) var(--enc-space-3);
+  }
+  .label {
+    font-size: 13px;
+    line-height: 16px;
   }
 }
 </style>

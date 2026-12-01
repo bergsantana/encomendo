@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockEstoque } from './estoque-mock'
+import { stockRowAction } from './support'
 
 // Estoque at desktop size, against `vite preview` with the API mocked
 // (e2e/estoque-mock.ts, written from docs/api/openapi.yaml), so this spec runs
@@ -51,7 +52,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Ajustar refuses the same quantity, then sets the new one with a reason', async ({ page }) => {
     const mock = await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Ajustar' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Ajustar')
 
     const sheet = page.getByRole('dialog', { name: 'Ajustar', exact: true })
     await sheet.getByLabel('Motivo').selectOption('damage')
@@ -67,7 +68,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Movimentos shows each movement by its name', async ({ page }) => {
     await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Movimentos' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Movimentos')
 
     const sheet = page.getByRole('dialog', { name: 'Movimentos de Caneca branca', exact: true })
     await expect(sheet.getByText('Usado no pedido P-0231')).toBeVisible()
@@ -80,7 +81,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Repor estoque adds a line to Compras and offers "Ver em Compras"', async ({ page }) => {
     const mock = await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Repor estoque' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Repor estoque')
 
     const sheet = page.getByRole('dialog', { name: 'Repor estoque', exact: true })
     await expect(sheet.getByText('Entra em Compras para Couros Paulista.')).toBeVisible()

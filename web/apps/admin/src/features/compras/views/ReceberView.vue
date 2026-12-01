@@ -13,7 +13,7 @@
  * pedido de compra's id, from its own screen) narrows the list to that one
  * pedido de compra, with "Mostrar todos" to see the rest.
  */
-import { BaseButton, BaseInput } from '@encomendo/ui'
+import { BaseButton, BaseInput, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -75,9 +75,10 @@ const sections = computed<Section[]>(() => {
 
 <template>
   <section class="receber enc-workshop">
-    <h1 v-if="!embedded">
-      Receber itens
-    </h1>
+    <PageHeader
+      v-if="!embedded"
+      title="Receber itens"
+    />
 
     <p
       v-if="receiveLoading && receivable === null"
@@ -248,7 +249,6 @@ const sections = computed<Section[]>(() => {
   align-items: stretch;
   gap: 16px;
 }
-h1,
 h2,
 p {
   margin: 0;

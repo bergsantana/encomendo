@@ -15,7 +15,7 @@
  * Everything shown is the API's.
  */
 import type { OrderPurchase, ProductionJobState } from '@encomendo/api'
-import { BaseButton, StatusBadge } from '@encomendo/ui'
+import { BaseButton, PageSection, StatusBadge } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -74,13 +74,11 @@ function situation(item: OrderItem): string {
 </script>
 
 <template>
-  <section
+  <PageSection
     class="items"
-    aria-labelledby="items-heading"
+    title="Itens"
+    aria-label="Itens"
   >
-    <h2 id="items-heading">
-      Itens
-    </h2>
     <table class="enc-cards">
       <caption class="enc-visually-hidden">
         Itens do pedido
@@ -232,19 +230,12 @@ function situation(item: OrderItem): string {
         </tr>
       </tbody>
     </table>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
 .items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   width: 100%;
-}
-h2 {
-  margin: 0;
-  font-size: 15px;
 }
 table {
   width: 100%;

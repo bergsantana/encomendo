@@ -71,6 +71,7 @@ Two layouts, one breakpoint: desktop, and phone at 640 px wide or less (design s
 - Write `@media (max-width: 640px)` in the component, after the desktop rules. The number is `phoneMaxWidth` in `packages/ui/src/responsive.ts`; a CSS custom property cannot sit in a media query, so it is repeated.
 - `tokens.css` raises `--enc-control-height` to 48 px at phone width, so `BaseButton`, `BaseInput` and `BaseSelect` follow. Links and menu entries set `min-height: var(--enc-control-height)`.
 - Tables become cards with the `enc-cards` class on the `<table>`: a `data-label` on each `<td>`, and `enc-cards__actions` on the actions cell. The header row stays for screen readers. Every button keeps its accessible name.
+- A list the owner scans (Pedidos, Hoje's "Próximas entregas", Estoque) adds `enc-cards--rows` to the `enc-cards` table so each record is two or three lines instead of a tall card: the title cell takes `enc-cards__title`, the status cell `enc-cards__aside` (with `enc-cards--aside` on the table, so it shares the title's line), a line of text such as the customer `enc-cards__line`, and numbers or dates `enc-cards__meta` (their caption turns into an inline label). Use the plain `enc-cards` for records with many fields (Catálogo, Financeiro). The caption of an actions cell is always hidden.
 - `BaseDialog` (dialog and drawer) is a full-screen sheet at phone width. A phone has no Escape key and no backdrop to tap, so every dialog's slot carries its own "Fechar" or "Cancelar".
 - `enc-sheet-actions` (`tokens.css`) puts a sheet's "Salvar", "Cancelar" or "Fechar" in a sticky footer at phone width, so a long form never hides them. Put it on a block that is a direct child of the dialog's slot (or of the form that fills it), never nested in another scroller or wrapper with its own padding: it cancels the sheet's 16 px padding and sticks to the sheet body, whose `scroll-padding-bottom` keeps a focused field clear of it.
 - `enc-workshop` (`tokens.css`) is the third size tier, for the screen used with dirty hands: put it on the screen's root and 18 px text, `--enc-control-height: 56px` and a 64 px primary `BaseButton` follow, at every width, phone included. Receber itens, Estoque "Contagem" and Produção use it; do not add it to other screens without a product reason.
@@ -78,6 +79,22 @@ Two layouts, one breakpoint: desktop, and phone at 640 px wide or less (design s
 - `useIsPhone()` and `useMediaQuery()` follow a media query as a ref; `trapTab()` keeps Tab inside a container. Both are for focus behaviour (the menu drawer, `BaseDialog`), never for choosing what to render.
 - Never set `inert` to `false`; set it or remove it (an older WebView reads the bare attribute as inert).
 - Playwright: the `phone` project runs the `e2e/phone*.spec.ts` files at 390 × 844 and checks `scrollWidth <= innerWidth`. `openMenu(page)` in `e2e/support.ts` opens the drawer when there is one.
+
+## Page structure and spacing (admin)
+
+Every admin screen is built from the same few pieces in `packages/ui`, so titles, gaps and links look the same everywhere. `DESIGN.md` at the repo root describes the look; this is how to build it.
+
+- **`PageHeader`** opens the screen: its one `<h1>`, an optional context line (a date, a count) in the default slot, and the screen's buttons in the `actions` slot. The one primary button of the screen goes there. Never write a bare `<h1>` in an admin screen.
+- **`PageSection`** titles a block under it with an `<h2>` (`level="3"` inside another section). Headings never skip a level.
+- **`PageToolbar`** is the filter row above a list: filters and search in the default slot, the add button in `end`. Controls line up on their bottom edge; on a phone it is one column.
+- **`ActionMenu`** is the "Mais ações" disclosure: one button that opens a short list of the secondary actions of a screen, so a screen shows one primary button and not a row of equal ones. It closes on Escape, outside click and choice. Use it when a screen has three or more secondary actions; two stay as visible buttons.
+- **One next step:** where a screen offers several moves, show the usual one as the primary button and put the rest behind a quiet disclosure ("Outros status" on the order screen). The API decides what is allowed; the screen only chooses which allowed move comes first.
+- **Spacing** comes from `--enc-space-1` to `--enc-space-6` (4, 8, 12, 16, 24, 32 px). Use `gap` for the rhythm between siblings, the small steps inside a group and the large ones between groups. Do not write a new pixel value for a gap; if no step fits, say why in a comment.
+- **Type** sizes for the page title, section title and stat are `--enc-text-page`, `--enc-text-section` and `--enc-text-stat`. The page title is 20 px on a phone.
+- **Content width:** the page column stops at `--enc-content-max` (1200 px). Do not set a width on a whole screen.
+- **Links** need no CSS in the admin: `tokens.css` draws every `a` in ink, underlined, thicker on hover. Only a link that is really a card or a menu entry sets its own look, with `text-decoration: none` and a class.
+- **Buttons** have three variants: `primary` (once per screen), `secondary`, and `quiet` for the low-weight action beside them ("Cancelar", "Ver todos"). Hover and pressed states are greys (`--enc-hover`, `--enc-pressed`), never a status colour. A state change may fade over `--enc-duration` with `--enc-ease`; both are 0 for people who ask for reduced motion.
+- A link or button inside a phone card is at least 44 px tall (`tokens.css` does it for `table.enc-cards td a`).
 
 ## Accessibility
 

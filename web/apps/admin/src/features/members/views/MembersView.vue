@@ -6,7 +6,7 @@
  * own role), they are sent to Hoje.
  */
 import type { Invitation, InvitableRole, Member } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -76,7 +76,7 @@ async function revoke(invitation: Invitation): Promise<void> {
 
 <template>
   <section class="members">
-    <h1>Equipe</h1>
+    <PageHeader title="Equipe" />
     <p
       v-if="notice"
       ref="status"
@@ -178,7 +178,6 @@ async function revoke(invitation: Invitation): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 h2 {
   margin: 0;
 }

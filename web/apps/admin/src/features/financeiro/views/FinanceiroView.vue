@@ -6,7 +6,7 @@
  * server's; the route and the menu hide the screen from other roles, and the
  * API refuses them again.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
 
@@ -24,7 +24,7 @@ onMounted(() => store.open())
 
 <template>
   <section class="financeiro">
-    <h1>Financeiro</h1>
+    <PageHeader title="Financeiro" />
     <PeriodPicker
       :preset="preset"
       :from="from"
@@ -77,7 +77,6 @@ onMounted(() => store.open())
 .financeiro > button {
   align-self: flex-start;
 }
-h1,
 p {
   margin: 0;
 }

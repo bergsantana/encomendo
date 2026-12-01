@@ -364,3 +364,49 @@ export async function expectSheetFits(page: Page, name: string | RegExp, buttons
   for (const button of buttons) await expect(sheet.getByRole('button', { name: button, exact: true })).toBeInViewport({ ratio: 1 })
   return sheet
 }
+
+/**
+ * orderAction returns the locator of one of the order screen's header actions
+ * ("Alterar pedido", "Cancelar pedido", "Enviar link de acompanhamento"),
+ * opening "Mais ações" first when the action is not on screen yet. Await it,
+ * then click or check the locator it gives.
+ */
+export async function orderAction(page: Page, name: string): Promise<Locator> {
+  const action = page.getByRole('button', { name, exact: true }).or(page.getByRole('link', { name, exact: true }))
+  const more = page.getByRole('button', { name: 'Mais ações', exact: true })
+  // Right after a page load the order may not be drawn yet: wait for the action or the menu button first.
+  await expect(action.or(more).first()).toBeVisible()
+  if (!(await action.isVisible()) && (await more.getAttribute('aria-expanded')) !== 'true') await more.click()
+  return action
+}
+
+/**
+ * moveOrderTo presses "Mover para {label}" on the order screen: the normal
+ * next step is a button of its own, every other status sits behind "Outros
+ * status", which is opened first when the move is not on screen.
+ */
+export async function moveOrderTo(page: Page, label: string): Promise<void> {
+  const move = page.getByRole('button', { name: `Mover para ${label}`, exact: true })
+  const others = page.getByRole('button', { name: 'Outros status', exact: true })
+  await expect(move.or(others).first()).toBeVisible()
+  if (!(await move.isVisible()) && (await others.getAttribute('aria-expanded')) !== 'true') await others.click()
+  await move.click()
+}
+
+/**
+ * stockRowAction presses one of the actions of a row of Estoque "Itens"
+ * ("Ajustar", "Movimentos", "Estoque mínimo", "Repor estoque"). For the roles
+ * that change the stock those four sit behind the row's "Mais ações", which is
+ * opened first when the action is not on screen; a role that only reads has
+ * "Movimentos" in view and no menu. `row` is the row's text (such as
+ * "Tamanho: M") or the row's locator.
+ */
+export async function stockRowAction(page: Page, row: string | Locator, action: string): Promise<void> {
+  const line = typeof row === 'string' ? page.locator('tbody tr', { hasText: row }) : row
+  const button = line.getByRole('button', { name: new RegExp(`^${action}`) })
+  const more = line.getByRole('button', { name: /^Mais ações/ })
+  // Right after a page load the row may not be drawn yet: wait for the action or the menu button first.
+  await expect(button.or(more)).toBeVisible()
+  if (!(await button.isVisible())) await more.click()
+  await button.click()
+}

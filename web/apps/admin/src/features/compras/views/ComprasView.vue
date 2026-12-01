@@ -7,6 +7,7 @@
  * can be created and changed with `catalog:write`, which both have.
  */
 import type { Supplier } from '@encomendo/api'
+import { PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -100,7 +101,7 @@ function openSupplier(supplier: Supplier | null): void {
 
 <template>
   <section class="compras">
-    <h1>Compras</h1>
+    <PageHeader title="Compras" />
 
     <NoticesPanel
       :notices="notices"
@@ -229,9 +230,6 @@ function openSupplier(supplier: Supplier | null): void {
   flex-direction: column;
   align-items: flex-start;
   gap: 16px;
-}
-h1 {
-  margin: 0;
 }
 .panel {
   width: 100%;

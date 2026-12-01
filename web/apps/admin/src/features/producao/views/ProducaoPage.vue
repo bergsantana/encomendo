@@ -10,7 +10,7 @@
  * the screen was open, it says so and leads to Hoje.
  */
 import type { ProductionJob } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -124,7 +124,7 @@ function pick(member: { userId: string; name: string }): Promise<void> {
 
 <template>
   <section class="producao enc-workshop">
-    <h1>Produção</h1>
+    <PageHeader title="Produção" />
 
     <section
       v-if="disabled"
@@ -294,7 +294,6 @@ function pick(member: { userId: string; name: string }): Promise<void> {
   gap: 16px;
   min-width: 0;
 }
-h1,
 p {
   margin: 0;
 }

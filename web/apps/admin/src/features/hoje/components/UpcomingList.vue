@@ -3,10 +3,10 @@
  * UpcomingList is "Próximas entregas": the active orders by delivery date, in
  * the server's order. The status words come from each order's own workflow
  * and its color from the phase; an alert sits on top of the status. On the
- * phone each order is a card.
+ * phone each order is a compact card (enc-cards--rows).
  */
 import type { OrderSummary } from '@encomendo/api'
-import { StatusBadge } from '@encomendo/ui'
+import { PageSection, StatusBadge } from '@encomendo/ui'
 import { RouterLink } from 'vue-router'
 
 import { formatCivilDate } from '../../../format'
@@ -19,13 +19,7 @@ defineProps<{
 </script>
 
 <template>
-  <section
-    class="upcoming"
-    aria-labelledby="upcoming-deliveries"
-  >
-    <h2 id="upcoming-deliveries">
-      Próximas entregas
-    </h2>
+  <PageSection title="Próximas entregas">
     <p
       v-if="orders.length === 0"
       class="muted"
@@ -34,7 +28,7 @@ defineProps<{
     </p>
     <table
       v-else
-      class="enc-cards"
+      class="enc-cards enc-cards--rows enc-cards--aside"
     >
       <caption class="enc-visually-hidden">
         Próximas entregas
@@ -63,7 +57,10 @@ defineProps<{
           v-for="order in orders"
           :key="order.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <RouterLink
               class="number enc-code"
               :to="{ name: 'order', params: { orderId: order.id } }"
@@ -71,10 +68,16 @@ defineProps<{
               {{ order.number }}
             </RouterLink>
           </th>
-          <td data-label="Cliente">
+          <td
+            class="enc-cards__line"
+            data-label="Cliente"
+          >
             {{ order.customer.name }}
           </td>
-          <td data-label="Status">
+          <td
+            class="enc-cards__aside"
+            data-label="Status"
+          >
             <span class="status">
               <StatusBadge
                 :label="order.status.label"
@@ -87,13 +90,13 @@ defineProps<{
             </span>
           </td>
           <td
-            class="enc-number"
+            class="enc-number enc-cards__meta"
             data-label="Itens prontos"
           >
             {{ order.itemsReady }} de {{ order.itemsTotal }}
           </td>
           <td
-            class="enc-number"
+            class="enc-number enc-cards__meta"
             data-label="Entrega"
           >
             {{ formatCivilDate(order.deliveryDate) }}
@@ -101,23 +104,12 @@ defineProps<{
         </tr>
       </tbody>
     </table>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.upcoming {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-h2,
-p {
-  margin: 0;
-}
-h2 {
-  font-size: 15px;
-}
 .muted {
+  margin: 0;
   color: var(--enc-ink-secondary);
 }
 table {

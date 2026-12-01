@@ -6,6 +6,9 @@ import BaseButton from './components/BaseButton.vue'
 import BaseDialog from './components/BaseDialog.vue'
 import BaseInput from './components/BaseInput.vue'
 import BaseSelect from './components/BaseSelect.vue'
+import PageHeader from './components/PageHeader.vue'
+import PageSection from './components/PageSection.vue'
+import PageToolbar from './components/PageToolbar.vue'
 import StatusBadge from './components/StatusBadge.vue'
 import SuspendedBadge from './components/SuspendedBadge.vue'
 import { isPhase, phases, toneForPhase } from './phase'
@@ -55,6 +58,13 @@ describe('BaseButton', () => {
     expect(wrapper.classes()).toContain('enc-button--primary')
     expect(wrapper.attributes('type')).toBe('button')
     expect(wrapper.emitted('click')).toHaveLength(1)
+  })
+
+  it('has a quiet variant for the low-weight actions', () => {
+    const wrapper = mount(BaseButton, { props: { variant: 'quiet' }, slots: { default: 'Cancelar' } })
+
+    expect(wrapper.classes()).toContain('enc-button--quiet')
+    expect(wrapper.classes()).not.toContain('enc-button--primary')
   })
 
   it('does not emit when disabled', async () => {
@@ -276,5 +286,77 @@ describe('BaseDialog', () => {
 
     expect(document.activeElement).toBe(opener)
     opener.remove()
+  })
+})
+
+describe('PageHeader', () => {
+  it('is the screen\'s one h1, with its context line and actions in their slots', () => {
+    const wrapper = mount(PageHeader, {
+      props: { title: 'Pedidos' },
+      slots: { default: 'terça-feira, 1 de dezembro', actions: '<button type="button">Novo pedido</button>' },
+    })
+
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.get('h1').text()).toBe('Pedidos')
+    expect(wrapper.get('.enc-page-header__meta').text()).toBe('terça-feira, 1 de dezembro')
+    expect(wrapper.get('.enc-page-header__actions button').text()).toBe('Novo pedido')
+  })
+
+  it('lets a screen set a code inside the title, keeping the h1\'s words', () => {
+    const wrapper = mount(PageHeader, {
+      props: { title: 'Pedido de compra C-0012' },
+      slots: { title: 'Pedido de compra <span class="enc-code">C-0012</span>' },
+    })
+
+    expect(wrapper.get('h1').text()).toBe('Pedido de compra C-0012')
+    expect(wrapper.get('h1 .enc-code').text()).toBe('C-0012')
+  })
+
+  it('draws no empty context line or actions row when the slots are empty', () => {
+    const wrapper = mount(PageHeader, { props: { title: 'Hoje' } })
+
+    expect(wrapper.find('.enc-page-header__meta').exists()).toBe(false)
+    expect(wrapper.find('.enc-page-header__actions').exists()).toBe(false)
+  })
+})
+
+describe('PageSection', () => {
+  it('titles its content with an h2, so the page goes h1 then h2', () => {
+    const wrapper = mount(PageSection, { props: { title: 'Precisa de você' }, slots: { default: '<p>Nada agora.</p>' } })
+
+    expect(wrapper.get('h2').text()).toBe('Precisa de você')
+    expect(wrapper.find('h3').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nada agora.')
+  })
+
+  it('takes an h3 inside another section and shows its actions beside the title', () => {
+    const wrapper = mount(PageSection, {
+      props: { title: 'Pagamentos', level: 3 },
+      slots: { actions: '<button type="button">Registrar</button>' },
+    })
+
+    expect(wrapper.get('h3').text()).toBe('Pagamentos')
+    expect(wrapper.find('h2').exists()).toBe(false)
+    expect(wrapper.get('.enc-section__head button').text()).toBe('Registrar')
+  })
+})
+
+describe('PageToolbar', () => {
+  it('is a named group with the filters first and the end actions after them', () => {
+    const wrapper = mount(PageToolbar, {
+      props: { label: 'Filtros dos pedidos' },
+      slots: { default: '<input aria-label="Buscar">', end: '<button type="button">Novo pedido</button>' },
+    })
+
+    expect(wrapper.attributes('role')).toBe('group')
+    expect(wrapper.attributes('aria-label')).toBe('Filtros dos pedidos')
+    expect(wrapper.find('.enc-toolbar__filters input').exists()).toBe(true)
+    expect(wrapper.get('.enc-toolbar__end button').text()).toBe('Novo pedido')
+  })
+
+  it('draws no end row when nothing goes there', () => {
+    const wrapper = mount(PageToolbar, { slots: { default: '<input aria-label="Buscar">' } })
+
+    expect(wrapper.find('.enc-toolbar__end').exists()).toBe(false)
   })
 })

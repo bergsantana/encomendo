@@ -7,7 +7,7 @@
  * sem sinal" (owner, while the deposit is awaited).
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 
 import { formatDate, formatMargin, formatMoney } from '../../../format'
 import { paymentKindLabel, paymentMethodLabel } from '../../../paymentLabels'
@@ -31,13 +31,11 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
 </script>
 
 <template>
-  <section
+  <PageSection
     class="payments"
-    aria-labelledby="payments-heading"
+    title="Pagamentos"
+    aria-label="Pagamentos"
   >
-    <h2 id="payments-heading">
-      Pagamentos
-    </h2>
     <dl>
       <div>
         <dt>Total</dt>
@@ -176,19 +174,12 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         Liberar sem sinal
       </BaseButton>
     </div>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
 .payments {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   width: 100%;
-}
-h2 {
-  margin: 0;
-  font-size: 15px;
 }
 dl {
   display: flex;

@@ -7,7 +7,7 @@
  * `?phase={phase}`, `?alert=true` and `?origin=store`; the address follows the tab and the alert filter, so a reload
  * lands on the same list.
  */
-import { BaseButton, isPhase } from '@encomendo/ui'
+import { BaseButton, isPhase, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -95,7 +95,7 @@ function newOrder(): void {
 
 <template>
   <section class="pedidos">
-    <h1>Pedidos</h1>
+    <PageHeader title="Pedidos" />
 
     <OrdersToolbar
       v-model:query="query"
@@ -190,7 +190,6 @@ function newOrder(): void {
   gap: 16px;
   width: 100%;
 }
-h1,
 p {
   margin: 0;
 }

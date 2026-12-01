@@ -66,7 +66,7 @@ function confirm(): void {
         :key="template.key"
         class="card"
       >
-        <h3>{{ template.name }}</h3>
+        <h2>{{ template.name }}</h2>
         <p class="muted">
           {{ wordsOf(template) }}
         </p>
@@ -118,8 +118,12 @@ function confirm(): void {
   gap: 16px;
 }
 p,
-h3 {
+h2 {
   margin: 0;
+}
+/* An h2 because the page's h1 is the only heading above it; sized as a section title. */
+h2 {
+  font-size: var(--enc-text-section, 16px);
 }
 .hint,
 .muted {
@@ -167,6 +171,7 @@ h3 {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 
 @media (max-width: 640px) {

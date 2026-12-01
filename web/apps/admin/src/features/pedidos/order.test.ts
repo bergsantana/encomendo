@@ -1,5 +1,5 @@
 import type { HistoryEntry, Order, Permission } from '@encomendo/api'
-import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +54,20 @@ async function openOrder(state: OrderState, role: Role = 'owner') {
 
 const asAdmin = (statusKey = 'aguardando_sinal', overrides: Partial<Order> = {}) => newOrderState(orderAsAdmin(encomendaMontagem, statusKey, overrides))
 const asOwner = (statusKey = 'aguardando_sinal', overrides: Partial<Order> = {}) => newOrderState(orderAsOwner(encomendaMontagem, statusKey, overrides))
+
+type Scope = Parameters<typeof button>[0]
+
+/** openActions opens "Mais ações", where "Alterar pedido", "Cancelar pedido" and "Enviar link de acompanhamento" are. */
+async function openActions(wrapper: Scope): Promise<void> {
+  await button(wrapper, 'Mais ações').trigger('click')
+}
+
+/** moveTo presses "Mover para {label}", opening "Outros status" first when the move is not the normal next step. */
+async function moveTo(wrapper: Scope, label: string): Promise<void> {
+  const wanted = `Mover para ${label}`
+  if (!wrapper.findAll('button').some((b) => b.text() === wanted)) await button(wrapper, 'Outros status').trigger('click')
+  await button(wrapper, wanted).trigger('click')
+}
 
 beforeEach(() => {
   signedInAs('owner')
@@ -165,6 +179,73 @@ describe('"Entrega"', () => {
   })
 })
 
+describe('"Entrega" and its timeline, as one block', () => {
+  it('holds the dates and "Linha do tempo" under one title, with "Alterar data" once, in the title row', async () => {
+    const { wrapper } = await openOrder(asAdmin())
+
+    const block = wrapper.get('.delivery')
+    expect(block.get('h2').text()).toBe('Entrega')
+    expect(block.get('h3').text()).toBe('Linha do tempo')
+    expect(block.find('.timeline .row').exists()).toBe(true)
+    expect(wrapper.findAll('button').filter((b) => b.text() === 'Alterar data')).toHaveLength(1)
+    expect(block.get('.enc-section__head').text()).toContain('Alterar data')
+  })
+
+  it('starts each legend entry with a sample of its mark on the band, hidden from screen readers, with the dates as text', async () => {
+    const { wrapper } = await openOrder(asAdmin())
+
+    const entries = wrapper.get('.timeline').findAll('.legend li')
+    expect(entries.map((entry) => entry.get('.key').attributes('aria-hidden'))).toEqual(['true', 'true', 'true', 'true'])
+    expect(entries.map((entry) => entry.get('.key').classes()[1])).toEqual(['key--today', 'key--limit', 'key--assembly', 'key--delivery'])
+    expect(entries[1]?.text()).toContain('Precisa chegar até:')
+    // The marks on the band wear the same names, so each can be matched to its sample.
+    expect(wrapper.get('.timeline .row').findAll('.mark').map((m) => m.classes()[1])).toEqual(['mark--today', 'mark--limit', 'mark--delivery'])
+  })
+
+  it('keeps one h1 and the sections as h2, so no heading level is skipped', async () => {
+    const { wrapper } = await openOrder(asAdmin())
+
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.findAll('main h2').map((h) => h.text())).toEqual(['Próximo status', 'Entrega', 'Itens', 'Pagamentos', 'Histórico'])
+    expect(wrapper.findAll('main h3').map((h) => h.text())).toEqual(['Linha do tempo'])
+  })
+
+  it('keeps "Alterar a data de entrega" on the delay banner, which is a way to fix a delay', async () => {
+    const late = item({ id: 'late-1', name: 'Banco de couro Scrambler', alerts: ['late'], expectedDate: '2026-12-10' })
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])))
+
+    expect(button(wrapper.get('.banner'), 'Alterar a data de entrega').exists()).toBe(true)
+  })
+})
+
+describe('one way in to the date change', () => {
+  const late = item({ id: 'late-1', name: 'Banco de couro Scrambler', alerts: ['late'], expectedDate: '2026-12-10' })
+  const alterar = (wrapper: VueWrapper) => wrapper.findAll('button').filter((b) => b.text() === 'Alterar data')
+
+  it('leaves "Alterar data" out of "Entrega" while the delay banner offers "Alterar a data de entrega"', async () => {
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])), 'admin')
+
+    expect(button(wrapper.get('.banner'), 'Alterar a data de entrega').exists()).toBe(true)
+    expect(alterar(wrapper)).toHaveLength(0)
+    expect(wrapper.get('.delivery').text()).not.toContain('Alterar data')
+  })
+
+  it('keeps "Alterar data" in "Entrega" when no item has an alert', async () => {
+    const { wrapper } = await openOrder(asAdmin(), 'admin')
+
+    expect(wrapper.find('.banner').exists()).toBe(false)
+    expect(alterar(wrapper)).toHaveLength(1)
+  })
+
+  it('shows neither button to a role that may not fix, with or without an alert', async () => {
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])), 'staff')
+
+    expect(wrapper.find('.banner').exists()).toBe(true)
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Alterar a data de entrega')
+    expect(alterar(wrapper)).toHaveLength(0)
+  })
+})
+
 describe('the delay banner', () => {
   const late = item({ id: 'late-1', name: 'Banco de couro Scrambler', alerts: ['late'], expectedDate: '2026-12-10', backupSupplier: { name: 'Couros Sul', leadDays: 6 } })
   const risk = item({ id: 'risk-1', name: 'Guidão baixo', alerts: ['at_risk'], expectedDate: '2026-12-11' })
@@ -175,6 +256,22 @@ describe('the delay banner', () => {
     const banner = wrapper.get('.banner')
     expect(banner.get('h2').text()).toBe('1 item pode atrasar a entrega')
     expect(banner.text()).toContain('Guidão baixo: previsto para 11/12/2026, precisa chegar até 09/12/2026.')
+  })
+
+  it('shows the alert once, as the heading\'s icon and words, and not again on every item', async () => {
+    const two = item({ id: 'risk-2', name: 'Farol LED', alerts: ['at_risk'] })
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [risk, two])))
+
+    const banner = wrapper.get('.banner')
+    expect(banner.find('h2 svg').exists()).toBe(true)
+    expect(banner.find('[data-kind]').exists()).toBe(false)
+  })
+
+  it('puts the ways to fix one item side by side, under that item\'s date line', async () => {
+    const { wrapper } = await openOrder(newOrderState(withItems(orderAsAdmin(), [late])))
+
+    const fixes = wrapper.get('.banner .fixes')
+    expect(fixes.findAll('button').map((b) => b.text())).toEqual(['Usar o fornecedor reserva (Couros Sul, 6 dias)'])
   })
 
   it('uses the plural, and says "atrasado" for a late item', async () => {
@@ -454,13 +551,77 @@ describe('"Itens"', () => {
 })
 
 describe('"Próximo status"', () => {
-  it('offers one button per status the API allows', async () => {
-    const state = asAdmin()
-    const moves = state.order.moves.slice(0, 2)
+  const labelsOf = (wrapper: Scope) => wrapper.findAll('.advance button').map((b) => b.text())
+
+  it('shows the normal next step as the one primary button, and the other statuses behind "Outros status"', async () => {
+    const state = asAdmin('confirmado')
+    // The API lists the moves in workflow order: a move back, the next step, and a jump to the handover.
+    const moves = state.order.workflow.statuses.filter((status) => ['aguardando_sinal', 'comprando', 'entregue'].includes(status.key))
     state.order = { ...state.order, moves }
     const { wrapper } = await openOrder(state)
 
-    expect(wrapper.findAll('.advance .buttons button').map((b) => b.text())).toEqual(moves.map((move) => `Mover para ${move.label}`))
+    expect(labelsOf(wrapper)).toEqual(['Mover para Comprando peças', 'Outros status'])
+    expect(button(wrapper, 'Mover para Comprando peças').classes()).toContain('enc-button--primary')
+    expect(button(wrapper, 'Outros status').attributes('aria-expanded')).toBe('false')
+
+    await button(wrapper, 'Outros status').trigger('click')
+
+    expect(button(wrapper, 'Outros status').attributes('aria-expanded')).toBe('true')
+    const othersId = button(wrapper, 'Outros status').attributes('aria-controls') ?? ''
+    expect(wrapper.get(`#${othersId}`).findAll('button').map((b) => b.text())).toEqual(['Mover para Aguardando sinal', 'Mover para Entregue'])
+    expect(button(wrapper, 'Mover para Entregue').classes()).not.toContain('enc-button--primary')
+  })
+
+  it('has no primary button when no move lies ahead, and puts every move behind "Outros status"', async () => {
+    const state = asAdmin('comprando')
+    const moves = state.order.workflow.statuses.filter((status) => ['confirmado', 'aguardando_sinal'].includes(status.key))
+    state.order = { ...state.order, moves }
+    const { wrapper } = await openOrder(state)
+
+    expect(labelsOf(wrapper)).toEqual(['Outros status'])
+    expect(wrapper.find('.advance .enc-button--primary').exists()).toBe(false)
+
+    await button(wrapper, 'Outros status').trigger('click')
+
+    expect(labelsOf(wrapper)).toEqual(['Outros status', 'Mover para Aguardando sinal', 'Mover para Confirmado'])
+  })
+
+  it('draws no "Outros status" when the normal next step is the only move', async () => {
+    const state = asAdmin()
+    state.order = { ...state.order, moves: state.order.moves.slice(1, 2) }
+    const { wrapper } = await openOrder(state)
+
+    expect(labelsOf(wrapper)).toEqual(['Mover para Confirmado'])
+  })
+
+  it('picks the normal next step by the order of its own workflow, with other words', async () => {
+    const state = newOrderState(orderAsAdmin(prontaEntrega, 'pagar_sinal', { moves: [prontaEntrega.statuses[0], prontaEntrega.statuses[2], prontaEntrega.statuses[4]].filter((status) => status !== undefined) }))
+    const { wrapper } = await openOrder(state)
+
+    expect(labelsOf(wrapper)).toEqual(['Mover para Separando', 'Outros status'])
+  })
+
+  it('keeps the refusal under the buttons, as an alert', async () => {
+    const state = asAdmin()
+    state.answers.advance = () => orderProblem('guard_failed', { guard: 'deposit_unpaid' })
+    const { wrapper } = await openOrder(state)
+
+    await button(wrapper, 'Mover para Confirmado').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.advance [role=alert]').text()).toBe('O sinal ainda não foi pago. Registre o sinal ou libere o pedido sem ele.')
+  })
+
+  it('moves the order from "Outros status" and folds the list again', async () => {
+    const state = asAdmin()
+    state.answers.advance = () => HttpResponse.json(state.order)
+    const { wrapper } = await openOrder(state)
+
+    await moveTo(wrapper, 'Em montagem')
+    await flushPromises()
+
+    expect(state.calls.advance?.[0]?.body).toEqual({ to: 'em_montagem', version: 1 })
+    expect(button(wrapper, 'Outros status').attributes('aria-expanded')).toBe('false')
   })
 
   it('moves the order and shows the status it answered', async () => {
@@ -497,7 +658,7 @@ describe('"Próximo status"', () => {
     state.answers.advance = () => orderProblem('invalid_transition')
     const { wrapper } = await openOrder(state)
 
-    await button(wrapper, 'Mover para Em montagem').trigger('click')
+    await moveTo(wrapper, 'Em montagem')
     await flushPromises()
 
     expect(wrapper.get('.advance [role=alert]').text()).toBe('Este pedido não pode ir para Em montagem.')
@@ -941,16 +1102,19 @@ describe('"Enviar link de acompanhamento"', () => {
     const state = asAdmin()
     const { wrapper } = await openOrder(state, 'staff')
 
+    await openActions(wrapper)
+    expect(wrapper.get('.enc-action-menu__panel').text()).toContain('Cada envio cria um link novo. O link anterior deixa de funcionar.')
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
     await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=link', '_blank', 'noopener'))
 
     expect(state.calls.tracking).toHaveLength(1)
-    expect(wrapper.text()).toContain('Cada envio cria um link novo. O link anterior deixa de funcionar.')
+    expect(wrapper.find('.enc-action-menu__panel').exists()).toBe(false)
   })
 
   it('says the link was made and keeps "Abrir o WhatsApp" with the new link', async () => {
     const state = asAdmin()
     const { wrapper } = await openOrder(state, 'staff')
+    await openActions(wrapper)
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
     await waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
     vi.mocked(window.open).mockClear()
@@ -971,6 +1135,7 @@ describe('"Enviar link de acompanhamento"', () => {
     }
     state.answers.advance = () => HttpResponse.json(state.order)
     const { wrapper } = await openOrder(state, 'staff')
+    await openActions(wrapper)
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
     await waitFor(() => expect(wrapper.get('.notice').text()).toContain('Link de acompanhamento criado.'))
     await flushPromises()
@@ -987,6 +1152,7 @@ describe('"Enviar link de acompanhamento"', () => {
     state.answers.tracking = () => orderProblem('order_closed')
     const { wrapper } = await openOrder(state, 'staff')
 
+    await openActions(wrapper)
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
     await flushPromises()
 
@@ -997,6 +1163,7 @@ describe('"Enviar link de acompanhamento"', () => {
   it('is not offered to a viewer', async () => {
     const { wrapper } = await openOrder(asAdmin(), 'viewer')
 
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Mais ações')
     expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Enviar link de acompanhamento')
   })
 })
@@ -1010,6 +1177,7 @@ describe('cancelling', () => {
     }
     const { wrapper } = await openOrder(state, 'admin')
 
+    await openActions(wrapper)
     await button(wrapper, 'Cancelar pedido').trigger('click')
     expect(wrapper.get('[role=dialog] h2').text()).toBe('Cancelar o pedido P-0231?')
     await button(wrapper.get('[role=dialog]'), 'Cancelar pedido').trigger('click')
@@ -1030,6 +1198,7 @@ describe('cancelling', () => {
     const state = asAdmin('confirmado', { paid: brl(64995) })
     const { wrapper } = await openOrder(state, 'admin')
 
+    await openActions(wrapper)
     await button(wrapper, 'Cancelar pedido').trigger('click')
 
     expect(wrapper.get('[role=dialog]').text()).toContain('Os pagamentos registrados continuam no pedido. A devolução é feita fora do Encomendo.')
@@ -1038,6 +1207,7 @@ describe('cancelling', () => {
   it('does not say it for an order with nothing paid', async () => {
     const { wrapper } = await openOrder(asAdmin(), 'admin')
 
+    await openActions(wrapper)
     await button(wrapper, 'Cancelar pedido').trigger('click')
 
     expect(wrapper.get('[role=dialog]').text()).not.toContain('Os pagamentos registrados continuam')
@@ -1046,6 +1216,7 @@ describe('cancelling', () => {
   it('is for the owner and an admin, not for staff or a viewer', async () => {
     for (const [role, shown] of [['owner', true], ['admin', true], ['staff', false], ['viewer', false]] as const) {
       const { wrapper } = await openOrder(asAdmin(), role)
+      if (role !== 'viewer') await openActions(wrapper)
       expect(wrapper.findAll('button').map((b) => b.text()).includes('Cancelar pedido'), role).toBe(shown)
     }
   })
@@ -1053,6 +1224,7 @@ describe('cancelling', () => {
   it('closes with "Voltar" without cancelling', async () => {
     const state = asAdmin()
     const { wrapper } = await openOrder(state, 'admin')
+    await openActions(wrapper)
     await button(wrapper, 'Cancelar pedido').trigger('click')
 
     await button(wrapper, 'Voltar').trigger('click')
@@ -1079,10 +1251,32 @@ describe('"Histórico"', () => {
     { kind: 'created', at: '2026-11-27T12:00:00Z', by: null },
   ]
 
+  /** openHistory opens the "Histórico" disclosure, which is closed until it is pressed. */
+  async function openHistory(wrapper: Scope): Promise<void> {
+    await button(wrapper, 'Histórico').trigger('click')
+  }
+
+  it('starts closed, behind a "Histórico" button that says so', async () => {
+    const state = asAdmin()
+    state.history = entries
+    const { wrapper } = await openOrder(state)
+
+    expect(button(wrapper, 'Histórico').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.history li').exists()).toBe(false)
+    expect(wrapper.get('.history h2').text()).toBe('Histórico')
+
+    await openHistory(wrapper)
+
+    expect(button(wrapper, 'Histórico').attributes('aria-expanded')).toBe('true')
+    expect(button(wrapper, 'Histórico').attributes('aria-controls')).toBe(wrapper.get('.history .body').attributes('id'))
+    await waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
+  })
+
   it('writes each entry as "{quem} {o quê}" with its date and time, newest first', async () => {
     const state = asAdmin()
     state.history = entries
     const { wrapper } = await openOrder(state)
+    await openHistory(wrapper)
     await waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
 
     const lines = wrapper.findAll('.history li span').map((span) => plain(span.text()))
@@ -1126,6 +1320,7 @@ describe('"Histórico"', () => {
       { ...move('ready', { check: 'defective' }), itemId: 'painel', itemName: 'Painel' },
     ]
     const { wrapper } = await openOrder(state)
+    await openHistory(wrapper)
     await waitFor(() => expect(wrapper.find('.history li').exists()).toBe(true))
 
     expect(wrapper.findAll('.history li span').map((span) => plain(span.text()))).toEqual([
@@ -1152,6 +1347,8 @@ describe('"Histórico"', () => {
       }),
     )
     const { wrapper } = await openApp(`/pedidos/${orderId}`)
+    await waitFor(() => expect(wrapper.text()).toContain('Histórico'))
+    await openHistory(wrapper)
     await waitFor(() => expect(wrapper.text()).toContain('Ana cancelou'))
 
     await button(wrapper.get('.history'), 'Carregar mais').trigger('click')
@@ -1167,6 +1364,8 @@ describe('"Histórico"', () => {
     const { wrapper } = await openOrder(state)
     state.history = [{ kind: 'tracking_link', at: '2026-11-27T19:00:00Z', by: { id: 'u1', name: 'Ana' } }]
 
+    await openHistory(wrapper)
+    await openActions(wrapper)
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
 
     await waitFor(() => expect(wrapper.get('.history').text()).toContain('Ana enviou o link de acompanhamento'))
@@ -1196,6 +1395,7 @@ describe('another person changed the order', () => {
 
     await button(wrapper, 'Mover para Confirmado').trigger('click')
     await flushPromises()
+    await openActions(wrapper)
     await button(wrapper, 'Enviar link de acompanhamento').trigger('click')
     await flushPromises()
 
@@ -1237,25 +1437,70 @@ describe('owner and admin', () => {
 describe('"Alterar pedido" on the order screen', () => {
   it('links to the change form for a role that writes a free order', async () => {
     const { wrapper } = await openOrder(asAdmin(), 'staff')
+    await openActions(wrapper)
 
     expect(link(wrapper, 'Alterar pedido').attributes('href')).toBe(`/pedidos/${orderId}/alterar`)
   })
 
   it('is not offered to staff once the order has a discount or a payment', async () => {
     const discounted = await openOrder(asAdmin('aguardando_sinal', { discount: brl(1000) }), 'staff')
+    await openActions(discounted.wrapper)
     expect(discounted.wrapper.findAll('a').map((a) => a.text())).not.toContain('Alterar pedido')
 
     const paid = await openOrder(asAdmin('confirmado', { editable: 'approval' }), 'staff')
+    await openActions(paid.wrapper)
     expect(paid.wrapper.findAll('a').map((a) => a.text())).not.toContain('Alterar pedido')
 
     const admin = await openOrder(asAdmin('confirmado', { editable: 'approval', discount: brl(1000) }), 'admin')
+    await openActions(admin.wrapper)
     expect(admin.wrapper.findAll('a').map((a) => a.text())).toContain('Alterar pedido')
   })
 
   it('is not offered when the order can no longer be changed', async () => {
     const { wrapper } = await openOrder(asAdmin('em_montagem', { editable: 'closed' }), 'admin')
+    await openActions(wrapper)
 
     expect(wrapper.findAll('a').map((a) => a.text())).not.toContain('Alterar pedido')
+  })
+
+  it('shows "Mais ações" only to a role that may do one of its actions, on an order that is still open', async () => {
+    for (const [role, shown] of [['owner', true], ['admin', true], ['staff', true], ['viewer', false]] as const) {
+      const { wrapper } = await openOrder(asAdmin(), role)
+      expect(wrapper.findAll('button').map((b) => b.text()).includes('Mais ações'), role).toBe(shown)
+    }
+    const closed = await openOrder(newOrderState(orderAsAdmin(encomendaMontagem, 'entregue', { moves: [], editable: 'closed' })), 'owner')
+    expect(closed.wrapper.findAll('button').map((b) => b.text())).not.toContain('Mais ações')
+  })
+
+  it('lists the actions of the role behind one button, closed until it is pressed', async () => {
+    const { wrapper } = await openOrder(asAdmin(), 'admin')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Cancelar pedido')
+    expect(button(wrapper, 'Mais ações').attributes('aria-expanded')).toBe('false')
+
+    await openActions(wrapper)
+
+    expect(button(wrapper, 'Mais ações').attributes('aria-expanded')).toBe('true')
+    const panel = wrapper.get('.enc-action-menu__panel')
+    expect(panel.findAll('a, button').map((entry) => entry.text())).toEqual(['Alterar pedido', 'Cancelar pedido', 'Enviar link de acompanhamento'])
+    expect(button(wrapper, 'Mais ações').attributes('aria-controls')).toBe(panel.attributes('id'))
+  })
+
+  it('keeps staff to the actions their rights allow', async () => {
+    const { wrapper } = await openOrder(asAdmin(), 'staff')
+
+    await openActions(wrapper)
+
+    expect(wrapper.get('.enc-action-menu__panel').findAll('a, button').map((entry) => entry.text())).toEqual(['Alterar pedido', 'Enviar link de acompanhamento'])
+  })
+
+  it('closes the list once an action was chosen', async () => {
+    const { wrapper } = await openOrder(asAdmin(), 'admin')
+    await openActions(wrapper)
+
+    await button(wrapper, 'Cancelar pedido').trigger('click')
+
+    expect(wrapper.find('.enc-action-menu__panel').exists()).toBe(false)
+    expect(wrapper.get('[role=dialog] h2').text()).toBe('Cancelar o pedido P-0231?')
   })
 })
 
@@ -1284,6 +1529,7 @@ describe('the phone layout', () => {
       ['Cancelar pedido', ['Cancelar pedido', 'Voltar']],
     ]
     for (const [opener, expected] of dialogs) {
+      if (opener === 'Cancelar pedido') await openActions(wrapper)
       await button(wrapper, opener).trigger('click')
       expect(wrapper.get('[role=dialog] .enc-sheet-actions').findAll('button').map((b) => b.text()), opener).toEqual(expected)
       await button(wrapper.get('[role=dialog]'), expected[expected.length - 1] ?? '').trigger('click')

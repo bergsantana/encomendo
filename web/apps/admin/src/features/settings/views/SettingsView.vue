@@ -4,7 +4,7 @@
  * status list the store uses for new orders, and the store defaults. It only
  * composes the store's state; the API checks the permission on every call.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
 
@@ -39,7 +39,7 @@ onMounted(() => store.open())
 
 <template>
   <section class="settings">
-    <h1>Configurações</h1>
+    <PageHeader title="Configurações" />
 
     <p
       v-if="loadError"
@@ -108,7 +108,6 @@ onMounted(() => store.open())
 .settings > .enc-button {
   align-self: flex-start;
 }
-h1,
 p {
   margin: 0;
 }

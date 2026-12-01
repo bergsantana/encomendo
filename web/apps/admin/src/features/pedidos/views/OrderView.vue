@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * OrderView is "Pedido P-0231": the header, the delay banner, "Entrega", the
- * item × deadline timeline, "Itens" with their manual moves, "Próximo
- * status", "Pagamentos" and "Histórico". Every role that reads orders opens
+ * OrderView is "Pedido P-0231": the header with its "Mais ações" menu,
+ * "Próximo status", the delay banner, "Entrega" with the item × deadline
+ * timeline, "Itens" with their manual moves, "Pagamentos" and "Histórico"
+ * (closed until opened). Every role that reads orders opens
  * it; each button needs its own right (`order:write`, `order:manage` for
  * "Alterar data", cancelling, "Desvincular da conta do cliente", the backup supplier and changing a paid or
  * discounted order, `order:override` for voiding and releasing, `purchase:write`
@@ -11,7 +12,7 @@
  * show only when the API sent them.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { ActionMenu, BaseButton } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -36,6 +37,7 @@ import StockDefectDialog from '../components/StockDefectDialog.vue'
 import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
 import UnlinkDialog from '../components/UnlinkDialog.vue'
+import { offersDateFix } from '../delay'
 import type { Handover } from '../labels'
 import { useOrderStore } from '../orderStore'
 
@@ -80,6 +82,8 @@ function isOpen(current: Order): boolean {
 }
 
 const open = computed(() => order.value !== null && isOpen(order.value))
+// The delay banner already offers the date change; "Entrega" then keeps quiet (one way in per concern).
+const bannerFixesDate = computed(() => open.value && order.value !== null && offersDateFix(order.value, canManage.value))
 const today = computed(() => storeDay(timeZone.value))
 
 /**
@@ -93,6 +97,9 @@ const canChange = computed(() => {
   if (canManage.value) return true
   return canWrite.value && current.editable === 'free' && current.discount.cents === 0
 })
+
+/** hasActions says whether "Mais ações" has anything to list: a role that may do none of its three actions gets no menu. */
+const hasActions = computed(() => canChange.value || (open.value && (canManage.value || canWrite.value)))
 
 const canRelease = computed(() => {
   const current = order.value
@@ -156,24 +163,31 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :time-zone="timeZone"
         @chat="store.openChat()"
       >
-        <RouterLink
-          v-if="canChange"
-          :to="{ name: 'change-order', params: { orderId: order.id } }"
-          class="link-button"
+        <template
+          v-if="hasActions"
+          #actions
         >
-          Alterar pedido
-        </RouterLink>
-        <BaseButton
-          v-if="open && canManage"
-          @click="show('cancel')"
-        >
-          Cancelar pedido
-        </BaseButton>
-        <TrackingLinkButton
-          v-if="open && canWrite"
-          :busy="busy"
-          @send="store.sendTracking()"
-        />
+          <ActionMenu label="Mais ações">
+            <RouterLink
+              v-if="canChange"
+              :to="{ name: 'change-order', params: { orderId: order.id } }"
+            >
+              Alterar pedido
+            </RouterLink>
+            <BaseButton
+              v-if="open && canManage"
+              variant="quiet"
+              @click="show('cancel')"
+            >
+              Cancelar pedido
+            </BaseButton>
+            <TrackingLinkButton
+              v-if="open && canWrite"
+              :busy="busy"
+              @send="store.sendTracking()"
+            />
+          </ActionMenu>
+        </template>
       </OrderHeader>
 
       <StoreOrderBlock
@@ -220,6 +234,15 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         </BaseButton>
       </div>
 
+      <AdvanceButtons
+        v-if="open && canWrite"
+        :moves="order.moves"
+        :current="order.status.key"
+        :statuses="order.workflow.statuses"
+        :guard-message="guardMessage"
+        :busy="busy"
+        @advance="advance"
+      />
       <DelayBanner
         v-if="open"
         :order="order"
@@ -232,13 +255,14 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       />
       <DeliveryInfo
         :order="order"
-        :can-change-date="open && canManage"
+        :can-change-date="open && canManage && !bannerFixesDate"
         @change-date="show('date')"
-      />
-      <DeadlineTimeline
-        :order="order"
-        :today="today"
-      />
+      >
+        <DeadlineTimeline
+          :order="order"
+          :today="today"
+        />
+      </DeliveryInfo>
       <p
         v-if="order.sourcingPending"
         class="muted"
@@ -257,13 +281,6 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :jobs="jobs"
         @defect="show('defect', $event)"
         @move="(itemId, to, check) => store.moveItem(itemId, to, check)"
-      />
-      <AdvanceButtons
-        v-if="open && canWrite"
-        :moves="order.moves"
-        :guard-message="guardMessage"
-        :busy="busy"
-        @advance="advance"
       />
       <PaymentsPanel
         :order="order"
@@ -366,8 +383,8 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
 .order {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 20px;
+  align-items: stretch;
+  gap: var(--enc-space-5);
 }
 p {
   margin: 0;
@@ -408,11 +425,8 @@ p {
   font-weight: 600;
 }
 
-/* Phone: one column, as wide as the screen; the actions one under the other. */
+/* Phone: the alert wraps; the links in a row fill it. */
 @media (max-width: 640px) {
-  .order {
-    align-items: stretch;
-  }
   .alert {
     flex-wrap: wrap;
   }

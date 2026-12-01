@@ -62,6 +62,11 @@ const busyDay: Today = {
 
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+/** showAll opens "Precisa de você" past its first five rows, as the owner does with "Ver os outros {n}". */
+async function showAll(wrapper: Awaited<ReturnType<typeof openApp>>['wrapper']) {
+  await wrapper.findAll('button').find((b) => b.text().startsWith('Ver os outros'))?.trigger('click')
+}
+
 async function openHoje(view: Today = busyDay) {
   server.use(todayHandler(view))
   const app = await openApp('/hoje')
@@ -142,6 +147,18 @@ describe('Hoje', () => {
     expect(rows[0]?.find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 
+  it('makes each next delivery a compact row on the phone: number and status on line one, the customer under it', async () => {
+    const { wrapper } = await openHoje({ ...busyDay, needsYou: [], upcoming: [montagem, pronta] })
+
+    const table = wrapper.get('table')
+    expect(table.classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows', 'enc-cards--aside']))
+    const row = wrapper.get('tbody tr')
+    expect(row.get('th').classes()).toContain('enc-cards__title')
+    expect(row.get('td[data-label="Status"]').classes()).toContain('enc-cards__aside')
+    expect(row.get('td[data-label="Cliente"]').classes()).toContain('enc-cards__line')
+    for (const label of ['Itens prontos', 'Entrega']) expect(row.get(`td[data-label="${label}"]`).classes()).toContain('enc-cards__meta')
+  })
+
   it('links every next delivery to its order', async () => {
     const { wrapper } = await openHoje()
 
@@ -152,17 +169,100 @@ describe('Hoje', () => {
 
   it('lists "Precisa de você" in the server order, each entry naming the order and customer and opening the order', async () => {
     const { wrapper } = await openHoje()
+    await showAll(wrapper)
 
     const entries = wrapper.findAll('a.entry')
     expect(entries.map((entry) => plain(entry.text()))).toEqual([
-      'P-0240 João Pereira Atrasada Banco de couro Scrambler está atrasado.',
-      'P-0231 João Pereira Pode atrasar Escapamento Akrapovic pode atrasar a entrega.',
-      'P-0250 João Pereira Aguardando o sinal há 4 dias.',
-      'P-0198 Maria Souza Pronto há 1 dia e ainda não entregue.',
-      'P-0260 João Pereira Valor a devolver: R$ 250,50.',
-      'P-0270 João Pereira Pedido da loja, aguardando o sinal.',
+      'P-0240 João Pereira Atrasada Banco de couro Scrambler está atrasado. Resolver',
+      'P-0231 João Pereira Pode atrasar Escapamento Akrapovic pode atrasar a entrega. Resolver',
+      'P-0250 João Pereira Aguardando o sinal há 4 dias. Abrir pedido',
+      'P-0198 Maria Souza Pronto há 1 dia e ainda não entregue. Abrir pedido',
+      'P-0260 João Pereira Valor a devolver: R$ 250,50. Abrir pedido',
+      'P-0270 João Pereira Pedido da loja, aguardando o sinal. Abrir pedido',
     ])
     expect(entries.map((entry) => entry.attributes('href'))).toEqual([id(203), id(201), id(204), id(202), id(205), id(206)].map((order) => `/pedidos/${order}`))
+  })
+
+  it('shows "Precisa de você" under one section title, like every block of the screen', async () => {
+    const { wrapper } = await openHoje()
+
+    expect(wrapper.findAll('h2').map((h2) => h2.text())).toEqual(['Precisa de você', 'Próximas entregas'])
+  })
+
+  it('ends every row with its one verb, hidden from screen readers so the link is still read as its sentence', async () => {
+    const { wrapper } = await openHoje()
+
+    const verbs = wrapper.findAll('a.entry .verb')
+    expect(verbs.map((verb) => verb.text())).toEqual(['Resolver', 'Resolver', 'Abrir pedido', 'Abrir pedido', 'Abrir pedido'])
+    for (const verb of verbs) expect(verb.attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('a.entry .what').map((what) => plain(what.text()))[0]).toBe('Atrasada Banco de couro Scrambler está atrasado.')
+  })
+
+  it('shows one row for the items of an order that are late, and one for those that may be late', async () => {
+    const order = orderSummary(encomendaMontagem, 'comprando', { id: id(210), number: 'P-0300' })
+    const other = orderSummary(encomendaMontagem, 'comprando', { id: id(211), number: 'P-0301' })
+    const { wrapper } = await openHoje({
+      ...busyDay,
+      needsYou: [
+        { kind: 'late', order, itemName: 'Banco' },
+        { kind: 'at_risk', order: other, itemName: 'Escapamento' },
+        { kind: 'late', order, itemName: 'Guidão' },
+        { kind: 'late', order, itemName: 'Manete' },
+        { kind: 'at_risk', order: other, itemName: 'Pedal' },
+        { kind: 'late', order: other, itemName: 'Banco' },
+      ],
+    })
+
+    expect(wrapper.findAll('a.entry').map((entry) => plain(entry.text()))).toEqual([
+      'P-0300 João Pereira Atrasada 3 itens estão atrasados. Resolver',
+      'P-0301 João Pereira Pode atrasar 2 itens podem atrasar a entrega. Resolver',
+      'P-0301 João Pereira Atrasada Banco está atrasado. Resolver',
+    ])
+  })
+  it('opens the order of a grouped row', async () => {
+    const order = orderSummary(encomendaMontagem, 'comprando', { id: id(210), number: 'P-0300' })
+    const { wrapper } = await openHoje({ ...busyDay, needsYou: [{ kind: 'late', order, itemName: 'Banco' }, { kind: 'late', order, itemName: 'Guidão' }] })
+
+    expect(wrapper.findAll('a.entry').map((entry) => entry.attributes('href'))).toEqual([`/pedidos/${id(210)}`])
+  })
+
+  it('shows at most five rows, then "Ver os outros {n}" opens the rest in place and "Ver menos" closes them', async () => {
+    const { wrapper } = await openHoje()
+    expect(wrapper.findAll('a.entry')).toHaveLength(5)
+    expect(wrapper.text()).not.toContain('Pedido da loja, aguardando o sinal.')
+
+    const more = button(wrapper, 'Ver os outros 1')
+    expect(more.attributes('aria-expanded')).toBe('false')
+    await more.trigger('click')
+
+    expect(wrapper.findAll('a.entry')).toHaveLength(6)
+    expect(wrapper.text()).toContain('Pedido da loja, aguardando o sinal.')
+    const less = button(wrapper, 'Ver menos')
+    expect(less.attributes('aria-expanded')).toBe('true')
+    await less.trigger('click')
+
+    expect(wrapper.findAll('a.entry')).toHaveLength(5)
+    expect(button(wrapper, 'Ver os outros 1').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('counts the hidden rows after grouping', async () => {
+    const order = orderSummary(encomendaMontagem, 'comprando', { id: id(210), number: 'P-0300' })
+    const more = Array.from({ length: 5 }, (_, n) => ({ kind: 'store_order' as const, order: orderSummary(prontaEntrega, 'pagar_sinal', { id: id(220 + n), number: `P-04${n}0` }) }))
+    const { wrapper } = await openHoje({
+      ...busyDay,
+      needsYou: [{ kind: 'late', order, itemName: 'Banco' }, { kind: 'late', order, itemName: 'Guidão' }, ...more, ...more],
+    })
+
+    // 1 grouped row + 10 others: 5 show, 6 are hidden.
+    expect(wrapper.findAll('a.entry')).toHaveLength(5)
+    expect(button(wrapper, 'Ver os outros 6')).toBeTruthy()
+  })
+
+  it('has no "Ver os outros" button with five rows or fewer', async () => {
+    const { wrapper } = await openHoje({ ...busyDay, needsYou: needs.slice(0, 5) })
+
+    expect(wrapper.findAll('a.entry')).toHaveLength(5)
+    expect(wrapper.findAll('button').filter((b) => b.text().startsWith('Ver '))).toHaveLength(0)
   })
 
   it('says nothing needs the owner when the list is empty', async () => {
@@ -289,12 +389,14 @@ describe('Hoje for a role that buys', () => {
   it('puts the purchasing entries at the top of "Precisa de você", in the server order, in the product wording', async () => {
     const { wrapper } = await openHoje()
 
+    await showAll(wrapper)
+
     const entries = wrapper.findAll('a.entry')
     expect(entries.slice(0, 4).map((entry) => plain(entry.text()))).toEqual([
-      'Avise Couros Paulista: Capa de banco não é mais necessário (C-0011).',
-      'Pedido de compra C-0012 sem prazo do fornecedor há 3 dias.',
-      '4 itens para comprar de Couros Paulista.',
-      '1 item para comprar de Moto Peças.',
+      'Avise Couros Paulista: Capa de banco não é mais necessário (C-0011). Avisar',
+      'Pedido de compra C-0012 sem prazo do fornecedor há 3 dias. Informar prazo',
+      '4 itens para comprar de Couros Paulista. Comprar',
+      '1 item para comprar de Moto Peças. Comprar',
     ])
     expect(plain(entries[4]?.text() ?? '')).toContain('P-0240')
     expect(entries).toHaveLength(4 + needs.length)
@@ -305,7 +407,7 @@ describe('Hoje for a role that buys', () => {
 
     expect(wrapper.findAll('a.entry').slice(0, 4).map((entry) => entry.attributes('href'))).toEqual(['/compras', `/compras/pedidos/${id(502)}`, '/compras', '/compras'])
 
-    await link(wrapper, '4 itens para comprar de Couros Paulista.').trigger('click')
+    await wrapper.findAll('a.entry').find((entry) => entry.text().startsWith('4 itens para comprar de Couros Paulista.'))?.trigger('click')
     await waitFor(() => expect(router.currentRoute.value.name).toBe('purchasing'))
   })
 
@@ -338,6 +440,7 @@ describe('Hoje for a role that buys', () => {
 
     expect(wrapper.findAll('a.card')).toHaveLength(4)
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    await showAll(wrapper)
     expect(wrapper.findAll('a.entry')).toHaveLength(needs.length)
   })
 })
@@ -356,6 +459,7 @@ describe('Hoje on the phone', () => {
     const { wrapper } = await openHoje()
 
     expect(wrapper.findAll('a.card')).toHaveLength(4)
-    expect(wrapper.findAll('a.entry')).toHaveLength(needs.length)
+    // Five rows show; the sixth waits behind "Ver os outros 1", itself a button.
+    expect(wrapper.findAll('a.entry')).toHaveLength(5)
   })
 })

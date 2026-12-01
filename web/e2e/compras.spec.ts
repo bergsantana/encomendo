@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, noClientData, openedLink, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, moveOrderTo, noClientData, openedLink, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
 
 // Compras and Receber itens against the real stack (see admin.spec.ts for how
 // to run it). An owner sells a bought item and records the deposit; the item
@@ -194,7 +194,7 @@ test.describe('Compras against the real stack', () => {
     await page.getByRole('link', { name: 'Abrir pedido P-0001' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(`${bought.item}.*Recebida`) })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    await moveOrderTo(page, 'Em montagem')
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..').getByText('Em montagem', { exact: true })).toBeVisible()
 
     // A second sold order, for the admin to see what is still to buy.

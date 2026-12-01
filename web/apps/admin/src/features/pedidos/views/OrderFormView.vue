@@ -7,7 +7,7 @@
  * "Enviar pelo WhatsApp"; changing a paid order asks for "O cliente aprovou a
  * mudança" first. Leaving with edits asks "Descartar as alterações?".
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
@@ -131,7 +131,7 @@ function quotedLine(index: number) {
 
 <template>
   <section class="order-form">
-    <h1>{{ title }}</h1>
+    <PageHeader :title="title" />
 
     <p
       v-if="loading"
@@ -453,7 +453,6 @@ function quotedLine(index: number) {
   padding: 0;
   list-style: none;
 }
-h1,
 h2,
 p {
   margin: 0;
@@ -501,6 +500,7 @@ h2 {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 
 /* Phone: one column, the buttons one under the other and as wide as the screen. */

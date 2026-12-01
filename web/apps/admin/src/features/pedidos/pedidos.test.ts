@@ -495,6 +495,25 @@ describe('the phone layout', () => {
     expect(wrapper.findAll('tbody tr')[0]?.find('th a').text()).toBe('P-0231')
   })
 
+  it('makes each order a compact row: number and status on line one, then the customer, then the meta cells', async () => {
+    const { wrapper } = await openPedidos()
+
+    expect(wrapper.get('table').classes()).toEqual(expect.arrayContaining(['enc-cards--rows', 'enc-cards--aside']))
+    const row = wrapper.findAll('tbody tr')[0]
+    expect(row?.get('th').classes()).toContain('enc-cards__title')
+    const kindOf = (label: string) => row?.get(`td[data-label="${label}"]`).classes()
+    expect(kindOf('Status')).toContain('enc-cards__aside')
+    expect(kindOf('Cliente')).toContain('enc-cards__line')
+    for (const label of ['Itens prontos', 'Entrega prevista', 'Total']) expect(kindOf(label)).toContain('enc-cards__meta')
+  })
+
+  it('puts the two filter checkboxes in one wrapper, so the phone lays them on one row', async () => {
+    const { wrapper } = await openPedidos()
+
+    const checks = wrapper.findAll('.checks label').map((label) => label.text())
+    expect(checks).toEqual(['Só com alerta', 'Da loja'])
+  })
+
   it('keeps the tabs in one row that scrolls inside itself', async () => {
     const { wrapper } = await openPedidos()
 

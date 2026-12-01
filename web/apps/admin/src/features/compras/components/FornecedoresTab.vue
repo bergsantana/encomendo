@@ -6,7 +6,7 @@
  * "Novo fornecedor" needs `catalog:write`.
  */
 import type { Supplier } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { onBeforeUnmount, useId } from 'vue'
 
 import { formatWhatsapp } from '../../../phone'
@@ -64,7 +64,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       {{ error }}
     </p>
 
-    <div class="toolbar">
+    <PageToolbar label="Filtros dos fornecedores">
       <form
         class="search"
         role="search"
@@ -79,13 +79,15 @@ onBeforeUnmount(() => clearTimeout(timer))
           @input="typed"
         >
       </form>
-      <BaseButton
+      <template
         v-if="canWrite"
-        @click="emit('open', null)"
+        #end
       >
-        Novo fornecedor
-      </BaseButton>
-    </div>
+        <BaseButton @click="emit('open', null)">
+          Novo fornecedor
+        </BaseButton>
+      </template>
+    </PageToolbar>
 
     <table
       v-if="suppliers.length > 0"
@@ -173,12 +175,6 @@ p {
 .error {
   color: var(--enc-status-alert-text);
 }
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
 .search {
   display: flex;
   flex-direction: column;
@@ -226,13 +222,8 @@ tbody th {
   cursor: pointer;
 }
 
-/* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target; the toolbar stacks. */
+/* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target. */
 @media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-  }
   .name {
     display: flex;
     align-items: center;

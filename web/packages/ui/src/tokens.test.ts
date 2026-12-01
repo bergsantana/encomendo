@@ -30,3 +30,81 @@ describe('workshop sizes (docs/product, Receber itens)', () => {
     expect(rule('.enc-density-store')).toContain('--enc-control-height: 48px')
   })
 })
+
+describe('spacing, type and link tokens (admin foundation)', () => {
+  it('has a 4 px spacing scale with the six steps the screens use', () => {
+    const root = rule(':root')
+    for (const [step, size] of [[1, 4], [2, 8], [3, 12], [4, 16], [5, 24], [6, 32]] as const) {
+      expect(root).toContain(`--enc-space-${step}: ${size}px`)
+    }
+  })
+
+  it('names the page, section and stat sizes, and shrinks the page title on a phone', () => {
+    const root = rule(':root')
+    expect(root).toContain('--enc-text-page: 24px')
+    expect(root).toContain('--enc-text-section: 16px')
+    expect(root).toContain('--enc-text-stat: 28px')
+    expect(tokens).toMatch(/@media \(max-width: 640px\)[\s\S]*--enc-text-page: 20px/)
+  })
+
+  it('draws every admin link in ink, underlined, so the browser blue never shows', () => {
+    const declarations = rule('.enc-density-admin a')
+    expect(declarations).toContain('color: var(--enc-ink)')
+    expect(declarations).toContain('text-decoration: underline')
+  })
+
+  it('gives a link in a phone card a 44 px target', () => {
+    expect(tokens).toMatch(/table\.enc-cards tbody td a \{[^}]*min-height: 44px/)
+  })
+
+  it('has a compact row variant of the cards, with explicit modifier classes and no :has()', () => {
+    expect(tokens).not.toContain(':has(')
+    expect(tokens).toMatch(/table\.enc-cards--rows tbody tr \{[^}]*flex-wrap: wrap[^}]*gap: 4px 16px/)
+    expect(tokens).toMatch(/table\.enc-cards--rows tbody \.enc-cards__title \{[^}]*order: 1[^}]*flex: 0 0 100%/)
+    expect(tokens).toMatch(/table\.enc-cards--aside tbody \.enc-cards__title \{[^}]*flex: 1 1 auto/)
+    expect(tokens).toMatch(/td\.enc-cards__aside \{[^}]*order: 2[^}]*flex: 0 0 auto[^}]*margin-left: auto/)
+    expect(tokens).toMatch(/td\.enc-cards__line \{[^}]*order: 3[^}]*flex: 0 0 100%/)
+    expect(tokens).toMatch(/td\.enc-cards__actions \{[^}]*order: 5[^}]*flex: 0 0 100%/)
+  })
+
+  it('draws a meta cell as an inline caption and value, the caption in secondary 12 px', () => {
+    expect(tokens).toMatch(/td\.enc-cards__meta \{[^}]*display: inline-flex[^}]*align-items: baseline[^}]*gap: 4px[^}]*order: 4[^}]*flex: 0 0 auto/)
+    expect(tokens).toMatch(/td\.enc-cards__meta\[data-label\]::before \{[^}]*display: inline[^}]*color: var\(--enc-ink-secondary\)[^}]*font-size: 12px/)
+  })
+
+  it('hides a caption visually, never with display: none, on a line cell, an aside cell and a lone actions cell', () => {
+    for (const selector of ['td.enc-cards__line[data-label]::before', 'td.enc-cards__aside[data-label]::before', 'td.enc-cards__actions[data-label]::before']) {
+      const found = new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}(?:,[^{]*)? \\{([^}]*)\\}`).exec(tokens)
+      expect(found?.[1], selector).toBeDefined()
+      expect(found?.[1]).toContain('clip-path: inset(50%)')
+      expect(found?.[1]).toContain('width: 1px')
+      expect(found?.[1]).not.toContain('display: none')
+    }
+  })
+
+  it('turns motion off for people who ask for less of it', () => {
+    expect(tokens).toMatch(/prefers-reduced-motion: reduce\)[\s\S]*--enc-duration: 0ms/)
+  })
+
+  it('keeps hover and pressed fills to greys, never a status colour', () => {
+    const root = rule(':root')
+    expect(root).toContain('--enc-hover: #eceae4')
+    expect(root).toContain('--enc-pressed: #e3e1da')
+  })
+})
+
+describe('polish rules (admin)', () => {
+  it('draws native radios and checkboxes in graphite, not the browser blue', () => {
+    expect(tokens).toMatch(/\.enc-density-admin input\[type='checkbox'\],\s*\.enc-density-admin input\[type='radio'\] \{\s*accent-color: var\(--enc-ink\)/)
+  })
+
+  it('greys an unselected tab under the pointer, and keeps the selected one to its underline', () => {
+    expect(tokens).toMatch(/\.enc-density-admin \[role='tab'\]:not\(\[aria-selected='true'\]\):hover:not\(:disabled\) \{\s*background: var\(--enc-hover\)/)
+  })
+
+  it('gives the workshop tier a title and section steps that stay clear of its 18 px text', () => {
+    const workshop = rule('.enc-workshop')
+    expect(workshop).toContain('--enc-text-page: 28px')
+    expect(workshop).toContain('--enc-text-section: 22px')
+  })
+})

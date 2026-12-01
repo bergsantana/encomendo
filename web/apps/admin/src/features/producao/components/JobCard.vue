@@ -206,4 +206,15 @@ h3 {
 .actions .enc-button.main {
   min-height: var(--enc-primary-height, 48px);
 }
+
+/* Phone: the order link is a thumb target, not a line of text. */
+@media (max-width: 640px) {
+  .job a {
+    display: inline-flex;
+    align-items: center;
+    /* A flex row drops the space between "Pedido" and the code; this puts it back. */
+    gap: 0.3em;
+    min-height: var(--enc-control-height);
+  }
+}
 </style>

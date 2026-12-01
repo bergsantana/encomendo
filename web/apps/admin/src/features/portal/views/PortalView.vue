@@ -9,7 +9,7 @@
  * (in the Android shell too).
  */
 import { safeUrl } from '@encomendo/storefront'
-import { BaseButton, BaseDialog, IconCheck, IconX } from '@encomendo/ui'
+import { BaseButton, BaseDialog, IconCheck, IconX, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -58,7 +58,7 @@ async function confirmed(): Promise<void> {
 
 <template>
   <section class="portal">
-    <h1>Página da loja</h1>
+    <PageHeader title="Página da loja" />
 
     <template v-if="loadError">
       <p role="alert">
@@ -304,7 +304,6 @@ async function confirmed(): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
 }
@@ -355,6 +354,7 @@ p {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 .notice {
   font-weight: 600;

@@ -234,6 +234,7 @@ textarea {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 .actions {
   display: flex;
