@@ -7,7 +7,7 @@ const tokens = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
 /** rule returns the declarations of the first rule whose selector is exactly `selector`. */
 function rule(selector: string): string {
-  const found = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm').exec(tokens)
+  const found = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm').exec(tokens)
   if (found?.[1] === undefined) throw new Error(`no rule for ${selector}`)
   return found[1]
 }
@@ -123,5 +123,34 @@ describe('native controls draw in the system colours', () => {
     expect(declarations).toContain('height: 20px')
     expect(declarations).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0/)
     expect(tokens).toMatch(/@media \(max-width: 640px\)[\s\S]*::-webkit-search-cancel-button \{\s*width: 28px/)
+  })
+})
+
+describe('whole-row targets (enc-rows-linked)', () => {
+  it('anchors the row so the link cover can fill it, and gives it a pointer', () => {
+    expect(tokens).toMatch(/table\.enc-rows-linked tbody tr \{[^}]*position: relative[^}]*cursor: pointer/)
+  })
+
+  it('fills the row with the hover grey on a desktop pointer only, never on a phone card', () => {
+    expect(tokens).toMatch(/@media \(hover: hover\) and \(min-width: 641px\) \{\s*table\.enc-rows-linked tbody tr:hover \{\s*background: var\(--enc-hover\)/)
+    expect(tokens.match(/enc-rows-linked tbody tr:hover/g)).toHaveLength(1)
+  })
+
+  it('covers the row with the link overlay, so a click anywhere opens it', () => {
+    expect(rule('.enc-row-link::after')).toMatch(/content: ''[\s\S]*position: absolute[\s\S]*inset: 0/)
+  })
+
+  it('lifts every other control of the row above the cover', () => {
+    const lifted = rule('table.enc-rows-linked tbody tr :is(a, button, input, select, label):not(.enc-row-link)')
+    expect(lifted).toContain('position: relative')
+    expect(lifted).toContain('z-index: 1')
+  })
+
+  it('draws the focus ring around the whole row, not the link text', () => {
+    expect(rule('.enc-row-link:focus-visible')).toContain('outline: none')
+    const ring = rule('.enc-row-link:focus-visible::after')
+    expect(ring).toContain('outline: 2px solid var(--enc-accent)')
+    expect(ring).toContain('outline-offset: -2px')
+    expect(ring).toContain('border-radius: var(--enc-radius-card)')
   })
 })

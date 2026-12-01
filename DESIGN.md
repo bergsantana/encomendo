@@ -274,6 +274,9 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 ### Action menu
 - A secondary button, "Mais ações", that opens a short list of the screen's other actions in a white panel (8 px corners, 1 px Chalk Line border, the floating-layer shadow) on desktop, and in the page flow on a phone. It closes with Escape, a click outside or a choice. One primary button per screen stays visible beside it; the rest of the actions live here.
 
+### Rows
+- A list row that opens one record is clickable all over: the pointer fills it with Hover Grey on desktop, and keyboard focus draws the yellow ring around the whole row. Its other controls keep their own targets. A verb shown in a row (such as "Resolver" on Hoje) is drawn as an outlined secondary button inside the row's link, so the most urgent thing on the screen reads as something to press.
+
 ### Chips
 - 1 px Worn Steel border, 4 px corners, white fill, 600 text, control height.
 

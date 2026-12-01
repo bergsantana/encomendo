@@ -248,17 +248,28 @@ const hidden = computed(() => rows.value.length - visibleRows)
   align-items: center;
   gap: var(--enc-space-2);
 }
-/* The row's one verb: quiet until the row is under the pointer or has focus. */
+/* The row's one verb draws as a secondary button; the whole row is the link, so it stays a span (aria-hidden, no nested control). */
 .verb {
+  display: inline-flex;
   flex: none;
-  color: var(--enc-ink-secondary);
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--enc-space-3);
+  border: 1px solid var(--enc-secondary-border);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  color: var(--enc-ink);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  transition: background-color var(--enc-duration) var(--enc-ease);
 }
 .entry:hover .verb,
 .entry:focus-visible .verb {
-  color: var(--enc-ink);
+  background: var(--enc-hover);
+}
+.entry:active .verb {
+  background: var(--enc-pressed);
 }
 .restock {
   display: inline-flex;
@@ -287,6 +298,9 @@ const hidden = computed(() => rows.value.length - visibleRows)
   .text {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .verb {
+    height: var(--enc-control-height);
   }
 }
 </style>

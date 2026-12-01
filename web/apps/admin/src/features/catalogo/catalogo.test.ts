@@ -151,6 +151,19 @@ describe('the Itens table', () => {
     }
   })
 
+  it('makes the whole Itens row the click target through the name, and leaves "No portal" a switch of its own', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openCatalog()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    const row = wrapper.get('tbody tr')
+    expect(row.findAll('.enc-row-link')).toHaveLength(1)
+    expect(row.get('th button').classes()).toContain('enc-row-link')
+    const toggle = row.get('[role=switch]')
+    expect((toggle.element as HTMLInputElement).type).toBe('checkbox')
+    expect(toggle.classes()).not.toContain('enc-row-link')
+  })
+
   it('shows Custo and Margem to the owner, because the API sent them', async () => {
     signedInAs('owner', writer)
     serve({ items: [summary(ownerCosts), summary({ id: 'x2', name: 'Sem custo', cost: null, margin: null })] })

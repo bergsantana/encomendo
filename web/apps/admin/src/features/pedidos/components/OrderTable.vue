@@ -23,7 +23,7 @@ defineProps<{
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside">
+  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
     <caption class="enc-visually-hidden">
       Pedidos da loja
     </caption>
@@ -65,7 +65,7 @@ defineProps<{
           class="enc-cards__title"
         >
           <RouterLink
-            class="code"
+            class="code enc-row-link"
             :to="{ name: 'order', params: { orderId: order.id } }"
           >
             {{ order.number }}

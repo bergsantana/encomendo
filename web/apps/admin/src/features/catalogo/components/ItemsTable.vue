@@ -44,7 +44,7 @@ function margin(item: ItemSummary): string {
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside">
+  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
     <caption class="enc-visually-hidden">
       Itens do catálogo
     </caption>
@@ -101,7 +101,7 @@ function margin(item: ItemSummary): string {
         >
           <button
             type="button"
-            class="name"
+            class="name enc-row-link"
             @click="emit('edit', item)"
           >
             {{ item.name }}

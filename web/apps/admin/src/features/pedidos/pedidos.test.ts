@@ -325,6 +325,14 @@ describe('the order list', () => {
     expect(router.currentRoute.value.params.orderId).toBe(waiting.id)
   })
 
+  it('makes the whole row the click target: the number link carries the cover, the table opts in', async () => {
+    const { wrapper } = await openPedidos()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    for (const row of wrapper.findAll('tbody tr')) expect(row.findAll('a.enc-row-link')).toHaveLength(1)
+    expect(link(wrapper, 'P-0231').classes()).toContain('enc-row-link')
+  })
+
   it("shows labels from the order's workflow for two different workflows", async () => {
     const { wrapper } = await openPedidos()
 

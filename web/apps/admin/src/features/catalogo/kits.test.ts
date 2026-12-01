@@ -174,6 +174,19 @@ describe('the Kits table', () => {
     expect(row.get('[role=switch]').attributes('aria-label')).toBe('Mostrar Kit Scrambler CB 500X na página da loja')
   })
 
+  it('makes the whole Kits row the click target through the name, and leaves "No portal" a switch of its own', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openKits()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    const row = wrapper.get('tbody tr')
+    expect(row.findAll('.enc-row-link')).toHaveLength(1)
+    expect(row.get('th button').classes()).toContain('enc-row-link')
+    const toggle = row.get('[role=switch]')
+    expect((toggle.element as HTMLInputElement).type).toBe('checkbox')
+    expect(toggle.classes()).not.toContain('enc-row-link')
+  })
+
   it('makes each Kits row a compact phone row: name as title, "No portal" beside it, the rest inline', async () => {
     signedInAs('owner', writer)
     serve({ kits: [kitSummary({ ...ownerCosts })] })

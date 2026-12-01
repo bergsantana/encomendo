@@ -245,7 +245,9 @@ describe('Itens', () => {
       'Entrada de Camiseta Tamanho: G',
       'Mais ações de Camiseta Tamanho: G',
     ])
-    expect(button(g, 'Entrada').classes()).toContain('enc-button--secondary')
+    // A quiet button with a plus, so it does not read as a second copy of the toolbar's "Entrada".
+    expect(button(g, 'Entrada').classes()).toContain('enc-button--quiet')
+    expect(button(g, 'Entrada').find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 
   it('holds Ajustar, Movimentos, Estoque mínimo and Repor estoque, as quiet buttons, in the row menu', async () => {

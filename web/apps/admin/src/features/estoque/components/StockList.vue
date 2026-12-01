@@ -9,7 +9,7 @@
  * "Movimentos" only. On the phone every row is a compact card (enc-cards--rows).
  */
 import type { StockItem } from '@encomendo/api'
-import { ActionMenu, BaseButton } from '@encomendo/ui'
+import { ActionMenu, BaseButton, IconPlus } from '@encomendo/ui'
 
 import { choicesText } from '../labels'
 import LowStockBadge from './LowStockBadge.vue'
@@ -98,9 +98,14 @@ const emit = defineEmits<{
         <td class="enc-cards__actions">
           <template v-if="canAdjust">
             <BaseButton
+              variant="quiet"
               :aria-label="`Entrada de ${item.name} ${choicesText(item.choices)}`.trim()"
               @click="emit('entry', item)"
             >
+              <IconPlus
+                :size="18"
+                aria-hidden="true"
+              />
               Entrada
             </BaseButton>
             <ActionMenu

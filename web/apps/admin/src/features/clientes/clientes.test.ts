@@ -778,6 +778,14 @@ describe('the phone layout', () => {
     expect(wrapper.findAll('tbody tr')[0]?.find('th a').text()).toBe('João Pereira')
   })
 
+  it('makes the whole row the click target through the name link', async () => {
+    const { wrapper } = await openClientes()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    for (const row of wrapper.findAll('tbody tr')) expect(row.findAll('.enc-row-link')).toHaveLength(1)
+    expect(wrapper.get('tbody th a').classes()).toContain('enc-row-link')
+  })
+
   it('makes each row compact: the name is the title, the rest runs inline', async () => {
     const { wrapper } = await openClientes()
 

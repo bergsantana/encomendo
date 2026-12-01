@@ -33,7 +33,7 @@ function margin(kit: KitSummary): string {
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside">
+  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
     <caption class="enc-visually-hidden">
       Kits do catálogo
     </caption>
@@ -86,7 +86,7 @@ function margin(kit: KitSummary): string {
         >
           <button
             type="button"
-            class="name"
+            class="name enc-row-link"
             @click="emit('edit', kit)"
           >
             {{ kit.name }}

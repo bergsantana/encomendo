@@ -28,7 +28,7 @@ defineProps<{
     </p>
     <table
       v-else
-      class="enc-cards enc-cards--rows enc-cards--aside"
+      class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked"
     >
       <caption class="enc-visually-hidden">
         Próximas entregas
@@ -62,7 +62,7 @@ defineProps<{
             class="enc-cards__title"
           >
             <RouterLink
-              class="number enc-code"
+              class="number enc-code enc-row-link"
               :to="{ name: 'order', params: { orderId: order.id } }"
             >
               {{ order.number }}

@@ -147,6 +147,14 @@ describe('Hoje', () => {
     expect(rows[0]?.find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 
+  it('makes the whole next-delivery row the click target through its order number', async () => {
+    const { wrapper } = await openHoje({ ...busyDay, needsYou: [], upcoming: [montagem, pronta] })
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    for (const row of wrapper.findAll('tbody tr')) expect(row.findAll('a.enc-row-link')).toHaveLength(1)
+    expect(wrapper.get('tbody th a').classes()).toContain('enc-row-link')
+  })
+
   it('makes each next delivery a compact row on the phone: number and status on line one, the customer under it', async () => {
     const { wrapper } = await openHoje({ ...busyDay, needsYou: [], upcoming: [montagem, pronta] })
 
@@ -194,7 +202,12 @@ describe('Hoje', () => {
 
     const verbs = wrapper.findAll('a.entry .verb')
     expect(verbs.map((verb) => verb.text())).toEqual(['Resolver', 'Resolver', 'Abrir pedido', 'Abrir pedido', 'Abrir pedido'])
-    for (const verb of verbs) expect(verb.attributes('aria-hidden')).toBe('true')
+    for (const verb of verbs) {
+      expect(verb.attributes('aria-hidden')).toBe('true')
+      // A span inside the row's one link, drawn as a button: nothing interactive nests in it.
+      expect(verb.element.tagName).toBe('SPAN')
+      expect(verb.findAll('a, button')).toHaveLength(0)
+    }
     expect(wrapper.findAll('a.entry .what').map((what) => plain(what.text()))[0]).toBe('Atrasada Banco de couro Scrambler está atrasado.')
   })
 
