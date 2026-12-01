@@ -443,6 +443,20 @@ describe('"Itens"', () => {
     expect(row).toContain('05/12/2026')
   })
 
+  it('is a compact card on the phone: name as title, situation as a line, origin, expected date and cost inline, the buttons last', async () => {
+    const { wrapper } = await openOrder(asOwner())
+
+    const table = wrapper.get('.items table')
+    expect(table.classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows']))
+    const row = table.get('tbody tr')
+    expect(row.get('th').classes()).toContain('enc-cards__title')
+    const kindOf = (label: string) => row.get(`td[data-label="${label}"]`).classes()
+    expect(kindOf('Situação')).toContain('enc-cards__line')
+    for (const label of ['Origem', 'Previsto', 'Custo']) expect(kindOf(label), label).toContain('enc-cards__meta')
+    const cells = row.findAll('td')
+    expect(cells[cells.length - 1]?.classes()).toContain('enc-cards__actions')
+  })
+
   it('names the situation by the sourcing mode: Recebida and Instalada, Pronto and Instalado', async () => {
     const received = item({ id: 'a', name: 'Banco', status: 'received', nextMoves: ['installed'] })
     const inHouse = item({ id: 'b', name: 'Painel', sourcingMode: 'in_house', status: 'ready', nextMoves: ['installed'] })
@@ -812,6 +826,20 @@ describe('"Pagamentos"', () => {
     expect(row).toContain('Pix')
     expect(row).toContain('R$ 649,95')
     expect(row).toContain('Ana Souza')
+  })
+
+  it('is a compact card on the phone: type and amount on the first line, date, method and author inline, "Anular" last', async () => {
+    const { wrapper } = await openOrder(asOwner('aguardando_sinal', paid()))
+
+    const table = wrapper.get('.payments table')
+    expect(table.classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows', 'enc-cards--aside']))
+    const row = table.get('tbody tr')
+    expect(row.get('td[data-label="Tipo"]').classes()).toContain('enc-cards__title')
+    expect(row.get('td[data-label="Valor"]').classes()).toContain('enc-cards__aside')
+    for (const label of ['Data', 'Forma', 'Registrado por']) expect(row.get(`td[data-label="${label}"]`).classes(), label).toContain('enc-cards__meta')
+    const actions = row.findAll('td')[5]
+    expect(actions?.classes()).toContain('enc-cards__actions')
+    expect(actions?.findAll('button').map((b) => [b.text(), plain(b.attributes('aria-label') ?? '')])).toEqual([['Anular', 'Anular o pagamento de R$ 649,95']])
   })
 
   it('shows "Valor a devolver" when the API says there is one', async () => {

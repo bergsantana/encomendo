@@ -83,7 +83,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
 
     <table
       v-if="order.payments.length > 0"
-      class="enc-cards"
+      class="enc-cards enc-cards--rows enc-cards--aside"
     >
       <caption class="enc-visually-hidden">
         Pagamentos do pedido
@@ -119,10 +119,16 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           :key="payment.id"
           :data-voided="payment.voided ? 'true' : 'false'"
         >
-          <td data-label="Data">
+          <td
+            class="enc-cards__meta"
+            data-label="Data"
+          >
             {{ formatDate(payment.recordedAt, timeZone) }}
           </td>
-          <td data-label="Tipo">
+          <td
+            class="kind enc-cards__title"
+            data-label="Tipo"
+          >
             {{ paymentKindLabel(payment.kind) }}
             <span
               v-if="payment.voided"
@@ -132,16 +138,22 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
               class="reason"
             >: {{ payment.voided.reason }}</span></span>
           </td>
-          <td data-label="Forma">
+          <td
+            class="enc-cards__meta"
+            data-label="Forma"
+          >
             {{ paymentMethodLabel(payment.method) }}
           </td>
           <td
-            class="number enc-number"
+            class="number enc-number enc-cards__aside"
             data-label="Valor"
           >
             {{ money(payment.amount) }}
           </td>
-          <td data-label="Registrado por">
+          <td
+            class="enc-cards__meta"
+            data-label="Registrado por"
+          >
             {{ payment.recordedBy.name }}
           </td>
           <td class="enc-cards__actions">
@@ -243,6 +255,29 @@ tr[data-voided='true'] .number {
   }
   .number {
     text-align: left;
+  }
+  /* Compact payment cards: "Tipo" (with "Anulado") is the title, "Valor" sits beside it, so neither needs a caption on screen. */
+  table.enc-cards--rows tbody td.kind[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.enc-cards--rows tbody td.kind {
+    font-weight: 600;
+  }
+  /* A zero-height full-width item between "Valor" (order 2) and the meta cells (order 4) breaks the line, so date, method and author never climb beside the amount. */
+  table.enc-cards--rows tbody tr::after {
+    content: '';
+    order: 3;
+    flex: 0 0 100%;
+    height: 0;
+    margin-top: -4px;
+  }
+  table.enc-cards--rows tbody td.enc-cards__actions:empty {
+    display: none;
   }
   .buttons {
     flex-direction: column;

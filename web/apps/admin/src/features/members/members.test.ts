@@ -346,6 +346,19 @@ describe('invitations', () => {
     expect(invited.text()).toContain('02/12/2026')
   })
 
+  it('keeps the invite form after the list, as the right column of the wide layout', async () => {
+    team()
+
+    const { wrapper } = await openTeam('carla@example.com')
+
+    // The wide layout puts the form beside the list with CSS; the DOM order does not move.
+    const page = wrapper.get('section.members').element
+    const children = Array.from(page.children)
+    const form = wrapper.get('form.members-invite').element
+    expect(form.querySelector('h2')?.textContent?.trim()).toBe('Convidar para a equipe')
+    expect(children.indexOf(wrapper.get('table').element)).toBeLessThan(children.indexOf(form))
+  })
+
   it('invites by email with a role, and lists the invitation', async () => {
     team([ana, bruno], [])
     let body: unknown

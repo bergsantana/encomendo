@@ -11,7 +11,7 @@
  * at workshop sizes: the main move is a 64 px target.
  */
 import type { ProductionJob } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, IconUserMinus, IconUserPlus } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -130,34 +130,62 @@ const canDrop = computed(() => props.canWrite && !props.canAssign && open.value 
 
       <BaseButton
         v-if="canAssign"
+        class="assign"
+        variant="quiet"
         :disabled="busy"
         :aria-label="`Escolher responsável: ${job.name}`"
         @click="emit('choose')"
       >
+        <IconUserPlus
+          :size="18"
+          stroke-width="2"
+          aria-hidden="true"
+        />
         Escolher responsável
       </BaseButton>
       <BaseButton
         v-if="canAssign && assignee"
+        class="assign"
+        variant="quiet"
         :disabled="busy"
         :aria-label="`Tirar responsável: ${job.name}`"
         @click="emit('unassign')"
       >
+        <IconUserMinus
+          :size="18"
+          stroke-width="2"
+          aria-hidden="true"
+        />
         Tirar responsável
       </BaseButton>
       <BaseButton
         v-if="canTake"
+        class="assign"
+        variant="quiet"
         :disabled="busy"
         :aria-label="`Pegar: ${job.name}`"
         @click="emit('take')"
       >
+        <IconUserPlus
+          :size="18"
+          stroke-width="2"
+          aria-hidden="true"
+        />
         Pegar
       </BaseButton>
       <BaseButton
         v-if="canDrop"
+        class="assign"
+        variant="quiet"
         :disabled="busy"
         :aria-label="`Largar: ${job.name}`"
         @click="emit('drop')"
       >
+        <IconUserMinus
+          :size="18"
+          stroke-width="2"
+          aria-hidden="true"
+        />
         Largar
       </BaseButton>
     </div>
@@ -201,6 +229,15 @@ h3 {
   min-height: var(--enc-control-height);
   padding-block: 8px;
   white-space: normal;
+}
+/*
+ * The assignment controls are quiet: the card's next step is the main move.
+ * They keep the control height and shrink to their content; the offset is the
+ * card's own padding, so the hover fill stays inside the border.
+ */
+.actions .enc-button.assign {
+  align-self: flex-start;
+  margin-left: -12px;
 }
 /* The main move is the card's one 64 px target; it is not the screen's primary button. */
 .actions .enc-button.main {

@@ -276,6 +276,24 @@ describe('the card actions', () => {
     expect(buttonsOf(card(wrapper, 'Banco'))).toEqual([])
   })
 
+  it('keeps the main move as the card\'s next step and makes the assignment controls quiet, with an icon', async () => {
+    use()
+    const { wrapper } = await openProducao()
+
+    const queued = card(wrapper, 'Mesa de jantar')
+    expect(queued.get('button.main').classes()).toContain('enc-button--secondary')
+    const choose = action(wrapper, 'Escolher responsável', 'Mesa de jantar')
+    expect(choose.classes()).toContain('enc-button--quiet')
+    expect(choose.get('svg').attributes('aria-hidden')).toBe('true')
+    const withAssignee = action(wrapper, 'Tirar responsável', 'Cadeira')
+    expect(withAssignee.classes()).toContain('enc-button--quiet')
+    expect(withAssignee.get('svg').attributes('aria-hidden')).toBe('true')
+    // The other moves keep their weight, and nothing on the card is the screen's primary.
+    expect(action(wrapper, 'Com defeito', 'Estante').classes()).toContain('enc-button--secondary')
+    expect(action(wrapper, 'Voltar para Corte', 'Estante').classes()).toContain('enc-button--secondary')
+    expect(wrapper.findAll('article .enc-button--primary')).toHaveLength(0)
+  })
+
   it('follows a store\'s own stage list, three stages and different names', async () => {
     const [primeira, segunda, terceira] = [
       { id: '0190f3c4-5e1a-7b2c-8d3e-00000000a001', name: 'Lixa' },
@@ -547,6 +565,7 @@ describe('the responsável', () => {
 
     expect(buttonsOf(card(wrapper, 'Mesa de jantar'))).toEqual(['Iniciar', 'Pegar'])
     expect(buttonsOf(card(wrapper, 'Mesa de jantar'))).not.toContain('Escolher responsável')
+    expect(action(wrapper, 'Pegar', 'Mesa de jantar').classes()).toContain('enc-button--quiet')
     await press(wrapper, 'Pegar', 'Mesa de jantar')
 
     expect(kit.seen.moves).toEqual([{ route: 'take', id: mesa.orderItemId, body: { version: 0 } }])
@@ -561,6 +580,7 @@ describe('the responsável', () => {
     const { wrapper } = await openProducao('/producao', 'Cadeira')
 
     expect(buttonsOf(card(wrapper, 'Cadeira'))).toContain('Largar')
+    expect(action(wrapper, 'Largar', 'Cadeira').classes()).toContain('enc-button--quiet')
     expect(buttonsOf(card(wrapper, 'Estante'))).not.toContain('Largar')
     expect(buttonsOf(card(wrapper, 'Estante'))).not.toContain('Pegar')
     await press(wrapper, 'Largar', 'Cadeira')

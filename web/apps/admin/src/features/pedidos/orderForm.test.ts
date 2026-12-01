@@ -147,6 +147,22 @@ describe('the route', () => {
     for (const heading of ['Cliente', 'Itens', 'Resumo']) expect(wrapper.findAll('h2').map((h) => h.text())).toContain(heading)
     expect(wrapper.findAll('form button').map((b) => b.text())).toEqual(expect.arrayContaining(['Adicionar kit', 'Adicionar item', 'Salvar rascunho', 'Salvar e enviar ao cliente', 'Cancelar']))
   })
+
+  it('keeps "Resumo" after the fields and before the buttons, as the right column of the wide layout', async () => {
+    serve()
+
+    const { wrapper } = await openForm()
+
+    // The wide layout puts it in a sticky right column with CSS; the DOM order (the keyboard and screen-reader order) does not move.
+    const form = wrapper.get('form').element
+    const children = Array.from(form.children)
+    const summary = wrapper.get('form > .summary').element
+    expect(summary.classList.contains('form-summary')).toBe(true)
+    const fields = wrapper.get('form .lines').element
+    const actions = wrapper.get('form .actions').element
+    expect(children.indexOf(fields)).toBeLessThan(children.indexOf(summary))
+    expect(children.indexOf(summary)).toBeLessThan(children.indexOf(actions))
+  })
 })
 
 describe('the customer', () => {
