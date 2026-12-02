@@ -3065,6 +3065,8 @@ export interface paths {
         /**
          * What the store page shows, for the builder's preview.
          * @description Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+         *     Item and kit photos in `catalog` are signed read URLs (short-lived, like the admin catalog's photo `url`), not the store page's
+         *     `/api/v1/store/photos/{id}` paths, which only work on a store host. A photo that is not on the published store page is left out.
          */
         get: operations["previewStorefront"];
         put?: never;
