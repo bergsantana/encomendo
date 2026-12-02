@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * FornecedoresTab is Compras, "Fornecedores": the store's suppliers, "Buscar
- * fornecedor" and "Novo fornecedor". A supplier's name opens its drawer. On
- * the phone each is a card. Reading is for anyone who reads the catalog;
+ * fornecedor" and "Novo fornecedor". A supplier's name opens its drawer, and
+ * so does a click anywhere on its row. On the phone each is a compact card
+ * (enc-cards--rows): the name, then the WhatsApp inline. Reading is for anyone who reads the catalog;
  * "Novo fornecedor" needs `catalog:write`.
  */
 import type { Supplier } from '@encomendo/api'
@@ -91,7 +92,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
     <table
       v-if="suppliers.length > 0"
-      class="enc-cards"
+      class="enc-cards enc-cards--rows enc-rows-linked"
     >
       <caption class="enc-visually-hidden">
         Fornecedores da loja
@@ -111,16 +112,22 @@ onBeforeUnmount(() => clearTimeout(timer))
           v-for="supplier in suppliers"
           :key="supplier.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <button
               type="button"
-              class="name"
+              class="name enc-row-link"
               @click="emit('open', supplier)"
             >
               {{ supplier.name }}
             </button>
           </th>
-          <td data-label="WhatsApp">
+          <td
+            data-label="WhatsApp"
+            class="enc-cards__meta"
+          >
             {{ formatWhatsapp(supplier.whatsappPhone) }}
           </td>
         </tr>
@@ -222,7 +229,7 @@ tbody th {
   cursor: pointer;
 }
 
-/* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target. */
+/* Phone: the compact rows of enc-cards--rows (tokens.css); the name is the title and a 48 px target. */
 @media (max-width: 640px) {
   .name {
     display: flex;

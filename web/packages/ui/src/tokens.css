@@ -83,24 +83,39 @@
 }
 
 /*
- * Workshop sizes (Receber itens): 18 px text, 56 px targets and a 64 px main
- * action, for hands that are dirty or gloved. A scoped tier, not a density
- * of the page: put `enc-workshop` on the root of the one screen that needs it.
- * It sits below `enc-density-admin` and the phone breakpoint, so it holds at
- * every width. `font-size` is set as well, because body text is already
- * resolved from the admin density by the time it reaches this element.
+ * Workshop sizes (Receber itens, Estoque "Contagem", Produção): 18 px text,
+ * 56 px targets and a 64 px main action, for hands that are dirty or gloved.
+ * A scoped tier, not a density of the page: put `enc-workshop` on the root of
+ * the one screen that needs it. Dirty hands use a phone or a tablet; a desktop
+ * monitor uses the admin sizes, so the tier holds at max-width 1023 px only.
+ * It sits below `enc-density-admin`, and `font-size` is set as well, because
+ * body text is already resolved from the admin density by the time it
+ * reaches this element.
  */
-.enc-workshop {
-  /* The title and the section headings keep a clear step over the 18 px text, phone included. */
-  --enc-text-page: 28px;
-  --enc-text-section: 22px;
-  --enc-body-size: 18px;
-  --enc-control-height: 56px;
-  --enc-primary-height: 64px;
-  font-size: 18px;
+@media (max-width: 1023px) {
+  .enc-workshop {
+    /* The title and the section headings keep a clear step over the 18 px text. */
+    --enc-text-page: 28px;
+    --enc-text-section: 22px;
+    --enc-body-size: 18px;
+    --enc-control-height: 56px;
+    --enc-primary-height: 64px;
+    font-size: 18px;
+  }
+  .enc-workshop .enc-button.enc-button--primary {
+    height: var(--enc-primary-height);
+  }
 }
-.enc-workshop .enc-button.enc-button--primary {
-  height: var(--enc-primary-height);
+/*
+ * The one workshop size that stays on a desktop: "Tudo certo" / "Com defeito"
+ * on Receber itens, where tapping the wrong one is costly. 48 px, bold, side
+ * by side. Below 1024 px the tier's 56 px control height already applies.
+ */
+@media (min-width: 1024px) {
+  .enc-workshop .enc-button.enc-check-pair {
+    height: 48px;
+    font-weight: 600;
+  }
 }
 
 body {

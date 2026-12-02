@@ -141,6 +141,16 @@ test.describe('Compras against the real stack', () => {
     await expect(page.getByText('Marque Tudo certo ou Com defeito em ao menos um item.')).toBeVisible()
     const save = page.getByRole('button', { name: 'Salvar recebimento' })
     await expect(save).toBeDisabled()
+    // Desktop: the screen uses the admin sizes, except the big pair, 48 px and bold (the workshop tier is for phone and tablet).
+    const pair = await Promise.all(
+      [`Tudo certo: ${bought.item}`, `Com defeito: ${bought.item}`].map((name) =>
+        page.getByRole('button', { name }).evaluate((node) => ({ height: node.getBoundingClientRect().height, weight: getComputedStyle(node).fontWeight, top: node.getBoundingClientRect().top })),
+      ),
+    )
+    expect(pair.map((button) => button.height), 'Tudo certo / Com defeito are 48 px tall on a desktop').toEqual([48, 48])
+    expect(pair.map((button) => button.weight)).toEqual(['600', '600'])
+    expect(pair[0]?.top, 'side by side').toBe(pair[1]?.top)
+    expect((await save.evaluate((node) => node.getBoundingClientRect().height)), 'Salvar recebimento uses the admin control height').toBe(32)
     await page.getByRole('button', { name: `Com defeito: ${bought.item}` }).click()
     // A defect needs its note.
     await save.click()

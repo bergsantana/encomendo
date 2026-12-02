@@ -100,7 +100,7 @@ async function revoke(invitation: Invitation): Promise<void> {
 
     <table
       v-if="members.length > 0"
-      class="enc-cards"
+      class="enc-cards enc-cards--rows"
     >
       <thead>
         <tr>

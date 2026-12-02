@@ -7,11 +7,13 @@
  *
  * On phones (640 px and narrower, see responsive.ts) both variants become a
  * full-screen sheet: no backdrop to tap, and no Escape key on a phone, so
- * the slot must always carry its own "Fechar" or "Cancelar" button.
+ * the slot must always carry its own "Fechar" or "Cancelar" button, and
+ * the bottom navigation bar is hidden while it is mounted (sheetOpen.ts).
  */
 import { nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue'
 
 import { trapTab } from '../focusTrap'
+import { useHoldSheet } from '../sheetOpen'
 
 withDefaults(
   defineProps<{
@@ -23,6 +25,9 @@ withDefaults(
 )
 
 const emit = defineEmits<{ close: [] }>()
+
+// Tells the admin's bottom navigation bar that a sheet covers the screen, so it steps aside while this is mounted.
+useHoldSheet(true)
 
 const titleId = useId()
 const surface = useTemplateRef<HTMLElement>('surface')

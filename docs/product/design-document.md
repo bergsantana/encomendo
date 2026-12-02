@@ -577,7 +577,7 @@ Hoje · Pedidos · Compras · Catálogo · Clientes · Financeiro · Equipe · C
 - **Enviadas:** filter "Abertos" / "Todos".
   - Table "Pedido de compra", "Fornecedor", "Enviado em", "Prazo do fornecedor" ("Sem prazo" when there is none), "Recebidos" ("{a} de {b}"), "Situação" ("Enviado", "Em trânsito", "Recebido", "Desfeito").
   - On the phone each is a card with the same lines. Empty: "Nenhum pedido de compra ainda." "Carregar mais".
-- **Avisar o fornecedor**, above the tabs when there are any: "{n} itens já enviados não são mais necessários." Each shows "C-0012 · {fornecedor}", "{qtd}× {item}", and why: "O pedido P-0231 foi cancelado." or "{item} saiu do pedido P-0231."
+- **Avisar o fornecedor**, above the tabs "A comprar" and "Enviadas" when there are any (not above "Receber itens" or "Fornecedores"): "{n} itens já enviados não são mais necessários." Each shows "C-0012 · {fornecedor}", "{qtd}× {item}", and why: "O pedido P-0231 foi cancelado." or "{item} saiu do pedido P-0231."
   - A third reason, when the item's quantity or choices changed after it was sent: "{item} mudou no pedido P-0231." One notice reads "1 item já enviado não é mais necessário."
   - Buttons "Avisar pelo WhatsApp" and "Marcar como resolvido". After it: "Resolvido. A linha foi cancelada."
 
@@ -1000,7 +1000,7 @@ Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8
 | Entregue | #E5EBE7 | #36423A |
 
 - **Type:** IBM Plex Sans (Condensed for dense tables), IBM Plex Mono for codes such as P-0231. Icons: Tabler outline.
-- **Sizes:** web app 14 px body, 13 px tables, 32 px controls; client portal 16–17 px body, 48 px controls; workshop phone 18 px body, 56 px targets, 64 px primary action.
+- **Sizes:** web app 14 px body, 13 px tables, 32 px controls; client portal 16–17 px body, 48 px controls; workshop phone and tablet (1023 px and narrower) 18 px body, 56 px targets, 64 px primary action; on a desktop monitor the workshop screens use the web app sizes, and "Tudo certo" / "Com defeito" stays large. On a phone the web app also has a bottom bar with Hoje, Pedidos, Compras and "Mais" (ADR 0035).
 - **Logo direction:** yellow rounded square with a package-and-check icon, then "Encomendo" in bold ink.
 - **Avoid:** gradients, glass effects, purple AI look, emoji, stock photos, donut charts.
 

@@ -831,6 +831,17 @@ describe('workshop sizes', () => {
     expect(primaries.map((b) => b.text())).toEqual(['Salvar recebimento'])
   })
 
+  it('marks the Tudo certo / Com defeito pair, the one workshop size that stays large on a desktop', async () => {
+    use()
+    const { wrapper } = await openReceber()
+
+    const pair = wrapper.findAll('button.enc-check-pair')
+    expect(pair.length).toBeGreaterThan(0)
+    for (const button of pair) expect(button.attributes('aria-label')).toMatch(/^(Tudo certo|Com defeito|Guardar no estoque): /)
+    expect(wrapper.findAll('button[aria-label^="Tudo certo: "]').length).toBe(wrapper.findAll('button[aria-label^="Tudo certo: "].enc-check-pair').length)
+    expect(wrapper.findAll('button[aria-label^="Com defeito: "]').length).toBe(wrapper.findAll('button[aria-label^="Com defeito: "].enc-check-pair').length)
+  })
+
   it('keeps the tier when the tab shows the screen inside Compras', async () => {
     signedInAs('admin', buyer)
     use()

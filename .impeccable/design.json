@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-01T23:17:18.634Z",
+  "generatedAt": "2026-12-02T00:47:23.308Z",
   "title": "Design System: Encomendo",
   "extensions": {
     "colorMeta": {
@@ -408,7 +408,7 @@
   ],
   "narrative": {
     "northStar": "The Well-Kept Workshop",
-    "overview": "The system is a tidy bench: graphite tools laid out on a warm grey ground, every one with a job. The words are the product's own (P-0231, C-0012, \"Pode atrasar\", \"Tudo certo\") and the surfaces stay out of their way. Calm, plain and trustworthy. Nothing decorates; a thing is on the bench because it is used. The name and the intent come from the shared tokens file, which describes the system as \"calm, a well-kept workshop: graphite does actions, color only means status\".\n\nOne system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque \"Contagem\", Produção) enlarges everything for dirty hands: 18 px text, 56 px controls, a 64 px primary button.\n\nThe following rejections are confirmed by the project's own rules: gradients, glass effects, emoji, stock photos and donut charts.",
+    "overview": "The system is a tidy bench: graphite tools laid out on a warm grey ground, every one with a job. The words are the product's own (P-0231, C-0012, \"Pode atrasar\", \"Tudo certo\") and the surfaces stay out of their way. Calm, plain and trustworthy. Nothing decorates; a thing is on the bench because it is used. The name and the intent come from the shared tokens file, which describes the system as \"calm, a well-kept workshop: graphite does actions, color only means status\".\n\nOne system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque \"Contagem\", Produção) enlarges everything for dirty hands on a phone or tablet (1023 px and narrower): 18 px text, 56 px controls, a 64 px primary button. On a desktop monitor those screens use the admin sizes, and only \"Tudo certo\" / \"Com defeito\" stays large.\n\nThe following rejections are confirmed by the project's own rules: gradients, glass effects, emoji, stock photos and donut charts.",
     "keyCharacteristics": [
       "Flat, hairline-bordered surfaces on a warm grey ground; depth only where a layer really floats.",
       "One graphite primary action per screen; everything else is an outlined secondary.",

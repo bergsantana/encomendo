@@ -8,7 +8,7 @@
  * to Hoje.
  */
 import type { StockItem } from '@encomendo/api'
-import { PageHeader } from '@encomendo/ui'
+import { PageHeader, useHoldSheet } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -84,6 +84,9 @@ const tab = computed<EstoqueTab>({
   get: () => tabs.value.find((candidate) => candidate.id === route.query.tab)?.id ?? 'itens',
   set: (id) => void router.replace({ name: 'stock', query: id === 'itens' ? {} : { tab: id } }),
 })
+
+// Contagem has its own sticky save bar at the bottom, so the phone's bottom navigation bar steps aside while it shows.
+useHoldSheet(() => tab.value === 'contagem')
 
 // Every time a tab is shown it reads its own data again: another device may have changed the stock meanwhile.
 // Hoje's "Estoque baixo" opens Itens on that filter (`?filter=low`), and its "Repor estoque" also names the item (`?repor=`).

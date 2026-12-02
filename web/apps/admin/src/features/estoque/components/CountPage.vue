@@ -4,9 +4,9 @@
  * estoque" and the field "Contado". Only the rows with a difference ("+2",
  * "−1") become adjustments, and "Salvar contagem" saves them all or none. A
  * row that moved meanwhile, or was counted under what is reserved, says so
- * and keeps what was typed. It is built at workshop sizes: 18 px text, 56 px
- * targets and a 64 px main button (`enc-workshop`), the screen of a hand that
- * is counting shelves. Nothing is worked out beyond the difference shown.
+ * and keeps what was typed. It is built at workshop sizes on a phone or tablet: 18 px text, 56 px
+ * targets and a 64 px main button (`enc-workshop`, up to 1023 px), the screen
+ * of a hand that is counting shelves; a desktop uses the admin sizes. Nothing is worked out beyond the difference shown.
  */
 import type { StockItem } from '@encomendo/api'
 import { BaseButton, BaseInput } from '@encomendo/ui'

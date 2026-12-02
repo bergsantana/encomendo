@@ -8,7 +8,7 @@
  * responsável: the Dono and Admin "Escolher responsável" and "Tirar
  * responsável", a Funcionário "Pegar" and "Largar". Whoever cannot write sees
  * the card only. The dates, the alert and the assignee are the API's. Built
- * at workshop sizes: the main move is a 64 px target.
+ * at workshop sizes up to 1023 px: the main move is a 64 px target.
  */
 import type { ProductionJob } from '@encomendo/api'
 import { BaseButton, IconUserMinus, IconUserPlus } from '@encomendo/ui'
@@ -227,7 +227,7 @@ h3 {
 .actions .enc-button {
   height: auto;
   min-height: var(--enc-control-height);
-  padding-block: 8px;
+  padding-block: 4px;
   white-space: normal;
 }
 /*
@@ -239,9 +239,9 @@ h3 {
   align-self: flex-start;
   margin-left: -12px;
 }
-/* The main move is the card's one 64 px target; it is not the screen's primary button. */
+/* The main move is the card's one primary-height target (64 px in the workshop tier, the control height above 1023 px); it is not the screen's primary button. */
 .actions .enc-button.main {
-  min-height: var(--enc-primary-height, 48px);
+  min-height: var(--enc-primary-height, var(--enc-control-height));
 }
 
 /* Phone: the order link is a thumb target, not a line of text. */

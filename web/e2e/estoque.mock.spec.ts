@@ -108,6 +108,27 @@ test.describe('Estoque with the API mocked', () => {
     expect(mock.counts).toHaveLength(1)
   })
 
+  test('Contagem uses the admin sizes on a desktop: 14 px text, 32 px controls', async ({ page }) => {
+    await mockEstoque(page, 'admin')
+    await page.goto('/estoque?tab=contagem')
+
+    const count = page.locator('section.count')
+    await expect(count.getByText('Caneca branca')).toBeVisible()
+    await expect(count).toHaveClass(/enc-workshop/)
+    const mug = count.locator('li.row', { hasText: 'Caneca branca' })
+    await mug.getByLabel('Contado').fill('17')
+    const save = count.getByRole('button', { name: 'Salvar contagem (1 diferença)' })
+    for (const control of [mug.getByLabel('Contado'), count.getByLabel('Buscar item'), save]) {
+      const height = await control.evaluate((node) => node.getBoundingClientRect().height)
+      expect(height, 'control height in px').toBeLessThanOrEqual(40)
+    }
+    for (const text of [count.getByText('Conte o que está na prateleira.'), mug.getByText('Em estoque: 20'), save]) {
+      const px = await text.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))
+      expect(px, 'text size in px').toBe(14)
+    }
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '24px')
+  })
+
   test('a Funcionário only reads: Movimentos, and no Entrada, no actions, no Contagem', async ({ page }) => {
     await mockEstoque(page, 'staff')
     await page.goto('/estoque')

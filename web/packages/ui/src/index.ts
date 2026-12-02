@@ -10,6 +10,7 @@ export { default as PageToolbar } from './components/PageToolbar.vue'
 export { default as StatusBadge } from './components/StatusBadge.vue'
 export { default as SuspendedBadge } from './components/SuspendedBadge.vue'
 export { trapTab } from './focusTrap'
+export { useHoldSheet, useSheetOpen } from './sheetOpen'
 export { phoneMaxWidth, phoneQuery, useIsPhone, useMediaQuery } from './responsive'
 export { isPhase, phases, toneForPhase } from './phase'
 export type { Phase, StatusTone } from './phase'
@@ -20,3 +21,5 @@ export { IconArchive, IconArrowDown, IconArrowUp, IconArrowsExchange, IconBrandW
 export { IconCopy, IconUserMinus, IconUserPlus, IconWorldOff } from '@tabler/icons-vue'
 // Alert icons for "Pode atrasar" and "Atrasada" (AlertBadge in the admin's Pedidos).
 export { IconAlertTriangle, IconClockExclamation } from '@tabler/icons-vue'
+// Icons for the admin's bottom navigation bar on phones: Hoje, Pedidos, Compras and Mais.
+export { IconClipboardList, IconDots, IconHome2, IconShoppingCart } from '@tabler/icons-vue'

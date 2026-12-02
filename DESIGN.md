@@ -150,7 +150,7 @@ components:
 
 The system is a tidy bench: graphite tools laid out on a warm grey ground, every one with a job. The words are the product's own (P-0231, C-0012, "Pode atrasar", "Tudo certo") and the surfaces stay out of their way. Calm, plain and trustworthy. Nothing decorates; a thing is on the bench because it is used. The name and the intent come from the shared tokens file, which describes the system as "calm, a well-kept workshop: graphite does actions, color only means status".
 
-One system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque "Contagem", Produção) enlarges everything for dirty hands: 18 px text, 56 px controls, a 64 px primary button.
+One system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque "Contagem", Produção) enlarges everything for dirty hands on a phone or tablet (1023 px and narrower): 18 px text, 56 px controls, a 64 px primary button. On a desktop monitor those screens use the admin sizes, and only "Tudo certo" / "Com defeito" stays large.
 
 The following rejections are confirmed by the project's own rules: gradients, glass effects, emoji, stock photos and donut charts.
 
@@ -282,6 +282,7 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 
 ### Navigation
 - A white 220 px menu with a Chalk Line right edge: logo mark and name, the store name in Slate Text, the entries as text links (8 px by 10 px, 8 px corners), the account block at the bottom. The active entry has a Bench Ground fill, 600 weight and the 3 px yellow bar. On a phone it is a drawer from the left, 300 px at most, with a scrim.
+- **Bottom bar (phone):** a flat bar of Hoje, Pedidos, Compras and "Mais" (the drawer), a hairline on its top edge and no shadow. Each slot is at least 48 px tall: a 24 px outline icon over a 12 px word. The current slot has a 3 px Safety Yellow bar on its top edge and bold text. Slots follow the role and the store's features. It is not drawn on screens with their own sticky bottom bar or while a sheet is open.
 
 ### Dialogs and drawers
 - White, 8 px corners (drawers square), a header with a hairline, an 18 px title, scrolling body. Full-screen on a phone with the actions in a sticky footer.

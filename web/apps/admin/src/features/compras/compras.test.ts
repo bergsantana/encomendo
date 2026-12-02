@@ -551,6 +551,54 @@ describe('Avisar o fornecedor', () => {
     await waitFor(() => expect(wrapper.get('[role=alert]').text()).toBe('Esta linha já foi recebida ou cancelada. Recarregue para ver a situação atual.'))
   })
 
+  it.each([
+    ['/compras', 'A comprar'],
+    ['/compras?tab=enviadas', 'Enviadas'],
+  ])('shows on the tab %s (%s)', async (path) => {
+    use({ notices: [noticeFor(1)] })
+
+    const { wrapper } = await openCompras(path, '1 item já enviado não é mais necessário.')
+
+    expect(wrapper.find('[aria-label="Avisar o fornecedor"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['/compras?tab=receber', 'Receber itens'],
+    ['/compras?tab=fornecedores', 'Fornecedores'],
+  ])('stays out of the tab %s (%s)', async (path) => {
+    use({ notices: [noticeFor(1)] })
+
+    const { wrapper } = await openCompras(path, path.endsWith('receber') ? 'Receber itens' : 'Buscar fornecedor')
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="Avisar o fornecedor"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('já enviado não é mais necessário')
+  })
+
+  it('is read once when the screen opens, so moving to Enviadas shows it at once and Fornecedores hides it', async () => {
+    let reads = 0
+    use(
+      { notices: [noticeFor(1)] },
+      http.get('*/api/v1/admin/purchasing/notices', () => {
+        reads += 1
+        return HttpResponse.json({ items: [noticeFor(1)] })
+      }),
+    )
+    const { wrapper } = await openCompras('/compras', '1 item já enviado não é mais necessário.')
+
+    await wrapper.get('#tab-enviadas').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Avisar o fornecedor"]').exists()).toBe(true)
+    await wrapper.get('#tab-fornecedores').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Avisar o fornecedor"]').exists()).toBe(false)
+    await wrapper.get('#tab-enviadas').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="Avisar o fornecedor"]').exists()).toBe(true)
+    expect(reads).toBe(1)
+  })
+
   it('is not there when there is nothing to tell', async () => {
     const { wrapper } = await openCompras()
 
@@ -717,6 +765,33 @@ describe('the phone layout', () => {
     const fornecedores = await openCompras('/compras?tab=fornecedores', 'Couros Paulista')
     expect(fornecedores.wrapper.get('table').classes()).toContain('enc-cards')
     expect(fornecedores.wrapper.findAll('tbody tr')[0]?.findAll('td').map((cell) => cell.attributes('data-label'))).toEqual(['WhatsApp'])
+  })
+
+  it('makes Enviadas compact rows: the C-number as the title, the situation beside it, the supplier as a line, the rest inline', async () => {
+    use({ orders: [summaryOf(supplierOrderAnswer())] })
+    const { wrapper } = await openCompras('/compras?tab=enviadas', 'C-0012')
+
+    const table = wrapper.get('table')
+    expect(table.classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows', 'enc-cards--aside', 'enc-rows-linked']))
+    const row = table.get('tbody tr')
+    expect(row.get('th').classes()).toContain('enc-cards__title')
+    expect(row.get('th a').classes()).toContain('enc-row-link')
+    const kindOf = (label: string) => row.get(`td[data-label="${label}"]`).classes()
+    expect(kindOf('Fornecedor')).toContain('enc-cards__line')
+    expect(kindOf('Situação')).toContain('enc-cards__aside')
+    for (const label of ['Enviado em', 'Prazo do fornecedor', 'Recebidos']) expect(kindOf(label), label).toContain('enc-cards__meta')
+  })
+
+  it('makes Fornecedores compact rows: the name as the title that opens the drawer, the WhatsApp inline', async () => {
+    use({ suppliers: [{ id: couros.id, name: couros.name, whatsappPhone: couros.phone, version: 1 }] })
+    const { wrapper } = await openCompras('/compras?tab=fornecedores', 'Couros Paulista')
+
+    const table = wrapper.get('table')
+    expect(table.classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows', 'enc-rows-linked']))
+    const row = table.get('tbody tr')
+    expect(row.get('th').classes()).toContain('enc-cards__title')
+    expect(row.get('th button').classes()).toContain('enc-row-link')
+    expect(row.get('td[data-label="WhatsApp"]').classes()).toContain('enc-cards__meta')
   })
 
   it('puts "Salvar" and "Cancelar" of the supplier sheet in the sticky footer, a direct child of the form', async () => {

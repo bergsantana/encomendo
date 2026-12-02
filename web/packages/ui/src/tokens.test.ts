@@ -12,17 +12,60 @@ function rule(selector: string): string {
   return found[1]
 }
 
+/** block returns the body of the first `@media (query) { ... }` block, matching braces. */
+function media(query: string): string {
+  const open = tokens.indexOf(`@media (${query}) {`)
+  if (open === -1) throw new Error(`no @media (${query})`)
+  const from = tokens.indexOf('{', open)
+  let depth = 0
+  for (let i = from; i < tokens.length; i++) {
+    if (tokens[i] === '{') depth++
+    if (tokens[i] === '}' && --depth === 0) return tokens.slice(from + 1, i)
+  }
+  throw new Error(`unclosed @media (${query})`)
+}
+
+/** inside returns the declarations of the rule for `selector` within `css`. */
+function ruleIn(css: string, selector: string): string {
+  const found = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm').exec(css)
+  if (found?.[1] === undefined) throw new Error(`no rule for ${selector} in the block`)
+  return found[1]
+}
+
 describe('workshop sizes (docs/product, Receber itens)', () => {
-  it('sets 18 px text and 56 px targets on .enc-workshop', () => {
-    const declarations = rule('.enc-workshop')
+  const phoneAndTablet = media('max-width: 1023px')
+
+  it('sets 18 px text and 56 px targets on .enc-workshop, at phone and tablet widths', () => {
+    const declarations = ruleIn(phoneAndTablet, '.enc-workshop')
     expect(declarations).toContain('font-size: 18px')
     expect(declarations).toContain('--enc-body-size: 18px')
     expect(declarations).toContain('--enc-control-height: 56px')
   })
 
-  it('makes the primary button 64 px, and only under .enc-workshop', () => {
-    expect(rule('.enc-workshop .enc-button.enc-button--primary')).toContain('height: var(--enc-primary-height)')
-    expect(rule('.enc-workshop')).toContain('--enc-primary-height: 64px')
+  it('makes the primary button 64 px, and only under .enc-workshop at phone and tablet widths', () => {
+    expect(ruleIn(phoneAndTablet, '.enc-workshop .enc-button.enc-button--primary')).toContain('height: var(--enc-primary-height)')
+    expect(ruleIn(phoneAndTablet, '.enc-workshop')).toContain('--enc-primary-height: 64px')
+  })
+
+  it('gives the workshop tier a title and section steps that stay clear of its 18 px text', () => {
+    const workshop = ruleIn(phoneAndTablet, '.enc-workshop')
+    expect(workshop).toContain('--enc-text-page: 28px')
+    expect(workshop).toContain('--enc-text-section: 22px')
+  })
+
+  it('applies nothing of .enc-workshop outside the 1023 px query, except the Tudo certo / Com defeito pair', () => {
+    const outside = tokens.replace(phoneAndTablet, '')
+    expect(outside).not.toMatch(/\.enc-workshop\s*\{/)
+    expect(outside).not.toMatch(/\.enc-workshop \.enc-button\.enc-button--primary/)
+    const selectors = [...outside.matchAll(/\.enc-workshop[^{]*(?=\{)/g)].map((found) => found[0].trim())
+    expect(selectors).toEqual(['.enc-workshop .enc-button.enc-check-pair'])
+  })
+
+  it('keeps the Tudo certo / Com defeito pair 48 px tall and bold on a desktop', () => {
+    const desktop = media('min-width: 1024px')
+    const declarations = ruleIn(desktop, '.enc-workshop .enc-button.enc-check-pair')
+    expect(declarations).toContain('height: 48px')
+    expect(declarations).toContain('font-weight: 600')
   })
 
   it('keeps the admin and store tiers as they were', () => {
@@ -100,12 +143,6 @@ describe('polish rules (admin)', () => {
 
   it('greys an unselected tab under the pointer, and keeps the selected one to its underline', () => {
     expect(tokens).toMatch(/\.enc-density-admin \[role='tab'\]:not\(\[aria-selected='true'\]\):hover:not\(:disabled\) \{\s*background: var\(--enc-hover\)/)
-  })
-
-  it('gives the workshop tier a title and section steps that stay clear of its 18 px text', () => {
-    const workshop = rule('.enc-workshop')
-    expect(workshop).toContain('--enc-text-page: 28px')
-    expect(workshop).toContain('--enc-text-section: 22px')
   })
 })
 

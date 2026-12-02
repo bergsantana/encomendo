@@ -100,6 +100,23 @@ describe('the Equipe screen', () => {
     expect(brunoRole.findAll('option').map((o) => o.text())).toEqual(['Admin', 'Funcionário', 'Visualizador'])
   })
 
+  it('makes the phone rows compact: the name as the title, the email as a line, the role inline, the buttons last', async () => {
+    signedInAs('owner', manage)
+    team()
+
+    const { wrapper } = await openTeam()
+
+    expect(wrapper.get('table').classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows']))
+    const bruno = row(wrapper, 'Bruno Lima')
+    expect(bruno.get('th').classes()).toContain('enc-cards__title')
+    expect(bruno.get('th').text()).toBe('Bruno Lima')
+    expect(bruno.get('td[data-label="E-mail"]').classes()).toContain('enc-cards__line')
+    expect(bruno.get('td[data-label="Papel"]').classes()).toContain('enc-cards__meta')
+    const cells = bruno.findAll('td')
+    expect(cells[cells.length - 1]?.classes()).toContain('enc-cards__actions')
+    expect(row(wrapper, 'Ana Souza').get('th').text()).toBe('Ana Souza (você)')
+  })
+
   it('changes a role only when asked, not on every pick', async () => {
     // Arrow keys on a closed select change it step by step; each step must not be a save.
     signedInAs('owner', manage)

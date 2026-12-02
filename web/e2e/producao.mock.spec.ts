@@ -37,6 +37,24 @@ test.describe('Produção with the API mocked', () => {
     await expect(page.getByRole('article', { name: '1× Estante' }).getByText('Atrasada')).toBeVisible()
   })
 
+  test('the board uses the admin sizes on a desktop: 14 px text, 32 px controls, a 32 px main move', async ({ page }) => {
+    await mockProducao(page, 'owner')
+    await page.goto('/producao')
+
+    const card = page.getByRole('article', { name: `2× ${mesa}` })
+    await expect(card.getByText('Sem responsável')).toBeVisible()
+    await expect(page.locator('section.producao')).toHaveClass(/enc-workshop/)
+    for (const control of [card.getByRole('button', { name: /^Iniciar/ }), card.getByRole('button', { name: /^Escolher responsável/ }), page.getByRole('tab', { name: 'Quadro' })]) {
+      const height = await control.evaluate((node) => node.getBoundingClientRect().height)
+      expect(height, 'control height in px').toBeLessThanOrEqual(40)
+    }
+    for (const text of [card.getByText('Previsto: 08/12/2026'), card.getByText('Precisa chegar até 10/12/2026')]) {
+      const px = await text.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))
+      expect(px, 'text size in px').toBe(14)
+    }
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '24px')
+  })
+
   test('"Iniciar" moves a job to the first stage and says so', async ({ page }) => {
     const mock = await mockProducao(page, 'owner')
     await page.goto('/producao')

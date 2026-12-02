@@ -2,7 +2,9 @@
 /**
  * ComprasView is Compras: the tabs "A comprar", "Enviadas", "Receber itens"
  * and "Fornecedores", with "Avisar o fornecedor" above them when a sent line
- * is no longer needed. `?tab=` keeps the tab, so a reload or a pasted link
+ * is no longer needed. The notices belong to what was bought and sent, so only
+ * "A comprar" and "Enviadas" show them; they are read when the screen opens, so
+ * moving between those two tabs costs no second wait. `?tab=` keeps the tab, so a reload or a pasted link
  * lands on the same one. Owner and admin open it (`purchase:write`); suppliers
  * can be created and changed with `catalog:write`, which both have.
  */
@@ -86,6 +88,9 @@ const tab = computed<ComprasTab>({
   set: (id) => void router.replace({ name: 'purchasing', query: id === 'a-comprar' ? {} : { tab: id } }),
 })
 
+/** showsNotices is true on the tabs about what was bought and sent; "Receber itens" and "Fornecedores" leave the notices out. */
+const showsNotices = computed(() => tab.value === 'a-comprar' || tab.value === 'enviadas')
+
 onMounted(() => store.loadNotices())
 // Every time a tab is shown it reads its own data again: another device may have sent or received meanwhile.
 watch(tab, (shown) => void store.openTab(shown), { immediate: true })
@@ -104,6 +109,7 @@ function openSupplier(supplier: Supplier | null): void {
     <PageHeader title="Compras" />
 
     <NoticesPanel
+      v-if="showsNotices"
       :notices="notices"
       :busy-id="noticeBusy"
       :status="noticeStatus"
