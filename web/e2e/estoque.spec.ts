@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { menuLink, seedSupplier } from './m6-support'
-import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, openedLink, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, openedLink, signUp, stockRowAction, unique, watchWhatsapp } from './support'
 
 // Estoque against the real stack (see admin.spec.ts for how to run it). An
 // owner turns Estoque on in Configurações, makes an item of origin Estoque
@@ -90,7 +90,7 @@ test.describe('Estoque against the real stack', () => {
     await expect(row.getByText('Estoque baixo')).toHaveCount(0)
 
     // Ajustar: the same quantity is refused, then a loss takes it to 8.
-    await row.getByRole('button', { name: /^Ajustar/ }).click()
+    await stockRowAction(page, row, 'Ajustar')
     const adjust = page.getByRole('dialog', { name: 'Ajustar', exact: true })
     await adjust.getByLabel('Motivo').selectOption({ label: 'Perda' })
     await adjust.getByRole('button', { name: 'Salvar ajuste' }).click()
@@ -101,7 +101,7 @@ test.describe('Estoque against the real stack', () => {
     await expect(row.locator('td[data-label="Em estoque"]')).toHaveText('8')
 
     // Movimentos names each one, by its name.
-    await row.getByRole('button', { name: /^Movimentos/ }).click()
+    await stockRowAction(page, row, 'Movimentos')
     const movements = page.getByRole('dialog', { name: `Movimentos de ${variation}`, exact: true })
     await expect(movements.getByText('Entrada', { exact: true })).toBeVisible()
     await expect(movements.getByText('Ajuste: Perda')).toBeVisible()
@@ -121,7 +121,7 @@ test.describe('Estoque against the real stack', () => {
     await page.getByRole('tab', { name: 'Itens' }).click()
 
     // Estoque mínimo: 10 is above the 7 available, so the row and Hoje say "Estoque baixo".
-    await row.getByRole('button', { name: /^Estoque mínimo/ }).click()
+    await stockRowAction(page, row, 'Estoque mínimo')
     const minimum = page.getByRole('dialog', { name: 'Estoque mínimo', exact: true })
     await minimum.getByLabel('Avisar quando o disponível ficar abaixo de').fill('10')
     await minimum.getByRole('button', { name: 'Salvar', exact: true }).click()
@@ -178,7 +178,7 @@ test.describe('Estoque against the real stack', () => {
     await expect(row.locator('td[data-label="Em estoque"]')).toHaveText('10')
     await expect(row.locator('td[data-label="Disponível"]')).toHaveText('10')
     await expect(row.getByText('Estoque baixo')).toHaveCount(0)
-    await row.getByRole('button', { name: /^Movimentos/ }).click()
+    await stockRowAction(page, row, 'Movimentos')
     await expect(page.getByRole('dialog', { name: `Movimentos de ${variation}`, exact: true }).getByText('Recebido (C-0001)')).toBeVisible()
     await page.getByRole('button', { name: 'Fechar' }).click()
 

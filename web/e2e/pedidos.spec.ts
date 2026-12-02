@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { statusAfterDeposit } from './m8-support'
-import { apiSession, createStore, expectNoWhatsappRequests, latestEmail, mailpitUrl, noClientData, openedLink, password, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, latestEmail, mailpitUrl, moveOrderTo, noClientData, openedLink, password, seedCatalog, signUp, unique, watchWhatsapp } from './support'
 
 // Pedidos against the real stack (see admin.spec.ts for how to run it): an
 // owner chooses the store's status list, sells a kit to a new customer,
@@ -79,9 +79,9 @@ test.describe('Pedidos against the real stack', () => {
     await page.getByRole('link', { name: 'Abrir pedido' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     // The order screen: moves come from the API, in the store's own words.
-    await page.getByRole('button', { name: 'Mover para Aguardando sinal' }).click()
+    await moveOrderTo(page, 'Aguardando sinal')
     await expect(status(page, 'Aguardando sinal')).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Aprovado' }).click()
+    await moveOrderTo(page, 'Aprovado')
     await expect(page.getByRole('alert').filter({ hasText: 'O sinal ainda não foi pago. Registre o sinal ou libere o pedido sem ele.' })).toBeVisible()
 
     // The deposit, by hand: the amount comes filled with what is still owed.
@@ -126,13 +126,15 @@ test.describe('Pedidos against the real stack', () => {
     expect(dateMessage).toContain(`${day}/${month}/${year}`)
     expect(dateMessage).not.toMatch(/fornecedor|custo|margem|Escapes do Sul|Pode atrasar/i)
     await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(`${day}/${month}/${year}`)
+    // "Histórico" starts closed; it stays open for the rest of this screen's visit.
+    await page.getByRole('button', { name: 'Histórico', exact: true }).click()
     await expect(page.getByText(`Elisa Prado alterou a entrega de ${before} para ${day}/${month}/${year}`)).toBeVisible()
 
     // The sinal already moved the order, on its own, to the status after the one that waits for it (ADR 0034); the items have not arrived, so the guard says so.
     const moved = await statusAfterDeposit(api)
     await expect(status(page, moved.label)).toBeVisible()
     await expect(page.getByText(`O sistema moveu para ${moved.label}`)).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Pronto' }).click()
+    await moveOrderTo(page, 'Pronto')
     await expect(page.getByRole('alert').filter({ hasText: 'Nem todos os itens chegaram e foram conferidos.' })).toBeVisible()
 
     // The items are bought in Compras, not on the order screen: they have no purchasing buttons here, only the way in.
@@ -169,13 +171,13 @@ test.describe('Pedidos against the real stack', () => {
     await expect(page.getByRole('row', { name: new RegExp(`${catalog.first}.*Recebida`) })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(`${catalog.second}.*Recebida`) })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Mover para Em preparação' }).click()
+    await moveOrderTo(page, 'Em preparação')
     await expect(status(page, 'Em preparação')).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Pronto' }).click()
+    await moveOrderTo(page, 'Pronto')
     await expect(status(page, 'Pronto')).toBeVisible()
 
     // Handing over needs the balance first.
-    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    await moveOrderTo(page, 'Entregue')
     const handover = page.getByRole('dialog', { name: 'Como o pedido foi entregue?' })
     await handover.getByLabel('Retirada na loja').check()
     await handover.getByRole('button', { name: 'Mover para Entregue' }).click()
@@ -186,7 +188,7 @@ test.describe('Pedidos against the real stack', () => {
     await expect(page.getByRole('dialog').getByLabel('Valor')).toHaveValue(/260,00/)
     await page.getByRole('dialog').getByRole('button', { name: 'Registrar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    await moveOrderTo(page, 'Entregue')
     await page.getByRole('dialog').getByLabel('Retirada na loja').check()
     await page.getByRole('dialog').getByRole('button', { name: 'Mover para Entregue' }).click()
     await expect(status(page, 'Entregue')).toBeVisible()

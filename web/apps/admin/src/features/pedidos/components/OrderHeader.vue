@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * OrderHeader is "Pedido P-0231": the status badge (the words of the order's
- * own workflow, the color of its phase), the customer with the WhatsApp
- * number, and "Criado em {data}". Its slot holds the order's actions.
+ * OrderHeader is "Pedido P-0231": the screen's title with the number in the
+ * code face, the status badge (the words of the order's own workflow, the
+ * color of its phase), the customer with the WhatsApp number and "Abrir
+ * conversa no WhatsApp", and "Criado em {data}". Its `actions` slot holds the
+ * order's "Mais ações" menu.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton, StatusBadge } from '@encomendo/ui'
+import { BaseButton, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
 
 import { formatDate } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
@@ -23,66 +25,76 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <header class="header">
-    <div class="title">
-      <h1>Pedido <span class="enc-code">{{ order.number }}</span></h1>
-      <StatusBadge
-        :label="order.status.label"
-        :phase="order.status.phase"
-      />
-    </div>
-    <p class="customer">
-      <strong>{{ order.customer.name }}</strong>
-      <span class="muted">{{ formatWhatsapp(order.customer.phone) }}</span>
-      <BaseButton @click="emit('chat')">
-        Abrir conversa no WhatsApp
-      </BaseButton>
-    </p>
-    <p class="muted">
-      Criado em {{ formatDate(order.createdAt, timeZone) }}
-    </p>
-    <div class="actions">
-      <slot />
-    </div>
-  </header>
+  <div class="header">
+    <PageHeader :title="`Pedido ${order.number}`">
+      <template #title>
+        Pedido <span class="enc-code">{{ order.number }}</span>
+      </template>
+      <div class="context">
+        <StatusBadge
+          class="badge"
+          :label="order.status.label"
+          :phase="order.status.phase"
+        />
+        <p class="customer">
+          <strong>{{ order.customer.name }}</strong>
+          <span>{{ formatWhatsapp(order.customer.phone) }}</span>
+          <BaseButton
+            class="chat"
+            variant="quiet"
+            @click="emit('chat')"
+          >
+            <IconBrandWhatsapp
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
+            Abrir conversa no WhatsApp
+          </BaseButton>
+        </p>
+        <p>Criado em {{ formatDate(order.createdAt, timeZone) }}</p>
+      </div>
+      <template
+        v-if="$slots.actions"
+        #actions
+      >
+        <slot name="actions" />
+      </template>
+    </PageHeader>
+  </div>
 </template>
 
 <style scoped>
 .header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   width: 100%;
 }
-.title {
+.context {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--enc-space-2);
 }
-h1,
 p {
   margin: 0;
 }
 .customer {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  gap: var(--enc-space-1) var(--enc-space-3);
 }
-.muted {
-  color: var(--enc-ink-secondary);
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 8px 16px;
+.customer strong {
+  color: var(--enc-ink);
 }
 
+/* Phone: the quiet chat button wraps under the phone number at its own width (the control height is the button's own). */
 @media (max-width: 640px) {
-  .actions {
-    flex-direction: column;
-    align-items: stretch;
+  .customer {
+    align-self: stretch;
+  }
+  /* A quiet button's own padding and border (14 px + 1 px) sit outside the text above it, so its icon lines up with it. */
+  .chat {
+    margin-left: -15px;
   }
 }
 </style>

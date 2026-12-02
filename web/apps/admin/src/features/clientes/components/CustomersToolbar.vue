@@ -4,7 +4,7 @@
  * "Novo cliente" (only for roles that may write customers). Typing waits a
  * moment before asking for a new page; Enter asks at once.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { onBeforeUnmount, useId } from 'vue'
 
 defineProps<{
@@ -38,7 +38,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="toolbar">
+  <PageToolbar label="Filtros dos clientes">
     <form
       class="search"
       role="search"
@@ -53,24 +53,21 @@ onBeforeUnmount(() => clearTimeout(timer))
         @input="typed"
       >
     </form>
-    <BaseButton
+    <template
       v-if="canWrite"
-      variant="primary"
-      class="new"
-      @click="emit('newCustomer')"
+      #end
     >
-      Novo cliente
-    </BaseButton>
-  </div>
+      <BaseButton
+        variant="primary"
+        @click="emit('newCustomer')"
+      >
+        Novo cliente
+      </BaseButton>
+    </template>
+  </PageToolbar>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
 .search {
   display: flex;
   flex-direction: column;
@@ -88,20 +85,5 @@ onBeforeUnmount(() => clearTimeout(timer))
   background: var(--enc-surface);
   color: var(--enc-ink);
   font: inherit;
-}
-.new {
-  margin-left: auto;
-}
-
-/* Phone: the search takes the row, the button the next one. */
-@media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-  }
-  .new {
-    margin-left: 0;
-  }
 }
 </style>

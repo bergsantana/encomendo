@@ -5,7 +5,8 @@
  * saves it, so arrow keys on the choice never save a role step by step
  * (WCAG 3.2.2). The member's own role change and every removal ask first.
  * The owner's row has neither control: the owner's role never changes and
- * the owner is never removed (ADR 0011).
+ * the owner is never removed (ADR 0011). On the phone each person is a compact
+ * card (enc-cards--rows): the name, the email, then the role and the buttons.
  */
 import type { InvitableRole, Member } from '@encomendo/api'
 import { BaseButton, BaseSelect } from '@encomendo/ui'
@@ -88,13 +89,23 @@ async function cancel(): Promise<void> {
 
 <template>
   <tr ref="row">
-    <td data-label="Nome">
+    <th
+      scope="row"
+      class="enc-cards__title"
+      data-label="Nome"
+    >
       {{ member.name }}<span v-if="isMe"> (você)</span>
-    </td>
-    <td data-label="E-mail">
+    </th>
+    <td
+      data-label="E-mail"
+      class="enc-cards__line"
+    >
       {{ member.email }}
     </td>
-    <td data-label="Papel">
+    <td
+      data-label="Papel"
+      class="enc-cards__meta"
+    >
       <span v-if="member.role === 'owner'">{{ roleLabel('owner') }}</span>
       <BaseSelect
         v-else
@@ -178,10 +189,16 @@ async function cancel(): Promise<void> {
 </template>
 
 <style scoped>
+th,
 td {
   padding: 8px 12px;
   border-bottom: 1px solid var(--enc-hairline);
   vertical-align: middle;
+}
+th {
+  color: var(--enc-ink);
+  font-weight: 400;
+  text-align: left;
 }
 .actions {
   text-align: right;
@@ -199,5 +216,12 @@ td {
 .row-error {
   margin: 4px 0 0;
   font-weight: 600;
+}
+
+/* Phone: the compact rows of enc-cards--rows (tokens.css); the name is the title, so it weighs like one. */
+@media (max-width: 640px) {
+  th {
+    font-weight: 600;
+  }
 }
 </style>

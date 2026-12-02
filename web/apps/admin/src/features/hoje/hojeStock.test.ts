@@ -99,7 +99,7 @@ describe('"Produção desta semana"', () => {
 })
 
 describe('"Estoque baixo" in "Precisa de você"', () => {
-  const needs = (wrapper: Awaited<ReturnType<typeof openHoje>>['wrapper']) => wrapper.findAll('#needs-you ~ ul li').map((li) => plain(li.text()))
+  const needs = (wrapper: Awaited<ReturnType<typeof openHoje>>['wrapper']) => wrapper.findAll('ul.list li').map((li) => plain(li.text()))
 
   it('names the item with what is available and its minimum, for the Dono and Admin with Estoque on', async () => {
     const { wrapper } = await openHoje({ stockEnabled: true })
@@ -110,9 +110,9 @@ describe('"Estoque baixo" in "Precisa de você"', () => {
 
   it('opens Estoque on "Estoque baixo", and "Repor estoque" opens that item\'s restock', async () => {
     const { wrapper } = await openHoje({ stockEnabled: true })
-    await waitFor(() => expect(wrapper.findAll('#needs-you ~ ul a')).toHaveLength(2))
+    await waitFor(() => expect(wrapper.findAll('ul.list a')).toHaveLength(2))
 
-    const [entry, restock] = wrapper.findAll('#needs-you ~ ul a')
+    const [entry, restock] = wrapper.findAll('ul.list a')
     expect(entry?.attributes('href')).toBe('/estoque?filter=low')
     expect(restock?.attributes('href')).toBe(`/estoque?filter=low&repor=${camisetaG.id}`)
     expect(restock?.attributes('aria-label')).toBe('Repor estoque: Camiseta · Tamanho: G')

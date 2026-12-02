@@ -5,12 +5,13 @@
  * and what the last move did. `?tab=` keeps the tab. Every role reads it
  * (`order:read`); only `production:write` sees the moves and only
  * `production:assign` chooses the responsável, and the API checks both again.
- * It is built at workshop sizes (`enc-workshop`): 18 px text and 56 px
- * targets, for hands in the workshop. With Produção turned off, even while
+ * It is built at workshop sizes on a phone or tablet (`enc-workshop`, up to
+ * 1023 px): 18 px text and 56 px targets, for hands in the workshop; a desktop
+ * uses the admin sizes. With Produção turned off, even while
  * the screen was open, it says so and leads to Hoje.
  */
 import type { ProductionJob } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -124,7 +125,7 @@ function pick(member: { userId: string; name: string }): Promise<void> {
 
 <template>
   <section class="producao enc-workshop">
-    <h1>Produção</h1>
+    <PageHeader title="Produção" />
 
     <section
       v-if="disabled"
@@ -294,7 +295,6 @@ function pick(member: { userId: string; name: string }): Promise<void> {
   gap: 16px;
   min-width: 0;
 }
-h1,
 p {
   margin: 0;
 }

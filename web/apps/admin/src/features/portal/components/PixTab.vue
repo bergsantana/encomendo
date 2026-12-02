@@ -39,7 +39,7 @@ function pickKind(value: string): void {
     novalidate
     @submit.prevent="emit('save')"
   >
-    <h3>Chave PIX</h3>
+    <h2>Chave PIX</h2>
     <p class="hint">
       Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido.
     </p>
@@ -83,9 +83,13 @@ function pickKind(value: string): void {
   gap: 12px;
   max-width: 480px;
 }
-h3,
+h2,
 p {
   margin: 0;
+}
+/* An h2 because the page's h1 is the only heading above it; sized as a section title. */
+h2 {
+  font-size: var(--enc-text-section, 16px);
 }
 .hint {
   color: var(--enc-ink-secondary);

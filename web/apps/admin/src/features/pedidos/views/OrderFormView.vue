@@ -7,7 +7,7 @@
  * "Enviar pelo WhatsApp"; changing a paid order asks for "O cliente aprovou a
  * mudança" first. Leaving with edits asks "Descartar as alterações?".
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
@@ -131,7 +131,7 @@ function quotedLine(index: number) {
 
 <template>
   <section class="order-form">
-    <h1>{{ title }}</h1>
+    <PageHeader :title="title" />
 
     <p
       v-if="loading"
@@ -346,6 +346,7 @@ function quotedLine(index: number) {
       />
 
       <QuoteSummary
+        class="form-summary"
         :quote="quote"
         :quoting="quoting"
         :error="quoteError"
@@ -453,7 +454,6 @@ function quotedLine(index: number) {
   padding: 0;
   list-style: none;
 }
-h1,
 h2,
 p {
   margin: 0;
@@ -501,6 +501,38 @@ h2 {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
+}
+
+/*
+ * Desktop: the fields are the left column and "Resumo" is a sticky right one,
+ * so the total stays in view while items are added. The summary keeps its
+ * place in the DOM (after the fields, before the buttons) and is put in the
+ * right column by the grid. It spans as many rows as the form can have (10
+ * children at most); the left children carry their own bottom margin because
+ * a row gap would also open up the empty rows the span creates.
+ */
+@media (min-width: 1024px) {
+  .form {
+    display: grid;
+    grid-template-columns: minmax(0, 720px) 320px;
+    justify-items: start;
+    column-gap: var(--enc-space-6);
+    row-gap: 0;
+  }
+  .form > :not(.form-summary) {
+    grid-column: 1;
+    margin-bottom: 20px;
+  }
+  .form > .form-summary {
+    grid-column: 2;
+    grid-row: 1 / span 10;
+    position: sticky;
+    top: var(--enc-space-5);
+    align-self: start;
+    justify-self: stretch;
+    max-width: none;
+  }
 }
 
 /* Phone: one column, the buttons one under the other and as wide as the screen. */

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { expectFontAtLeast, placeOrderOf, seedInHouseItem, seedStockItem, seedSupplier, updateSettings } from './m6-support'
-import { apiSession, createStore, expectNoSideScroll, expectSheetFits, expectThumbSized, mailpitUrl, openMenu, signUp, unique } from './support'
+import { apiSession, createStore, expectNoSideScroll, expectSheetFits, expectThumbSized, mailpitUrl, openMenu, signUp, stockRowAction, unique } from './support'
 
 // Estoque and Produção at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch, against the real stack
@@ -71,7 +71,7 @@ test.describe('Estoque and Produção at phone size, against the real stack', ()
     await expectThumbSized(48, ...(await card.getByRole('button').all()))
 
     // Ajustar is a full-screen sheet with its buttons on screen.
-    await card.getByRole('button', { name: /^Ajustar/ }).click()
+    await stockRowAction(page, card, 'Ajustar')
     const adjust = await expectSheetFits(page, 'Ajustar', ['Salvar ajuste', 'Cancelar'])
     await expectThumbSized(48, adjust.getByLabel('Nova quantidade em estoque'), adjust.getByLabel('Motivo'), adjust.getByRole('button', { name: 'Salvar ajuste' }), adjust.getByRole('button', { name: 'Cancelar' }))
     await adjust.getByRole('button', { name: 'Cancelar' }).click()

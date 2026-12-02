@@ -4,11 +4,12 @@
  * the name), "Em estoque", "Reservado", "Disponível" and "Mínimo", with the
  * badge "Estoque baixo" on an item below its minimum. Roles that change the
  * stock get "Entrada", "Ajustar", "Movimentos", "Estoque mínimo" and "Repor
- * estoque" on each row; the others get "Movimentos" only. On the phone every
- * row is a card.
+ * estoque" on each row: "Entrada" stays in view and the other four sit behind
+ * "Mais ações", so a row is not a pile of equal buttons; the others get
+ * "Movimentos" only. On the phone every row is a compact card (enc-cards--rows).
  */
 import type { StockItem } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { ActionMenu, BaseButton, IconPlus } from '@encomendo/ui'
 
 import { choicesText } from '../labels'
 import LowStockBadge from './LowStockBadge.vue'
@@ -28,7 +29,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <table class="enc-cards">
+  <table class="enc-cards enc-cards--rows">
     <caption class="enc-visually-hidden">
       Itens em estoque
     </caption>
@@ -59,7 +60,10 @@ const emit = defineEmits<{
         v-for="item in items"
         :key="item.id"
       >
-        <th scope="row">
+        <th
+          scope="row"
+          class="enc-cards__title"
+        >
           <span class="name">{{ item.name }}</span>
           <span
             v-if="item.choices.length > 0"
@@ -69,63 +73,84 @@ const emit = defineEmits<{
         </th>
         <td
           data-label="Em estoque"
-          class="enc-number"
+          class="enc-number enc-cards__meta"
         >
           {{ item.onHand }}
         </td>
         <td
           data-label="Reservado"
-          class="enc-number"
+          class="enc-number enc-cards__meta"
         >
           {{ item.reserved }}
         </td>
         <td
           data-label="Disponível"
-          class="enc-number"
+          class="enc-number enc-cards__meta"
         >
           {{ item.available }}
         </td>
         <td
           data-label="Mínimo"
-          class="enc-number"
+          class="enc-number enc-cards__meta"
         >
           {{ item.minQuantity ?? '—' }}
         </td>
         <td class="enc-cards__actions">
           <template v-if="canAdjust">
             <BaseButton
+              variant="quiet"
               :aria-label="`Entrada de ${item.name} ${choicesText(item.choices)}`.trim()"
               @click="emit('entry', item)"
             >
+              <IconPlus
+                :size="18"
+                aria-hidden="true"
+              />
               Entrada
             </BaseButton>
-            <BaseButton
-              :aria-label="`Ajustar ${item.name} ${choicesText(item.choices)}`.trim()"
-              @click="emit('adjust', item)"
+            <ActionMenu
+              class="row-menu"
+              label="Mais ações"
+              :aria-label="`Mais ações de ${item.name} ${choicesText(item.choices)}`.trim()"
             >
-              Ajustar
-            </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :aria-label="`Ajustar ${item.name} ${choicesText(item.choices)}`.trim()"
+                @click="emit('adjust', item)"
+              >
+                Ajustar
+              </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :aria-label="`Movimentos de ${item.name} ${choicesText(item.choices)}`.trim()"
+                @click="emit('movements', item)"
+              >
+                Movimentos
+              </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :aria-label="`Estoque mínimo de ${item.name} ${choicesText(item.choices)}`.trim()"
+                @click="emit('minimum', item)"
+              >
+                Estoque mínimo
+              </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :aria-label="`Repor estoque de ${item.name} ${choicesText(item.choices)}`.trim()"
+                @click="emit('restock', item)"
+              >
+                Repor estoque
+              </BaseButton>
+            </ActionMenu>
           </template>
           <BaseButton
+            v-else
+            variant="quiet"
             :aria-label="`Movimentos de ${item.name} ${choicesText(item.choices)}`.trim()"
             @click="emit('movements', item)"
           >
             Movimentos
           </BaseButton>
-          <template v-if="canAdjust">
-            <BaseButton
-              :aria-label="`Estoque mínimo de ${item.name} ${choicesText(item.choices)}`.trim()"
-              @click="emit('minimum', item)"
-            >
-              Estoque mínimo
-            </BaseButton>
-            <BaseButton
-              :aria-label="`Repor estoque de ${item.name} ${choicesText(item.choices)}`.trim()"
-              @click="emit('restock', item)"
-            >
-              Repor estoque
-            </BaseButton>
-          </template>
         </td>
       </tr>
     </tbody>
@@ -163,10 +188,30 @@ tbody th {
 tbody th :deep(.low-badge) {
   margin-top: 4px;
 }
-.enc-cards__actions > .enc-button {
+.enc-cards__actions > .enc-button,
+.enc-cards__actions > .row-menu {
   margin: 0 6px 6px 0;
 }
 @media (max-width: 640px) {
+  /*
+   * "Entrada" and "Mais ações" share one row; the menu's wrapper steps aside so its panel, once open,
+   * takes the full width of the card under both buttons instead of a narrow half.
+   */
+  .enc-cards__actions > .enc-button {
+    margin: 0;
+  }
+  .enc-cards__actions > .row-menu {
+    display: contents;
+  }
+  .row-menu :deep(.enc-action-menu__button) {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  .row-menu :deep(.enc-action-menu__panel) {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    margin-top: 0;
+  }
   .name {
     font-size: 16px;
   }

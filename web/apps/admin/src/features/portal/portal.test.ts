@@ -95,6 +95,30 @@ describe('the top of the page', () => {
     expect(button(wrapper, 'Publicar').exists()).toBe(true)
   })
 
+  it('gives the top buttons different weights: Publicar primary, Ver prévia secondary, Copiar and Tirar do ar quiet with an icon', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    expect(button(wrapper, 'Publicar').classes()).toContain('enc-button--primary')
+    expect(button(wrapper, 'Ver prévia').classes()).toContain('enc-button--secondary')
+    const copy = button(wrapper, 'Copiar')
+    expect(copy.classes()).toContain('enc-button--quiet')
+    expect(copy.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(copy.attributes('aria-label')).toBeUndefined()
+  })
+
+  it('shows Tirar do ar as a quiet button with an icon, after the other buttons, once published', async () => {
+    use({ page: page({ published: true }) })
+    const { wrapper } = await openPortal()
+
+    const down = button(wrapper, 'Tirar do ar')
+    expect(down.classes()).toContain('enc-button--quiet')
+    expect(down.get('svg').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('.buttons button').map((control) => control.text())).not.toContain('Publicar')
+    // The DOM (keyboard) order is kept; the visual order is the stylesheet's `order`, which jsdom does not apply.
+    expect(wrapper.findAll('.buttons > *').map((control) => control.text())).toEqual(['Abrir', 'Copiar', 'Tirar do ar', 'Ver prévia'])
+  })
+
   it('opens the address outside, with no way back to this page', async () => {
     use({ page: page({ published: true }) })
     const { wrapper } = await openPortal()
@@ -138,7 +162,7 @@ describe('Modelo', () => {
     const { wrapper } = await openPortal()
 
     const cards = wrapper.findAll('#panel-modelo li')
-    expect(cards.map((card) => card.get('h3').text())).toEqual(['Genérico', 'Motos'])
+    expect(cards.map((card) => card.get('h2').text())).toEqual(['Genérico', 'Motos'])
     expect(cards[0]?.text()).toContain('Itens · Montagem')
     expect(cards[0]?.text()).toContain('Em uso')
     expect(cards[1]?.text()).toContain('Peças · Moto · Instalação')

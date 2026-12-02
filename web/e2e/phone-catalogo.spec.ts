@@ -232,7 +232,7 @@ test.describe('without an API', () => {
       await expectNoSideScroll(page)
       const rows = page.locator('tbody tr')
       await expect(rows).toHaveCount(2)
-      await expect(rows.first()).toHaveCSS('display', 'grid')
+      await expect(rows.first()).toHaveCSS('display', 'flex')
 
       // The same fields as the table, with the owner's Custo and Margem.
       const card = rows.first()
@@ -274,7 +274,7 @@ test.describe('without an API', () => {
       await expect(name).toBeVisible()
       await expectNoSideScroll(page)
       const card = page.locator('tbody tr').first()
-      await expect(card).toHaveCSS('display', 'grid')
+      await expect(card).toHaveCSS('display', 'flex')
       for (const label of ['Itens', 'Preço do kit', 'Soma avulsa', 'Margem', 'Prazo', 'No portal']) {
         await expect(card.locator(`td[data-label="${label}"]`), label).toHaveCount(1)
       }

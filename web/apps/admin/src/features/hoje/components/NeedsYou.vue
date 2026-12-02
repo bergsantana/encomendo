@@ -1,24 +1,26 @@
 <script setup lang="ts">
 /**
- * NeedsYou is "Precisa de você": the server's list, most urgent first, shown
- * as it came. Each entry names the order and the customer and opens the
- * order. The sentence depends on the kind; the days and the amount are the
- * server's. Entries for a late or at-risk item carry the same alert tag the
- * order list shows. Purchasing's entries, for the roles that buy, come first
- * in the order the server sent them and each opens Compras. For the Dono and
- * Admin with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})."
- * comes last: it opens Estoque on "Estoque baixo", and "Repor estoque" next to
- * it opens that item's restock sheet there.
+ * NeedsYou is "Precisa de você": the server's list, most urgent first, in one
+ * list. Purchasing's entries, for the roles that buy, come first in the order
+ * the server sent them, then the order entries, then, for the Dono and Admin
+ * with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})." Each
+ * entry names the order and the customer and opens it; the sentence depends on
+ * the kind, and the days and the amount are the server's. Late and at-risk
+ * items of one order are one row. Every row ends with the one verb it is for
+ * ("Resolver", "Comprar"…), drawn inside the row's own link. Only the first
+ * five rows show; "Ver os outros {n}" opens the rest in place. A low-stock row
+ * opens Estoque on "Estoque baixo", and "Repor estoque" next to it opens that
+ * item's restock sheet there.
  */
-import type { PurchasingNeed, StockItem, Today } from '@encomendo/api'
-import { computed } from 'vue'
+import type { PurchasingNeed, StockItem } from '@encomendo/api'
+import { BaseButton, PageSection } from '@encomendo/ui'
+import { computed, ref } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
-import { formatDays, formatMoney } from '../../../format'
 import AlertBadge from '../../../components/AlertBadge.vue'
+import { formatDays, formatMoney } from '../../../format'
 import { stockName } from '../../estoque/labels'
-
-type Need = Today['needsYou'][number]
+import { type GroupedNeed, groupAlertNeeds, type Need } from '../grouping'
 
 const props = defineProps<{
   needs: readonly Need[]
@@ -28,14 +30,31 @@ const props = defineProps<{
   lowStock: readonly StockItem[]
 }>()
 
-/** sentence is the product's wording for a need (docs/product/design-document.md, Hoje). */
-function sentence(need: Need): string {
+/** Row is one line of the list, whatever source it came from. */
+interface Row {
+  key: string
+  to: RouteLocationRaw
+  sentence: string
+  /** verb is the one word at the row's right edge; low-stock rows have none, "Repor estoque" is theirs. */
+  verb?: string
+  /** order is set for an order entry, which names the order and the customer. */
+  order?: Need['order']
+  /** alert is set for a late or at-risk entry, which carries the same tag the order list shows. */
+  alert?: 'late' | 'at_risk'
+  restock?: { to: RouteLocationRaw; label: string }
+}
+
+/** visibleRows is how many rows show before "Ver os outros {n}". */
+const visibleRows = 5
+
+/** sentence is the product's wording for a need (docs/product/design-document.md, Hoje). A group of items is told by its count. */
+function sentence(need: GroupedNeed): string {
   const item = need.itemName ?? 'Um item'
   switch (need.kind) {
     case 'late':
-      return `${item} está atrasado.`
+      return need.count > 1 ? `${need.count} itens estão atrasados.` : `${item} está atrasado.`
     case 'at_risk':
-      return `${item} pode atrasar a entrega.`
+      return need.count > 1 ? `${need.count} itens podem atrasar a entrega.` : `${item} pode atrasar a entrega.`
     case 'awaiting_deposit':
       return `Aguardando o sinal há ${formatDays(need.days ?? 0)}.`
     case 'ready_not_handed_over':
@@ -46,6 +65,12 @@ function sentence(need: Need): string {
       return 'Pedido da loja, aguardando o sinal.'
   }
 }
+
+/** verb is what the owner does on the order the entry opens. */
+function verb(need: Need): string {
+  return need.kind === 'late' || need.kind === 'at_risk' ? 'Resolver' : 'Abrir pedido'
+}
+
 /** purchasingSentence is the product's wording for a purchasing need (docs/product/design-document.md, Changes to Hoje). */
 function purchasingSentence(need: PurchasingNeed): string {
   switch (need.kind) {
@@ -55,6 +80,18 @@ function purchasingSentence(need: PurchasingNeed): string {
       return `Pedido de compra ${need.number} sem prazo do fornecedor há ${formatDays(need.days)}.`
     case 'notify_supplier':
       return `Avise ${need.supplierName}: ${need.itemName} não é mais necessário (${need.number}).`
+  }
+}
+
+/** purchasingVerb is what the entry is for: buying, giving the supplier's date, or telling the supplier. */
+function purchasingVerb(need: PurchasingNeed): string {
+  switch (need.kind) {
+    case 'to_send':
+      return 'Comprar'
+    case 'no_promised_date':
+      return 'Informar prazo'
+    case 'notify_supplier':
+      return 'Avisar'
   }
 }
 
@@ -68,96 +105,106 @@ function lowStockSentence(item: StockItem): string {
   return `Estoque baixo: ${stockName(item)} (${item.available} de ${item.minQuantity ?? 0}).`
 }
 
-const empty = computed(() => props.needs.length === 0 && props.purchasing.length === 0 && props.lowStock.length === 0)
+const rows = computed<Row[]>(() => [
+  ...props.purchasing.map((need, index) => ({
+    key: `purchasing-${need.kind}-${index}`,
+    to: purchasingTarget(need),
+    sentence: purchasingSentence(need),
+    verb: purchasingVerb(need),
+  })),
+  ...groupAlertNeeds(props.needs).map((need, index) => ({
+    key: `${need.kind}-${need.order.id}-${index}`,
+    to: { name: 'order', params: { orderId: need.order.id } },
+    sentence: sentence(need),
+    verb: verb(need),
+    order: need.order,
+    alert: need.kind === 'late' || need.kind === 'at_risk' ? need.kind : undefined,
+  })),
+  ...props.lowStock.map((item) => ({
+    key: `low-${item.id}`,
+    to: { name: 'stock', query: { filter: 'low' } },
+    sentence: lowStockSentence(item),
+    restock: { to: { name: 'stock', query: { filter: 'low', repor: item.id } }, label: `Repor estoque: ${stockName(item)}` },
+  })),
+])
+
+const expanded = ref(false)
+const shown = computed(() => (expanded.value ? rows.value : rows.value.slice(0, visibleRows)))
+const hidden = computed(() => rows.value.length - visibleRows)
 </script>
 
 <template>
-  <section
-    class="needs"
-    aria-labelledby="needs-you"
-  >
-    <h2 id="needs-you">
-      Precisa de você
-    </h2>
+  <PageSection title="Precisa de você">
     <p
-      v-if="empty"
+      v-if="rows.length === 0"
       class="muted"
     >
       Nada precisa de você agora.
     </p>
-    <ul
-      v-else
-      class="list"
-    >
-      <li
-        v-for="(need, index) in purchasing"
-        :key="`purchasing-${need.kind}-${index}`"
+    <template v-else>
+      <ul
+        id="needs-you-list"
+        class="list"
       >
-        <RouterLink
-          class="entry"
-          :to="purchasingTarget(need)"
+        <li
+          v-for="row in shown"
+          :key="row.key"
+          class="row"
         >
-          <span class="what">{{ purchasingSentence(need) }}</span>
-        </RouterLink>
-      </li>
-      <li
-        v-for="(need, index) in needs"
-        :key="`${need.kind}-${need.order.id}-${index}`"
+          <RouterLink
+            class="entry"
+            :to="row.to"
+          >
+            <span class="text">
+              <span
+                v-if="row.order"
+                class="who"
+              >
+                <span class="enc-code">{{ row.order.number }}</span>{{ ' ' }}
+                <span>{{ row.order.customer.name }}</span>
+              </span>{{ ' ' }}
+              <span class="what">
+                <AlertBadge
+                  v-if="row.alert"
+                  :kind="row.alert"
+                />{{ ' ' }}
+                {{ row.sentence }}
+              </span>
+            </span>{{ ' ' }}
+            <!-- The sentence already says what is wrong and the link opens the same place: the verb is for the eye, so it is not read twice. -->
+            <span
+              v-if="row.verb"
+              class="verb"
+              aria-hidden="true"
+            >{{ row.verb }}</span>
+          </RouterLink>
+          <RouterLink
+            v-if="row.restock"
+            class="restock"
+            :to="row.restock.to"
+            :aria-label="row.restock.label"
+          >
+            Repor estoque
+          </RouterLink>
+        </li>
+      </ul>
+      <BaseButton
+        v-if="hidden > 0"
+        class="more"
+        variant="quiet"
+        aria-controls="needs-you-list"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
       >
-        <RouterLink
-          class="entry"
-          :to="{ name: 'order', params: { orderId: need.order.id } }"
-        >
-          <span class="who">
-            <span class="enc-code">{{ need.order.number }}</span>{{ ' ' }}
-            <span>{{ need.order.customer.name }}</span>
-          </span>{{ ' ' }}
-          <span class="what">
-            <AlertBadge
-              v-if="need.kind === 'late' || need.kind === 'at_risk'"
-              :kind="need.kind"
-            />{{ ' ' }}
-            {{ sentence(need) }}
-          </span>
-        </RouterLink>
-      </li>
-      <li
-        v-for="item in lowStock"
-        :key="`low-${item.id}`"
-        class="stock"
-      >
-        <RouterLink
-          class="entry"
-          :to="{ name: 'stock', query: { filter: 'low' } }"
-        >
-          <span class="what">{{ lowStockSentence(item) }}</span>
-        </RouterLink>
-        <RouterLink
-          class="restock"
-          :to="{ name: 'stock', query: { filter: 'low', repor: item.id } }"
-          :aria-label="`Repor estoque: ${stockName(item)}`"
-        >
-          Repor estoque
-        </RouterLink>
-      </li>
-    </ul>
-  </section>
+        {{ expanded ? 'Ver menos' : `Ver os outros ${hidden}` }}
+      </BaseButton>
+    </template>
+  </PageSection>
 </template>
 
 <style scoped>
-.needs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-h2,
-p {
-  margin: 0;
-}
-h2 {
-  font-size: 15px;
-}
 .muted {
+  margin: 0;
   color: var(--enc-ink-secondary);
 }
 .list {
@@ -167,26 +214,62 @@ h2 {
   padding: 0;
   list-style: none;
 }
-.entry {
+.row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-  padding: 8px 0;
+  gap: var(--enc-space-1) var(--enc-space-4);
   border-bottom: 1px solid var(--enc-hairline);
+}
+.entry {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--enc-space-4);
+  padding: var(--enc-space-2) 0;
   color: var(--enc-ink);
   text-decoration: none;
 }
-.stock {
+.text {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-  border-bottom: 1px solid var(--enc-hairline);
+  gap: var(--enc-space-1) var(--enc-space-4);
 }
-.stock .entry {
-  flex: 1 1 auto;
-  border-bottom: 0;
+.who {
+  display: inline-flex;
+  gap: var(--enc-space-2);
+  font-weight: 600;
+}
+.what {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--enc-space-2);
+}
+/* The row's one verb draws as a secondary button; the whole row is the link, so it stays a span (aria-hidden, no nested control). */
+.verb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--enc-space-3);
+  border: 1px solid var(--enc-secondary-border);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  color: var(--enc-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--enc-duration) var(--enc-ease);
+}
+.entry:hover .verb,
+.entry:focus-visible .verb {
+  background: var(--enc-hover);
+}
+.entry:active .verb {
+  background: var(--enc-pressed);
 }
 .restock {
   display: inline-flex;
@@ -201,24 +284,23 @@ h2 {
   font-weight: 600;
   text-decoration: none;
 }
-.who {
-  display: inline-flex;
-  gap: 8px;
-  font-weight: 600;
-}
-.what {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.more {
+  align-self: flex-start;
+  /* The quiet button's own padding and border (14 px + 1 px) sit outside the list's edge, so its words line up with the rows. */
+  margin-left: -15px;
 }
 
-/* Phone: the sentence drops under the order, and every entry is a thumb-sized target. */
+/* Phone: the sentence drops under the order, the verb stays at the right edge, and every entry is a thumb-sized target. */
 @media (max-width: 640px) {
   .entry {
+    min-height: var(--enc-control-height);
+  }
+  .text {
     flex-direction: column;
     align-items: flex-start;
-    min-height: var(--enc-control-height);
+  }
+  .verb {
+    height: var(--enc-control-height);
   }
 }
 </style>

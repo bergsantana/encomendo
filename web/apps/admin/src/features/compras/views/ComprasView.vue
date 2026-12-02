@@ -1,12 +1,16 @@
 <script setup lang="ts">
 /**
  * ComprasView is Compras: the tabs "A comprar", "Enviadas", "Receber itens"
- * and "Fornecedores", with "Avisar o fornecedor" above them when a sent line
- * is no longer needed. `?tab=` keeps the tab, so a reload or a pasted link
+ * and "Fornecedores", with "Avisar o fornecedor" at the top of a tab's content
+ * when a sent line is no longer needed. The notices belong to what was bought
+ * and sent, so only "A comprar" and "Enviadas" show them; they sit under the tab
+ * row, so the row stays in the same place on every tab. They are read when the
+ * screen opens, so moving between those two tabs costs no second wait. `?tab=` keeps the tab, so a reload or a pasted link
  * lands on the same one. Owner and admin open it (`purchase:write`); suppliers
  * can be created and changed with `catalog:write`, which both have.
  */
 import type { Supplier } from '@encomendo/api'
+import { PageHeader, useHoldSheet } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -85,6 +89,9 @@ const tab = computed<ComprasTab>({
   set: (id) => void router.replace({ name: 'purchasing', query: id === 'a-comprar' ? {} : { tab: id } }),
 })
 
+// "Receber itens" has its own sticky "Salvar recebimento" bar, so the bottom navigation bar steps aside (ADR 0035).
+useHoldSheet(() => tab.value === 'receber')
+
 onMounted(() => store.loadNotices())
 // Every time a tab is shown it reads its own data again: another device may have sent or received meanwhile.
 watch(tab, (shown) => void store.openTab(shown), { immediate: true })
@@ -100,16 +107,7 @@ function openSupplier(supplier: Supplier | null): void {
 
 <template>
   <section class="compras">
-    <h1>Compras</h1>
-
-    <NoticesPanel
-      :notices="notices"
-      :busy-id="noticeBusy"
-      :status="noticeStatus"
-      :error="noticeError"
-      @notify="store.openNotice($event)"
-      @resolve="store.resolve($event)"
-    />
+    <PageHeader title="Compras" />
 
     <CatalogTabs
       v-model="tab"
@@ -122,8 +120,16 @@ function openSupplier(supplier: Supplier | null): void {
       id="panel-a-comprar"
       role="tabpanel"
       aria-labelledby="tab-a-comprar"
-      class="panel"
+      class="panel panel--stacked"
     >
+      <NoticesPanel
+        :notices="notices"
+        :busy-id="noticeBusy"
+        :status="noticeStatus"
+        :error="noticeError"
+        @notify="store.openNotice($event)"
+        @resolve="store.resolve($event)"
+      />
       <AComprarTab
         :suppliers="suppliers"
         :loaded="toBuyLoaded"
@@ -158,8 +164,16 @@ function openSupplier(supplier: Supplier | null): void {
       id="panel-enviadas"
       role="tabpanel"
       aria-labelledby="tab-enviadas"
-      class="panel"
+      class="panel panel--stacked"
     >
+      <NoticesPanel
+        :notices="notices"
+        :busy-id="noticeBusy"
+        :status="noticeStatus"
+        :error="noticeError"
+        @notify="store.openNotice($event)"
+        @resolve="store.resolve($event)"
+      />
       <EnviadasTab
         :orders="orders"
         :filter="ordersFilter"
@@ -230,10 +244,13 @@ function openSupplier(supplier: Supplier | null): void {
   align-items: flex-start;
   gap: 16px;
 }
-h1 {
-  margin: 0;
-}
 .panel {
   width: 100%;
+}
+/* The tabs that show "Avisar o fornecedor" stack it over their content. */
+.panel--stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 </style>

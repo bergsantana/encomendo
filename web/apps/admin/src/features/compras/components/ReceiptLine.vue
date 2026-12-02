@@ -68,7 +68,7 @@ const okOnly = computed(() => props.mark?.check === 'ok' && !kept.value)
 
     <div class="checks">
       <BaseButton
-        class="check"
+        class="check enc-check-pair"
         :class="{ chosen: okOnly }"
         :disabled="locked"
         :aria-pressed="okOnly"
@@ -84,7 +84,7 @@ const okOnly = computed(() => props.mark?.check === 'ok' && !kept.value)
       </BaseButton>
       <BaseButton
         v-if="canKeep"
-        class="check"
+        class="check enc-check-pair"
         :class="{ chosen: kept }"
         :disabled="locked"
         :aria-pressed="kept"
@@ -99,7 +99,7 @@ const okOnly = computed(() => props.mark?.check === 'ok' && !kept.value)
         Guardar no estoque
       </BaseButton>
       <BaseButton
-        class="check"
+        class="check enc-check-pair"
         :class="{ chosen: mark?.check === 'defective' }"
         :disabled="locked"
         :aria-pressed="mark?.check === 'defective'"
@@ -183,6 +183,12 @@ p {
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+/* On a desktop the pair keeps a fixed width, side by side, instead of stretching across the page. */
+@media (min-width: 1024px) {
+  .check {
+    flex: 0 1 220px;
+  }
 }
 /* Selection is the one use of the accent besides focus: a ring, plus the icon and the heavier border, never color alone. */
 .check.chosen {

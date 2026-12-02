@@ -137,6 +137,21 @@ describe('Quadro', () => {
     expect(column(wrapper, 'Na fila').text()).toContain('Os trabalhos entram na fila quando o cliente paga o sinal.')
   })
 
+  it('keeps the heading outline whole: h1, an h2 in every column panel, then h3 for the jobs', async () => {
+    use()
+    const { wrapper } = await openProducao()
+
+    // jsdom applies no media query, so this is the structure both layouts share: the phone only hides
+    // each column's h2 visually (the tab names it), it never drops it.
+    const levels = wrapper.findAll('h1, h2, h3').map((h) => Number(h.element.tagName.slice(1)))
+    expect(levels[0]).toBe(1)
+    levels.slice(1).forEach((level, index) => expect(level).toBeLessThanOrEqual((levels[index] ?? 0) + 1))
+    for (const panel of wrapper.findAll('section.column[role=tabpanel]')) {
+      expect(panel.findAll('h2')).toHaveLength(1)
+      expect(panel.get('h2').element).toBe(panel.element.firstElementChild)
+    }
+  })
+
   it('shows on each card its item, choices, order, deadline, forecast and responsável', async () => {
     use()
     const { wrapper } = await openProducao()
@@ -259,6 +274,24 @@ describe('the card actions', () => {
     expect(buttonsOf(card(wrapper, 'Estante'))).toEqual(['Tudo certo', 'Com defeito', 'Voltar para Corte', 'Escolher responsável'])
     // Pronto keeps its card, with no move.
     expect(buttonsOf(card(wrapper, 'Banco'))).toEqual([])
+  })
+
+  it('keeps the main move as the card\'s next step and makes the assignment controls quiet, with an icon', async () => {
+    use()
+    const { wrapper } = await openProducao()
+
+    const queued = card(wrapper, 'Mesa de jantar')
+    expect(queued.get('button.main').classes()).toContain('enc-button--secondary')
+    const choose = action(wrapper, 'Escolher responsável', 'Mesa de jantar')
+    expect(choose.classes()).toContain('enc-button--quiet')
+    expect(choose.get('svg').attributes('aria-hidden')).toBe('true')
+    const withAssignee = action(wrapper, 'Tirar responsável', 'Cadeira')
+    expect(withAssignee.classes()).toContain('enc-button--quiet')
+    expect(withAssignee.get('svg').attributes('aria-hidden')).toBe('true')
+    // The other moves keep their weight, and nothing on the card is the screen's primary.
+    expect(action(wrapper, 'Com defeito', 'Estante').classes()).toContain('enc-button--secondary')
+    expect(action(wrapper, 'Voltar para Corte', 'Estante').classes()).toContain('enc-button--secondary')
+    expect(wrapper.findAll('article .enc-button--primary')).toHaveLength(0)
   })
 
   it('follows a store\'s own stage list, three stages and different names', async () => {
@@ -532,6 +565,7 @@ describe('the responsável', () => {
 
     expect(buttonsOf(card(wrapper, 'Mesa de jantar'))).toEqual(['Iniciar', 'Pegar'])
     expect(buttonsOf(card(wrapper, 'Mesa de jantar'))).not.toContain('Escolher responsável')
+    expect(action(wrapper, 'Pegar', 'Mesa de jantar').classes()).toContain('enc-button--quiet')
     await press(wrapper, 'Pegar', 'Mesa de jantar')
 
     expect(kit.seen.moves).toEqual([{ route: 'take', id: mesa.orderItemId, body: { version: 0 } }])
@@ -546,6 +580,7 @@ describe('the responsável', () => {
     const { wrapper } = await openProducao('/producao', 'Cadeira')
 
     expect(buttonsOf(card(wrapper, 'Cadeira'))).toContain('Largar')
+    expect(action(wrapper, 'Largar', 'Cadeira').classes()).toContain('enc-button--quiet')
     expect(buttonsOf(card(wrapper, 'Estante'))).not.toContain('Largar')
     expect(buttonsOf(card(wrapper, 'Estante'))).not.toContain('Pegar')
     await press(wrapper, 'Largar', 'Cadeira')

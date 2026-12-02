@@ -778,6 +778,23 @@ describe('the phone layout', () => {
     expect(wrapper.findAll('tbody tr')[0]?.find('th a').text()).toBe('João Pereira')
   })
 
+  it('makes the whole row the click target through the name link', async () => {
+    const { wrapper } = await openClientes()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    for (const row of wrapper.findAll('tbody tr')) expect(row.findAll('.enc-row-link')).toHaveLength(1)
+    expect(wrapper.get('tbody th a').classes()).toContain('enc-row-link')
+  })
+
+  it('makes each row compact: the name is the title, the rest runs inline', async () => {
+    const { wrapper } = await openClientes()
+
+    expect(wrapper.get('table').classes()).toContain('enc-cards--rows')
+    const row = wrapper.get('tbody tr')
+    expect(row.get('th[scope=row]').classes()).toContain('enc-cards__title')
+    for (const label of ['WhatsApp', 'Pedidos', 'Último pedido']) expect(row.get(`td[data-label="${label}"]`).classes(), label).toContain('enc-cards__meta')
+  })
+
   it('puts "Salvar" and "Cancelar" in the sheet footer, as direct children of the form', async () => {
     const { wrapper } = await openClientes()
     const dialog = await openCustomer(wrapper)

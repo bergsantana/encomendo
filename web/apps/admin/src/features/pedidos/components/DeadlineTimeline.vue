@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * DeadlineTimeline is "Linha do tempo": one row per item on a band from
+ * DeadlineTimeline is "Linha do tempo", the h3 of "Entrega": one row per item on a band from
  * today to the delivery date, with the marks "Hoje", "Precisa chegar até",
  * "{Montagem}" and "Entrega". Each item says "Previsto: {data}" or "Recebido
  * em {data}", and an item with an alert is drawn in the alert color (the API
@@ -9,6 +9,7 @@
  * of items with their dates.
  */
 import type { Order } from '@encomendo/api'
+import { PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 
@@ -46,18 +47,37 @@ function barWidth(day: string): string {
 </script>
 
 <template>
-  <section
+  <PageSection
     class="timeline"
-    aria-labelledby="timeline-heading"
+    title="Linha do tempo"
+    aria-label="Linha do tempo"
+    :level="3"
   >
-    <h2 id="timeline-heading">
-      Linha do tempo
-    </h2>
     <ul class="legend">
-      <li>Hoje: <span class="enc-number">{{ formatCivilDate(today) }}</span></li>
-      <li>Precisa chegar até: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }}</span></li>
-      <li>{{ words.assembly }}: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }} a {{ formatCivilDate(order.deliveryDate) }}</span></li>
-      <li>Entrega: <span class="enc-number">{{ formatCivilDate(order.deliveryDate) }}</span></li>
+      <li>
+        <span
+          class="key key--today"
+          aria-hidden="true"
+        />Hoje: <span class="enc-number">{{ formatCivilDate(today) }}</span>
+      </li>
+      <li>
+        <span
+          class="key key--limit"
+          aria-hidden="true"
+        />Precisa chegar até: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }}</span>
+      </li>
+      <li>
+        <span
+          class="key key--assembly"
+          aria-hidden="true"
+        />{{ words.assembly }}: <span class="enc-number">{{ formatCivilDate(order.arrivalLimit) }} a {{ formatCivilDate(order.deliveryDate) }}</span>
+      </li>
+      <li>
+        <span
+          class="key key--delivery"
+          aria-hidden="true"
+        />Entrega: <span class="enc-number">{{ formatCivilDate(order.deliveryDate) }}</span>
+      </li>
     </ul>
 
     <ul class="rows">
@@ -81,6 +101,7 @@ function barWidth(day: string): string {
             v-for="mark in marks"
             :key="mark.key"
             class="mark"
+            :class="`mark--${mark.key}`"
             :style="{ left: `${mark.position}%` }"
           />
           <span
@@ -93,19 +114,10 @@ function barWidth(day: string): string {
         </span>
       </li>
     </ul>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.timeline {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-h2 {
-  margin: 0;
-  font-size: 15px;
-}
 ul {
   margin: 0;
   padding: 0;
@@ -114,8 +126,38 @@ ul {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--enc-space-1) var(--enc-space-4);
   color: var(--enc-ink-secondary);
+}
+/*
+ * Each legend entry starts with a sample of its mark on the band, so the
+ * lines on the drawing can be read: a thin line is today, a dashed one is the
+ * last day an item may arrive, a thick one is the delivery, and the tinted
+ * block is the assembly.
+ */
+.key {
+  display: inline-block;
+  height: 12px;
+  margin-right: var(--enc-space-2);
+  vertical-align: -1px;
+}
+.key--today {
+  width: 0;
+  border-left: 2px solid var(--enc-ink-secondary);
+}
+.key--limit {
+  width: 0;
+  border-left: 2px dashed var(--enc-ink);
+}
+.key--delivery {
+  width: 0;
+  border-left: 4px solid var(--enc-ink);
+}
+.key--assembly {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--enc-status-assembly-fill);
 }
 .rows {
   display: flex;
@@ -145,8 +187,14 @@ ul {
   position: absolute;
   top: -2px;
   bottom: -2px;
-  width: 2px;
-  background: var(--enc-ink-secondary);
+  width: 0;
+  border-left: 2px solid var(--enc-ink-secondary);
+}
+.mark--limit {
+  border-left: 2px dashed var(--enc-ink);
+}
+.mark--delivery {
+  border-left: 4px solid var(--enc-ink);
 }
 .bar {
   position: absolute;

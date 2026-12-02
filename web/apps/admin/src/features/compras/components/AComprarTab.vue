@@ -212,6 +212,7 @@ p {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 
 /* Phone: the three actions one under the other, full width. */

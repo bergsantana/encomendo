@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { statusAfterDeposit } from './m8-support'
-import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, mailpitUrl, noClientData, openedLink, openMenu, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, mailpitUrl, moveOrderTo, noClientData, openedLink, openMenu, orderAction, seedCatalog, signUp, unique, watchWhatsapp } from './support'
 
 // The milestone 4 screens at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. The main path of pedidos.spec.ts runs
@@ -116,11 +116,15 @@ test.describe('against the real stack', () => {
     // Pedido: the order screen, its dialogs as sheets.
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     await expectNoSideScroll(page)
+    // "Mais ações" holds the header's actions; on a phone its list opens in the flow under the button.
+    const cancelAction = await orderAction(page, 'Cancelar pedido')
+    const trackingAction = await orderAction(page, 'Enviar link de acompanhamento')
     await expectThumbSized(
       48,
       page.getByRole('button', { name: 'Abrir conversa no WhatsApp' }),
-      page.getByRole('button', { name: 'Cancelar pedido' }),
-      page.getByRole('button', { name: 'Enviar link de acompanhamento' }),
+      page.getByRole('button', { name: 'Mais ações' }),
+      cancelAction,
+      trackingAction,
       page.getByRole('button', { name: 'Alterar data' }),
       page.getByRole('button', { name: 'Mover para Aguardando sinal' }),
       page.getByRole('button', { name: 'Registrar pagamento' }),
@@ -128,7 +132,7 @@ test.describe('against the real stack', () => {
     )
     // A bought item moves only through Compras and Receber itens (ADR 0031): no purchasing buttons on the order screen.
     await expect(page.getByRole('button', { name: /Marcar como enviada ao fornecedor|Marcar como em trânsito|Tudo certo|Com defeito/ })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Mover para Aguardando sinal' }).click()
+    await moveOrderTo(page, 'Aguardando sinal')
     await expect(status(page, 'Aguardando sinal')).toBeVisible()
 
     // The owner's release and the cancel question are sheets with a thumb-sized "Voltar".
@@ -138,14 +142,14 @@ test.describe('against the real stack', () => {
     await expectThumbSized(48, release.getByRole('button', { name: 'Liberar pedido' }), release.getByRole('button', { name: 'Voltar' }))
     await release.getByRole('button', { name: 'Voltar' }).click()
     await expect(release).toBeHidden()
-    await page.getByRole('button', { name: 'Cancelar pedido' }).click()
+    await (await orderAction(page, 'Cancelar pedido')).click()
     const cancel = await expectSheetFits(page, 'Cancelar o pedido P-0001?')
     await expectThumbSized(48, cancel.getByLabel('Motivo'), cancel.getByRole('button', { name: 'Cancelar pedido' }), cancel.getByRole('button', { name: 'Voltar' }))
     await cancel.getByRole('button', { name: 'Voltar' }).click()
     await expect(cancel).toBeHidden()
 
     // "Enviar link de acompanhamento" is not a dialog: it asks for a new link and opens it, which the stub records.
-    await page.getByRole('button', { name: 'Enviar link de acompanhamento' }).click()
+    await (await orderAction(page, 'Enviar link de acompanhamento')).click()
     await expect(page.getByText('Link de acompanhamento criado.')).toBeVisible()
     await expect.poll(() => whatsapp.opened()).toEqual([expect.stringMatching(/^https:\/\/wa\.me\//)])
     await expectNoSideScroll(page)
@@ -208,10 +212,10 @@ test.describe('against the real stack', () => {
     await page.getByRole('link', { name: 'Abrir pedido P-0001' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(`${catalog.second}.*Recebida`) })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Em preparação' }).click()
-    await page.getByRole('button', { name: 'Mover para Pronto' }).click()
+    await moveOrderTo(page, 'Em preparação')
+    await moveOrderTo(page, 'Pronto')
     await expect(status(page, 'Pronto')).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    await moveOrderTo(page, 'Entregue')
     const handover = await expectSheetFits(page, 'Como o pedido foi entregue?')
     await expectThumbSized(48, handover.getByLabel('Entrega', { exact: true }), handover.getByLabel('Retirada na loja'), handover.getByRole('button', { name: 'Mover para Entregue' }), handover.getByRole('button', { name: 'Voltar' }))
     await handover.getByLabel('Retirada na loja').check()
@@ -224,7 +228,7 @@ test.describe('against the real stack', () => {
     await expect(balance.getByLabel('Tipo')).toHaveValue('balance')
     await balance.getByRole('button', { name: 'Registrar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    await moveOrderTo(page, 'Entregue')
     await handover.getByLabel('Retirada na loja').check()
     await handover.getByRole('button', { name: 'Mover para Entregue' }).click()
     await expect(status(page, 'Entregue')).toBeVisible()

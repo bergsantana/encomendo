@@ -8,7 +8,7 @@
  * With Produção on it adds "Produção desta semana", and for the Dono and Admin
  * with Estoque on, "Estoque baixo" entries in "Precisa de você".
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -27,7 +27,14 @@ onMounted(() => store.open())
 
 <template>
   <section class="hoje">
-    <h1>Hoje</h1>
+    <PageHeader title="Hoje">
+      <template
+        v-if="today !== null"
+        #default
+      >
+        {{ formatLongDay(today.today) }}
+      </template>
+    </PageHeader>
     <p
       v-if="loadError"
       role="alert"
@@ -48,9 +55,6 @@ onMounted(() => store.open())
     </p>
 
     <template v-if="today !== null">
-      <p class="date">
-        {{ formatLongDay(today.today) }}
-      </p>
       <p
         v-if="today.truncated"
         role="status"
@@ -84,17 +88,13 @@ onMounted(() => store.open())
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 16px;
+  gap: var(--enc-space-5);
 }
-h1,
 p {
   margin: 0;
 }
 .hoje > button {
   align-self: flex-start;
-}
-.date {
-  color: var(--enc-ink-secondary);
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -104,7 +104,7 @@ p {
   color: var(--enc-status-alert-text);
 }
 .notice {
-  padding: 8px 12px;
+  padding: var(--enc-space-2) var(--enc-space-3);
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);

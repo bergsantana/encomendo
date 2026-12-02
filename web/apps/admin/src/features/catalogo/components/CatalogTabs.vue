@@ -84,16 +84,24 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 }
 
 /*
- * Phone: tall tabs that share the row, so a thumb never misses. Compras has
- * four tabs, whose words and 14 px sides do not fit 390 px: they may shrink
- * (min-width 0), with slimmer sides, instead of pushing the page wider.
+ * Phone: tall tabs that share the row, so a thumb never misses. Tabs never
+ * shrink below their words (Página da loja has five, "Informações" among
+ * them): they keep slim sides and no gap so they normally all fit 390 px, and
+ * the row scrolls sideways instead of letting a word spill out of its tab.
  */
 @media (max-width: 640px) {
+  .tabs {
+    gap: 0;
+    overflow-x: auto;
+  }
   .tabs [role='tab'] {
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 auto;
     min-height: var(--enc-control-height);
-    padding-inline: 4px;
+    padding-inline: 2px;
+  }
+  /* The row scrolls, so an outline outside a tab would be cut off. */
+  .tabs [role='tab']:focus-visible {
+    outline-offset: -2px;
   }
 }
 </style>
