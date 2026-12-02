@@ -47,7 +47,7 @@ func TestStoreScope_TakesTheLinesDays(t *testing.T) {
 		}
 	}
 	own := newStoreOrder()
-	own.extra = map[string]string{"deposit_percent": "0"}
+	own.extra = map[string]string{"deposit_percent": "10"}
 	err = inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := place(ctx, tx, w.a, own)
 		return err

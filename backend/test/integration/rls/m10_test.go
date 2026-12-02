@@ -1,0 +1,708 @@
+//go:build integration
+
+package rls_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"testing"
+
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
+)
+
+// The parent rows of a milestone 10 insert, after the order chain, for the
+// tenant in $1 (ADR 0039).
+const (
+	cteCharge = `ch AS (INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency, origin, expires_at, created_by)
+		SELECT tenant_id, gen_random_uuid(), id, 'deposit', 50000, 'BRL', 'staff', now() + interval '3 days', gen_random_uuid()
+		FROM o RETURNING tenant_id, id)`
+	cteAttempt = `att AS (INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method, amount_cents,
+			currency, fee_cents)
+		SELECT tenant_id, gen_random_uuid(), id, 'pay_' || replace(gen_random_uuid()::text, '-', '_'), 'pix', 50000, 'BRL', 500
+		FROM ch RETURNING tenant_id, id)`
+)
+
+// m10Tables are the tables of 0029_online_payments: all four under
+// system_or_staff, so the worker processes them and a store page scope
+// never sees them.
+var m10Tables = []tenantTable{
+	{
+		name: "payment_accounts", column: "tenant_id", grants: "siu", set: "anticipation = true", seeded: true,
+		systemOrStaff: true,
+		insert: insertSQL(`INSERT INTO payment_accounts (tenant_id, id, webhook_token_hash, account_ref, installment_cost,
+			terms_version, terms_accepted_by, terms_accepted_at)
+			VALUES ($1::uuid, gen_random_uuid(), gen_random_bytes(32), replace(gen_random_uuid()::text, '-', ''), 'store',
+				'2026-12-02', gen_random_uuid(), now())`),
+	},
+	{
+		name: "charges", column: "tenant_id", grants: "siu", set: "state = 'cancelled'", seeded: true, systemOrStaff: true,
+		insert: insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + ` SELECT 1`),
+	},
+	{
+		name: "charge_attempts", column: "tenant_id", grants: "siu", set: "state = 'cancelled'", seeded: true,
+		systemOrStaff: true,
+		insert:        insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + `, ` + cteAttempt + ` SELECT 1`),
+	},
+	{
+		// Written only by asaas_webhook_event: encomendo_app has no INSERT.
+		name: "charge_events", column: "tenant_id", grants: "su", set: "attempts = 1", seeded: true, systemOrStaff: true,
+		insert: insertSQL(`INSERT INTO charge_events (tenant_id, id, provider_event_id, event_type, body)
+			VALUES ($1::uuid, gen_random_uuid(), 'evt_' || md5(random()::text) || '&1', 'PAYMENT_RECEIVED', '{}')`),
+	},
+}
+
+// TestM10Tables_NoScopeWithoutAUserOrTheSystem: the sixth case of the
+// skill, and the invitation's scope too: a tenant with no user and no
+// system mark reads zero rows of the payment tables and writes none, though
+// store A's rows exist.
+func TestM10Tables_NoScopeWithoutAUserOrTheSystem(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	for _, tt := range m10Tables {
+		for name, scope := range map[string]appshared.Scope{"store page": storePage(w), "invitation": noUser(w)} {
+			err := inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
+				n, err := count(ctx, tx, "SELECT count(*) FROM "+tt.name)
+				if err == nil && n != 0 {
+					t.Errorf("%s as a %s: %d rows, want 0", tt.name, name, n)
+				}
+				return err
+			})
+			if err != nil {
+				t.Errorf("select %s as a %s: %v", tt.name, name, err)
+			}
+			err = inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
+				query, args := tt.insert(w, w.a)
+				_, err := tx.ExecContext(ctx, query, args...)
+				return err
+			})
+			if !refused(err) {
+				t.Errorf("insert into %s as a %s: err = %v, want 42501", tt.name, name, err)
+			}
+			err = inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
+				res, err := tx.ExecContext(ctx, "UPDATE "+tt.name+" SET "+tt.set)
+				if err == nil {
+					if n, _ := res.RowsAffected(); n != 0 {
+						t.Errorf("update of %s as a %s changed %d rows", tt.name, name, n)
+					}
+				}
+				return err
+			})
+			if err != nil && !refused(err) {
+				t.Errorf("update of %s as a %s: %v", tt.name, name, err)
+			}
+		}
+	}
+}
+
+// asaasAccount is a store's Asaas account as the tests write it: its
+// webhook reference and plain token.
+type asaasAccount struct{ ref, token string }
+
+// newAsaasAccount replaces, as the superuser, the account seed gave tenant
+// with one in state, whose token and reference it returns.
+func newAsaasAccount(t *testing.T, tenant shared.TenantID, state string) asaasAccount {
+	t.Helper()
+	a := asaasAccount{
+		ref:   base64.RawURLEncoding.EncodeToString(pgtest.RandomHash()),
+		token: base64.RawURLEncoding.EncodeToString(pgtest.RandomHash()),
+	}
+	db := env.Seeder(t).DB()
+	if _, err := db.ExecContext(t.Context(), `DELETE FROM payment_accounts WHERE tenant_id = $1`, tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.ExecContext(t.Context(), `INSERT INTO payment_accounts (tenant_id, id, provider_account_id, wallet_id,
+		api_key_ciphertext, api_key_key_id, webhook_token_hash, account_ref, state, installment_cost, terms_version,
+		terms_accepted_by, terms_accepted_at)
+		VALUES ($1, gen_random_uuid(), 'acc_1', 'wallet_1', gen_random_bytes(60), 'k1', $2, $3, $4, 'client', '2026-12-02',
+			gen_random_uuid(), now())`, tenant.String(), sha256Of([]byte(a.token)), a.ref, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// TestPaymentFunctions_OnlyInTheirScope: the webhook functions answer only
+// in an empty scope, the store page's only in a store page scope; every
+// other scope gets 42501.
+func TestPaymentFunctions_OnlyInTheirScope(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	old := oldStoreOrder(t, w.a)
+	scopes := map[string]appshared.Scope{
+		"store page": storePage(w), "staff": storeA(w), "system": systemScope(w),
+		"client": asClient(w.account), "invitation": noUser(w), "empty": {},
+	}
+	calls := map[string]struct {
+		query string
+		args  []any
+		in    string
+	}{
+		"asaas_webhook_account": {`SELECT count(*) FROM asaas_webhook_account('abcdefghijklmnopqrstuvwxyz')`, nil, "empty"},
+		"asaas_webhook_event": {`SELECT asaas_webhook_event('abcdefghijklmnopqrstuvwxyz', 'x', 'evt_1', 'PAYMENT_RECEIVED', '{}')`,
+			nil, "empty"},
+		"store_payment_account": {`SELECT count(*) FROM store_payment_account()`, nil, "store page"},
+		"store_order_charges":   {`SELECT count(*) FROM store_order_charges($1)`, []any{old.token}, "store page"},
+		"store_open_charge": {`SELECT store_open_charge($1, gen_random_uuid(), 'deposit', 100)::text`,
+			[]any{old.token}, "store page"},
+		"store_add_charge_attempt": {`SELECT store_add_charge_attempt($1, gen_random_uuid(), gen_random_uuid(), 'pay_1', NULL,
+			'pix', 1, 0, 1, NULL, NULL, NULL, NULL)::text`, []any{old.token}, "store page"},
+	}
+	for fn, call := range calls {
+		for name, scope := range scopes {
+			err := inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
+				var out string
+				return tx.QueryRowContext(ctx, call.query, call.args...).Scan(&out)
+			})
+			switch {
+			case name == call.in && err != nil:
+				t.Errorf("%s in a %s scope: %v, want an answer", fn, name, err)
+			case name != call.in && sqlState(err) != "42501":
+				t.Errorf("%s in a %s scope: err = %v, want 42501", fn, name, err)
+			}
+		}
+	}
+}
+
+// TestAsaasWebhookAccount: the exact reference only, its store and token
+// hash, and nothing for any other spelling.
+func TestAsaasWebhookAccount(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	a := newAsaasAccount(t, w.a, "under_review")
+	newAsaasAccount(t, w.b, "approved")
+	for ref, want := range map[string]string{
+		a.ref: w.a.String(), a.ref[1:]: "", a.ref + "x": "", a.ref[:30] + "%": "", "": "", "a b": "",
+	} {
+		err := inScope(t, app, appshared.Scope{}, func(ctx context.Context, tx *sql.Tx) error {
+			var tenant string
+			var hash []byte
+			err := tx.QueryRowContext(ctx, `SELECT tenant_id, webhook_token_hash FROM asaas_webhook_account($1)`, ref).
+				Scan(&tenant, &hash)
+			if errors.Is(err, sql.ErrNoRows) {
+				err = nil
+			}
+			if tenant != want {
+				t.Errorf("asaas_webhook_account(%q) = %q, want %q", ref, tenant, want)
+			}
+			if want != "" && !bytes.Equal(hash, sha256Of([]byte(a.token))) {
+				t.Errorf("asaas_webhook_account(%q) hash = %x, want the token's SHA-256", ref, hash)
+			}
+			return err
+		})
+		if err != nil {
+			t.Errorf("asaas_webhook_account(%q): %v", ref, err)
+		}
+	}
+}
+
+// TestAsaasWebhookEvent: an event goes into the inbox of the store whose
+// reference and token both match, once per event id and store; a token of
+// store B never writes into A, nor A's into B.
+func TestAsaasWebhookEvent(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	a, b := newAsaasAccount(t, w.a, "approved"), newAsaasAccount(t, w.b, "approved")
+	event := "evt_05b708f961d739ea7eba7e4db318f621&" + base64.RawURLEncoding.EncodeToString(pgtest.RandomHash()[:6])
+	call := func(ref, token, id string) (string, error) {
+		var out string
+		err := inScopeCommit(t, app, appshared.Scope{}, func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, `SELECT asaas_webhook_event($1, $2, $3, 'PAYMENT_RECEIVED',
+				'{"event": "PAYMENT_RECEIVED", "payment": {"id": "pay_080225913252"}}')`, ref, token, id).Scan(&out)
+		})
+		return out, err
+	}
+	for _, c := range []struct{ name, ref, token, want string }{
+		{"A's own", a.ref, a.token, "stored"},
+		{"A's again", a.ref, a.token, "duplicate"},
+		{"B's, same event id", b.ref, b.token, "stored"},
+		{"A's reference, B's token", a.ref, b.token, "refused"},
+		{"B's reference, A's token", b.ref, a.token, "refused"},
+		{"an unknown reference", base64.RawURLEncoding.EncodeToString(pgtest.RandomHash()), a.token, "refused"},
+		{"no token", a.ref, "", "refused"},
+	} {
+		got, err := call(c.ref, c.token, event)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q (err %v), want %q", c.name, got, err, c.want)
+		}
+	}
+	db := env.Seeder(t).DB()
+	for _, tenant := range []shared.TenantID{w.a, w.b} {
+		var n int
+		var id string
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*), min(id::text) FROM charge_events
+			WHERE tenant_id = $1 AND provider_event_id = $2 AND processed_at IS NULL AND body ->> 'event' = 'PAYMENT_RECEIVED'`,
+			tenant.String(), event).Scan(&n, &id); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Errorf("events of %s with that id = %d, want 1", tenant, n)
+			continue
+		}
+		if parsed, err := shared.ParseID(id); err != nil || parsed.Version() != 7 {
+			t.Errorf("event id %s: version %d (err %v), want a UUIDv7", id, parsed.Version(), err)
+		}
+	}
+	for name, args := range map[string][]any{
+		"no event id":     {a.ref, a.token, "", "PAYMENT_RECEIVED", `{}`},
+		"no event type":   {a.ref, a.token, "evt_2", "", `{}`},
+		"a body not JSON": {a.ref, a.token, "evt_3", "PAYMENT_RECEIVED", `[1]`},
+	} {
+		err := inScope(t, app, appshared.Scope{}, func(ctx context.Context, tx *sql.Tx) error {
+			var out string
+			return tx.QueryRowContext(ctx, `SELECT asaas_webhook_event($1, $2, $3, $4, $5::jsonb)`, args...).Scan(&out)
+		})
+		if sqlState(err) != "22023" {
+			t.Errorf("%s: err = %v, want 22023", name, err)
+		}
+	}
+}
+
+// TestStorePaymentAccount: the store page gets its own store's key and
+// installment setting once the account is approved, and nothing before;
+// never another store's.
+func TestStorePaymentAccount(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	newAsaasAccount(t, w.a, "approved")
+	newAsaasAccount(t, w.b, "under_review")
+	for tenant, want := range map[shared.TenantID]int{w.a: 1, w.b: 0, w.c: 0} {
+		err := inScope(t, app, storeOf(tenant), func(ctx context.Context, tx *sql.Tx) error {
+			n, err := count(ctx, tx, `SELECT count(*) FROM store_payment_account()
+				WHERE installment_cost = 'client' AND octet_length(api_key_ciphertext) = 60 AND api_key_key_id = 'k1'`)
+			if err == nil && n != want {
+				t.Errorf("store_payment_account as %s's page: %d rows, want %d", tenant, n, want)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestStoreCharges_TokenReachesOnlyItsOrder: with an order's tracking token
+// the store page opens a Cobrança of what the order still owes and adds its
+// attempts, and reads them back; the same token on store B's page, or a
+// Cobrança of another order, gets nothing.
+func TestStoreCharges_TokenReachesOnlyItsOrder(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	mine, other := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)
+	charge, attempt := pgtest.NewID().String(), pgtest.NewID().String()
+
+	err := inScope(t, app, storeOf(w.b), func(ctx context.Context, tx *sql.Tx) error {
+		var opened bool
+		if err := tx.QueryRowContext(ctx, `SELECT store_open_charge($1, $2, 'deposit', 50000)`, mine.token, charge).
+			Scan(&opened); err != nil || opened {
+			t.Errorf("store_open_charge with A's token on B's page = %v (err %v), want false", opened, err)
+		}
+		n, err := count(ctx, tx, `SELECT count(*) FROM store_order_charges($1)`, mine.token)
+		if err == nil && n != 0 {
+			t.Errorf("store_order_charges with A's token on B's page: %d rows, want 0", n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = inScopeCommit(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+		var opened, added bool
+		if err := tx.QueryRowContext(ctx, `SELECT store_open_charge($1, $2, 'deposit', 50000)`, mine.token, charge).
+			Scan(&opened); err != nil || !opened {
+			t.Fatalf("store_open_charge = %v (err %v), want true", opened, err)
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT store_add_charge_attempt($1, $2, $3, 'pay_080225913252', NULL, 'pix', 1,
+			0, 500, now() + interval '1 hour', '00020101021226820014br.gov.bcb.pix', 'iVBORw0KGgo=', NULL)`,
+			mine.token, charge, attempt).Scan(&added); err != nil || !added {
+			t.Fatalf("store_add_charge_attempt = %v (err %v), want true", added, err)
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT store_add_charge_attempt($1, $2, gen_random_uuid(), 'pay_2', NULL, 'pix', 1,
+			0, 500, NULL, NULL, NULL, NULL)`, other.token, charge).Scan(&added); err != nil || added {
+			t.Errorf("an attempt on A's Cobrança with another order's token = %v (err %v), want false", added, err)
+		}
+		var amount int64
+		var state, attemptState, payload string
+		if err := tx.QueryRowContext(ctx, `SELECT amount_cents, charge_state, attempt_state, pix_payload
+			FROM store_order_charges($1)`, mine.token).Scan(&amount, &state, &attemptState, &payload); err != nil {
+			t.Fatalf("store_order_charges: %v", err)
+		}
+		if amount != 50000 || state != "open" || attemptState != "pending" || payload == "" {
+			t.Errorf("store_order_charges = %d %s %s %q, want 50000 open pending with the Pix code", amount, state, attemptState, payload)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var origin, currency string
+	var createdBy sql.NullString
+	var attemptAmount, fee int64
+	if err := db.QueryRowContext(t.Context(), `SELECT c.origin, c.currency, c.created_by, a.amount_cents, a.fee_cents
+		FROM charges c JOIN charge_attempts a ON a.tenant_id = c.tenant_id AND a.charge_id = c.id
+		WHERE c.tenant_id = $1 AND c.id = $2 AND a.id = $3`, w.a.String(), charge, attempt).
+		Scan(&origin, &currency, &createdBy, &attemptAmount, &fee); err != nil {
+		t.Fatal(err)
+	}
+	if origin != "store_page" || currency != "BRL" || createdBy.Valid || attemptAmount != 50000 || fee != 500 {
+		t.Errorf("charge %s %s by %v, attempt %d fee %d; want a store page Cobrança in BRL by no one, attempt of 50000",
+			origin, currency, createdBy, attemptAmount, fee)
+	}
+	var actor string
+	if err := db.QueryRowContext(t.Context(), `SELECT actor_kind FROM audit_log WHERE tenant_id = $1
+		AND table_name = 'charges' AND new_row ->> 'id' = $2`, w.a.String(), charge).Scan(&actor); err != nil || actor != "store" {
+		t.Errorf("audit of the store page Cobrança: actor %q (err %v), want store", actor, err)
+	}
+}
+
+// TestStoreOpenCharge_OnlyWhatTheOrderOwes: the store page cannot ask more
+// than the order's total less what was paid, nor anything on a cancelled
+// order, nor make up a kind.
+func TestStoreOpenCharge_OnlyWhatTheOrderOwes(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	paid, cancelled := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency,
+		method, recorded_at, recorded_by) VALUES ($1, gen_random_uuid(), $2, 'deposit', 60000, 'BRL', 'pix', now(), gen_random_uuid())`,
+		w.a.String(), paid.order); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE orders SET cancelled_at = now(), cancel_reason = 'Desistiu'
+		WHERE id = $1`, cancelled.order); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, token, kind string
+		amount            int64
+		want              string // "" for a Cobrança made
+	}{
+		{"what is left", paid.token, "balance", 40000, ""},
+		{"more than is left", paid.token, "balance", 40001, "22023"},
+		{"a cancelled order", cancelled.token, "deposit", 100, "22023"},
+		{"a made-up kind", paid.token, "tip", 100, "22023"},
+		{"nothing", paid.token, "balance", 0, "22023"},
+	} {
+		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+			var opened bool
+			return tx.QueryRowContext(ctx, `SELECT store_open_charge($1, gen_random_uuid(), $2, $3)`, c.token, c.kind, c.amount).
+				Scan(&opened)
+		})
+		if got := sqlState(err); got != c.want || (c.want == "" && err != nil) {
+			t.Errorf("%s: err = %v, want code %q", c.name, err, c.want)
+		}
+	}
+}
+
+// TestStoreAddChargeAttempt_OpenUnexpiredOnly: an attempt goes only onto an
+// open Cobrança still payable, with the fields of its method; the store
+// page never sees a cancelled attempt.
+func TestStoreAddChargeAttempt_OpenUnexpiredOnly(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	p := oldStoreOrder(t, w.a)
+	expired, closed, open := pgtest.NewID().String(), pgtest.NewID().String(), pgtest.NewID().String()
+	for id, cols := range map[string]string{
+		expired: `'staff', now() - interval '1 minute', 'open', gen_random_uuid()`,
+		closed:  `'store_page', NULL, 'cancelled', NULL`,
+		open:    `'staff', now() + interval '3 days', 'open', gen_random_uuid()`,
+	} {
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency,
+			origin, expires_at, state, created_by) VALUES ($1, $2, $3, 'balance', 30000, 'BRL', `+cols+`)`,
+			w.a.String(), id, p.order); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const add = `SELECT store_add_charge_attempt($1, $2, gen_random_uuid(), 'pay_' || md5(random()::text), $3, $4, $5,
+		$6, 300, $7::timestamptz, $8, NULL, $9)`
+	for _, c := range []struct {
+		name   string
+		charge string
+		args   []any // installment id, method, installments, card cost, pix expiry, pix code, invoice url
+		added  bool
+		code   string
+	}{
+		{"an expired staff Cobrança", expired, []any{nil, "pix", 1, 0, nil, "000201", nil}, false, ""},
+		{"a cancelled Cobrança", closed, []any{nil, "pix", 1, 0, nil, "000201", nil}, false, ""},
+		{"a card in 3x", open, []any{"ins_1", "card", 3, 1086, nil, nil, "https://www.asaas.com/i/080225913252"}, true, ""},
+		{"a Pix in 3x", open, []any{nil, "pix", 3, 0, nil, "000201", nil}, false, "22023"},
+		{"a card with a Pix code", open, []any{nil, "card", 1, 0, nil, "000201", nil}, false, "22023"},
+		{"13 installments", open, []any{nil, "card", 13, 0, nil, nil, nil}, false, "22023"},
+		{"a plain invoice address", open, []any{nil, "card", 1, 0, nil, nil, "http://asaas.com/i/1"}, false, "22023"},
+	} {
+		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+			var added bool
+			args := append([]any{p.token, c.charge}, c.args...)
+			if err := tx.QueryRowContext(ctx, add, args...).Scan(&added); err != nil {
+				return err
+			}
+			if added != c.added {
+				t.Errorf("%s: added = %v, want %v", c.name, added, c.added)
+			}
+			return nil
+		})
+		if sqlState(err) != c.code || (c.code == "" && err != nil) {
+			t.Errorf("%s: err = %v, want code %q", c.name, err, c.code)
+		}
+	}
+
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method,
+		amount_cents, currency, fee_cents, state) VALUES ($1, gen_random_uuid(), $2, 'pay_cancelled', 'pix', 30000, 'BRL', 300,
+		'cancelled')`, w.a.String(), open); err != nil {
+		t.Fatal(err)
+	}
+	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+		n, err := count(ctx, tx, `SELECT count(*) FROM store_order_charges($1) WHERE charge_id = $2`, p.token, open)
+		if err == nil && n != 1 {
+			t.Errorf("rows of the open Cobrança with only a cancelled attempt: %d, want 1 (the Cobrança alone)", n)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// onlineCharge writes, as the superuser, an order of tenant with a staff
+// Cobrança and one Pix attempt of 50000, and returns the order and attempt.
+func onlineCharge(t *testing.T, tenant shared.TenantID) (order, attempt string) {
+	t.Helper()
+	err := env.Seeder(t).DB().QueryRowContext(t.Context(), `WITH `+cteCustomer+`, `+cteOrder+`, `+cteCharge+`, `+cteAttempt+`
+		SELECT o.id, att.id FROM o, att`, tenant.String()).Scan(&order, &attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return order, attempt
+}
+
+const insertOnlinePayment = `INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency, method, recorded_at,
+	recorded_by, charge_attempt_id) VALUES ($1, gen_random_uuid(), $2, 'deposit', 50000, 'BRL', 'pix', now(), $3, $4)`
+
+// TestPayments_TheSystemRecordsOnlyOnlinePayments: the worker's scope
+// records a payment only when it carries an attempt, with no author, and
+// changes only such payments; a payment by hand stays staff work, and the
+// system never reaches another store.
+func TestPayments_TheSystemRecordsOnlyOnlinePayments(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	orderA, attemptA := onlineCharge(t, w.a)
+	orderB, attemptB := onlineCharge(t, w.b)
+	for _, c := range []struct {
+		name           string
+		order, attempt any
+		by             any
+		ok             bool
+	}{
+		{"an Asaas payment", orderA, attemptA, nil, true},
+		{"a payment by hand", orderA, nil, nil, false},
+		{"an Asaas payment with an author", orderA, attemptA, w.ownerA.String(), false},
+		{"store B's Asaas payment", orderB, attemptB, nil, false},
+	} {
+		tenant := w.a
+		if c.order == orderB {
+			tenant = w.b
+		}
+		err := inScope(t, app, systemScope(w), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, insertOnlinePayment, tenant.String(), c.order, c.by, c.attempt)
+			return err
+		})
+		switch {
+		case c.ok && err != nil:
+			t.Errorf("%s as the system: %v", c.name, err)
+		case !c.ok && !refused(err):
+			t.Errorf("%s as the system: err = %v, want 42501", c.name, err)
+		}
+	}
+
+	db := env.Seeder(t).DB()
+	if _, err := db.ExecContext(t.Context(), insertOnlinePayment, w.a.String(), orderA, nil, attemptA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency,
+		method, recorded_at, recorded_by) VALUES ($1, gen_random_uuid(), $2, 'balance', 100, 'BRL', 'dinheiro', now(), $3)`,
+		w.a.String(), orderA, w.ownerA.String()); err != nil {
+		t.Fatal(err)
+	}
+	err := inScope(t, app, systemScope(w), func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE payments SET refunded_cents = 20000 WHERE order_id = $1 AND charge_attempt_id IS NOT NULL`, orderA)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			t.Errorf("a partial refund as the system changed %d payments, want 1", n)
+		}
+		res, err = tx.ExecContext(ctx, `UPDATE payments SET voided_at = now(), void_reason = 'Erro' WHERE order_id = $1
+			AND charge_attempt_id IS NULL`, orderA)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 0 {
+			t.Errorf("voiding a payment by hand as the system changed %d payments, want 0", n)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPayments_OnlineColumns: a card cost and a refund belong to an online
+// payment only, which is by Pix or credit card; a refund never exceeds the
+// payment.
+func TestPayments_OnlineColumns(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	db := env.Seeder(t).DB()
+	order, attempt := onlineCharge(t, w.a)
+	for name, c := range map[string]struct {
+		set     string
+		attempt any
+	}{
+		"a card cost on a payment by hand": {"card_cost_cents = 100", nil},
+		"a refund on a payment by hand":    {"refunded_cents = 100", nil},
+		"an online payment in cash":        {"method = 'dinheiro'", attempt},
+		"a refund above the payment":       {"refunded_cents = 50001", attempt},
+	} {
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.ExecContext(t.Context(), `INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency,
+			method, recorded_at, charge_attempt_id) VALUES ($1, gen_random_uuid(), $2, 'deposit', 50000, 'BRL', 'pix', now(), $3)`,
+			w.a.String(), order, c.attempt)
+		if err != nil {
+			t.Fatalf("%s: the payment itself: %v", name, err)
+		}
+		_, err = tx.ExecContext(t.Context(), `UPDATE payments SET `+c.set+` WHERE order_id = $1`, order)
+		_ = tx.Rollback() // every case rolls back on purpose
+		if sqlState(err) != "23514" {
+			t.Errorf("%s: err = %v, want 23514", name, err)
+		}
+	}
+}
+
+// TestClientOrderPayments_CountsRefunds: what the client sees as paid is a
+// payment less what was refunded of it (ADR 0039, section 7).
+func TestClientOrderPayments_CountsRefunds(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	order, attempt := onlineCharge(t, w.a)
+	if _, err := db.ExecContext(t.Context(), insertOnlinePayment, w.a.String(), order, nil, attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE payments SET refunded_cents = 20000 WHERE order_id = $1`, order); err != nil {
+		t.Fatal(err)
+	}
+	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+		var paid int64
+		if err := tx.QueryRowContext(ctx, `SELECT amount_cents FROM client_order_payments WHERE order_id = $1`, order).
+			Scan(&paid); err != nil {
+			return err
+		}
+		if paid != 30000 {
+			t.Errorf("paid as the client sees it = %d, want 30000 (50000 less 20000 refunded)", paid)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStoreScope_PlacesAnOrderWithNoSinal: a store page order goes in at
+// 0% (no line asks for a sinal), or at the store's percent while the store
+// asks; once "Pedir sinal" is off, only at 0% (ADR 0039, section 9).
+func TestStoreScope_PlacesAnOrderWithNoSinal(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	at := func(percent string) storeOrder {
+		s := newStoreOrder()
+		s.extra = map[string]string{"deposit_percent": percent}
+		return s
+	}
+	placeAt := func(percent string) error {
+		return inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := place(ctx, tx, w.a, at(percent))
+			return err
+		})
+	}
+	for percent, ok := range map[string]bool{"0": true, "50": true, "10": false} {
+		if err := placeAt(percent); ok != (err == nil) || (!ok && !refusedAt(err, "order")) {
+			t.Errorf("a store order at %s%% while the store asks 50%%: err = %v, want accepted %v", percent, err, ok)
+		}
+	}
+	if _, err := env.Seeder(t).DB().ExecContext(t.Context(), `UPDATE tenant_settings SET asks_deposit = false
+		WHERE tenant_id = $1`, w.a.String()); err != nil {
+		t.Fatal(err)
+	}
+	for percent, ok := range map[string]bool{"0": true, "50": false} {
+		if err := placeAt(percent); ok != (err == nil) || (!ok && !refusedAt(err, "order")) {
+			t.Errorf("a store order at %s%% once the store asks no sinal: err = %v, want accepted %v", percent, err, ok)
+		}
+	}
+}
+
+// TestPaymentAccounts_AuditNeverHoldsTheKey: the account's audit rows never
+// carry its encrypted key or its token hash, and the worker's daily refresh,
+// which changes nothing but the refresh time, is no entry (ADR 0039,
+// section 11).
+func TestPaymentAccounts_AuditNeverHoldsTheKey(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	newAsaasAccount(t, w.a, "under_review")
+	audited := func() int {
+		var n int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_log WHERE tenant_id = $1
+			AND table_name = 'payment_accounts'`, w.a.String()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := audited()
+	for _, set := range []string{
+		"last_refreshed_at = now(), version = version + 1, updated_at = now()",
+		"state = 'approved', last_refreshed_at = now(), version = version + 1, updated_at = now()",
+	} {
+		if err := inScopeCommit(t, app, systemScope(w), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE payment_accounts SET `+set)
+			return err
+		}); err != nil {
+			t.Fatalf("%q as the system: %v", set, err)
+		}
+	}
+	if got := audited(); got != before+1 {
+		t.Errorf("audit rows after a refresh and a state change = %d, want %d (the state change only)", got, before+1)
+	}
+	var leaked int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_log WHERE tenant_id = $1
+		AND table_name = 'payment_accounts' AND (coalesce(old_row, '{}') ?| ARRAY['api_key_ciphertext', 'webhook_token_hash']
+			OR coalesce(new_row, '{}') ?| ARRAY['api_key_ciphertext', 'webhook_token_hash']
+			OR NOT coalesce(new_row, old_row) ? 'api_key_key_id')`, w.a.String()).Scan(&leaked); err != nil {
+		t.Fatal(err)
+	}
+	if leaked != 0 {
+		t.Errorf("%d audit rows of the account hold its key or token hash, or lost its other columns", leaked)
+	}
+}

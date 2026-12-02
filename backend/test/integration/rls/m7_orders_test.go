@@ -242,7 +242,7 @@ func TestStoreScope_RefusesAnyOtherOrder(t *testing.T) {
 		"cancelled":            {order(func(s *storeOrder) { s.extra["cancelled_at"], s.extra["cancel_reason"] = "now()", "'x'" }), "order"},
 		"a promise by hand":    {order(func(s *storeOrder) { s.extra["promise_changed_by_hand"] = "true" }), "order"},
 		"another number":       {order(func(s *storeOrder) { s.number = 999_999_999 }), "order"},
-		"its own deposit":      {order(func(s *storeOrder) { s.extra["deposit_percent"] = "0" }), "order"},
+		"its own deposit":      {order(func(s *storeOrder) { s.extra["deposit_percent"] = "10" }), "order"},
 		"an item sent":         {order(func(s *storeOrder) { s.itemStatus = "'sent_to_supplier'" }), "item"},
 		"an item received":     {order(func(s *storeOrder) { s.itemStatus = "'received'" }), "item"},
 		"an item with a check": {order(func(s *storeOrder) { s.itemExtra = "check_result = 'ok'" }), "item"},
