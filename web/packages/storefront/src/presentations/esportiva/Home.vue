@@ -27,6 +27,7 @@ import { categoryEntries } from '../parts/categoryTiles'
 import KitsSection from '../parts/KitsSection.vue'
 import OrderAside from '../parts/OrderAside.vue'
 import StoreHero from '../parts/StoreHero.vue'
+import StoreStrip from '../parts/StoreStrip.vue'
 import TrackingBox from '../parts/TrackingBox.vue'
 
 defineOptions({ name: 'EsportivaHome' })
@@ -67,6 +68,7 @@ function follow(event: MouseEvent, target: HomeTarget): void {
       :page="page"
       :links="links"
       @navigate="emit('navigate', $event)"
+      @section="emit('section', $event)"
       @fit="fitSelect?.focus()"
     >
       <template
@@ -81,6 +83,13 @@ function follow(event: MouseEvent, target: HomeTarget): void {
         />
       </template>
     </StoreHero>
+
+    <StoreStrip
+      v-if="page.strip"
+      :class="{ 'sport__strip--attached': page.hero }"
+      :strip="page.strip"
+      @section="emit('section', $event)"
+    />
 
     <div class="sport__body">
       <FitSelect
@@ -160,6 +169,7 @@ function follow(event: MouseEvent, target: HomeTarget): void {
                 :kits="catalog.kits"
                 :words="page.words"
                 :fits-label="fitsLabel"
+                :display="page.catalogDisplay"
                 @open="emit('openKit', $event)"
               />
               <CatalogBrowser
@@ -174,8 +184,10 @@ function follow(event: MouseEvent, target: HomeTarget): void {
                 :quantities="cart.quantities"
                 :ready-now="cart.readyNow"
                 :filtered="fits.selected !== null"
+                :display="page.catalogDisplay"
                 @add="emit('add', $event)"
                 @change="(item, quantity) => emit('change', item, quantity)"
+                @open="emit('openItem', $event)"
               >
                 <template #lead>
                   <div class="sport__toolbar">
@@ -251,6 +263,10 @@ function follow(event: MouseEvent, target: HomeTarget): void {
 </template>
 
 <style scoped>
+/* Under the banner the strip is its edge: it takes back the gap above it. */
+.sport__strip--attached {
+  margin-top: -24px;
+}
 .sport {
   display: flex;
   flex-direction: column;

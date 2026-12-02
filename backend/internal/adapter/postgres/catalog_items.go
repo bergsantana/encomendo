@@ -71,8 +71,9 @@ func (*Items) Update(ctx context.Context, it *catalog.Item) error {
 		Where("tenant_id = ? AND id = ? AND version = ?", m.TenantID, m.ID, it.Version()).
 		Updates(map[string]any{
 			"name": m.Name, "description": m.Description, "category_id": m.CategoryID,
-			"sourcing_mode": m.SourcingMode, "price_cents": m.PriceCents, "production_days": m.ProductionDays,
-			"ready_days": m.ReadyDays, "published": m.Published,
+			"sourcing_mode": m.SourcingMode, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
+			"production_days": m.ProductionDays,
+			"ready_days":      m.ReadyDays, "published": m.Published,
 			// An item that stays archived keeps the date it was archived.
 			"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", it.Archived()),
 			"version":     it.Version() + 1, "updated_at": gorm.Expr("now()"),
@@ -234,18 +235,19 @@ func attachPublicRows(db *gorm.DB, tenant shared.TenantID, ids []string, rowsOf 
 // factsRow is one item with the cost columns of its main supplier and of
 // item_costs; the cost columns are null when the scope cannot read them.
 type factsRow struct {
-	ID           string
-	Name         string
-	Published    bool
-	PriceCents   int64
-	Currency     string
-	ReadyDays    int
-	Archived     bool
-	SourcingMode string
-	MainCents    *int64
-	MainCurrency *string
-	OwnCents     *int64
-	OwnCurrency  *string
+	ID             string
+	Name           string
+	Published      bool
+	PriceCents     *int64
+	PriceOnRequest bool
+	Currency       string
+	ReadyDays      int
+	Archived       bool
+	SourcingMode   string
+	MainCents      *int64
+	MainCurrency   *string
+	OwnCents       *int64
+	OwnCurrency    *string
 }
 
 // ByIDs returns the facts of the items that exist, archived ones included.
@@ -261,7 +263,7 @@ func (*Items) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.It
 	}
 	var rows []factsRow
 	err = db.Table("items AS i").
-		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.currency, i.ready_days,
+		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
 			i.archived_at IS NOT NULL AS archived, i.sourcing_mode,
 			m.cost_cents AS main_cents, m.currency AS main_currency,
 			c.cost_cents AS own_cents, c.currency AS own_currency`).
@@ -288,7 +290,7 @@ func (*Items) PublicFacts(ctx context.Context, tenant shared.TenantID, ids []sha
 	}
 	var rows []factsRow
 	err = db.Table("items AS i").
-		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.currency, i.ready_days,
+		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
 			i.archived_at IS NOT NULL AS archived, i.sourcing_mode`).
 		Where("i.tenant_id = ? AND i.id IN ?", tenant.String(), idStrings(ids)).Scan(&rows).Error
 	if err != nil {
@@ -360,7 +362,7 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 	if err != nil {
 		return appcatalog.ItemFacts{}, fmt.Errorf("stored id: %w", err)
 	}
-	price, err := shared.NewMoney(r.PriceCents, r.Currency)
+	price, err := models.StoredPrice(r.PriceCents, r.Currency)
 	if err != nil {
 		return appcatalog.ItemFacts{}, err
 	}
@@ -368,7 +370,7 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 	if r.SourcingMode == string(catalog.ModeInHouse) {
 		cents, currency = r.OwnCents, r.OwnCurrency
 	}
-	facts := catalog.ItemFacts{Price: price, ReadyDays: r.ReadyDays, Archived: r.Archived}
+	facts := catalog.ItemFacts{Price: price, PriceOnRequest: r.PriceOnRequest, ReadyDays: r.ReadyDays, Archived: r.Archived}
 	if cents != nil && currency != nil {
 		cost, err := shared.NewMoney(*cents, *currency)
 		if err != nil {
@@ -422,15 +424,27 @@ func narrowItems(q *gorm.DB, f appcatalog.ItemFilter) *gorm.DB {
 // as a member or as an alternative, by name in pt-BR order (encomendo_ptbr),
 // then id, each once (ADR 0027).
 func (*Items) ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]appcatalog.Reference, error) {
+	return kitsHolding(ctx, tenant, id, false)
+}
+
+// KitsHolding is ActiveKitsHolding with archived kits too (ADR 0037).
+func (*Items) KitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]appcatalog.Reference, error) {
+	return kitsHolding(ctx, tenant, id, true)
+}
+
+func kitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID, archivedToo bool) ([]appcatalog.Reference, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var rows []models.Kit
-	err = db.Select("id", "name").Where("tenant_id = ? AND archived_at IS NULL", tenant.String()).
-		Where(`(EXISTS (SELECT 1 FROM kit_items ki WHERE ki.tenant_id = kits.tenant_id AND ki.kit_id = kits.id AND ki.item_id = ?)
+	q := db.Select("id", "name").Where("tenant_id = ?", tenant.String())
+	if !archivedToo {
+		q = q.Where("archived_at IS NULL")
+	}
+	err = q.Where(`(EXISTS (SELECT 1 FROM kit_items ki WHERE ki.tenant_id = kits.tenant_id AND ki.kit_id = kits.id AND ki.item_id = ?)
 			OR EXISTS (SELECT 1 FROM kit_item_alternatives ka WHERE ka.tenant_id = kits.tenant_id AND ka.kit_id = kits.id AND ka.alternative_item_id = ?))`,
-			id.String(), id.String()).
+		id.String(), id.String()).
 		Order("name COLLATE encomendo_ptbr, id").Find(&rows).Error
 	if err != nil {
 		return nil, wrap("read kits holding an item", err)
@@ -470,7 +484,7 @@ func (*Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcatal
 		r := rows[i]
 		out = append(out, appcatalog.PublishedItem{
 			ID: p.ID, Name: r.Name, Description: r.Description, Category: p.Category, Price: p.Price,
-			ReadyDays: r.ReadyDays, AttributeValues: p.Values, Options: p.Options, Photos: p.Photos,
+			PriceOnRequest: r.PriceOnRequest, ReadyDays: r.ReadyDays, AttributeValues: p.Values, Options: p.Options, Photos: p.Photos,
 		})
 	}
 	return out, nil

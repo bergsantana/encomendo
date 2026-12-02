@@ -112,7 +112,7 @@ export async function fillPortalTabs(page: Page, description: string): Promise<v
   await page.getByRole('dialog', { name: 'Usar o modelo Motos?' }).getByRole('button', { name: 'Usar modelo' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Modelo Motos em uso.' })).toBeVisible()
 
-  await page.getByRole('tab', { name: 'Aparência' }).click()
+  await page.getByRole('tab', { name: 'Identidade e cores' }).click()
   // The logo goes straight to the object store, then is confirmed to the API.
   await page.getByLabel('Enviar logo').setInputFiles(itemPhoto)
   await expect(page.getByRole('img', { name: 'Logo atual' })).toBeVisible()

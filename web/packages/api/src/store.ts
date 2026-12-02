@@ -11,8 +11,42 @@ export type StorePage = Schemas['StorePage']
 export type PresentationKey = Schemas['PresentationKey']
 /** StoreHero is the "Capa" over the cover photo: plain text, a fixed-label button target and the focal point. */
 export type StoreHero = Schemas['StoreHero']
-/** HeroCta is where the hero button leads: kits, build or the fit question. */
+/** HeroCta is where the hero button leads: the fit question or a section target (ADR 0037). */
 export type HeroCta = Schemas['HeroCta']
+/** StoreTheme is "Cores da loja": a preset key and the thirteen role colours (ADR 0037). */
+export type StoreTheme = Schemas['StoreTheme']
+/** StoreThemeColours are the thirteen colour roles of a store page. */
+export type StoreThemeColours = Schemas['StoreThemeColours']
+/** ThemePreset is the ready-made combination a theme started from. */
+export type ThemePreset = Schemas['ThemePreset']
+/** SectionTarget is a section of the store page a link leads to. */
+export type SectionTarget = Schemas['SectionTarget']
+/** HeaderBrand says whether the header shows the logo, the name or both. */
+export type HeaderBrand = Schemas['HeaderBrand']
+/** CartDisplay is how the header shows the cart: icon, icon and words, or words. */
+export type CartDisplay = Schemas['CartDisplay']
+/** StoreHeaderLink is one header link: its words and its section. */
+export type StoreHeaderLink = Schemas['StoreHeaderLink']
+/** StorePageHeader is the header of the public page, with only the links whose section is on. */
+export type StorePageHeader = Schemas['StorePageHeader']
+/** StripIcon is an icon of the strip under the banner, from a fixed list. */
+export type StripIcon = Schemas['StripIcon']
+/** StripItemKind is how a strip item shows: plain text, a link or a button. */
+export type StripItemKind = Schemas['StripItemKind']
+/** StoreStripItem is one item of the strip under the banner. */
+export type StoreStripItem = Schemas['StoreStripItem']
+/** StorePageStrip is the strip of the public page, present only with items. */
+export type StorePageStrip = Schemas['StorePageStrip']
+/** CatalogDisplay is "Exibição de preços" of the product cards. */
+export type CatalogDisplay = Schemas['CatalogDisplay']
+/** SocialNetwork is a network of the footer. */
+export type SocialNetwork = Schemas['SocialNetwork']
+/** SocialLink is one social link of the footer. */
+export type SocialLink = Schemas['SocialLink']
+/** FooterImageMode is where the footer photo goes: a strip above it, or its background. */
+export type FooterImageMode = Schemas['FooterImageMode']
+/** StorePageFooter is the footer of the public page, with only the parts that are on and not empty. */
+export type StorePageFooter = Schemas['StorePageFooter']
 /** CoverFocalPoint is the point of the cover photo kept in view, in percent of each axis. */
 export type CoverFocalPoint = Schemas['CoverFocalPoint']
 /** StoreWords are the niche words of the store's template; components show them and never hard-code them. */

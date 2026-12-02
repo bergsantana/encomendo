@@ -32,8 +32,8 @@ type UseCases interface {
 	// RequestPhotoUpload signs the upload of a logo or a cover
 	// (portal:write).
 	RequestPhotoUpload(ctx context.Context, slot portal.PhotoSlot, in UploadRequest) (UploadTicket, error)
-	// SetPhoto confirms an uploaded logo or cover, or removes the photo
-	// when the key is nil (portal:write).
+	// SetPhoto confirms an uploaded logo, cover or footer photo, or removes
+	// the photo when the key is nil (portal:write).
 	SetPhoto(ctx context.Context, in PhotoInput) (StorefrontView, error)
 	// Publish opens the page to the public (portal:write).
 	Publish(ctx context.Context, version int) (StorefrontView, error)
@@ -58,9 +58,10 @@ type ForStorefront interface {
 	// Pix returns the store's PIX key, the zero key when it has none. It is
 	// never cached: a removed key must stop showing at once.
 	Pix(ctx context.Context) (portal.PixKey, error)
-	// Photo returns the storage key of the store's logo or cover with this
-	// id, or catalog.ErrPhotoNotFound (matching shared.ErrNotFound). The
-	// logo and cover show whether the page is published or not.
+	// Photo returns the storage key of the store's logo, cover or footer
+	// photo with this id, or catalog.ErrPhotoNotFound (matching
+	// shared.ErrNotFound). The logo and cover show whether the page is
+	// published or not; the footer photo only while the footer shows it.
 	Photo(ctx context.Context, id shared.PhotoID) (string, error)
 }
 

@@ -3,6 +3,8 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
@@ -35,23 +37,49 @@ type Storefront struct {
 	HeroCTA         *string `gorm:"column:hero_cta"`
 	CoverFocalX     *int16  `gorm:"column:cover_focal_x"`
 	CoverFocalY     *int16  `gorm:"column:cover_focal_y"`
+	// The appearance settings (0027). Each jsonb column and footer_key is
+	// NULL while unset, which is today's page; hero_panel is false.
+	Theme          []byte  `gorm:"column:theme;type:jsonb"`
+	Header         []byte  `gorm:"column:header;type:jsonb"`
+	Strip          []byte  `gorm:"column:strip;type:jsonb"`
+	CatalogDisplay []byte  `gorm:"column:catalog_display;type:jsonb"`
+	Footer         []byte  `gorm:"column:footer;type:jsonb"`
+	FooterKey      *string `gorm:"column:footer_key"`
+	HeroLabel      *string `gorm:"column:hero_label"`
+	HeroShade      *int16  `gorm:"column:hero_shade"`
+	HeroPanel      bool    `gorm:"column:hero_panel"`
 }
 
 // TableName returns storefronts.
 func (Storefront) TableName() string { return "storefronts" }
 
 // StorefrontUpdate returns the columns a save may change, which are the
-// ones 0020 and 0026 grant, and the next version. It is a map, not a
-// struct, so a style, a hero field or a focal point cleared to NULL is
-// written: Updates(struct) would skip it.
+// ones 0020, 0026 and 0027 grant, and the next version. It is a map, not a
+// struct, so a style, a hero field, a focal point or an appearance setting
+// cleared to NULL (or false) is written: Updates(struct) would skip it.
 func StorefrontUpdate(m Storefront, version int) map[string]any {
+	u := storefrontColumns(m)
+	u["version"] = version
+	return u
+}
+
+// StorefrontColumns lists every column StorefrontUpdate writes but the
+// version, for the first save's upsert.
+func StorefrontColumns() []string {
+	return slices.Sorted(maps.Keys(storefrontColumns(Storefront{})))
+}
+
+func storefrontColumns(m Storefront) map[string]any {
 	return map[string]any{
-		"colour": m.Colour, "logo_key": nilable(m.LogoKey), "cover_key": nilable(m.CoverKey), "sections": m.Sections,
+		"theme": nilableBytes(m.Theme), "header": nilableBytes(m.Header), "strip": nilableBytes(m.Strip),
+		"catalog_display": nilableBytes(m.CatalogDisplay), "footer": nilableBytes(m.Footer),
+		"footer_key": nilable(m.FooterKey), "hero_label": nilable(m.HeroLabel), "hero_shade": nilable(m.HeroShade),
+		"hero_panel": m.HeroPanel,
+		"colour":     m.Colour, "logo_key": nilable(m.LogoKey), "cover_key": nilable(m.CoverKey), "sections": m.Sections,
 		"filter_attribute_id": nilable(m.FilterAttributeID), "info": m.Info, "pix_kind": nilable(m.PixKind),
 		"pix_value": nilable(m.PixValue), "pix_receiver": nilable(m.PixReceiver), "published_at": nilable(m.PublishedAt),
 		"presentation_key": nilable(m.PresentationKey), "hero_title": nilable(m.HeroTitle), "hero_text": nilable(m.HeroText),
 		"hero_cta": nilable(m.HeroCTA), "cover_focal_x": nilable(m.CoverFocalX), "cover_focal_y": nilable(m.CoverFocalY),
-		"version": version,
 	}
 }
 
@@ -112,13 +140,42 @@ func StorefrontFromDomain(s *portal.Storefront) (Storefront, error) {
 	// The stored key, not the effective one: a retired style survives a save
 	// (ADR 0036, reading is lenient).
 	m.PresentationKey = optString(string(s.StoredPresentation()))
-	h := s.Hero()
+	encodeHero(&m, s.Hero())
+	if k, ok := s.PhotoKey(portal.SlotFooter); ok {
+		m.FooterKey = &k
+	}
+	return m, encodeAppearance(&m, s)
+}
+
+// encodeHero writes the hero into its columns; each unset field is NULL.
+func encodeHero(m *Storefront, h portal.Hero) {
 	m.HeroTitle, m.HeroText, m.HeroCTA = optString(h.Title), optString(h.Text), optString(string(h.CTA))
 	if h.Focal != nil {
 		x, y := int16(h.Focal.X), int16(h.Focal.Y) //nolint:gosec // G115: the domain keeps both axes within 0 to 100
 		m.CoverFocalX, m.CoverFocalY = &x, &y
 	}
-	return m, nil
+	m.HeroLabel, m.HeroPanel = optString(h.Label), h.Panel
+	if h.Shade != nil {
+		shade := int16(*h.Shade) //nolint:gosec // G115: the domain keeps the shade within 0 to 80
+		m.HeroShade = &shade
+	}
+}
+
+// hero reads the hero from its columns.
+func (m Storefront) hero() portal.Hero {
+	h := portal.Hero{
+		Title: deref(m.HeroTitle), Text: deref(m.HeroText), CTA: portal.CTATarget(deref(m.HeroCTA)),
+		Label: deref(m.HeroLabel), Panel: m.HeroPanel,
+	}
+	// The columns hold both axes or neither (storefronts_cover_focal_pair).
+	if m.CoverFocalX != nil && m.CoverFocalY != nil {
+		h.Focal = &portal.FocalPoint{X: int(*m.CoverFocalX), Y: int(*m.CoverFocalY)}
+	}
+	if m.HeroShade != nil {
+		shade := int(*m.HeroShade)
+		h.Shade = &shade
+	}
+	return h
 }
 
 // ToRecord rebuilds the stored settings, with niche as their template:
@@ -158,10 +215,6 @@ func (m Storefront) ToRecord(niche *string) (portal.StorefrontRecord, error) {
 		r.PublishedAt = m.PublishedAt.UTC()
 	}
 	r.Presentation = portal.PresentationKey(deref(m.PresentationKey))
-	r.Hero = portal.Hero{Title: deref(m.HeroTitle), Text: deref(m.HeroText), CTA: portal.CTATarget(deref(m.HeroCTA))}
-	// The columns hold both axes or neither (storefronts_cover_focal_pair).
-	if m.CoverFocalX != nil && m.CoverFocalY != nil {
-		r.Hero.Focal = &portal.FocalPoint{X: int(*m.CoverFocalX), Y: int(*m.CoverFocalY)}
-	}
-	return r, nil
+	r.Hero, r.FooterKey = m.hero(), deref(m.FooterKey)
+	return r, decodeAppearance(m, &r)
 }

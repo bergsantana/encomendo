@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { PhotoFileError, PhotoUploadError } from './catalog'
 import { createHttpClient } from './http'
@@ -27,7 +27,10 @@ const storage = 'http://storage.test'
 const server = setupServer()
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
+afterEach(() => {
+  server.resetHandlers()
+  vi.unstubAllGlobals()
+})
 afterAll(() => server.close())
 
 const client = createHttpClient({ baseUrl: base, session: { accessToken: () => 'access-1', refresh: async () => false, scope: () => 'ana@alta' } })
@@ -167,6 +170,35 @@ describe('photos', () => {
 
     expect(storageAuth).toBeNull()
     expect(first(confirmed).body).toEqual({ key: 'k1', version: 4 })
+  })
+
+  it.each([
+    ['logo', 512, 384],
+    ['cover', 2400, 1800],
+    ['footer', 2400, 1800],
+  ] as const)('shrinks a large %s photo to its slot, as WebP, before asking for the upload', async (slot, width, height) => {
+    const sizes: number[][] = []
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: () => undefined }),
+      toBlob: (done: (blob: Blob | null) => void, type: string) => {
+        sizes.push([canvas.width, canvas.height])
+        done(new Blob(['shrunk'], { type }))
+      },
+    }
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve({ width: 4000, height: 3000 }))
+    vi.stubGlobal('document', { createElement: () => canvas })
+    const requested = record('post', '/portal/photo-uploads', upload, 201)
+    record('put', `/portal/photos/${slot}`, storefront)
+    server.use(http.put(`${storage}/put`, () => new HttpResponse(null, { status: 200 })))
+    // 6 MB: over the 5 MB a logo or cover may weigh, so only the shrunk photo passes the check.
+    const phonePhoto = new Blob([new Uint8Array(6 * 1024 * 1024)], { type: 'image/jpeg' })
+
+    await expect(uploadPortalPhoto(client, { slot, file: phonePhoto, version: 4 })).resolves.toEqual(storefront)
+
+    expect(first(requested).body).toEqual({ slot, contentType: 'image/webp' })
+    expect(sizes).toEqual([[width, height]])
   })
 
   it('refuses a wrong type or a file over 5 MB before any request', async () => {

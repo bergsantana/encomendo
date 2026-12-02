@@ -8,8 +8,9 @@ import { closeApps, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { waitFor } from '../../testing/waits'
 import { problem } from '../catalogo/testkit'
-import { conflictMessage } from './form'
-import { type Backend, generico, motos, motosPage, page, serve } from './testkit'
+import { conflictMessage, draftFrom } from './form'
+import { parseStyleFile } from './styleFile'
+import { type Backend, generico, motos, motosPage, page, presetColours, serve } from './testkit'
 import { usePortalStore } from './store'
 
 const server = setupServer()
@@ -72,7 +73,7 @@ describe('the save state', () => {
 
     draftOf(store).hero.title = 'Novo título'
     expect(store.saveState).toBe('dirty')
-    expect(store.unsaved).toEqual(['aparencia'])
+    expect(store.unsaved).toEqual(['banner'])
 
     const saving = store.saveLook()
     await waitFor(() => expect(store.saveState).toBe('saving'))
@@ -175,7 +176,7 @@ describe('saveLook', () => {
     const { store, kit } = await open()
     const draft = draftOf(store)
     draft.presentationKey = 'motos_sport'
-    draft.hero = { title: '  Alta RPM Motos ', text: '', cta: 'build', focal: { x: 20, y: 80 } }
+    draft.hero = { ...draft.hero, title: '  Alta RPM Motos ', text: '', cta: 'build', focal: { x: 20, y: 80 } }
 
     expect(await store.saveLook()).toBe(true)
 
@@ -195,7 +196,7 @@ describe('saveLook', () => {
     const { store, kit } = await open()
     const draft = draftOf(store)
     draft.presentationKey = ''
-    draft.hero = { title: '', text: '', cta: '', focal: null }
+    draft.hero = { title: '', text: '', cta: '', label: '', focal: null, shade: null, panel: false }
 
     await store.saveLook()
 
@@ -238,7 +239,7 @@ describe('the cover and the point', () => {
 
     await store.uploadPhoto('cover', file())
 
-    expect(draftOf(store).hero).toEqual({ title: 'Ainda não salvo', text: 'Peças para a sua moto', cta: 'kits', focal: null })
+    expect(draftOf(store).hero).toEqual({ title: 'Ainda não salvo', text: 'Peças para a sua moto', cta: 'kits', label: '', focal: null, shade: null, panel: false })
     expect(draftOf(store).colour).toBe('azul')
     expect(store.storefront?.hero?.focalPoint).toBeUndefined()
   })
@@ -301,5 +302,146 @@ describe('changing the Modelo', () => {
     await store.useTemplate(generico)
 
     expect(draftOf(store).presentationKey).toBe('')
+  })
+})
+
+
+describe('the look groups share one write', () => {
+  it('saves the colours, header, strip and footer in one versioned write, and reads back what the server kept', async () => {
+    const { store, kit } = await open({ page: page() })
+    const draft = draftOf(store)
+    draft.theme = { preset: 'noite', colours: { ...presetColours('noite') }, touched: [] }
+    draft.header = { brand: 'logo', links: [{ label: ' Kits ', target: 'kits' }], cart: 'icon', cartLabel: '' }
+    draft.strip = { visible: true, items: [{ text: 'Frete', icon: 'truck', kind: 'info', target: '', url: '' }] }
+    draft.footer = { ...draft.footer, visible: true, about: ' Oficina ' }
+    expect(store.unsaved).toEqual(['identidade', 'cabecalho', 'faixa', 'rodape'])
+
+    expect(await store.saveLook()).toBe(true)
+
+    expect(kit.seen.writes).toHaveLength(1)
+    const body = kit.seen.writes[0]?.body
+    expect(Object.keys(body ?? {}).sort()).toEqual(['colour', 'footer', 'header', 'strip', 'theme', 'version'])
+    expect((body?.header as { links: unknown }).links).toEqual([{ label: 'Kits', target: 'kits' }])
+    expect(store.storefront?.theme?.preset).toBe('noite')
+    expect(draftOf(store).header.links).toEqual([{ label: 'Kits', target: 'kits' }])
+    expect(draftOf(store).footer.about).toBe('Oficina')
+    expect(store.unsaved).toEqual([])
+    expect(store.saveState).toBe('saved')
+  })
+
+  it('keeps the roles the owner set by hand after a save, so a ground changed later does not re-pick them', async () => {
+    const { store } = await open({ page: page() })
+    draftOf(store).theme = { preset: 'claro', colours: { ...presetColours('claro') }, touched: ['text'] }
+
+    await store.saveLook()
+
+    expect(draftOf(store).theme.touched).toEqual(['text'])
+  })
+
+  it('stops a contrast failure before the call and names the group to open', async () => {
+    const { store, kit } = await open({ page: page() })
+    draftOf(store).theme = { preset: 'claro', colours: { ...presetColours('claro'), text: '#F5F4F0' }, touched: ['text'] }
+    draftOf(store).footer = { ...draftOf(store).footer, email: 'sem-arroba' }
+
+    expect(await store.saveLook()).toBe(false)
+
+    expect(kit.seen.writes).toEqual([])
+    expect(Object.keys(store.issues)).toContain('theme.colours.text')
+    expect(store.groupToFix).toBe('identidade')
+    expect(store.error).toBe('Confira os campos destacados.')
+  })
+
+  it('opens the group of the first field the server refuses', async () => {
+    const { store } = await open({ page: page() }, http.put('*/api/v1/admin/portal/look', () =>
+      problem(400, 'invalid', 'Inválido', { errors: [{ field: 'strip.items[0].url', message: 'Confira o endereço.' }, { field: 'footer.email', message: 'Confira o e-mail.' }] })))
+    draftOf(store).strip = { visible: true, items: [{ text: 'Loja', icon: '', kind: 'link', target: 'external', url: 'https://loja.com.br' }] }
+
+    expect(await store.saveLook()).toBe(false)
+
+    expect(store.issues['strip.items[0].url']).toBe('Confira o endereço.')
+    expect(store.groupToFix).toBe('faixa')
+  })
+
+  it('clears the group to open with the next write', async () => {
+    const { store } = await open({ page: page() })
+    draftOf(store).footer = { ...draftOf(store).footer, email: 'sem-arroba' }
+    await store.saveLook()
+    expect(store.groupToFix).toBe('rodape')
+
+    draftOf(store).footer = draftFrom(page()).footer
+    await store.saveLook()
+
+    expect(store.groupToFix).toBeNull()
+  })
+})
+
+describe('the footer photo', () => {
+  const file = () => new File(['x'], 'rodape.jpg', { type: 'image/jpeg' })
+
+  it('uploads through its own slot and clears the point of the form, leaving the rest as typed', async () => {
+    const { store, kit } = await open({ page: page({ footer: { visible: true, showBrand: true, showAbout: true, showContact: true, showSocial: true, showImage: true, social: [], imageMode: 'banner', imageFocalPoint: { x: 10, y: 90 } } }) })
+    draftOf(store).footer.about = 'Ainda não salvo'
+    expect(draftOf(store).footer.imageFocal).toEqual({ x: 10, y: 90 })
+
+    await store.uploadPhoto('footer', file())
+
+    expect(kit.seen.writes[0]?.name).toBe('photo:footer')
+    expect(store.storefront?.footerImage?.url).toBe('http://storage.test/photo/footer')
+    expect(draftOf(store).footer.imageFocal).toBeNull()
+    expect(draftOf(store).footer.about).toBe('Ainda não salvo')
+  })
+})
+
+describe('Catálogo', () => {
+  it('saves the price display with the sections in one write', async () => {
+    const { store, kit } = await open({ page: page() })
+    draftOf(store).catalogDisplay.showCash = false
+
+    expect(store.unsaved).toEqual(['catalogo'])
+    expect(await store.saveSections()).toBe(true)
+
+    expect(kit.seen.writes[0]?.body.catalogDisplay).toEqual({ priority: 'cash', showCash: false, showInstallments: true, showInstallmentTotal: true })
+    expect(store.storefront?.catalogDisplay?.showCash).toBe(false)
+    expect(store.unsaved).toEqual([])
+  })
+})
+
+describe('Importar estilo', () => {
+  const style = (file: object) => {
+    const result = parseStyleFile(JSON.stringify({ format: 'encomendo/store-style', version: 1, ...file }), { styleKeys: ['motos_cruiser_1'] })
+    if (!result.ok) throw new Error(result.message)
+    return result.style
+  }
+
+  it('fills only the groups of the file, marks them unsaved and sends nothing', async () => {
+    const { store, kit } = await open()
+    const before = { ...draftOf(store) }
+
+    store.importStyle(style({ hero: { title: 'Novo' } }))
+
+    expect(draftOf(store).hero.title).toBe('Novo')
+    expect(draftOf(store).footer).toEqual(before.footer)
+    expect(store.unsaved).toEqual(['banner'])
+    expect(store.notice).toBe('Estilo importado. Confira a prévia e clique em Salvar.')
+    expect(kit.seen.writes).toEqual([])
+  })
+
+  it('says the price display has its own Salvar when the file has one', async () => {
+    const { store } = await open()
+
+    store.importStyle(style({ catalogDisplay: { priority: 'cash', showCash: false, showInstallments: true, showInstallmentTotal: true } }))
+
+    expect(store.unsaved).toEqual(['catalogo'])
+    expect(store.notice).toBe('Estilo importado. Confira a prévia e clique em Salvar. O Catálogo tem o seu próprio Salvar.')
+  })
+
+  it('exports the draft as typed, named after the store', async () => {
+    const { store } = await open()
+    draftOf(store).hero.title = 'Ainda não salvo'
+
+    const { name, text } = store.exportedStyle()
+
+    expect(name).toBe('altarpm-estilo.json')
+    expect(JSON.parse(text)).toMatchObject({ hero: { title: 'Ainda não salvo' } })
   })
 })

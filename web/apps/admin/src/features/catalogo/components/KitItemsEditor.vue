@@ -4,7 +4,8 @@
  * quantity and "Cliente pode trocar". A swappable item offers "Pode trocar
  * por", with the items of its own category suggested first. Items are added
  * from a picker of the store's non-archived items; an item archived after the
- * kit was saved stays in its row, marked, until it is taken out.
+ * kit was saved stays in its row, marked, until it is taken out. An item
+ * with "Preço sob consulta" is never offered: a kit cannot hold it (ADR 0037).
  */
 import type { Category, ItemSummary } from '@encomendo/api'
 import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
@@ -32,7 +33,7 @@ const itemsById = computed(() => new Map(props.catalogItems.map((item) => [item.
 const categoryNames = computed(() => new Map(props.categories.map((category) => [category.id, category.name])))
 const pickerOptions = computed(() => {
   const inKit = new Set(rows.value.map((row) => row.itemId))
-  const available = props.catalogItems.filter((item) => !item.archived && !inKit.has(item.id))
+  const available = props.catalogItems.filter((item) => !item.archived && !item.priceOnRequest && !inKit.has(item.id))
   return { available, options: [{ value: '', label: 'Escolha o item' }, ...available.map((item) => ({ value: item.id, label: item.name }))] }
 })
 
@@ -44,12 +45,12 @@ interface AlternativeGroup {
 /**
  * alternativesFor lists what a row may be swapped for: the items of the same
  * category first, under "Sugestões da categoria {categoria}", then the rest.
- * An archived item stays listed only while the row still names it, so it can
- * be unticked.
+ * An archived item, or one on request, stays listed only while the row still
+ * names it, so it can be unticked.
  */
 function alternativesFor(row: KitItemDraft): AlternativeGroup[] {
   const own = itemsById.value.get(row.itemId)
-  const candidates = props.catalogItems.filter((item) => item.id !== row.itemId && (!item.archived || row.alternativeItemIds.includes(item.id)))
+  const candidates = props.catalogItems.filter((item) => item.id !== row.itemId && ((!item.archived && !item.priceOnRequest) || row.alternativeItemIds.includes(item.id)))
   // Without a category the store still knows (none, or one deleted meanwhile), there is nothing to suggest from.
   const ownCategory = own?.categoryId ?? null
   const categoryName = ownCategory === null ? undefined : categoryNames.value.get(ownCategory)
@@ -88,7 +89,8 @@ function removeRow(index: number): void {
 }
 
 function alternativeLabel(item: ItemSummary): string {
-  return item.archived ? `${item.name} (arquivado)` : item.name
+  if (item.archived) return `${item.name} (arquivado)`
+  return item.priceOnRequest ? `${item.name} (sob consulta)` : item.name
 }
 </script>
 
@@ -109,6 +111,13 @@ function alternativeLabel(item: ItemSummary): string {
     >
       <legend>{{ row.itemName }}</legend>
       <ArchivedMark v-if="row.archived" />
+      <p
+        v-if="errors[`items.${index}.item`]"
+        class="error"
+        role="alert"
+      >
+        {{ errors[`items.${index}.item`] }}
+      </p>
       <BaseInput
         :model-value="row.quantity"
         label="Quantidade"

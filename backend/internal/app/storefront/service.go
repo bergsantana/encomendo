@@ -46,9 +46,10 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 }
 
 // facts reads the page's settings. An unpublished page carries only its
-// name, words, colour, photos, WhatsApp number and style: the sections,
-// filter, information and hero are dropped here too, whatever the port
-// returned.
+// name, words, colour, photos, WhatsApp number, style, theme and a header
+// without links: the sections, filter, information, hero, strip, price
+// display and footer are dropped here too, whatever the port returned
+// (ADR 0037: the footer holds the store's email, phone and address).
 func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
 	// Every store page use case starts here or calls RequireStore itself: a
 	// staff or platform scope never reads the store page, even though its data
@@ -62,6 +63,13 @@ func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
 	}
 	if !facts.Published {
 		facts.Sections, facts.Filter, facts.Info, facts.Hero = nil, nil, nil, nil
+		facts.Strip, facts.CatalogDisplay, facts.Footer, facts.FooterImage = nil, nil, nil, nil
+		if facts.Header != nil {
+			// A copy: the port's value may be the cached page's.
+			header := *facts.Header
+			header.Links = nil
+			facts.Header = &header
+		}
 	}
 	return facts, nil
 }
@@ -81,15 +89,18 @@ func (s *Service) published(ctx context.Context) (apportal.PageFacts, error) {
 }
 
 // Catalog implements UseCases. A fits id that is the zero id filters
-// nothing; one that no item or kit serves leaves both lists empty.
+// nothing; one that no item or kit serves leaves both lists empty. Products
+// on request carry their "Consultar produto" link (WithInquiries).
 func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (appcatalog.StoreCatalog, error) {
-	if _, err := s.published(ctx); err != nil {
+	facts, err := s.published(ctx)
+	if err != nil {
 		return appcatalog.StoreCatalog{}, err
 	}
 	c, err := s.d.Catalog.PublicCatalog(ctx)
 	if err != nil {
 		return appcatalog.StoreCatalog{}, fmt.Errorf("read store catalog: %w", err)
 	}
+	c = WithInquiries(c, s.inquiryLink(facts.WhatsAppPhone))
 	if fits.IsZero() {
 		return c, nil
 	}
@@ -103,16 +114,18 @@ func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (ap
 	return c, nil
 }
 
-// Kit implements UseCases.
+// Kit implements UseCases, with the kit's "Consultar produto" link when it
+// is on request (WithKitInquiry).
 func (s *Service) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit, error) {
-	if _, err := s.published(ctx); err != nil {
+	facts, err := s.published(ctx)
+	if err != nil {
 		return appcatalog.StoreKit{}, err
 	}
 	k, err := s.d.Catalog.PublicKit(ctx, id)
 	if err != nil {
 		return appcatalog.StoreKit{}, fmt.Errorf("read store kit %s: %w", id, err)
 	}
-	return k, nil
+	return WithKitInquiry(k, s.inquiryLink(facts.WhatsAppPhone)), nil
 }
 
 // Photo implements UseCases. The logo and the cover show whether the page is

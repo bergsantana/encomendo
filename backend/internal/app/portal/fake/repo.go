@@ -168,9 +168,12 @@ func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
 		// The stored key, never the effective one: a retired style survives.
 		Presentation: s.StoredPresentation(), Hero: s.Hero(), // Hero returns its own Focal copy.
+		// Each getter returns its own copy.
+		Theme: s.Theme(), Header: s.Header(), Strip: s.Strip(), CatalogDisplay: s.CatalogDisplay(), Footer: s.Footer(),
 	}
 	rec.LogoKey, _ = s.PhotoKey(portal.SlotLogo)
 	rec.CoverKey, _ = s.PhotoKey(portal.SlotCover)
+	rec.FooterKey, _ = s.PhotoKey(portal.SlotFooter)
 	rec.Filter, _ = s.Filter()
 	rec.PublishedAt, _ = s.PublishedAt()
 	return rec

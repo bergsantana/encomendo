@@ -11,7 +11,7 @@ const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE
 async function openLook(page: Page, options: Options): Promise<void> {
   await mockPortal(page, options)
   await page.goto('/pagina-da-loja')
-  await page.getByRole('tab', { name: 'Aparência' }).click()
+  await page.getByRole('tab', { name: 'Identidade e cores' }).click()
   await expect(page.getByRole('group', { name: 'Estilo da página' })).toBeVisible()
 }
 
@@ -37,18 +37,22 @@ test.describe('Página da loja, styles and cover, at phone size, with the API mo
     await styles.getByRole('radio', { name: 'Esportiva' }).check()
     await expect(page.getByText('Sugestão de cor para este estilo: Vinho.')).toBeVisible()
     await expectThumbSized(48, styles.getByRole('radio', { name: 'Padrão' }), styles.getByRole('radio', { name: 'Custom' }), styles.getByRole('radio', { name: 'Clássica' }), styles.getByRole('radio', { name: 'Esportiva' }))
-    await expectThumbSized(48, page.getByRole('button', { name: 'Usar Vinho' }), page.getByLabel('Título da capa'), page.getByLabel('Texto da capa'), page.getByLabel('Botão da capa'))
-    await expectThumbSized(48, page.getByRole('button', { name: 'Centralizar' }), page.getByRole('button', { name: 'Salvar' }))
+    await expectThumbSized(48, page.getByRole('button', { name: 'Usar Vinho' }), page.getByRole('button', { name: 'Salvar' }))
     await expectNoSideScroll(page)
 
     await page.getByRole('button', { name: 'Usar Vinho' }).click()
     await expect(page.getByRole('radio', { name: 'Vinho' })).toBeFocused()
     await expectNoSideScroll(page)
+
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await expectThumbSized(48, page.getByLabel('Título', { exact: true }), page.getByLabel('Texto', { exact: true }), page.getByRole('checkbox', { name: 'Mostrar botão' }), page.getByRole('button', { name: 'Centralizar' }), page.getByRole('button', { name: 'Salvar' }))
+    await expectNoSideScroll(page)
   })
 
   test('"Ver prévia" shows the typed cover title, and Fechar keeps the form and gives focus back to the button', async ({ page }) => {
     await openLook(page, { motos: 'motos_cruiser_1' })
-    await page.getByLabel('Título da capa').fill('Peças para a sua moto')
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await page.getByLabel('Título', { exact: true }).fill('Peças para a sua moto')
     const open = page.getByRole('button', { name: 'Ver prévia' })
 
     await open.click()
@@ -58,8 +62,8 @@ test.describe('Página da loja, styles and cover, at phone size, with the API mo
     await sheet.getByRole('button', { name: 'Fechar' }).click()
 
     await expect(sheet).toBeHidden()
-    await expect(page.getByRole('tab', { name: 'Aparência' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByLabel('Título da capa')).toHaveValue('Peças para a sua moto')
+    await expect(page.getByRole('tab', { name: 'Banner principal' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByLabel('Título', { exact: true })).toHaveValue('Peças para a sua moto')
     await expect(page.getByText('Alterações não salvas')).toBeVisible()
     await expect(open).toBeFocused()
     await expectNoSideScroll(page)

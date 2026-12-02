@@ -49,7 +49,29 @@ const kit = {
   ],
 }
 
-const mirror = { id: ids.mirror, name: 'Espelho retrovisor', categoryId: id(0xd1), price: money(8000), readyDays: 4, fitsValueIds: [ids.cg], options: [], photos: [] }
+const mirror = {
+  id: ids.mirror,
+  name: 'Espelho retrovisor',
+  description: 'Par de espelhos retrovisores.\nAcabamento preto fosco, com haste curta.',
+  categoryId: id(0xd1),
+  price: money(8000),
+  readyDays: 4,
+  fitsValueIds: [ids.cg],
+  options: [],
+  photos: [],
+}
+const bar = {
+  id: id(0xc3),
+  name: 'Escapamento sob medida',
+  description: 'Feito para a sua moto, depois de uma conversa com a loja.',
+  categoryId: id(0xd1),
+  priceOnRequest: true,
+  inquiryUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Quero%20consultar%20o%20pre%C3%A7o%20de%20Escapamento%20sob%20medida.',
+  readyDays: 15,
+  fitsValueIds: [],
+  options: [],
+  photos: [],
+}
 const cape = {
   id: ids.cape,
   name: 'Capa de banco',
@@ -105,8 +127,18 @@ export interface StoreMockOptions {
   hero?: Record<string, unknown>
   /** cover gives the page a cover photo, served by the mock. */
   cover?: boolean
-  /** photos gives each item a photo, served by the mock. */
+  /** header is "Cabeçalho" (ADR 0037): brand, links and cart. */
+  header?: Record<string, unknown>
+  /** theme is "Cores da loja" (ADR 0037). */
+  theme?: Record<string, unknown>
+  /** strip is "Faixa" under the banner. */
+  strip?: Record<string, unknown>
+  /** footer is "Rodapé". */
+  footer?: Record<string, unknown>
+  /** photos gives each item two photos, served by the mock. */
   photos?: boolean
+  /** onRequest adds an item "Preço sob consulta" (ADR 0037) to the catalog. */
+  onRequest?: boolean
 }
 
 /** photoSvg is a small generated picture the mock serves for every photo: no real image ships with the specs. */
@@ -115,9 +147,9 @@ function photoSvg(seed: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="hsl(${hue} 18% 26%)"/><circle cx="820" cy="430" r="230" fill="hsl(${hue} 22% 52%)"/><rect x="0" y="640" width="1200" height="160" fill="hsl(${hue} 12% 16%)"/></svg>`
 }
 
-/** withPhoto gives an item the mock's photo of its own id. */
+/** withPhoto gives an item two of the mock's photos, of its own id. */
 function withPhoto<T extends { id: string }>(item: T, photos: boolean): T {
-  return photos ? { ...item, photos: [{ url: `/api/v1/store/photos/${item.id}` }] } : item
+  return photos ? { ...item, photos: [{ url: `/api/v1/store/photos/${item.id}` }, { url: `/api/v1/store/photos/${item.id}-2` }] } : item
 }
 
 export interface StoreMock {
@@ -150,6 +182,10 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
         colour: options.colour ?? 'azul',
         ...(options.presentationKey === undefined ? {} : { presentationKey: options.presentationKey }),
         ...(published && options.presentationKey !== undefined && options.hero !== undefined ? { hero: options.hero } : {}),
+        ...(options.header === undefined ? {} : { header: options.header }),
+        ...(options.theme === undefined ? {} : { theme: options.theme }),
+        ...(options.strip === undefined ? {} : { strip: options.strip }),
+        ...(options.footer === undefined ? {} : { footer: options.footer }),
         ...(options.cover === true ? { cover: { url: '/api/v1/store/photos/cover' } } : {}),
         ...(published ? { sections: { kits: true, build: true, tracking: true }, info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] } } : {}),
         ...(options.filter === true
@@ -166,7 +202,7 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
       const serves = (entry: { fitsValueIds: string[] }) => fits === null || entry.fitsValueIds.length === 0 || entry.fitsValueIds.includes(fits)
       return json(route, {
         categories: [{ id: id(0xd1), name: 'Retrovisores' }, { id: id(0xd2), name: 'Capas' }],
-        items: [mirror, cape].filter(serves).map((item) => withPhoto(item, photos)),
+        items: [mirror, cape, ...(options.onRequest === true ? [bar] : [])].filter(serves).map((item) => withPhoto(item, photos)),
         kits: [kit].filter(serves),
       })
     }

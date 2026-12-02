@@ -203,3 +203,42 @@ func marshal(t *testing.T, v any) map[string]any {
 	}
 	return out
 }
+
+// A footer whose only part is the store's WhatsApp, with a stored number
+// that builds no link, is left out rather than drawn empty; with a link it
+// is the page's own "Falar com a loja".
+func TestStorePage_AFooterLeftWithNothingIsLeftOut(t *testing.T) {
+	t.Parallel()
+	facts := apportal.PageFacts{Published: true, Footer: &apportal.PageFooter{Contact: &apportal.PageContact{WhatsApp: true}}}
+	if got := dto.NewStorePage(storefront.PageView{PageFacts: facts}); got.Footer != nil {
+		t.Errorf("footer = %+v, want none", got.Footer)
+	}
+	got := dto.NewStorePage(storefront.PageView{PageFacts: facts, WhatsAppURL: "https://wa.me/5511"})
+	if got.Footer == nil || got.Footer.Contact == nil || got.Footer.Contact.WhatsAppURL != "https://wa.me/5511" {
+		t.Errorf("footer = %+v", got.Footer)
+	}
+	facts.Footer = &apportal.PageFooter{Image: &apportal.PageFooterImage{Mode: portal.FooterBanner}}
+	if got := dto.NewStorePage(storefront.PageView{PageFacts: facts}); got.Footer != nil {
+		t.Errorf("a footer image with no photo id = %+v, want no footer", got.Footer)
+	}
+}
+
+// The highlight needs no photo, so a footer with only a highlight is kept;
+// the words over the photo travel with the image and only with it.
+func TestStorePage_TheFooterCarriesTheHighlightAndTheBannerWords(t *testing.T) {
+	t.Parallel()
+	photo := shared.PhotoID{1} // any id: the page only builds its URL
+	facts := apportal.PageFacts{Published: true, Footer: &apportal.PageFooter{
+		Highlight: &apportal.PageFooterHighlight{Title: "T", Fineprint: "N"},
+	}}
+	got := dto.NewStorePage(storefront.PageView{PageFacts: facts})
+	if got.Footer == nil || got.Footer.Highlight == nil || *got.Footer.Highlight != (dto.StorePageHighlight{Title: "T", Fineprint: "N"}) {
+		t.Fatalf("highlight only = %+v", got.Footer)
+	}
+	facts.Footer = &apportal.PageFooter{Image: &apportal.PageFooterImage{Mode: portal.FooterBanner, Title: "A", Text: "B"}}
+	facts.FooterImage = &photo
+	got = dto.NewStorePage(storefront.PageView{PageFacts: facts})
+	if got.Footer == nil || got.Footer.Image == nil || got.Footer.Image.Title != "A" || got.Footer.Image.Text != "B" || got.Footer.Highlight != nil {
+		t.Errorf("banner words = %+v", got.Footer)
+	}
+}

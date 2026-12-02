@@ -111,6 +111,14 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Pedido da loja | an order with `order.OriginStore`, placed by `apporder.ForStorefront.Place`; its contact is `order.PlacedContact` (ADR 0033) |
 | Código de acesso (cliente) | `identity.LoginCode`, the client's 6-digit email code (ADR 0033) |
 | Adicionar às minhas encomendas / Desvincular da conta do cliente | the claim (`store_claim_order`, first claim wins) / `Order.UnlinkClient` (ADR 0033) |
+| Cores da loja; Automática; combinação (Claro, Areia, Oceano, Noite, Garagem) | `portal.Theme`: a `ThemePreset` key and thirteen role colours, checked for WCAG AA in Go and in `web/packages/storefront/src/appearance/theme.ts`; no theme is "Automática" (ADR 0037) |
+| Cabeçalho, link do cabeçalho, carrinho no cabeçalho | `portal.Header`: `HeaderBrand`, up to 3 `HeaderLink`s to a `portal.SectionTarget`, `CartDisplay` (ADR 0037) |
+| Leva para (seção da loja) | `portal.SectionTarget`: `kits` / `build` / `tracking` / `about` / `footer`; the page drops a link whose section is off (ADR 0037) |
+| Banner principal (texto do botão, escurecer a foto, fundo sólido) | `portal.Hero` with `Label`, `Shade`, `Panel` (ADR 0036, ADR 0037) |
+| Faixa (abaixo do banner), item da faixa | `portal.Strip` and its `StripItem` (`info` / `link` / `button`, `StripIcon`) (ADR 0037) |
+| Exibição de preços, destaque | `portal.CatalogDisplay` (`cash` / `installments`); installments are not computed yet (ADR 0037) |
+| Rodapé, redes sociais, imagem do rodapé | `portal.Footer`, `portal.SocialLink`, photo slot `footer` (ADR 0037) |
+| Preço sob consulta, Consultar produto | `catalog.Item.PriceOnRequest` / `catalog.Kit.PriceOnRequest`: no price, never sold or put in a kit; the store page's `inquiryUrl` is a `wa.me` link (ADR 0037) |
 | Atividade (da loja), alteração | `audit.Entry`, explained from `audit_log` by `domain/audit`'s field catalogue and read by `app/audit` with `identity.PermAuditRead` (`audit:read`, owner and admin); cost fields for the owner only (ADR 0034) |
 | Avisos por e-mail, aviso de pedido da loja | the member's switch `tenancy.Membership.NotifiesStoreOrders`; the email is `apporder.StaffNotices.StoreOrderPlaced`, run by the outbox relay (`app/relay`) in `cmd/worker` (ADR 0034) |
 | Minha conta (equipe) | the caller's own membership in the selected store: `apptenancy.Members.Mine` |

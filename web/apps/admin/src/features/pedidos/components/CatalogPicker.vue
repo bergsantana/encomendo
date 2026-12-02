@@ -3,13 +3,17 @@
  * CatalogPicker is the dialog of "Adicionar kit" and "Adicionar item": a
  * search box over the store's kits or items, and the matches to choose from.
  * Archived kits and items are not offered (the API lists them only on
- * request). A full-screen sheet on the phone, with its own "Fechar".
+ * request). One with "Preço sob consulta" is listed as "Sob consulta" and
+ * cannot be chosen: no order sells it (ADR 0037). Its button stays focusable
+ * (`aria-disabled`, not `disabled`) and a visible reason is linked to it, so
+ * the keyboard and a screen reader learn why. A full-screen sheet on the
+ * phone, with its own "Fechar".
  */
 import type { ItemSummary, KitSummary } from '@encomendo/api'
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
-import { formatMoney } from '../../../format'
+import { formatPrice } from '../../../format'
 
 const props = defineProps<{
   what: 'kits' | 'items'
@@ -37,6 +41,11 @@ function onInput(event: Event): void {
   typed.value = event.target.value
   clearTimeout(timer)
   timer = setTimeout(() => emit('search', typed.value), 300)
+}
+
+/** choose adds a row, except one with no price: it is marked disabled for assistive technology but still takes the click. */
+function choose(found: { id: string; priceOnRequest: boolean }): void {
+  if (!found.priceOnRequest) emit('choose', found.id)
 }
 
 const title = props.what === 'kits' ? 'Adicionar kit' : 'Adicionar item'
@@ -72,11 +81,20 @@ const label = props.what === 'kits' ? 'Buscar kit' : 'Buscar item'
         >
           <button
             type="button"
-            @click="emit('choose', found.id)"
+            :aria-disabled="found.priceOnRequest ? 'true' : undefined"
+            :aria-describedby="found.priceOnRequest ? `${searchId}-${found.id}-reason` : undefined"
+            @click="choose(found)"
           >
             <strong>{{ found.name }}</strong>
-            <span class="enc-number">{{ formatMoney(found.price.cents, found.price.currency) }}</span>
+            <span class="enc-number">{{ formatPrice(found.price) }}</span>
           </button>
+          <p
+            v-if="found.priceOnRequest"
+            :id="`${searchId}-${found.id}-reason`"
+            class="reason"
+          >
+            Preço sob consulta: não entra em pedidos.
+          </p>
         </li>
       </ul>
       <p
@@ -156,6 +174,15 @@ p {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.results button[aria-disabled='true'] {
+  color: var(--enc-ink-secondary);
+  cursor: not-allowed;
+}
+.reason {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--enc-hairline);
+  color: var(--enc-ink-secondary);
 }
 .buttons {
   display: flex;

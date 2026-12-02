@@ -22,12 +22,16 @@ const (
 	fieldAttributeValues = "attributeValueIds"
 	fieldMainSupplierID  = "mainSupplier.supplierId"
 	fieldBackupSupplier  = "backupSupplier.supplierId"
+	fieldPriceOnRequest  = "priceOnRequest"
 
 	msgSourcingMode   = "Escolha a origem do item."
 	msgMainSupplier   = "Escolha o fornecedor principal."
 	msgBackupSupplier = "Escolha o fornecedor reserva."
 	msgCategory       = "Escolha uma das categorias da loja."
 	msgValues         = "Escolha valores dos campos da loja."
+	// msgItemInKit refuses "Preço sob consulta" on an item a kit holds
+	// (docs/product/design-document.md, Preço sob consulta; ADR 0037).
+	msgItemInKit = "Este item está em um kit. Tire-o dos kits antes de marcar Preço sob consulta."
 )
 
 func fieldError(field, message string) error {
@@ -155,7 +159,10 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput) (ItemView, error
 // that does not see costs is ErrCostForbidden. It returns
 // catalog.ErrItemNotFound, shared.ErrVersionConflict (checked before the new
 // values), catalog.ErrPublishArchived for publishing an archived item, and
-// the ValidationError of CreateItem.
+// the ValidationError of CreateItem, plus one on "priceOnRequest" for
+// marking "Preço sob consulta" on an item that any kit, archived or not,
+// holds as an item or an alternative (ADR 0037): a kit adds up its items'
+// prices, and an archived kit may be restored.
 func (s *Service) ReplaceItem(ctx context.Context, in ReplaceItemInput) (ItemView, error) {
 	by, err := writer(ctx, in.Item.sendsCosts())
 	if err != nil {
@@ -179,11 +186,15 @@ func (s *Service) ReplaceItem(ctx context.Context, in ReplaceItemInput) (ItemVie
 		if err != nil {
 			return err
 		}
+		kitErr, err := s.checkNotInKit(ctx, loaded, in.Item.PriceOnRequest)
+		if err != nil {
+			return err
+		}
 		din, err := s.itemDomainInput(in.Item, loaded.Price().Currency(), loaded.Options())
 		if err != nil {
 			return err
 		}
-		if err := shared.MergeValidation(srcErr, refErr, loaded.Replace(din)); err != nil {
+		if err := shared.MergeValidation(srcErr, refErr, kitErr, loaded.Replace(din)); err != nil {
 			return err
 		}
 		if err := setItemPublished(loaded, in.Item.Published); err != nil {
@@ -348,6 +359,24 @@ func (s *Service) checkSourcing(ctx context.Context, in ItemInput, d Defaults) (
 		}
 	}
 	return names, shared.MergeValidation(errs...), nil
+}
+
+// checkNotInKit returns a field error on "priceOnRequest" when the write
+// turns "Preço sob consulta" on for an item that a kit, archived or not,
+// holds as an item or an alternative (ADR 0037). It returns the field error
+// (or nil) and, apart, a failure to read.
+func (s *Service) checkNotInKit(ctx context.Context, it *catalog.Item, onRequest bool) (invalid, failed error) {
+	if !onRequest || it.PriceOnRequest() {
+		return nil, nil
+	}
+	kits, err := s.items.KitsHolding(ctx, it.TenantID(), it.ID())
+	if err != nil {
+		return nil, fmt.Errorf("kits holding item %s: %w", it.ID(), err)
+	}
+	if len(kits) > 0 {
+		return fieldError(fieldPriceOnRequest, msgItemInKit), nil
+	}
+	return nil, nil
 }
 
 // checkRefs checks, inside the transaction, that the item's category and

@@ -8,7 +8,7 @@
 import type { Category, ItemSummary } from '@encomendo/api'
 import { computed } from 'vue'
 
-import { formatDays, formatMargin, formatMoney } from '../../../format'
+import { formatDays, formatMargin, formatMoney, formatPrice } from '../../../format'
 import { sourcingLabel } from '../labels'
 import ArchivedMark from './ArchivedMark.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
@@ -39,7 +39,9 @@ function cost(item: ItemSummary): string {
 }
 
 function margin(item: ItemSummary): string {
-  return item.margin === null || item.margin === undefined ? '—' : formatMargin(item.margin, item.price.currency)
+  // An item on request has no price, so the API sends no margin for it (ADR 0037).
+  if (item.margin === null || item.margin === undefined || item.price === undefined) return '—'
+  return formatMargin(item.margin, item.price.currency)
 }
 </script>
 
@@ -143,7 +145,7 @@ function margin(item: ItemSummary): string {
           class="number enc-number enc-cards__meta"
           data-label="Preço"
         >
-          {{ formatMoney(item.price.cents, item.price.currency) }}
+          {{ formatPrice(item.price) }}
         </td>
         <td
           v-if="showCosts"

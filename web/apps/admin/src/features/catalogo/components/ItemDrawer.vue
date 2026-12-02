@@ -15,6 +15,7 @@ import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import PhotosEditor from './PhotosEditor.vue'
+import PriceOnRequestField from './PriceOnRequestField.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
 import SupplierFields from './SupplierFields.vue'
 
@@ -194,7 +195,12 @@ defineExpose({
           :error="fieldErrors.sourcingMode ?? null"
           @update:model-value="chooseMode"
         />
+        <PriceOnRequestField
+          v-model="draft.priceOnRequest"
+          :error="fieldErrors.priceOnRequest ?? null"
+        />
         <BaseInput
+          v-if="!draft.priceOnRequest"
           v-model="draft.price"
           label="Preço"
           inputmode="decimal"

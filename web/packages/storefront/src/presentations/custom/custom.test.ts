@@ -10,8 +10,8 @@ import Home from './Home.vue'
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 const words = { item: 'peça', items: 'Peças', assembly: 'Montagem', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
 const filter = { attributeId: 'at-1', name: 'Moto', question: 'Qual a sua moto?', values: [{ id: 'v-1', label: 'CG 160' }] }
-const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), readyDays: 12, fitsValueIds: [], options: [], photos: [{ url: '/api/v1/store/photos/ex' }] }
-const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), readyDays: 12, fitsValueIds: [], options: [], photos: [] }
+const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [{ url: '/api/v1/store/photos/ex' }] }
+const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [] }
 const catalog: StoreCatalog = {
   categories: [
     { id: 'cat-1', name: 'Escapamentos' },
@@ -24,6 +24,7 @@ const catalog: StoreCatalog = {
       name: 'Kit Touring',
       description: '',
       price: brl(90000),
+      priceOnRequest: false,
       singleItemsTotal: brl(90000),
       discount: brl(0),
       swapDiscount: 'keep',
@@ -140,6 +141,15 @@ describe('CustomHome', () => {
     expect(home.findAll('article h3').map((name) => name.text())).toEqual(['Banco'])
     expect(button(home, 'Bancos')?.attributes('aria-pressed')).toBe('true')
     expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes up the item whose name is chosen, to open its detail', async () => {
+    const home = mount(Home, { props: props({ page: storePage({ hero: { cta: 'build' } }) }) })
+
+    await home.findAll('h3 button').find((trigger) => trigger.text() === 'Escapamento')?.trigger('click')
+
+    expect(home.emitted('openItem')).toEqual([[exhaust]])
+    expect(home.emitted('add')).toBeUndefined()
   })
 
   it('reports what the client does', async () => {

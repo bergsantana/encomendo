@@ -6,36 +6,36 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// PhotoSlot is where a store's branding photo goes: the logo or the cover.
+// PhotoSlot is where a store's branding photo goes: the logo, the cover or
+// the footer photo.
 type PhotoSlot string
 
-// The two slots, as the contract spells them in /portal/photos/{slot}.
+// The slots, as the contract spells them in /portal/photos/{slot}.
 const (
-	SlotLogo  PhotoSlot = "logo"
-	SlotCover PhotoSlot = "cover"
+	SlotLogo   PhotoSlot = "logo"
+	SlotCover  PhotoSlot = "cover"
+	SlotFooter PhotoSlot = "footer" // "Imagem do rodapé" (ADR 0037)
 )
 
 // ParsePhotoSlot returns the slot named s, or ErrInvalidPhotoKey when s is
-// neither "logo" nor "cover".
+// not "logo", "cover" or "footer".
 func ParsePhotoSlot(s string) (PhotoSlot, error) {
-	switch slot := PhotoSlot(s); slot {
-	case SlotLogo, SlotCover:
+	if slot := PhotoSlot(s); slot.valid() {
 		return slot, nil
-	default:
-		return "", ErrInvalidPhotoKey
 	}
+	return "", ErrInvalidPhotoKey
 }
 
-func (s PhotoSlot) valid() bool { return s == SlotLogo || s == SlotCover }
+func (s PhotoSlot) valid() bool { return s == SlotLogo || s == SlotCover || s == SlotFooter }
 
 func keyPrefix(tenant shared.TenantID, slot PhotoSlot) string {
 	return "t/" + tenant.String() + "/portal/" + string(slot) + "/"
 }
 
 // PortalPhotoKey returns the storage key of photo id in slot of tenant:
-// t/{tenant}/portal/{logo|cover}/{id}, the id in its lowercase canonical
-// form. The slot must be valid; migration 0020 holds every stored key to this
-// prefix.
+// t/{tenant}/portal/{logo|cover|footer}/{id}, the id in its lowercase
+// canonical form. The slot must be valid; migrations 0020 and 0027 hold every
+// stored key to this prefix.
 //
 //nolint:revive // the name is fixed by docs/plans/m7-code-design.md 1.4 and used by the later steps; it mirrors catalog.PhotoKey
 func PortalPhotoKey(tenant shared.TenantID, slot PhotoSlot, id shared.PhotoID) string {

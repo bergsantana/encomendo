@@ -25,8 +25,21 @@ type Storefront struct {
 	// leniently and StoredPresentation returns it as it is.
 	presentation PresentationKey
 	hero         Hero
-	publishedAt  time.Time // zero while unpublished
-	version      int
+	// The appearance settings of ADR 0037. Each zero value is today's page.
+	appearance  appearance
+	footerKey   string
+	publishedAt time.Time // zero while unpublished
+	version     int
+}
+
+// appearance groups the settings of the appearance editor (ADR 0037), each
+// kept in normal form.
+type appearance struct {
+	theme          Theme
+	header         Header
+	strip          Strip
+	catalogDisplay CatalogDisplay
+	footer         Footer
 }
 
 // NewStorefront returns the settings of a store that has none yet: Genérico,
@@ -45,7 +58,8 @@ func NewStorefront(tenant shared.TenantID) *Storefront {
 
 // StorefrontRecord is a storefront as a repository stores it. Empty photo
 // keys, a zero Filter, a zero Pix, a zero Hero, an empty Presentation
-// (Padrão) and a zero PublishedAt mean none.
+// (Padrão), a zero Theme, Header, Strip, CatalogDisplay or Footer (today's
+// page, ADR 0037) and a zero PublishedAt mean none.
 type StorefrontRecord struct {
 	Tenant   shared.TenantID
 	Template TemplateKey
@@ -58,10 +72,16 @@ type StorefrontRecord struct {
 	Pix      PixKey
 	// Presentation is the stored style key, which may be one the registry
 	// no longer lists.
-	Presentation PresentationKey
-	Hero         Hero
-	PublishedAt  time.Time
-	Version      int
+	Presentation   PresentationKey
+	Hero           Hero
+	Theme          Theme
+	Header         Header
+	Strip          Strip
+	CatalogDisplay CatalogDisplay
+	Footer         Footer
+	FooterKey      string
+	PublishedAt    time.Time
+	Version        int
 }
 
 // RestoreStorefront rebuilds a stored storefront. It returns an error
@@ -70,48 +90,73 @@ type StorefrontRecord struct {
 // bad template key or colour, sections with neither Kits nor Build, a photo
 // key that is not this store's own, or information or a PIX key that is not
 // in normal form, a style key that is not well formed (an unknown one is
-// fine: a retired style must survive a round trip, ADR 0036), or a hero that
-// is not in normal form. A bad stored row is a bug and must answer 500, not 400.
+// fine: a retired style must survive a round trip, ADR 0036), or a hero, a
+// theme, a header, a strip, a price display or a footer that is not in
+// normal form. A bad stored row is a bug and must answer 500, not 400.
 func RestoreStorefront(r StorefrontRecord) (*Storefront, error) {
-	fail := func(why string) (*Storefront, error) {
+	if why := storedProblem(r); why != "" {
 		return nil, fmt.Errorf("restore storefront %v: %w: %s", r.Tenant, ErrInvalidStorefront, why)
-	}
-	if r.Tenant.IsZero() || r.Version < 1 {
-		return fail("no tenant or version below 1")
-	}
-	if _, err := ParseTemplateKey(string(r.Template)); err != nil {
-		return fail("template key")
-	}
-	if _, err := ParseColour(string(r.Colour)); err != nil {
-		return fail("colour")
-	}
-	if err := r.Sections.Validate(); err != nil {
-		return fail(err.Error())
-	}
-	if err := checkStoredKey(r.LogoKey, r.Tenant, SlotLogo); err != nil {
-		return fail("logo key")
-	}
-	if err := checkStoredKey(r.CoverKey, r.Tenant, SlotCover); err != nil {
-		return fail("cover key")
-	}
-	if !storedInfoIsNormal(r.Info) {
-		return fail("information is not in normal form")
-	}
-	if !storedPixIsNormal(r.Pix) {
-		return fail("PIX key is not in normal form")
-	}
-	if _, err := ParsePresentationKey(string(r.Presentation)); err != nil {
-		return fail("presentation key")
-	}
-	if !storedHeroIsNormal(r.Hero) {
-		return fail("hero is not in normal form")
 	}
 	return &Storefront{
 		tenant: r.Tenant, template: r.Template, colour: r.Colour,
 		logoKey: r.LogoKey, coverKey: r.CoverKey, sections: r.Sections, filter: r.Filter,
 		info: r.Info, pix: r.Pix, presentation: r.Presentation, hero: r.Hero.copy(),
-		publishedAt: r.PublishedAt, version: r.Version,
+		appearance: appearance{
+			theme: r.Theme, header: r.Header.copy(), strip: r.Strip.copy(),
+			catalogDisplay: r.CatalogDisplay, footer: r.Footer.copy(),
+		},
+		footerKey: r.FooterKey, publishedAt: r.PublishedAt, version: r.Version,
 	}, nil
+}
+
+// storedProblem says which rule of a stored storefront r breaks, "" for
+// none.
+func storedProblem(r StorefrontRecord) string {
+	_, templateErr := ParseTemplateKey(string(r.Template))
+	_, colourErr := ParseColour(string(r.Colour))
+	_, presentationErr := ParsePresentationKey(string(r.Presentation))
+	switch {
+	case r.Tenant.IsZero() || r.Version < 1:
+		return "no tenant or version below 1"
+	case templateErr != nil:
+		return "template key"
+	case colourErr != nil:
+		return "colour"
+	case r.Sections.Validate() != nil:
+		return "sections"
+	case checkStoredKey(r.LogoKey, r.Tenant, SlotLogo) != nil:
+		return "logo key"
+	case checkStoredKey(r.CoverKey, r.Tenant, SlotCover) != nil:
+		return "cover key"
+	case checkStoredKey(r.FooterKey, r.Tenant, SlotFooter) != nil:
+		return "footer key"
+	case !storedInfoIsNormal(r.Info):
+		return "information is not in normal form"
+	case !storedPixIsNormal(r.Pix):
+		return "PIX key is not in normal form"
+	case presentationErr != nil:
+		return "presentation key"
+	case !storedHeroIsNormal(r.Hero):
+		return "hero is not in normal form"
+	}
+	return storedAppearanceProblem(r)
+}
+
+// storedAppearanceProblem is storedProblem for the settings of ADR 0037.
+func storedAppearanceProblem(r StorefrontRecord) string {
+	switch {
+	case !storedThemeIsNormal(r.Theme):
+		return "theme is not in normal form"
+	case !storedHeaderIsNormal(r.Header):
+		return "header is not in normal form"
+	case !storedStripIsNormal(r.Strip):
+		return "strip is not in normal form"
+	case !r.CatalogDisplay.IsZero() && r.CatalogDisplay.Validate() != nil:
+		return "price display"
+	case !storedFooterIsNormal(r.Footer):
+		return "footer is not in normal form"
+	}
+	return ""
 }
 
 // checkStoredKey accepts an empty key, or exactly the key of this store's own
@@ -165,6 +210,8 @@ func (s *Storefront) PhotoKey(slot PhotoSlot) (string, bool) {
 		key = s.logoKey
 	case SlotCover:
 		key = s.coverKey
+	case SlotFooter:
+		key = s.footerKey
 	}
 	return key, key != ""
 }
@@ -204,6 +251,22 @@ func (s *Storefront) StoredPresentation() PresentationKey { return s.presentatio
 
 // Hero returns a copy of the hero; the zero Hero when there is none.
 func (s *Storefront) Hero() Hero { return s.hero.copy() }
+
+// Theme returns "Cores da loja"; the zero Theme is "Automática".
+func (s *Storefront) Theme() Theme { return s.appearance.theme }
+
+// Header returns a copy of the header; the zero Header is today's.
+func (s *Storefront) Header() Header { return s.appearance.header.copy() }
+
+// Strip returns a copy of the strip; the zero Strip is none.
+func (s *Storefront) Strip() Strip { return s.appearance.strip.copy() }
+
+// CatalogDisplay returns the price display; the zero value means "not set",
+// which reads as DefaultCatalogDisplay.
+func (s *Storefront) CatalogDisplay() CatalogDisplay { return s.appearance.catalogDisplay }
+
+// Footer returns a copy of the footer; the zero Footer is none.
+func (s *Storefront) Footer() Footer { return s.appearance.footer.copy() }
 
 // Published reports whether the page is open to the public.
 func (s *Storefront) Published() bool { return !s.publishedAt.IsZero() }
@@ -271,6 +334,84 @@ func (s *Storefront) SetHero(h Hero) error {
 	return nil
 }
 
+// SetTheme replaces "Cores da loja" with t, normalized by NormalizeTheme;
+// the zero Theme returns to "Automática". It returns NormalizeTheme's
+// ValidationError (a contrast pair included), and nothing changes.
+func (s *Storefront) SetTheme(t Theme) error {
+	if t.IsZero() {
+		s.appearance.theme = Theme{}
+		return nil
+	}
+	n, err := NormalizeTheme(t)
+	if err != nil {
+		return err
+	}
+	s.appearance.theme = n
+	return nil
+}
+
+// SetHeader replaces the header with h, normalized by NormalizeHeader; the
+// zero Header returns to today's. It returns that ValidationError, and
+// nothing changes. A link may lead to a section that is off: the store page
+// leaves it out until the section is on (ADR 0037, Section targets).
+func (s *Storefront) SetHeader(h Header) error {
+	if h.IsZero() {
+		s.appearance.header = Header{}
+		return nil
+	}
+	n, err := NormalizeHeader(h)
+	if err != nil {
+		return err
+	}
+	s.appearance.header = n
+	return nil
+}
+
+// SetStrip replaces the strip with x, normalized by NormalizeStrip; the zero
+// Strip removes it. It returns that ValidationError, and nothing changes.
+func (s *Storefront) SetStrip(x Strip) error {
+	if x.IsZero() {
+		s.appearance.strip = Strip{}
+		return nil
+	}
+	n, err := NormalizeStrip(x)
+	if err != nil {
+		return err
+	}
+	s.appearance.strip = n
+	return nil
+}
+
+// SetCatalogDisplay sets the price display; the zero value returns to the
+// defaults. It returns the ValidationError of CatalogDisplay.Validate, and
+// nothing changes.
+func (s *Storefront) SetCatalogDisplay(d CatalogDisplay) error {
+	if !d.IsZero() {
+		if err := d.Validate(); err != nil {
+			return err
+		}
+	}
+	s.appearance.catalogDisplay = d
+	return nil
+}
+
+// SetFooter replaces the footer with f, normalized by NormalizeFooter; the
+// zero Footer removes it. The footer photo is not part of it: it stays
+// until RemovePhoto. It returns NormalizeFooter's ValidationError, and
+// nothing changes.
+func (s *Storefront) SetFooter(f Footer) error {
+	if f.IsZero() {
+		s.appearance.footer = Footer{}
+		return nil
+	}
+	n, err := NormalizeFooter(f)
+	if err != nil {
+		return err
+	}
+	s.appearance.footer = n
+	return nil
+}
+
 // SetLook sets the brand colour. A colour not in the palette is
 // ParseColour's ValidationError, and nothing changes.
 func (s *Storefront) SetLook(c Colour) error {
@@ -284,25 +425,32 @@ func (s *Storefront) SetLook(c Colour) error {
 // SetPhoto sets the photo of slot to key. key must be exactly the key
 // PortalPhotoKey builds for this store and slot, else it returns
 // ErrInvalidPhotoKey and nothing changes. A different cover clears the
-// hero's focal point, which belongs to one image (ADR 0036); the same cover
-// again, and the logo, leave it.
+// hero's focal point, and a different footer photo the footer's, each of
+// which belongs to one image (ADR 0036, ADR 0037); the same photo again, and
+// the logo, leave it.
 func (s *Storefront) SetPhoto(slot PhotoSlot, key string) error {
 	if _, err := ParsePortalPhotoKey(key, s.tenant, slot); err != nil {
 		return err
 	}
-	if slot == SlotLogo {
+	switch slot {
+	case SlotLogo:
 		s.logoKey = key
-		return nil
+	case SlotCover:
+		if key != s.coverKey {
+			s.hero.Focal = nil
+		}
+		s.coverKey = key
+	case SlotFooter:
+		if key != s.footerKey {
+			s.appearance.footer.ImageFocal = nil
+		}
+		s.footerKey = key
 	}
-	if key != s.coverKey {
-		s.hero.Focal = nil
-	}
-	s.coverKey = key
 	return nil
 }
 
 // RemovePhoto clears the photo of slot. An unknown slot or an empty one is a
-// no-op. Removing the cover also clears the hero's focal point.
+// no-op. Removing the cover or the footer photo also clears its focal point.
 func (s *Storefront) RemovePhoto(slot PhotoSlot) {
 	switch slot {
 	case SlotLogo:
@@ -310,6 +458,9 @@ func (s *Storefront) RemovePhoto(slot PhotoSlot) {
 	case SlotCover:
 		s.coverKey = ""
 		s.hero.Focal = nil
+	case SlotFooter:
+		s.footerKey = ""
+		s.appearance.footer.ImageFocal = nil
 	}
 }
 

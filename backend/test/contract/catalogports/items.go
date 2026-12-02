@@ -36,6 +36,8 @@ func RunItemsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("field values come back in the store's field order", func(t *testing.T) { itemFieldOrder(t, newHarness(t)) })
 	t.Run("\"Separa o estoque\" is stored and cleared", func(t *testing.T) { itemSplitsStock(t, newHarness(t)) })
 	t.Run("\"Separa o estoque\" reads back on the store page", func(t *testing.T) { itemSplitsStockOnStorePage(t, newHarness(t)) })
+	t.Run("\"Preço sob consulta\" reads back with no price", func(t *testing.T) { itemOnRequest(t, newHarness(t)) })
+	t.Run("KitsHolding counts archived kits too", func(t *testing.T) { itemAnyKits(t, newHarness(t)) })
 }
 
 func sameMoney(a, b *shared.Money) bool {

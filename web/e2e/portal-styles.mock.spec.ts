@@ -13,11 +13,11 @@ const preview = (page: Page): Locator => page.getByRole('img', { name: 'Prévia 
 const styles = (page: Page): Locator => page.getByRole('group', { name: 'Estilo da página' })
 const saved = (page: Page): Locator => page.getByRole('status').filter({ hasText: 'Página da loja salva.' })
 
-/** openLook opens the page on "Aparência" with the mock set up as `options` says. */
+/** openLook opens the page on "Identidade e cores" with the mock set up as `options` says. */
 async function openLook(page: Page, options: Options): Promise<Mock> {
   const mock = await mockPortal(page, options)
   await page.goto('/pagina-da-loja')
-  await page.getByRole('tab', { name: 'Aparência' }).click()
+  await page.getByRole('tab', { name: 'Identidade e cores' }).click()
   await expect(styles(page)).toBeVisible()
   return mock
 }
@@ -44,7 +44,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     await expect(page.getByText('Estilo da página: Custom')).toBeVisible()
 
     await page.reload()
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
     await expect(styles(page).getByRole('radio', { name: 'Custom' })).toBeChecked()
     await expect(styles(page).locator('label', { hasText: 'Custom' })).toContainText('Em uso')
     await expect(styles(page).locator('label', { hasText: 'Padrão' })).not.toContainText('Em uso')
@@ -87,13 +87,14 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     await expect(page.locator('.screen')).toHaveCSS('--enc-brand', '#7A1F34')
   })
 
-  test('"Título da capa" shows in the preview as it is typed and is saved with the style', async ({ page }) => {
+  test('the banner "Título" shows in the preview as it is typed and is saved with the style', async ({ page }) => {
     const mock = await openLook(page, { motos: 'motos_sport' })
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
 
-    await page.getByLabel('Título da capa').fill('Peças para a sua moto')
+    await page.getByLabel('Título', { exact: true }).fill('Peças para a sua moto')
     await expect(preview(page).getByText('Peças para a sua moto').first()).toBeVisible()
     await expect(page.getByText('Alterações não salvas')).toBeVisible()
-    await page.getByLabel('Título da capa').fill('Bancos sob medida')
+    await page.getByLabel('Título', { exact: true }).fill('Bancos sob medida')
     await expect(preview(page).getByText('Bancos sob medida').first()).toBeVisible()
     await expect(preview(page).getByText('Peças para a sua moto')).toHaveCount(0)
 
@@ -103,21 +104,31 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     expect(mock.writes[0]?.body).toEqual({ colour: 'grafite', hero: { title: 'Bancos sob medida' }, version: 1 })
   })
 
-  test('"Botão da capa" offers only the destinations that are on in Seções', async ({ page }) => {
+  test('the banner button "Leva para" offers only the destinations that are on in Catálogo', async ({ page }) => {
     await openLook(page, { motos: 'motos_cruiser_1' })
-    const options = page.getByLabel('Botão da capa').locator('option')
-    await expect(options).toHaveText(['Sem botão', 'Ver kits prontos', 'Monte o seu'])
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await page.getByRole('checkbox', { name: 'Mostrar botão' }).check()
+    const options = page.getByLabel('Leva para').locator('option')
+    await expect(options.filter({ hasText: 'Kits prontos' })).toHaveCount(1)
+    await expect(options.filter({ hasText: 'Monte o seu' })).toHaveCount(1)
+    // The chosen destination is kept in the list (marked hidden) so it is never lost; pick the other to see the filter.
+    await page.getByLabel('Leva para').selectOption({ label: 'Monte o seu' })
 
-    await page.getByRole('tab', { name: 'Seções' }).click()
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
     await page.getByRole('checkbox', { name: 'Kits prontos' }).uncheck()
-    await page.getByRole('tab', { name: 'Aparência' }).click()
-    await expect(options).toHaveText(['Sem botão', 'Monte o seu'])
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await expect(options.filter({ hasText: 'Kits prontos' })).toHaveCount(0)
+    await expect(options.filter({ hasText: 'Monte o seu' })).toHaveCount(1)
 
-    await page.getByRole('tab', { name: 'Seções' }).click()
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
     await page.getByRole('checkbox', { name: 'Kits prontos' }).check()
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await page.getByLabel('Leva para').selectOption({ label: 'Kits prontos' })
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
     await page.getByRole('checkbox', { name: 'Monte o seu' }).uncheck()
-    await page.getByRole('tab', { name: 'Aparência' }).click()
-    await expect(options).toHaveText(['Sem botão', 'Ver kits prontos'])
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await expect(options.filter({ hasText: 'Kits prontos' })).toHaveCount(1)
+    await expect(options.filter({ hasText: 'Monte o seu' })).toHaveCount(0)
   })
 
   test('Computador and Celular change the preview\'s own layout, not only its size', async ({ page }) => {
@@ -146,6 +157,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
 
   test('the cover framing moves with the arrows, 1 % at a time and 10 % with Shift, and Centralizar resets it', async ({ page }) => {
     const mock = await openLook(page, { motos: 'motos_cruiser_1', cover: true })
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
     const picker = page.getByRole('button', { name: /^Ponto principal/ })
     await expect(picker).toHaveAccessibleName('Ponto principal: 50% na horizontal, 50% na vertical')
 
@@ -178,7 +190,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Modelo Genérico em uso.' })).toBeVisible()
     await expect(page.getByText('Estilo da página: Padrão')).toBeVisible()
     expect(mock.writes.map((write) => write.name)).toEqual(['template'])
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
     await expect(styles(page).getByRole('radio', { name: 'Padrão' })).toBeChecked()
     await expect(styles(page).getByRole('radio')).toHaveCount(1)
   })
@@ -194,7 +206,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     await expect(line.getByRole('button', { name: 'Recarregar' })).toBeVisible()
     expect(mock.writes).toHaveLength(0)
 
-    await page.getByRole('tab', { name: 'Seções' }).click()
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
     await expect(line).toBeVisible()
     await page.getByRole('tab', { name: 'Pagamento' }).click()
     await expect(line).toBeVisible()
@@ -205,7 +217,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
     await line.getByRole('button', { name: 'Recarregar' }).click()
     await expect(line).toBeHidden()
     await expect(page.getByText('Estilo da página: Custom')).toBeVisible()
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
     await expect(styles(page).getByRole('radio', { name: 'Custom' })).toBeChecked()
     await expect(page.getByText('Alterações não salvas')).toBeHidden()
   })

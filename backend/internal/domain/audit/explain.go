@@ -215,6 +215,9 @@ func changeOf(f Field, r Row) (Change, bool) {
 		var okFrom, okTo bool
 		c.From, okFrom = render(f, before)
 		c.To, okTo = render(f, after)
+		if f.Opaque != nil && !isNull(before) && !isNull(after) {
+			c.To, okTo = marshal(f.Opaque.Changed)
+		}
 		ok = okFrom && okTo
 	}
 	return c, ok
@@ -240,10 +243,10 @@ func sameJSON(a, b json.RawMessage) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-// render returns a value as the screen shows it: a coded column's pt-BR
-// name, and otherwise the value itself when it has the field's shape. It
-// returns false for a value of another shape, such as an object, which
-// never leaves this package.
+// render returns a value as the screen shows it: an opaque column's word, a
+// coded column's pt-BR name, and otherwise the value itself when it has the
+// field's shape. It returns false for a value of another shape, such as an
+// object in a column that is not opaque, which never leaves this package.
 func render(f Field, raw json.RawMessage) (json.RawMessage, bool) {
 	if isNull(raw) {
 		if f.Null != "" {
@@ -254,6 +257,9 @@ func render(f Field, raw json.RawMessage) (json.RawMessage, bool) {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
 		return nil, false
+	}
+	if f.Opaque != nil {
+		return marshal(f.Opaque.Set)
 	}
 	switch f.Kind {
 	case KindText, KindDate, KindDateTime:

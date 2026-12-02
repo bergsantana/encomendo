@@ -29,7 +29,7 @@ func optionInputs(options []catalog.CustomizationOption) []catalog.OptionInput {
 func split(it *catalog.Item) (itemRow, links, *shared.Money) {
 	rec := catalog.ItemRecord{
 		Tenant: it.TenantID(), ID: it.ID(), Name: it.Name(), Description: it.Description(), Category: it.CategoryID(),
-		Price: it.Price(), Sourcing: catalog.SourcingRecord{Mode: it.SourcingMode(), ProductionDays: it.ProductionDays()},
+		Price: it.Price(), PriceOnRequest: it.PriceOnRequest(), Sourcing: catalog.SourcingRecord{Mode: it.SourcingMode(), ProductionDays: it.ProductionDays()},
 		Attributes: it.AttributeValueIDs(), Options: optionInputs(it.Options()), Photos: it.Photos(),
 		Published: it.Published(), Archived: it.Archived(), Version: it.Version(),
 	}
@@ -175,7 +175,7 @@ func (s *Store) facts(scope appshared.Scope, tenant shared.TenantID, ids []share
 			continue
 		}
 		seen[id] = true
-		f := catalog.ItemFacts{Price: row.rec.Price, ReadyDays: row.readyDays, Archived: row.rec.Archived}
+		f := catalog.ItemFacts{Price: row.rec.Price, PriceOnRequest: row.rec.PriceOnRequest, ReadyDays: row.readyDays, Archived: row.rec.Archived}
 		if withCost && seesStaff(scope, tenant) {
 			f.Cost = s.costOf(row)
 		}
@@ -267,14 +267,23 @@ func (s *Items) List(ctx context.Context, tenant shared.TenantID, filter appcata
 
 // ActiveKitsHolding implements appcatalog.Items ("ItemsActiveKitsHolding").
 func (s *Items) ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]appcatalog.Reference, error) {
-	scope, err := s.enter(ctx, "ItemsActiveKitsHolding")
+	return s.kitsHolding(ctx, "ItemsActiveKitsHolding", tenant, id, false)
+}
+
+// KitsHolding implements appcatalog.Items ("ItemsKitsHolding").
+func (s *Items) KitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]appcatalog.Reference, error) {
+	return s.kitsHolding(ctx, "ItemsKitsHolding", tenant, id, true)
+}
+
+func (s *Items) kitsHolding(ctx context.Context, op string, tenant shared.TenantID, id shared.ItemID, archivedToo bool) ([]appcatalog.Reference, error) {
+	scope, err := s.enter(ctx, op)
 	if err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
 	var rows []named
 	for kid, rec := range s.kits {
-		if rec.Tenant != tenant || !sees(scope, tenant) || rec.Archived || !holds(rec, id) {
+		if rec.Tenant != tenant || !sees(scope, tenant) || (rec.Archived && !archivedToo) || !holds(rec, id) {
 			continue
 		}
 		rows = append(rows, named{id: shared.ID(kid), name: rec.Name})
@@ -324,7 +333,7 @@ func (s *Items) Published(ctx context.Context, tenant shared.TenantID) ([]appcat
 		}
 		out = append(out, appcatalog.PublishedItem{
 			ID: row.rec.ID, Name: row.rec.Name, Description: row.rec.Description, Category: row.rec.Category,
-			Price: row.rec.Price, ReadyDays: row.readyDays, AttributeValues: s.inFieldOrder(row.rec.Tenant, row.rec.Attributes), Options: options,
+			Price: row.rec.Price, PriceOnRequest: row.rec.PriceOnRequest, ReadyDays: row.readyDays, AttributeValues: s.inFieldOrder(row.rec.Tenant, row.rec.Attributes), Options: options,
 			Photos: slices.Clone(row.rec.Photos),
 		})
 	}
@@ -351,6 +360,22 @@ func (s *Store) ForceArchived(id shared.ItemID) {
 	row := s.items[id]
 	row.rec.Archived, row.rec.Published = true, false
 	s.items[id] = row
+}
+
+// ForcePriceOnRequest marks an item "Preço sob consulta" without any
+// check, as a write that raced a kit's could leave it (ADR 0037). Tests use
+// it for states the use cases never reach on their own.
+func (s *Store) ForcePriceOnRequest(id shared.ItemID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row := s.items[id]
+	zero, err := shared.NewMoney(0, row.rec.Price.Currency())
+	if err != nil {
+		return err
+	}
+	row.rec.Price, row.rec.PriceOnRequest = zero, true
+	s.items[id] = row
+	return nil
 }
 
 // StoredReadyDays returns items.ready_days as the store keeps it.

@@ -16,7 +16,7 @@ import (
 func kitRecord(k *catalog.Kit) catalog.KitRecord {
 	r := catalog.KitRecord{
 		Tenant: k.TenantID(), ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(),
-		SwapMode: k.SwapMode(), Items: k.Items(), Attributes: k.AttributeValueIDs(), Photos: k.Photos(),
+		PriceOnRequest: k.PriceOnRequest(), SwapMode: k.SwapMode(), Items: k.Items(), Attributes: k.AttributeValueIDs(), Photos: k.Photos(),
 		Published: k.Published(), Archived: k.Archived(), Version: k.Version(),
 	}
 	if d, ok := k.AssemblyDays(); ok {

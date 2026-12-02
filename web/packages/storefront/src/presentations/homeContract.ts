@@ -1,4 +1,4 @@
-import type { StoreCatalog, StoreItem, StorePage, StoreQuote } from '@encomendo/api'
+import type { SectionTarget, StoreCatalog, StoreItem, StorePage, StoreQuote } from '@encomendo/api'
 
 /**
  * HomeTarget is a place the home page links to: the kits view, "Monte o seu"
@@ -77,8 +77,15 @@ export interface StoreHomeEmits {
   add: [item: StoreItem]
   /** change carries the item's new quantity, 0 to 99. */
   change: [item: StoreItem, quantity: number]
+  /** openItem is a click on an item's name or photo: the app shows its detail (ItemDetail) beside the page. */
+  openItem: [item: StoreItem]
   /** navigate is a plain click on a link to a HomeTarget; other clicks (new tab, modifier keys) follow the href. */
   navigate: [target: HomeTarget]
+  /**
+   * section is a plain click on a link to a section of the page (the hero's button or a strip item). The app opens the route of
+   * "Kits prontos" and "Monte o seu" and scrolls to the others.
+   */
+  section: [target: SectionTarget]
   /** track carries the order token read from "Acompanhar pedido". */
   track: [token: string]
   retryCatalog: []

@@ -21,6 +21,18 @@ type Field struct {
 	Cost   bool              // a cost or price-paid column, shown only to a reader who SeesCosts
 	Values map[string]string // for a coded column, each code's pt-BR name; a code not listed is shown as stored
 	Null   string            // what a NULL stands for in an update ("Padrão"); empty shows it as no value
+	// Opaque, when set, never shows the value: the column holds a document
+	// or a storage key that means nothing to a reader (ADR 0037). A change
+	// shows its words instead.
+	Opaque *Opaque
+}
+
+// Opaque are the words of a column whose value is never shown: Set for a
+// value where there was none (or on an insert or a delete), Changed for a
+// value that replaced another. Null words the absence, as for any field.
+type Opaque struct {
+	Set     string
+	Changed string
 }
 
 // Parent names the subject a child row belongs to.
@@ -130,6 +142,7 @@ func catalogTables() []Table {
 			{Column: "description", Label: "Descrição", Kind: KindText},
 			{Column: "sourcing_mode", Label: "Origem", Kind: KindText, Values: sourcingModes},
 			{Column: "price_cents", Label: "Preço", Kind: KindMoney},
+			{Column: "price_on_request", Label: "Preço sob consulta", Kind: KindBool}, // ADR 0037; price_cents is null while it is on
 			{Column: "production_days", Label: "Dias de produção", Kind: KindNumber},
 			{Column: "published", Label: "No portal", Kind: KindBool},
 			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
@@ -142,6 +155,7 @@ func catalogTables() []Table {
 			{Column: "name", Label: "Nome", Kind: KindText},
 			{Column: "description", Label: "Descrição", Kind: KindText},
 			{Column: "price_cents", Label: "Preço", Kind: KindMoney},
+			{Column: "price_on_request", Label: "Preço sob consulta", Kind: KindBool}, // ADR 0037
 			{Column: "swap_discount", Label: "Na troca", Kind: KindText, Values: map[string]string{"keep": "Manter o desconto", "lose": "Cobrar a soma avulsa"}},
 			{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
 			{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
@@ -321,7 +335,18 @@ func storefrontTable() Table {
 		// catalogue names it without a niche word (ADR 0036).
 		{Column: "hero_cta", Label: "Botão da capa", Kind: KindText, Values: map[string]string{
 			"kits": "Ver kits prontos", "build": "Monte o seu", "fit": "Pergunta da página",
+			"tracking": "Acompanhar pedido", "about": "Sobre a loja", "footer": "Rodapé",
 		}},
+		{Column: "hero_label", Label: "Texto do botão da capa", Kind: KindText},
+		// The appearance settings (ADR 0037) are documents and a storage
+		// key: the entry says what changed, never their content. Focal
+		// points, the shade and the panel are not listed.
+		{Column: "theme", Label: "Cores da loja", Kind: KindText, Null: "Automática", Opaque: &Opaque{Set: "Personalizadas", Changed: "Alteradas"}},
+		{Column: "header", Label: "Cabeçalho", Kind: KindText, Null: "Padrão", Opaque: &Opaque{Set: "Personalizado", Changed: "Alterado"}},
+		{Column: "strip", Label: "Faixa", Kind: KindText, Null: "Sem faixa", Opaque: &Opaque{Set: "Personalizada", Changed: "Alterada"}},
+		{Column: "catalog_display", Label: "Exibição de preços", Kind: KindText, Null: "Padrão", Opaque: &Opaque{Set: "Personalizada", Changed: "Alterada"}},
+		{Column: "footer", Label: "Rodapé", Kind: KindText, Null: "Sem rodapé", Opaque: &Opaque{Set: "Personalizado", Changed: "Alterado"}},
+		{Column: "footer_key", Label: "Foto do rodapé", Kind: KindText, Null: "Sem foto", Opaque: &Opaque{Set: "Enviada", Changed: "Trocada"}},
 	}}
 }
 

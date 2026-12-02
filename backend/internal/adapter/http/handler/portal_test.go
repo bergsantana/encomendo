@@ -145,7 +145,20 @@ func (ptReads) Pix(context.Context) (portal.PixKey, error) { return portal.PixKe
 func (ptReads) Photo(context.Context, shared.PhotoID) (string, error) { return "", nil }
 
 func (ptReads) PublicCatalog(context.Context) (appcatalog.StoreCatalog, error) {
-	return (&storeCases{}).Catalog(context.Background(), shared.AttributeValueID{})
+	c, err := (&storeCases{}).Catalog(context.Background(), shared.AttributeValueID{})
+	// One product on request, as the catalog sends it: no price, no link yet.
+	c.Items = append(c.Items, appcatalog.StoreItem{ID: shared.ItemID(ctID(312)), Name: "Escape sob medida", PriceOnRequest: true, ReadyDays: 10})
+	return c, err
+}
+
+// PreviewPhotoURLs signs every photo it is asked for, as the use case does
+// for a published one.
+func (ptReads) PreviewPhotoURLs(_ context.Context, ids []shared.PhotoID) (map[shared.PhotoID]string, error) {
+	out := make(map[shared.PhotoID]string, len(ids))
+	for _, id := range ids {
+		out[id] = "https://signed.test/photos/" + id.String() + "?sig=abc"
+	}
+	return out, nil
 }
 
 type ptLinks struct{}
@@ -154,7 +167,7 @@ func (ptLinks) Link(phone, text string) (string, error) {
 	return "https://wa.me/" + phone + "?text=x", nil
 }
 
-func ptCall(t *testing.T, uc *portalCases, method, path, body string) *httptest.ResponseRecorder {
+func ptCall(t *testing.T, uc apportal.UseCases, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	h, err := handler.NewPortal(handler.PortalDeps{
 		UseCases: uc, Pages: ptReads{}, Catalog: ptReads{}, Links: ptLinks{}, Limiter: &spLimiter{},
@@ -303,6 +316,52 @@ func TestPortal_Refusals(t *testing.T) {
 		if c.err == nil && uc.calls != 0 {
 			t.Errorf("%s: a refused body reached the use case", c.name)
 		}
+	}
+}
+
+// The preview shows "Consultar produto" as the store page does: a product on
+// request gets the store's WhatsApp link, and a priced one none (ADR 0037).
+func TestPortal_PreviewCarriesTheInquiryLink(t *testing.T) {
+	t.Parallel()
+	rec := ptCall(t, &portalCases{}, "GET", "/api/v1/admin/portal/preview", "")
+	var body struct {
+		Catalog struct {
+			Items []struct {
+				Name       string `json:"name"`
+				InquiryURL string `json:"inquiryUrl"`
+			} `json:"items"`
+		} `json:"catalog"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	for _, it := range body.Catalog.Items {
+		onRequest := it.Name == "Escape sob medida"
+		if onRequest != (it.InquiryURL != "") {
+			t.Errorf("%s: inquiryUrl %q", it.Name, it.InquiryURL)
+		}
+	}
+}
+
+// The preview's item and kit photos are signed read URLs: the store page's
+// /api/v1/store/photos path only works on a store host, and the builder runs
+// on the admin host. The page's own endpoints keep the path.
+func TestPortal_PreviewPhotosAreSignedURLs(t *testing.T) {
+	t.Parallel()
+	rec := ptCall(t, &portalCases{}, "GET", "/api/v1/admin/portal/preview", "")
+	var body struct {
+		Catalog json.RawMessage `json:"catalog"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	signed := `"url":"https://signed.test/photos/` + spPhoto.String() + `?sig=abc"`
+	// One item and one kit of the catalog fixture carry the photo.
+	if got := strings.Count(string(body.Catalog), signed); got != 2 {
+		t.Errorf("%d signed photo URLs in the catalog, want 2: %s", got, body.Catalog)
+	}
+	if strings.Contains(string(body.Catalog), "/api/v1/store/photos/") {
+		t.Errorf("the catalog still has a store page photo path: %s", body.Catalog)
 	}
 }
 

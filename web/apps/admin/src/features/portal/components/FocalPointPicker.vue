@@ -11,12 +11,17 @@ import type { CoverFocalPoint } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed, useId, useTemplateRef } from 'vue'
 
-defineProps<{
-  /** src is the saved cover photo. */
-  src: string
-  /** error is the server's refusal of the point ("Escolha um ponto da foto de capa."). */
-  error?: string | null
-}>()
+withDefaults(
+  defineProps<{
+    /** src is the saved photo. */
+    src: string
+    /** error is the server's refusal of the point ("Escolha um ponto da foto de capa."). */
+    error?: string | null
+    /** legend names the photo's framing; the footer photo has its own. */
+    legend?: string
+  }>(),
+  { error: null, legend: 'Enquadramento da foto de capa' },
+)
 
 /** focal is the point drafted; null is the centre, which the request leaves out (the server centres the photo). */
 const focal = defineModel<CoverFocalPoint | null>({ required: true })
@@ -62,7 +67,7 @@ function nudge(event: KeyboardEvent): void {
 
 <template>
   <fieldset class="framing">
-    <legend>Enquadramento da foto de capa</legend>
+    <legend>{{ legend }}</legend>
     <button
       type="button"
       class="photo"

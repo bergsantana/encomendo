@@ -432,6 +432,9 @@ func (c *Catalog) StoreLines(ctx context.Context, reqs []apporder.LineRequest) (
 		if err := c.onStore(r); err != nil {
 			return nil, fmt.Errorf("lines[%d]: %w", i, err)
 		}
+		if err := c.onRequest(i, r); err != nil {
+			return nil, err
+		}
 		l, err := c.line(r)
 		if err != nil {
 			return nil, err

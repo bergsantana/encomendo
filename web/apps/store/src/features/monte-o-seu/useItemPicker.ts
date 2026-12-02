@@ -8,8 +8,9 @@ import { usePageStore } from '../../stores/page'
 /**
  * useItemPicker puts catalog items in the cart from "Adicionar" and the
  * quantity stepper, and holds the options sheet for an item that has client
- * options. "Monte o seu" (`/monte`) and the home page use it, so the item and
- * its sheet behave the same wherever an item card shows. The quantities and
+ * options and the item detail a card opens (`detailItem`). "Monte o seu"
+ * (`/monte`) and the home page use it, so the item, its sheet and its detail
+ * behave the same wherever an item card shows. The quantities and
  * "Pronta entrega" it returns are the cart's and the quote's, by item id.
  */
 export function useItemPicker() {
@@ -23,6 +24,17 @@ export function useItemPicker() {
   /** sheetItem is the item whose options the client is choosing. */
   const sheetItem = ref<StoreItem | null>(null)
   const picks = ref<OptionPick[]>([])
+
+  /** detailItem is the item whose detail is open; it stays after "Adicionar" so the stepper shows. */
+  const detailItem = ref<StoreItem | null>(null)
+
+  function openDetail(item: StoreItem): void {
+    detailItem.value = item
+  }
+
+  function closeDetail(): void {
+    detailItem.value = null
+  }
 
   function openSheet(item: StoreItem): void {
     picks.value = []
@@ -58,5 +70,5 @@ export function useItemPicker() {
     sheetItem.value = null
   }
 
-  return { quantities, readyNow, sheetItem, picks, add, change, choose, addWithOptions, closeSheet }
+  return { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail }
 }

@@ -54,6 +54,7 @@ function swapped(itemId: string): string | null {
         :swaps="kits.swaps"
         :picks="kits.picks"
         :price="kits.price"
+        :display="page.page?.catalogDisplay"
         :added="kits.added"
         @swap="kits.swapping = $event"
         @choose="kits.choose"

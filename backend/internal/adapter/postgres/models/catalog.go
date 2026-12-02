@@ -110,6 +110,28 @@ func (r AttributeRows) ToDomain() (*catalog.Attribute, error) {
 	})
 }
 
+// PriceColumn is the price_cents of an item or kit: null for one on request
+// ("Preço sob consulta", ADR 0037), whose domain price is the zero amount.
+// 0028_price_on_request checks that null goes with price_on_request.
+func PriceColumn(price shared.Money, onRequest bool) *int64 {
+	if onRequest {
+		return nil
+	}
+	cents := price.Cents()
+	return &cents
+}
+
+// StoredPrice rebuilds a price from price_cents and currency: the zero
+// amount for a null price_cents (an item or kit on request), which the
+// domain then checks against the flag.
+func StoredPrice(cents *int64, currency string) (shared.Money, error) {
+	var c int64
+	if cents != nil {
+		c = *cents
+	}
+	return shared.NewMoney(c, currency)
+}
+
 // Item maps items.
 type Item struct {
 	TenantID       string     `gorm:"column:tenant_id"`
@@ -118,7 +140,8 @@ type Item struct {
 	Description    string     `gorm:"column:description"`
 	CategoryID     *string    `gorm:"column:category_id"`
 	SourcingMode   string     `gorm:"column:sourcing_mode"`
-	PriceCents     int64      `gorm:"column:price_cents"`
+	PriceCents     *int64     `gorm:"column:price_cents"` // null exactly when PriceOnRequest (0028)
+	PriceOnRequest bool       `gorm:"column:price_on_request"`
 	Currency       string     `gorm:"column:currency"`
 	ProductionDays *int       `gorm:"column:production_days"`
 	ReadyDays      int        `gorm:"column:ready_days"`
@@ -241,7 +264,8 @@ func ItemFromDomain(it *catalog.Item) (ItemRows, error) {
 	tenant, id := it.TenantID(), it.ID()
 	m := Item{
 		TenantID: tenant.String(), ID: id.String(), Name: it.Name(), Description: it.Description(),
-		SourcingMode: string(it.SourcingMode()), PriceCents: it.Price().Cents(), Currency: it.Price().Currency(),
+		SourcingMode: string(it.SourcingMode()), PriceCents: PriceColumn(it.Price(), it.PriceOnRequest()),
+		PriceOnRequest: it.PriceOnRequest(), Currency: it.Price().Currency(),
 		ReadyDays: it.ReadyDays(), Published: it.Published(), Version: it.Version(),
 	}
 	if !it.CategoryID().IsZero() {
@@ -330,12 +354,12 @@ func (m Item) record() (catalog.ItemRecord, error) {
 	if err != nil {
 		return catalog.ItemRecord{}, err
 	}
-	price, err := shared.NewMoney(m.PriceCents, m.Currency)
+	price, err := StoredPrice(m.PriceCents, m.Currency)
 	if err != nil {
 		return catalog.ItemRecord{}, err
 	}
 	rec := catalog.ItemRecord{
-		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price,
+		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price, PriceOnRequest: m.PriceOnRequest,
 		Sourcing:  catalog.SourcingRecord{Mode: catalog.SourcingMode(m.SourcingMode)},
 		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version,
 	}
@@ -362,7 +386,7 @@ func (r PublishedItemRows) ToDomain() (PublishedItemParts, error) {
 	if err != nil {
 		return PublishedItemParts{}, err
 	}
-	price, err := shared.NewMoney(r.Item.PriceCents, r.Item.Currency)
+	price, err := StoredPrice(r.Item.PriceCents, r.Item.Currency)
 	if err != nil {
 		return PublishedItemParts{}, err
 	}
@@ -412,7 +436,8 @@ type Kit struct {
 	ID               string     `gorm:"column:id;primaryKey"`
 	Name             string     `gorm:"column:name"`
 	Description      string     `gorm:"column:description"`
-	PriceCents       int64      `gorm:"column:price_cents"`
+	PriceCents       *int64     `gorm:"column:price_cents"` // null exactly when PriceOnRequest (0028)
+	PriceOnRequest   bool       `gorm:"column:price_on_request"`
 	Currency         string     `gorm:"column:currency"`
 	SwapDiscount     string     `gorm:"column:swap_discount"`
 	AssemblyDays     *int       `gorm:"column:assembly_days"`
@@ -477,7 +502,8 @@ func KitFromDomain(k *catalog.Kit) KitRows {
 	tenant := k.TenantID().String()
 	m := Kit{
 		TenantID: tenant, ID: k.ID().String(), Name: k.Name(), Description: k.Description(),
-		PriceCents: k.Price().Cents(), Currency: k.Price().Currency(), SwapDiscount: string(k.SwapMode()),
+		PriceCents: PriceColumn(k.Price(), k.PriceOnRequest()), PriceOnRequest: k.PriceOnRequest(),
+		Currency: k.Price().Currency(), SwapDiscount: string(k.SwapMode()),
 		Published: k.Published(), Version: k.Version(),
 	}
 	if d, ok := k.AssemblyDays(); ok {
@@ -514,12 +540,12 @@ func (r KitRows) ToDomain() (*catalog.Kit, error) {
 	if err != nil {
 		return nil, err
 	}
-	price, err := shared.NewMoney(m.PriceCents, m.Currency)
+	price, err := StoredPrice(m.PriceCents, m.Currency)
 	if err != nil {
 		return nil, err
 	}
 	rec := catalog.KitRecord{
-		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price,
+		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price, PriceOnRequest: m.PriceOnRequest,
 		SwapMode: catalog.SwapMode(m.SwapDiscount), AssemblyDays: m.AssemblyDays, SafetyMarginDays: m.SafetyMarginDays,
 		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version,
 	}

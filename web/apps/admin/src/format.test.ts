@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { centsToText, formatCivilDate, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, parseCents, storeDay } from './format'
+import { centsToText, formatCivilDate, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, formatPrice, parseCents, storeDay } from './format'
 
 describe('formatDate', () => {
   it('shows a day the Brazilian way, in the given time zone', () => {
@@ -30,6 +30,11 @@ describe('formatLongDay', () => {
 describe('money', () => {
   it('shows cents as pt-BR currency', () => {
     expect(formatMoney(12990, 'BRL').replace(/\s/g, ' ')).toBe('R$ 129,90')
+  })
+
+  it('shows a catalog price, or "Sob consulta" when there is none', () => {
+    expect(formatPrice({ cents: 12990, currency: 'BRL' }).replace(/\s/g, ' ')).toBe('R$ 129,90')
+    expect(formatPrice(undefined)).toBe('Sob consulta')
   })
 
   it('shows a margin as value and percent, from basis points', () => {

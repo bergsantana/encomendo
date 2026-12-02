@@ -62,7 +62,8 @@ type storeSource struct {
 // unknown, or a swap to an alternative that is not published, is a
 // *NotOnStoreError carrying the line index (it matches ErrNotOnStore). The
 // other errors are those of OrderLines: *shared.ValidationError for the line
-// shape, a quantity and the options, and the kit swap errors.
+// shape, a quantity, the options and an item or kit on request (ADR 0037),
+// and the kit swap errors.
 func (s *Service) StoreLines(ctx context.Context, reqs []OrderLineRequest) ([]OrderLine, error) {
 	caller, err := authz.RequireStore(ctx)
 	if err != nil {
@@ -206,9 +207,12 @@ func (src storeSource) kitLine(i int, path string, r OrderLineRequest) (OrderLin
 			return OrderLine{}, &NotOnStoreError{Line: i}
 		}
 	}
+	if k.PriceOnRequest() {
+		return OrderLine{}, fieldErr(path, msgLineOnRequest)
+	}
 	price, err := k.PriceWithSwaps(lookupOf(src.facts), r.Swaps)
 	if err != nil {
-		return OrderLine{}, notOnStoreIfArchived(i, err)
+		return OrderLine{}, onRequestLine(path, notOnStoreIfArchived(i, err))
 	}
 	for _, sw := range r.Swaps {
 		if _, ok := src.offered(sw.With); !ok {
@@ -253,8 +257,11 @@ func (src storeSource) kitItems(path string, k *catalog.Kit, r OrderLineRequest,
 
 // storeOrderItem is one item of a store page line: its snapshot from the
 // public facts, with the options chosen for it resolved, and no supplier or
-// cost.
+// cost. An item on request is refused: it is never sold (ADR 0037).
 func storeOrderItem(path string, f ItemFacts, qty int, choices []OptionChoice) (OrderItem, error) {
+	if f.Facts.PriceOnRequest {
+		return OrderItem{}, fieldErr(path, msgLineOnRequest)
+	}
 	options, err := chosenOptionsOf(path, f.ID, f.Options, stockSplitting(f.SourcingMode, f.Options), choices)
 	if err != nil {
 		return OrderItem{}, err

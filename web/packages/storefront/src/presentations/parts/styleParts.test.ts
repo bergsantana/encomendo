@@ -1,6 +1,6 @@
 import type { StoreCategory, StoreItem, StorePage, StoreQuote, StoreWords } from '@encomendo/api'
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { HomeCart, HomeLinks } from '../homeContract'
 import CategoryTiles from './CategoryTiles.vue'
@@ -29,11 +29,12 @@ function page(overrides: Partial<StorePage> = {}): StorePage {
 }
 
 function item(id: string, categoryId: string, photo?: string): StoreItem {
-  return { id, name: `Item ${id}`, categoryId, price: brl(1000), readyDays: 3, fitsValueIds: [], options: [], photos: photo === undefined ? [] : [{ url: photo }] }
+  return { id, name: `Item ${id}`, categoryId, price: brl(1000), priceOnRequest: false, readyDays: 3, fitsValueIds: [], options: [], photos: photo === undefined ? [] : [{ url: photo }] }
 }
 
 afterEach(() => {
   document.body.innerHTML = ''
+  vi.unstubAllGlobals()
 })
 
 describe('focalPosition', () => {
@@ -92,6 +93,8 @@ describe('StoreHero', () => {
   })
 
   it.each(['javascript:alert(1)', 'data:image/png;base64,AAAA', 'http://evil.example/cover.jpg'])('refuses the cover %s and draws the flat block', (url) => {
+    // An http address is refused on the https page of production; local development's http page accepts it (safeUrl).
+    vi.stubGlobal('location', { protocol: 'https:' })
     const hero = mount(StoreHero, { props: { page: page({ cover: { url } }), links } })
 
     expect(hero.find('img').exists()).toBe(false)

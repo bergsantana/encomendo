@@ -11,6 +11,7 @@ import type { StoreFilter, StoreWords } from '@encomendo/api'
 import { IconChevronRight, IconPencil } from '@tabler/icons-vue'
 import { computed, nextTick, ref } from 'vue'
 
+import { fitAnchor } from '../../appearance/targets'
 import FitsStep from '../../components/FitsStep.vue'
 import type { FitsState } from '../homeContract'
 
@@ -51,6 +52,7 @@ defineExpose({ focus })
 
 <template>
   <div
+    :id="fitAnchor"
     ref="root"
     class="fit-bar"
   >

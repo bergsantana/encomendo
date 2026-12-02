@@ -1,8 +1,10 @@
-import type { CoverFocalPoint, StorePage } from '@encomendo/api'
+import type { CoverFocalPoint, HeroCta, StorePage } from '@encomendo/api'
 
-/** HeroAction is the hero's one button: where it leads and its fixed label (ADR 0036). */
+import { defaultHeroLabel, infoHasContent, targetAvailable, type SectionState } from '../../appearance/targets'
+
+/** HeroAction is the hero's one button: where it leads and its words (ADR 0036, ADR 0037). */
 export interface HeroAction {
-  target: 'kits' | 'build' | 'fit'
+  target: HeroCta
   label: string
 }
 
@@ -22,21 +24,23 @@ export function focalPosition(point: CoverFocalPoint | undefined): string {
 }
 
 /**
- * heroAction is the hero's button, or undefined for none. The label is fixed
- * per target: "Ver kits prontos", "Monte o seu" or the store's own fit
- * question. The server already drops a target that is off; the page drops it
- * again when its section or filter is missing, so a stale page never shows a
- * button that leads nowhere.
+ * heroAction is the hero's button, or undefined for none. The label is the
+ * owner's (`hero.label`), or ADR 0036's words for the target ("Ver kits
+ * prontos", "Monte o seu", the store's own fit question, "Acompanhar pedido",
+ * "Conheça a loja", "Fale com a loja"). The server already drops a target that
+ * is off; the page drops it again when its section, filter, about block or
+ * footer is missing, so a stale page never shows a button that leads nowhere.
  */
 export function heroAction(page: StorePage): HeroAction | undefined {
-  switch (page.hero?.cta) {
-    case 'kits':
-      return page.sections?.kits === true ? { target: 'kits', label: 'Ver kits prontos' } : undefined
-    case 'build':
-      return page.sections?.build === true ? { target: 'build', label: 'Monte o seu' } : undefined
-    case 'fit':
-      return page.filter === undefined ? undefined : { target: 'fit', label: page.filter.question }
-    default:
-      return undefined
+  const target = page.hero?.cta
+  if (target === undefined) return undefined
+  const state: SectionState = {
+    sections: page.sections ?? { kits: false, build: false, tracking: false },
+    about: infoHasContent(page.info),
+    footer: page.footer !== undefined,
+    fit: page.filter !== undefined,
   }
+  if (!targetAvailable(target, state)) return undefined
+  const label = page.hero?.label?.trim() || defaultHeroLabel(target, page.filter?.question)
+  return { target, label }
 }

@@ -25,6 +25,7 @@ function item(itemId: string, name: string, cents: number, overrides: Partial<It
     categoryId: null,
     sourcingMode: 'to_order',
     price: brl(cents),
+    priceOnRequest: false,
     productionDays: null,
     readyDays: 10,
     mainSupplier: null,
@@ -60,6 +61,7 @@ export const kit: Kit = {
   name: 'Kit Scrambler',
   description: '',
   price: brl(70000),
+  priceOnRequest: false,
   singleItemsTotal: brl(75000),
   discount: brl(5000),
   swapDiscount: 'keep',
@@ -77,13 +79,15 @@ export const kit: Kit = {
   version: 1,
 }
 
-function summaryOf(source: Item): ItemSummary {
+/** summaryOf is the catalog list row of an item, as the item list answers it. */
+export function summaryOf(source: Item): ItemSummary {
   return {
     id: source.id,
     name: source.name,
     categoryId: null,
     sourcingMode: source.sourcingMode,
     price: source.price,
+    priceOnRequest: source.priceOnRequest,
     readyDays: source.readyDays,
     mainSupplierName: null,
     published: true,
@@ -98,6 +102,7 @@ const kitSummary: KitSummary = {
   name: kit.name,
   itemCount: 2,
   price: kit.price,
+  priceOnRequest: kit.priceOnRequest,
   singleItemsTotal: kit.singleItemsTotal,
   totalDays: 15,
   published: true,

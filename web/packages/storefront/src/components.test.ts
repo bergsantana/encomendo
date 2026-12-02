@@ -7,6 +7,7 @@ import AboutStore from './components/AboutStore.vue'
 import CartBar from './components/CartBar.vue'
 import FitsStep from './components/FitsStep.vue'
 import ItemCard from './components/ItemCard.vue'
+import ItemDetail from './components/ItemDetail.vue'
 import KitCard from './components/KitCard.vue'
 import KitDetail from './components/KitDetail.vue'
 import OptionsSheet from './components/OptionsSheet.vue'
@@ -49,6 +50,7 @@ function kit(overrides: Partial<StoreKit> = {}): StoreKit {
     name: 'Kit Pro',
     description: 'Tudo para a sua moto.',
     price: brl(90000),
+    priceOnRequest: false,
     singleItemsTotal: brl(100000),
     discount: brl(10000),
     swapDiscount: 'keep',
@@ -81,6 +83,7 @@ function item(overrides: Partial<StoreItem> = {}): StoreItem {
     id: 'it-9',
     name: 'Capacete',
     price: brl(45000),
+    priceOnRequest: false,
     readyDays: 4,
     fitsValueIds: [],
     options: [],
@@ -344,6 +347,16 @@ describe('KitDetail', () => {
     const chosen = mount(KitDetail, { props: { ...base, picks: [{ itemId: 'it-1', optionId: 'opt-1', choiceId: 'ch-red' }] } })
     await chosen.findAll('button').find((button) => button.text() === 'Adicionar ao pedido')?.trigger('click')
     expect(chosen.emitted('add')).toHaveLength(1)
+  })
+
+  it('offers no swap and no option choices for a kit on request, which cannot be bought', () => {
+    const wrapper = mount(KitDetail, { props: { ...base, kit: kit({ price: undefined, priceOnRequest: true }) } })
+
+    expect(wrapper.text()).toContain('Preço sob consulta')
+    expect(wrapper.findAll('button').filter((button) => button.text() === 'Trocar')).toHaveLength(0)
+    expect(wrapper.findAll('input[type=radio]')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('Cor da costura')
+    expect(wrapper.text()).toContain('1× Escapamento')
   })
 
   it('confirms the add and offers "Ver pedido"', async () => {
@@ -787,5 +800,174 @@ describe('AboutStore', () => {
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.find('b').exists()).toBe(false)
     expect(wrapper.get('dd').text()).toBe('<script>alert(1)</script><b>x</b>')
+  })
+})
+
+describe('ItemCard opening the detail', () => {
+  it('has the name as a real button that emits open, and keeps "Adicionar" separate', async () => {
+    const wrapper = mount(ItemCard, { props: { item: item(), quantity: 0 }, attachTo: document.body })
+    const trigger = wrapper.get('h3 button')
+
+    expect(trigger.text()).toBe('Capacete')
+    expect(trigger.attributes('type')).toBe('button')
+    expect(trigger.attributes('aria-haspopup')).toBe('dialog')
+    await trigger.trigger('click')
+
+    expect(wrapper.emitted('open')).toHaveLength(1)
+    expect(wrapper.emitted('add')).toBeUndefined()
+    expect(document.activeElement).toBe(trigger.element)
+    wrapper.unmount()
+  })
+
+  it('does not open from the buy controls', async () => {
+    const wrapper = mount(ItemCard, { props: { item: item(), quantity: 0 } })
+
+    await wrapper.get('button[aria-label="Adicionar Capacete"]').trigger('click')
+
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('draws the photo lazy and sized, without an alt text the name already gives', () => {
+    const image = mount(ItemCard, { props: { item: item(), quantity: 0 } }).get('img')
+
+    expect(image.attributes('loading')).toBe('lazy')
+    expect(image.attributes('decoding')).toBe('async')
+    expect(image.attributes('width')).toBeDefined()
+    expect(image.attributes('height')).toBeDefined()
+  })
+})
+
+describe('ItemDetail', () => {
+  const described = item({
+    description: 'Capacete integral.\nForro removível.',
+    photos: [{ url: '/api/v1/store/photos/p1' }, { url: '/api/v1/store/photos/p2' }, { url: 'javascript:alert(1)' }],
+  })
+
+  it('is a dialog named by the item, with its photos, description, price and days', () => {
+    const wrapper = mount(ItemDetail, { props: { item: described, quantity: 0 }, attachTo: document.body })
+    const dialog = wrapper.get('[role="dialog"]')
+    const title = wrapper.get('h2')
+
+    expect(dialog.attributes('aria-labelledby')).toBe(title.attributes('id'))
+    expect(title.text()).toBe('Capacete')
+    expect(read(wrapper)).toContain('R$ 450,00')
+    expect(read(wrapper)).toContain('Pronto em até 4 dias')
+    // The unsafe photo is dropped; the main image and two thumbnails remain, the main one named by the item.
+    expect(wrapper.get('figure > img').attributes()).toMatchObject({ src: '/api/v1/store/photos/p1', alt: 'Capacete' })
+    expect(wrapper.findAll('button[aria-label^="Ver foto"]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('keeps the description\'s line breaks as text and never as HTML', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ description: 'Linha um.\nLinha <b>dois</b>.' }), quantity: 0 }, attachTo: document.body })
+    const description = wrapper.get('.item-detail__description')
+
+    expect(description.element.textContent).toBe('Linha um.\nLinha <b>dois</b>.')
+    expect(description.find('b').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves the description out when the item has none', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item(), quantity: 0 }, attachTo: document.body })
+
+    expect(wrapper.find('.item-detail__description').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('switches the main photo from a thumbnail', async () => {
+    const wrapper = mount(ItemDetail, { props: { item: described, quantity: 0 }, attachTo: document.body })
+
+    await wrapper.get('button[aria-label="Ver foto 2 de 2"]').trigger('click')
+
+    expect(wrapper.get('figure > img').attributes('src')).toBe('/api/v1/store/photos/p2')
+    expect(wrapper.get('button[aria-label="Ver foto 2 de 2"]').attributes('aria-current')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('shows no thumbnails for one photo and no figure for none', () => {
+    const one = mount(ItemDetail, { props: { item: item(), quantity: 0 }, attachTo: document.body })
+    expect(one.find('figure img').exists()).toBe(true)
+    expect(one.find('button[aria-label^="Ver foto"]').exists()).toBe(false)
+    one.unmount()
+
+    const none = mount(ItemDetail, { props: { item: item({ photos: [] }), quantity: 0 }, attachTo: document.body })
+    expect(none.find('figure').exists()).toBe(false)
+    none.unmount()
+  })
+
+  it('adds from the detail, then steps the quantity, as the card does', async () => {
+    const wrapper = mount(ItemDetail, { props: { item: described, quantity: 0 }, attachTo: document.body })
+    await wrapper.get('button[aria-label="Adicionar Capacete"]').trigger('click')
+    expect(wrapper.emitted('add')).toHaveLength(1)
+    // The one main button of the screen.
+    expect(wrapper.get('button[aria-label="Adicionar Capacete"]').classes()).toContain('enc-button--primary')
+
+    await wrapper.setProps({ quantity: 2, readyNow: true })
+    expect(read(wrapper)).toContain('Pronta entrega')
+    await wrapper.get('button[aria-label="Aumentar Capacete"]').trigger('click')
+    await wrapper.get('button[aria-label="Diminuir Capacete"]').trigger('click')
+    expect(wrapper.emitted('change')).toEqual([[3], [1]])
+    wrapper.unmount()
+  })
+
+  it('names the options the client will choose, and adds through the same event', async () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ options: [color] }), quantity: 0 }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('Você escolhe: Cor da costura.')
+    await wrapper.get('button[aria-label="Adicionar Capacete"]').trigger('click')
+    expect(wrapper.emitted('add')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('shows "Preço sob consulta" and "Consultar produto" for an item on request, with no R$ 0,00 and nothing to add', () => {
+    const inquiry = 'https://wa.me/5592991234567?text=Ol%C3%A1'
+    const onRequest = item({ price: undefined, priceOnRequest: true, inquiryUrl: inquiry, description: 'Sob medida.' })
+    const wrapper = mount(ItemDetail, { props: { item: onRequest, quantity: 0 }, attachTo: document.body })
+    const text = read(wrapper)
+
+    expect(text).toContain('Preço sob consulta')
+    expect(text).not.toContain('R$')
+    expect(wrapper.get('a').attributes('href')).toBe(inquiry)
+    expect(wrapper.get('a').text()).toBe('Consultar produto')
+    expect(wrapper.find('button[aria-label^="Adicionar"], [role="group"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('follows the owner\'s price display: hidden prices read "Preço na revisão do pedido"', () => {
+    const display = { priority: 'cash' as const, showCash: false, showInstallments: true, showInstallmentTotal: true }
+    const wrapper = mount(ItemDetail, { props: { item: item(), quantity: 0, display }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('Preço na revisão do pedido')
+    expect(read(wrapper)).not.toContain('R$')
+    wrapper.unmount()
+  })
+
+  it('closes with "Fechar", with Escape and on the backdrop, and gives focus back to what opened it', async () => {
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    const wrapper = mount(ItemDetail, { props: { item: described, quantity: 0 }, attachTo: document.body })
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Fechar')?.trigger('click')
+    await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Escape' })
+    await wrapper.get('.enc-dialog__backdrop').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(3)
+
+    wrapper.unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+
+  it('keeps Tab inside the dialog', async () => {
+    const wrapper = mount(ItemDetail, { props: { item: described, quantity: 0 }, attachTo: document.body })
+    const buttons = wrapper.findAll('button')
+    const last = buttons[buttons.length - 1]
+    if (last === undefined) throw new Error('the detail has no button')
+    last.element.focus()
+
+    await wrapper.get('[role="dialog"]').trigger('keydown', { key: 'Tab' })
+
+    expect(wrapper.get('[role="dialog"]').element.contains(document.activeElement)).toBe(true)
+    wrapper.unmount()
   })
 })

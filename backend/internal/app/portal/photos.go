@@ -22,9 +22,9 @@ const (
 	msgPhotoType = "Use uma foto JPEG, PNG ou WebP."
 )
 
-// RequestPhotoUpload signs an upload of the store's logo or cover: a key the
-// server picks, t/{store}/portal/{slot}/{new id}, and a PUT URL valid for 5
-// minutes with the content type bound (ADR 0028). It needs portal:write and
+// RequestPhotoUpload signs an upload of the store's logo, cover or footer
+// photo: a key the server picks, t/{store}/portal/{slot}/{new id}, and a PUT
+// URL valid for 5 minutes with the content type bound (ADR 0028). It needs portal:write and
 // returns a ValidationError on "contentType" for a type other than JPEG,
 // PNG or WebP. Nothing is recorded until SetPhoto.
 func (s *Service) RequestPhotoUpload(ctx context.Context, slot portal.PhotoSlot, in UploadRequest) (UploadTicket, error) {

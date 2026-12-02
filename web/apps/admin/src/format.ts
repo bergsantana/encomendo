@@ -30,6 +30,14 @@ export function formatMoney(cents: number, currency: string): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(cents / 100)
 }
 
+/**
+ * formatPrice shows a catalog price, or "Sob consulta" when the API sent none:
+ * an item or kit with "Preço sob consulta" has no price (ADR 0037).
+ */
+export function formatPrice(price: { cents: number; currency: string } | undefined): string {
+  return price === undefined ? 'Sob consulta' : formatMoney(price.cents, price.currency)
+}
+
 /** formatMargin shows a margin the server computed as "{valor} ({n}%)", from its cents and basis points. */
 export function formatMargin(margin: { cents: number; basisPoints: number }, currency: string): string {
   const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 }).format(margin.basisPoints / 10_000)

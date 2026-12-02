@@ -1,3 +1,4 @@
+import { maxPhotoEdge, prepareImage } from './photoResize'
 import type { HttpClient } from './http'
 import { type PageRequest, queryString } from './query'
 import type { components } from './types/schema'
@@ -347,19 +348,22 @@ export function checkPhotoFile(file: Blob): PhotoUploadRequest['contentType'] {
 }
 
 /**
- * uploadPhoto stores one photo of an item or kit: it requests an upload,
- * sends the file to storage and confirms it, and resolves the recorded
- * Photo. A file that is not JPEG, PNG or WebP, or is over 10 MB, throws
+ * uploadPhoto stores one photo of an item or kit: it shrinks the photo to 1600
+ * px on its longest edge when it is larger or over 1 MB (prepareImage),
+ * requests an upload, sends the file to storage and confirms it, and resolves
+ * the recorded Photo. A file that is not JPEG, PNG or WebP, or is over 10 MB, throws
  * PhotoFileError before any request is made. The API's own refusals throw
  * ApiError with their code (`photo_invalid`, `photo_not_uploaded`,
  * `photo_limit`); a failed or timed-out storage `PUT` throws
  * PhotoUploadError and confirms nothing; a caller's abort is rethrown as is.
  */
 export async function uploadPhoto(client: HttpClient, input: PhotoUploadInput): Promise<Photo> {
-  const contentType = checkPhotoFile(input.file)
+  // Shrunk before the upload is requested: the signed upload pins the Content-Type of the blob that is sent.
+  const file = await prepareImage(input.file, maxPhotoEdge.catalog)
+  const contentType = checkPhotoFile(file)
 
   const upload = await requestPhotoUpload(client, { ownerType: input.ownerType, ownerId: input.ownerId, contentType })
-  await putToStorage(upload, input.file, input.signal, input.storageTimeoutMs ?? defaultStorageTimeoutMs)
+  await putToStorage(upload, file, input.signal, input.storageTimeoutMs ?? defaultStorageTimeoutMs)
 
   return input.ownerType === 'item'
     ? confirmItemPhoto(client, input.ownerId, upload.key)

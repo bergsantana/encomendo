@@ -12,12 +12,19 @@
  * full width (the style keeps its own content column), and from 1120 px the
  * cart bar is hidden there because the order column tells the order. The cart
  * bar and every sheet stay outside any size container, or they would clip.
+ *
+ * The owner's appearance settings (ADR 0037) arrive on the page: the theme on
+ * the frame, the header's links and cart on StoreHeader, and the footer after
+ * `main` on every screen of a published store. A header link opens a section
+ * through `useSectionNavigation`: a route for Kits prontos and Monte o seu,
+ * a scroll with focus for the rest.
  */
-import { CartBar, presentationFor, StoreFrame, StoreHeader } from '@encomendo/storefront'
+import { CartBar, presentationFor, StoreFooter, StoreFrame, StoreHeader } from '@encomendo/storefront'
 import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import type { Site } from './site'
+import { useSectionNavigation } from './sectionNavigation'
 import { siteKey } from './siteContext'
 import { useCartStore } from './stores/cart'
 import { usePageStore } from './stores/page'
@@ -32,6 +39,7 @@ const cart = useCartStore()
 const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)
+const sections = useSectionNavigation()
 
 if (props.site.kind === 'store') {
   void page.load(props.site.slug)
@@ -45,7 +53,12 @@ const home = computed(() => route.name === 'home')
 const style = computed(() => presentationFor(page.page?.presentationKey))
 const unpublished = computed(() => page.status === 'unpublished' && !open.value)
 const notFound = computed(() => page.status === 'not_found' && !open.value)
+/** headerConfigured says the owner set up the header; its band then has no description, so links and cart have room. */
+const headerConfigured = computed(() => page.page?.header !== undefined)
+const sectionHrefs = computed(() => sections.hrefs())
 const showBar = computed(() => route.meta.cartBar === true && cart.count > 0 && cart.quote !== null && !page.needsFits)
+/** footerShown says the page draws its footer after `main`. */
+const footerShown = computed(() => page.page?.footer !== undefined && !unpublished.value)
 /** styledHome is a styled page's home: full width, with the order column on a wide screen. */
 const styledHome = computed(() => style.value !== undefined && home.value && !unpublished.value)
 
@@ -124,17 +137,25 @@ watch(
   <StoreFrame
     v-else
     class="store"
+    :class="{ 'store--bar': showBar && footerShown, 'store--bar-aside': styledHome }"
     :presentation-key="page.page.presentationKey"
     :colour="page.page.colour"
+    :theme="page.page.theme"
   >
     <StoreHeader
       :name="page.page.name"
-      :description="home && !style ? page.page.info?.description : undefined"
+      :description="home && !style && !headerConfigured ? page.page.info?.description : undefined"
       :logo-url="page.page.logo?.url"
       :cover-url="home && !style ? page.page.cover?.url : undefined"
       :whatsapp-url="page.page.whatsappUrl"
       :tone="style?.header"
+      :header="page.page.header"
+      :cart-count="cart.count"
+      :cart-href="router.resolve('/pedido').href"
+      :section-hrefs="sectionHrefs"
       @menu="menuOpen = !menuOpen"
+      @cart="router.push('/pedido')"
+      @section="sections.go"
     />
     <StoreMenu
       v-if="menuOpen"
@@ -153,6 +174,13 @@ watch(
       </section>
       <RouterView v-else />
     </main>
+    <StoreFooter
+      v-if="footerShown && page.page.footer"
+      :footer="page.page.footer"
+      :name="page.page.name"
+      :logo-url="page.page.logo?.url"
+      :brand="page.page.header?.brand"
+    />
     <CartBar
       v-if="showBar && cart.quote"
       :count="cart.count"
@@ -189,8 +217,13 @@ watch(
 }
 /* The style's ground is the frame's own background: a short page (Loja em preparação) still fills the window. */
 .store {
+  box-sizing: border-box;
   min-height: 100vh;
   min-height: 100dvh;
+}
+/* The footer comes after `main`, so its bottom needs the bar's room too, or the fixed bar covers it. */
+.store--bar {
+  padding-bottom: 96px;
 }
 .store__main {
   box-sizing: border-box;
@@ -221,6 +254,9 @@ watch(
     display: none;
   }
   .store__main--styled-home.store__main--bar {
+    padding-bottom: 0;
+  }
+  .store--bar.store--bar-aside {
     padding-bottom: 0;
   }
 }

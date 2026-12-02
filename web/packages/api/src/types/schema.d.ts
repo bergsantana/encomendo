@@ -3065,6 +3065,8 @@ export interface paths {
         /**
          * What the store page shows, for the builder's preview.
          * @description Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+         *     Item and kit photos in `catalog` are signed read URLs (short-lived, like the admin catalog's photo `url`), not the store page's
+         *     `/api/v1/store/photos/{id}` paths, which only work on a store host. A photo that is not on the published store page is left out.
          */
         get: operations["previewStorefront"];
         put?: never;
@@ -3617,7 +3619,10 @@ export interface components {
             name: string;
             categoryId: components["schemas"]["Uuid"] | null;
             sourcingMode: components["schemas"]["SourcingMode"];
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta": the item has no price and is never sold through Encomendo (ADR 0037). */
+            priceOnRequest: boolean;
             readyDays: components["schemas"]["ReadyDays"];
             /** @description Null for in-house items. */
             mainSupplierName: string | null;
@@ -3649,7 +3654,10 @@ export interface components {
             description: string;
             categoryId: components["schemas"]["Uuid"] | null;
             sourcingMode: components["schemas"]["SourcingMode"];
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta" (ADR 0037): no price; it cannot be sold, put in a kit or be a swap alternative. */
+            priceOnRequest: boolean;
             /** @description `in_house` only; null otherwise. */
             productionDays: number | null;
             readyDays: components["schemas"]["ReadyDays"];
@@ -3683,9 +3691,14 @@ export interface components {
             sourcingMode: components["schemas"]["SourcingMode"];
             /**
              * Format: int64
-             * @description In the store's currency.
+             * @description In the store's currency. Required unless `priceOnRequest` is true; refused (`400 invalid` on `priceCents`) when it is.
              */
-            priceCents: number;
+            priceCents?: number;
+            /**
+             * @description "Preço sob consulta" (ADR 0037). An item that is a kit item or a swap alternative cannot be marked (`400 invalid` on `priceOnRequest`).
+             * @default false
+             */
+            priceOnRequest: boolean;
             /** @description Required for `in_house`; must be absent or null otherwise. */
             productionDays?: number | null;
             /**
@@ -3743,7 +3756,10 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
             itemCount: number;
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta" (ADR 0037). */
+            priceOnRequest: boolean;
             singleItemsTotal: components["schemas"]["Money"];
             totalDays: number;
             published: boolean;
@@ -3765,11 +3781,14 @@ export interface components {
             /** @example Kit Scrambler CB 500X */
             name: string;
             description: string;
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta" (ADR 0037): no price; the kit cannot be sold. */
+            priceOnRequest: boolean;
             /** @description Soma dos itens avulsos, quantities included. */
             singleItemsTotal: components["schemas"]["Money"];
-            /** @description Desconto do kit, `singleItemsTotal − price`. Negative when the kit costs more than its items. */
-            discount: components["schemas"]["Money"];
+            /** @description Desconto do kit, `singleItemsTotal − price`. Negative when the kit costs more than its items. Absent when `priceOnRequest` is true. */
+            discount?: components["schemas"]["Money"];
             swapDiscount: components["schemas"]["SwapDiscount"];
             /** @description The kit's own assembly days; null uses the store's default. */
             assemblyDays: number | null;
@@ -3791,8 +3810,16 @@ export interface components {
         KitInput: {
             name: components["schemas"]["CatalogName"];
             description: string;
-            /** Format: int64 */
-            priceCents: number;
+            /**
+             * Format: int64
+             * @description Required unless `priceOnRequest` is true; refused (`400 invalid` on `priceCents`) when it is.
+             */
+            priceCents?: number;
+            /**
+             * @description "Preço sob consulta" (ADR 0037). Every kit item and swap alternative must still have a price (`400 invalid` on `items[i].itemId`, or on `items[i].alternativeItemIds[j]` for an alternative).
+             * @default false
+             */
+            priceOnRequest: boolean;
             swapDiscount: components["schemas"]["SwapDiscount"];
             assemblyDays: number | null;
             safetyMarginDays: number | null;
@@ -5488,6 +5515,16 @@ export interface components {
             presentationKey?: components["schemas"]["PresentationKey"];
             /** @description Absent while unpublished or on the Padrão layout; a button whose destination is off is left out. */
             hero?: components["schemas"]["StoreHero"];
+            /** @description "Cores da loja". Absent is "Automática": the style's colours and `colour`. Present while unpublished too. */
+            theme?: components["schemas"]["StoreTheme"];
+            /** @description Absent is today's header. Present while unpublished too, without links. */
+            header?: components["schemas"]["StorePageHeader"];
+            /** @description "Faixa abaixo do banner". Absent while unpublished, hidden or empty. A clickable item whose section is off comes as `info`. */
+            strip?: components["schemas"]["StorePageStrip"];
+            /** @description Absent while unpublished, and when the owner never set it (the defaults). */
+            catalogDisplay?: components["schemas"]["CatalogDisplay"];
+            /** @description Absent while unpublished or hidden. Holds only the parts that are on and not empty. */
+            footer?: components["schemas"]["StorePageFooter"];
         };
         StoreChoice: {
             id: components["schemas"]["Uuid"];
@@ -5511,7 +5548,15 @@ export interface components {
             name: string;
             description?: string;
             categoryId?: components["schemas"]["Uuid"];
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true; never zero. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta" (ADR 0037): no price, never in a cart; the page offers `inquiryUrl`. */
+            priceOnRequest: boolean;
+            /**
+             * Format: uri
+             * @description "Consultar produto": a `wa.me` link with "Olá! Quero consultar o preço de {nome}.". Present only when `priceOnRequest` is true and the store has a WhatsApp number.
+             */
+            inquiryUrl?: string;
             /** @description "Pronto em até {dias} dias": the item's own days, never a supplier's name or date. */
             readyDays: components["schemas"]["Days"];
             fitsValueIds: components["schemas"]["Uuid"][];
@@ -5542,11 +5587,19 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
             description?: string;
-            price: components["schemas"]["Money"];
+            /** @description Absent when `priceOnRequest` is true; never zero. */
+            price?: components["schemas"]["Money"];
+            /** @description "Preço sob consulta" (ADR 0037): no price, never in a cart; every item has `swappable` false and no alternatives. */
+            priceOnRequest: boolean;
+            /**
+             * Format: uri
+             * @description "Consultar produto": as `StoreItem.inquiryUrl`, with the kit's name.
+             */
+            inquiryUrl?: string;
             /** @description "Separados": the items at single-item prices. */
             singleItemsTotal: components["schemas"]["Money"];
-            /** @description "Economize": zero when the kit costs its items. */
-            discount: components["schemas"]["Money"];
+            /** @description "Economize": zero when the kit costs its items. Absent when `priceOnRequest` is true. */
+            discount?: components["schemas"]["Money"];
             swapDiscount: components["schemas"]["SwapDiscount"];
             /** @description "Pronto em até {dias} dias", the whole kit. Never split into assembly and margin (ADR 0027). */
             totalDays: components["schemas"]["Days"];
@@ -5773,8 +5826,11 @@ export interface components {
             name: string;
             version: number;
         };
-        /** @enum {string} */
-        PortalPhotoSlot: "logo" | "cover";
+        /**
+         * @description `footer` is "Imagem do rodapé" (ADR 0037). A new cover or footer photo clears its focal point.
+         * @enum {string}
+         */
+        PortalPhotoSlot: "logo" | "cover" | "footer";
         AdminPortalPhoto: {
             /**
              * Format: uri
@@ -5818,10 +5874,10 @@ export interface components {
             y: number;
         };
         /**
-         * @description Where the hero button leads. Its label is fixed per target, so the owner picks only the target.
+         * @description Where the hero button leads (ADR 0037). `fit` is the store's fit question; the others are `SectionTarget`s. Without a `label`, the button reads its target's default words.
          * @enum {string}
          */
-        HeroCta: "kits" | "build" | "fit";
+        HeroCta: "kits" | "build" | "fit" | "tracking" | "about" | "footer";
         /**
          * @description The "Capa" over the cover photo. Plain text. An empty or absent
          *     `title` shows the store's name, `text` the store's description and
@@ -5832,6 +5888,255 @@ export interface components {
             text?: string;
             cta?: components["schemas"]["HeroCta"];
             focalPoint?: components["schemas"]["CoverFocalPoint"];
+            /** @description The owner's words for the button (ADR 0037). Absent reads the target's default words. */
+            label?: string;
+            /** @description Percent of black over the cover photo. Absent is the style's own. */
+            shade?: number;
+            /** @description A solid area behind the text. Absent is false. */
+            panel?: boolean;
+        };
+        /**
+         * @description A colour as `#RRGGBB`, upper case.
+         * @example #0B0B0C
+         */
+        HexColour: string;
+        /**
+         * @description The combination the colours started from. The web app holds the preset values; the server stores the colours themselves.
+         * @enum {string}
+         */
+        ThemePreset: "claro" | "areia" | "oceano" | "noite" | "garagem";
+        /**
+         * @description The thirteen colour roles of a store page (ADR 0037). The server
+         *     refuses a set where `text`, `muted` or `link` is below 4.5:1 on
+         *     `ground`, `section` or `surface`; `buttonText` on `button`,
+         *     `headerText` on `header` or `footerText` on `footer` below 4.5:1; or
+         *     `button` or `accent` below 3:1 against `ground` or `surface`.
+         */
+        StoreThemeColours: {
+            ground: components["schemas"]["HexColour"];
+            section: components["schemas"]["HexColour"];
+            surface: components["schemas"]["HexColour"];
+            text: components["schemas"]["HexColour"];
+            muted: components["schemas"]["HexColour"];
+            accent: components["schemas"]["HexColour"];
+            button: components["schemas"]["HexColour"];
+            buttonText: components["schemas"]["HexColour"];
+            link: components["schemas"]["HexColour"];
+            header: components["schemas"]["HexColour"];
+            headerText: components["schemas"]["HexColour"];
+            footer: components["schemas"]["HexColour"];
+            footerText: components["schemas"]["HexColour"];
+        };
+        /** @description "Cores da loja". Lower-case hex in a request is accepted and stored upper case. */
+        StoreTheme: {
+            preset: components["schemas"]["ThemePreset"];
+            colours: components["schemas"]["StoreThemeColours"];
+        };
+        /**
+         * @description A section of the store page a link leads to (ADR 0037): Kits
+         *     prontos, Monte o seu, Acompanhar pedido, Sobre a loja and the
+         *     footer. The public page leaves out a link whose section is off.
+         * @enum {string}
+         */
+        SectionTarget: "kits" | "build" | "tracking" | "about" | "footer";
+        /**
+         * @description `logo` with no logo shows the name.
+         * @enum {string}
+         */
+        HeaderBrand: "logo_name" | "logo" | "name";
+        /** @enum {string} */
+        CartDisplay: "icon" | "icon_text" | "text";
+        StoreHeaderLink: {
+            label: string;
+            target: components["schemas"]["SectionTarget"];
+        };
+        /** @description "Cabeçalho" as stored. An absent `cart` keeps the cart out of the header (the cart bar stays). */
+        StoreHeader: {
+            brand: components["schemas"]["HeaderBrand"];
+            links: components["schemas"]["StoreHeaderLink"][];
+            cart?: components["schemas"]["CartDisplay"];
+            /** @example Carrinho */
+            cartLabel: string;
+        };
+        /** @description "Cabeçalho" as the owner sends it: an empty `cart` keeps the cart out of the header, an empty `cartLabel` is "Carrinho". Labels are trimmed. */
+        StoreHeaderRequest: {
+            brand: components["schemas"]["HeaderBrand"];
+            links: components["schemas"]["StoreHeaderLink"][];
+            /** @enum {string} */
+            cart?: "" | "icon" | "icon_text" | "text";
+            cartLabel?: string;
+        };
+        /** @description The header of the public page; `links` holds only those whose section is on, and is empty while unpublished. */
+        StorePageHeader: {
+            brand: components["schemas"]["HeaderBrand"];
+            links: components["schemas"]["StoreHeaderLink"][];
+            cart?: components["schemas"]["CartDisplay"];
+            cartLabel: string;
+        };
+        /**
+         * @description An icon of the strip, from a fixed list the web app draws with Tabler icons.
+         * @enum {string}
+         */
+        StripIcon: "video" | "headset" | "users" | "calendar" | "truck" | "shield" | "tool" | "clock" | "star" | "whatsapp" | "package" | "heart";
+        /**
+         * @description `info` is text that is not clickable; `link` and `button` need a `target` or a `url`, never both.
+         * @enum {string}
+         */
+        StripItemKind: "info" | "link" | "button";
+        /**
+         * Format: uri
+         * @description An `https` address with a host, without user or password. Opened in a new tab.
+         */
+        ExternalUrl: string;
+        StoreStripItem: {
+            text: string;
+            icon?: components["schemas"]["StripIcon"];
+            kind: components["schemas"]["StripItemKind"];
+            target?: components["schemas"]["SectionTarget"];
+            url?: components["schemas"]["ExternalUrl"];
+        };
+        /** @description "Faixa abaixo do banner" as stored: `visible` false hides it and keeps its items. */
+        StoreStrip: {
+            visible: boolean;
+            items: components["schemas"]["StoreStripItem"][];
+        };
+        /** @description As `StoreStrip`; texts are trimmed and an empty `icon` is none. A bad item is `400 invalid` on `strip.items[i].{field}`. */
+        StoreStripRequest: {
+            visible: boolean;
+            items: {
+                text: string;
+                icon?: string;
+                kind: components["schemas"]["StripItemKind"];
+                target?: components["schemas"]["SectionTarget"];
+                url?: string;
+            }[];
+        };
+        StorePageStrip: {
+            items: components["schemas"]["StoreStripItem"][];
+        };
+        /**
+         * @description "Exibição de preços" of the product cards (ADR 0037). Encomendo has
+         *     no installment rule yet, so only the price ("à vista / Pix") can show;
+         *     the installment choices are kept for when one exists. The cart bar,
+         *     the order summary and checkout always show every value.
+         */
+        CatalogDisplay: {
+            /** @enum {string} */
+            priority: "cash" | "installments";
+            showCash: boolean;
+            showInstallments: boolean;
+            showInstallmentTotal: boolean;
+        };
+        /** @enum {string} */
+        SocialNetwork: "instagram" | "facebook" | "tiktok" | "youtube" | "x" | "linkedin" | "pinterest" | "site";
+        /** @description An `https` address whose host belongs to the network (`site` takes any host). One per network. */
+        SocialLink: {
+            network: components["schemas"]["SocialNetwork"];
+            url: components["schemas"]["ExternalUrl"];
+        };
+        /**
+         * @description `banner` is a strip above the footer; `background` is behind it, under `imageShade`.
+         * @enum {string}
+         */
+        FooterImageMode: "banner" | "background";
+        /** @description "Rodapé" as stored. WhatsApp and the address are not typed here: they come from Configurações and Informações. */
+        StoreFooter: {
+            visible: boolean;
+            showBrand: boolean;
+            showAbout: boolean;
+            showContact: boolean;
+            showSocial: boolean;
+            showImage: boolean;
+            /** @description "Sobre nós"; line breaks kept. */
+            about?: string;
+            /** Format: email */
+            email?: string;
+            /** @description A Brazilian phone with its area code, digits only. */
+            phone?: string;
+            social: components["schemas"]["SocialLink"][];
+            imageMode: components["schemas"]["FooterImageMode"];
+            imageFocalPoint?: components["schemas"]["CoverFocalPoint"];
+            /** @description Percent of black over a `background` photo. Absent is 60. */
+            imageShade?: number;
+            /** @description Bold title over a `banner` photo; one line. Never drawn in `background` mode. */
+            bannerTitle?: string;
+            /** @description Short text over a `banner` photo; line breaks kept. */
+            bannerText?: string;
+            /** @description Show "Destaque do rodapé", the band under the photo. It does not need the photo. */
+            showHighlight?: boolean;
+            /** @description Bold title of the highlight; one line. */
+            highlightTitle?: string;
+            /** @description Text of the highlight; one line. */
+            highlightText?: string;
+            /** @description Small note under the highlight; one line. */
+            highlightNote?: string;
+        };
+        /** @description As `StoreFooter`. Text is trimmed, a blank field is none, and `phone` may be typed with punctuation. A bad field is `400 invalid` on `footer.{field}` or `footer.social[i].url`. */
+        StoreFooterRequest: {
+            visible: boolean;
+            showBrand: boolean;
+            showAbout: boolean;
+            showContact: boolean;
+            showSocial: boolean;
+            showImage: boolean;
+            about?: string;
+            email?: string;
+            phone?: string;
+            social: {
+                network: components["schemas"]["SocialNetwork"];
+                url: string;
+            }[];
+            imageMode: components["schemas"]["FooterImageMode"];
+            imageFocalPoint?: components["schemas"]["CoverFocalPoint"];
+            imageShade?: number;
+            bannerTitle?: string;
+            bannerText?: string;
+            /** @description Optional; absent is off. */
+            showHighlight?: boolean;
+            highlightTitle?: string;
+            highlightText?: string;
+            highlightNote?: string;
+        };
+        /** @description The footer of the public page, with only the parts that are on and not empty. It may have only `image` or only `highlight`. */
+        StorePageFooter: {
+            /** @description Show the logo or the name, as the header's `brand` says. */
+            brand: boolean;
+            about?: string;
+            /** @description Present when at least one channel is. */
+            contact?: {
+                /** Format: email */
+                email?: string;
+                phone?: string;
+                /**
+                 * Format: uri
+                 * @description The store's `wa.me` link, as `StorePage.whatsappUrl`.
+                 */
+                whatsappUrl?: string;
+                /** @description "Endereço de retirada" from Informações. */
+                address?: string;
+            };
+            social: components["schemas"]["SocialLink"][];
+            image?: {
+                /**
+                 * Format: uri-reference
+                 * @description `/api/v1/store/photos/{id}` on the store's own host.
+                 */
+                url: string;
+                mode: components["schemas"]["FooterImageMode"];
+                focalPoint?: components["schemas"]["CoverFocalPoint"];
+                shade?: number;
+                /** @description Bold title over the photo. Only in `banner` mode, and only when the owner wrote one. */
+                title?: string;
+                /** @description Text over the photo; line breaks kept. Only in `banner` mode. */
+                text?: string;
+            };
+            /** @description "Destaque do rodapé". Present only when it is on and has a `title` or a `text`; empty parts are absent. */
+            highlight?: {
+                title?: string;
+                text?: string;
+                /** @description The owner's small note under the band (the admin calls it `highlightNote`; the public page has no field named "note"). */
+                fineprint?: string;
+            };
         };
         /**
          * @description The hero as the owner sends it. Looser than `StoreHero`, which is what
@@ -5843,8 +6148,12 @@ export interface components {
             title?: string;
             text?: string;
             /** @enum {string} */
-            cta?: "" | "kits" | "build" | "fit";
+            cta?: "" | "kits" | "build" | "fit" | "tracking" | "about" | "footer";
             focalPoint?: components["schemas"]["CoverFocalPoint"];
+            /** @description Empty or blank reads the target's default words. */
+            label?: string;
+            shade?: number;
+            panel?: boolean;
         };
         TemplateList: {
             items: components["schemas"]["Template"][];
@@ -5875,6 +6184,17 @@ export interface components {
             presentationKey?: components["schemas"]["PresentationKey"];
             /** @description The stored hero, shown to the owner even on Padrão. Absent when empty. */
             hero?: components["schemas"]["StoreHero"];
+            footerImage?: components["schemas"]["AdminPortalPhoto"];
+            /** @description Absent is "Automática". */
+            theme?: components["schemas"]["StoreTheme"];
+            /** @description Absent is today's header. */
+            header?: components["schemas"]["StoreHeader"];
+            /** @description Absent is no strip. */
+            strip?: components["schemas"]["StoreStrip"];
+            /** @description Absent is the defaults (`cash`, all on). */
+            catalogDisplay?: components["schemas"]["CatalogDisplay"];
+            /** @description Absent is no footer. */
+            footer?: components["schemas"]["StoreFooter"];
         };
         TemplateApplied: {
             storefront: components["schemas"]["Storefront"];
@@ -5893,11 +6213,21 @@ export interface components {
             presentationKey?: components["schemas"]["PresentationKey"] | string | null;
             /** @description Absent keeps the stored hero. `null` clears it. */
             hero?: components["schemas"]["StoreHeroRequest"] | null;
+            /** @description Absent keeps the stored colours. `null` returns to "Automática". A pair below its contrast is `400 invalid` on `theme.colours.{role}`. */
+            theme?: components["schemas"]["StoreTheme"] | null;
+            /** @description Absent keeps the stored header. `null` returns to today's header. */
+            header?: components["schemas"]["StoreHeaderRequest"] | null;
+            /** @description Absent keeps the stored strip. `null` removes it. */
+            strip?: components["schemas"]["StoreStripRequest"] | null;
+            /** @description Absent keeps the stored footer. `null` removes it (the footer photo stays until removed through `setPortalPhoto`). */
+            footer?: components["schemas"]["StoreFooterRequest"] | null;
             version: number;
         };
         PortalSectionsRequest: {
             sections: components["schemas"]["StoreSections"];
             filterAttributeId: components["schemas"]["Uuid"] | null;
+            /** @description "Exibição de preços" (ADR 0037). Absent keeps the stored one; `null` returns to the defaults. */
+            catalogDisplay?: components["schemas"]["CatalogDisplay"] | null;
             version: number;
         };
         PortalInfoRequest: {

@@ -7,17 +7,22 @@
  * The photo URL goes through `safeUrl`; with no usable photo the hero is a
  * flat block of the owner's colour with white text, never a stock image.
  *
+ * The button's words are the owner's `label`, or the target's default words.
  * "Ver kits prontos" and "Monte o seu" are real links that emit `navigate`
- * on a plain click; the fit question emits `fit`, and the page moves focus to
- * its fit control. Render it only when `page.hero` is set. A style may put
+ * on a plain click; "Acompanhar pedido", "Sobre a loja" and the footer emit
+ * `section` (their href is the anchor on the page); the fit question emits
+ * `fit`, and the page moves focus to its fit control. `shade` lays that
+ * percent of black over the photo, under the style's own text scrim, and
+ * `panel` puts the text on a solid area of the page's section colour (ADR 0037). Render it only when `page.hero` is set. A style may put
  * its fit control in the `aside` slot (Esportiva's select): a solid band under
  * the panel on a phone, a card on the right of the photo from 641 px; the fit
  * button is then left out.
  */
-import type { StorePage } from '@encomendo/api'
+import type { SectionTarget, StorePage } from '@encomendo/api'
 import { IconArrowRight } from '@tabler/icons-vue'
 import { computed, useId, useSlots } from 'vue'
 
+import { sectionAnchors } from '../../appearance/targets'
 import { safeUrl } from '../../format'
 import { plainClick, type HomeLinks } from '../homeContract'
 import { focalPosition, heroAction } from './hero'
@@ -30,6 +35,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** navigate is a plain click on "Ver kits prontos" or "Monte o seu". */
   navigate: [target: 'kits' | 'build']
+  /** section is a plain click on a button to "Acompanhar pedido", "Sobre a loja" or the footer. */
+  section: [target: SectionTarget]
   /** fit is a click on the fit question: the page focuses its fit control. */
   fit: []
 }>()
@@ -50,18 +57,32 @@ const action = computed(() => {
   return found?.target === 'fit' && slots.aside !== undefined ? undefined : found
 })
 
-function follow(event: MouseEvent, target: 'kits' | 'build'): void {
+/** shade is the owner's black over the photo, 0 to 80 %; undefined keeps the style's own scrim. */
+const shade = computed(() => {
+  const value = props.page.hero?.shade
+  return value === undefined || !Number.isFinite(value) ? undefined : Math.min(80, Math.max(0, value)) / 100
+})
+const panel = computed(() => props.page.hero?.panel === true)
+
+/** hrefFor is the button's address: the route of kits and Monte o seu, the anchor of the other sections. */
+function hrefFor(target: Exclude<NonNullable<typeof action.value>['target'], 'fit'>): string {
+  return target === 'kits' || target === 'build' ? props.links[target] : `#${sectionAnchors[target]}`
+}
+
+function follow(event: MouseEvent, target: Exclude<NonNullable<typeof action.value>['target'], 'fit'>): void {
   if (!plainClick(event)) return
   event.preventDefault()
-  emit('navigate', target)
+  if (target === 'kits' || target === 'build') emit('navigate', target)
+  else emit('section', target)
 }
 </script>
 
 <template>
   <section
     class="hero"
-    :class="[cover ? 'hero--photo' : 'hero--flat', { 'hero--aside': $slots.aside }]"
+    :class="[cover ? 'hero--photo' : 'hero--flat', { 'hero--aside': $slots.aside, 'hero--shaded': cover && shade !== undefined, 'hero--panel': panel }]"
     :aria-labelledby="titleId"
+    data-edit-group="banner"
   >
     <img
       v-if="cover"
@@ -70,6 +91,12 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
       alt=""
       :style="position"
     >
+    <div
+      v-if="cover && shade !== undefined"
+      class="hero__shade"
+      :style="{ opacity: shade }"
+      aria-hidden="true"
+    />
     <div class="hero__panel">
       <h2
         :id="titleId"
@@ -94,7 +121,7 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
       <a
         v-else-if="action"
         class="hero__action"
-        :href="links[action.target]"
+        :href="hrefFor(action.target)"
         @click="follow($event, action.target)"
       >
         {{ action.label }}
@@ -124,12 +151,12 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
   --hero-content-edge: max(16px, calc((100cqi - 1200px) / 2));
   position: relative;
   overflow: hidden;
-  color: #fff;
+  color: var(--store-white, #fff);
 }
 .hero--photo {
   display: flex;
   min-height: 240px;
-  background: #1b1d20;
+  background: var(--store-graphite, #1b1d20);
 }
 .hero--flat {
   background: var(--enc-brand, var(--enc-primary));
@@ -173,7 +200,7 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
   background: var(--enc-brand, currentcolor);
 }
 .hero--flat .hero__title::after {
-  background: #fff;
+  background: var(--store-white, #fff);
 }
 .hero__text {
   max-width: 46ch;
@@ -190,8 +217,8 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
   padding: 0 20px;
   border: 0;
   border-radius: var(--enc-radius-card);
-  background: var(--enc-brand, var(--enc-primary));
-  color: #fff;
+  background: var(--enc-primary);
+  color: var(--enc-primary-text, var(--store-white, #fff));
   font: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -199,8 +226,48 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
 }
 /* On the owner's colour the button turns white, so it never vanishes into its own ground. */
 .hero--flat .hero__action {
-  background: #fff;
+  background: var(--store-white, #fff);
   color: var(--enc-ink);
+}
+/*
+ * The owner's shade only darkens the photo further: the style's graphite scrim
+ * stays behind the text, so a light photo under 40 % black never leaves white
+ * text on a bare picture (below 3:1).
+ */
+.hero__shade {
+  position: absolute;
+  inset: 0;
+  background: var(--store-black, #000);
+}
+/* A solid area behind the text: the page's section colour, with the page's ink. */
+.hero--panel .hero__panel {
+  width: auto;
+  max-width: calc(100% - 32px);
+  margin: 16px;
+  background: var(--store-section, var(--enc-surface));
+  color: var(--enc-ink);
+  border-radius: var(--enc-radius-card);
+}
+.hero--panel.hero--photo .hero__panel {
+  background: var(--store-section, var(--enc-surface));
+}
+.hero--panel.hero--photo:not(.hero--aside) {
+  align-items: center;
+}
+.hero--panel .hero__title::after {
+  background: var(--enc-brand, currentcolor);
+}
+/* With a theme the flat hero is the header's colour pair, which the theme keeps at 4.5:1. */
+[data-themed] .hero--flat {
+  background: var(--store-header-bg);
+  color: var(--store-header-ink);
+}
+[data-themed] .hero--flat .hero__title::after {
+  background: currentcolor;
+}
+[data-themed] .hero--flat .hero__action {
+  background: var(--enc-primary);
+  color: var(--enc-primary-text);
 }
 /* The aside is opaque graphite, so what it holds reads on any photo. */
 .hero--aside {
@@ -211,7 +278,7 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
   position: relative;
   box-sizing: border-box;
   padding: 16px;
-  background: #1b1d20;
+  background: var(--store-graphite, #1b1d20);
 }
 @container store (min-width: 641px) {
   .hero--photo {
@@ -224,6 +291,11 @@ function follow(event: MouseEvent, target: 'kits' | 'build'): void {
   .hero--aside .hero__panel {
     flex: 0 1 auto;
     min-width: 0;
+  }
+  .hero.hero--panel .hero__panel {
+    width: min(560px, calc(100% - var(--hero-content-edge) - 16px));
+    margin: 24px 16px 24px var(--hero-content-edge);
+    padding: 32px;
   }
   .hero__aside {
     flex: none;

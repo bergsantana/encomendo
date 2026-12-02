@@ -13,7 +13,7 @@ import (
 // PortalStore implements appportal.PhotoStore, the store's logo and cover,
 // on the same bucket as catalog photos: uploads staged under uploads/ and
 // promoted once the page records them (ADR 0028), under the keys the portal
-// issues, t/{tenant}/portal/{logo|cover}/{photo}. It only maps the S3
+// issues, t/{tenant}/portal/{logo|cover|footer}/{photo}. It only maps the S3
 // adapter's types and errors to the portal's, which may not import
 // app/catalog.
 type PortalStore struct{ s *S3 }

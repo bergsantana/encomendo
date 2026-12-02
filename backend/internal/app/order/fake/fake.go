@@ -304,6 +304,8 @@ type CatalogItem struct {
 	Archived bool
 	// Published is "No portal": StoreLines sells only published items.
 	Published bool
+	// PriceOnRequest is "Preço sob consulta": no line sells it (ADR 0037).
+	PriceOnRequest bool
 }
 
 // CatalogKit is a kit the fake catalog sells at a fixed price; swaps are not
@@ -317,6 +319,8 @@ type CatalogKit struct {
 	Assembly *int
 	// Published is "No portal": StoreLines sells only published kits.
 	Published bool
+	// PriceOnRequest is "Preço sob consulta": no line sells it (ADR 0037).
+	PriceOnRequest bool
 }
 
 // Catalog is an apporder.Catalog over fixtures.
@@ -378,7 +382,10 @@ func (c *Catalog) OrderLines(ctx context.Context, reqs []apporder.LineRequest) (
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make([]order.LineSpec, 0, len(reqs))
-	for _, r := range reqs {
+	for i, r := range reqs {
+		if err := c.onRequest(i, r); err != nil {
+			return nil, err
+		}
 		l, err := c.line(r)
 		if err != nil {
 			return nil, err
@@ -386,6 +393,18 @@ func (c *Catalog) OrderLines(ctx context.Context, reqs []apporder.LineRequest) (
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// MsgPriceOnRequest is app/catalog's refusal of a line on request.
+const MsgPriceOnRequest = "Este item está com preço sob consulta. Defina um preço para vendê-lo."
+
+// onRequest refuses line i when its item or kit is on request, with the
+// field error app/catalog's line facts give (ADR 0037).
+func (c *Catalog) onRequest(i int, r apporder.LineRequest) error {
+	if c.items[r.Item].PriceOnRequest || c.kits[r.Kit].PriceOnRequest {
+		return shared.NewValidationError(shared.FieldError{Field: fmt.Sprintf("lines[%d]", i), Message: MsgPriceOnRequest})
+	}
+	return nil
 }
 
 func (c *Catalog) line(r apporder.LineRequest) (order.LineSpec, error) {

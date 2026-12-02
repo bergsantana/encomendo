@@ -13,7 +13,7 @@ vi.mock('./registry', async () => {
   // A style composition that reports every event of the contract once, so StoreHome's relay can be checked.
   const Styled = define({
     props: ['page', 'catalog', 'catalogState', 'fits', 'view', 'cart', 'links', 'trackingHost'],
-    emits: ['selectFits', 'openKit', 'add', 'change', 'navigate', 'track', 'retryCatalog'],
+    emits: ['selectFits', 'openKit', 'add', 'change', 'openItem', 'navigate', 'track', 'retryCatalog'],
     setup(props, { emit }) {
       fake.received.push({ ...props })
       return () =>
@@ -24,6 +24,7 @@ vi.mock('./registry', async () => {
             emit('openKit', 'kit-1')
             emit('add', { id: 'it-1' })
             emit('change', { id: 'it-1' }, 2)
+            emit('openItem', { id: 'it-1' })
             emit('navigate', 'order')
             emit('track', 'tok_1')
             emit('retryCatalog')
@@ -36,7 +37,7 @@ vi.mock('./registry', async () => {
 
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 const words = { item: 'peça', items: 'Peças', assembly: 'Montagem', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
-const mirror: StoreItem = { id: 'it-1', name: 'Espelho retrovisor', categoryId: 'cat-1', price: brl(8000), readyDays: 4, fitsValueIds: [], options: [], photos: [] }
+const mirror: StoreItem = { id: 'it-1', name: 'Espelho retrovisor', categoryId: 'cat-1', price: brl(8000), priceOnRequest: false, readyDays: 4, fitsValueIds: [], options: [], photos: [] }
 const catalog: StoreCatalog = {
   categories: [{ id: 'cat-1', name: 'Retrovisores' }],
   items: [mirror],
@@ -46,6 +47,7 @@ const catalog: StoreCatalog = {
       name: 'Kit Touring',
       description: '',
       price: brl(90000),
+      priceOnRequest: false,
       singleItemsTotal: brl(90000),
       discount: brl(0),
       swapDiscount: 'keep',
@@ -115,6 +117,7 @@ describe('StoreHome', () => {
     expect(wrapper.emitted('openKit')).toEqual([['kit-1']])
     expect(wrapper.emitted('add')).toEqual([[{ id: 'it-1' }]])
     expect(wrapper.emitted('change')).toEqual([[{ id: 'it-1' }, 2]])
+    expect(wrapper.emitted('openItem')).toEqual([[{ id: 'it-1' }]])
     expect(wrapper.emitted('navigate')).toEqual([['order']])
     expect(wrapper.emitted('track')).toEqual([['tok_1']])
     expect(wrapper.emitted('retryCatalog')).toEqual([[]])
@@ -167,6 +170,14 @@ describe('PadraoHome through StoreHome', () => {
 
     await wrapper.get('button[aria-label="Adicionar Espelho retrovisor"]').trigger('click')
     expect(wrapper.emitted('add')).toEqual([[mirror]])
+  })
+
+  it('passes up the item whose name is chosen, to open its detail', async () => {
+    const wrapper = home({ page: storePage({ sections: { kits: false, build: true, tracking: false } }) })
+
+    await wrapper.get('h3 button').trigger('click')
+    expect(wrapper.emitted('openItem')).toEqual([[mirror]])
+    expect(wrapper.emitted('add')).toBeUndefined()
   })
 
   it('opens the kits directly when only Kits prontos is on, naming the chosen value when there is none', () => {

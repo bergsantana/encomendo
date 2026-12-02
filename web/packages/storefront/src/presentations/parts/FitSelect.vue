@@ -13,6 +13,7 @@ import { BaseSelect } from '@encomendo/ui'
 import { IconChevronRight, IconPencil } from '@tabler/icons-vue'
 import { computed, ref } from 'vue'
 
+import { fitAnchor } from '../../appearance/targets'
 import type { FitsState } from '../homeContract'
 
 const props = defineProps<{
@@ -44,6 +45,7 @@ defineExpose({ focus })
 
 <template>
   <div
+    :id="fitAnchor"
     ref="root"
     class="fit-select"
   >

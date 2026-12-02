@@ -53,12 +53,13 @@ func needsTx(t *testing.T, h Harness) {
 		"Items.ActiveKitsHolding": func() error {
 			return ignore(h.Items.ActiveKitsHolding(ctx, tn.id, it.ID()))
 		},
-		"Items.Published": func() error { return ignore(h.Items.Published(ctx, tn.id)) },
-		"Kits.Insert":     func() error { return h.Kits.Insert(ctx, k) },
-		"Kits.Update":     func() error { return h.Kits.Update(ctx, k) },
-		"Kits.ByID":       func() error { return ignore(h.Kits.ByID(ctx, tn.id, k.ID())) },
-		"Kits.List":       func() error { return ignore(h.Kits.List(ctx, tn.id, appcatalog.KitFilter{}, p)) },
-		"Kits.Published":  func() error { return ignore(h.Kits.Published(ctx, tn.id)) },
+		"Items.KitsHolding": func() error { return ignore(h.Items.KitsHolding(ctx, tn.id, it.ID())) },
+		"Items.Published":   func() error { return ignore(h.Items.Published(ctx, tn.id)) },
+		"Kits.Insert":       func() error { return h.Kits.Insert(ctx, k) },
+		"Kits.Update":       func() error { return h.Kits.Update(ctx, k) },
+		"Kits.ByID":         func() error { return ignore(h.Kits.ByID(ctx, tn.id, k.ID())) },
+		"Kits.List":         func() error { return ignore(h.Kits.List(ctx, tn.id, appcatalog.KitFilter{}, p)) },
+		"Kits.Published":    func() error { return ignore(h.Kits.Published(ctx, tn.id)) },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, appshared.ErrNoTransaction) {
@@ -81,6 +82,7 @@ func RunKitsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("another store's kits are invisible", func(t *testing.T) { kitIsolation(t, newHarness(t)) })
 	t.Run("an archived kit cannot be inserted", func(t *testing.T) { kitArchivedInsert(t, newHarness(t)) })
 	t.Run("kit values are in field order and alternatives are a set", func(t *testing.T) { kitOrder(t, newHarness(t)) })
+	t.Run("\"Preço sob consulta\" reads back with no price", func(t *testing.T) { kitOnRequest(t, newHarness(t)) })
 }
 
 func kitArchivedInsert(t *testing.T, h Harness) {

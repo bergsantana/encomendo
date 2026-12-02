@@ -1,7 +1,7 @@
 import type { Kit, KitInput } from '@encomendo/api'
 
 import { centsToText, parseCents } from '../../format'
-import { type FormCheck, wholeNumber } from './itemForm'
+import { type FormCheck, priceFields, wholeNumber } from './itemForm'
 
 /** SwapDiscount is what a client's swap does to the kit price: "Manter o desconto do kit" (keep) or "Cobrar a soma dos itens avulsos" (lose). */
 export type SwapDiscount = Kit['swapDiscount']
@@ -28,6 +28,8 @@ export interface KitDraft {
   name: string
   description: string
   price: string
+  /** priceOnRequest is "Preço sob consulta": no price is sent and the price field is hidden (ADR 0037). */
+  priceOnRequest: boolean
   swapDiscount: SwapDiscount
   /** assemblyDays is '' to use the store's default. */
   assemblyDays: string
@@ -44,6 +46,7 @@ export function emptyKitDraft(): KitDraft {
     name: '',
     description: '',
     price: '',
+    priceOnRequest: false,
     swapDiscount: 'keep',
     assemblyDays: '',
     safetyMarginDays: '',
@@ -62,7 +65,8 @@ export function draftFromKit(kit: Kit): KitDraft {
   return {
     name: kit.name,
     description: kit.description,
-    price: centsToText(kit.price.cents),
+    price: kit.price === undefined ? '' : centsToText(kit.price.cents),
+    priceOnRequest: kit.priceOnRequest,
     swapDiscount: kit.swapDiscount,
     assemblyDays: daysText(kit.assemblyDays),
     safetyMarginDays: daysText(kit.safetyMarginDays),
@@ -86,13 +90,14 @@ function overrideDays(text: string): number | null {
 /**
  * toKitInput builds the body of a kit write from the form. A blank days field
  * is sent as null (the store's default); a number is the kit's own. A row that
- * is not swappable sends no alternatives, as the contract asks.
+ * is not swappable sends no alternatives, as the contract asks. A kit on
+ * request sends no priceCents (ADR 0037).
  */
 export function toKitInput(draft: KitDraft): KitInput {
   return {
     name: draft.name.trim(),
     description: draft.description.trim(),
-    priceCents: parseCents(draft.price) ?? Number.NaN,
+    ...priceFields(draft.price, draft.priceOnRequest),
     swapDiscount: draft.swapDiscount,
     assemblyDays: overrideDays(draft.assemblyDays),
     safetyMarginDays: overrideDays(draft.safetyMarginDays),
@@ -127,7 +132,7 @@ export function kitChecks(draft: KitDraft): FormCheck[] {
   const cents = parseCents(draft.price)
   const checks: FormCheck[] = [
     { field: 'name', message: 'Informe o nome do kit.', ok: draft.name.trim() !== '' },
-    { field: 'price', message: 'Informe o preço do kit.', ok: cents !== null && cents > 0 },
+    { field: 'price', message: 'Informe o preço do kit.', ok: draft.priceOnRequest || (cents !== null && cents > 0) },
     { field: 'items', message: 'Adicione ao menos um item.', ok: draft.items.length > 0 },
     { field: 'assemblyDays', message: 'Use de 0 a 60 dias.', ok: isOverrideDays(draft.assemblyDays) },
     { field: 'safetyMarginDays', message: 'Use de 0 a 60 dias.', ok: isOverrideDays(draft.safetyMarginDays) },
@@ -147,5 +152,6 @@ export function kitChecks(draft: KitDraft): FormCheck[] {
 export function kitField(apiField: string): string {
   const path = apiField.replace(/\[(\d+)\]/g, '.$1')
   if (path === 'priceCents') return 'price'
-  return path.replace(/\.alternativeItemIds(\.\d+)?$/, '.alternatives')
+  // A kit item on request is refused on items[i].itemId (ADR 0037); the row shows it with its quantity.
+  return path.replace(/\.alternativeItemIds(\.\d+)?$/, '.alternatives').replace(/^(items\.\d+)\.itemId$/, '$1.item')
 }

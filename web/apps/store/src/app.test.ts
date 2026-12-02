@@ -145,6 +145,22 @@ describe('a page with a style', () => {
     await settle()
     expect(wrapper.get('aside.cart-bar').classes()).not.toContain('store__bar--aside')
   })
+
+  it('keeps room under the footer while the cart bar shows, and not without a footer', async () => {
+    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+    serveStore(server, { page: storePage({ footer: { brand: true, about: 'Oficina de motos.', social: [] } }), quote })
+    const { wrapper, router } = await openStore('/monte')
+    expect(wrapper.get('.store').classes()).not.toContain('store--bar')
+
+    await wrapper.get('button[aria-label="Adicionar Espelho retrovisor"]').trigger('click')
+    await waitFor(() => expect(wrapper.find('aside.cart-bar').exists()).toBe(true))
+    expect(wrapper.get('.store').classes()).toContain('store--bar')
+    expect(wrapper.find('footer#rodape').exists()).toBe(true)
+
+    await router.push('/pedido')
+    await settle()
+    expect(wrapper.get('.store').classes()).not.toContain('store--bar')
+  })
 })
 
 describe('the Serve em step', () => {

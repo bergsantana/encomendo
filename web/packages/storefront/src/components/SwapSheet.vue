@@ -27,7 +27,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && props.kit.discount.cents > 0)
+const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && (props.kit.discount?.cents ?? 0) > 0)
 </script>
 
 <template>
@@ -48,7 +48,7 @@ const losesDiscount = computed(() => props.kit.swapDiscount === 'lose' && props.
           {{ alternative.name }}
         </p>
         <p class="swap__difference enc-number">
-          {{ formatSignedDifference(kit.price, alternative.kitPrice) }}
+          {{ formatSignedDifference(kit.price ?? alternative.kitPrice, alternative.kitPrice) }}
         </p>
         <p
           v-if="alternative.kitTotalDays !== kit.totalDays"
