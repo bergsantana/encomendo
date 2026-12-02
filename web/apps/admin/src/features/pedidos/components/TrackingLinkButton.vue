@@ -2,6 +2,7 @@
 /**
  * TrackingLinkButton is "Enviar link de acompanhamento": it asks for a new
  * link and opens WhatsApp with it. The hint says the old link stops working.
+ * It is an entry of the order's "Mais ações" menu, so its button is quiet.
  */
 import { BaseButton } from '@encomendo/ui'
 
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 <template>
   <div class="tracking">
     <BaseButton
+      variant="quiet"
       :disabled="busy"
       @click="emit('send')"
     >
@@ -32,10 +34,11 @@ const emit = defineEmits<{
 .tracking {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--enc-space-1);
 }
 .hint {
   margin: 0;
+  padding: 0 var(--enc-space-3) var(--enc-space-1);
   color: var(--enc-ink-secondary);
 }
 </style>

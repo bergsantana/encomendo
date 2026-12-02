@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockEstoque } from './estoque-mock'
-import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from './support'
+import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu, stockRowAction } from './support'
 
 // Estoque at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. Like estoque.mock.spec.ts it runs
@@ -49,6 +49,15 @@ test.describe('Estoque at phone size, with the API mocked', () => {
       page.getByRole('tab', { name: 'Contagem' }),
       ...(await card.getByRole('button').all()),
     )
+
+    // The row shows "Entrada" and "Mais ações" side by side; the other four actions are thumb targets in its menu.
+    await expect(card.getByRole('button')).toHaveCount(2)
+    await card.getByRole('button', { name: /^Mais ações/ }).click()
+    const menuItems = card.locator('.enc-action-menu__panel').getByRole('button')
+    await expect(menuItems).toHaveText(['Ajustar', 'Movimentos', 'Estoque mínimo', 'Repor estoque'])
+    await expectThumbSized(48, ...(await menuItems.all()))
+    await expectNoSideScroll(page)
+    await card.getByRole('button', { name: /^Mais ações/ }).click()
   })
 
   test('the sheets are full screen with their buttons on screen', async ({ page }) => {
@@ -57,23 +66,23 @@ test.describe('Estoque at phone size, with the API mocked', () => {
     await expect(page.locator('tbody tr')).toHaveCount(3)
     const first = page.locator('tbody tr').first()
 
-    await first.getByRole('button', { name: /^Ajustar/ }).click()
+    await stockRowAction(page, first, 'Ajustar')
     let sheet = await expectSheetFits(page, 'Ajustar', ['Salvar ajuste', 'Cancelar'])
     await expectThumbSized(48, sheet.getByLabel('Nova quantidade em estoque'), sheet.getByLabel('Motivo'), sheet.getByLabel('Observação'), sheet.getByRole('button', { name: 'Salvar ajuste' }), sheet.getByRole('button', { name: 'Cancelar' }))
     await sheet.getByRole('button', { name: 'Cancelar' }).click()
     await expect(sheet).toBeHidden()
 
-    await first.getByRole('button', { name: /^Estoque mínimo/ }).click()
+    await stockRowAction(page, first, 'Estoque mínimo')
     sheet = await expectSheetFits(page, 'Estoque mínimo', ['Salvar', 'Cancelar'])
     await expectThumbSized(48, sheet.getByLabel('Avisar quando o disponível ficar abaixo de'), sheet.getByRole('button', { name: 'Salvar', exact: true }))
     await sheet.getByRole('button', { name: 'Cancelar' }).click()
 
-    await first.getByRole('button', { name: /^Repor estoque/ }).click()
+    await stockRowAction(page, first, 'Repor estoque')
     sheet = await expectSheetFits(page, 'Repor estoque', ['Adicionar a Compras', 'Cancelar'])
     await expectThumbSized(48, sheet.getByLabel('Quantidade'), sheet.getByRole('button', { name: 'Adicionar a Compras' }))
     await sheet.getByRole('button', { name: 'Cancelar' }).click()
 
-    await first.getByRole('button', { name: /^Movimentos/ }).click()
+    await stockRowAction(page, first, 'Movimentos')
     sheet = await expectSheetFits(page, `Movimentos de ${camiseta} · Tamanho: M`, ['Fechar'])
     await expect(sheet.getByText('Usado no pedido P-0231')).toBeVisible()
     // The movements are cards too, with their column names.

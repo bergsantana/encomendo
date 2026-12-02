@@ -62,6 +62,15 @@ describe('the menu', () => {
 })
 
 describe('Minha conta', () => {
+  it('starts like the other screens: the menu footer\'s hairline (class account) is not on the screen', async () => {
+    serveMembership()
+    const { wrapper } = await openAccount()
+
+    // The layout's scoped `.account` rule also reaches the root of a child view that uses the same class.
+    expect(wrapper.findAll('.account')).toHaveLength(1)
+    expect(wrapper.get('h1').element.closest('section')?.classList.contains('account')).toBe(false)
+  })
+
   it('shows the name, the e-mail, the store and the role', async () => {
     serveMembership()
     const { wrapper } = await openAccount()

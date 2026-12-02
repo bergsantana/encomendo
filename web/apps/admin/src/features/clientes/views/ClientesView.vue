@@ -6,7 +6,7 @@
  * has an address of its own (`/clientes/:customerId`) that opens the drawer
  * over the list, so a link or a reload lands on the same customer.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -91,7 +91,7 @@ const noSearch = (): boolean => query.value.trim() === ''
 
 <template>
   <section class="clientes">
-    <h1>Clientes</h1>
+    <PageHeader title="Clientes" />
     <p
       v-if="notice"
       ref="status"
@@ -172,7 +172,6 @@ const noSearch = (): boolean => query.value.trim() === ''
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
 }

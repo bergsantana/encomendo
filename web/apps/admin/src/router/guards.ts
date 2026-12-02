@@ -22,6 +22,8 @@ declare module 'vue-router' {
     permission?: Permission
     /** guestOnly sends a signed-in member to the home screen, as login does. */
     guestOnly?: boolean
+    /** hideBottomNav leaves out the phone's bottom navigation bar: the screen has its own sticky bottom bar. */
+    hideBottomNav?: boolean
   }
 }
 

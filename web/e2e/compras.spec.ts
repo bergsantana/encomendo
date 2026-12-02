@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, noClientData, openedLink, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, itemPhoto, latestEmail, mailpitUrl, moveOrderTo, noClientData, openedLink, password, placeOrder, seedBoughtItem, signUp, unique, watchWhatsapp } from './support'
 
 // Compras and Receber itens against the real stack (see admin.spec.ts for how
 // to run it). An owner sells a bought item and records the deposit; the item
@@ -141,6 +141,16 @@ test.describe('Compras against the real stack', () => {
     await expect(page.getByText('Marque Tudo certo ou Com defeito em ao menos um item.')).toBeVisible()
     const save = page.getByRole('button', { name: 'Salvar recebimento' })
     await expect(save).toBeDisabled()
+    // Desktop: the screen uses the admin sizes, except the big pair, 48 px and bold (the workshop tier is for phone and tablet).
+    const pair = await Promise.all(
+      [`Tudo certo: ${bought.item}`, `Com defeito: ${bought.item}`].map((name) =>
+        page.getByRole('button', { name }).evaluate((node) => ({ height: node.getBoundingClientRect().height, weight: getComputedStyle(node).fontWeight, top: node.getBoundingClientRect().top })),
+      ),
+    )
+    expect(pair.map((button) => button.height), 'Tudo certo / Com defeito are 48 px tall on a desktop').toEqual([48, 48])
+    expect(pair.map((button) => button.weight)).toEqual(['600', '600'])
+    expect(pair[0]?.top, 'side by side').toBe(pair[1]?.top)
+    expect((await save.evaluate((node) => node.getBoundingClientRect().height)), 'Salvar recebimento uses the admin control height').toBe(32)
     await page.getByRole('button', { name: `Com defeito: ${bought.item}` }).click()
     // A defect needs its note.
     await save.click()
@@ -194,7 +204,7 @@ test.describe('Compras against the real stack', () => {
     await page.getByRole('link', { name: 'Abrir pedido P-0001' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(`${bought.item}.*Recebida`) })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    await moveOrderTo(page, 'Em montagem')
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..').getByText('Em montagem', { exact: true })).toBeVisible()
 
     // A second sold order, for the admin to see what is still to buy.

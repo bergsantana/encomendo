@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockEstoque } from './estoque-mock'
+import { stockRowAction } from './support'
 
 // Estoque at desktop size, against `vite preview` with the API mocked
 // (e2e/estoque-mock.ts, written from docs/api/openapi.yaml), so this spec runs
@@ -51,7 +52,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Ajustar refuses the same quantity, then sets the new one with a reason', async ({ page }) => {
     const mock = await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Ajustar' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Ajustar')
 
     const sheet = page.getByRole('dialog', { name: 'Ajustar', exact: true })
     await sheet.getByLabel('Motivo').selectOption('damage')
@@ -67,7 +68,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Movimentos shows each movement by its name', async ({ page }) => {
     await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Movimentos' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Movimentos')
 
     const sheet = page.getByRole('dialog', { name: 'Movimentos de Caneca branca', exact: true })
     await expect(sheet.getByText('Usado no pedido P-0231')).toBeVisible()
@@ -80,7 +81,7 @@ test.describe('Estoque with the API mocked', () => {
   test('Repor estoque adds a line to Compras and offers "Ver em Compras"', async ({ page }) => {
     const mock = await mockEstoque(page, 'admin')
     await page.goto('/estoque')
-    await page.locator('tbody tr', { hasText: 'Caneca branca' }).getByRole('button', { name: 'Repor estoque' }).click()
+    await stockRowAction(page, 'Caneca branca', 'Repor estoque')
 
     const sheet = page.getByRole('dialog', { name: 'Repor estoque', exact: true })
     await expect(sheet.getByText('Entra em Compras para Couros Paulista.')).toBeVisible()
@@ -105,6 +106,27 @@ test.describe('Estoque with the API mocked', () => {
     await expect(page.getByRole('status')).toHaveText('Contagem salva: 1 item ajustado.')
     await expect(mug.getByText('Em estoque: 18')).toBeVisible()
     expect(mock.counts).toHaveLength(1)
+  })
+
+  test('Contagem uses the admin sizes on a desktop: 14 px text, 32 px controls', async ({ page }) => {
+    await mockEstoque(page, 'admin')
+    await page.goto('/estoque?tab=contagem')
+
+    const count = page.locator('section.count')
+    await expect(count.getByText('Caneca branca')).toBeVisible()
+    await expect(count).toHaveClass(/enc-workshop/)
+    const mug = count.locator('li.row', { hasText: 'Caneca branca' })
+    await mug.getByLabel('Contado').fill('17')
+    const save = count.getByRole('button', { name: 'Salvar contagem (1 diferença)' })
+    for (const control of [mug.getByLabel('Contado'), count.getByLabel('Buscar item'), save]) {
+      const height = await control.evaluate((node) => node.getBoundingClientRect().height)
+      expect(height, 'control height in px').toBeLessThanOrEqual(40)
+    }
+    for (const text of [count.getByText('Conte o que está na prateleira.'), mug.getByText('Em estoque: 20'), save]) {
+      const px = await text.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))
+      expect(px, 'text size in px').toBe(14)
+    }
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '24px')
   })
 
   test('a Funcionário only reads: Movimentos, and no Entrada, no actions, no Contagem', async ({ page }) => {

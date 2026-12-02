@@ -90,7 +90,8 @@ export const routes: RouteRecordRaw[] = [
         path: 'compras/receber',
         name: 'receive',
         component: () => import('../features/compras/views/ReceberView.vue'),
-        meta: { permission: 'receiving:write' },
+        // Receber itens has its own sticky "Salvar recebimento" bar, so the bottom navigation bar steps aside.
+        meta: { permission: 'receiving:write', hideBottomNav: true },
       },
       {
         // Every role reads the board; `production:write` shows the moves. Produção off is its own state on the screen.

@@ -6,7 +6,7 @@
  * before asking for a new page; Enter asks at once.
  */
 import type { Category } from '@encomendo/api'
-import { BaseButton, BaseSelect } from '@encomendo/ui'
+import { BaseButton, BaseSelect, PageToolbar } from '@encomendo/ui'
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 
 import type { ItemFilters } from '../store'
@@ -54,7 +54,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="toolbar">
+  <PageToolbar label="Filtros do catálogo">
     <form
       class="search"
       role="search"
@@ -84,25 +84,21 @@ onBeforeUnmount(() => clearTimeout(timer))
       >
       Mostrar arquivados
     </label>
-    <span class="actions">
-      <BaseButton @click="emit('categories')">Categorias</BaseButton>
-      <BaseButton @click="emit('attributes')">Campos</BaseButton>
-      <BaseButton
-        v-if="canWrite"
-        variant="primary"
-        @click="emit('newItem')"
-      >Novo item</BaseButton>
-    </span>
-  </div>
+    <template #end>
+      <span class="actions">
+        <BaseButton @click="emit('categories')">Categorias</BaseButton>
+        <BaseButton @click="emit('attributes')">Campos</BaseButton>
+        <BaseButton
+          v-if="canWrite"
+          variant="primary"
+          @click="emit('newItem')"
+        >Novo item</BaseButton>
+      </span>
+    </template>
+  </PageToolbar>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
 .search {
   display: flex;
   flex-direction: column;
@@ -126,19 +122,12 @@ onBeforeUnmount(() => clearTimeout(timer))
 .actions {
   display: flex;
   gap: 8px;
-  margin-left: auto;
 }
 
-/* Phone: one column; the buttons share the last row. */
+/* Phone: the buttons share the last row. */
 @media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-  }
   .actions {
     flex-wrap: wrap;
-    margin-left: 0;
   }
   .actions > * {
     flex: 1 1 auto;

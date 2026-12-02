@@ -5,7 +5,7 @@
  * write orders). Typing waits a moment before asking for a new page; Enter
  * asks at once.
  */
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { onBeforeUnmount, useId } from 'vue'
 
 defineProps<{
@@ -53,7 +53,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="toolbar">
+  <PageToolbar label="Filtros dos pedidos">
     <form
       class="search"
       role="search"
@@ -68,41 +68,39 @@ onBeforeUnmount(() => clearTimeout(timer))
         @input="typed"
       >
     </form>
-    <label class="enc-check">
-      <input
-        type="checkbox"
-        :checked="alertOnly"
-        @change="toggleAlert"
-      >
-      Só com alerta
-    </label>
-    <label class="enc-check">
-      <input
-        type="checkbox"
-        :checked="storeOnly"
-        @change="toggleStore"
-      >
-      Da loja
-    </label>
-    <BaseButton
+    <div class="checks">
+      <label class="enc-check">
+        <input
+          type="checkbox"
+          :checked="alertOnly"
+          @change="toggleAlert"
+        >
+        Só com alerta
+      </label>
+      <label class="enc-check">
+        <input
+          type="checkbox"
+          :checked="storeOnly"
+          @change="toggleStore"
+        >
+        Da loja
+      </label>
+    </div>
+    <template
       v-if="canWrite"
-      variant="primary"
-      class="new"
-      @click="emit('newOrder')"
+      #end
     >
-      Novo pedido
-    </BaseButton>
-  </div>
+      <BaseButton
+        variant="primary"
+        @click="emit('newOrder')"
+      >
+        Novo pedido
+      </BaseButton>
+    </template>
+  </PageToolbar>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  width: 100%;
-}
 .search {
   display: flex;
   flex-direction: column;
@@ -121,24 +119,23 @@ onBeforeUnmount(() => clearTimeout(timer))
   color: var(--enc-ink);
   font: inherit;
 }
+
+/* The checkboxes sit level with the search box itself, not with its label. */
 .enc-check {
-  align-self: center;
-}
-.new {
-  margin-left: auto;
+  min-height: var(--enc-control-height, 32px);
 }
 
-/* Phone: the search takes the row, then "Só com alerta", then the button. */
+/* On desktop the wrapper steps aside, so the checkboxes lay out as before. */
+.checks {
+  display: contents;
+}
+
+/* Phone: the search takes the row, then both checkboxes share one row, then the button. */
 @media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .enc-check {
-    align-self: flex-start;
-  }
-  .new {
-    margin-left: 0;
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
   }
 }
 </style>

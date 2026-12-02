@@ -174,6 +174,33 @@ describe('the Kits table', () => {
     expect(row.get('[role=switch]').attributes('aria-label')).toBe('Mostrar Kit Scrambler CB 500X na página da loja')
   })
 
+  it('makes the whole Kits row the click target through the name, and leaves "No portal" a switch of its own', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openKits()
+
+    expect(wrapper.get('table').classes()).toContain('enc-rows-linked')
+    const row = wrapper.get('tbody tr')
+    expect(row.findAll('.enc-row-link')).toHaveLength(1)
+    expect(row.get('th button').classes()).toContain('enc-row-link')
+    const toggle = row.get('[role=switch]')
+    expect((toggle.element as HTMLInputElement).type).toBe('checkbox')
+    expect(toggle.classes()).not.toContain('enc-row-link')
+  })
+
+  it('makes each Kits row a compact phone row: name as title, "No portal" beside it, the rest inline', async () => {
+    signedInAs('owner', writer)
+    serve({ kits: [kitSummary({ ...ownerCosts })] })
+    const { wrapper } = await openKits()
+
+    expect(wrapper.get('table').classes()).toEqual(expect.arrayContaining(['enc-cards', 'enc-cards--rows', 'enc-cards--aside']))
+    const row = wrapper.get('tbody tr')
+    expect(row.get('th[scope=row]').classes()).toContain('enc-cards__title')
+    expect(row.get('td[data-label="No portal"]').classes()).toContain('enc-cards__aside')
+    for (const label of ['Itens', 'Preço do kit', 'Soma avulsa', 'Margem', 'Prazo']) {
+      expect(row.get(`td[data-label="${label}"]`).classes(), label).toContain('enc-cards__meta')
+    }
+  })
+
   it('shows Margem to the owner because the API sent it, and to nobody else', async () => {
     signedInAs('owner', writer)
     serve({ kits: [kitSummary({ ...ownerCosts })] })

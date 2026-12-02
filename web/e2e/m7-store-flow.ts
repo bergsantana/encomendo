@@ -270,6 +270,8 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   const moved = await statusAfterDeposit(api)
   await expect(admin.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
   await expect(admin.getByRole('main').getByText(moved.label, { exact: true }).first()).toBeVisible()
+  // "Histórico" starts closed on the order screen.
+  await admin.getByRole('button', { name: 'Histórico', exact: true }).click()
   await expect(admin.getByText(`O sistema moveu para ${moved.label}`)).toBeVisible()
   // The client's tracking page shows the same step, by its client label, instead of "Aguardando o sinal".
   await shop.reload()
@@ -278,7 +280,10 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await sized()
 
   // The team moves the order from there: the items get their word then.
-  await admin.getByRole('button', { name: /^Mover para / }).first().click()
+  const moves = admin.getByRole('button', { name: /^Mover para / })
+  // The normal next step is a button of its own; with none ahead, every move sits behind "Outros status".
+  if (!(await moves.first().isVisible())) await admin.getByRole('button', { name: 'Outros status', exact: true }).click()
+  await moves.first().click()
   await expect(admin.getByText('Fornecedor e custo são fixados no sinal.')).toHaveCount(0)
 
   // The client's link now shows the promise.

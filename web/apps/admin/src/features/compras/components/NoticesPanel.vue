@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * NoticesPanel is "Avisar o fornecedor", above the tabs of Compras: sent
- * lines that are no longer needed, with the link that asks the supplier to
+ * NoticesPanel is "Avisar o fornecedor", at the top of the tabs "A comprar" and
+ * "Enviadas" of Compras: sent lines that are no longer needed, with the link that asks the supplier to
  * cancel ("Avisar pelo WhatsApp") and "Marcar como resolvido". The link is the
  * API's and never names the client.
  */

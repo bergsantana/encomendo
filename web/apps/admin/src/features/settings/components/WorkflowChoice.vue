@@ -139,7 +139,7 @@ h3 {
 }
 .preset--current {
   border-color: var(--enc-secondary-border);
-  box-shadow: inset 3px 0 0 var(--enc-accent);
+  box-shadow: inset 0 0 0 2px var(--enc-accent);
 }
 .preset__header {
   display: flex;

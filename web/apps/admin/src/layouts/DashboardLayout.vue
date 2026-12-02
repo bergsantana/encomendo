@@ -16,17 +16,24 @@
  * honest for the keyboard: focus goes in, Tab stays in, Escape closes and
  * gives focus back to the button, and choosing an entry closes it and moves
  * focus to the page.
+ *
+ * On phones a bottom navigation bar (BottomNav) also holds Hoje, Pedidos and
+ * Compras, for the roles that may open them, and "Mais", which opens the same
+ * drawer. It is left out on screens with their own sticky bottom bar
+ * (`meta.hideBottomNav`, an open sheet, Estoque "Contagem"). The top bar's
+ * "Menu" button stays. Focus returns to whichever of the two opened the drawer.
  */
 import type { Permission } from '@encomendo/api'
-import { BaseButton, IconMenu2, IconX, trapTab, useIsPhone } from '@encomendo/ui'
+import { BaseButton, IconClipboardList, IconHome2, IconMenu2, IconShoppingCart, IconX, trapTab, useIsPhone, useSheetOpen } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { type Component, computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
 import { useStoreFeaturesStore } from '../stores/storeFeatures'
 import { useWordsStore } from '../words'
+import BottomNav from './BottomNav.vue'
 
 interface MenuItem {
   label: string
@@ -39,12 +46,14 @@ interface MenuItem {
   unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
   feature?: 'stock' | 'production'
+  /** bar gives the entry a slot in the phone's bottom navigation bar, with this icon. */
+  bar?: Component
 }
 
 const items: MenuItem[] = [
-  { label: 'Hoje', to: { name: 'hoje' } },
-  { label: 'Pedidos', to: { name: 'orders' }, alsoOn: ['order', 'new-order', 'change-order'], permission: 'order:read' },
-  { label: 'Compras', to: { name: 'purchasing' }, alsoOn: ['supplier-order', 'receive'], permission: 'purchase:write' },
+  { label: 'Hoje', to: { name: 'hoje' }, bar: IconHome2 },
+  { label: 'Pedidos', to: { name: 'orders' }, alsoOn: ['order', 'new-order', 'change-order'], permission: 'order:read', bar: IconClipboardList },
+  { label: 'Compras', to: { name: 'purchasing' }, alsoOn: ['supplier-order', 'receive'], permission: 'purchase:write', bar: IconShoppingCart },
   { label: 'Receber itens', to: { name: 'receive' }, permission: 'receiving:write', unless: 'purchase:write' },
   // Every role reads the board; the screen hides the moves from roles without production:write.
   { label: 'Produção', to: { name: 'production' }, permission: 'order:read', feature: 'production' },
@@ -90,6 +99,9 @@ watch(
 
 const drawerOpen = ref(false)
 const menuButton = useTemplateRef<HTMLButtonElement>('menuButton')
+const bottomNav = useTemplateRef<InstanceType<typeof BottomNav>>('bottomNav')
+/** opener is the control that opened the drawer; closing it gives focus back there. */
+const opener = ref<'menu' | 'more'>('menu')
 const closeButton = useTemplateRef<HTMLButtonElement>('closeButton')
 const drawer = useTemplateRef<HTMLElement>('drawer')
 const page = useTemplateRef<HTMLElement>('page')
@@ -100,8 +112,24 @@ function isOnScreen(item: MenuItem): boolean {
   return item.alsoOn?.includes(String(route.name)) ?? false
 }
 const isPhone = useIsPhone()
+const sheetOpen = useSheetOpen()
 
-async function openDrawer(): Promise<void> {
+// Drawn on a phone only, and not where the screen has its own sticky bottom bar or a sheet covers the page.
+// The one place script chooses what to render: a hidden bar would still be in the page for a screen reader to find.
+const showBottomNav = computed(() => isPhone.value && route.meta.hideBottomNav !== true && !sheetOpen.value)
+const bottomSlots = computed(() =>
+  menu.value
+    .filter((item) => item.bar !== undefined)
+    .map((item) => ({
+      label: item.label,
+      to: item.to,
+      icon: item.bar as Component,
+      current: route.name === item.to.name || isOnScreen(item),
+    })),
+)
+
+async function openDrawer(from: 'menu' | 'more' = 'menu'): Promise<void> {
+  opener.value = from
   drawerOpen.value = true
   await nextTick()
   closeButton.value?.focus()
@@ -112,7 +140,10 @@ async function closeDrawer(focus: 'button' | 'page' | 'none'): Promise<void> {
   if (!drawerOpen.value) return
   drawerOpen.value = false
   await nextTick()
-  if (focus === 'button') menuButton.value?.focus()
+  if (focus === 'button') {
+    if (opener.value === 'more' && bottomNav.value !== null) bottomNav.value.focusMore()
+    else menuButton.value?.focus()
+  }
   else if (focus === 'page') page.value?.focus()
 }
 
@@ -158,7 +189,7 @@ watch(isPhone, (phone) => {
 <template>
   <div
     class="layout"
-    :class="{ 'layout--open': drawerOpen }"
+    :class="{ 'layout--open': drawerOpen, 'layout--bottom-nav': showBottomNav }"
   >
     <!-- inert is set or removed, never "false": an older WebView without the property would read the bare attribute as inert. -->
     <header
@@ -171,7 +202,7 @@ watch(isPhone, (phone) => {
         class="topbar__button"
         aria-controls="main-menu"
         :aria-expanded="drawerOpen"
-        @click="openDrawer"
+        @click="openDrawer('menu')"
       >
         <IconMenu2
           :size="20"
@@ -270,6 +301,13 @@ watch(isPhone, (phone) => {
     >
       <RouterView />
     </main>
+    <BottomNav
+      v-if="showBottomNav"
+      ref="bottomNav"
+      :slots="bottomSlots"
+      :drawer-open="drawerOpen"
+      @more="openDrawer('more')"
+    />
   </div>
 </template>
 
@@ -314,6 +352,10 @@ watch(isPhone, (phone) => {
   border-radius: var(--enc-radius-card);
   color: var(--enc-ink);
   text-decoration: none;
+  transition: background-color var(--enc-duration, 120ms) var(--enc-ease, ease-out);
+}
+.menu-link:hover:not(.menu-link--active) {
+  background: var(--enc-hover);
 }
 .menu-link--active {
   box-shadow: inset 3px 0 0 var(--enc-accent);
@@ -338,7 +380,10 @@ watch(isPhone, (phone) => {
   color: var(--enc-ink);
 }
 .page {
-  padding: 24px 32px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--enc-content-max, 1200px);
+  padding: var(--enc-space-5, 24px) var(--enc-space-6, 32px);
 }
 .page:focus {
   outline: none;
@@ -420,6 +465,13 @@ watch(isPhone, (phone) => {
   }
   .page {
     padding: 16px;
+  }
+  /* The bar is fixed, so the page leaves its height (safe area included) free at the bottom. */
+  .layout--bottom-nav {
+    --bottom-nav-height: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  .layout--bottom-nav .page {
+    padding-bottom: calc(16px + var(--bottom-nav-height));
   }
 }
 </style>

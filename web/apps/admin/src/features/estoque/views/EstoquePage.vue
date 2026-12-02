@@ -8,6 +8,7 @@
  * to Hoje.
  */
 import type { StockItem } from '@encomendo/api'
+import { PageHeader, useHoldSheet } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -83,6 +84,9 @@ const tab = computed<EstoqueTab>({
   get: () => tabs.value.find((candidate) => candidate.id === route.query.tab)?.id ?? 'itens',
   set: (id) => void router.replace({ name: 'stock', query: id === 'itens' ? {} : { tab: id } }),
 })
+
+// Contagem has its own sticky save bar at the bottom, so the phone's bottom navigation bar steps aside while it shows.
+useHoldSheet(() => tab.value === 'contagem')
 
 // Every time a tab is shown it reads its own data again: another device may have changed the stock meanwhile.
 // Hoje's "Estoque baixo" opens Itens on that filter (`?filter=low`), and its "Repor estoque" also names the item (`?repor=`).
@@ -174,8 +178,11 @@ function submitRestock(quantity: string): Promise<void> {
 </script>
 
 <template>
-  <section class="estoque">
-    <h1>Estoque</h1>
+  <section
+    class="estoque"
+    :class="{ 'is-count': tab === 'contagem' }"
+  >
+    <PageHeader title="Estoque" />
 
     <section
       v-if="disabled"
@@ -342,9 +349,17 @@ function submitRestock(quantity: string): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
+}
+/*
+ * Contagem is a workshop screen (CountPage carries `enc-workshop`), but the tab row and the page around it stay
+ * at admin sizes, so only the title takes the workshop's title size, at the widths where the tier applies.
+ */
+@media (max-width: 1023px) {
+  .is-count :deep(.enc-page-header) {
+    --enc-text-page: 28px;
+  }
 }
 .panel {
   width: 100%;

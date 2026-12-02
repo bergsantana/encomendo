@@ -18,7 +18,11 @@
   /* Actions */
   --enc-primary: #1b1d20;
   --enc-primary-text: #ffffff;
+  --enc-primary-hover: #34373c;
   --enc-secondary-border: #7d796f;
+  /* Hover and pressed fills for secondary and quiet controls: graphite at low strength, never a status colour. */
+  --enc-hover: #eceae4;
+  --enc-pressed: #e3e1da;
 
   /* Accent: logo mark, current selection and focus only. Never text, never status. */
   --enc-accent: #ffc800;
@@ -38,6 +42,26 @@
   --enc-status-delivered-text: #36423a;
   --enc-status-neutral-fill: var(--enc-ground);
   --enc-status-neutral-text: var(--enc-ink-secondary);
+
+  /* Spacing: a 4 px base. Group related things with the small steps, separate groups with the large ones. */
+  --enc-space-1: 4px;
+  --enc-space-2: 8px;
+  --enc-space-3: 12px;
+  --enc-space-4: 16px;
+  --enc-space-5: 24px;
+  --enc-space-6: 32px;
+
+  /* The widest the content column grows: past it a wide screen shows more ground, not longer lines. */
+  --enc-content-max: 1200px;
+
+  /* Type scale (admin): page title, section title and the big stat on a summary card. */
+  --enc-text-page: 24px;
+  --enc-text-section: 16px;
+  --enc-text-stat: 28px;
+
+  /* Motion: short and quiet, only for state changes; reduced-motion users get none of it. */
+  --enc-ease: cubic-bezier(0.2, 0, 0, 1);
+  --enc-duration: 120ms;
 
   /* Type */
   --enc-font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -59,21 +83,39 @@
 }
 
 /*
- * Workshop sizes (Receber itens): 18 px text, 56 px targets and a 64 px main
- * action, for hands that are dirty or gloved. A scoped tier, not a density
- * of the page: put `enc-workshop` on the root of the one screen that needs it.
- * It sits below `enc-density-admin` and the phone breakpoint, so it holds at
- * every width. `font-size` is set as well, because body text is already
- * resolved from the admin density by the time it reaches this element.
+ * Workshop sizes (Receber itens, Estoque "Contagem", Produção): 18 px text,
+ * 56 px targets and a 64 px main action, for hands that are dirty or gloved.
+ * A scoped tier, not a density of the page: put `enc-workshop` on the root of
+ * the one screen that needs it. Dirty hands use a phone or a tablet; a desktop
+ * monitor uses the admin sizes, so the tier holds at max-width 1023 px only.
+ * It sits below `enc-density-admin`, and `font-size` is set as well, because
+ * body text is already resolved from the admin density by the time it
+ * reaches this element.
  */
-.enc-workshop {
-  --enc-body-size: 18px;
-  --enc-control-height: 56px;
-  --enc-primary-height: 64px;
-  font-size: 18px;
+@media (max-width: 1023px) {
+  .enc-workshop {
+    /* The title and the section headings keep a clear step over the 18 px text. */
+    --enc-text-page: 28px;
+    --enc-text-section: 22px;
+    --enc-body-size: 18px;
+    --enc-control-height: 56px;
+    --enc-primary-height: 64px;
+    font-size: 18px;
+  }
+  .enc-workshop .enc-button.enc-button--primary {
+    height: var(--enc-primary-height);
+  }
 }
-.enc-workshop .enc-button.enc-button--primary {
-  height: var(--enc-primary-height);
+/*
+ * The one workshop size that stays on a desktop: "Tudo certo" / "Com defeito"
+ * on Receber itens, where tapping the wrong one is costly. 48 px, bold, side
+ * by side. Below 1024 px the tier's 56 px control height already applies.
+ */
+@media (min-width: 1024px) {
+  .enc-workshop .enc-button.enc-check-pair {
+    height: 48px;
+    font-weight: 600;
+  }
 }
 
 body {
@@ -87,6 +129,81 @@ body {
 :focus-visible {
   outline: 2px solid var(--enc-accent);
   outline-offset: 2px;
+}
+
+/*
+ * Links in the admin: ink, underlined, a thicker underline on hover. One
+ * look for every link, so the browser's blue never shows. Components that
+ * draw their own link (a menu entry, a card) set their own colour and
+ * decoration with a scoped class, which wins over this rule.
+ */
+.enc-density-admin a {
+  color: var(--enc-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.enc-density-admin a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Native radios and checkboxes draw in graphite, like the rest of the actions. */
+.enc-density-admin input[type='checkbox'],
+.enc-density-admin input[type='radio'] {
+  accent-color: var(--enc-ink);
+}
+
+/* The store page sets --enc-brand to the tenant's dark swatch; without it the controls stay graphite. */
+.enc-density-store input[type='checkbox'],
+.enc-density-store input[type='radio'] {
+  accent-color: var(--enc-brand, var(--enc-ink));
+}
+
+/*
+ * The native clear button of a search field ("x") is drawn by Chromium in its
+ * own blue. It stays, because clearing a search must stay possible, but it is
+ * redrawn as a graphite cross, a 20 px target (28 px on a phone) around a
+ * 12 px mark. Firefox and Safari draw their own and are left alone.
+ */
+.enc-density-admin input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0 0 0 4px;
+  background: var(--enc-ink);
+  cursor: pointer;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+}
+
+/*
+ * A tab answers the pointer with the grey of the other quiet controls. The
+ * selected tab keeps only its yellow underline. The selector is longer than a
+ * component's scoped tab rule so this wins without each tab row repeating it.
+ */
+.enc-density-admin [role='tab']:not([aria-selected='true']):hover:not(:disabled) {
+  background: var(--enc-hover);
+}
+.enc-density-admin [role='tab'] {
+  transition: background-color var(--enc-duration) var(--enc-ease);
+}
+
+/* No lone word on the last line of a paragraph, and balanced headings. */
+.enc-density-admin p,
+.enc-density-admin li {
+  text-wrap: pretty;
+}
+.enc-density-admin h1,
+.enc-density-admin h2,
+.enc-density-admin h3 {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --enc-duration: 0ms;
+  }
 }
 
 /* Money and quantities: ink, bold, tabular figures. */
@@ -119,6 +236,44 @@ body {
 }
 
 /*
+ * enc-rows-linked: a list whose every row opens one place, so the whole row is
+ * the click target, not only the code or the name. Put it on the <table> and
+ * `enc-row-link` on the row's one main link or button (it stays the single tab
+ * stop and keeps its name). Its ::after covers the row, so a click anywhere on
+ * the row activates it. Any other control in the row (a switch, a button) is
+ * lifted above the cover and still works on its own. Never use it on a table
+ * whose rows have several different actions. At phone width the rows are
+ * cards, so there is no hover fill; the cover works the same.
+ */
+table.enc-rows-linked tbody tr {
+  position: relative;
+  cursor: pointer;
+}
+@media (hover: hover) and (min-width: 641px) {
+  table.enc-rows-linked tbody tr:hover {
+    background: var(--enc-hover);
+  }
+}
+.enc-row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+table.enc-rows-linked tbody tr :is(a, button, input, select, label):not(.enc-row-link) {
+  position: relative;
+  z-index: 1;
+}
+/* The focus ring goes around the whole row, where the click target is. */
+.enc-row-link:focus-visible {
+  outline: none;
+}
+.enc-row-link:focus-visible::after {
+  outline: 2px solid var(--enc-accent);
+  outline-offset: -2px;
+  border-radius: var(--enc-radius-card);
+}
+
+/*
  * Phone layouts (ADR 0029): 640 px and narrower, the one breakpoint of the
  * admin (phoneMaxWidth in responsive.ts). A 390 px phone is the design size.
  * CSS custom properties cannot sit inside a media query, so the number is
@@ -128,6 +283,11 @@ body {
   /* Thumb-sized controls: every BaseButton, BaseInput and BaseSelect follows. */
   .enc-density-admin {
     --enc-control-height: 48px;
+    --enc-text-page: 20px;
+  }
+  .enc-density-admin input[type='search']::-webkit-search-cancel-button {
+    width: 28px;
+    height: 28px;
   }
 
   /*
@@ -191,6 +351,90 @@ body {
     border: 0;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  /* A link in a card is a thumb target, not a few pixels of text. */
+  table.enc-cards tbody td a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /*
+   * A caption beside a button says nothing the button's own name does not
+   * ("Ações" next to "Excluir"): hide it from the eye, keep it for assistive
+   * tech (the same clip as .enc-visually-hidden, never display: none).
+   */
+  table.enc-cards tbody td.enc-cards__actions[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /*
+   * enc-cards--rows: a compact card for a list read at a glance, two or three
+   * lines per record, opted into beside enc-cards (`enc-cards enc-cards--rows`).
+   * The row wraps: the title cell (`enc-cards__title`, the row header) on its
+   * own line, then the line cell (`enc-cards__line`, a customer name), then
+   * the meta cells (`enc-cards__meta`, numbers and dates with their caption
+   * in front of the value), then the actions. With `enc-cards--aside` on the
+   * table the status cell (`enc-cards__aside`) shares line 1 with the title.
+   * The captions of the line and aside cells are visually hidden (a name or a
+   * badge needs none) and stay for assistive tech.
+   * Visual order follows `order`, not the markup: the code link is the only
+   * interactive element of such a row, so reading order stays one record.
+   * Explicit modifier classes, not the :has selector, for older Android WebViews.
+   */
+  table.enc-cards--rows tbody tr {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  table.enc-cards--rows tbody .enc-cards__title {
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+  table.enc-cards--aside tbody .enc-cards__title {
+    flex: 1 1 auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside {
+    order: 2;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__line {
+    order: 3;
+    flex: 0 0 100%;
+  }
+  table.enc-cards--rows tbody td.enc-cards__aside[data-label]::before,
+  table.enc-cards--rows tbody td.enc-cards__line[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.enc-cards--rows tbody td.enc-cards__meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    order: 4;
+    flex: 0 0 auto;
+  }
+  table.enc-cards--rows tbody td.enc-cards__meta[data-label]::before {
+    display: inline;
+    color: var(--enc-ink-secondary);
+    font-size: 12px;
+  }
+  table.enc-cards--rows tbody td.enc-cards__actions {
+    order: 5;
+    flex: 0 0 100%;
   }
 
   /*

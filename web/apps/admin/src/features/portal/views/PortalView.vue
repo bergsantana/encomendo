@@ -9,7 +9,7 @@
  * (in the Android shell too).
  */
 import { safeUrl } from '@encomendo/storefront'
-import { BaseButton, BaseDialog, IconCheck, IconX } from '@encomendo/ui'
+import { BaseButton, BaseDialog, IconCheck, IconCopy, IconWorldOff, IconX, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -58,7 +58,7 @@ async function confirmed(): Promise<void> {
 
 <template>
   <section class="portal">
-    <h1>Página da loja</h1>
+    <PageHeader title="Página da loja" />
 
     <template v-if="loadError">
       <p role="alert">
@@ -104,18 +104,35 @@ async function confirmed(): Promise<void> {
             target="_blank"
             rel="noopener"
           >Abrir</a>
-          <BaseButton @click="store.copyAddress()">
+          <BaseButton
+            class="copy-button"
+            variant="quiet"
+            @click="store.copyAddress()"
+          >
+            <IconCopy
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
             Copiar
           </BaseButton>
           <BaseButton
             v-if="storefront.published"
+            class="offline-button"
+            variant="quiet"
             :disabled="busy"
             @click="asking = 'unpublish'"
           >
+            <IconWorldOff
+              :size="18"
+              stroke-width="2"
+              aria-hidden="true"
+            />
             Tirar do ar
           </BaseButton>
           <BaseButton
             v-else
+            class="publish-button"
             variant="primary"
             :disabled="busy"
             @click="asking = 'publish'"
@@ -304,7 +321,6 @@ async function confirmed(): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 p {
   margin: 0;
 }
@@ -355,6 +371,7 @@ p {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 .notice {
   font-weight: 600;
@@ -384,8 +401,27 @@ p {
   position: sticky;
   top: 16px;
 }
+/*
+ * Weight by position too: "Publicar" (when shown) first, then "Ver prévia",
+ * "Abrir" and "Copiar", and "Tirar do ar", the one that takes the store
+ * offline, last and apart. CSS `order` only: the DOM (and so the keyboard)
+ * order stays as it was.
+ */
+.publish-button {
+  order: 0;
+}
 .preview-button {
   display: none;
+  order: 1;
+}
+.link-button {
+  order: 2;
+}
+.copy-button {
+  order: 3;
+}
+.offline-button {
+  order: 4;
 }
 .sheet {
   display: flex;
@@ -420,6 +456,12 @@ p {
   }
   .link-button {
     justify-content: center;
+  }
+  /* A quiet button keeps the control height but not the full width; it lines up with the text above it. */
+  .copy-button,
+  .offline-button {
+    align-self: flex-start;
+    margin-left: -15px;
   }
 }
 </style>

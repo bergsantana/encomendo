@@ -2,10 +2,12 @@
 /**
  * DeliveryInfo is "Entrega": the promised date ("Entrega prevista"), "Precisa
  * chegar até", and how the order is handed over, with "Alterar data" for the
- * roles that may change the promise. The dates are the API's.
+ * roles that may change the promise; the screen leaves it out while the delay
+ * banner offers the same change (`canChangeDate` is false). Its slot holds the order's timeline, so
+ * the dates and the picture of them are one block. The dates are the API's.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 
 import { formatCivilDate } from '../../../format'
 
@@ -27,38 +29,44 @@ function addressText(order: Order): string {
 </script>
 
 <template>
-  <section
+  <PageSection
     class="delivery"
-    aria-labelledby="delivery-heading"
+    title="Entrega"
+    aria-label="Entrega"
   >
-    <h2 id="delivery-heading">
-      Entrega
-    </h2>
-    <p>Entrega prevista: <strong class="enc-number">{{ formatCivilDate(order.deliveryDate) }}</strong></p>
-    <p>Precisa chegar até: <strong class="enc-number">{{ formatCivilDate(order.arrivalLimit) }}</strong></p>
-    <p>{{ order.handover === 'pickup' ? 'Retirada na loja' : (order.address === null ? 'Entrega' : `Entrega em ${addressText(order)}`) }}</p>
-    <div v-if="canChangeDate">
-      <BaseButton @click="emit('changeDate')">
+    <template
+      v-if="canChangeDate"
+      #actions
+    >
+      <BaseButton
+        variant="quiet"
+        @click="emit('changeDate')"
+      >
         Alterar data
       </BaseButton>
+    </template>
+    <div class="dates">
+      <p>Entrega prevista: <strong class="enc-number">{{ formatCivilDate(order.deliveryDate) }}</strong></p>
+      <p>Precisa chegar até: <strong class="enc-number">{{ formatCivilDate(order.arrivalLimit) }}</strong></p>
+      <p>{{ order.handover === 'pickup' ? 'Retirada na loja' : (order.address === null ? 'Entrega' : `Entrega em ${addressText(order)}`) }}</p>
     </div>
-  </section>
+    <slot />
+  </PageSection>
 </template>
 
 <style scoped>
-.delivery {
+.dates {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: var(--enc-space-1) var(--enc-space-5);
 }
-h2,
 p {
   margin: 0;
 }
-h2 {
-  font-size: 15px;
-}
-.delivery > div {
-  margin-top: 4px;
+
+@media (max-width: 640px) {
+  .dates {
+    flex-direction: column;
+  }
 }
 </style>

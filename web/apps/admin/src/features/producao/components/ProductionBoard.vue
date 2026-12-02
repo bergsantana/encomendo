@@ -184,6 +184,41 @@ p {
   border: 1px solid var(--enc-hairline);
 }
 
+/*
+ * Desktop: the board scrolls sideways when the columns do not fit, so the
+ * right edge fades while there is more to the right and the fade is gone at
+ * the end of the scroll (a scroll-driven animation, no script). The column
+ * widths are untouched. Browsers without scroll timelines keep a slim,
+ * always-visible scrollbar as the cue.
+ */
+@property --board-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes board-fade-out {
+  0%,
+  90% {
+    --board-fade: 48px;
+  }
+  100% {
+    --board-fade: 0px;
+  }
+}
+@media (min-width: 1024px) {
+  .columns {
+    scrollbar-width: thin;
+    scrollbar-color: var(--enc-ink-secondary) var(--enc-hairline);
+  }
+  @supports (animation-timeline: scroll()) {
+    .columns {
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--board-fade)), transparent);
+      animation: board-fade-out linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+}
+
 @media (max-width: 640px) {
   .column-tabs {
     display: flex;

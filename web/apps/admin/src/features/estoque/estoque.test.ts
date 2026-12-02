@@ -44,6 +44,16 @@ function row(wrapper: VueWrapper, text: string) {
   return found
 }
 
+/**
+ * rowAction presses a row's action by its visible text. "Ajustar", "Movimentos", "Estoque mínimo" and "Repor
+ * estoque" sit behind the row's "Mais ações" for the roles that change the stock, so it opens that menu first.
+ */
+async function rowAction(wrapper: VueWrapper, text: string, action: string) {
+  const tr = row(wrapper, text)
+  if (!tr.findAll('button').some((b) => b.text() === action)) await button(tr, 'Mais ações').trigger('click')
+  await button(tr, action).trigger('click')
+}
+
 const dialog = (wrapper: VueWrapper) => wrapper.get('[role=dialog]')
 const plain = (text: string) => text.replace(/\u00a0/g, ' ')
 
@@ -82,7 +92,10 @@ describe('the Estoque menu entry and route', () => {
     expect(names).not.toContain('Ajustar')
     expect(names).not.toContain('Estoque mínimo')
     expect(names).not.toContain('Repor estoque')
-    expect(button(row(wrapper, 'Tamanho: G'), 'Movimentos').exists()).toBe(true)
+    const g = row(wrapper, 'Tamanho: G')
+    expect(g.findAll('button').map((b) => b.text())).toEqual(['Movimentos'])
+    expect(button(g, 'Movimentos').classes()).toContain('enc-button--quiet')
+    expect(wrapper.findAll('.enc-action-menu')).toHaveLength(0)
     // No Contagem either: counting writes.
     expect(wrapper.find('[role=tablist]').exists()).toBe(false)
   })
@@ -123,6 +136,18 @@ describe('Itens', () => {
     // An item with no minimum shows a dash, and one without choices shows none.
     expect(row(wrapper, 'Caneca branca').find('.choices').exists()).toBe(false)
     expect(row(wrapper, 'Caneca branca').findAll('td')[3]?.text()).toBe('—')
+  })
+
+  it('makes each item a compact row on the phone: the name on its own line, the counts as meta cells, the actions last', async () => {
+    use()
+    const { wrapper } = await openEstoque()
+
+    expect(wrapper.get('table').classes()).toContain('enc-cards--rows')
+    expect(wrapper.get('table').classes()).not.toContain('enc-cards--aside')
+    const m = row(wrapper, 'Tamanho: M')
+    expect(m.get('th').classes()).toContain('enc-cards__title')
+    for (const label of ['Em estoque', 'Reservado', 'Disponível', 'Mínimo']) expect(m.get(`td[data-label="${label}"]`).classes()).toContain('enc-cards__meta')
+    expect(m.findAll('td').at(-1)?.classes()).toContain('enc-cards__actions')
   })
 
   it('marks only the items below their minimum with "Estoque baixo", by icon and word', async () => {
@@ -210,25 +235,54 @@ describe('Itens', () => {
     expect(wrapper.get('section.count').text()).toContain('Nenhum item em estoque ainda. Use Entrada para registrar o que você tem.')
   })
 
-  it('shows the actions of the roles that change the stock on every row, with names a screen reader can tell apart', async () => {
+  it('shows "Entrada" and "Mais ações" on every row, with names a screen reader can tell apart', async () => {
     use()
     const { wrapper } = await openEstoque()
 
     const g = row(wrapper, 'Tamanho: G')
-    expect(g.findAll('button').map((b) => b.text())).toEqual(['Entrada', 'Ajustar', 'Movimentos', 'Estoque mínimo', 'Repor estoque'])
+    expect(g.findAll('button').map((b) => b.text())).toEqual(['Entrada', 'Mais ações'])
     expect(g.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
       'Entrada de Camiseta Tamanho: G',
+      'Mais ações de Camiseta Tamanho: G',
+    ])
+    // A quiet button with a plus, so it does not read as a second copy of the toolbar's "Entrada".
+    expect(button(g, 'Entrada').classes()).toContain('enc-button--quiet')
+    expect(button(g, 'Entrada').find('svg[aria-hidden="true"]').exists()).toBe(true)
+  })
+
+  it('holds Ajustar, Movimentos, Estoque mínimo and Repor estoque, as quiet buttons, in the row menu', async () => {
+    use()
+    const { wrapper } = await openEstoque()
+
+    const g = row(wrapper, 'Tamanho: G')
+    await button(g, 'Mais ações').trigger('click')
+    const panel = g.get('.enc-action-menu__panel')
+    expect(panel.findAll('button').map((b) => b.text())).toEqual(['Ajustar', 'Movimentos', 'Estoque mínimo', 'Repor estoque'])
+    expect(panel.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
       'Ajustar Camiseta Tamanho: G',
       'Movimentos de Camiseta Tamanho: G',
       'Estoque mínimo de Camiseta Tamanho: G',
       'Repor estoque de Camiseta Tamanho: G',
     ])
+    expect(panel.findAll('button').every((b) => b.classes().includes('enc-button--quiet'))).toBe(true)
+  })
+
+  it('closes the row menu once an action is chosen, and opens that action\'s sheet', async () => {
+    use()
+    const { wrapper } = await openEstoque()
+
+    const g = row(wrapper, 'Tamanho: G')
+    await button(g, 'Mais ações').trigger('click')
+    await button(g, 'Estoque mínimo').trigger('click')
+
+    expect(g.find('.enc-action-menu__panel').exists()).toBe(false)
+    expect(dialog(wrapper).get('h2').text()).toBe('Estoque mínimo')
   })
 })
 
 describe('Entrada', () => {
   async function openEntry(wrapper: VueWrapper) {
-    await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
+    await button(wrapper.get('.enc-toolbar'), 'Entrada').trigger('click')
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Caneca branca'))
     return dialog(wrapper)
   }
@@ -387,7 +441,7 @@ describe('Entrada', () => {
   it('says why the catalog could not be read', async () => {
     use({}, http.get('*/api/v1/admin/catalog/items', () => problem(500, 'internal', 'Erro')))
     const { wrapper } = await openEstoque()
-    await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
+    await button(wrapper.get('.enc-toolbar'), 'Entrada').trigger('click')
 
     await waitFor(() => expect(dialog(wrapper).text()).toContain('O servidor não respondeu.'))
   })
@@ -395,7 +449,7 @@ describe('Entrada', () => {
   it('says so when no Estoque item matches', async () => {
     use({ catalog: [] })
     const { wrapper } = await openEstoque()
-    await button(wrapper.get('.toolbar'), 'Entrada').trigger('click')
+    await button(wrapper.get('.enc-toolbar'), 'Entrada').trigger('click')
 
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum item de Estoque encontrado.'))
   })
@@ -403,7 +457,7 @@ describe('Entrada', () => {
 
 describe('Ajustar', () => {
   async function openAdjust(wrapper: VueWrapper, text = 'Tamanho: M') {
-    await button(row(wrapper, text), 'Ajustar').trigger('click')
+    await rowAction(wrapper, text, 'Ajustar')
     return dialog(wrapper)
   }
 
@@ -525,7 +579,7 @@ describe('Movimentos', () => {
   it('names each movement as the design document does, signs the quantity and says who did it', async () => {
     const kit = use()
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Tamanho: M'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Tamanho: M', 'Movimentos')
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
     const sheet = dialog(wrapper)
 
@@ -541,7 +595,7 @@ describe('Movimentos', () => {
   it('loads the next page with "Carregar mais", and names the remaining kinds', async () => {
     const kit = use()
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Tamanho: M'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Tamanho: M', 'Movimentos')
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Carregar mais'))
     const sheet = dialog(wrapper)
 
@@ -558,7 +612,7 @@ describe('Movimentos', () => {
   it('says there are none yet', async () => {
     use({}, http.get('*/api/v1/admin/inventory/stock/:id/movements', () => HttpResponse.json({ items: [] })))
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Caneca branca', 'Movimentos')
 
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Nenhum movimento ainda.'))
   })
@@ -567,7 +621,7 @@ describe('Movimentos', () => {
     signedInAs('staff', reader)
     use()
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Caneca branca', 'Movimentos')
     await waitFor(() => expect(dialog(wrapper).text()).toContain('Usado no pedido P-0231'))
 
     await button(dialog(wrapper), 'Fechar').trigger('click')
@@ -577,7 +631,7 @@ describe('Movimentos', () => {
   it('says why the movements could not be read', async () => {
     use({}, http.get('*/api/v1/admin/inventory/stock/:id/movements', () => problem(404, 'not_found', 'Não achei')))
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Caneca branca', 'Movimentos')
 
     await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toBe('Não achei'))
     expect(button(dialog(wrapper), 'Tentar de novo').exists()).toBe(true)
@@ -593,7 +647,7 @@ describe('Movimentos', () => {
       }),
     )
     const { wrapper } = await openEstoque()
-    await button(row(wrapper, 'Caneca branca'), 'Movimentos').trigger('click')
+    await rowAction(wrapper, 'Caneca branca', 'Movimentos')
     await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('O servidor não respondeu.'))
 
     await button(dialog(wrapper), 'Tentar de novo').trigger('click')
@@ -605,7 +659,7 @@ describe('Movimentos', () => {
 
 describe('Estoque mínimo', () => {
   async function openMinimum(wrapper: VueWrapper, text: string) {
-    await button(row(wrapper, text), 'Estoque mínimo').trigger('click')
+    await rowAction(wrapper, text, 'Estoque mínimo')
     return dialog(wrapper)
   }
 
@@ -673,7 +727,7 @@ describe('Estoque mínimo', () => {
 
 describe('Repor estoque', () => {
   async function openRestock(wrapper: VueWrapper, text: string) {
-    await button(row(wrapper, text), 'Repor estoque').trigger('click')
+    await rowAction(wrapper, text, 'Repor estoque')
     await flushPromises()
     return dialog(wrapper)
   }
@@ -802,7 +856,7 @@ describe('Idempotency keys', () => {
     const { wrapper } = await openEstoque()
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      await button(row(wrapper, 'Caneca branca'), 'Repor estoque').trigger('click')
+      await rowAction(wrapper, 'Caneca branca', 'Repor estoque')
       await flushPromises()
       await button(dialog(wrapper), 'Adicionar a Compras').trigger('submit')
       await waitFor(() => expect(dialog(wrapper).get('[role=alert]').text()).toContain('Sem conexão'))
@@ -831,11 +885,24 @@ describe('Contagem', () => {
     return found
   }
 
+  it('marks the page for the workshop title size only while Contagem is shown', async () => {
+    const { wrapper } = await openCount()
+    const page = () => wrapper.get('section.estoque')
+    expect(page().classes()).toContain('is-count')
+
+    await wrapper.get('#tab-itens').trigger('click')
+    await flushPromises()
+    expect(page().classes()).not.toContain('is-count')
+  })
+
   it('is a tab for the roles that change the stock, built at workshop sizes', async () => {
     const { wrapper, count } = await openCount()
 
     expect(wrapper.findAll('[role=tab]').map((tab) => tab.text())).toEqual(['Itens', 'Contagem'])
     expect(count.classes()).toContain('enc-workshop')
+    // Only the title takes the workshop size: the page itself (tab row, toolbar) is not in the tier.
+    expect(wrapper.get('section.estoque').classes()).toContain('is-count')
+    expect(wrapper.get('section.estoque').classes()).not.toContain('enc-workshop')
     expect(count.text()).toContain('Conte o que está na prateleira. Só as diferenças viram ajustes.')
     expect(button(count, 'Salvar contagem (0 diferenças)').classes()).toContain('enc-button--primary')
     expect(count.text()).toContain('Nenhuma diferença para salvar.')

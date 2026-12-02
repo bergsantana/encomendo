@@ -110,6 +110,21 @@ p {
   gap: 12px;
 }
 
+/* Desktop: the form is a 320 px column beside the list, so its fields stack. */
+@media (min-width: 1024px) {
+  .invite {
+    max-width: none;
+    padding: var(--enc-space-4);
+    border: 1px solid var(--enc-hairline);
+    border-radius: var(--enc-radius-card);
+    background: var(--enc-surface);
+  }
+  .fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 /* Phone: one field per row, the button last and full width. */
 @media (max-width: 640px) {
   .fields {

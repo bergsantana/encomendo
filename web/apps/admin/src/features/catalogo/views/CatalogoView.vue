@@ -6,7 +6,7 @@
  * gets cost and margin, because the API sends them to no one else.
  */
 import type { Attribute, Category, Photo } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
 
@@ -127,7 +127,7 @@ function coverPhoto(photo: Photo): void {
 
 <template>
   <section class="catalogo">
-    <h1>Catálogo</h1>
+    <PageHeader title="Catálogo" />
     <CatalogTabs
       v-model="tab"
       :tabs="tabs"
@@ -287,9 +287,6 @@ function coverPhoto(photo: Photo): void {
   align-items: flex-start;
   gap: 16px;
   width: 100%;
-}
-h1 {
-  margin: 0;
 }
 p {
   margin: 0;

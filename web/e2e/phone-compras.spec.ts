@@ -236,8 +236,13 @@ test.describe('Compras and Receber itens at phone size, against the real stack',
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(`${bought.item}.*Recebida`) })).toBeVisible()
     await expectNoSideScroll(page)
-    await expectThumbSized(48, page.getByRole('button', { name: 'Mover para Em montagem' }))
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    // "Em montagem" is the normal next step or sits behind "Outros status"; either way the button is a thumb target.
+    const toAssembly = page.getByRole('button', { name: 'Mover para Em montagem', exact: true })
+    const otherStatuses = page.getByRole('button', { name: 'Outros status', exact: true })
+    await expect(toAssembly.or(otherStatuses).first()).toBeVisible()
+    if (!(await toAssembly.isVisible())) await otherStatuses.click()
+    await expectThumbSized(48, toAssembly)
+    await toAssembly.click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..').getByText('Em montagem', { exact: true })).toBeVisible()
 
     // Nothing was sent automatically: two links opened, and the browser asked WhatsApp for nothing.

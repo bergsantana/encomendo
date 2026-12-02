@@ -15,7 +15,7 @@
  * Everything shown is the API's.
  */
 import type { OrderPurchase, ProductionJobState } from '@encomendo/api'
-import { BaseButton, StatusBadge } from '@encomendo/ui'
+import { BaseButton, PageSection, StatusBadge } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -74,14 +74,12 @@ function situation(item: OrderItem): string {
 </script>
 
 <template>
-  <section
+  <PageSection
     class="items"
-    aria-labelledby="items-heading"
+    title="Itens"
+    aria-label="Itens"
   >
-    <h2 id="items-heading">
-      Itens
-    </h2>
-    <table class="enc-cards">
+    <table class="enc-cards enc-cards--rows">
       <caption class="enc-visually-hidden">
         Itens do pedido
       </caption>
@@ -116,7 +114,10 @@ function situation(item: OrderItem): string {
           v-for="item in items"
           :key="item.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <span class="name">{{ item.name }}</span>
             <span
               v-if="item.quantity > 1"
@@ -128,14 +129,20 @@ function situation(item: OrderItem): string {
               class="muted option"
             >{{ chosen.name }}: {{ chosen.label }}</span>
           </th>
-          <td data-label="Origem">
+          <td
+            class="enc-cards__meta"
+            data-label="Origem"
+          >
             {{ sourcingLabel(item.sourcingMode) }}
             <span
               v-if="item.supplier"
               class="muted supplier"
             >{{ item.supplier.name }}</span>
           </td>
-          <td data-label="Situação">
+          <td
+            class="situation enc-cards__line"
+            data-label="Situação"
+          >
             <StatusBadge
               :label="situation(item)"
               :phase="itemTone(item.status)"
@@ -174,14 +181,14 @@ function situation(item: OrderItem): string {
             </template>
           </td>
           <td
-            class="enc-number"
+            class="enc-number enc-cards__meta"
             data-label="Previsto"
           >
             {{ item.arrivedOn !== null ? `Recebido em ${formatCivilDate(item.arrivedOn)}` : formatCivilDate(item.expectedDate) }}
           </td>
           <td
             v-if="showCost"
-            class="number enc-number"
+            class="number enc-number enc-cards__meta"
             data-label="Custo"
           >
             {{ item.cost ? formatMoney(item.cost.cents, item.cost.currency) : '—' }}
@@ -232,19 +239,12 @@ function situation(item: OrderItem): string {
         </tr>
       </tbody>
     </table>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
 .items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   width: 100%;
-}
-h2 {
-  margin: 0;
-  font-size: 15px;
 }
 table {
   width: 100%;
@@ -296,10 +296,29 @@ tbody th {
   text-align: right;
 }
 
-/* Phone: the cards of enc-cards (tokens.css); the item's name is the card's title. */
+/*
+ * Phone: compact cards (enc-cards--rows, tokens.css). The item's name is the
+ * title, "Situação" is a line whose badge, pedido de compra and prazo share
+ * a row, "Origem", "Previsto" and "Custo" are inline, the buttons end the card.
+ */
 @media (max-width: 640px) {
   .number {
     text-align: left;
+  }
+  table.enc-cards--rows tbody td.situation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .stock-badge {
+    margin-left: 0;
+  }
+  .situation .purchase {
+    display: inline;
+  }
+  table.enc-cards--rows tbody td.enc-cards__actions:empty {
+    display: none;
   }
 }
 </style>

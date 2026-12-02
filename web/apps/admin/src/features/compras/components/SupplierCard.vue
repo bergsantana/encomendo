@@ -156,6 +156,7 @@ const pickedCount = computed(
 
     <div class="actions">
       <BaseButton
+        variant="quiet"
         :disabled="pickedCount === 0"
         :aria-expanded="preview !== null"
         @click="emit('togglePreview')"

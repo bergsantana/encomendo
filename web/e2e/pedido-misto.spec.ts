@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { brDate, enterStock, menuLink, placeOrderOf, seedInHouseItem, seedStockItem, seedSupplier, seedToOrderItem, updateSettings } from './m6-support'
-import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, mailpitUrl, moveOrderTo, signUp, unique, watchWhatsapp } from './support'
 
 // The "Done when" of milestone 6, against the real stack (see admin.spec.ts
 // for how to run it): one order mixes a `to_order` item, a `stock` item and an
@@ -118,7 +118,7 @@ test.describe('A mixed order against the real stack', () => {
     await page.getByRole('link', { name: order.number }).click()
     await expect(page.getByRole('row', { name: new RegExp(bought) }).getByText('Recebida', { exact: true })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(made) }).getByText('Pronto', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    await moveOrderTo(page, 'Em montagem')
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..').getByText('Em montagem', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: `Marcar como instalada: ${bought}` }).click()
     await expect(page.getByRole('row', { name: new RegExp(bought) }).getByText('Instalada', { exact: true })).toBeVisible()
@@ -129,13 +129,13 @@ test.describe('A mixed order against the real stack', () => {
 
     // Delivered: Pronto, the balance, then the handover.
     const title = page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..')
-    await page.getByRole('button', { name: 'Mover para Pronto' }).click()
+    await moveOrderTo(page, 'Pronto')
     await expect(title.getByText('Pronto', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Registrar pagamento' }).click()
     await expect(page.getByRole('dialog').getByLabel('Tipo')).toHaveValue('balance')
     await page.getByRole('dialog').getByRole('button', { name: 'Registrar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    await moveOrderTo(page, 'Entregue')
     await page.getByRole('dialog').getByLabel('Retirada na loja').check()
     await page.getByRole('dialog').getByRole('button', { name: 'Mover para Entregue' }).click()
     await expect(title.getByText('Entregue', { exact: true })).toBeVisible()

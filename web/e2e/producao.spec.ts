@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { menuLink, placeOrderOf, seedInHouseItem } from './m6-support'
-import { apiSession, createStore, mailpitUrl, signUp, unique } from './support'
+import { apiSession, createStore, mailpitUrl, moveOrderTo, signUp, unique } from './support'
 
 // Produção against the real stack (see admin.spec.ts for how to run it). An
 // owner turns Produção própria on in Configurações, names two stages and sets
@@ -123,7 +123,7 @@ test.describe('Produção against the real stack', () => {
     await expect(page.getByRole('row', { name: new RegExp(mesa) }).getByText('Corte', { exact: true })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(mesa) }).getByText('Responsável: Elisa Prado')).toBeVisible()
     // Montagem is refused while the item is not ready, and the answer says why.
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    await moveOrderTo(page, 'Em montagem')
     await expect(page.getByRole('alert').filter({ hasText: 'Nem todos os itens chegaram e foram conferidos.' })).toBeVisible()
 
     // Próxima etapa: Acabamento, and the board says so.
@@ -150,7 +150,7 @@ test.describe('Produção against the real stack', () => {
     await page.getByRole('link', { name: 'P-0001' }).click()
     const ready = page.getByRole('row', { name: new RegExp(mesa) })
     await expect(ready.getByText('Pronto', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Mover para Em montagem' }).click()
+    await moveOrderTo(page, 'Em montagem')
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' }).locator('xpath=..').getByText('Em montagem', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: `Marcar como instalado: ${mesa}` }).click()
     await expect(ready.getByText('Instalado', { exact: true })).toBeVisible()

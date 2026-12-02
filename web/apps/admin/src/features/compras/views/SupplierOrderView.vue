@@ -8,7 +8,7 @@
  * owner's) and "Desfazer envio" while nothing was received. Compras needs `purchase:write`; the API checks every
  * write again. Cost and paid price show only when the API sent them.
  */
-import { BaseButton, StatusBadge } from '@encomendo/ui'
+import { BaseButton, PageHeader, StatusBadge } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -89,13 +89,15 @@ async function done(write: Promise<boolean>): Promise<void> {
 
     <template v-else-if="detail">
       <header class="header">
-        <div class="title">
-          <h1>Pedido de compra <span class="enc-code">{{ detail.number }}</span></h1>
+        <PageHeader :title="`Pedido de compra ${detail.number}`">
+          <template #title>
+            Pedido de compra <span class="enc-code">{{ detail.number }}</span>
+          </template>
           <StatusBadge
             :label="orderStateLabel(detail.state)"
             :phase="orderStateTone(detail.state)"
           />
-        </div>
+        </PageHeader>
         <p class="supplier">
           <strong>{{ detail.supplierName }}</strong>
           <BaseButton @click="store.openChat()">
@@ -245,7 +247,6 @@ async function done(write: Promise<boolean>): Promise<void> {
   align-items: flex-start;
   gap: 16px;
 }
-h1,
 h2,
 p {
   margin: 0;
@@ -268,12 +269,6 @@ h2 {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-}
-.title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
 }
 .supplier {
   display: flex;
@@ -316,6 +311,7 @@ h2 {
   background: var(--enc-surface);
   color: var(--enc-ink);
   font-weight: 600;
+  text-decoration: none;
 }
 
 /* Phone: the actions one under the other, as wide as the screen. */

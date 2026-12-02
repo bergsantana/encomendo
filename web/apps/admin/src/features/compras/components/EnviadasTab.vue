@@ -3,7 +3,10 @@
  * EnviadasTab is Compras, "Enviadas": the store's pedidos de compra, newest
  * first, "Abertos" (sent or in transit) or "Todos". "Prazo do fornecedor" is
  * "Sem prazo" until the supplier's date is recorded, and "Recebidos" counts
- * the lines received or found defective. On the phone each is a card.
+ * the lines received or found defective. A click anywhere on a row opens its
+ * pedido de compra. On the phone each is a compact card (enc-cards--rows): the
+ * C-number and the "Situação" on the first line, the supplier on the second,
+ * then the dates and "Recebidos" inline.
  */
 import type { SupplierOrderSummary } from '@encomendo/api'
 import { BaseButton, StatusBadge } from '@encomendo/ui'
@@ -67,7 +70,7 @@ const choices = [
 
     <table
       v-if="orders.length > 0"
-      class="enc-cards"
+      class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked"
     >
       <caption class="enc-visually-hidden">
         Pedidos de compra enviados
@@ -99,30 +102,45 @@ const choices = [
           v-for="order in orders"
           :key="order.id"
         >
-          <th scope="row">
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
             <RouterLink
-              class="number-link enc-code"
+              class="number-link enc-code enc-row-link"
               :to="{ name: 'supplier-order', params: { supplierOrderId: order.id } }"
             >
               {{ order.number }}
             </RouterLink>
           </th>
-          <td data-label="Fornecedor">
+          <td
+            data-label="Fornecedor"
+            class="enc-cards__line"
+          >
             {{ order.supplierName }}
           </td>
-          <td data-label="Enviado em">
+          <td
+            data-label="Enviado em"
+            class="enc-cards__meta"
+          >
             {{ formatDate(order.sentAt, timeZone) }}
           </td>
-          <td data-label="Prazo do fornecedor">
+          <td
+            data-label="Prazo do fornecedor"
+            class="enc-cards__meta"
+          >
             {{ order.promisedDate ? formatCivilDate(order.promisedDate) : 'Sem prazo' }}
           </td>
           <td
             data-label="Recebidos"
-            class="enc-number"
+            class="enc-number enc-cards__meta"
           >
             {{ order.received }} de {{ order.total }}
           </td>
-          <td data-label="Situação">
+          <td
+            data-label="Situação"
+            class="enc-cards__aside"
+          >
             <StatusBadge
               :label="orderStateLabel(order.state)"
               :phase="orderStateTone(order.state)"
@@ -202,7 +220,7 @@ tbody th {
   font-weight: 600;
 }
 
-/* Phone: the cards of enc-cards (tokens.css); the C-number is the card's title and a 48 px target. */
+/* Phone: the compact rows of enc-cards--rows (tokens.css); the C-number is the title and a 48 px target. */
 @media (max-width: 640px) {
   .number-link {
     display: flex;

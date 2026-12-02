@@ -31,7 +31,7 @@ defineProps<{
       Nenhum pedido entregue neste período.
     </p>
     <template v-else>
-      <table class="enc-cards">
+      <table class="enc-cards enc-cards--rows">
         <caption class="enc-visually-hidden">
           Pedidos entregues no período
         </caption>
@@ -68,7 +68,10 @@ defineProps<{
             v-for="row in margins"
             :key="row.orderId"
           >
-            <th scope="row">
+            <th
+              scope="row"
+              class="enc-cards__title"
+            >
               <RouterLink
                 class="number enc-code"
                 :to="{ name: 'order', params: { orderId: row.orderId } }"
@@ -77,23 +80,26 @@ defineProps<{
               </RouterLink>{{ ' ' }}
               <span class="customer">{{ row.customerName }}</span>
             </th>
-            <td data-label="Entregue em">
+            <td
+              class="enc-cards__meta"
+              data-label="Entregue em"
+            >
               {{ formatCivilDate(row.handedOverOn) }}
             </td>
             <td
-              class="money enc-number"
+              class="money enc-number enc-cards__meta"
               data-label="Total"
             >
               {{ formatMoney(row.total.cents, row.total.currency) }}
             </td>
             <td
-              class="money enc-number"
+              class="money enc-number enc-cards__meta"
               data-label="Custo"
             >
               {{ row.cost == null ? '—' : formatMoney(row.cost.cents, row.cost.currency) }}
             </td>
             <td
-              class="money enc-number"
+              class="money enc-number enc-cards__meta"
               data-label="Margem"
             >
               {{ row.margin == null ? '—' : formatMargin(row.margin, row.total.currency) }}
@@ -184,12 +190,19 @@ tfoot th {
 }
 
 /*
- * Phone: the cards of enc-cards (tokens.css) for the rows; the period's total
- * is a card of its own, in a footer that enc-cards does not restyle.
+ * Phone: the compact rows of enc-cards--rows (tokens.css) for the orders, the number and the customer
+ * sharing the title line; the period's total is a row of its own, in a footer that enc-cards does not
+ * restyle.
  */
 @media (max-width: 640px) {
   .money {
     text-align: left;
+  }
+  tbody th {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
   }
   .number {
     display: flex;
@@ -201,16 +214,23 @@ tfoot th {
   }
   table.enc-cards tfoot tr {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
     padding: 12px;
     border: 1px solid var(--enc-hairline);
     border-radius: var(--enc-radius-card);
     background: var(--enc-surface);
   }
-  table.enc-cards tfoot td,
   table.enc-cards tfoot th {
     display: block;
+    flex: 0 0 100%;
+    padding: 0;
+    border: 0;
+  }
+  table.enc-cards tfoot td {
+    display: inline-flex;
+    gap: 4px;
     padding: 0;
     border: 0;
   }
@@ -219,7 +239,6 @@ tfoot th {
   }
   table.enc-cards tfoot td[data-label]::before {
     content: attr(data-label);
-    display: block;
     color: var(--enc-ink-secondary);
     font-size: 12px;
     font-weight: 400;

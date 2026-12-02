@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /**
  * OrderHistory is "Histórico": what happened to the order, newest first, as
- * "{quem} {o quê}" with its date and time ("Ana moveu para Em montagem").
+ * "{quem} {o quê}" with its date and time ("Ana moveu para Em montagem"). It
+ * starts closed behind its own title, which is the button that opens it: the
+ * screen is about what to do next, and the log is for when someone asks.
  */
 import type { HistoryEntry, Order } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
+import { ref, useId } from 'vue'
 
 import { historyText } from '../historyText'
 
@@ -21,6 +24,9 @@ const emit = defineEmits<{
   more: []
 }>()
 
+const expanded = ref(false)
+const bodyId = useId()
+
 function when(instant: string, timeZone: string | undefined): string {
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone }).format(new Date(instant))
 }
@@ -29,42 +35,57 @@ function when(instant: string, timeZone: string | undefined): string {
 <template>
   <section
     class="history"
-    aria-labelledby="history-heading"
+    aria-label="Histórico"
   >
-    <h2 id="history-heading">
-      Histórico
-    </h2>
-    <p
-      v-if="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
-    <ol v-if="entries.length > 0">
-      <li
-        v-for="(entry, index) in entries"
-        :key="`${entry.at}-${index}`"
+    <!-- The heading holds the button, so the title keeps its place in the page outline. -->
+    <h2 class="title">
+      <button
+        type="button"
+        class="toggle"
+        :aria-expanded="expanded"
+        :aria-controls="bodyId"
+        @click="expanded = !expanded"
       >
-        <span>{{ historyText(entry, items) }}</span>
-        <time
-          class="muted"
-          :datetime="entry.at"
-        >{{ when(entry.at, timeZone) }}</time>
-      </li>
-    </ol>
-    <p
-      v-else-if="loading"
-      class="muted"
+        Histórico
+      </button>
+    </h2>
+    <div
+      v-if="expanded"
+      :id="bodyId"
+      class="body"
     >
-      Carregando o histórico…
-    </p>
-    <BaseButton
-      v-if="hasMore"
-      :disabled="loading"
-      @click="emit('more')"
-    >
-      Carregar mais
-    </BaseButton>
+      <p
+        v-if="error"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+      <ol v-if="entries.length > 0">
+        <li
+          v-for="(entry, index) in entries"
+          :key="`${entry.at}-${index}`"
+        >
+          <span>{{ historyText(entry, items) }}</span>
+          <time
+            class="muted"
+            :datetime="entry.at"
+          >{{ when(entry.at, timeZone) }}</time>
+        </li>
+      </ol>
+      <p
+        v-else-if="loading"
+        class="muted"
+      >
+        Carregando o histórico…
+      </p>
+      <BaseButton
+        v-if="hasMore"
+        :disabled="loading"
+        @click="emit('more')"
+      >
+        Carregar mais
+      </BaseButton>
+    </div>
   </section>
 </template>
 
@@ -72,15 +93,52 @@ function when(instant: string, timeZone: string | undefined): string {
 .history {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  gap: var(--enc-space-3);
+  min-width: 0;
 }
-h2,
+.title {
+  margin: 0;
+  font-size: var(--enc-text-section, 16px);
+  font-weight: 600;
+}
+/* The title is a disclosure button that looks like the other section titles, with a chevron to say it opens. */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--enc-space-2);
+  min-height: var(--enc-control-height, 32px);
+  padding: 0 var(--enc-space-2);
+  margin-left: calc(var(--enc-space-2) * -1);
+  border: 1px solid transparent;
+  border-radius: var(--enc-radius-card);
+  background: transparent;
+  color: var(--enc-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--enc-duration, 120ms) var(--enc-ease, ease-out);
+}
+.toggle::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(45deg) translateY(-2px);
+}
+.toggle[aria-expanded='true']::after {
+  transform: rotate(-135deg);
+}
+.toggle:hover {
+  background: var(--enc-hover);
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--enc-space-2);
+}
 p {
   margin: 0;
-}
-h2 {
-  font-size: 15px;
 }
 ol {
   display: flex;
@@ -94,8 +152,8 @@ li {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 2px 16px;
-  padding: 6px 0;
+  gap: 2px var(--enc-space-4);
+  padding: var(--enc-space-2) 0;
   border-bottom: 1px solid var(--enc-hairline);
 }
 .muted {
@@ -107,7 +165,7 @@ li {
 }
 
 @media (max-width: 640px) {
-  .history {
+  .body {
     align-items: stretch;
   }
   li {
