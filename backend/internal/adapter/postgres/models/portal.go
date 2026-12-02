@@ -27,18 +27,30 @@ type Storefront struct {
 	PixReceiver       *string    `gorm:"column:pix_receiver"`
 	PublishedAt       *time.Time `gorm:"column:published_at"`
 	Version           int        `gorm:"column:version"`
+	// The style and the hero (0026). Every column is NULL when unset: the
+	// CHECKs refuse an empty title or text, so '' is never written.
+	PresentationKey *string `gorm:"column:presentation_key"`
+	HeroTitle       *string `gorm:"column:hero_title"`
+	HeroText        *string `gorm:"column:hero_text"`
+	HeroCTA         *string `gorm:"column:hero_cta"`
+	CoverFocalX     *int16  `gorm:"column:cover_focal_x"`
+	CoverFocalY     *int16  `gorm:"column:cover_focal_y"`
 }
 
 // TableName returns storefronts.
 func (Storefront) TableName() string { return "storefronts" }
 
 // StorefrontUpdate returns the columns a save may change, which are the
-// ones 0020 grants, and the next version.
+// ones 0020 and 0026 grant, and the next version. It is a map, not a
+// struct, so a style, a hero field or a focal point cleared to NULL is
+// written: Updates(struct) would skip it.
 func StorefrontUpdate(m Storefront, version int) map[string]any {
 	return map[string]any{
 		"colour": m.Colour, "logo_key": nilable(m.LogoKey), "cover_key": nilable(m.CoverKey), "sections": m.Sections,
 		"filter_attribute_id": nilable(m.FilterAttributeID), "info": m.Info, "pix_kind": nilable(m.PixKind),
 		"pix_value": nilable(m.PixValue), "pix_receiver": nilable(m.PixReceiver), "published_at": nilable(m.PublishedAt),
+		"presentation_key": nilable(m.PresentationKey), "hero_title": nilable(m.HeroTitle), "hero_text": nilable(m.HeroText),
+		"hero_cta": nilable(m.HeroCTA), "cover_focal_x": nilable(m.CoverFocalX), "cover_focal_y": nilable(m.CoverFocalY),
 		"version": version,
 	}
 }
@@ -97,6 +109,15 @@ func StorefrontFromDomain(s *portal.Storefront) (Storefront, error) {
 		at = at.UTC()
 		m.PublishedAt = &at
 	}
+	// The stored key, not the effective one: a retired style survives a save
+	// (ADR 0036, reading is lenient).
+	m.PresentationKey = optString(string(s.StoredPresentation()))
+	h := s.Hero()
+	m.HeroTitle, m.HeroText, m.HeroCTA = optString(h.Title), optString(h.Text), optString(string(h.CTA))
+	if h.Focal != nil {
+		x, y := int16(h.Focal.X), int16(h.Focal.Y) //nolint:gosec // G115: the domain keeps both axes within 0 to 100
+		m.CoverFocalX, m.CoverFocalY = &x, &y
+	}
 	return m, nil
 }
 
@@ -135,6 +156,12 @@ func (m Storefront) ToRecord(niche *string) (portal.StorefrontRecord, error) {
 	}
 	if m.PublishedAt != nil {
 		r.PublishedAt = m.PublishedAt.UTC()
+	}
+	r.Presentation = portal.PresentationKey(deref(m.PresentationKey))
+	r.Hero = portal.Hero{Title: deref(m.HeroTitle), Text: deref(m.HeroText), CTA: portal.CTATarget(deref(m.HeroCTA))}
+	// The columns hold both axes or neither (storefronts_cover_focal_pair).
+	if m.CoverFocalX != nil && m.CoverFocalY != nil {
+		r.Hero.Focal = &portal.FocalPoint{X: int(*m.CoverFocalX), Y: int(*m.CoverFocalY)}
 	}
 	return r, nil
 }

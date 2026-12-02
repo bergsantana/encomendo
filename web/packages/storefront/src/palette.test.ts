@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { brandStyle, contrastWithWhite, paletteColours, paletteHex, paletteNames } from './palette'
+import { brandStyle, contrastWithWhite, paletteColours, paletteHex, paletteHexFor, paletteNames } from './palette'
 
 function rgb(hex: string): number[] {
   return [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16))
@@ -40,5 +40,14 @@ describe('the palette', () => {
 
   it('gives the root the brand colour for the main button and the header', () => {
     expect(brandStyle('vinho')).toEqual({ '--enc-primary': '#7A1F34', '--enc-brand': '#7A1F34' })
+  })
+
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty', 'rosa', ''])('reads the server string %j as graphite, never from the prototype', (colour) => {
+    expect(paletteHexFor(colour)).toBe(paletteHex.grafite)
+    expect(brandStyle(colour as never)).toEqual({ '--enc-primary': paletteHex.grafite, '--enc-brand': paletteHex.grafite })
+  })
+
+  it.each(paletteColours)('reads %s as its own hex', (colour) => {
+    expect(paletteHexFor(colour)).toBe(paletteHex[colour])
   })
 })

@@ -46,6 +46,38 @@ type Storefront struct {
 	PublishedAt       *time.Time          `json:"publishedAt,omitempty"`
 	Address           string              `json:"address"`
 	Version           int                 `json:"version"`
+	// PresentationKey is the effective style, absent for Padrão. Hero is the
+	// stored one, absent when empty (ADR 0036).
+	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`
+	Hero            *StoreHero             `json:"hero,omitempty"`
+}
+
+// FocalPoint is the CoverFocalPoint schema: percent of each axis, 0 to 100.
+type FocalPoint struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// StoreHero is the StoreHero schema: the "Capa" text over the cover photo.
+// An absent title, text or cta means the store's default or no button.
+type StoreHero struct {
+	Title      string           `json:"title,omitempty"`
+	Text       string           `json:"text,omitempty"`
+	CTA        portal.CTATarget `json:"cta,omitempty"`
+	FocalPoint *FocalPoint      `json:"focalPoint,omitempty"`
+}
+
+// newStoreHero maps a stored hero; the zero Hero is nil, so the key is left
+// out.
+func newStoreHero(h portal.Hero) *StoreHero {
+	if h.Title == "" && h.Text == "" && h.CTA == "" && h.Focal == nil {
+		return nil
+	}
+	out := &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA}
+	if h.Focal != nil {
+		out.FocalPoint = &FocalPoint{X: h.Focal.X, Y: h.Focal.Y}
+	}
+	return out
 }
 
 // NewStorefront maps the builder's view; the address is built on the
@@ -55,6 +87,7 @@ func (u StoreOrigins) NewStorefront(v apportal.StorefrontView) Storefront {
 		Template: StorefrontTemplate{Key: v.Template.Key, Name: v.Template.Name}, Colour: v.Colour,
 		Logo: newAdminPhoto(v.Logo), Cover: newAdminPhoto(v.Cover), Sections: newStoreSections(v.Sections),
 		Info: newStoreInfo(v.Info), Published: v.Published, Address: u.Origin(v.Slug), Version: v.Version,
+		PresentationKey: v.Presentation, Hero: newStoreHero(v.Hero),
 	}
 	if !v.Filter.IsZero() {
 		out.FilterAttributeID = &v.Filter
@@ -83,6 +116,14 @@ type Template struct {
 	Categories        []string           `json:"categories"`
 	Field             *TemplateField     `json:"field,omitempty"`
 	SuggestedWorkflow *StatusWorkflowRef `json:"suggestedWorkflow,omitempty"`
+	// Presentations are the page styles of the template, without Padrão.
+	Presentations []TemplatePresentation `json:"presentations,omitempty"`
+}
+
+// TemplatePresentation is the TemplatePresentation schema.
+type TemplatePresentation struct {
+	Key  portal.PresentationKey `json:"key"`
+	Name string                 `json:"name"`
 }
 
 func newWorkflowRef(w *apportal.WorkflowRefView) *StatusWorkflowRef {
@@ -105,6 +146,9 @@ func NewTemplate(t apportal.TemplateView) Template {
 	if t.Field != nil {
 		out.Field = &TemplateField{Name: t.Field.Name, Values: append([]string{}, t.Field.Values...)}
 	}
+	for _, p := range t.Presentations {
+		out.Presentations = append(out.Presentations, TemplatePresentation{Key: p.Key, Name: p.Name})
+	}
 	return out
 }
 
@@ -115,11 +159,15 @@ func NewTemplateList(in []apportal.TemplateView) List[Template] { return NewList
 type TemplateApplied struct {
 	Storefront        Storefront         `json:"storefront"`
 	SuggestedWorkflow *StatusWorkflowRef `json:"suggestedWorkflow,omitempty"`
+	PresentationReset bool               `json:"presentationReset,omitempty"`
 }
 
 // NewTemplateApplied maps the answer of "Usar este modelo".
 func (u StoreOrigins) NewTemplateApplied(v apportal.TemplateApplied) TemplateApplied {
-	return TemplateApplied{Storefront: u.NewStorefront(v.Storefront), SuggestedWorkflow: newWorkflowRef(v.SuggestedWorkflow)}
+	return TemplateApplied{
+		Storefront: u.NewStorefront(v.Storefront), SuggestedWorkflow: newWorkflowRef(v.SuggestedWorkflow),
+		PresentationReset: v.PresentationReset,
+	}
 }
 
 // NewPortalUpload maps the signed upload of a logo or cover.
@@ -152,11 +200,37 @@ func (r UseTemplateRequest) Input() (apportal.UseTemplateInput, error) {
 	return in, f.err()
 }
 
-// PortalLookRequest is PUT /admin/portal/look.
+// PortalLookRequest is PUT /admin/portal/look. PresentationKey and Hero are
+// tri-state: a key that is absent keeps the stored value, null clears it, a
+// value sets it (ADR 0036, How it is saved). They stay raw so a value of the
+// wrong type is a field error and the hero decodes strictly.
 type PortalLookRequest struct {
-	Colour  *string `json:"colour"`
-	Version *int    `json:"version"`
+	Colour          *string                   `json:"colour"`
+	PresentationKey Optional[json.RawMessage] `json:"presentationKey"`
+	Hero            Optional[json.RawMessage] `json:"hero"`
+	Version         *int                      `json:"version"`
 }
+
+// HeroRequest is the StoreHero schema as a request. The text rules, the
+// button's targets and the focal range are the domain's.
+type HeroRequest struct {
+	Title      string             `json:"title"`
+	Text       string             `json:"text"`
+	CTA        string             `json:"cta"`
+	FocalPoint *FocalPointRequest `json:"focalPoint"`
+}
+
+// FocalPointRequest is the CoverFocalPoint schema as a request: both axes
+// are required.
+type FocalPointRequest struct {
+	X *int `json:"x"`
+	Y *int `json:"y"`
+}
+
+const (
+	msgPresentationShape = "Escolha um estilo da lista."
+	msgHeroShape         = "Informe a capa com título, texto, botão e ponto da foto."
+)
 
 // Input returns the use case's input, or a ValidationError.
 func (r PortalLookRequest) Input() (apportal.LookInput, error) {
@@ -170,7 +244,60 @@ func (r PortalLookRequest) Input() (apportal.LookInput, error) {
 		}
 		in.Colour = c
 	}
+	in.Presentation = r.presentation(&f)
+	in.Hero = r.hero(&f)
 	return in, f.err()
+}
+
+// presentation returns the style to set: nil when the key is absent, a
+// pointer to Padrão (the empty key) for null or an empty string.
+func (r PortalLookRequest) presentation(f *fields) *portal.PresentationKey {
+	if !r.PresentationKey.Set {
+		return nil
+	}
+	var key portal.PresentationKey
+	if !r.PresentationKey.Null {
+		var s string
+		if err := json.Unmarshal(r.PresentationKey.Value, &s); err != nil {
+			f.add("presentationKey", msgPresentationShape)
+			return nil
+		}
+		parsed, err := portal.ParsePresentationKey(s)
+		if err != nil {
+			f.add("presentationKey", msgPresentationShape)
+			return nil
+		}
+		key = parsed
+	}
+	return &key
+}
+
+// hero returns the hero to set: nil when the key is absent, a pointer to the
+// zero Hero for null.
+func (r PortalLookRequest) hero(f *fields) *portal.Hero {
+	if !r.Hero.Set {
+		return nil
+	}
+	var out portal.Hero
+	if r.Hero.Null {
+		return &out
+	}
+	var h HeroRequest
+	dec := json.NewDecoder(bytes.NewReader(r.Hero.Value))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&h); err != nil {
+		f.add("hero", msgHeroShape)
+		return nil
+	}
+	out = portal.Hero{Title: h.Title, Text: h.Text, CTA: portal.CTATarget(h.CTA)}
+	if p := h.FocalPoint; p != nil {
+		if p.X == nil || p.Y == nil {
+			f.add("hero.focalPoint", "Informe os dois valores do ponto da foto.")
+			return nil
+		}
+		out.Focal = &portal.FocalPoint{X: *p.X, Y: *p.Y}
+	}
+	return &out
 }
 
 // StoreSectionsRequest is the StoreSections schema as a request: every

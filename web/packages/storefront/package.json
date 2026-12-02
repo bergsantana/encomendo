@@ -12,6 +12,9 @@
   "dependencies": {
     "@encomendo/api": "workspace:*",
     "@encomendo/ui": "workspace:*",
+    "@fontsource/barlow-condensed": "catalog:",
+    "@fontsource/libre-baskerville": "catalog:",
+    "@fontsource/saira-condensed": "catalog:",
     "@tabler/icons-vue": "catalog:"
   },
   "peerDependencies": {

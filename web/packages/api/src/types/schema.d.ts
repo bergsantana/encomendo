@@ -2396,7 +2396,10 @@ export interface paths {
          * @description Public; the store comes from the Host (see "Store page and client
          *     accounts"). Answers for a published and an unpublished store: an
          *     unpublished one has `published: false` and only `name`, `words`,
-         *     `colour`, the photos and `whatsappUrl` ("Loja em preparação").
+         *     `colour`, the photos and `whatsappUrl` ("Loja em preparação"), plus
+         *     `presentationKey` when the store has a style ("Estilo da página").
+         *     The hero ("Capa") is only on a published page with a style. A page
+         *     on the Padrão layout has neither field.
          *     Cached for 5 minutes and dropped by every Página da loja save.
          */
         get: operations["getStorePage"];
@@ -2867,7 +2870,10 @@ export interface paths {
          *     missing, by name ignoring case. Nothing is renamed or removed (ADR
          *     0033). The filter becomes that field when none was set. The status
          *     list is only suggested: `suggestedWorkflow` when it differs from the
-         *     store's.
+         *     store's. The page's style ("Estilo da página") stays only when the
+         *     new Modelo is one of its parents; otherwise it returns to Padrão in
+         *     the same versioned save and the answer has `presentationReset: true`.
+         *     The saved hero is kept, not shown (ADR 0036).
          */
         put: operations["useTemplate"];
         post?: never;
@@ -2886,8 +2892,19 @@ export interface paths {
         };
         get?: never;
         /**
-         * "Cor da loja".
-         * @description Needs `portal:write`. The logo and cover go through `requestPortalPhotoUpload` and `setPortalPhoto`.
+         * "Cor da loja", "Estilo da página" and "Capa".
+         * @description Needs `portal:write`. The logo and cover go through
+         *     `requestPortalPhotoUpload` and `setPortalPhoto`.
+         *
+         *     `presentationKey` and `hero` are optional: absent keeps the stored
+         *     value, `null` clears it (an empty `presentationKey` string clears it
+         *     too), a value sets it. A client that sends neither changes nothing
+         *     but the colour. The save is visual only: it never seeds words,
+         *     categories, fields or a status list and never touches the catalog,
+         *     an order or a price. A style of another Modelo is refused with `400
+         *     invalid` on `presentationKey`; a hero that breaks a limit with `400
+         *     invalid` on `hero.title`, `hero.text`, `hero.cta` or
+         *     `hero.focalPoint` (ADR 0036).
          */
         put: operations["saveStorefrontLook"];
         post?: never;
@@ -2988,7 +3005,7 @@ export interface paths {
         get?: never;
         /**
          * Confirm an uploaded logo or cover, or remove it (`key` null).
-         * @description Needs `portal:write`. The photo it replaces is deleted. A key that was not uploaded is `400 photo_not_uploaded`; a file that is not a photo, `400 photo_invalid`.
+         * @description Needs `portal:write`. The photo it replaces is deleted. A key that was not uploaded is `400 photo_not_uploaded`; a file that is not a photo, `400 photo_invalid`. A new or removed cover clears the hero's focal point; the same cover again keeps it (ADR 0036).
          */
         put: operations["setPortalPhoto"];
         post?: never;
@@ -5467,6 +5484,10 @@ export interface components {
              * @description "Falar com a loja": a `wa.me` link with "Olá! Vim pela página da loja.". Absent when the store has no WhatsApp number.
              */
             whatsappUrl?: string;
+            /** @description The page's style. Absent on the Padrão layout. Present while the page is unpublished too, unlike `hero`. */
+            presentationKey?: components["schemas"]["PresentationKey"];
+            /** @description Absent while unpublished or on the Padrão layout; a button whose destination is off is left out. */
+            hero?: components["schemas"]["StoreHero"];
         };
         StoreChoice: {
             id: components["schemas"]["Uuid"];
@@ -5774,6 +5795,56 @@ export interface components {
                 values: string[];
             };
             suggestedWorkflow?: components["schemas"]["StatusWorkflowRef"];
+            /** @description The page styles of this Modelo in display order, without Padrão, which every Modelo has and the screen lists first. Absent for a Modelo with no styles. */
+            presentations?: components["schemas"]["TemplatePresentation"][];
+        };
+        /** @description One "Estilo da página" of a Modelo. */
+        TemplatePresentation: {
+            key: components["schemas"]["PresentationKey"];
+            /** @example Clássica */
+            name: string;
+        };
+        /**
+         * @description A store page style. The launch keys are `motos_cruiser_1` ("Custom"),
+         *     `motos_cruiser_2` ("Clássica") and `motos_sport` ("Esportiva"), all
+         *     of the `motos` Modelo. A key is checked against the Modelo in use
+         *     when it is saved; no key means Padrão.
+         * @example motos_sport
+         */
+        PresentationKey: string;
+        /** @description The point of the cover photo that stays in view when the page crops it, in percent of each axis. */
+        CoverFocalPoint: {
+            x: number;
+            y: number;
+        };
+        /**
+         * @description Where the hero button leads. Its label is fixed per target, so the owner picks only the target.
+         * @enum {string}
+         */
+        HeroCta: "kits" | "build" | "fit";
+        /**
+         * @description The "Capa" over the cover photo. Plain text. An empty or absent
+         *     `title` shows the store's name, `text` the store's description and
+         *     `cta` no button; an absent `focalPoint` is the centre.
+         */
+        StoreHero: {
+            title?: string;
+            text?: string;
+            cta?: components["schemas"]["HeroCta"];
+            focalPoint?: components["schemas"]["CoverFocalPoint"];
+        };
+        /**
+         * @description The hero as the owner sends it. Looser than `StoreHero`, which is what
+         *     the server stores and returns: an empty or blank `title` or `text`
+         *     means the store's own name or description, and an empty `cta` means no
+         *     button. Lengths are counted in characters after trimming.
+         */
+        StoreHeroRequest: {
+            title?: string;
+            text?: string;
+            /** @enum {string} */
+            cta?: "" | "kits" | "build" | "fit";
+            focalPoint?: components["schemas"]["CoverFocalPoint"];
         };
         TemplateList: {
             items: components["schemas"]["Template"][];
@@ -5800,11 +5871,17 @@ export interface components {
              */
             address: string;
             version: number;
+            /** @description The style the page is shown with. Absent for Padrão, and for a stored key the Modelo no longer fits. */
+            presentationKey?: components["schemas"]["PresentationKey"];
+            /** @description The stored hero, shown to the owner even on Padrão. Absent when empty. */
+            hero?: components["schemas"]["StoreHero"];
         };
         TemplateApplied: {
             storefront: components["schemas"]["Storefront"];
             /** @description Present when the template suggests a list other than the store's. */
             suggestedWorkflow?: components["schemas"]["StatusWorkflowRef"];
+            /** @description Present and true when the page had a style and the change of Modelo returned it to Padrão. The saved hero is kept. */
+            presentationReset?: boolean;
         };
         UseTemplateRequest: {
             key: string;
@@ -5812,6 +5889,10 @@ export interface components {
         };
         PortalLookRequest: {
             colour: components["schemas"]["PaletteColour"];
+            /** @description Absent keeps the stored style. `null` or an empty string clears it to Padrão. */
+            presentationKey?: components["schemas"]["PresentationKey"] | string | null;
+            /** @description Absent keeps the stored hero. `null` clears it. */
+            hero?: components["schemas"]["StoreHeroRequest"] | null;
             version: number;
         };
         PortalSectionsRequest: {

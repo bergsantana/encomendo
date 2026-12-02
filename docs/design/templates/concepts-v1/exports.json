@@ -1,0 +1,68 @@
+[
+  {
+    "key": "cruiser-1-desktop",
+    "status": "exported",
+    "source": {
+      "width": 1536,
+      "height": 1024
+    },
+    "output": "cruiser-1-desktop.png",
+    "width": 1440,
+    "height": 960
+  },
+  {
+    "key": "cruiser-1-mobile",
+    "status": "exported",
+    "source": {
+      "width": 852,
+      "height": 1846
+    },
+    "output": "cruiser-1-mobile.png",
+    "width": 390,
+    "height": 844
+  },
+  {
+    "key": "cruiser-2-desktop",
+    "status": "exported",
+    "source": {
+      "width": 1536,
+      "height": 1024
+    },
+    "output": "cruiser-2-desktop.png",
+    "width": 1440,
+    "height": 960
+  },
+  {
+    "key": "cruiser-2-mobile",
+    "status": "exported",
+    "source": {
+      "width": 852,
+      "height": 1846
+    },
+    "output": "cruiser-2-mobile.png",
+    "width": 390,
+    "height": 844
+  },
+  {
+    "key": "sport-desktop",
+    "status": "exported",
+    "source": {
+      "width": 1536,
+      "height": 1024
+    },
+    "output": "sport-desktop.png",
+    "width": 1440,
+    "height": 960
+  },
+  {
+    "key": "sport-mobile",
+    "status": "exported",
+    "source": {
+      "width": 852,
+      "height": 1846
+    },
+    "output": "sport-mobile.png",
+    "width": 390,
+    "height": 844
+  }
+]

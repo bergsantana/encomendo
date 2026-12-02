@@ -7,8 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { button, group, problem } from '../catalogo/testkit'
-import { type Backend, motoField, motoWords, page, serve } from './testkit'
+import { type Backend, motoField, motos, motoWords, motosPage, page, serve } from './testkit'
 import { waitFor } from '../../testing/waits'
+import PortalPreview from './components/PortalPreview.vue'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -90,7 +91,7 @@ describe('the top of the page', () => {
     const { wrapper } = await openPortal()
 
     expect(wrapper.get('h1').text()).toBe('Página da loja')
-    expect(wrapper.text()).toContain('Fora do ar')
+    expect(wrapper.text()).toContain('Em preparação')
     expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento'])
     expect(button(wrapper, 'Publicar').exists()).toBe(true)
   })
@@ -127,7 +128,7 @@ describe('the top of the page', () => {
     expect(open.attributes('href')).toBe('https://altarpm.encomendo.com.br')
     expect(open.attributes('target')).toBe('_blank')
     expect(open.attributes('rel')).toBe('noopener')
-    expect(wrapper.text()).toContain('Publicada')
+    expect(wrapper.text()).toContain('No ar')
     expect(button(wrapper, 'Tirar do ar').exists()).toBe(true)
   })
 
@@ -218,7 +219,7 @@ describe('Modelo', () => {
     await button(dialog(wrapper), 'Usar modelo').trigger('click')
     await flushPromises()
 
-    expect(alerts(wrapper).join(' ')).toContain('Outra pessoa alterou a página da loja. Recarregue para ver a versão atual.')
+    expect(alerts(wrapper).join(' ')).toContain('Outra pessoa alterou esta página. Recarregue para ver a versão atual.')
     await button(wrapper, 'Recarregar').trigger('click')
     await flushPromises()
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
@@ -586,10 +587,10 @@ describe('Publicar and Tirar do ar', () => {
     await button(dialog(wrapper), 'Voltar').trigger('click')
 
     expect(seen.writes).toEqual([])
-    expect(wrapper.text()).toContain('Fora do ar')
+    expect(wrapper.text()).toContain('Em preparação')
   })
 
-  it('publishes and shows the page as Publicada', async () => {
+  it('publishes and shows the page as No ar', async () => {
     const { seen } = use()
     const { wrapper } = await openPortal()
 
@@ -599,7 +600,7 @@ describe('Publicar and Tirar do ar', () => {
 
     expect(seen.writes[0]).toEqual({ name: 'publish', body: { version: 1 } })
     expect(wrapper.text()).toContain('Página publicada.')
-    expect(wrapper.text()).toContain('Publicada')
+    expect(wrapper.text()).toContain('No ar')
     expect(button(wrapper, 'Tirar do ar').exists()).toBe(true)
   })
 
@@ -613,7 +614,7 @@ describe('Publicar and Tirar do ar', () => {
 
     expect(alerts(wrapper).join(' ')).toContain('Marque ao menos um item ou kit No portal antes de publicar.')
     expect(link(wrapper, 'Ir para Catálogo').attributes('href')).toBe('/catalogo')
-    expect(wrapper.text()).toContain('Fora do ar')
+    expect(wrapper.text()).toContain('Em preparação')
     expect(wrapper.text()).not.toContain('Página publicada.')
   })
 
@@ -629,7 +630,7 @@ describe('Publicar and Tirar do ar', () => {
 
     expect(seen.writes[0]).toEqual({ name: 'unpublish', body: { version: 1 } })
     expect(wrapper.text()).toContain('Página fora do ar.')
-    expect(wrapper.text()).toContain('Fora do ar')
+    expect(wrapper.text()).toContain('Em preparação')
   })
 
   it('says another person saved first, with Recarregar', async () => {
@@ -640,7 +641,7 @@ describe('Publicar and Tirar do ar', () => {
     await button(dialog(wrapper), 'Publicar').trigger('click')
     await flushPromises()
 
-    expect(alerts(wrapper).join(' ')).toContain('Outra pessoa alterou a página da loja. Recarregue para ver a versão atual.')
+    expect(alerts(wrapper).join(' ')).toContain('Outra pessoa alterou esta página. Recarregue para ver a versão atual.')
     expect(button(wrapper, 'Recarregar').exists()).toBe(true)
   })
 
@@ -657,15 +658,30 @@ describe('Publicar and Tirar do ar', () => {
 })
 
 describe('the preview', () => {
-  it('shows the published catalog at phone width, with no photo from the store host', async () => {
+  it('draws the Padrão home at phone width, with no photo from the store host', async () => {
     use()
     const { wrapper } = await openPortal()
 
     const preview = previewOf(wrapper)
     expect(preview.text()).toContain('Alta RPM')
-    expect(preview.text()).toContain('Kit Scrambler')
-    expect(preview.text()).toContain('Guidão baixo')
+    expect(preview.text()).toContain('Kits prontos')
+    expect(preview.text()).toContain('Monte o seu')
     expect(preview.findAll('img').map((img) => img.attributes('src'))).not.toContain('/api/v1/store/photos/p2')
+  })
+
+  it('draws the drafted style with the published catalog and an empty order, before saving', async () => {
+    use({ page: motosPage({ presentationKey: undefined, hero: undefined }), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+    expect(previewOf(wrapper).find('[data-presentation]').exists()).toBe(false)
+    await tab(wrapper, 'Aparência')
+
+    await field(wrapper, 'Custom').setValue(true)
+    await flushPromises()
+
+    const preview = previewOf(wrapper)
+    expect(preview.get('[data-presentation]').attributes('data-presentation')).toBe('motos_cruiser_1')
+    expect(preview.text()).toContain('Guidão baixo')
+    expect(preview.text()).toContain('Seu pedido está vazio')
   })
 
   it('opens full screen from "Ver prévia" and closes with Fechar', async () => {
@@ -673,7 +689,7 @@ describe('the preview', () => {
     const { wrapper } = await openPortal()
 
     await button(wrapper, 'Ver prévia').trigger('click')
-    expect(dialog(wrapper).text()).toContain('Kit Scrambler')
+    expect(dialog(wrapper).text()).toContain('Monte o seu')
     await button(dialog(wrapper), 'Fechar').trigger('click')
 
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -686,5 +702,143 @@ describe('the preview', () => {
 
     await tab(wrapper, 'Pagamento')
     expect(field(wrapper, 'Chave').element).toBeInstanceOf(HTMLInputElement)
+  })
+})
+
+describe('the workspace', () => {
+  const frames = (wrapper: VueWrapper) => wrapper.findAllComponents(PortalPreview).map((preview) => preview.props('device'))
+
+  it('shows no device choice below 1360 px and draws the preview as a phone', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.find('[role=group][aria-label="Tamanho da prévia"]').exists()).toBe(false)
+    expect(frames(wrapper)).toEqual(['phone'])
+    await button(wrapper, 'Ver prévia').trigger('click')
+    expect(frames(wrapper)).toEqual(['phone', 'phone'])
+  })
+
+  it('names the style in use and keeps it apart from the live state', async () => {
+    use({ page: motosPage({ published: true }), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.text()).toContain('Estilo da página: Clássica')
+    expect(wrapper.text()).toContain('No ar')
+  })
+
+  it('says Alterações não salvas for an edited field, still No ar, and Página da loja salva. after saving', async () => {
+    use({ page: page({ published: true }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Informações')
+
+    await field(wrapper, 'Horário').setValue('Seg a sex')
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    expect(wrapper.text()).toContain('No ar')
+
+    await button(wrapper, 'Salvar').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.save-state').text()).toBe('Página da loja salva.')
+    expect(wrapper.findAll('[role=status]').filter((status) => status.text() === 'Página da loja salva.')).toHaveLength(1)
+  })
+
+  it('opens the preview as a sheet and keeps an unsaved Título da capa and the group when it closes, giving focus back to "Ver prévia"', async () => {
+    use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Aparência')
+    await field(wrapper, 'Título da capa').setValue('Peças para a sua moto')
+    const open = button(wrapper, 'Ver prévia')
+    ;(open.element as HTMLElement).focus()
+
+    await open.trigger('click')
+    const sheet = dialog(wrapper)
+    expect(sheet.attributes('aria-labelledby')).toBeTruthy()
+    expect(sheet.text()).toContain('Prévia da página')
+    await button(sheet, 'Fechar').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Aparência')
+    expect((field(wrapper, 'Título da capa').element as HTMLInputElement).value).toBe('Peças para a sua moto')
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    expect(document.activeElement).toBe(open.element)
+  })
+
+  it('lays the groups out as a horizontal list below 1360 px', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.get('[role=tablist]').attributes('aria-orientation')).toBe('horizontal')
+  })
+
+  describe('at 1360 px and up', () => {
+    /** stubWidth fakes `matchMedia` and returns the function that moves the window across 1360 px. */
+    const stubWidth = (initial: boolean) => {
+      let matches = initial
+      const listeners = new Set<(event: MediaQueryListEvent) => void>()
+      window.matchMedia = ((query: string) => ({
+        get matches() {
+          return matches
+        },
+        media: query,
+        addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+      })) as unknown as typeof window.matchMedia
+      return (next: boolean) => {
+        matches = next
+        for (const listener of listeners) listener({ matches: next } as MediaQueryListEvent)
+      }
+    }
+    afterEach(() => {
+      // @ts-expect-error jsdom has no matchMedia; remove the stub so other tests see none.
+      delete window.matchMedia
+    })
+
+    it('makes the groups a vertical rail moved with ArrowDown and ArrowUp', async () => {
+      stubWidth(true)
+      use()
+      const { wrapper } = await openPortal()
+
+      expect(wrapper.get('[role=tablist]').attributes('aria-orientation')).toBe('vertical')
+      await wrapper.get('#tab-modelo').trigger('keydown', { key: 'ArrowDown' })
+      await flushPromises()
+      expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Aparência')
+      await wrapper.get('#tab-aparencia').trigger('keydown', { key: 'ArrowUp' })
+      await flushPromises()
+      expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Modelo')
+    })
+
+    it('shows the Celular frame to begin with, and Computador when asked, in the inline preview only', async () => {
+      stubWidth(true)
+      use()
+      const { wrapper } = await openPortal()
+      expect(frames(wrapper)).toEqual(['phone'])
+      expect(button(wrapper, 'Celular').attributes('aria-pressed')).toBe('true')
+
+      await button(wrapper, 'Computador').trigger('click')
+      expect(frames(wrapper)).toEqual(['desktop'])
+      expect(button(wrapper, 'Computador').attributes('aria-pressed')).toBe('true')
+
+      // The full-screen sheet is the phone, whatever the toolbar chose.
+      await button(wrapper, 'Ver prévia').trigger('click')
+      expect(frames(wrapper)).toEqual(['desktop', 'phone'])
+    })
+
+    it('falls back to the phone frame when the window shrinks, and brings Computador back when it grows', async () => {
+      const move = stubWidth(true)
+      use()
+      const { wrapper } = await openPortal()
+      await button(wrapper, 'Computador').trigger('click')
+      expect(frames(wrapper)).toEqual(['desktop'])
+
+      move(false)
+      await flushPromises()
+      expect(wrapper.find('[role=group][aria-label="Tamanho da prévia"]').exists()).toBe(false)
+      expect(frames(wrapper)).toEqual(['phone'])
+
+      move(true)
+      await flushPromises()
+      expect(button(wrapper, 'Computador').attributes('aria-pressed')).toBe('true')
+      expect(frames(wrapper)).toEqual(['desktop'])
+    })
   })
 })

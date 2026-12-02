@@ -2,11 +2,18 @@
 /**
  * App boots the right screen for the host: a store page (with its header,
  * the cart bar and the routes), the client area on `conta`, or a not-found
- * page. The store page's colour is the brand colour the owner picked, set on
- * the root so only the header band and the main button take it. Tracking,
+ * page. The store page sits in a StoreFrame: the brand colour the owner
+ * picked (only the header band and the main button take it) and, when the
+ * page has a style, its colour roles and display face (ADR 0036). Tracking,
  * Entrar and Minhas encomendas open even while the page is not published.
+ *
+ * A styled page gets the style's header tone; the cover and the description
+ * move to the style's hero, so the header leaves them out. Its home runs the
+ * full width (the style keeps its own content column), and from 1120 px the
+ * cart bar is hidden there because the order column tells the order. The cart
+ * bar and every sheet stay outside any size container, or they would clip.
  */
-import { CartBar, brandStyle, StoreHeader } from '@encomendo/storefront'
+import { CartBar, presentationFor, StoreFrame, StoreHeader } from '@encomendo/storefront'
 import { computed, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -35,10 +42,12 @@ if (props.site.kind === 'account') document.title = 'Encomendo'
 
 const open = computed(() => route.meta.anyStatus === true)
 const home = computed(() => route.name === 'home')
-const brand = computed(() => (page.page === null ? undefined : brandStyle(page.page.colour)))
+const style = computed(() => presentationFor(page.page?.presentationKey))
 const unpublished = computed(() => page.status === 'unpublished' && !open.value)
 const notFound = computed(() => page.status === 'not_found' && !open.value)
 const showBar = computed(() => route.meta.cartBar === true && cart.count > 0 && cart.quote !== null && !page.needsFits)
+/** styledHome is a styled page's home: full width, with the order column on a wide screen. */
+const styledHome = computed(() => style.value !== undefined && home.value && !unpublished.value)
 
 watch(
   () => page.page?.name,
@@ -112,17 +121,19 @@ watch(
 
   <RouterView v-else-if="page.page === null" />
 
-  <div
+  <StoreFrame
     v-else
     class="store"
-    :style="brand"
+    :presentation-key="page.page.presentationKey"
+    :colour="page.page.colour"
   >
     <StoreHeader
       :name="page.page.name"
-      :description="home ? page.page.info?.description : undefined"
+      :description="home && !style ? page.page.info?.description : undefined"
       :logo-url="page.page.logo?.url"
-      :cover-url="home ? page.page.cover?.url : undefined"
+      :cover-url="home && !style ? page.page.cover?.url : undefined"
       :whatsapp-url="page.page.whatsappUrl"
+      :tone="style?.header"
       @menu="menuOpen = !menuOpen"
     />
     <StoreMenu
@@ -132,7 +143,7 @@ watch(
     />
     <main
       class="store__main"
-      :class="{ 'store__main--bar': showBar }"
+      :class="{ 'store__main--bar': showBar, 'store__main--styled-home': styledHome }"
     >
       <section
         v-if="unpublished"
@@ -147,9 +158,12 @@ watch(
       :count="cart.count"
       :total="cart.quote.total"
       :words="page.words"
+      :ready-by="cart.quote.readyBy"
+      :updating="cart.quoting"
+      :class="{ 'store__bar--aside': styledHome }"
       @open="router.push('/pedido')"
     />
-  </div>
+  </StoreFrame>
 </template>
 
 <style scoped>
@@ -173,6 +187,11 @@ watch(
   font: inherit;
   font-weight: 600;
 }
+/* The style's ground is the frame's own background: a short page (Loja em preparação) still fills the window. */
+.store {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
 .store__main {
   box-sizing: border-box;
   max-width: 720px;
@@ -182,5 +201,27 @@ watch(
 /* The bar is fixed at the bottom: leave room so it never covers the last card. */
 .store__main--bar {
   padding-bottom: 96px;
+}
+/* A styled home lays out its own column and its full-width hero. */
+.store__main--styled-home {
+  max-width: none;
+  padding: 0;
+}
+.store__main--styled-home.store__main--bar {
+  padding-bottom: 112px;
+}
+/*
+ * From 1100 px of container the styled home shows the order in its own
+ * column, so the bar steps aside. The media query starts at 1120 px: the
+ * container is the window less a classic scrollbar (up to about 17 px), and
+ * between the two the page shows both rather than neither.
+ */
+@media (min-width: 1120px) {
+  .store__bar--aside {
+    display: none;
+  }
+  .store__main--styled-home.store__main--bar {
+    padding-bottom: 0;
+  }
 }
 </style>

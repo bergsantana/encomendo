@@ -137,6 +137,10 @@ type StorePage struct {
 	Filter      *StoreFilter   `json:"filter,omitempty"`
 	Info        *StoreInfo     `json:"info,omitempty"`
 	WhatsAppURL string         `json:"whatsappUrl,omitempty"`
+	// PresentationKey and Hero are the page's style and "Capa" (ADR 0036).
+	// Nothing else of the style's settings is public.
+	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`
+	Hero            *StoreHero             `json:"hero,omitempty"`
 }
 
 // NewStorePage maps the page's view. An unpublished page has no sections,
@@ -153,6 +157,13 @@ func NewStorePage(v storefront.PageView) StorePage {
 	if v.Info != nil {
 		i := newStoreInfo(*v.Info)
 		out.Info = &i
+	}
+	out.PresentationKey = v.PresentationKey
+	if h := v.Hero; h != nil {
+		out.Hero = &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA}
+		if h.Focal != nil {
+			out.Hero.FocalPoint = &FocalPoint{X: h.Focal.X, Y: h.Focal.Y}
+		}
 	}
 	return out
 }

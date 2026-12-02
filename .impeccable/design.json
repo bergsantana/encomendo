@@ -450,7 +450,7 @@
       "**Do** format money from integer cents in bold tabular figures, and set codes in Plex Mono.",
       "**Do** open every admin screen with `PageHeader`, title its blocks with `PageSection` and build gaps from the `--enc-space-*` steps.",
       "**Do** keep controls at 32 px on desktop, 48 px on a phone, 56 px in workshop screens, and add the sheet footer to every dialog form.",
-      "**Do** keep the store page layout fixed, with only logo, brand colour, cover photo and section switches changing.",
+      "**Do** keep each store style's layout fixed in code; the shop picks a style and fills its words, photos and switches, never moves blocks.",
       "**Do** draw selection with Safety Yellow (an inset bar, underline or ring) and focus with the 2 px yellow outline."
     ],
     "donts": [
@@ -458,7 +458,7 @@
       "**Don't** use Safety Yellow for text, for a status or as a button fill.",
       "**Don't** use colour alone to mean status, or add a status colour outside the six families.",
       "**Don't** show suppliers, costs, margins or \"Pode atrasar\" on any client surface.",
-      "**Don't** let a tenant colour reach anything but the store page's header band and main button, and never render tenant-supplied HTML or scripts.",
+      "**Don't** let a tenant colour reach the admin, or anything on the store page outside the roles its style defines (header band or accent, main button, text on the style's light grounds), and never render tenant-supplied HTML or scripts.",
       "**Don't** hard-code a status label or a niche word in a component. Labels come from the store's workflow and words from its template."
     ]
   }

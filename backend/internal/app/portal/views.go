@@ -16,10 +16,14 @@ type UseTemplateInput struct {
 	Version int
 }
 
-// LookInput is the body of PUT /admin/portal/look.
+// LookInput is the body of PUT /admin/portal/look. Presentation and Hero are
+// optional: nil keeps the stored value, a pointer to the empty key (Padrão)
+// or to the zero Hero clears it (ADR 0036, How it is saved).
 type LookInput struct {
-	Colour  portal.Colour
-	Version int
+	Colour       portal.Colour
+	Presentation *portal.PresentationKey
+	Hero         *portal.Hero
+	Version      int
 }
 
 // SectionsInput is the body of PUT /admin/portal/sections. A zero Filter
@@ -103,6 +107,12 @@ type StorefrontView struct {
 	PublishedAt *time.Time
 	Slug        string
 	Version     int
+	// Presentation is the style the page is shown with: the empty key is
+	// Padrão, and a stored key the registry no longer fits reads as Padrão
+	// too. Hero is the stored one, shown to the owner even while the style
+	// is Padrão (ADR 0036).
+	Presentation portal.PresentationKey
+	Hero         portal.Hero
 }
 
 // StatusView is one status of a suggested workflow.
@@ -122,8 +132,17 @@ type WorkflowRefView struct {
 	Statuses []StatusView
 }
 
+// PresentationView is one store page style of a template.
+type PresentationView struct {
+	Key  portal.PresentationKey
+	Name string
+}
+
 // TemplateView is a niche template. SuggestedWorkflow is nil when the
-// template suggests none, or its preset is gone.
+// template suggests none, or its preset is gone. Presentations are the
+// styles of the template's family in display order, without Padrão, which
+// every template has and the screen lists first; they are empty for a
+// template with no family.
 type TemplateView struct {
 	Key               portal.TemplateKey
 	Name              string
@@ -131,16 +150,19 @@ type TemplateView struct {
 	Categories        []string
 	Field             *portal.TemplateField
 	SuggestedWorkflow *WorkflowRefView
+	Presentations     []PresentationView
 }
 
 // TemplateApplied is the answer of UseTemplate: the settings with the
 // template in use, and the suggested status list when it differs from the
 // store's. CurrentWorkflow is the store's own, for the comparison the
-// screen shows.
+// screen shows. PresentationReset is true when the page had a style and the
+// change of niche returned it to Padrão; the saved hero is kept (ADR 0036).
 type TemplateApplied struct {
 	Storefront        StorefrontView
 	SuggestedWorkflow *WorkflowRefView
 	CurrentWorkflow   WorkflowRef
+	PresentationReset bool
 }
 
 // WorkflowRef names the status workflow a store's new orders take.
@@ -160,11 +182,31 @@ type PageFilter struct {
 	Values      []FieldValue       `json:"values,omitempty"`
 }
 
+// FocalPointView is the hero's focal point in the page facts: percent of each
+// axis, 0 to 100. The json tags are for the cache and the API.
+type FocalPointView struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// PageHero is the "Capa" text of a published, styled page. An empty Title or
+// Text means the page shows the store's name or description, an empty CTA
+// no button, a nil Focal the centre of the cover (ADR 0036).
+type PageHero struct {
+	Title string           `json:"title,omitempty"`
+	Text  string           `json:"text,omitempty"`
+	CTA   portal.CTATarget `json:"cta,omitempty"`
+	Focal *FocalPointView  `json:"focalPoint,omitempty"`
+}
+
 // PageFacts is what the store page shows of the settings. It has no PIX
 // key and no internal setting. An unpublished page ("Loja em preparação")
 // has only Published, Name, Words, Colour, the photos and WhatsAppPhone:
-// Sections, Filter and Info stay empty (docs/api/openapi.yaml, getStorePage).
-// The json tags are for the cache.
+// Sections, Filter, Info and Hero stay empty (docs/api/openapi.yaml,
+// getStorePage). PresentationKey is set whenever the store's style resolves,
+// published or not; Hero only when the page is published and it does. A
+// page cached before styles existed has neither and reads as Padrão. The
+// json tags are for the cache.
 type PageFacts struct {
 	Published     bool             `json:"published"`
 	Name          string           `json:"name"`
@@ -176,6 +218,9 @@ type PageFacts struct {
 	Filter        *PageFilter      `json:"filter,omitempty"`
 	Info          *portal.Info     `json:"info,omitempty"`
 	WhatsAppPhone string           `json:"whatsappPhone,omitempty"`
+	// PresentationKey is empty for Padrão.
+	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`
+	Hero            *PageHero              `json:"hero,omitempty"`
 }
 
 // ClientStore is a store as Minhas encomendas shows it: the name, the slug

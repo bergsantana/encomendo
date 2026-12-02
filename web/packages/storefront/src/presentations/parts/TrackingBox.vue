@@ -1,17 +1,20 @@
 <script setup lang="ts">
 /**
- * AcompanharPedido is the "Acompanhar pedido" box of the store page: paste
- * the link the store sent and open it. It only reads the token out of what
- * was pasted and hands it to the parent, which opens `/p/{token}`; the
- * tracking page itself says whether the order exists. A link of another
- * store never leaves this box.
+ * TrackingBox is the "Acompanhar pedido" box of the store page: paste the
+ * link the store sent and open it. It only reads the token out of what was
+ * pasted and hands it to the parent, which opens `/p/{token}`; the tracking
+ * page itself says whether the order exists. A link of another host than
+ * `host` never leaves this box.
  */
 import { BaseButton, BaseInput } from '@encomendo/ui'
 import { ref, useId } from 'vue'
 
 import { trackingToken } from './trackingLink'
 
-const props = withDefaults(defineProps<{ host?: string }>(), { host: () => window.location.host })
+const props = defineProps<{
+  /** host is the store's own host, such as "altarpm.encomendo.com.br". */
+  host: string
+}>()
 
 const emit = defineEmits<{ open: [token: string] }>()
 

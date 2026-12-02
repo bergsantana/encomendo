@@ -7,6 +7,14 @@ type Schemas = components['schemas']
 
 /** StorePage is the store page's settings: name, words, colour, sections, filter and info. It never carries an internal setting. */
 export type StorePage = Schemas['StorePage']
+/** PresentationKey is a store page style ("Estilo da página"); no key is Padrão (ADR 0036). */
+export type PresentationKey = Schemas['PresentationKey']
+/** StoreHero is the "Capa" over the cover photo: plain text, a fixed-label button target and the focal point. */
+export type StoreHero = Schemas['StoreHero']
+/** HeroCta is where the hero button leads: kits, build or the fit question. */
+export type HeroCta = Schemas['HeroCta']
+/** CoverFocalPoint is the point of the cover photo kept in view, in percent of each axis. */
+export type CoverFocalPoint = Schemas['CoverFocalPoint']
 /** StoreWords are the niche words of the store's template; components show them and never hard-code them. */
 export type StoreWords = Schemas['StoreWords']
 /** PaletteColour is the named swatch the owner picked as "Cor da loja". */

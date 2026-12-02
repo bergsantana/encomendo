@@ -1,26 +1,54 @@
 <script setup lang="ts">
 /**
- * LookTab is "Aparência": the logo and the cover photo, each with "Enviar",
- * "Trocar" and "Remover" (they change on the server at once), and "Cor da
- * loja" as named swatches. The colour is saved with "Salvar". The swatch
+ * LookTab is "Aparência", in this order: "Estilo da página", "Cor da loja"
+ * as named swatches, the logo and the cover photo (each with "Enviar",
+ * "Trocar" and "Remover", which change on the server at once) and "Capa"
+ * (title, text, button and the framing of the cover photo). The style, the
+ * colour and the Capa fields are saved together with "Salvar". The swatch
  * names and values are the storefront package's, so the preview and the
  * store page paint the same colour. Colour never stands alone: the chosen
  * swatch carries a check and its name.
  */
-import type { PaletteColour, PortalPhotoSlot, Storefront } from '@encomendo/api'
+import type { Attribute, PaletteColour, PortalPhotoSlot, Storefront, StoreWords, TemplatePresentation } from '@encomendo/api'
 import { BaseButton, IconCheck } from '@encomendo/ui'
 import { paletteColours, paletteHex, paletteNames } from '@encomendo/storefront'
-import { useId } from 'vue'
+import { computed, nextTick, useId, useTemplateRef } from 'vue'
 
-defineProps<{
-  storefront: Storefront
-  /** uploading is the slot being sent or removed; every photo control waits while one is. */
-  uploading: PortalPhotoSlot | null
-  photoError: string | null
-  busy: boolean
-}>()
+import { fitQuestionFor, type HeroDraft, type Issues, type SectionsDraft } from '../form'
+import FocalPointPicker from './FocalPointPicker.vue'
+import HeroFields from './HeroFields.vue'
+import StyleCards from './StyleCards.vue'
+
+const props = withDefaults(
+  defineProps<{
+    storefront: Storefront
+    /** uploading is the slot being sent or removed; every photo control waits while one is. */
+    uploading: PortalPhotoSlot | null
+    photoError: string | null
+    busy: boolean
+    /** presentations are the styles of the Modelo in use, Padrão not included. */
+    presentations: readonly TemplatePresentation[]
+    /** sections is the "Seções" draft: it decides which destinations "Botão da capa" offers. */
+    sections: SectionsDraft
+    attributes: readonly Attribute[]
+    words: StoreWords
+    issues: Issues
+    /** storeName and description are the placeholders of "Título da capa" and "Texto da capa". */
+    storeName?: string
+    description?: string
+  }>(),
+  { storeName: '', description: '' },
+)
 
 const colour = defineModel<PaletteColour>('colour', { required: true })
+const presentationKey = defineModel<string>('presentationKey', { required: true })
+const hero = defineModel<HeroDraft>('hero', { required: true })
+
+/** fitQuestion is the question of the drafted "Filtro da página", worded as the page asks it, or null with no filter. */
+const fitQuestion = computed(() => {
+  const attribute = props.attributes.find((candidate) => candidate.id === props.sections.filterAttributeId)
+  return attribute === undefined ? null : fitQuestionFor(attribute, props.words)
+})
 
 const emit = defineEmits<{
   upload: [slot: PortalPhotoSlot, file: File]
@@ -29,6 +57,17 @@ const emit = defineEmits<{
 }>()
 
 const prefix = useId()
+const colours = useTemplateRef<HTMLFieldSetElement>('colours')
+
+/**
+ * focusColour moves focus to the colour now in use after "Usar {cor}" in
+ * "Estilo da página": that button leaves the page once the colour is applied,
+ * and focus would fall to the body. It waits a tick for the radio to be checked.
+ */
+async function focusColour(): Promise<void> {
+  await nextTick()
+  colours.value?.querySelector<HTMLInputElement>('input[type=radio]:checked')?.focus()
+}
 
 function chosen(slot: PortalPhotoSlot, event: Event): void {
   const input = event.target
@@ -59,6 +98,47 @@ const slots: { slot: PortalPhotoSlot; legend: string; hint: string }[] = [
     >
       {{ photoError }}
     </p>
+    <StyleCards
+      v-model:presentation-key="presentationKey"
+      v-model:colour="colour"
+      :presentations="presentations"
+      :in-use="storefront.presentationKey ?? ''"
+      :error="issues.presentationKey ?? null"
+      @colour-applied="focusColour"
+    />
+
+    <fieldset
+      ref="colours"
+      class="colours"
+    >
+      <legend>Cor da loja</legend>
+      <label
+        v-for="key in paletteColours"
+        :key="key"
+        class="swatch enc-check"
+        :class="{ 'swatch--chosen': colour === key }"
+      >
+        <input
+          v-model="colour"
+          type="radio"
+          name="colour"
+          :value="key"
+        >
+        <span
+          class="swatch__chip"
+          :style="{ background: paletteHex[key] }"
+          aria-hidden="true"
+        >
+          <IconCheck
+            v-if="colour === key"
+            :size="16"
+            aria-hidden="true"
+          />
+        </span>
+        {{ paletteNames[key] }}
+      </label>
+    </fieldset>
+
     <fieldset
       v-for="entry in slots"
       :key="entry.slot"
@@ -103,34 +183,23 @@ const slots: { slot: PortalPhotoSlot; legend: string; hint: string }[] = [
       </div>
     </fieldset>
 
-    <fieldset class="colours">
-      <legend>Cor da loja</legend>
-      <label
-        v-for="key in paletteColours"
-        :key="key"
-        class="swatch enc-check"
-        :class="{ 'swatch--chosen': colour === key }"
-      >
-        <input
-          v-model="colour"
-          type="radio"
-          name="colour"
-          :value="key"
-        >
-        <span
-          class="swatch__chip"
-          :style="{ background: paletteHex[key] }"
-          aria-hidden="true"
-        >
-          <IconCheck
-            v-if="colour === key"
-            :size="16"
-            aria-hidden="true"
-          />
-        </span>
-        {{ paletteNames[key] }}
-      </label>
-    </fieldset>
+    <HeroFields
+      v-model:hero="hero"
+      :issues="issues"
+      :kits="sections.kits"
+      :build="sections.build"
+      :fit-question="fitQuestion"
+      :fit-fallback="words.fitsQuestion ?? 'Filtro da página'"
+      :store-name="storeName"
+      :description="description"
+    >
+      <FocalPointPicker
+        v-if="storefront.cover"
+        v-model="hero.focal"
+        :src="storefront.cover.url"
+        :error="issues['hero.focalPoint'] ?? null"
+      />
+    </HeroFields>
 
     <div class="actions enc-sheet-actions">
       <BaseButton

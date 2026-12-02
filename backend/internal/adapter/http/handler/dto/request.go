@@ -24,8 +24,9 @@ type Optional[T any] struct {
 
 // UnmarshalJSON records that the key was sent. It resets the whole value
 // first, so a key repeated in the body (`"costCents":null,"costCents":5`)
-// reads as its last occurrence, like any other field. T is a scalar in
-// every request, so there are no nested fields to refuse.
+// reads as its last occurrence, like any other field. T is a scalar, or a
+// json.RawMessage whose owner decodes it strictly in a second step, so there
+// are no nested fields to refuse here.
 func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 	var zero T
 	*o = Optional[T]{Set: true, Value: zero}

@@ -22,6 +22,9 @@
  * drawer. It is left out on screens with their own sticky bottom bar
  * (`meta.hideBottomNav`, an open sheet, Estoque "Contagem"). The top bar's
  * "Menu" button stays. Focus returns to whichever of the two opened the drawer.
+ *
+ * The page column stops at 1200 px; a route with `meta.wide` (Página da loja)
+ * lifts that to 1680 px.
  */
 import type { Permission } from '@encomendo/api'
 import { BaseButton, IconClipboardList, IconHome2, IconMenu2, IconShoppingCart, IconX, trapTab, useIsPhone, useSheetOpen } from '@encomendo/ui'
@@ -296,6 +299,7 @@ watch(isPhone, (phone) => {
     <main
       ref="page"
       class="page"
+      :class="{ 'page--wide': route.meta.wide === true }"
       tabindex="-1"
       :inert="drawerOpen ? true : undefined"
     >
@@ -384,6 +388,10 @@ watch(isPhone, (phone) => {
   width: 100%;
   max-width: var(--enc-content-max, 1200px);
   padding: var(--enc-space-5, 24px) var(--enc-space-6, 32px);
+}
+.page--wide {
+  /* `meta.wide`: the screen holds three zones side by side (Página da loja); see router/guards.ts. */
+  max-width: 1680px;
 }
 .page:focus {
   outline: none;

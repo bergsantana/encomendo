@@ -22,6 +22,18 @@
 //     "Serve em" field, a suggested status list). ParseTemplate validates it.
 //   - Photo keys have one shape, t/{tenant}/portal/{logo|cover}/{id}, and
 //     only the caller's own store may name one.
+//   - A store page style ("Estilo da página") is a code-owned Presentation
+//     with a key, a name and the niches it belongs to. A store holds no key
+//     (Padrão) or one key whose parents list its template. Writing is strict:
+//     an unknown key, or one of another niche, is refused. Reading is
+//     lenient: a retired key reads as Padrão and stays stored. Changing the
+//     template resets a style whose parents do not list the new one
+//     (ADR 0036).
+//   - The hero ("Capa") has a title (60 characters), a text (160), a button
+//     target (kits, build or fit) and a focal point of the cover photo, 0 to
+//     100 percent on each axis. Empty means the store's own defaults. A new
+//     or removed cover clears the focal point, because it belongs to one
+//     image (ADR 0036).
 //
 // Field errors are shared.ValidationError values with the pt-BR wording of
 // the "Página da loja (portal builder, admin)" section of

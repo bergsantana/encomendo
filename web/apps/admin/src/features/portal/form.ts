@@ -1,13 +1,18 @@
 import type {
   Attribute,
+  CoverFocalPoint,
+  HeroCta,
   PaletteColour,
   PixKind,
   PortalInfoRequest,
+  PortalLookRequest,
   PortalPixRequest,
   PortalSectionsRequest,
   StoreCatalog,
   StoreFilter,
+  StoreHero,
   StorePage,
+  StoreHeroRequest,
   StorePreview,
   Storefront,
   StoreWords,
@@ -36,7 +41,8 @@ export const portalTabs: readonly { id: PortalTab; label: string }[] = [
   { id: 'pagamento', label: 'Pagamento' },
 ]
 
-export const conflictMessage = 'Outra pessoa alterou a página da loja. Recarregue para ver a versão atual.'
+/** conflictMessage is what a save over someone else's change says; "Recarregar" goes with it. */
+export const conflictMessage = 'Outra pessoa alterou esta página. Recarregue para ver a versão atual.'
 export const nothingPublishedMessage = 'Marque ao menos um item ou kit No portal antes de publicar.'
 export const sectionsNeedOneMessage = 'Deixe Kits prontos ou Monte o seu ligado.'
 export const fixTheFields = 'Confira os campos destacados.'
@@ -77,9 +83,24 @@ export interface SectionsDraft {
   filterAttributeId: string
 }
 
+/**
+ * HeroDraft is the "Capa" as typed: an empty `title` or `text` is the store's
+ * own name or description, an empty `cta` is "Sem botão", and a null `focal`
+ * is the centre of the cover photo.
+ */
+export interface HeroDraft {
+  title: string
+  text: string
+  cta: '' | HeroCta
+  focal: CoverFocalPoint | null
+}
+
 /** Draft is everything the builder lets a person edit before saving. */
 export interface Draft {
   colour: PaletteColour
+  /** presentationKey is the "Estilo da página" chosen; empty is Padrão. */
+  presentationKey: string
+  hero: HeroDraft
   sections: SectionsDraft
   info: InfoDraft
   pix: PixDraft
@@ -102,9 +123,27 @@ export function sectionsDraft(page: Storefront): SectionsDraft {
   return { ...page.sections, filterAttributeId: page.filterAttributeId ?? '' }
 }
 
+/** heroDraft is the "Capa" as saved; the stored hero is kept even on Padrão, so it is read whatever the style. */
+export function heroDraft(page: Storefront): HeroDraft {
+  const hero = page.hero
+  return {
+    title: hero?.title ?? '',
+    text: hero?.text ?? '',
+    cta: hero?.cta ?? '',
+    focal: hero?.focalPoint === undefined ? null : { x: hero.focalPoint.x, y: hero.focalPoint.y },
+  }
+}
+
 /** draftFrom starts every tab from the page as saved. */
 export function draftFrom(page: Storefront): Draft {
-  return { colour: page.colour, sections: sectionsDraft(page), info: infoDraft(page), pix: pixDraft(page) }
+  return {
+    colour: page.colour,
+    presentationKey: page.presentationKey ?? '',
+    hero: heroDraft(page),
+    sections: sectionsDraft(page),
+    info: infoDraft(page),
+    pix: pixDraft(page),
+  }
 }
 
 const orNothing = (text: string): string | undefined => {
@@ -132,6 +171,38 @@ export function pixRequest(draft: PixDraft, version: number): PortalPixRequest {
   return { pix: { kind: draft.kind, key, receiver: orNothing(draft.receiver) }, version }
 }
 
+/**
+ * heroRequest is the hero as the server takes it: trimmed, empty parts left
+ * out, and null when nothing is left (which clears the stored hero).
+ */
+export function heroRequest(draft: HeroDraft): StoreHeroRequest | null {
+  const title = draft.title.trim()
+  const text = draft.text.trim()
+  if (title === '' && text === '' && draft.cta === '' && draft.focal === null) return null
+  return {
+    ...(title === '' ? {} : { title }),
+    ...(text === '' ? {} : { text }),
+    ...(draft.cta === '' ? {} : { cta: draft.cta }),
+    ...(draft.focal === null ? {} : { focalPoint: { x: draft.focal.x, y: draft.focal.y } }),
+  }
+}
+
+/**
+ * lookRequest is the "Aparência" body. The colour always goes. The style and
+ * the hero go only when they differ from the saved page, so saving a colour
+ * never rewrites them (an absent field keeps the stored value); Padrão is
+ * sent as null and a hero with nothing left as null (ADR 0036).
+ */
+export function lookRequest(draft: Draft, saved: Storefront, version: number): PortalLookRequest {
+  const request: PortalLookRequest = { colour: draft.colour, version }
+  if (draft.presentationKey !== (saved.presentationKey ?? '')) {
+    request.presentationKey = draft.presentationKey === '' ? null : draft.presentationKey
+  }
+  const hero = heroRequest(draft.hero)
+  if (JSON.stringify(hero) !== JSON.stringify(heroRequest(heroDraft(saved)))) request.hero = hero
+  return request
+}
+
 /** sectionsRequest is the "Seções" body. */
 export function sectionsRequest(draft: SectionsDraft, version: number): PortalSectionsRequest {
   return {
@@ -145,6 +216,9 @@ export function sectionsRequest(draft: SectionsDraft, version: number): PortalSe
 export type Issues = Record<string, string>
 
 const tooLong = (text: string, max: number): boolean => text.trim().length > max
+
+/** tooManyCharacters counts characters as the server does (code points, after trimming), so an emoji or an accent is one. */
+const tooManyCharacters = (text: string, max: number): boolean => [...text.trim()].length > max
 
 /** checkInfo finds what is wrong in "Informações" before the call. */
 export function checkInfo(draft: InfoDraft): Issues {
@@ -162,6 +236,14 @@ export function checkInfo(draft: InfoDraft): Issues {
   return issues
 }
 
+/** checkHero finds what is wrong in "Capa" before the call; the choice of button and the point are the server's to judge. */
+export function checkHero(draft: HeroDraft): Issues {
+  const issues: Issues = {}
+  if (tooManyCharacters(draft.title, 60)) issues['hero.title'] = 'Use um título de até 60 caracteres.'
+  if (tooManyCharacters(draft.text, 160)) issues['hero.text'] = 'Use um texto de até 160 caracteres.'
+  return issues
+}
+
 /** checkSections finds the one rule of "Seções": Kits prontos or Monte o seu stays on. */
 export function checkSections(draft: SectionsDraft): Issues {
   return draft.kits || draft.build ? {} : { sections: sectionsNeedOneMessage }
@@ -172,6 +254,24 @@ export function checkPix(draft: PixDraft): Issues {
   return tooLong(draft.receiver, 60) ? { 'pix.receiver': 'Use um nome de até 60 caracteres.' } : {}
 }
 
+const sameJson = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right)
+
+/**
+ * dirtyGroups lists the tabs whose form differs from the page as saved. It
+ * compares the requests each tab would send, so what the server would
+ * normalise anyway (trimming, an empty hero) does not count as a change.
+ * Modelo is never listed: it saves on its own button.
+ */
+export function dirtyGroups(draft: Draft, saved: Storefront): PortalTab[] {
+  const groups: PortalTab[] = []
+  const look = lookRequest(draft, saved, 1)
+  if (look.colour !== saved.colour || look.presentationKey !== undefined || look.hero !== undefined) groups.push('aparencia')
+  if (!sameJson(sectionsRequest(draft.sections, 1), sectionsRequest(sectionsDraft(saved), 1))) groups.push('secoes')
+  if (!sameJson(infoRequest(draft.info, 1), infoRequest(infoDraft(saved), 1))) groups.push('informacoes')
+  if (!sameJson(pixRequest(draft.pix, 1), pixRequest(pixDraft(saved), 1))) groups.push('pagamento')
+  return groups
+}
+
 /** PreviewParts is what the preview shows over the published page: the unsaved form and the photos as saved. */
 export interface PreviewParts {
   draft: Draft
@@ -180,22 +280,57 @@ export interface PreviewParts {
   words: StoreWords
 }
 
+/**
+ * fitQuestionFor is the question the page asks for the field it filters by:
+ * the Modelo's own question for its field ("Qual a sua moto?"), else "Qual
+ * {campo}?". The preview and the "Botão da capa" option share it.
+ */
+export function fitQuestionFor(attribute: Attribute, words: StoreWords): string {
+  return attribute.name === words.fits && words.fitsQuestion !== null ? words.fitsQuestion : `Qual ${attribute.name}?`
+}
+
 /** previewFilter is the "Filtro da página" the draft chose, as the page would ask it. */
 function previewFilter(parts: PreviewParts): StoreFilter | undefined {
   const attribute = parts.attributes.find((candidate) => candidate.id === parts.draft.sections.filterAttributeId)
   if (attribute === undefined) return undefined
-  const question = attribute.name === parts.words.fits && parts.words.fitsQuestion !== null ? parts.words.fitsQuestion : `Qual ${attribute.name}?`
-  return { attributeId: attribute.id, name: attribute.name, question, values: attribute.values.map((value) => ({ id: value.id, label: value.label })) }
+  return { attributeId: attribute.id, name: attribute.name, question: fitQuestionFor(attribute, parts.words), values: attribute.values.map((value) => ({ id: value.id, label: value.label })) }
+}
+
+/**
+ * previewHero is the hero the page would show for the draft: trimmed title
+ * and text (an empty one is left out, so the store's own name or description
+ * fills it), the point, and the button only when its target is on in the
+ * draft: kits and build need their section, fit needs a filter. It mirrors
+ * `withAvailableCTA` on the server, which drops the same button.
+ */
+function previewHero(draft: Draft, filter: StoreFilter | undefined): StoreHero {
+  const request = heroRequest(draft.hero) ?? {}
+  const hero: StoreHero = {}
+  if (request.title !== undefined) hero.title = request.title
+  if (request.text !== undefined) hero.text = request.text
+  if (request.focalPoint !== undefined) hero.focalPoint = request.focalPoint
+  const cta = draft.hero.cta
+  const available = (cta === 'kits' && draft.sections.kits) || (cta === 'build' && draft.sections.build) || (cta === 'fit' && filter !== undefined)
+  if (cta !== '' && available) hero.cta = cta
+  return hero
 }
 
 /**
  * mergePreview puts the unsaved form over what `GET /portal/preview` sent:
- * colour, sections, information, filter, words and the photos as saved. The
- * catalog stays the published one, and its photos are dropped: their
- * addresses belong to the store's own host, which the admin is not on.
+ * colour, style, hero, sections, information, filter, words and the photos as
+ * saved. The catalog stays the published one, and its photos are dropped:
+ * their addresses belong to the store's own host, which the admin is not on.
+ *
+ * The style is the drafted one (undefined for Padrão), and a hero comes with
+ * any drafted style. Unlike the public page, which carries the hero only once
+ * the page is published (`pageFacts`), the preview always shows it: the owner
+ * is designing it. The "Serve em" answer is "Ver tudo", so the whole catalog
+ * shows under the question.
  */
 export function mergePreview(preview: StorePreview, parts: PreviewParts): { page: StorePage; catalog: StoreCatalog } {
   const info = infoRequest(parts.draft.info, 1).info
+  const filter = previewFilter(parts)
+  const presentationKey = parts.draft.presentationKey === '' ? undefined : parts.draft.presentationKey
   const page: StorePage = {
     ...preview.page,
     words: parts.words,
@@ -204,7 +339,9 @@ export function mergePreview(preview: StorePreview, parts: PreviewParts): { page
     info,
     logo: parts.storefront.logo === undefined ? undefined : { url: parts.storefront.logo.url },
     cover: parts.storefront.cover === undefined ? undefined : { url: parts.storefront.cover.url },
-    filter: previewFilter(parts),
+    filter,
+    presentationKey,
+    hero: presentationKey === undefined ? undefined : previewHero(parts.draft, filter),
   }
   return {
     page,

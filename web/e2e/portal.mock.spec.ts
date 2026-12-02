@@ -19,12 +19,12 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(menu.getByRole('link', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByText('altarpm.encomendo.com.br')).toBeVisible()
-    await expect(page.getByText('Fora do ar', { exact: true })).toBeVisible()
+    await expect(page.getByText('Em preparação', { exact: true })).toBeVisible()
     for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
 
     // At desktop width the preview sits to the right of the form, at phone width, and there is no "Ver prévia" button.
     const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
-    await expect(preview.getByText('Kit Scrambler')).toBeVisible()
+    await expect(preview.getByText('Kits prontos')).toBeVisible()
     await expect(page.getByText('Prévia: mostra só o que está marcado No portal.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver prévia' })).toBeHidden()
     const form = await page.getByRole('tabpanel').boundingBox()
@@ -32,9 +32,52 @@ test.describe('Página da loja with the API mocked', () => {
     expect(frame?.x ?? 0).toBeGreaterThan((form?.x ?? 0) + (form?.width ?? 0) - 1)
     expect(frame?.width).toBeGreaterThanOrEqual(390)
 
+    // The toolbar: the style in use. At 1280 px there is no room for a desktop page beside the form: no device group.
+    await expect(page.getByText('Estilo da página: Padrão')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Tamanho da prévia' })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Ver prévia' })).toBeHidden()
+
     await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('target', '_blank')
     await expect(page.getByRole('link', { name: 'Abrir' })).toHaveAttribute('rel', 'noopener')
   })
+
+  test('from 1360 px "Computador" and "Celular" change the preview, Celular first', async ({ page }) => {
+    await mockPortal(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/pagina-da-loja')
+
+    const devices = page.getByRole('group', { name: 'Tamanho da prévia' })
+    await expect(devices.getByRole('button', { name: 'Celular' })).toHaveAttribute('aria-pressed', 'true')
+    await devices.getByRole('button', { name: 'Computador' }).click()
+    await expect(devices.getByRole('button', { name: 'Computador' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Ver prévia' })).toBeHidden()
+
+    // The window shrinks below 1360 px: the choice is hidden and the preview is a phone; it comes back with the width.
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await expect(devices).toBeHidden()
+    await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(devices.getByRole('button', { name: 'Computador' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  for (const width of [901, 1000, 1100, 1359]) {
+    test(`at ${width} px the five groups fit one row, with the preview beside the form`, async ({ page }) => {
+      await mockPortal(page)
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/pagina-da-loja')
+
+      const tabs = page.getByRole('tablist', { name: 'Seções da página da loja' })
+      await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeVisible()
+      const list = await tabs.evaluate((node) => ({ shown: node.clientWidth, needed: node.scrollWidth }))
+      expect(list.needed).toBeLessThanOrEqual(list.shown)
+      const boxes = await Promise.all(['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento'].map((name) => page.getByRole('tab', { name }).boundingBox()))
+      expect(new Set(boxes.map((box) => box?.y)).size, 'one row').toBe(1)
+      const last = boxes[4]
+      const row = await tabs.boundingBox()
+      expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0) + 1)
+      await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeVisible()
+    })
+  }
 
   test('below 900 px the preview moves behind "Ver prévia", as on the phone', async ({ page }) => {
     await mockPortal(page)
@@ -43,9 +86,10 @@ test.describe('Página da loja with the API mocked', () => {
 
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
+    await expect(page.getByRole('group', { name: 'Tamanho da prévia' })).toBeHidden()
     await page.getByRole('button', { name: 'Ver prévia' }).click()
     const sheet = page.getByRole('dialog', { name: 'Prévia da página' })
-    await expect(sheet.getByText('Kit Scrambler')).toBeVisible()
+    await expect(sheet.getByText('Kits prontos')).toBeVisible()
     await sheet.getByRole('button', { name: 'Fechar' }).click()
     await expect(sheet).toBeHidden()
   })
@@ -72,7 +116,8 @@ test.describe('Página da loja with the API mocked', () => {
     await page.goto('/pagina-da-loja')
     await page.getByRole('tab', { name: 'Aparência' }).click()
 
-    await expect(page.getByRole('radio')).toHaveCount(10)
+    // The ten swatches; "Estilo da página" has radios of its own.
+    await expect(page.getByRole('group', { name: 'Cor da loja' }).getByRole('radio')).toHaveCount(10)
     await page.getByLabel('Vinho').check()
     await expect(page.locator('.screen')).toHaveCSS('--enc-brand', '#7A1F34')
     expect(mock.writes).toHaveLength(0)
@@ -107,7 +152,7 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(page.getByText('Confira o CPF.')).toBeVisible()
   })
 
-  test('Publicar asks first, then the page is Publicada and can be taken down', async ({ page }) => {
+  test('Publicar asks first, then the page is No ar and can be taken down', async ({ page }) => {
     const mock = await mockPortal(page)
     await page.goto('/pagina-da-loja')
 
@@ -116,7 +161,7 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(dialog).toContainText('Ela fica aberta para qualquer pessoa em altarpm.encomendo.com.br.')
     await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Página publicada.' })).toBeVisible()
-    await expect(page.getByText('Publicada', { exact: true })).toBeVisible()
+    await expect(page.getByText('No ar', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Tirar do ar', exact: true }).click()
     const down = page.getByRole('dialog', { name: 'Tirar a página do ar?' })

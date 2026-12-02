@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 )
 
 // RowData is one row's columns as audit_row() stored them (to_jsonb of the
@@ -18,6 +20,7 @@ type Field struct {
 	Kind   FieldKind
 	Cost   bool              // a cost or price-paid column, shown only to a reader who SeesCosts
 	Values map[string]string // for a coded column, each code's pt-BR name; a code not listed is shown as stored
+	Null   string            // what a NULL stands for in an update ("Padrão"); empty shows it as no value
 }
 
 // Parent names the subject a child row belongs to.
@@ -311,7 +314,26 @@ func storefrontTable() Table {
 		{Column: "pix_value", Label: "Chave PIX", Kind: KindText},
 		{Column: "pix_receiver", Label: "Nome de quem recebe", Kind: KindText},
 		{Column: "published_at", Label: "Publicada em", Kind: KindDateTime},
+		{Column: "presentation_key", Label: "Estilo da página", Kind: KindText, Values: presentationNames(), Null: "Padrão"},
+		{Column: "hero_title", Label: "Título da capa", Kind: KindText},
+		{Column: "hero_text", Label: "Texto da capa", Kind: KindText},
+		// The fit question is the store's own and varies by niche, so the
+		// catalogue names it without a niche word (ADR 0036).
+		{Column: "hero_cta", Label: "Botão da capa", Kind: KindText, Values: map[string]string{
+			"kits": "Ver kits prontos", "build": "Monte o seu", "fit": "Pergunta da página",
+		}},
 	}}
+}
+
+// presentationNames maps each style key of the portal registry to its name,
+// so the registry stays the one list (ADR 0036). A retired key is not in it
+// and is shown as stored.
+func presentationNames() map[string]string {
+	names := map[string]string{}
+	for _, p := range portal.Presentations() {
+		names[p.Key.String()] = p.Name
+	}
+	return names
 }
 
 // stringOf returns a text column of row, or "" when it is absent, null or

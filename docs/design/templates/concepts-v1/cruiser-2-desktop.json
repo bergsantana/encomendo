@@ -1,0 +1,20 @@
+{
+  "generator": "built-in image_gen",
+  "approved": true,
+  "approvedOn": "2026-12-02",
+  "style": "Cruiser 2 / Heritage",
+  "viewport": {
+    "width": 1440,
+    "height": 960
+  },
+  "nativeDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "prompt": "Use case: ui-mockup. Create ONE extremely polished, realistic flat ecommerce website UI concept, full bleed, straight-on browser content only, no perspective, no device bezel, no browser chrome, no surrounding artboard, no collage and no presentation captions. This is a Brazilian motorcycle parts storefront with the supplied illustrative store name IRON ROAD, not the Encomendo admin editor. The UI must be a usable designed storefront, not a motorcycle poster. User-visible text is Brazilian Portuguese. A small unobtrusive 'Demonstração' text identifies fixture data. Common commerce: real-looking photoreal motorcycle/product imagery; readable upright sans-serif utility text around 16 CSS px; tabular money; thin outlined consistent icons; practical whitespace and alignment. Every product clearly displays price and 'Pronto em até 12 dias'. Show a selected bike control with an edit affordance and 'Ver tudo'. Show both 'Kits prontos' and 'Monte o seu' as distinct purchase paths. Preserve one selected cart item, the first exhaust, total 'R$ 1.490,00', 'Sinal para confirmar R$ 447,00', date 'Pronto até 18/12/2026', and 'Se o sinal for pago hoje.' A primary 'Ver pedido' action opens the order. Catalog fixtures are 'Escapamento' at 'R$ 1.490,00', 'Banco' at 'R$ 890,00', 'Manoplas' at 'R$ 290,00'. No instalments, reviews, stars, favourites, best-seller claims, trust-claim strips, sourcing badges, 'Em estoque', manufacturer logos, giant decorative geometry, tiny unreadable controls, fake shipping promises, gradients on buttons or text, or huge repeated promotional blocks. No internal suppliers, costs or margins. Reference images are VISUAL REFERENCES ONLY: do not reproduce their whole composite pages, bad UI, sourcing badges or unsupported claims. Use high craft typography and crisp accurate Portuguese.\n\nDesktop single viewport, logical 1440 x 960 pixels, landscape 3:2. Use ONLY the MIDDLE ROW Cruiser Heritage direction from reference 2.png; ignore its top Custom row and bottom Sport row. This is a distinct editorial heritage parts catalog, NOT the Custom layout tinted burgundy. Deep burgundy #7A1F34 slim header, flat ivory #F7F3EA surfaces, dark brown-black ink, restrained high-contrast UPRIGHT SERIF display headings, refined sans-serif prices and utility text, leather/chrome photographic subjects. No distressed paper noise or faux antique ornaments. REGION ORDER: 72px elegant horizontal header 'IRON ROAD.', 'Kits prontos', 'Monte o seu', labelled search, cart count1, small 'Demonstração'. Main opening composition is an editorial spread: a 230px IVORY CATEGORY RAIL at left with heading 'Catálogo de peças' and six generously separated named links 'Escapamentos', 'Guidões', 'Bancos', 'Alforjes', 'Iluminação', 'Kits prontos'; large photographic editorial cover on the right showing a burgundy-and-ivory classic cruiser with saddle bags in a warm workshop. Within the photo put modest upright serif headline 'Estrada, estilo e personalização.' and restrained burgundy 'Ver catálogo' CTA, with comfortable negative space. Cover around 300px tall, not oversized. Directly beneath the cover put functional compatibility band 'Sua moto: Cruiser 750' with 'Alterar' and 'Ver tudo'. Lower main area has heading 'Escolhas para sua cruiser' and curated photo collections with readable component names, common item prices and lead times. Use three beautiful product cards: exhaust, leather seat, grips. A quiet right-hand order column accompanies lower catalog: 'Seu pedido · 1 item' and exact common price/sinal/date facts, solid burgundy 'Ver pedido'. Include a distinct quiet 'Monte o seu' path and 'Kits prontos' path. This is a coherent heritage commerce experience with structural category rail, not just a pretty hero.",
+  "reference": [
+    "../2.png"
+  ],
+  "source": "sources/cruiser-2-desktop.png",
+  "fixtureData": true
+}

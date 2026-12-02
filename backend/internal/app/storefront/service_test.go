@@ -98,10 +98,15 @@ func TestPage_Unpublished(t *testing.T) {
 	r.pages.Facts.Sections = &portal.Sections{}
 	r.pages.Facts.Info = &portal.Info{Description: "x"}
 	r.pages.Facts.Filter = &apportal.PageFilter{}
+	r.pages.Facts.PresentationKey = portal.MotosSport
+	r.pages.Facts.Hero = &apportal.PageHero{Title: "Olá"}
 
 	got, err := r.svc.Page(r.page())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.Hero != nil || got.PresentationKey != portal.MotosSport {
+		t.Errorf("an unpublished page has hero %+v, style %q; want no hero and its style", got.Hero, got.PresentationKey)
 	}
 	if got.Published || got.Name != "Alta RPM" || got.Logo == nil || got.Words.Items != "Itens" {
 		t.Errorf("page = %+v", got)
@@ -114,6 +119,19 @@ func TestPage_Unpublished(t *testing.T) {
 	}
 	if text(t, got.WhatsAppURL) != "Olá! Vim pela página da loja." {
 		t.Errorf("whatsapp text = %q", text(t, got.WhatsAppURL))
+	}
+}
+
+func TestPage_PublishedPassesTheStyleAndHeroThrough(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.pages.Facts.PresentationKey = portal.MotosSport
+	r.pages.Facts.Hero = &apportal.PageHero{Title: "Olá", CTA: portal.CTAKits}
+
+	got, err := r.svc.Page(r.page())
+
+	if err != nil || got.PresentationKey != portal.MotosSport || got.Hero == nil || got.Hero.Title != "Olá" {
+		t.Errorf("page = key %q, hero %+v, %v", got.PresentationKey, got.Hero, err)
 	}
 }
 

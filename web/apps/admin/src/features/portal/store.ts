@@ -16,6 +16,7 @@ import {
   type StorePreview,
   type Storefront,
   type Template,
+  type TemplatePresentation,
   unpublishStorefront,
   uploadPortalPhoto,
   useTemplate as applyTemplate,
@@ -29,16 +30,20 @@ import { errorMessage, issuesByField } from '../../errorMessage'
 import { useWordsStore } from '../../words'
 import { photoMessage } from '../catalogo/photoMessage'
 import {
+  checkHero,
   checkInfo,
   checkPix,
   checkSections,
   conflictMessage,
+  dirtyGroups,
   type Draft,
   draftFrom,
   fixTheFields,
+  heroDraft,
   infoDraft,
   infoRequest,
   type Issues,
+  lookRequest,
   mergePreview,
   nothingPublishedMessage,
   pixDraft,
@@ -48,6 +53,12 @@ import {
   sectionsRequest,
   type SuggestedWorkflow,
 } from './form'
+
+/** SaveState is what the toolbar says about the form, apart from whether the page is live (ADR 0036). */
+export type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'conflict'
+
+/** padraoName is the name of the layout every Modelo has; no key is Padrão. */
+export const padraoName = 'Padrão'
 
 /** portalPhotoLimitMb is the largest logo or cover (`uploadPortalPhoto` checks it before any request). */
 const portalPhotoLimitMb = 5
@@ -84,6 +95,8 @@ export const usePortalStore = defineStore('portal', () => {
   const whatsappPhone = ref<string | null>(null)
 
   const busy = ref(false)
+  /** saving is true only while a save of a tab is going; Publicar, Tirar do ar, photos and Usar modelo never set it. */
+  const saving = ref(false)
   const notice = ref<string | null>(null)
   const error = ref<string | null>(null)
   const issues = ref<Issues>({})
@@ -173,20 +186,26 @@ export const usePortalStore = defineStore('portal', () => {
     })
   }
 
-  /** write runs one save; it resolves whether it worked, and the answer becomes the page. */
-  async function write(call: (version: number) => Promise<Storefront>, done: string | null, refresh = false): Promise<boolean> {
+  /**
+   * write runs one call that changes the page; it resolves whether it worked,
+   * and the answer becomes the page. `refresh` reads the preview again, and
+   * `save` marks the call as a save of a tab, which the save state shows.
+   */
+  async function write(call: (version: number) => Promise<Storefront>, done: string | null, options: { refresh?: boolean; save?: boolean } = {}): Promise<boolean> {
     clearMessages()
     busy.value = true
+    saving.value = options.save === true
     try {
       storefront.value = await call(current().version)
       notice.value = done
-      if (refresh) await refreshPreview()
+      if (options.refresh === true) await refreshPreview()
       return true
     } catch (failure) {
       fail(failure)
       return false
     } finally {
       busy.value = false
+      saving.value = false
     }
   }
 
@@ -216,6 +235,7 @@ export const usePortalStore = defineStore('portal', () => {
       notice.value = `Modelo ${template.name} em uso.`
       // The template may have created categories and the "Serve em" field, and set the filter.
       currentDraft().sections.filterAttributeId = answer.storefront.filterAttributeId ?? currentDraft().sections.filterAttributeId
+      dropStyleOfAnotherTemplate(template, answer.presentationReset === true)
       await Promise.all([refreshPreview(), refreshAttributes()])
       return true
     } catch (failure) {
@@ -224,6 +244,18 @@ export const usePortalStore = defineStore('portal', () => {
     } finally {
       busy.value = false
     }
+  }
+
+  /**
+   * dropStyleOfAnotherTemplate sends the drafted style back to Padrão when the
+   * new Modelo has no such style: the server did so to the saved one
+   * (`presentationReset`), and a style only drafted would be refused on save.
+   * Every other unsaved value stays.
+   */
+  function dropStyleOfAnotherTemplate(template: Template, reset: boolean): void {
+    const chosen = currentDraft()
+    const offered = (template.presentations ?? []).some((style) => style.key === chosen.presentationKey)
+    if (reset || !offered) chosen.presentationKey = ''
   }
 
   async function refreshAttributes(): Promise<void> {
@@ -236,10 +268,28 @@ export const usePortalStore = defineStore('portal', () => {
 
   // ---- Aparência ----
 
-  /** saveLook saves "Cor da loja". */
+  /** saveLook saves "Cor da loja", "Estilo da página" and "Capa"; what the server kept comes back into the form. */
   async function saveLook(): Promise<boolean> {
-    const colour = currentDraft().colour
-    return write((version) => saveStorefrontLook(api, { colour, version }), savedMessage)
+    const chosen = currentDraft()
+    const wrong = checkHero(chosen.hero)
+    if (Object.keys(wrong).length > 0) {
+      clearMessages()
+      issues.value = wrong
+      error.value = fixTheFields
+      return false
+    }
+    const saved = current()
+    const done = await write((version) => saveStorefrontLook(api, lookRequest(chosen, saved, version)), savedMessage, { save: true })
+    if (done) {
+      chosen.presentationKey = current().presentationKey ?? ''
+      chosen.hero = heroDraft(current())
+    }
+    return done
+  }
+
+  /** followCover takes the focal point the server kept after a cover change (it clears it); the rest of the form stays as typed. */
+  function followCover(slot: PortalPhotoSlot): void {
+    if (slot === 'cover') currentDraft().hero.focal = heroDraft(current()).focal
   }
 
   /** uploadPhoto sends the logo or the cover and confirms it. */
@@ -249,6 +299,7 @@ export const usePortalStore = defineStore('portal', () => {
     uploads = new AbortController()
     try {
       storefront.value = await uploadPortalPhoto(api, { slot, file, version: current().version, signal: uploads.signal })
+      followCover(slot)
     } catch (failure) {
       const message = photoRefusal(failure)
       photoError.value = message
@@ -264,6 +315,7 @@ export const usePortalStore = defineStore('portal', () => {
     uploading.value = slot
     try {
       storefront.value = await setPortalPhoto(api, slot, { key: null, version: current().version })
+      followCover(slot)
     } catch (failure) {
       photoError.value = photoRefusal(failure)
       conflict.value = failure instanceof ApiError && failure.code === 'version_conflict'
@@ -283,7 +335,7 @@ export const usePortalStore = defineStore('portal', () => {
       issues.value = wrong
       return false
     }
-    const done = await write((version) => saveStorefrontSections(api, sectionsRequest(sections, version)), savedMessage)
+    const done = await write((version) => saveStorefrontSections(api, sectionsRequest(sections, version)), savedMessage, { save: true })
     if (done) currentDraft().sections = sectionsDraft(current())
     return done
   }
@@ -298,7 +350,7 @@ export const usePortalStore = defineStore('portal', () => {
       error.value = fixTheFields
       return false
     }
-    const done = await write((version) => saveStorefrontInfo(api, infoRequest(info, version)), savedMessage)
+    const done = await write((version) => saveStorefrontInfo(api, infoRequest(info, version)), savedMessage, { save: true })
     if (done) currentDraft().info = infoDraft(current())
     return done
   }
@@ -313,7 +365,7 @@ export const usePortalStore = defineStore('portal', () => {
       error.value = fixTheFields
       return false
     }
-    const done = await write((version) => saveStorefrontPix(api, pixRequest(pix, version)), savedMessage)
+    const done = await write((version) => saveStorefrontPix(api, pixRequest(pix, version)), savedMessage, { save: true })
     if (done) currentDraft().pix = pixDraft(current())
     return done
   }
@@ -322,12 +374,12 @@ export const usePortalStore = defineStore('portal', () => {
 
   /** publish is "Publicar" after its confirmation. */
   async function publish(): Promise<boolean> {
-    return write((version) => publishStorefront(api, { version }), 'Página publicada.', true)
+    return write((version) => publishStorefront(api, { version }), 'Página publicada.', { refresh: true })
   }
 
   /** unpublish is "Tirar do ar" after its confirmation; tracking links keep working. */
   async function unpublish(): Promise<boolean> {
-    return write((version) => unpublishStorefront(api, { version }), 'Página fora do ar.', true)
+    return write((version) => unpublishStorefront(api, { version }), 'Página fora do ar.', { refresh: true })
   }
 
   /** copyAddress is "Copiar" on the store's address. */
@@ -335,10 +387,38 @@ export const usePortalStore = defineStore('portal', () => {
     copied.value = await copyText(current().address)
   }
 
-  /** dismissMessages forgets the last message, as a tab change does. */
+  /**
+   * dismissMessages forgets the last message, as a tab change does. A version
+   * conflict stays, with its message and "Recarregar": the version is still
+   * stale on the next tab. Only `open` and `reload` (or a later write) end it.
+   */
   function dismissMessages(): void {
+    if (conflict.value) return
     clearMessages()
   }
+
+  /** unsaved lists the tabs whose form differs from the page as saved. */
+  const unsaved = computed(() => (draft.value === null || storefront.value === null ? [] : dirtyGroups(draft.value, storefront.value)))
+
+  /**
+   * saveState is what the toolbar says about the form: a refused save over
+   * someone else's change, a save going, edits not saved, the last save, or
+   * nothing. It is separate from whether the page is live.
+   */
+  const saveState = computed<SaveState>(() => {
+    if (conflict.value) return 'conflict'
+    if (saving.value) return 'saving'
+    if (unsaved.value.length > 0) return 'dirty'
+    return notice.value === savedMessage ? 'saved' : 'clean'
+  })
+
+  /** presentations are the styles of the Modelo in use, Padrão not included, in display order. */
+  const presentations = computed<readonly TemplatePresentation[]>(
+    () => templates.value.find((template) => template.key === storefront.value?.template.key)?.presentations ?? [],
+  )
+
+  /** styleName is the name of the style the page is saved with: "Padrão" when it has none (or the Modelo no longer has it). */
+  const styleName = computed(() => presentations.value.find((style) => style.key === storefront.value?.presentationKey)?.name ?? padraoName)
 
   /** previewData is the preview over the unsaved form, or null until both are read. */
   const previewData = computed(() => {
@@ -356,6 +436,11 @@ export const usePortalStore = defineStore('portal', () => {
     previewError,
     previewData,
     busy,
+    saving,
+    saveState,
+    unsaved,
+    presentations,
+    styleName,
     notice,
     error,
     issues,

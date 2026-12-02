@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -149,6 +150,54 @@ func checkClosed(t *testing.T, where, path string, s *openapi3.Schema, seen map[
 	for _, group := range [][]*openapi3.SchemaRef{s.AllOf, s.OneOf, s.AnyOf} {
 		for _, sub := range group {
 			checkClosed(t, where, path, sub.Value, seen)
+		}
+	}
+}
+
+// The store page's style adds a key and the hero's four fields, and nothing
+// of the settings behind them: no PIX key, no internal switch, no owner-only
+// field (ADR 0036, what the public page carries).
+func TestStorePage_PresentationIsClientSafe(t *testing.T) {
+	t.Parallel()
+	s := newStoreHarness(t)
+	rec := s.call(t, spRequest{method: "GET", path: "/api/v1/store/page"})
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var page map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	// Today's fields, before styles.
+	known := map[string]bool{
+		"published": true, "name": true, "words": true, "colour": true, "logo": true, "cover": true, "sections": true,
+		"filter": true, "info": true, "whatsappUrl": true,
+	}
+	for name := range page {
+		if !known[name] && name != "presentationKey" && name != "hero" {
+			t.Errorf("the page has a new field %q", name)
+		}
+	}
+	if string(page["presentationKey"]) != `"motos_sport"` {
+		t.Errorf("presentationKey = %s", page["presentationKey"])
+	}
+	var hero map[string]json.RawMessage
+	if err := json.Unmarshal(page["hero"], &hero); err != nil {
+		t.Fatal(err)
+	}
+	for name := range hero {
+		if !map[string]bool{"title": true, "text": true, "cta": true, "focalPoint": true}[name] {
+			t.Errorf("the hero has a field %q", name)
+		}
+	}
+	var focal map[string]int
+	if err := json.Unmarshal(hero["focalPoint"], &focal); err != nil || len(focal) != 2 {
+		t.Errorf("focalPoint = %s (%v)", hero["focalPoint"], err)
+	}
+	body := strings.ToLower(rec.Body.String())
+	for _, banned := range []string{"pix", "receiver", "version", "weeklycapacity", "whatsappphone", "loja@"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("the public page holds %q: %s", banned, rec.Body.String())
 		}
 	}
 }

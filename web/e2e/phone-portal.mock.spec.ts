@@ -23,6 +23,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Menu principal' })).toBeHidden()
     await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
+    await expect(page.getByRole('group', { name: 'Tamanho da prévia' })).toBeHidden()
     await expect(page.getByText('Alta RPM').first()).toBeVisible()
     for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
     await expectNoSideScroll(page)
@@ -36,6 +37,45 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
       page.getByRole('tab', { name: 'Pagamento' }),
       page.getByRole('button', { name: 'Usar este modelo' }),
     )
+  })
+
+  test('the actions take two short rows, so the form starts on the first screen', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    const at = async (name: string, role: 'button' | 'link' = 'button') => {
+      const box = await page.getByRole(role, { name, exact: true }).boundingBox()
+      if (box === null) throw new Error(`${name} is not on screen`)
+      return box
+    }
+    const publish = await at('Publicar')
+    const preview = await at('Ver prévia')
+    const open = await at('Abrir', 'link')
+    const copy = await at('Copiar')
+    expect(preview.y, 'Publicar and Ver prévia share a row').toBe(publish.y)
+    expect(copy.y, 'Abrir and Copiar share a row').toBe(open.y)
+    expect(open.y).toBeGreaterThan(publish.y)
+    expect(publish.width).toBeLessThan(260)
+
+    // The address, the live state and the style stay in view, and the first group's content starts above the bottom bar.
+    await expect(page.getByText('altarpm.encomendo.com.br')).toBeVisible()
+    await expect(page.getByText('Em preparação', { exact: true })).toBeVisible()
+    await expect(page.getByText('Estilo da página: Padrão')).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Modelo' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('heading', { name: 'Genérico' })).toBeInViewport({ ratio: 1 })
+    await expectNoSideScroll(page)
+  })
+
+  test('once live, "Tirar do ar" joins the rows and every action stays 48 px', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
+    await expect(page.getByText('No ar', { exact: true })).toBeVisible()
+
+    await expectThumbSized(48, page.getByRole('button', { name: 'Ver prévia' }), page.getByRole('link', { name: 'Abrir', exact: true }), page.getByRole('button', { name: 'Copiar' }), page.getByRole('button', { name: 'Tirar do ar', exact: true }))
+    await expect(page.getByRole('tab', { name: 'Modelo' })).toBeInViewport({ ratio: 1 })
+    await expectNoSideScroll(page)
   })
 
   test('every tab fits the width and its controls are 48 px', async ({ page }) => {
@@ -70,12 +110,25 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
 
     await page.getByRole('button', { name: 'Ver prévia' }).click()
     const sheet = await expectSheetFits(page, 'Prévia da página', ['Fechar'])
-    await expect(sheet.getByText('Kit Scrambler')).toBeVisible()
-    await expect(sheet.getByText('Guidão baixo com um nome bem comprido de proposito')).toBeVisible()
+    await expect(sheet.getByText('Kits prontos')).toBeVisible()
+    await expect(sheet.getByText('Monte o seu')).toBeVisible()
     await expectThumbSized(48, sheet.getByRole('button', { name: 'Fechar' }))
 
     await sheet.getByRole('button', { name: 'Fechar' }).click()
     await expect(sheet).toBeHidden()
+  })
+
+  test('"Ver prévia" draws the drafted style with the catalog, inside the sheet', async ({ page }) => {
+    await mockPortal(page, { motos: '' })
+    await page.goto('/pagina-da-loja')
+    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByLabel('Custom').check()
+
+    await page.getByRole('button', { name: 'Ver prévia' }).click()
+    const sheet = await expectSheetFits(page, 'Prévia da página', ['Fechar'])
+    await expect(sheet.locator('[data-presentation="motos_cruiser_1"]')).toBeVisible()
+    await expect(sheet.getByText('Guidão baixo com um nome bem comprido de proposito')).toBeVisible()
+    await expectNoSideScroll(page)
   })
 
   test('the confirmations are full-screen sheets with both buttons on screen', async ({ page }) => {

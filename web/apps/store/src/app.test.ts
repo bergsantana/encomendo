@@ -4,6 +4,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { buttonNamed, link, openStore, problem, serveSession, serveStore, settle, signOutEverywhere } from './testing/app'
+import { waitFor } from './testing/waits'
 import { filter, ids, seatKit, storeCatalog, storePage, storeTracking } from './testing/fixtures'
 
 const server = setupServer()
@@ -88,6 +89,61 @@ describe('the store page', () => {
     const { wrapper } = await openStore('/')
 
     expect(wrapper.text()).toContain('Loja em preparação. Volte em breve.')
+  })
+})
+
+describe('a page with a style', () => {
+  const custom = (overrides: Parameters<typeof storePage>[0] = {}) =>
+    storePage({ presentationKey: 'motos_cruiser_1', hero: { title: 'Sua moto do seu jeito', cta: 'kits' }, cover: { url: '/api/v1/store/photos/cover' }, ...overrides })
+
+  it('draws the style in its frame: graphite header without the cover, the hero with it', async () => {
+    serveStore(server, { page: custom() })
+    const { wrapper } = await openStore('/')
+
+    const frame = wrapper.get('.store')
+    expect(frame.attributes('data-presentation')).toBe('motos_cruiser_1')
+    expect(frame.attributes('style')).toContain('--store-header-bg')
+    expect(wrapper.get('header').classes()).toContain('store-header--graphite')
+    expect(wrapper.get('header').find('img').exists()).toBe(false)
+    expect(wrapper.get('header').text()).not.toContain('Peças e kits para a sua moto.')
+    expect(wrapper.get('.hero img').attributes('src')).toBe('/api/v1/store/photos/cover')
+    expect(wrapper.get('.hero').text()).toContain('Peças e kits para a sua moto.')
+    expect(link(wrapper, 'Ver kits prontos').attributes('href')).toBe('/?secao=kits')
+    expect(wrapper.find('main').classes()).toContain('store__main--styled-home')
+  })
+
+  it('reads an unknown key as Padrão', async () => {
+    serveStore(server, { page: storePage({ presentationKey: 'motos_retired' }) })
+    const { wrapper } = await openStore('/')
+
+    expect(wrapper.get('.store').attributes('data-presentation')).toBeUndefined()
+    expect(wrapper.get('header').classes()).toContain('store-header--brand')
+    expect(wrapper.text()).toContain('Escolha um kit montado pela loja.')
+  })
+
+  it('keeps the styled header with "Loja em preparação" and no hero while unpublished', async () => {
+    server.use(http.get('*/api/v1/store/page', () => HttpResponse.json(storePage({ published: false, sections: undefined, info: undefined, presentationKey: 'motos_cruiser_1' }))))
+    const { wrapper } = await openStore('/')
+
+    expect(wrapper.get('header').classes()).toContain('store-header--graphite')
+    expect(wrapper.text()).toContain('Loja em preparação. Volte em breve.')
+    expect(wrapper.find('.hero').exists()).toBe(false)
+    expect(link(wrapper, 'Falar com a loja').attributes('href')).toContain('https://wa.me/')
+  })
+
+  it('marks the cart bar to step aside for the order column on the home only', async () => {
+    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+    serveStore(server, { page: custom(), quote })
+    const { wrapper, router } = await openStore('/')
+
+    await wrapper.get('button[aria-label="Adicionar Espelho retrovisor"]').trigger('click')
+    await waitFor(() => expect(wrapper.find('aside.cart-bar').exists()).toBe(true))
+    expect(wrapper.get('aside.cart-bar').classes()).toContain('store__bar--aside')
+    expect(wrapper.get('aside.order-aside').text()).toContain('Ver pedido')
+
+    await router.push('/monte')
+    await settle()
+    expect(wrapper.get('aside.cart-bar').classes()).not.toContain('store__bar--aside')
   })
 })
 

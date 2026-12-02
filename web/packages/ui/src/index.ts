@@ -18,7 +18,7 @@ export type { Phase, StatusTone } from './phase'
 // Tabler outline icons, re-exported so apps use the one icon set without depending on it directly.
 export { IconArchive, IconArrowDown, IconArrowUp, IconArrowsExchange, IconBrandWhatsapp, IconCamera, IconCheck, IconChevronDown, IconMenu2, IconPlus, IconX } from '@tabler/icons-vue'
 // Icons for the assignment and page-address controls of the admin's Produção and Página da loja.
-export { IconCopy, IconUserMinus, IconUserPlus, IconWorldOff } from '@tabler/icons-vue'
+export { IconCopy, IconExternalLink, IconUserMinus, IconUserPlus, IconWorldOff } from '@tabler/icons-vue'
 // Alert icons for "Pode atrasar" and "Atrasada" (AlertBadge in the admin's Pedidos).
 export { IconAlertTriangle, IconClockExclamation } from '@tabler/icons-vue'
 // Icons for the admin's bottom navigation bar on phones: Hoje, Pedidos, Compras and Mais.

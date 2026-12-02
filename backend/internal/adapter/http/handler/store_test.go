@@ -74,7 +74,9 @@ func (u *storeCases) Page(context.Context) (storefront.PageView, error) {
 		facts.Sections = &portal.Sections{Kits: true, Build: true, Tracking: true}
 		facts.Info = &portal.Info{Description: "Peças para a sua moto.", Hours: "Seg a sex, 8h às 18h", Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias"}}}
 		facts.Filter = &apportal.PageFilter{AttributeID: spField, Question: "Qual a sua moto?", Name: "Moto", Values: []apportal.FieldValue{{ID: spValue, Label: "CG 160"}}}
+		facts.Hero = &apportal.PageHero{Title: "Alta RPM", Text: "Tudo para a sua moto.", CTA: portal.CTAKits, Focal: &apportal.FocalPointView{X: 30, Y: 70}}
 	}
+	facts.PresentationKey = portal.MotosSport
 	return storefront.PageView{PageFacts: facts, WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}, u.err
 }
 
@@ -334,13 +336,16 @@ func TestStorePage_Published(t *testing.T) {
 	rec := s.call(t, spRequest{method: "GET", path: "/api/v1/store/page"})
 	body := rec.Body.String()
 	if rec.Code != 200 || !strings.Contains(body, `"logo":{"url":"/api/v1/store/photos/`+spPhoto.String()+`"}`) ||
-		!strings.Contains(body, `"filter":{`) || !strings.Contains(body, `"whatsappUrl":"https://wa.me/`) {
+		!strings.Contains(body, `"filter":{`) || !strings.Contains(body, `"whatsappUrl":"https://wa.me/`) ||
+		!strings.Contains(body, `"presentationKey":"motos_sport"`) ||
+		!strings.Contains(body, `"hero":{"title":"Alta RPM","text":"Tudo para a sua moto.","cta":"kits","focalPoint":{"x":30,"y":70}}`) {
 		t.Errorf("%d %s", rec.Code, body)
 	}
 	s.uc.unpublished = true
 	rec = s.call(t, spRequest{method: "GET", path: "/api/v1/store/page", client: true})
 	body = rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, `"published":false`) || strings.Contains(body, `"sections"`) || strings.Contains(body, `"info"`) {
+	if rec.Code != 200 || !strings.Contains(body, `"published":false`) || strings.Contains(body, `"sections"`) || strings.Contains(body, `"info"`) ||
+		strings.Contains(body, `"hero"`) || !strings.Contains(body, `"presentationKey":"motos_sport"`) {
 		t.Errorf("an unpublished page = %d %s", rec.Code, body)
 	}
 }

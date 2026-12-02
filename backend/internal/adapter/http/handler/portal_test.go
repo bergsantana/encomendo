@@ -48,6 +48,7 @@ func ptView() apportal.StorefrontView {
 		Sections: portal.Sections{Kits: true, Build: true, Tracking: true}, Filter: spField,
 		Info: portal.Info{Description: "Peças.", Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias"}}},
 		Pix:  &pix, Published: true, PublishedAt: &at, Slug: "altarpm", Version: 4,
+		Presentation: portal.MotosSport, Hero: portal.Hero{Title: "Alta RPM", CTA: portal.CTAFit, Focal: &portal.FocalPoint{X: 20, Y: 40}},
 	}
 }
 
@@ -70,13 +71,14 @@ func (u *portalCases) Templates(context.Context) ([]apportal.TemplateView, error
 		{
 			Key: "motos", Name: "Motos", Words: portal.Words{Item: "peça", Items: "Peças", Assembly: "Montagem", Fits: "Moto", FitsQuestion: "Qual a sua moto?"},
 			Categories: []string{"Bancos"}, Field: &portal.TemplateField{Name: "Moto", Values: []string{"CG 160"}}, SuggestedWorkflow: ptWorkflow(),
+			Presentations: []apportal.PresentationView{{Key: portal.MotosCruiser1, Name: "Custom"}, {Key: portal.MotosSport, Name: "Esportiva"}},
 		},
 	}, u.err
 }
 
 func (u *portalCases) UseTemplate(_ context.Context, in apportal.UseTemplateInput) (apportal.TemplateApplied, error) {
 	u.record(in)
-	return apportal.TemplateApplied{Storefront: ptView(), SuggestedWorkflow: ptWorkflow()}, u.err
+	return apportal.TemplateApplied{Storefront: ptView(), SuggestedWorkflow: ptWorkflow(), PresentationReset: true}, u.err
 }
 
 func (u *portalCases) SaveLook(_ context.Context, in apportal.LookInput) (apportal.StorefrontView, error) {
@@ -132,7 +134,10 @@ type ptReads struct{}
 
 func (ptReads) Page(context.Context) (apportal.PageFacts, error) {
 	logo := spPhoto
-	return apportal.PageFacts{Name: "Alta RPM", Words: portal.GenericWords(), Colour: portal.Azul, Logo: &logo, WhatsAppPhone: "5592999990000"}, nil
+	return apportal.PageFacts{
+		Published: true, Name: "Alta RPM", Words: portal.GenericWords(), Colour: portal.Azul, Logo: &logo, WhatsAppPhone: "5592999990000",
+		PresentationKey: portal.MotosSport, Hero: &apportal.PageHero{CTA: portal.CTAKits},
+	}, nil
 }
 
 func (ptReads) Pix(context.Context) (portal.PixKey, error) { return portal.PixKey{}, nil }
@@ -199,11 +204,33 @@ func TestPortal_Operations(t *testing.T) {
 		got                      func(any) bool
 	}{
 		{"get", "GET", "/api/v1/admin/portal", "", `"address":"https://altarpm.encomendo.com.br"`, nil},
+		{"get carries the style and the hero", "GET", "/api/v1/admin/portal", "", `"presentationKey":"motos_sport","hero":{"title":"Alta RPM","cta":"fit","focalPoint":{"x":20,"y":40}}`, nil},
 		{"templates", "GET", "/api/v1/admin/portal/templates", "", `"suggestedWorkflow"`, nil},
+		{"templates carry their styles", "GET", "/api/v1/admin/portal/templates", "", `"presentations":[{"key":"motos_cruiser_1","name":"Custom"},{"key":"motos_sport","name":"Esportiva"}]`, nil},
+		{"use template says the style was reset", "PUT", "/api/v1/admin/portal/template", `{"key":"motos","version":4}`, `"presentationReset":true`, nil},
 		{"use template", "PUT", "/api/v1/admin/portal/template", `{"key":"motos","version":4}`, `"suggestedWorkflow"`,
 			func(in any) bool { v, _ := in.(apportal.UseTemplateInput); return v.Key == "motos" && v.Version == 4 }},
 		{"look", "PUT", "/api/v1/admin/portal/look", `{"colour":"vinho","version":4}`, `"colour":"azul"`,
 			func(in any) bool { v, _ := in.(apportal.LookInput); return v.Colour == portal.Vinho }},
+		{"look keeps the style and the hero when absent", "PUT", "/api/v1/admin/portal/look", `{"colour":"vinho","version":4}`, `"presentationKey"`,
+			func(in any) bool { v, _ := in.(apportal.LookInput); return v.Presentation == nil && v.Hero == nil }},
+		{"look sets a style and a hero", "PUT", "/api/v1/admin/portal/look",
+			`{"colour":"vinho","presentationKey":"motos_cruiser_2","hero":{"title":"Clássicas","text":"Peças raras.","cta":"build","focalPoint":{"x":10,"y":90}},"version":4}`, `"hero"`,
+			func(in any) bool {
+				v, _ := in.(apportal.LookInput)
+				return v.Presentation != nil && *v.Presentation == portal.MotosCruiser2 && v.Hero != nil && v.Hero.Title == "Clássicas" &&
+					v.Hero.CTA == portal.CTABuild && v.Hero.Focal != nil && *v.Hero.Focal == (portal.FocalPoint{X: 10, Y: 90})
+			}},
+		{"look clears the style and the hero with null", "PUT", "/api/v1/admin/portal/look", `{"colour":"vinho","presentationKey":null,"hero":null,"version":4}`, `"colour"`,
+			func(in any) bool {
+				v, _ := in.(apportal.LookInput)
+				return v.Presentation != nil && *v.Presentation == "" && v.Hero != nil && *v.Hero == (portal.Hero{})
+			}},
+		{"look clears the style with an empty key", "PUT", "/api/v1/admin/portal/look", `{"colour":"vinho","presentationKey":"","version":4}`, `"colour"`,
+			func(in any) bool {
+				v, _ := in.(apportal.LookInput)
+				return v.Presentation != nil && *v.Presentation == "" && v.Hero == nil
+			}},
 		{"sections", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true,"build":false,"tracking":true},"filterAttributeId":null,"version":4}`, `"filterAttributeId"`,
 			func(in any) bool { v, _ := in.(apportal.SectionsInput); return !v.Sections.Build && v.Filter.IsZero() }},
 		{"sections with a filter", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true,"build":true,"tracking":true},"filterAttributeId":"` + spField.String() + `","version":4}`, `"sections"`,
@@ -252,6 +279,13 @@ func TestPortal_Refusals(t *testing.T) {
 		{"stale version", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","version":1}`, shared.ErrVersionConflict, 409, "version_conflict"},
 		{"no version", "POST", "/api/v1/admin/portal/publish", `{}`, nil, 400, "invalid"},
 		{"bad colour", "PUT", "/api/v1/admin/portal/look", `{"colour":"rosa","version":4}`, nil, 400, "invalid"},
+		{"a style that is not a key", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","presentationKey":"Motos Sport","version":4}`, nil, 400, "invalid"},
+		{"a style of the wrong type", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","presentationKey":7,"version":4}`, nil, 400, "invalid"},
+		{"a hero of the wrong type", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","hero":"capa","version":4}`, nil, 400, "invalid"},
+		{"a hero with an unknown field", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","hero":{"title":"a","image":"x"},"version":4}`, nil, 400, "invalid"},
+		{"a focal point with only x", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","hero":{"focalPoint":{"x":5}},"version":4}`, nil, 400, "invalid"},
+		{"a style of another Modelo", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","presentationKey":"motos_sport","version":4}`,
+			shared.NewValidationError(shared.FieldError{Field: "presentationKey", Message: "Escolha um estilo do modelo em uso."}), 400, "invalid"},
 		{"no pix key", "PUT", "/api/v1/admin/portal/pix", `{"version":4}`, nil, 400, "invalid"},
 		{"bad sections", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true},"filterAttributeId":null,"version":4}`, nil, 400, "invalid"},
 		{"no such template", "PUT", "/api/v1/admin/portal/template", `{"key":"nope","version":4}`, portal.ErrTemplateNotFound, 404, "not_found"},
@@ -279,5 +313,52 @@ func TestPortal_PreviewNeedsThePortalPermission(t *testing.T) {
 	rec := ptCall(t, &portalCases{err: shared.ErrForbidden}, "GET", "/api/v1/admin/portal/preview", "")
 	if rec.Code != 403 || strings.Contains(rec.Body.String(), "Alta RPM") {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A refused style or hero names the fields to fix: the ones the domain
+// found in the use case, and the ones the handler found in the shape.
+func TestPortal_LookRefusalsNameTheirFields(t *testing.T) {
+	t.Parallel()
+	domain := shared.NewValidationError(
+		shared.FieldError{Field: "hero.title", Message: "Use um título de até 60 caracteres."},
+		shared.FieldError{Field: "hero.cta", Message: "Escolha um destino da lista."},
+		shared.FieldError{Field: "hero.focalPoint", Message: "Escolha um ponto da foto de capa."},
+	)
+	for _, c := range []struct {
+		name, body string
+		err        error
+		fields     []string
+	}{
+		{"a style of another Modelo", `{"colour":"azul","presentationKey":"motos_sport","version":4}`,
+			shared.NewValidationError(shared.FieldError{Field: "presentationKey", Message: "Escolha um estilo do modelo em uso."}), []string{"presentationKey"}},
+		{"a hero that breaks several limits", `{"colour":"azul","hero":{"title":"x","cta":"home","focalPoint":{"x":900,"y":1}},"version":4}`, domain,
+			[]string{"hero.title", "hero.cta", "hero.focalPoint"}},
+		{"a style that is not a key", `{"colour":"azul","presentationKey":"Motos Sport","version":4}`, nil, []string{"presentationKey"}},
+		{"a hero of the wrong shape", `{"colour":"azul","hero":{"title":3},"version":4}`, nil, []string{"hero"}},
+		{"a focal point with only y", `{"colour":"azul","hero":{"focalPoint":{"y":5}},"version":4}`, nil, []string{"hero.focalPoint"}},
+		{"everything wrong at once", `{"colour":"rosa","presentationKey":"A","hero":[],"version":4}`, nil, []string{"colour", "presentationKey", "hero"}},
+	} {
+		uc := &portalCases{err: c.err}
+		rec := ptCall(t, uc, "PUT", "/api/v1/admin/portal/look", c.body)
+		var p struct {
+			Code   string `json:"code"`
+			Errors []struct {
+				Field string `json:"field"`
+			} `json:"errors"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != 400 || p.Code != "invalid" {
+			t.Errorf("%s: %d %s", c.name, rec.Code, rec.Body.String())
+			continue
+		}
+		got := map[string]bool{}
+		for _, e := range p.Errors {
+			got[e.Field] = true
+		}
+		for _, f := range c.fields {
+			if !got[f] {
+				t.Errorf("%s: no error on %q in %s", c.name, f, rec.Body.String())
+			}
+		}
 	}
 }

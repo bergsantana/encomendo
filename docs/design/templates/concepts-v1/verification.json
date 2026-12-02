@@ -1,0 +1,23 @@
+{
+  "exportsVerified": 6,
+  "readmeLinksVerified": true,
+  "promptMetadataEmbedded": [
+    "cruiser-1-desktop.png",
+    "sources/cruiser-1-desktop.png",
+    "cruiser-1-mobile.png",
+    "sources/cruiser-1-mobile.png",
+    "cruiser-2-desktop.png",
+    "sources/cruiser-2-desktop.png",
+    "cruiser-2-mobile.png",
+    "sources/cruiser-2-mobile.png",
+    "sources/cruiser-2-mobile-initial.png",
+    "sources/cruiser-2-mobile-format-attempt.png",
+    "sport-desktop.png",
+    "sources/sport-desktop.png",
+    "sport-mobile.png",
+    "sources/sport-mobile.png"
+  ],
+  "metadataFailures": [],
+  "inspection": "All six compositions inspected; corrected Heritage mobile aspect; final pixel dimensions verified.",
+  "approval": "approved by the user on 2026-12-02"
+}

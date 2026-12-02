@@ -32,7 +32,7 @@ test.describe('Página da loja against the real stack', () => {
     await page.goto('/pagina-da-loja')
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByText(`${owner.slug}.localhost`)).toBeVisible()
-    await expect(page.getByText('Fora do ar', { exact: true })).toBeVisible()
+    await expect(page.getByText('Em preparação', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Publicar', exact: true }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('Marque ao menos um item ou kit No portal antes de publicar.')
@@ -52,11 +52,11 @@ test.describe('Página da loja against the real stack', () => {
     await expect(preview.getByText(catalog.kit)).toBeVisible()
     await expect(preview.getByText(description)).toBeVisible()
 
-    // Publicar asks first; then the page is Publicada and the store host serves it.
+    // Publicar asks first; then the page is No ar and the store host serves it.
     await page.getByRole('button', { name: 'Publicar', exact: true }).click()
     await page.getByRole('dialog', { name: 'Publicar a página da loja?' }).getByRole('button', { name: 'Publicar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Página publicada.' })).toBeVisible()
-    await expect(page.getByText('Publicada', { exact: true })).toBeVisible()
+    await expect(page.getByText('No ar', { exact: true })).toBeVisible()
     // A reload keeps what was saved.
     await page.reload()
     await page.getByRole('tab', { name: 'Pagamento' }).click()

@@ -1,0 +1,20 @@
+{
+  "generator": "built-in image_gen",
+  "approved": true,
+  "approvedOn": "2026-12-02",
+  "style": "Cruiser 1 / Custom",
+  "viewport": {
+    "width": 1440,
+    "height": 960
+  },
+  "nativeDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "prompt": "Use case: ui-mockup. Create ONE extremely polished, realistic flat ecommerce website UI concept, full bleed, straight-on browser content only, no perspective, no device bezel, no browser chrome, no surrounding artboard, no collage and no presentation captions. This is a Brazilian motorcycle parts storefront with the supplied illustrative store name IRON ROAD, not the Encomendo admin editor. The UI must be a usable designed storefront, not a motorcycle poster. User-visible text is Brazilian Portuguese. A small unobtrusive 'Demonstração' text identifies fixture data. Common commerce: real-looking photoreal motorcycle/product imagery; readable upright sans-serif utility text around 16 CSS px; tabular money; thin outlined consistent icons; practical whitespace and alignment. Every product clearly displays price and 'Pronto em até 12 dias'. Show a selected bike control with an edit affordance and 'Ver tudo'. Show both 'Kits prontos' and 'Monte o seu' as distinct purchase paths. Preserve one selected cart item, the first exhaust, total 'R$ 1.490,00', 'Sinal para confirmar R$ 447,00', date 'Pronto até 18/12/2026', and 'Se o sinal for pago hoje.' A primary 'Ver pedido' action opens the order. Catalog fixtures are 'Escapamento' at 'R$ 1.490,00', 'Banco' at 'R$ 890,00', 'Manoplas' at 'R$ 290,00'. No instalments, reviews, stars, favourites, best-seller claims, trust-claim strips, sourcing badges, 'Em estoque', manufacturer logos, giant decorative geometry, tiny unreadable controls, fake shipping promises, gradients on buttons or text, or huge repeated promotional blocks. No internal suppliers, costs or margins. Reference images are VISUAL REFERENCES ONLY: do not reproduce their whole composite pages, bad UI, sourcing badges or unsupported claims. Use high craft typography and crisp accurate Portuguese.\n\nDesktop single viewport, logical canvas exactly 1440 x 960 pixels, landscape 3:2 aspect. Reference 10.png carries the modern cruiser visual identity: graphite #1B1D20 header and dramatic garage photography, clean warm #F5F4F0 shopping surfaces, burnt orange #A5430B primary action, ivory display text, strong condensed headings used only for headings. REGION ORDER: 72 px horizontal header with IRON ROAD wordmark, 'Kits prontos', 'Monte o seu', labelled search, cart count 1. Then a composed 280 px split hero, short left headline 'SUA MOTO. SUAS REGRAS.' and 'Explorar catálogo', right a gorgeous black cruiser photographed in a workshop, not a full-screen hero. Immediately below place a full-width clean compatibility band 'Sua moto: Cruiser 750' with 'Alterar' and 'Ver tudo'. Below use a large shopping area and a restrained 300 px right order summary, aligned to its top. Shopping area has a heading 'Encontre sua próxima modificação', four photographic category tiles labelled 'Escapamentos', 'Guidões', 'Bancos', 'Iluminação', and a row with three photo product cards for the common fixture products. Keep product facts on flat light surfaces. At the boundary between hero and shopping show compact clear 'Kits prontos' / 'Monte o seu' links, not another giant promo. Right summary 'Seu pedido · 1 item', compact exhaust thumbnail, common exact total/sinal/date, flat orange 'Ver pedido' button. Fit all important facts inside this viewport with sophisticated measured spacing. This is the authored Custom sub-template.",
+  "reference": [
+    "../10.png"
+  ],
+  "source": "sources/cruiser-1-desktop.png",
+  "fixtureData": true
+}

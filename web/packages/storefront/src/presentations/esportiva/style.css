@@ -1,0 +1,20 @@
+/*
+ * Esportiva (motos_sport, ADR 0036): graphite header, light ground, Saira
+ * Condensed bold for short headings only, uppercase and sharp-cornered. Body,
+ * prices and controls stay IBM Plex with tabular money. Every rule sits under
+ * the style's own frame, so nothing reaches the admin or the `conta` host. The
+ * colours are set by the frame from roles.ts; this file holds type and shape.
+ */
+.enc-store[data-presentation='motos_sport'] {
+  --store-display-font: 'Saira Condensed', 'IBM Plex Sans Condensed', sans-serif;
+  --store-heading-case: uppercase;
+  --enc-radius-card: 4px;
+}
+
+/* Only the page's own headings take the display face; item and kit names (h3) stay Plex. */
+.enc-store[data-presentation='motos_sport'] :is(h1, h2) {
+  font-family: var(--store-display-font);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: var(--store-heading-case);
+}

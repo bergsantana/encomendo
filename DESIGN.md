@@ -193,7 +193,7 @@ A warm, bench-grey ground with white sheets and graphite ink. One accent, reserv
 The status colour comes from the order's phase, never from its label or key.
 
 ### Store brand swatches
-The store page header band and its main button take one of ten dark tenant colours (grafite, azul, verde, vinho, laranja, petroleo, roxo, marrom, oliva, indigo), each checked at 4.5:1 against white text. The brand colour is only ever a ground for white text.
+The store page header band and its main button take one of ten dark tenant colours (grafite, azul, verde, vinho, laranja, petroleo, roxo, marrom, oliva, indigo), each checked at 4.5:1 against white text. The brand colour is a ground for white text and, under a store style (ADR 0036), also text on that style's light ground and surface; every swatch is tested at 4.5:1 against each style's ground (`packages/storefront/src/presentations/roles.test.ts`).
 
 ### Named Rules
 **The Colour-Means-Status Rule.** Outside the store's own brand swatch, a colour other than graphite, white and the greys appears only as a status, with an icon and a word.
@@ -206,6 +206,16 @@ The store page header band and its main button take one of ten dark tenant colou
 **Mono font:** IBM Plex Mono (400) for order, purchase and other codes such as P-0231 and C-0012.
 
 **Character:** A sturdy, slightly technical humanist sans with a mono for codes. It reads like labels on a shelf. Fonts are bundled, never loaded from a CDN. Latin subset, which covers pt-BR accents.
+
+**Store style display fonts** (ADR 0036): only on the store page, only for headings (`--store-display-font`), and loaded only for the style in use; Plex stays the face for body, prices, fields and buttons.
+
+| Style | Face | Weights | Source and licence |
+| --- | --- | --- | --- |
+| Custom | Barlow Condensed, italic, uppercase headings | 700 italic | `@fontsource/barlow-condensed` 5.3, SIL OFL 1.1, © 2017 The Barlow Project Authors |
+| Clássica | Libre Baskerville, upright | 400, 700 | `@fontsource/libre-baskerville` 5.3, SIL OFL 1.1, © 2012 The Libre Baskerville Project Authors |
+| Esportiva | Saira Condensed, upright, uppercase headings | 600, 700 | `@fontsource/saira-condensed` 5.3, SIL OFL 1.1, © 2016 The Saira Project Authors |
+
+Style tokens live below the store page root (`.enc-store[data-presentation=…]`) and never reach the admin chrome or the client area: `--store-display-font`, `--store-header-bg`, `--store-header-ink`, `--store-ground`, `--store-surface`, `--store-accent`, `--store-heading-case`.
 
 ### Hierarchy
 Line height is set only on badges (16 px) and the stat number (32 px); everything else uses the browser's normal line height.
@@ -228,7 +238,7 @@ A fixed 220 px left menu and a fluid content column on desktop; the content has 
 
 Spacing is built from a 4 px base with six named steps, `--enc-space-1` to `--enc-space-6`: 4, 8, 12, 16, 24, 32. Small steps hold a group together, large ones separate groups. Older components still write their own pixel values; they move to the steps as they are touched. Every admin screen opens with `PageHeader` (title, context line, actions), titles its blocks with `PageSection` and puts its filters in `PageToolbar`. The content column stops at 1200 px (`--enc-content-max`).
 
-Dialogs are 640 px wide and drawers 560 px; on a phone both become a full-screen sheet whose Save/Cancel buttons stay in a sticky footer (`enc-sheet-actions`). The store page is a single centred column designed mobile-first, with one fixed layout; the shop changes only logo, brand colour, cover photo and which sections show.
+Dialogs are 640 px wide and drawers 560 px; on a phone both become a full-screen sheet whose Save/Cancel buttons stay in a sticky footer (`enc-sheet-actions`). The store page is designed mobile-first, with one controlled layout per style (ADR 0036): Padrão (a single centred column), Custom, Clássica and Esportiva, each a code-owned composition over one shared commerce implementation. The shop chooses a style and changes logo, brand colour, cover photo, the "Capa" text and button target, the cover's focal point and which sections show; it never changes the layout itself. Style layouts follow the width of the page's own container (container queries: phone up to 640 px, intermediate to 1099 px, wide from 1100 px), so the admin preview draws the real phone composition inside a desktop window.
 
 Three size tiers share the same components through CSS variables: `enc-density-admin`, `enc-density-store` and `enc-workshop`.
 
@@ -298,7 +308,7 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - **Do** format money from integer cents in bold tabular figures, and set codes in Plex Mono.
 - **Do** open every admin screen with `PageHeader`, title its blocks with `PageSection` and build gaps from the `--enc-space-*` steps.
 - **Do** keep controls at 32 px on desktop, 48 px on a phone, 56 px in workshop screens, and add the sheet footer to every dialog form.
-- **Do** keep the store page layout fixed, with only logo, brand colour, cover photo and section switches changing.
+- **Do** keep each store style's layout fixed in code; the shop picks a style and fills its words, photos and switches, never moves blocks.
 - **Do** draw selection with Safety Yellow (an inset bar, underline or ring) and focus with the 2 px yellow outline.
 
 ### Don't:
@@ -306,5 +316,5 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - **Don't** use Safety Yellow for text, for a status or as a button fill.
 - **Don't** use colour alone to mean status, or add a status colour outside the six families.
 - **Don't** show suppliers, costs, margins or "Pode atrasar" on any client surface.
-- **Don't** let a tenant colour reach anything but the store page's header band and main button, and never render tenant-supplied HTML or scripts.
+- **Don't** let a tenant colour reach the admin, or anything on the store page outside the roles its style defines (header band or accent, main button, text on the style's light grounds), and never render tenant-supplied HTML or scripts.
 - **Don't** hard-code a status label or a niche word in a component. Labels come from the store's workflow and words from its template.

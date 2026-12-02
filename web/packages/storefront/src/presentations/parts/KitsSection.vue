@@ -1,18 +1,23 @@
 <script setup lang="ts">
 /**
- * KitsProntos is the "Kits prontos" section: one card per kit, or the empty
+ * KitsSection is the "Kits prontos" section: one card per kit, or the empty
  * words ("Nenhum kit no momento.", and with the "Serve em" filter on "Nenhum
  * kit para {valor}."). It only lists; the page decides what "Ver kit" does.
+ * Its columns follow the `store` container, not the window, so the admin
+ * preview lays it out as the store page does.
  */
 import type { StoreKit, StoreWords } from '@encomendo/api'
-import { KitCard } from '@encomendo/storefront'
 import { useId } from 'vue'
+
+import KitCard from '../../components/KitCard.vue'
 
 defineProps<{
   kits: StoreKit[]
   words: StoreWords
   /** fitsLabel is the chosen "Serve em" value, when the page is filtered. */
   fitsLabel?: string
+  /** variant is how each KitCard is drawn; 'tile' by default. */
+  variant?: 'tile' | 'row'
 }>()
 
 defineEmits<{ open: [kitId: string] }>()
@@ -45,6 +50,7 @@ const titleId = useId()
         <KitCard
           :kit="kit"
           :words="words"
+          :variant="variant"
           @open="$emit('open', $event)"
         />
       </li>
@@ -64,7 +70,7 @@ const titleId = useId()
   padding: 0;
   list-style: none;
 }
-@media (min-width: 641px) {
+@container store (min-width: 641px) {
   .kits__list {
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   }

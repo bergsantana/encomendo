@@ -9,6 +9,10 @@ type Schemas = components['schemas']
 export type Storefront = Schemas['Storefront']
 /** Template is one niche template: its words, categories, "Serve em" field and suggested status list. */
 export type Template = Schemas['Template']
+/** TemplatePresentation is one "Estilo da página" of a Modelo, Padrão not included. */
+export type TemplatePresentation = Schemas['TemplatePresentation']
+/** StoreHeroRequest is the hero as the owner sends it: blank title or text means the store's own, an empty cta no button. */
+export type StoreHeroRequest = Schemas['StoreHeroRequest']
 /** TemplateList is every template the store may use. */
 export type TemplateList = Schemas['TemplateList']
 /** TemplateApplied is the page after "Usar este modelo", and the status list the template suggests when it differs. */

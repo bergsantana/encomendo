@@ -1,0 +1,21 @@
+/*
+ * Custom (motos_cruiser_1, ADR 0036): graphite header, warm ground, Barlow
+ * Condensed bold italic for short headings only. Body, prices and controls
+ * stay IBM Plex with tabular money. Every rule sits under the style's own
+ * frame, so nothing reaches the admin or the `conta` host. The colours are
+ * set by the frame from roles.ts; this file holds type only.
+ */
+.enc-store[data-presentation='motos_cruiser_1'] {
+  --store-display-font: 'Barlow Condensed', 'IBM Plex Sans Condensed', sans-serif;
+  --store-display-style: italic;
+  --store-heading-case: uppercase;
+}
+
+/* Only the page's own headings take the display face; item and kit names (h3) stay Plex. */
+.enc-store[data-presentation='motos_cruiser_1'] :is(h1, h2) {
+  font-family: var(--store-display-font);
+  font-style: var(--store-display-style);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: var(--store-heading-case);
+}
