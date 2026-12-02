@@ -178,7 +178,10 @@ function submitRestock(quantity: string): Promise<void> {
 </script>
 
 <template>
-  <section class="estoque">
+  <section
+    class="estoque"
+    :class="{ 'is-count': tab === 'contagem' }"
+  >
     <PageHeader title="Estoque" />
 
     <section
@@ -348,6 +351,15 @@ function submitRestock(quantity: string): Promise<void> {
 }
 p {
   margin: 0;
+}
+/*
+ * Contagem is a workshop screen (CountPage carries `enc-workshop`), but the tab row and the page around it stay
+ * at admin sizes, so only the title takes the workshop's title size, at the widths where the tier applies.
+ */
+@media (max-width: 1023px) {
+  .is-count :deep(.enc-page-header) {
+    --enc-text-page: 28px;
+  }
 }
 .panel {
   width: 100%;

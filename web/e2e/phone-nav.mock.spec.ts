@@ -77,4 +77,18 @@ test.describe('The bottom navigation bar at phone size, with the API mocked', ()
     await expect(page.getByRole('heading', { name: 'Receber itens' })).toBeVisible()
     await expect(bar(page)).toHaveCount(0)
   })
+
+  test('is drawn on the Compras tabs, but not on the Receber itens tab, which has its own bottom bar', async ({ page }) => {
+    await signIn(page, ['order:read', 'purchase:write', 'receiving:write'])
+    await page.goto('/compras?tab=a-comprar')
+    await expect(page.getByRole('heading', { name: 'Compras', exact: true })).toBeVisible()
+    await expect(bar(page)).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Receber itens' }).click()
+    await expect(page).toHaveURL(/tab=receber/)
+    await expect(bar(page)).toHaveCount(0)
+
+    await page.getByRole('tab', { name: 'Enviadas' }).click()
+    await expect(bar(page)).toBeVisible()
+  })
 })

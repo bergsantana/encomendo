@@ -18,12 +18,12 @@ A design review of the admin, run against the real screens at 1440 × 900 and 39
    - A slot appears only when the role may open it and the store has it on, by the same rules as the drawer. A Visualizador or a store without Compras gets a shorter bar; "Mais" is always there.
    - It is a flat bar with a hairline top edge and no shadow, because it is not a floating layer. Each slot is at least 48 px tall, an icon over a word. The current slot has a 3 px Safety Yellow bar on its top edge and bold text, and `aria-current="page"`.
    - It respects the bottom safe area (`viewport-fit=cover`, `env(safe-area-inset-bottom)`), and no page content ends under it.
-   - It is not drawn on screens with their own sticky bottom bar (Receber itens, Estoque "Contagem") and not while a sheet or dialog is open, so it never covers a "Salvar".
+   - It is not drawn on screens with their own sticky bottom bar (Receber itens, on its own route and as the Compras tab, and Estoque "Contagem") and not while a sheet or dialog is open, so it never covers a "Salvar".
    - The top bar keeps the store name and its "Menu" button. Nothing changes at 641 px and wider.
    - The bar is rendered with a script check of the phone width (`useIsPhone()`), not only hidden by CSS, so that "not drawn" is literal and testable. This is the one exception to the rule that width composables are for focus behaviour only (`web/CLAUDE.md`).
    - A role that receives items but cannot buy (no `purchase:write`) gets no Compras slot; Receber itens stays in the drawer.
 2. **The workshop tier applies at phone and tablet widths only (1023 px and narrower).** From 1024 px up those screens use the normal admin density. The "Tudo certo" and "Com defeito" pair on Receber itens stays large (48 px) at every width, because pressing the wrong one is costly.
-3. **The Compras notice ("Avisar o fornecedor") shows on "A comprar" and "Enviadas" only,** where the supplier message is acted on, not above all four tabs.
+3. **The Compras notice ("Avisar o fornecedor") shows on "A comprar" and "Enviadas" only,** where the supplier message is acted on, under the tab row so the row stays in one place, and not on all four tabs.
 
 ## Options considered
 

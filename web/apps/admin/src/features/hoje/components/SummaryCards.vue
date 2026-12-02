@@ -135,6 +135,20 @@ const orders = (query: Record<string, string> = {}): RouteLocationRaw => ({ name
   font-size: 18px;
 }
 
+/*
+ * Tablet and a small laptop: the admin menu is a fixed 220 px, so up to 1100 px the content is too narrow for six
+ * cards in a row. Three a row, and a long value ("1 de 12 unidades") wraps rather than leaving the card.
+ */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .label,
+  .value {
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Phone: two compact cards a row; label over number, still a 44 px target. */
 @media (max-width: 640px) {
   .cards {

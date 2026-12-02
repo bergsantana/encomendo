@@ -885,11 +885,24 @@ describe('Contagem', () => {
     return found
   }
 
+  it('marks the page for the workshop title size only while Contagem is shown', async () => {
+    const { wrapper } = await openCount()
+    const page = () => wrapper.get('section.estoque')
+    expect(page().classes()).toContain('is-count')
+
+    await wrapper.get('#tab-itens').trigger('click')
+    await flushPromises()
+    expect(page().classes()).not.toContain('is-count')
+  })
+
   it('is a tab for the roles that change the stock, built at workshop sizes', async () => {
     const { wrapper, count } = await openCount()
 
     expect(wrapper.findAll('[role=tab]').map((tab) => tab.text())).toEqual(['Itens', 'Contagem'])
     expect(count.classes()).toContain('enc-workshop')
+    // Only the title takes the workshop size: the page itself (tab row, toolbar) is not in the tier.
+    expect(wrapper.get('section.estoque').classes()).toContain('is-count')
+    expect(wrapper.get('section.estoque').classes()).not.toContain('enc-workshop')
     expect(count.text()).toContain('Conte o que está na prateleira. Só as diferenças viram ajustes.')
     expect(button(count, 'Salvar contagem (0 diferenças)').classes()).toContain('enc-button--primary')
     expect(count.text()).toContain('Nenhuma diferença para salvar.')

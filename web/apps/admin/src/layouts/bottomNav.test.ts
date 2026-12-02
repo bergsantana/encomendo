@@ -104,11 +104,17 @@ describe('the bottom navigation bar', () => {
     expect(current()).toEqual(['Compras'])
   })
 
-  it('marks no slot on a screen only the menu reaches, and Mais is never the current one', async () => {
+  it('draws Mais as current on a screen only the menu reaches, without aria-current, since it is not a page', async () => {
     viewport(true)
-    const { wrapper } = await open('/catalogo')
+    const { wrapper, router } = await open('/catalogo')
+    const mais = () => button(bar(wrapper), 'Mais')
 
     expect(bar(wrapper).findAll('[aria-current]')).toHaveLength(0)
+    expect(mais().classes()).toContain('bottom-nav__slot--current')
+
+    await router.push('/pedidos')
+    await flushPromises()
+    expect(mais().classes()).not.toContain('bottom-nav__slot--current')
   })
 
   it('opens the drawer with Mais and gives focus back to it when the drawer closes', async () => {
@@ -158,6 +164,24 @@ describe('the bottom navigation bar', () => {
     await router.push('/compras')
     await flushPromises()
     expect(bar(wrapper).exists()).toBe(true)
+  })
+
+  it('steps aside on the Receber itens tab of Compras, and only there', async () => {
+    viewport(true)
+    const { wrapper, router } = await open('/compras')
+    await flushPromises()
+    expect(bar(wrapper).exists()).toBe(true)
+
+    await router.push('/compras?tab=receber')
+    await waitFor(() => expect(bar(wrapper).exists()).toBe(false))
+
+    await router.push('/compras?tab=enviadas')
+    await waitFor(() => expect(bar(wrapper).exists()).toBe(true))
+
+    await router.push('/compras?tab=receber')
+    await waitFor(() => expect(bar(wrapper).exists()).toBe(false))
+    await router.push('/hoje')
+    await waitFor(() => expect(bar(wrapper).exists()).toBe(true))
   })
 
   it('steps aside while Estoque "Contagem" is shown, and comes back on Itens', async () => {

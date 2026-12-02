@@ -9,7 +9,7 @@
  * (DESIGN.md, Navigation).
  */
 import type { Component } from 'vue'
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { IconDots } from '@encomendo/ui'
 
@@ -21,13 +21,20 @@ export interface Slot {
   current: boolean
 }
 
-defineProps<{
+const props = defineProps<{
   slots: Slot[]
   /** drawerOpen is the state of the menu drawer, which "Mais" opens. */
   drawerOpen: boolean
 }>()
 
 const emit = defineEmits<{ more: [] }>()
+
+/**
+ * moreIsCurrent is true on a screen none of the slots covers (Estoque, Catálogo, Clientes): the menu is where the
+ * person is, so "Mais" looks current. It is only a cue; "Mais" opens a menu and is not a page, so it never gets
+ * `aria-current`.
+ */
+const moreIsCurrent = computed(() => props.slots.every((slot) => !slot.current))
 
 const more = useTemplateRef<HTMLButtonElement>('more')
 
@@ -63,6 +70,7 @@ defineExpose({ focusMore })
       ref="more"
       type="button"
       class="bottom-nav__slot"
+      :class="{ 'bottom-nav__slot--current': moreIsCurrent }"
       aria-controls="main-menu"
       :aria-expanded="drawerOpen"
       @click="emit('more')"

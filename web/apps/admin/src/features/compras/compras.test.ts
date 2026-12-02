@@ -481,7 +481,7 @@ describe('Enviadas', () => {
 })
 
 describe('Avisar o fornecedor', () => {
-  it('lists the notices above the tabs with the reason of each', async () => {
+  it('lists the notices under the tab row with the reason of each', async () => {
     use({
       notices: [
         noticeFor(1),
@@ -492,6 +492,9 @@ describe('Avisar o fornecedor', () => {
     const { wrapper } = await openCompras('/compras', '3 itens já enviados não são mais necessários.')
 
     const panel = wrapper.get('[aria-label="Avisar o fornecedor"]')
+    // The tab row keeps its place on every tab, so the notices are inside the tab's content, after the row.
+    expect(wrapper.get('[role=tablist]').element.compareDocumentPosition(panel.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.get('[role=tabpanel]').element.contains(panel.element)).toBe(true)
     expect(plain(panel.text())).toContain('C-0012 · Couros Paulista')
     expect(plain(panel.text())).toContain('2× Banco de couro CB 500X')
     expect(panel.text()).toContain('O pedido P-0231 foi cancelado.')
