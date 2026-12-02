@@ -46,6 +46,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 afterAll(() => server.close())
 
@@ -113,6 +114,7 @@ const itemBody = {
   categoryId: null,
   sourcingMode: 'to_order' as const,
   priceCents: 15000,
+  priceOnRequest: false,
   attributeValueIds: [],
   options: [],
   published: false,
@@ -121,6 +123,7 @@ const kitBody = {
   name: 'Kit básico',
   description: '',
   priceCents: 40000,
+  priceOnRequest: false,
   swapDiscount: 'keep' as const,
   assemblyDays: null,
   safetyMarginDays: null,
@@ -421,6 +424,37 @@ describe('uploadPhoto', () => {
 
     await expect(uploadPhoto(client, { ownerType: 'kit', ownerId: kitId, file })).resolves.toEqual(photo)
     expect(confirmed).toEqual([{ key }])
+  })
+
+
+  /** stubCanvas makes the browser read every image as 4000 x 3000 and encode it to the type asked, as a canvas does. */
+  function stubCanvas(): void {
+    const canvas = {
+      getContext: () => ({ drawImage: () => undefined }),
+      toBlob: (done: (blob: Blob | null) => void, type: string) => {
+        done(new Blob(['shrunk'], { type }))
+      },
+    }
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve({ width: 4000, height: 3000 }))
+    vi.stubGlobal('document', { createElement: () => canvas })
+  }
+
+  it('shrinks a large photo first and asks for an upload of the type it sends', async () => {
+    stubCanvas()
+    const requested: unknown[] = []
+    server.use(
+      http.post(`${base}${admin}/photo-uploads`, async ({ request }) => {
+        requested.push(await request.json())
+        return uploadResponse()
+      }),
+      http.put(`${storage}/bucket/*`, () => new HttpResponse(null, { status: 200 })),
+      http.post(`${base}${admin}/items/${itemId}/photos`, () => HttpResponse.json(photo, { status: 201 })),
+    )
+    const phonePhoto = new Blob([new Uint8Array(3 * 1024 * 1024)], { type: 'image/jpeg' })
+
+    await expect(uploadPhoto(client, { ...input, file: phonePhoto })).resolves.toEqual(photo)
+
+    expect(requested).toEqual([{ ownerType: 'item', ownerId: itemId, contentType: 'image/webp' }])
   })
 
   it.each(['photo_invalid', 'photo_not_uploaded', 'photo_limit'])('surfaces %s from the confirm', async (code) => {

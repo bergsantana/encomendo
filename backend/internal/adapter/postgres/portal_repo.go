@@ -119,9 +119,7 @@ func (*Storefronts) Save(ctx context.Context, s *portal.Storefront) (int, error)
 // while it is still at version 1 (made by SQL, never by a save), so a
 // concurrent first save that won is a conflict, as the port says.
 func firstSave(db *gorm.DB, m models.Storefront) *gorm.DB {
-	cols := []string{"colour", "logo_key", "cover_key", "sections", "filter_attribute_id", "info",
-		"pix_kind", "pix_value", "pix_receiver", "published_at", "version",
-		"presentation_key", "hero_title", "hero_text", "hero_cta", "cover_focal_x", "cover_focal_y"}
+	cols := append(models.StorefrontColumns(), "version")
 	return db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "tenant_id"}},
 		Where:   clause.Where{Exprs: []clause.Expression{gorm.Expr("storefronts.version = 1")}},

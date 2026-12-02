@@ -25,7 +25,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
     await expect(page.getByRole('group', { name: 'Tamanho da prévia' })).toBeHidden()
     await expect(page.getByText('Alta RPM').first()).toBeVisible()
-    for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
+    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(
       48,
@@ -82,12 +82,12 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await mockPortal(page)
     await page.goto('/pagina-da-loja')
 
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
     await expect(page.getByLabel('Azul')).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(48, page.getByLabel('Azul'), page.getByLabel('Enviar logo'), page.getByRole('button', { name: 'Salvar' }))
 
-    await page.getByRole('tab', { name: 'Seções' }).click()
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
     await expect(page.getByRole('checkbox', { name: 'Kits prontos' })).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(48, page.getByRole('checkbox', { name: 'Kits prontos' }), page.getByRole('checkbox', { name: 'Monte o seu' }), page.getByRole('checkbox', { name: 'Acompanhar pedido' }), page.getByLabel('Filtro da página'), page.getByRole('button', { name: 'Salvar' }))
@@ -102,6 +102,40 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByLabel('Chave', { exact: true })).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(48, page.getByLabel('Tipo'), page.getByLabel('Chave', { exact: true }), page.getByLabel('Nome de quem recebe'), page.getByRole('button', { name: 'Salvar' }))
+  })
+
+  test('the appearance groups fit 390 px with thumb-sized controls and one Salvar each', async ({ page }) => {
+    await mockPortal(page, { motos: 'motos_cruiser_1', cover: true })
+    await page.goto('/pagina-da-loja')
+
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
+    await page.getByRole('radio', { name: /^Garagem/ }).check()
+    await page.getByText('Personalizar cores').click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByRole('radio', { name: 'Automática' }), page.locator('details input[type=text]').first(), page.getByRole('button', { name: 'Salvar' }))
+
+    await page.getByRole('tab', { name: 'Cabeçalho' }).click()
+    await page.getByRole('button', { name: 'Adicionar link' }).click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByLabel('Texto do link'), page.getByRole('button', { name: 'Adicionar link' }), page.getByRole('button', { name: 'Remover link 1' }), page.getByRole('button', { name: 'Salvar' }))
+
+    await page.getByRole('tab', { name: 'Banner principal' }).click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByLabel('Título', { exact: true }), page.getByRole('checkbox', { name: 'Mostrar botão' }), page.getByRole('button', { name: 'Salvar' }))
+
+    await page.getByRole('tab', { name: 'Faixa' }).click()
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByLabel('Texto', { exact: true }), page.getByLabel('Ícone'), page.getByLabel('Tipo'), page.getByRole('button', { name: 'Salvar' }))
+
+    await page.getByRole('tab', { name: 'Catálogo' }).click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByRole('checkbox', { name: 'Mostrar preço à vista / Pix' }), page.getByRole('button', { name: 'Salvar' }))
+
+    await page.getByRole('tab', { name: 'Rodapé' }).click()
+    await page.getByRole('button', { name: 'Adicionar rede' }).click()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, page.getByRole('checkbox', { name: 'Mostrar o rodapé' }), page.getByLabel('E-mail'), page.getByRole('button', { name: 'Adicionar rede' }), page.getByRole('button', { name: 'Salvar' }))
   })
 
   test('"Ver prévia" opens the page as a full-screen sheet, with Fechar on screen', async ({ page }) => {
@@ -121,7 +155,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
   test('"Ver prévia" draws the drafted style with the catalog, inside the sheet', async ({ page }) => {
     await mockPortal(page, { motos: '' })
     await page.goto('/pagina-da-loja')
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
     await page.getByLabel('Custom').check()
 
     await page.getByRole('button', { name: 'Ver prévia' }).click()

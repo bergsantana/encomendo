@@ -14,9 +14,11 @@
  * A style that draws its own filters (Esportiva's column and sheet) sets
  * `bare` and binds the `category` and `search` models itself, so
  * the matching below stays the only copy; `variant` 'row' lays the cards out
- * as Esportiva's compact rows.
+ * as Esportiva's compact rows. Choosing an item's name or photo emits `open`
+ * with the item: its detail (ItemDetail) is a sheet fixed to the viewport, so
+ * the page draws it, not this size container.
  */
-import type { StoreCategory, StoreItem, StoreWords } from '@encomendo/api'
+import type { CatalogDisplay, StoreCategory, StoreItem, StoreWords } from '@encomendo/api'
 import { BaseInput } from '@encomendo/ui'
 import { computed, ref, useId } from 'vue'
 
@@ -36,12 +38,16 @@ const props = defineProps<{
   variant?: 'list' | 'tile' | 'row'
   /** bare leaves out the chips and the search; a style with its own filters sets it and binds the models. */
   bare?: boolean
+  /** display is "Exibição de preços", passed to each card. */
+  display?: CatalogDisplay
 }>()
 
 const emit = defineEmits<{
   add: [item: StoreItem]
   /** change carries the new quantity, 0 to 99. */
   change: [item: StoreItem, quantity: number]
+  /** open asks for an item's detail (its name or photo was chosen); the page shows it outside the size container. */
+  open: [item: StoreItem]
 }>()
 
 /** category is the chosen category's id, or null for "Todas". */
@@ -72,8 +78,10 @@ const narrowed = computed(() => category.value !== null || search.value.trim() !
 
 <template>
   <section
+    id="monte-o-seu"
     class="build"
     :aria-labelledby="titleId"
+    data-edit-group="catalogo"
   >
     <h2
       :id="titleId"
@@ -144,8 +152,10 @@ const narrowed = computed(() => category.value !== null || search.value.trim() !
               :quantity="quantities[item.id] ?? 0"
               :ready-now="readyNow[item.id] === true"
               :variant="variant"
+              :display="display"
               @add="emit('add', item)"
               @change="emit('change', item, $event)"
+              @open="emit('open', item)"
             />
           </li>
         </ul>

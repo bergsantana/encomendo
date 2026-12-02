@@ -20,7 +20,7 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByText('altarpm.encomendo.com.br')).toBeVisible()
     await expect(page.getByText('Em preparação', { exact: true })).toBeVisible()
-    for (const name of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
+    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
 
     // At desktop width the preview sits to the right of the form, at phone width, and there is no "Ver prévia" button.
     const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
@@ -61,20 +61,21 @@ test.describe('Página da loja with the API mocked', () => {
   })
 
   for (const width of [901, 1000, 1100, 1359]) {
-    test(`at ${width} px the five groups fit one row, with the preview beside the form`, async ({ page }) => {
+    test(`at ${width} px the nine groups are one row that scrolls on its own, with the preview beside the form`, async ({ page }) => {
       await mockPortal(page)
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/pagina-da-loja')
 
       const tabs = page.getByRole('tablist', { name: 'Seções da página da loja' })
       await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeVisible()
-      const list = await tabs.evaluate((node) => ({ shown: node.clientWidth, needed: node.scrollWidth }))
-      expect(list.needed).toBeLessThanOrEqual(list.shown)
-      const boxes = await Promise.all(['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento'].map((name) => page.getByRole('tab', { name }).boundingBox()))
+      // The row may be wider than its box (it scrolls), but never widens the page.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      const boxes = await Promise.all(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento'].map((name) => page.getByRole('tab', { name }).boundingBox()))
       expect(new Set(boxes.map((box) => box?.y)).size, 'one row').toBe(1)
-      const last = boxes[4]
-      const row = await tabs.boundingBox()
-      expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0) + 1)
+      // The open group is always brought into view, whatever its place in the row.
+      await page.getByRole('tab', { name: 'Pagamento' }).click()
+      await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeInViewport({ ratio: 1 })
+      expect(await tabs.evaluate((node) => node.scrollWidth >= node.clientWidth)).toBe(true)
       await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeVisible()
     })
   }
@@ -111,10 +112,10 @@ test.describe('Página da loja with the API mocked', () => {
     expect(mock.writes.map((write) => write.name)).toEqual(['template'])
   })
 
-  test('Aparência paints the preview with the swatch before saving, then saves it', async ({ page }) => {
+  test('Identidade e cores paints the preview with the swatch before saving, then saves it', async ({ page }) => {
     const mock = await mockPortal(page)
     await page.goto('/pagina-da-loja')
-    await page.getByRole('tab', { name: 'Aparência' }).click()
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
 
     // The ten swatches; "Estilo da página" has radios of its own.
     await expect(page.getByRole('group', { name: 'Cor da loja' }).getByRole('radio')).toHaveCount(10)
@@ -125,6 +126,22 @@ test.describe('Página da loja with the API mocked', () => {
     await page.getByRole('button', { name: 'Salvar' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Página da loja salva.' })).toBeVisible()
     expect(mock.writes[0]).toMatchObject({ name: 'look', body: { colour: 'vinho', version: 1 } })
+  })
+
+  test('a click on a part of the preview opens its group, and hovering names it', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+    const header = page.getByRole('img', { name: 'Prévia da página da loja' }).locator('[data-edit-group=cabecalho]')
+
+    // The picture is inert, so the mouse goes to the point, as a person's would.
+    const box = await header.boundingBox()
+    if (box === null) throw new Error('the preview header is not on screen')
+    await page.mouse.move(box.x + 8, box.y + box.height / 2)
+    await expect(page.getByText('Editar: Cabeçalho')).toBeVisible()
+    await page.mouse.click(box.x + 8, box.y + box.height / 2)
+
+    await expect(page.getByRole('tab', { name: 'Cabeçalho' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Cabeçalho' })).toBeFocused()
   })
 
   test('Informações show in the preview as they are typed', async ({ page }) => {

@@ -25,9 +25,12 @@ type WhatsAppLinks interface {
 }
 
 // PublicCatalog is what the builder's preview reads of the catalog:
-// published data, the same the store page shows (appcatalog.StoreQueries).
+// published data, the same the store page shows (appcatalog.StoreQueries),
+// and a signed read URL for each of its photos, since the store page's photo
+// path only works on a store host (appcatalog.Service.PreviewPhotoURLs).
 type PublicCatalog interface {
 	PublicCatalog(ctx context.Context) (appcatalog.StoreCatalog, error)
+	PreviewPhotoURLs(ctx context.Context, ids []shared.PhotoID) (map[shared.PhotoID]string, error)
 }
 
 // PortalDeps is what the portal handlers need.
@@ -136,10 +139,10 @@ func (p *Portal) SavePix(w http.ResponseWriter, r *http.Request) {
 }
 
 // RequestPhotoUpload is POST /api/v1/admin/portal/photo-uploads: 201 with
-// the signed upload of the logo or the cover. It counts against the same
-// per-user and per-store limits as the catalog's, for a caller who may write
-// the page (every URL is reusable for its whole life and storage is billed,
-// ADR 0021).
+// the signed upload of the logo, the cover or the footer photo. It counts
+// against the same per-user and per-store limits as the catalog's, for a
+// caller who may write the page (every URL is reusable for its whole life
+// and storage is billed, ADR 0021).
 func (p *Portal) RequestPhotoUpload(w http.ResponseWriter, r *http.Request) {
 	in, ok := decode(w, r, p.log, dto.PortalPhotoUploadRequest.Input)
 	if !ok {
@@ -173,8 +176,8 @@ func (p *Portal) allowUpload(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // SetPhoto is PUT /api/v1/admin/portal/photos/{slot}: confirms an uploaded
-// logo or cover, or removes it (key null). A slot that is neither names no
-// photo.
+// logo, cover or footer photo, or removes it (key null). A slot that is none
+// of them names no photo.
 func (p *Portal) SetPhoto(w http.ResponseWriter, r *http.Request) {
 	slot, err := portal.ParsePhotoSlot(r.PathValue("slot"))
 	if err != nil {
@@ -214,7 +217,8 @@ func (p *Portal) Unpublish(w http.ResponseWriter, r *http.Request) {
 // catalog, as a staff scope reads them (published data only, published page
 // or not). The sections, filter and information of an unpublished page are
 // not in it, as on the store page; the builder merges its unsaved form over
-// it. It needs portal:write, which the page reads in a staff scope do not
+// it. Item and kit photos are signed read URLs, not the store page's photo
+// paths, which only work on a store host. It needs portal:write, which the page reads in a staff scope do not
 // check, so the permission is deliberately asked of the builder's own read
 // first (it is no use case of its own: it only composes two public reads).
 func (p *Portal) Preview(w http.ResponseWriter, r *http.Request) {
@@ -228,13 +232,25 @@ func (p *Portal) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cat, err := p.catalog.PublicCatalog(r.Context())
+	if err != nil {
+		respond.Error(w, r, p.log, err)
+		return
+	}
+	urls, err := p.catalog.PreviewPhotoURLs(r.Context(), dto.PreviewPhotoIDs(cat))
 	reply(w, r, p.log, http.StatusOK, err, func() any {
+		// "Consultar produto" as the store page builds it, so the preview
+		// shows the same state for a product on request (ADR 0037).
+		cat = storefront.WithInquiries(cat, func(text string) string {
+			// A malformed or missing number leaves the link out, as on the page.
+			u, _ := p.links.Link(facts.WhatsAppPhone, text)
+			return u
+		})
 		page := storefront.PageView{PageFacts: facts}
 		if facts.WhatsAppPhone != "" {
 			// A malformed stored number leaves the button out.
 			page.WhatsAppURL, _ = p.links.Link(facts.WhatsAppPhone, storefront.StoreText)
 		}
-		return dto.StorePreview{Page: dto.NewStorePage(page), Catalog: dto.NewStoreCatalog(cat)}
+		return dto.StorePreview{Page: dto.NewStorePage(page), Catalog: dto.NewPreviewCatalog(cat, urls)}
 	})
 }
 

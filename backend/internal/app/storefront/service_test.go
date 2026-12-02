@@ -100,6 +100,13 @@ func TestPage_Unpublished(t *testing.T) {
 	r.pages.Facts.Filter = &apportal.PageFilter{}
 	r.pages.Facts.PresentationKey = portal.MotosSport
 	r.pages.Facts.Hero = &apportal.PageHero{Title: "Olá"}
+	r.pages.Facts.Header = &apportal.PageHeader{Brand: portal.HeaderName, Links: []apportal.PageLink{{Label: "Kits", Target: portal.TargetKits}}}
+	r.pages.Facts.Strip = &apportal.PageStrip{}
+	r.pages.Facts.CatalogDisplay = &portal.CatalogDisplay{}
+	r.pages.Facts.Footer = &apportal.PageFooter{}
+	footer := shared.PhotoID(testkit.NextID())
+	r.pages.Facts.FooterImage = &footer
+	portHeader := r.pages.Facts.Header
 
 	got, err := r.svc.Page(r.page())
 	if err != nil {
@@ -113,6 +120,15 @@ func TestPage_Unpublished(t *testing.T) {
 	}
 	if got.Sections != nil || got.Info != nil || got.Filter != nil {
 		t.Errorf("an unpublished page shows sections, filter or information: %+v", got)
+	}
+	if got.Strip != nil || got.CatalogDisplay != nil || got.Footer != nil || got.FooterImage != nil {
+		t.Errorf("an unpublished page shows its strip, price display or footer: %+v", got)
+	}
+	if got.Header == nil || len(got.Header.Links) != 0 {
+		t.Errorf("an unpublished page's header = %+v, want it without links", got.Header)
+	}
+	if len(portHeader.Links) != 1 {
+		t.Errorf("dropping the links changed the port's header: %+v", portHeader)
 	}
 	if want := "https://wa.me/" + storePhone; !strings.HasPrefix(got.WhatsAppURL, want) {
 		t.Errorf("whatsapp = %q, want a link to %s", got.WhatsAppURL, want)

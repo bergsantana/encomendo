@@ -18,8 +18,8 @@ const filter = {
     { id: 'v-2', label: 'XRE 300' },
   ],
 }
-const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), readyDays: 12, fitsValueIds: [], options: [], photos: [{ url: '/api/v1/store/photos/ex' }] }
-const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), readyDays: 12, fitsValueIds: [], options: [], photos: [] }
+const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [{ url: '/api/v1/store/photos/ex' }] }
+const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [] }
 const catalog: StoreCatalog = {
   categories: [
     { id: 'cat-1', name: 'Escapamentos' },
@@ -32,6 +32,7 @@ const catalog: StoreCatalog = {
       name: 'Kit Touring',
       description: '',
       price: brl(90000),
+      priceOnRequest: false,
       singleItemsTotal: brl(100000),
       discount: brl(10000),
       swapDiscount: 'keep',
@@ -198,6 +199,15 @@ describe('the category strip', () => {
 })
 
 describe('the catalog and its filters', () => {
+  it('passes up the item whose name is chosen, to open its detail', async () => {
+    const home = mount(Home, { props: props() })
+
+    await home.findAll('h3 button').find((trigger) => trigger.text() === 'Escapamento')?.trigger('click')
+
+    expect(home.emitted('openItem')).toEqual([[exhaust]])
+    expect(home.emitted('add')).toBeUndefined()
+  })
+
   it('draws compact rows, with the controls\' own words, and no chips of its own', async () => {
     const home = mount(Home, { props: props() })
 

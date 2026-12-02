@@ -26,7 +26,7 @@
 //     never cached, and the filter's field and values are read from the
 //     catalog (itself cached) on every read, so a new value shows at once.
 //   - Photos go through the same signed upload and checked confirmation as
-//     the catalog's (ADR 0028), under t/{tenant}/portal/{logo|cover}/{id}.
+//     the catalog's (ADR 0028), under t/{tenant}/portal/{logo|cover|footer}/{id}.
 //   - The store page's reads (ForStorefront) carry nothing internal: no
 //     PIX key in the page, no supplier, no cost.
 package portal

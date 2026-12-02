@@ -104,7 +104,9 @@ type Costs struct {
 // ItemView is one item (the Item schema). ProductionDays is 0 unless the
 // item is in_house (null in the contract). CategoryID is zero for "Sem
 // categoria". MainSupplier is nil for in_house items, BackupSupplier when
-// there is none. Costs is nil unless the caller sees costs.
+// there is none. Costs is nil unless the caller sees costs. Price means
+// nothing when PriceOnRequest is set ("Preço sob consulta", ADR 0037): the
+// contract leaves it out then.
 type ItemView struct {
 	ID                shared.ItemID
 	Name              string
@@ -112,6 +114,7 @@ type ItemView struct {
 	CategoryID        shared.CategoryID
 	SourcingMode      catalog.SourcingMode
 	Price             shared.Money
+	PriceOnRequest    bool
 	ProductionDays    int
 	ReadyDays         int
 	MainSupplier      *SupplierItemView
@@ -126,13 +129,15 @@ type ItemView struct {
 }
 
 // ItemSummaryView is a row of the Itens table (the ItemSummary schema).
-// MainSupplierName is empty for in_house items (null in the contract).
+// MainSupplierName is empty for in_house items (null in the contract). Price
+// means nothing when PriceOnRequest is set, as in ItemView.
 type ItemSummaryView struct {
 	ID               shared.ItemID
 	Name             string
 	CategoryID       shared.CategoryID
 	SourcingMode     catalog.SourcingMode
 	Price            shared.Money
+	PriceOnRequest   bool
 	ReadyDays        int
 	MainSupplierName string
 	Published        bool
@@ -158,12 +163,15 @@ type KitItemView struct {
 // KitView is one kit (the Kit schema): its totals and "Prazo calculado" come
 // from its items and the store's defaults. AssemblyDays and
 // SafetyMarginDays are nil when the kit uses the store's default. Costs is
-// nil unless the caller sees costs.
+// nil unless the caller sees costs. Price and Discount mean nothing when
+// PriceOnRequest is set ("Preço sob consulta", ADR 0037): the contract
+// leaves them out then, and Costs holds no margin.
 type KitView struct {
 	ID                shared.KitID
 	Name              string
 	Description       string
 	Price             shared.Money
+	PriceOnRequest    bool
 	SingleItemsTotal  shared.Money
 	Discount          shared.Money
 	SwapDiscount      catalog.SwapMode
@@ -179,12 +187,14 @@ type KitView struct {
 	Costs             *Costs
 }
 
-// KitSummaryView is a row of the Kits table (the KitSummary schema).
+// KitSummaryView is a row of the Kits table (the KitSummary schema). Price
+// means nothing when PriceOnRequest is set, as in KitView.
 type KitSummaryView struct {
 	ID               shared.KitID
 	Name             string
 	ItemCount        int
 	Price            shared.Money
+	PriceOnRequest   bool
 	SingleItemsTotal shared.Money
 	TotalDays        int
 	Published        bool
@@ -269,7 +279,8 @@ func itemView(it *catalog.Item, version int, names map[shared.SupplierID]string,
 	backup, hasBackup := it.BackupSupplier()
 	v := ItemView{
 		ID: it.ID(), Name: it.Name(), Description: it.Description(), CategoryID: it.CategoryID(),
-		SourcingMode: it.SourcingMode(), Price: it.Price(), ProductionDays: it.ProductionDays(), ReadyDays: it.ReadyDays(),
+		SourcingMode: it.SourcingMode(), Price: it.Price(), PriceOnRequest: it.PriceOnRequest(),
+		ProductionDays: it.ProductionDays(), ReadyDays: it.ReadyDays(),
 		MainSupplier: supplierView(main, hasMain, names), BackupSupplier: supplierView(backup, hasBackup, names),
 		AttributeValueIDs: it.AttributeValueIDs(), Options: optionViews(it.Options()), Photos: photos,
 		Published: it.Published(), Archived: it.Archived(), Version: version,
@@ -299,7 +310,7 @@ func itemCosts(it *catalog.Item) *ItemCosts {
 func itemSummary(it *catalog.Item, names map[shared.SupplierID]string, cover *PhotoView, seesCosts bool) ItemSummaryView {
 	v := ItemSummaryView{
 		ID: it.ID(), Name: it.Name(), CategoryID: it.CategoryID(), SourcingMode: it.SourcingMode(), Price: it.Price(),
-		ReadyDays: it.ReadyDays(), Published: it.Published(), Archived: it.Archived(), Cover: cover, Version: it.Version(),
+		PriceOnRequest: it.PriceOnRequest(), ReadyDays: it.ReadyDays(), Published: it.Published(), Archived: it.Archived(), Cover: cover, Version: it.Version(),
 	}
 	if m, ok := it.MainSupplier(); ok {
 		v.MainSupplierName = names[m.SupplierID()]
@@ -331,15 +342,18 @@ type kitTotals struct {
 }
 
 // totalsOf computes the kit's totals, its days with the store's defaults
-// and, for a caller who sees costs only, its cost and margin.
+// and, for a caller who sees costs only, its cost and margin. A kit on
+// request has no discount: it stays the zero Money.
 func totalsOf(k *catalog.Kit, lookup catalog.ItemLookup, d Defaults, seesCosts bool) (kitTotals, error) {
 	single, err := k.SingleItemsTotal(lookup)
 	if err != nil {
 		return kitTotals{}, fmt.Errorf("kit %s total: %w", k.ID(), err)
 	}
-	discount, err := k.Discount(lookup)
-	if err != nil {
-		return kitTotals{}, fmt.Errorf("kit %s discount: %w", k.ID(), err)
+	var discount shared.Money
+	if !k.PriceOnRequest() {
+		if discount, err = k.Discount(lookup); err != nil {
+			return kitTotals{}, fmt.Errorf("kit %s discount: %w", k.ID(), err)
+		}
 	}
 	days, err := k.Days(lookup, d.AssemblyDays, d.SafetyMarginDays)
 	if err != nil {
@@ -389,7 +403,7 @@ func kitView(k *catalog.Kit, version int, facts map[shared.ItemID]ItemFacts, d D
 		return KitView{}, err
 	}
 	v := KitView{
-		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(),
+		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(), PriceOnRequest: k.PriceOnRequest(),
 		SingleItemsTotal: t.single, Discount: t.discount, SwapDiscount: k.SwapMode(), Days: t.days,
 		Items: kitItemViews(k, facts), AttributeValueIDs: k.AttributeValueIDs(), Photos: photos,
 		Published: k.Published(), Archived: k.Archived(), Version: version, Costs: t.costs,
@@ -409,8 +423,9 @@ func kitSummary(k *catalog.Kit, facts map[shared.ItemID]ItemFacts, d Defaults, c
 		return KitSummaryView{}, err
 	}
 	return KitSummaryView{
-		ID: k.ID(), Name: k.Name(), ItemCount: len(k.Items()), Price: k.Price(), SingleItemsTotal: t.single,
-		TotalDays: t.days.Total, Published: k.Published(), Archived: k.Archived(), Cover: cover,
+		ID: k.ID(), Name: k.Name(), ItemCount: len(k.Items()), Price: k.Price(), PriceOnRequest: k.PriceOnRequest(),
+		SingleItemsTotal: t.single,
+		TotalDays:        t.days.Total, Published: k.Published(), Archived: k.Archived(), Cover: cover,
 		Version: k.Version(), Costs: t.costs,
 	}, nil
 }

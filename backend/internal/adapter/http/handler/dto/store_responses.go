@@ -141,6 +141,15 @@ type StorePage struct {
 	// Nothing else of the style's settings is public.
 	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`
 	Hero            *StoreHero             `json:"hero,omitempty"`
+	// The appearance settings (ADR 0037): theme and header also while
+	// unpublished (the header without links), the rest only when published,
+	// with only what the page shows. No setting carries a price, a cost or
+	// anything internal.
+	Theme          *StoreTheme      `json:"theme,omitempty"`
+	Header         *StoreHeader     `json:"header,omitempty"`
+	Strip          *StorePageStrip  `json:"strip,omitempty"`
+	CatalogDisplay *CatalogDisplay  `json:"catalogDisplay,omitempty"`
+	Footer         *StorePageFooter `json:"footer,omitempty"`
 }
 
 // NewStorePage maps the page's view. An unpublished page has no sections,
@@ -160,11 +169,19 @@ func NewStorePage(v storefront.PageView) StorePage {
 	}
 	out.PresentationKey = v.PresentationKey
 	if h := v.Hero; h != nil {
-		out.Hero = &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA}
+		out.Hero = &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA, Label: h.Label, Shade: h.Shade, Panel: h.Panel}
 		if h.Focal != nil {
 			out.Hero.FocalPoint = &FocalPoint{X: h.Focal.X, Y: h.Focal.Y}
 		}
 	}
+	if v.Theme != nil {
+		out.Theme = newStoreTheme(*v.Theme)
+	}
+	if v.CatalogDisplay != nil {
+		out.CatalogDisplay = newCatalogDisplay(*v.CatalogDisplay)
+	}
+	out.Header, out.Strip = newPageHeader(v.Header), newPageStrip(v.Strip)
+	out.Footer = newPageFooter(v.Footer, newPagePhoto(v.FooterImage), v.WhatsAppURL)
 	return out
 }
 
@@ -203,17 +220,20 @@ type StoreCategory struct {
 }
 
 // StoreItem is the StoreItem schema: a published item, with no supplier,
-// cost, margin or stock count.
+// cost, margin or stock count. An item on request has no price and may have
+// an inquiryUrl (ADR 0037).
 type StoreItem struct {
-	ID          shared.ItemID             `json:"id"`
-	Name        string                    `json:"name"`
-	Description string                    `json:"description,omitempty"`
-	CategoryID  *shared.CategoryID        `json:"categoryId,omitempty"`
-	Price       shared.Money              `json:"price"`
-	ReadyDays   int                       `json:"readyDays"`
-	FitsValues  []shared.AttributeValueID `json:"fitsValueIds"`
-	Options     []StoreOption             `json:"options"`
-	Photos      []StorePhoto              `json:"photos"`
+	ID             shared.ItemID             `json:"id"`
+	Name           string                    `json:"name"`
+	Description    string                    `json:"description,omitempty"`
+	CategoryID     *shared.CategoryID        `json:"categoryId,omitempty"`
+	Price          *shared.Money             `json:"price,omitempty"`
+	PriceOnRequest bool                      `json:"priceOnRequest"`
+	InquiryURL     string                    `json:"inquiryUrl,omitempty"`
+	ReadyDays      int                       `json:"readyDays"`
+	FitsValues     []shared.AttributeValueID `json:"fitsValueIds"`
+	Options        []StoreOption             `json:"options"`
+	Photos         []StorePhoto              `json:"photos"`
 }
 
 // StoreKitAlternative is one item a client may swap a kit item for.
@@ -238,14 +258,17 @@ type StoreKitItem struct {
 	Options      []StoreOption         `json:"options"`
 }
 
-// StoreKit is the StoreKit schema.
+// StoreKit is the StoreKit schema. A kit on request has no price and no
+// discount, and may have an inquiryUrl (ADR 0037).
 type StoreKit struct {
 	ID               shared.KitID              `json:"id"`
 	Name             string                    `json:"name"`
 	Description      string                    `json:"description,omitempty"`
-	Price            shared.Money              `json:"price"`
+	Price            *shared.Money             `json:"price,omitempty"`
+	PriceOnRequest   bool                      `json:"priceOnRequest"`
+	InquiryURL       string                    `json:"inquiryUrl,omitempty"`
 	SingleItemsTotal shared.Money              `json:"singleItemsTotal"`
-	Discount         shared.Money              `json:"discount"`
+	Discount         *shared.Money             `json:"discount,omitempty"`
 	SwapDiscount     catalog.SwapMode          `json:"swapDiscount"`
 	TotalDays        int                       `json:"totalDays"`
 	Items            []StoreKitItem            `json:"items"`
@@ -267,7 +290,8 @@ func fitsValues(in []shared.AttributeValueID) []shared.AttributeValueID {
 // NewStoreItem maps a published item.
 func NewStoreItem(i appcatalog.StoreItem) StoreItem {
 	out := StoreItem{
-		ID: i.ID, Name: i.Name, Description: i.Description, Price: i.Price, ReadyDays: i.ReadyDays,
+		ID: i.ID, Name: i.Name, Description: i.Description, Price: priceUnless(i.Price, i.PriceOnRequest),
+		PriceOnRequest: i.PriceOnRequest, InquiryURL: i.InquiryURL, ReadyDays: i.ReadyDays,
 		FitsValues: fitsValues(i.AttributeValueIDs), Options: newStoreOptions(i.Options), Photos: newStorePhotos(i.Photos),
 	}
 	if !i.CategoryID.IsZero() {
@@ -279,8 +303,9 @@ func NewStoreItem(i appcatalog.StoreItem) StoreItem {
 // NewStoreKit maps a published kit.
 func NewStoreKit(k appcatalog.StoreKit) StoreKit {
 	out := StoreKit{
-		ID: k.ID, Name: k.Name, Description: k.Description, Price: k.Price, SingleItemsTotal: k.SingleItemsTotal,
-		Discount: k.Discount, SwapDiscount: k.SwapDiscount, TotalDays: k.TotalDays,
+		ID: k.ID, Name: k.Name, Description: k.Description, Price: priceUnless(k.Price, k.PriceOnRequest),
+		PriceOnRequest: k.PriceOnRequest, InquiryURL: k.InquiryURL, SingleItemsTotal: k.SingleItemsTotal,
+		Discount: priceUnless(k.Discount, k.PriceOnRequest), SwapDiscount: k.SwapDiscount, TotalDays: k.TotalDays,
 		Items: make([]StoreKitItem, 0, len(k.Items)), FitsValues: fitsValues(k.AttributeValueIDs), Photos: newStorePhotos(k.Photos),
 	}
 	for _, it := range k.Items {
@@ -314,6 +339,50 @@ func NewStoreCatalog(c appcatalog.StoreCatalog) StoreCatalog {
 	}
 	for _, k := range c.Kits {
 		out.Kits = append(out.Kits, NewStoreKit(k))
+	}
+	return out
+}
+
+// PreviewPhotoIDs lists the id of every photo of the catalog, in order, for
+// the signed read URLs NewPreviewCatalog takes.
+func PreviewPhotoIDs(c appcatalog.StoreCatalog) []shared.PhotoID {
+	var ids []shared.PhotoID
+	for _, i := range c.Items {
+		for _, p := range i.Photos {
+			ids = append(ids, p.ID)
+		}
+	}
+	for _, k := range c.Kits {
+		for _, p := range k.Photos {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
+}
+
+// NewPreviewCatalog maps the published catalog for the page builder's
+// preview: the same answer as NewStoreCatalog, but each photo is the signed
+// read URL in urls instead of the store page path, which only works on a
+// store host and not on the admin host the preview runs in. A photo with no
+// URL (not published, or not found) is left out. The URLs are for the staff
+// member who asked; the store page itself never sends one.
+func NewPreviewCatalog(c appcatalog.StoreCatalog, urls map[shared.PhotoID]string) StoreCatalog {
+	out := NewStoreCatalog(c)
+	for i, item := range c.Items {
+		out.Items[i].Photos = previewPhotos(item.Photos, urls)
+	}
+	for i, kit := range c.Kits {
+		out.Kits[i].Photos = previewPhotos(kit.Photos, urls)
+	}
+	return out
+}
+
+func previewPhotos(refs []appcatalog.StorePhotoRef, urls map[shared.PhotoID]string) []StorePhoto {
+	out := make([]StorePhoto, 0, len(refs))
+	for _, r := range refs {
+		if url, ok := urls[r.ID]; ok {
+			out = append(out, StorePhoto{URL: url})
+		}
 	}
 	return out
 }

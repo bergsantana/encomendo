@@ -1,4 +1,5 @@
-import type { Attribute, StoreHero, StoreHeroRequest, StorePreview, Storefront, StoreWords, Template, TemplateApplied, TemplatePresentation } from '@encomendo/api'
+import type { Attribute, StoreFooterRequest, StoreThemeColours, ThemePreset, StoreHeaderRequest, StoreHero, StoreHeroRequest, StorePreview, Storefront, StoreWords, Template, TemplateApplied, TemplatePresentation } from '@encomendo/api'
+import { themePresets } from '@encomendo/storefront'
 import { http, HttpResponse } from 'msw'
 
 import { settings } from '../catalogo/testkit'
@@ -63,13 +64,25 @@ export function motosPage(overrides: Partial<Storefront> = {}): Storefront {
   })
 }
 
+/** presetColours are the thirteen colours of a ready-made combination, so a test starts from one the server accepts. */
+export function presetColours(key: ThemePreset): StoreThemeColours {
+  const found = themePresets.find((entry) => entry.key === key)
+  if (found === undefined) throw new Error(`no combination ${key}`)
+  return { ...found.colours }
+}
+
+/** propOf reads a prop of a mounted component as the type the test knows it has (a wrapper made by `mount` loses its props' types). */
+export function propOf<T>(wrapper: { props: () => unknown }, key: string): T {
+  return (wrapper.props() as Record<string, unknown>)[key] as T
+}
+
 const money = (cents: number) => ({ cents, currency: 'BRL' })
 
 export const previewOf = (words: StoreWords = genericWords): StorePreview => ({
   page: { published: false, name: 'Alta RPM', words, colour: 'grafite' },
   catalog: {
     categories: [],
-    items: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000501', name: 'Guidão baixo', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [{ url: '/api/v1/store/photos/p1' }] }],
+    items: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000501', name: 'Guidão baixo', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [{ url: 'https://photos.example/t/p1?sig=1' }], priceOnRequest: false }],
     kits: [
       {
         id: '0190f3c4-5e1a-7b2c-8d3e-000000000601',
@@ -81,7 +94,8 @@ export const previewOf = (words: StoreWords = genericWords): StorePreview => ({
         totalDays: 12,
         items: [],
         fitsValueIds: [],
-        photos: [{ url: '/api/v1/store/photos/p2' }],
+        photos: [{ url: 'https://photos.example/t/p2?sig=1' }],
+        priceOnRequest: false,
       },
     ],
   },
@@ -118,8 +132,21 @@ export function serve(backend: Backend = {}) {
       ...(text === '' ? {} : { text }),
       ...(hero.cta === undefined || hero.cta === '' ? {} : { cta: hero.cta }),
       ...(hero.focalPoint === undefined ? {} : { focalPoint: hero.focalPoint }),
+      ...(hero.label === undefined || hero.label.trim() === '' ? {} : { label: hero.label.trim() }),
+      ...(hero.shade === undefined ? {} : { shade: hero.shade }),
+      ...(hero.panel === true ? { panel: true } : {}),
     }
     return Object.keys(kept).length === 0 ? undefined : kept
+  }
+
+  /** savedHeader is the header a PUT /portal/look saves: the cart label reads "Carrinho" when blank, as the server normalises it. */
+  function savedHeader(header: StoreHeaderRequest): Storefront['header'] {
+    return { brand: header.brand, links: header.links, cartLabel: header.cartLabel ?? 'Carrinho', ...(header.cart === undefined || header.cart === '' ? {} : { cart: header.cart }) }
+  }
+
+  /** savedFooter is the footer a PUT /portal/look saves: the request as it is, with the shade it leaves out. */
+  function savedFooter(footer: StoreFooterRequest): Storefront['footer'] {
+    return footer as Storefront['footer']
   }
 
   /** look is what a PUT /portal/look changes: the colour always, the style and the hero when the body has them (absent keeps, null or empty clears). */
@@ -127,6 +154,10 @@ export function serve(backend: Backend = {}) {
     const change: Partial<Storefront> = { colour: body.colour as Storefront['colour'] }
     if ('presentationKey' in body) change.presentationKey = body.presentationKey === null || body.presentationKey === '' ? undefined : (body.presentationKey as string)
     if ('hero' in body) change.hero = savedHero(body.hero as StoreHeroRequest | null)
+    if ('theme' in body) change.theme = (body.theme ?? undefined) as Storefront['theme']
+    if ('header' in body) change.header = body.header === null ? undefined : savedHeader(body.header as StoreHeaderRequest)
+    if ('strip' in body) change.strip = body.strip === null ? undefined : (body.strip as Storefront['strip'])
+    if ('footer' in body) change.footer = body.footer === null ? undefined : savedFooter(body.footer as StoreFooterRequest)
     return change
   }
 
@@ -136,6 +167,13 @@ export function serve(backend: Backend = {}) {
     const rest: StoreHero = { ...hero }
     delete rest.focalPoint
     return Object.keys(rest).length === 0 ? undefined : rest
+  }
+
+  /** withoutFooterFocalPoint is the footer after a new or removed footer photo: the server clears the point. */
+  function withoutFooterFocalPoint(footer: NonNullable<Storefront['footer']>): Storefront['footer'] {
+    const rest = { ...footer }
+    delete rest.imageFocalPoint
+    return rest
   }
 
   /** save records a write, bumps the version as the server does, and answers the page. */
@@ -177,6 +215,7 @@ export function serve(backend: Backend = {}) {
         await save('sections', request, (body) => ({
           sections: body.sections as Storefront['sections'],
           ...(body.filterAttributeId === null ? { filterAttributeId: undefined } : { filterAttributeId: body.filterAttributeId as string }),
+          ...('catalogDisplay' in body ? { catalogDisplay: (body.catalogDisplay ?? undefined) as Storefront['catalogDisplay'] } : {}),
         })),
       ),
     ),
@@ -192,9 +231,16 @@ export function serve(backend: Backend = {}) {
     }),
     http.put('http://storage.test/up/:slot', () => new HttpResponse(null, { status: 200 })),
     http.put('*/api/v1/admin/portal/photos/:slot', async ({ request, params }) => {
-      const slot = String(params.slot) as 'logo' | 'cover'
+      const slot = String(params.slot) as 'logo' | 'cover' | 'footer'
+      const field = slot === 'footer' ? 'footerImage' : slot
       const photo = { url: `http://storage.test/photo/${slot}`, expiresAt: '2026-12-01T00:00:00Z' }
-      return HttpResponse.json(await save(`photo:${slot}`, request, (body) => ({ [slot]: body.key === null ? undefined : photo, ...(slot === 'cover' ? { hero: withoutFocalPoint(current.hero) } : {}) })))
+      return HttpResponse.json(
+        await save(`photo:${slot}`, request, (body) => ({
+          [field]: body.key === null ? undefined : photo,
+          ...(slot === 'cover' ? { hero: withoutFocalPoint(current.hero) } : {}),
+          ...(slot === 'footer' && current.footer !== undefined ? { footer: withoutFooterFocalPoint(current.footer) } : {}),
+        })),
+      )
     }),
   ]
   return { handlers, seen, page: () => current }

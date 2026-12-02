@@ -1,3 +1,4 @@
+import { maxPhotoEdge, prepareImage } from './photoResize'
 import { defaultStorageTimeoutMs, PhotoFileError, putToStorage } from './catalog'
 import type { HttpClient } from './http'
 import type { StoreWords } from './store'
@@ -13,6 +14,18 @@ export type Template = Schemas['Template']
 export type TemplatePresentation = Schemas['TemplatePresentation']
 /** StoreHeroRequest is the hero as the owner sends it: blank title or text means the store's own, an empty cta no button. */
 export type StoreHeroRequest = Schemas['StoreHeroRequest']
+/** StoreHeader is "Cabeçalho" as stored (ADR 0037). */
+export type StoreHeader = Schemas['StoreHeader']
+/** StoreHeaderRequest is "Cabeçalho" as the owner sends it. */
+export type StoreHeaderRequest = Schemas['StoreHeaderRequest']
+/** StoreStrip is "Faixa abaixo do banner" as stored. */
+export type StoreStrip = Schemas['StoreStrip']
+/** StoreStripRequest is the strip as the owner sends it. */
+export type StoreStripRequest = Schemas['StoreStripRequest']
+/** StoreFooter is "Rodapé" as stored. */
+export type StoreFooter = Schemas['StoreFooter']
+/** StoreFooterRequest is "Rodapé" as the owner sends it. */
+export type StoreFooterRequest = Schemas['StoreFooterRequest']
 /** TemplateList is every template the store may use. */
 export type TemplateList = Schemas['TemplateList']
 /** TemplateApplied is the page after "Usar este modelo", and the status list the template suggests when it differs. */
@@ -135,15 +148,19 @@ function portalPhotoType(file: Blob): PortalPhotoUploadRequest['contentType'] {
 }
 
 /**
- * uploadPortalPhoto stores the logo or the cover: it requests an upload,
+ * uploadPortalPhoto stores the logo, the cover or the footer photo: it shrinks
+ * the photo to the slot's longest edge (512 px for the logo, 2400 px for the
+ * others, prepareImage), requests an upload,
  * sends the file to storage and confirms it. A file that is not JPEG, PNG or
  * WebP, or is over 5 MB, throws PhotoFileError before any request. The API's
  * refusals (`photo_invalid`, `photo_not_uploaded`) throw ApiError; a failed
  * storage `PUT` throws PhotoUploadError and confirms nothing.
  */
 export async function uploadPortalPhoto(client: HttpClient, input: PortalPhotoUploadInput): Promise<Storefront> {
-  const contentType = portalPhotoType(input.file)
+  // Shrunk before the upload is requested: the signed upload pins the Content-Type of the blob that is sent.
+  const file = await prepareImage(input.file, maxPhotoEdge[input.slot])
+  const contentType = portalPhotoType(file)
   const upload = await requestPortalPhotoUpload(client, { slot: input.slot, contentType })
-  await putToStorage(upload, input.file, input.signal, defaultStorageTimeoutMs)
+  await putToStorage(upload, file, input.signal, defaultStorageTimeoutMs)
   return setPortalPhoto(client, input.slot, { key: upload.key, version: input.version })
 }

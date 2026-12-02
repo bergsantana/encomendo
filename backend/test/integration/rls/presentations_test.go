@@ -23,7 +23,7 @@ const setPresentation = `UPDATE storefronts SET presentation_key = 'motos_sport'
 	hero_text = 'Monte o seu kit', hero_cta = 'fit', cover_focal_x = 30, cover_focal_y = 70 WHERE tenant_id = $1`
 
 // TestStorefronts_PresentationColumnGrants pins who reaches the columns of
-// 0026: encomendo_app updates them beside the columns of 0020, and no other
+// 0026 and 0027: encomendo_app updates them beside the columns of 0020, and no other
 // role holds any privilege on them. The client views' owner,
 // encomendo_store_fn, still reads exactly the columns of 0021 and 0022.
 func TestStorefronts_PresentationColumnGrants(t *testing.T) {
@@ -32,7 +32,7 @@ func TestStorefronts_PresentationColumnGrants(t *testing.T) {
 
 	updates := tableNames(t, db, `SELECT column_name FROM information_schema.column_privileges
 		WHERE table_name = 'storefronts' AND grantee = 'encomendo_app' AND privilege_type = 'UPDATE'`)
-	wantUpdates := slices.Sorted(slices.Values(slices.Concat(presentationColumns, []string{
+	wantUpdates := slices.Sorted(slices.Values(slices.Concat(presentationColumns, appearanceColumns, []string{
 		"colour", "cover_key", "filter_attribute_id", "info", "logo_key", "pix_kind", "pix_receiver",
 		"pix_value", "published_at", "sections", "updated_at", "version",
 	})))

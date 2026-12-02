@@ -149,6 +149,8 @@ func (s *Service) view(ctx context.Context, sf *portal.Storefront, version int) 
 	v.Filter, _ = sf.Filter()
 	v.Presentation, _ = sf.Presentation()
 	v.Hero = sf.Hero()
+	v.Theme, v.Header, v.Strip = sf.Theme(), sf.Header(), sf.Strip()
+	v.CatalogDisplay, v.Footer = sf.CatalogDisplay(), sf.Footer()
 	if p := sf.Pix(); !p.Zero() {
 		v.Pix = &p
 	}
@@ -159,6 +161,9 @@ func (s *Service) view(ctx context.Context, sf *portal.Storefront, version int) 
 		return StorefrontView{}, err
 	}
 	if v.Cover, err = s.signed(ctx, sf, portal.SlotCover); err != nil {
+		return StorefrontView{}, err
+	}
+	if v.FooterImage, err = s.signed(ctx, sf, portal.SlotFooter); err != nil {
 		return StorefrontView{}, err
 	}
 	return v, nil
@@ -211,45 +216,87 @@ func (s *Service) Storefront(ctx context.Context) (StorefrontView, error) {
 }
 
 // SaveLook sets the brand colour and, when the input carries them, the page
-// style and the hero: nil keeps the stored value, a pointer to the empty key
-// or to the zero Hero clears it. It returns one ValidationError that lists
-// every invalid field ("colour", "presentationKey", "hero.title" and the
-// other hero fields), and shared.ErrVersionConflict.
+// style, the hero, the theme, the header, the strip and the footer: nil
+// keeps the stored value, a pointer to the zero value clears it. It returns
+// one ValidationError that lists every invalid field ("colour",
+// "presentationKey", "hero.title", "theme.colours.text", "header.links[0].label",
+// "strip.items[1].url", "footer.phone" …), and shared.ErrVersionConflict.
+// Nothing is saved unless every part is valid.
 //
-// Product rule: choosing a style is a visual change only (ADR 0036). It
-// never goes through UseTemplate, so it touches no catalog data, niche or
-// workflow, and it publishes no event: the audit trigger records the change.
+// Product rule: the look is a visual change only (ADR 0036, ADR 0037). It
+// is one versioned write that never goes through UseTemplate, so it touches
+// no catalog data, niche or workflow, and it publishes no event: the audit
+// trigger records the change.
 func (s *Service) SaveLook(ctx context.Context, in LookInput) (StorefrontView, error) {
 	return s.change(ctx, in.Version, func(_ context.Context, sf *portal.Storefront) error {
-		errs := []error{sf.SetLook(in.Colour)}
-		if in.Presentation != nil {
-			errs = append(errs, sf.SetPresentation(*in.Presentation))
-		}
-		if in.Hero != nil {
-			errs = append(errs, sf.SetHero(*in.Hero))
-		}
-		return shared.MergeValidation(errs...)
+		return applyLook(sf, in)
 	})
 }
 
-// SaveSections sets which blocks the page shows and its filter. Kits prontos
-// or Monte o seu must stay on (a ValidationError on "sections"), and the
-// filter, when set, must be one of the store's item fields (a
-// ValidationError on "filterAttributeId").
+// applyLook sets every part of in that is present on sf and merges their
+// ValidationErrors.
+func applyLook(sf *portal.Storefront, in LookInput) error {
+	errs := []error{sf.SetLook(in.Colour)}
+	if in.Presentation != nil {
+		errs = append(errs, sf.SetPresentation(*in.Presentation))
+	}
+	if in.Hero != nil {
+		errs = append(errs, sf.SetHero(*in.Hero))
+	}
+	if in.Theme != nil {
+		errs = append(errs, sf.SetTheme(*in.Theme))
+	}
+	if in.Header != nil {
+		errs = append(errs, sf.SetHeader(*in.Header))
+	}
+	if in.Strip != nil {
+		errs = append(errs, sf.SetStrip(*in.Strip))
+	}
+	if in.Footer != nil {
+		errs = append(errs, sf.SetFooter(*in.Footer))
+	}
+	return shared.MergeValidation(errs...)
+}
+
+// SaveSections sets which blocks the page shows, its filter and, when the
+// input carries it, the price display ("Catálogo" saves them in one write,
+// ADR 0037). Kits prontos or Monte o seu must stay on (a ValidationError on
+// "sections"), the filter, when set, must be one of the store's item fields
+// (a ValidationError on "filterAttributeId"), and the display's priority
+// must be known ("catalogDisplay.priority"). Nothing is saved unless all
+// are valid.
 func (s *Service) SaveSections(ctx context.Context, in SectionsInput) (StorefrontView, error) {
 	return s.change(ctx, in.Version, func(ctx context.Context, sf *portal.Storefront) error {
-		if err := in.Sections.Validate(); err != nil {
+		filterErr, err := s.checkFilter(ctx, in.Filter)
+		if err != nil {
 			return err
 		}
-		if !in.Filter.IsZero() {
-			if _, err := s.catalog.Field(ctx, in.Filter); errors.Is(err, shared.ErrNotFound) {
-				return shared.NewValidationError(shared.FieldError{Field: fieldFilter, Message: msgFilterField})
-			} else if err != nil {
-				return fmt.Errorf("read filter field: %w", err)
-			}
+		errs := []error{in.Sections.Validate(), filterErr}
+		if in.CatalogDisplay != nil {
+			errs = append(errs, sf.SetCatalogDisplay(*in.CatalogDisplay))
+		}
+		if err := shared.MergeValidation(errs...); err != nil {
+			return err
 		}
 		return sf.SetSections(in.Sections, in.Filter)
 	})
+}
+
+// checkFilter returns a ValidationError on "filterAttributeId" when filter
+// is set and is not one of the store's item fields, and an error of its own
+// when the catalog cannot answer.
+func (s *Service) checkFilter(ctx context.Context, filter shared.AttributeID) (invalid, failed error) {
+	if filter.IsZero() {
+		return nil, nil
+	}
+	_, err := s.catalog.Field(ctx, filter)
+	switch {
+	case errors.Is(err, shared.ErrNotFound):
+		return shared.NewValidationError(shared.FieldError{Field: fieldFilter, Message: msgFilterField}), nil
+	case err != nil:
+		return nil, fmt.Errorf("read filter field: %w", err)
+	}
+	return nil, nil
 }
 
 // SaveInfo replaces the information block; the ValidationError of

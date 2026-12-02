@@ -24,7 +24,7 @@ func (s *Service) itemDomainInput(in ItemInput, currency string, current []catal
 	return catalog.ItemInput{
 		ItemDetails: catalog.ItemDetails{
 			Name: in.Name, Description: in.Description, Category: in.CategoryID, Price: price,
-			AttributeValues: in.AttributeValueIDs, Options: options,
+			PriceOnRequest: in.PriceOnRequest, AttributeValues: in.AttributeValueIDs, Options: options,
 		},
 		Sourcing: sourcing,
 	}, nil

@@ -26,6 +26,7 @@ import FitBar from '../parts/FitBar.vue'
 import KitsSection from '../parts/KitsSection.vue'
 import OrderAside from '../parts/OrderAside.vue'
 import StoreHero from '../parts/StoreHero.vue'
+import StoreStrip from '../parts/StoreStrip.vue'
 import TrackingBox from '../parts/TrackingBox.vue'
 
 defineOptions({ name: 'ClassicaHome' })
@@ -96,6 +97,7 @@ async function chooseCategory(categoryId: string): Promise<void> {
           :page="page"
           :links="links"
           @navigate="emit('navigate', $event)"
+          @section="emit('section', $event)"
           @fit="fitBar?.focus()"
         />
         <div
@@ -112,6 +114,13 @@ async function chooseCategory(categoryId: string): Promise<void> {
         </div>
       </div>
     </div>
+
+    <StoreStrip
+      v-if="page.strip"
+      :class="{ 'classica__strip--attached': page.hero }"
+      :strip="page.strip"
+      @section="emit('section', $event)"
+    />
 
     <div class="classica__body">
       <div
@@ -165,6 +174,7 @@ async function chooseCategory(categoryId: string): Promise<void> {
               :kits="catalog.kits"
               :words="page.words"
               :fits-label="fitsLabel"
+              :display="page.catalogDisplay"
               @open="emit('openKit', $event)"
             />
             <CatalogBrowser
@@ -178,8 +188,10 @@ async function chooseCategory(categoryId: string): Promise<void> {
               :quantities="cart.quantities"
               :ready-now="cart.readyNow"
               :filtered="fits.selected !== null"
+              :display="page.catalogDisplay"
               @add="emit('add', $event)"
               @change="(item, quantity) => emit('change', item, quantity)"
+              @open="emit('openItem', $event)"
             />
           </template>
         </div>
@@ -213,6 +225,10 @@ async function chooseCategory(categoryId: string): Promise<void> {
 </template>
 
 <style scoped>
+/* Under the banner the strip is its edge: it takes back the gap above it. */
+.classica__strip--attached {
+  margin-top: -24px;
+}
 .classica {
   --edge: max(16px, calc((100cqi - 1200px) / 2));
   display: flex;

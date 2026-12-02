@@ -5556,7 +5556,10 @@ paths:
       tags: [portal]
       operationId: previewStorefront
       summary: What the store page shows, for the builder's preview.
-      description: Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+      description: |
+        Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+        Item and kit photos in `catalog` are signed read URLs (short-lived, like the admin catalog's photo `url`), not the store page's
+        `/api/v1/store/photos/{id}` paths, which only work on a store host. A photo that is not on the published store page is left out.
       security:
         - bearerAuth: []
       responses:
@@ -7303,7 +7306,7 @@ components:
 
     ItemSummary:
       type: object
-      required: [id, name, categoryId, sourcingMode, price, readyDays, mainSupplierName, published, archived, cover, version]
+      required: [id, name, categoryId, sourcingMode, priceOnRequest, readyDays, mainSupplierName, published, archived, cover, version]
       description: A row of the Itens table.
       properties:
         id:
@@ -7318,6 +7321,10 @@ components:
           $ref: "#/components/schemas/SourcingMode"
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta": the item has no price and is never sold through Encomendo (ADR 0037).'
         readyDays:
           $ref: "#/components/schemas/ReadyDays"
         mainSupplierName:
@@ -7371,7 +7378,7 @@ components:
         - description
         - categoryId
         - sourcingMode
-        - price
+        - priceOnRequest
         - productionDays
         - readyDays
         - mainSupplier
@@ -7399,6 +7406,10 @@ components:
           $ref: "#/components/schemas/SourcingMode"
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta" (ADR 0037): no price; it cannot be sold, put in a kit or be a swap alternative.'
         productionDays:
           type: [integer, "null"]
           minimum: 1
@@ -7458,7 +7469,7 @@ components:
     ItemInput:
       type: object
       description: Unknown fields are refused (`400 invalid`).
-      required: [name, description, categoryId, sourcingMode, priceCents, attributeValueIds, options, published]
+      required: [name, description, categoryId, sourcingMode, attributeValueIds, options, published]
       properties:
         name:
           $ref: "#/components/schemas/CatalogName"
@@ -7476,7 +7487,11 @@ components:
           format: int64
           minimum: 1
           maximum: 100000000000
-          description: In the store's currency.
+          description: In the store's currency. Required unless `priceOnRequest` is true; refused (`400 invalid` on `priceCents`) when it is.
+        priceOnRequest:
+          type: boolean
+          default: false
+          description: '"Preço sob consulta" (ADR 0037). An item that is a kit item or a swap alternative cannot be marked (`400 invalid` on `priceOnRequest`).'
         productionDays:
           type: [integer, "null"]
           minimum: 1
@@ -7580,7 +7595,7 @@ components:
         price. `lose`: the sum of the resulting items' single-item prices.
     KitSummary:
       type: object
-      required: [id, name, itemCount, price, singleItemsTotal, totalDays, published, archived, cover, version]
+      required: [id, name, itemCount, priceOnRequest, singleItemsTotal, totalDays, published, archived, cover, version]
       description: A row of the Kits table.
       properties:
         id:
@@ -7592,6 +7607,10 @@ components:
           minimum: 1
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta" (ADR 0037).'
         singleItemsTotal:
           $ref: "#/components/schemas/Money"
         totalDays:
@@ -7635,9 +7654,8 @@ components:
         - id
         - name
         - description
-        - price
+        - priceOnRequest
         - singleItemsTotal
-        - discount
         - swapDiscount
         - assemblyDays
         - safetyMarginDays
@@ -7658,12 +7676,16 @@ components:
           type: string
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta" (ADR 0037): no price; the kit cannot be sold.'
         singleItemsTotal:
           $ref: "#/components/schemas/Money"
           description: Soma dos itens avulsos, quantities included.
         discount:
           $ref: "#/components/schemas/Money"
-          description: Desconto do kit, `singleItemsTotal − price`. Negative when the kit costs more than its items.
+          description: Desconto do kit, `singleItemsTotal − price`. Negative when the kit costs more than its items. Absent when `priceOnRequest` is true.
         swapDiscount:
           $ref: "#/components/schemas/SwapDiscount"
         assemblyDays:
@@ -7712,7 +7734,7 @@ components:
     KitInput:
       type: object
       description: Unknown fields are refused (`400 invalid`).
-      required: [name, description, priceCents, swapDiscount, assemblyDays, safetyMarginDays, items, attributeValueIds, published]
+      required: [name, description, swapDiscount, assemblyDays, safetyMarginDays, items, attributeValueIds, published]
       properties:
         name:
           $ref: "#/components/schemas/CatalogName"
@@ -7724,6 +7746,11 @@ components:
           format: int64
           minimum: 1
           maximum: 100000000000
+          description: Required unless `priceOnRequest` is true; refused (`400 invalid` on `priceCents`) when it is.
+        priceOnRequest:
+          type: boolean
+          default: false
+          description: '"Preço sob consulta" (ADR 0037). Every kit item and swap alternative must still have a price (`400 invalid` on `items[i].itemId`, or on `items[i].alternativeItemIds[j]` for an alternative).'
         swapDiscount:
           $ref: "#/components/schemas/SwapDiscount"
         assemblyDays:
@@ -10927,6 +10954,21 @@ components:
         hero:
           $ref: "#/components/schemas/StoreHero"
           description: Absent while unpublished or on the Padrão layout; a button whose destination is off is left out.
+        theme:
+          $ref: "#/components/schemas/StoreTheme"
+          description: '"Cores da loja". Absent is "Automática": the style''s colours and `colour`. Present while unpublished too.'
+        header:
+          $ref: "#/components/schemas/StorePageHeader"
+          description: Absent is today's header. Present while unpublished too, without links.
+        strip:
+          $ref: "#/components/schemas/StorePageStrip"
+          description: '"Faixa abaixo do banner". Absent while unpublished, hidden or empty. A clickable item whose section is off comes as `info`.'
+        catalogDisplay:
+          $ref: "#/components/schemas/CatalogDisplay"
+          description: Absent while unpublished, and when the owner never set it (the defaults).
+        footer:
+          $ref: "#/components/schemas/StorePageFooter"
+          description: Absent while unpublished or hidden. Holds only the parts that are on and not empty.
     StoreChoice:
       type: object
       additionalProperties: false
@@ -10967,7 +11009,7 @@ components:
     StoreItem:
       type: object
       additionalProperties: false
-      required: [id, name, price, readyDays, fitsValueIds, options, photos]
+      required: [id, name, priceOnRequest, readyDays, fitsValueIds, options, photos]
       description: A published item. No supplier, cost, margin or stock count, ever.
       properties:
         id:
@@ -10980,6 +11022,14 @@ components:
           $ref: "#/components/schemas/Uuid"
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true; never zero.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta" (ADR 0037): no price, never in a cart; the page offers `inquiryUrl`.'
+        inquiryUrl:
+          type: string
+          format: uri
+          description: '"Consultar produto": a `wa.me` link with "Olá! Quero consultar o preço de {nome}.". Present only when `priceOnRequest` is true and the store has a WhatsApp number.'
         readyDays:
           $ref: "#/components/schemas/Days"
           description: '"Pronto em até {dias} dias": the item''s own days, never a supplier''s name or date.'
@@ -11043,7 +11093,7 @@ components:
     StoreKit:
       type: object
       additionalProperties: false
-      required: [id, name, price, singleItemsTotal, discount, swapDiscount, totalDays, items, fitsValueIds, photos]
+      required: [id, name, priceOnRequest, singleItemsTotal, swapDiscount, totalDays, items, fitsValueIds, photos]
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -11053,12 +11103,20 @@ components:
           type: string
         price:
           $ref: "#/components/schemas/Money"
+          description: Absent when `priceOnRequest` is true; never zero.
+        priceOnRequest:
+          type: boolean
+          description: '"Preço sob consulta" (ADR 0037): no price, never in a cart; every item has `swappable` false and no alternatives.'
+        inquiryUrl:
+          type: string
+          format: uri
+          description: '"Consultar produto": as `StoreItem.inquiryUrl`, with the kit''s name.'
         singleItemsTotal:
           $ref: "#/components/schemas/Money"
           description: '"Separados": the items at single-item prices.'
         discount:
           $ref: "#/components/schemas/Money"
-          description: '"Economize": zero when the kit costs its items.'
+          description: '"Economize": zero when the kit costs its items. Absent when `priceOnRequest` is true.'
         swapDiscount:
           $ref: "#/components/schemas/SwapDiscount"
         totalDays:
@@ -11520,7 +11578,8 @@ components:
           minimum: 1
     PortalPhotoSlot:
       type: string
-      enum: [logo, cover]
+      enum: [logo, cover, footer]
+      description: '`footer` is "Imagem do rodapé" (ADR 0037). A new cover or footer photo clears its focal point.'
     AdminPortalPhoto:
       type: object
       additionalProperties: false
@@ -11604,8 +11663,8 @@ components:
           maximum: 100
     HeroCta:
       type: string
-      enum: [kits, build, fit]
-      description: Where the hero button leads. Its label is fixed per target, so the owner picks only the target.
+      enum: [kits, build, fit, tracking, about, footer]
+      description: Where the hero button leads (ADR 0037). `fit` is the store's fit question; the others are `SectionTarget`s. Without a `label`, the button reads its target's default words.
     StoreHero:
       type: object
       additionalProperties: false
@@ -11626,6 +11685,490 @@ components:
           $ref: "#/components/schemas/HeroCta"
         focalPoint:
           $ref: "#/components/schemas/CoverFocalPoint"
+        label:
+          type: string
+          minLength: 1
+          maxLength: 30
+          description: The owner's words for the button (ADR 0037). Absent reads the target's default words.
+        shade:
+          type: integer
+          minimum: 0
+          maximum: 80
+          description: Percent of black over the cover photo. Absent is the style's own.
+        panel:
+          type: boolean
+          description: A solid area behind the text. Absent is false.
+    HexColour:
+      type: string
+      pattern: "^#[0-9A-F]{6}$"
+      description: A colour as `#RRGGBB`, upper case.
+      example: "#0B0B0C"
+    ThemePreset:
+      type: string
+      enum: [claro, areia, oceano, noite, garagem]
+      description: The combination the colours started from. The web app holds the preset values; the server stores the colours themselves.
+    StoreThemeColours:
+      type: object
+      additionalProperties: false
+      required: [ground, section, surface, text, muted, accent, button, buttonText, link, header, headerText, footer, footerText]
+      description: |
+        The thirteen colour roles of a store page (ADR 0037). The server
+        refuses a set where `text`, `muted` or `link` is below 4.5:1 on
+        `ground`, `section` or `surface`; `buttonText` on `button`,
+        `headerText` on `header` or `footerText` on `footer` below 4.5:1; or
+        `button` or `accent` below 3:1 against `ground` or `surface`.
+      properties:
+        ground:
+          $ref: "#/components/schemas/HexColour"
+        section:
+          $ref: "#/components/schemas/HexColour"
+        surface:
+          $ref: "#/components/schemas/HexColour"
+        text:
+          $ref: "#/components/schemas/HexColour"
+        muted:
+          $ref: "#/components/schemas/HexColour"
+        accent:
+          $ref: "#/components/schemas/HexColour"
+        button:
+          $ref: "#/components/schemas/HexColour"
+        buttonText:
+          $ref: "#/components/schemas/HexColour"
+        link:
+          $ref: "#/components/schemas/HexColour"
+        header:
+          $ref: "#/components/schemas/HexColour"
+        headerText:
+          $ref: "#/components/schemas/HexColour"
+        footer:
+          $ref: "#/components/schemas/HexColour"
+        footerText:
+          $ref: "#/components/schemas/HexColour"
+    StoreTheme:
+      type: object
+      additionalProperties: false
+      required: [preset, colours]
+      description: '"Cores da loja". Lower-case hex in a request is accepted and stored upper case.'
+      properties:
+        preset:
+          $ref: "#/components/schemas/ThemePreset"
+        colours:
+          $ref: "#/components/schemas/StoreThemeColours"
+    SectionTarget:
+      type: string
+      enum: [kits, build, tracking, about, footer]
+      description: |
+        A section of the store page a link leads to (ADR 0037): Kits
+        prontos, Monte o seu, Acompanhar pedido, Sobre a loja and the
+        footer. The public page leaves out a link whose section is off.
+    HeaderBrand:
+      type: string
+      enum: [logo_name, logo, name]
+      description: '`logo` with no logo shows the name.'
+    CartDisplay:
+      type: string
+      enum: [icon, icon_text, text]
+    StoreHeaderLink:
+      type: object
+      additionalProperties: false
+      required: [label, target]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 24
+        target:
+          $ref: "#/components/schemas/SectionTarget"
+    StoreHeader:
+      type: object
+      additionalProperties: false
+      required: [brand, links, cartLabel]
+      description: '"Cabeçalho" as stored. An absent `cart` keeps the cart out of the header (the cart bar stays).'
+      properties:
+        brand:
+          $ref: "#/components/schemas/HeaderBrand"
+        links:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/StoreHeaderLink"
+        cart:
+          $ref: "#/components/schemas/CartDisplay"
+        cartLabel:
+          type: string
+          minLength: 1
+          maxLength: 20
+          example: Carrinho
+    StoreHeaderRequest:
+      type: object
+      additionalProperties: false
+      required: [brand, links]
+      description: '"Cabeçalho" as the owner sends it: an empty `cart` keeps the cart out of the header, an empty `cartLabel` is "Carrinho". Labels are trimmed.'
+      properties:
+        brand:
+          $ref: "#/components/schemas/HeaderBrand"
+        links:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/StoreHeaderLink"
+        cart:
+          type: string
+          enum: ["", icon, icon_text, text]
+        cartLabel:
+          type: string
+          maxLength: 20
+    StorePageHeader:
+      type: object
+      additionalProperties: false
+      required: [brand, links, cartLabel]
+      description: The header of the public page; `links` holds only those whose section is on, and is empty while unpublished.
+      properties:
+        brand:
+          $ref: "#/components/schemas/HeaderBrand"
+        links:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/StoreHeaderLink"
+        cart:
+          $ref: "#/components/schemas/CartDisplay"
+        cartLabel:
+          type: string
+          minLength: 1
+          maxLength: 20
+    StripIcon:
+      type: string
+      enum: [video, headset, users, calendar, truck, shield, tool, clock, star, whatsapp, package, heart]
+      description: An icon of the strip, from a fixed list the web app draws with Tabler icons.
+    StripItemKind:
+      type: string
+      enum: [info, link, button]
+      description: '`info` is text that is not clickable; `link` and `button` need a `target` or a `url`, never both.'
+    ExternalUrl:
+      type: string
+      format: uri
+      maxLength: 200
+      pattern: "^https://"
+      description: An `https` address with a host, without user or password. Opened in a new tab.
+    StoreStripItem:
+      type: object
+      additionalProperties: false
+      required: [text, kind]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 40
+        icon:
+          $ref: "#/components/schemas/StripIcon"
+        kind:
+          $ref: "#/components/schemas/StripItemKind"
+        target:
+          $ref: "#/components/schemas/SectionTarget"
+        url:
+          $ref: "#/components/schemas/ExternalUrl"
+    StoreStrip:
+      type: object
+      additionalProperties: false
+      required: [visible, items]
+      description: '"Faixa abaixo do banner" as stored: `visible` false hides it and keeps its items.'
+      properties:
+        visible:
+          type: boolean
+        items:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/StoreStripItem"
+    StoreStripRequest:
+      type: object
+      additionalProperties: false
+      required: [visible, items]
+      description: As `StoreStrip`; texts are trimmed and an empty `icon` is none. A bad item is `400 invalid` on `strip.items[i].{field}`.
+      properties:
+        visible:
+          type: boolean
+        items:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [text, kind]
+            properties:
+              text:
+                type: string
+                maxLength: 40
+              icon:
+                type: string
+                maxLength: 20
+              kind:
+                $ref: "#/components/schemas/StripItemKind"
+              target:
+                $ref: "#/components/schemas/SectionTarget"
+              url:
+                type: string
+                maxLength: 200
+    StorePageStrip:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/StoreStripItem"
+    CatalogDisplay:
+      type: object
+      additionalProperties: false
+      required: [priority, showCash, showInstallments, showInstallmentTotal]
+      description: |
+        "Exibição de preços" of the product cards (ADR 0037). Encomendo has
+        no installment rule yet, so only the price ("à vista / Pix") can show;
+        the installment choices are kept for when one exists. The cart bar,
+        the order summary and checkout always show every value.
+      properties:
+        priority:
+          type: string
+          enum: [cash, installments]
+        showCash:
+          type: boolean
+        showInstallments:
+          type: boolean
+        showInstallmentTotal:
+          type: boolean
+    SocialNetwork:
+      type: string
+      enum: [instagram, facebook, tiktok, youtube, x, linkedin, pinterest, site]
+    SocialLink:
+      type: object
+      additionalProperties: false
+      required: [network, url]
+      description: An `https` address whose host belongs to the network (`site` takes any host). One per network.
+      properties:
+        network:
+          $ref: "#/components/schemas/SocialNetwork"
+        url:
+          $ref: "#/components/schemas/ExternalUrl"
+    FooterImageMode:
+      type: string
+      enum: [banner, background]
+      description: '`banner` is a strip above the footer; `background` is behind it, under `imageShade`.'
+    StoreFooter:
+      type: object
+      additionalProperties: false
+      required: [visible, showBrand, showAbout, showContact, showSocial, showImage, social, imageMode]
+      description: '"Rodapé" as stored. WhatsApp and the address are not typed here: they come from Configurações and Informações.'
+      properties:
+        visible:
+          type: boolean
+        showBrand:
+          type: boolean
+        showAbout:
+          type: boolean
+        showContact:
+          type: boolean
+        showSocial:
+          type: boolean
+        showImage:
+          type: boolean
+        about:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: '"Sobre nós"; line breaks kept.'
+        email:
+          type: string
+          format: email
+          maxLength: 120
+        phone:
+          type: string
+          pattern: "^[0-9]{10,11}$"
+          description: A Brazilian phone with its area code, digits only.
+        social:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/SocialLink"
+        imageMode:
+          $ref: "#/components/schemas/FooterImageMode"
+        imageFocalPoint:
+          $ref: "#/components/schemas/CoverFocalPoint"
+        imageShade:
+          type: integer
+          minimum: 30
+          maximum: 80
+          description: Percent of black over a `background` photo. Absent is 60.
+        bannerTitle:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Bold title over a `banner` photo; one line. Never drawn in `background` mode.
+        bannerText:
+          type: string
+          minLength: 1
+          maxLength: 240
+          description: Short text over a `banner` photo; line breaks kept.
+        showHighlight:
+          type: boolean
+          description: Show "Destaque do rodapé", the band under the photo. It does not need the photo.
+        highlightTitle:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: Bold title of the highlight; one line.
+        highlightText:
+          type: string
+          minLength: 1
+          maxLength: 160
+          description: Text of the highlight; one line.
+        highlightNote:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Small note under the highlight; one line.
+    StoreFooterRequest:
+      type: object
+      additionalProperties: false
+      required: [visible, showBrand, showAbout, showContact, showSocial, showImage, social, imageMode]
+      description: As `StoreFooter`. Text is trimmed, a blank field is none, and `phone` may be typed with punctuation. A bad field is `400 invalid` on `footer.{field}` or `footer.social[i].url`.
+      properties:
+        visible:
+          type: boolean
+        showBrand:
+          type: boolean
+        showAbout:
+          type: boolean
+        showContact:
+          type: boolean
+        showSocial:
+          type: boolean
+        showImage:
+          type: boolean
+        about:
+          type: string
+          maxLength: 300
+        email:
+          type: string
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 20
+        social:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [network, url]
+            properties:
+              network:
+                $ref: "#/components/schemas/SocialNetwork"
+              url:
+                type: string
+                maxLength: 200
+        imageMode:
+          $ref: "#/components/schemas/FooterImageMode"
+        imageFocalPoint:
+          $ref: "#/components/schemas/CoverFocalPoint"
+        imageShade:
+          type: integer
+          minimum: 30
+          maximum: 80
+        bannerTitle:
+          type: string
+          maxLength: 80
+        bannerText:
+          type: string
+          maxLength: 240
+        showHighlight:
+          type: boolean
+          description: Optional; absent is off.
+        highlightTitle:
+          type: string
+          maxLength: 40
+        highlightText:
+          type: string
+          maxLength: 160
+        highlightNote:
+          type: string
+          maxLength: 200
+    StorePageFooter:
+      type: object
+      additionalProperties: false
+      required: [brand, social]
+      description: The footer of the public page, with only the parts that are on and not empty. It may have only `image` or only `highlight`.
+      properties:
+        brand:
+          type: boolean
+          description: Show the logo or the name, as the header's `brand` says.
+        about:
+          type: string
+        contact:
+          type: object
+          additionalProperties: false
+          description: Present when at least one channel is.
+          properties:
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+              pattern: "^[0-9]{10,11}$"
+            whatsappUrl:
+              type: string
+              format: uri
+              description: The store's `wa.me` link, as `StorePage.whatsappUrl`.
+            address:
+              type: string
+              description: '"Endereço de retirada" from Informações.'
+        social:
+          type: array
+          items:
+            $ref: "#/components/schemas/SocialLink"
+        image:
+          type: object
+          additionalProperties: false
+          required: [url, mode]
+          properties:
+            url:
+              type: string
+              format: uri-reference
+              description: "`/api/v1/store/photos/{id}` on the store's own host."
+            mode:
+              $ref: "#/components/schemas/FooterImageMode"
+            focalPoint:
+              $ref: "#/components/schemas/CoverFocalPoint"
+            shade:
+              type: integer
+              minimum: 30
+              maximum: 80
+            title:
+              type: string
+              maxLength: 80
+              description: Bold title over the photo. Only in `banner` mode, and only when the owner wrote one.
+            text:
+              type: string
+              maxLength: 240
+              description: Text over the photo; line breaks kept. Only in `banner` mode.
+        highlight:
+          type: object
+          additionalProperties: false
+          description: '"Destaque do rodapé". Present only when it is on and has a `title` or a `text`; empty parts are absent.'
+          properties:
+            title:
+              type: string
+              maxLength: 40
+            text:
+              type: string
+              maxLength: 160
+            fineprint:
+              type: string
+              maxLength: 200
+              description: The owner's small note under the band (the admin calls it `highlightNote`; the public page has no field named "note").
     StoreHeroRequest:
       type: object
       additionalProperties: false
@@ -11643,9 +12186,19 @@ components:
           maxLength: 160
         cta:
           type: string
-          enum: ["", kits, build, fit]
+          enum: ["", kits, build, fit, tracking, about, footer]
         focalPoint:
           $ref: "#/components/schemas/CoverFocalPoint"
+        label:
+          type: string
+          maxLength: 30
+          description: Empty or blank reads the target's default words.
+        shade:
+          type: integer
+          minimum: 0
+          maximum: 80
+        panel:
+          type: boolean
     TemplateList:
       type: object
       additionalProperties: false
@@ -11702,6 +12255,23 @@ components:
         hero:
           $ref: "#/components/schemas/StoreHero"
           description: The stored hero, shown to the owner even on Padrão. Absent when empty.
+        footerImage:
+          $ref: "#/components/schemas/AdminPortalPhoto"
+        theme:
+          $ref: "#/components/schemas/StoreTheme"
+          description: Absent is "Automática".
+        header:
+          $ref: "#/components/schemas/StoreHeader"
+          description: Absent is today's header.
+        strip:
+          $ref: "#/components/schemas/StoreStrip"
+          description: Absent is no strip.
+        catalogDisplay:
+          $ref: "#/components/schemas/CatalogDisplay"
+          description: Absent is the defaults (`cash`, all on).
+        footer:
+          $ref: "#/components/schemas/StoreFooter"
+          description: Absent is no footer.
     TemplateApplied:
       type: object
       additionalProperties: false
@@ -11745,6 +12315,26 @@ components:
           oneOf:
             - $ref: "#/components/schemas/StoreHeroRequest"
             - type: "null"
+        theme:
+          description: Absent keeps the stored colours. `null` returns to "Automática". A pair below its contrast is `400 invalid` on `theme.colours.{role}`.
+          oneOf:
+            - $ref: "#/components/schemas/StoreTheme"
+            - type: "null"
+        header:
+          description: Absent keeps the stored header. `null` returns to today's header.
+          oneOf:
+            - $ref: "#/components/schemas/StoreHeaderRequest"
+            - type: "null"
+        strip:
+          description: Absent keeps the stored strip. `null` removes it.
+          oneOf:
+            - $ref: "#/components/schemas/StoreStripRequest"
+            - type: "null"
+        footer:
+          description: Absent keeps the stored footer. `null` removes it (the footer photo stays until removed through `setPortalPhoto`).
+          oneOf:
+            - $ref: "#/components/schemas/StoreFooterRequest"
+            - type: "null"
         version:
           type: integer
           minimum: 1
@@ -11758,6 +12348,11 @@ components:
         filterAttributeId:
           oneOf:
             - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        catalogDisplay:
+          description: '"Exibição de preços" (ADR 0037). Absent keeps the stored one; `null` returns to the defaults.'
+          oneOf:
+            - $ref: "#/components/schemas/CatalogDisplay"
             - type: "null"
         version:
           type: integer

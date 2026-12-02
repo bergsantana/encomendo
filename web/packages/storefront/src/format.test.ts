@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { countWords, formatDays, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeUrl, safeWhatsappUrl } from './format'
+import { countWords, formatDays, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeExternalUrl, safeMailbox, safeUrl, safeWhatsappUrl } from './format'
 
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 // Intl puts a no-break space after "R$".
@@ -42,6 +42,15 @@ describe('formatDays and countWords', () => {
   })
 })
 
+/** servedOver makes the page look as if it was loaded over the given protocol. */
+function servedOver(protocol: 'http:' | 'https:' | undefined) {
+  vi.stubGlobal('window', protocol === undefined ? undefined : { location: { protocol } })
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('safeUrl', () => {
   it('keeps same-host paths and https URLs', () => {
     expect(safeUrl('/api/v1/store/photos/1')).toBe('/api/v1/store/photos/1')
@@ -61,11 +70,47 @@ describe('safeUrl', () => {
     ['a relative path', 'photos/1'],
     ['an empty URL', ''],
   ])('refuses %s', (_name, url) => {
+    servedOver('https:')
     expect(safeUrl(url)).toBeUndefined()
   })
 
   it('refuses a missing URL', () => {
     expect(safeUrl(undefined)).toBeUndefined()
+  })
+
+  describe('an absolute http URL, as the dev object store signs it', () => {
+    const photo = 'http://localhost:9000/encomendo/t/1/items/2/3?X-Amz-Signature=abc'
+
+    it('is kept when the page itself is served over http', () => {
+      servedOver('http:')
+      expect(safeUrl(photo)).toBe(photo)
+    })
+
+    it('is refused when the page is served over https', () => {
+      servedOver('https:')
+      expect(safeUrl(photo)).toBeUndefined()
+    })
+
+    it('is refused outside a browser page', () => {
+      servedOver(undefined)
+      expect(safeUrl(photo)).toBeUndefined()
+    })
+
+    it('still refuses every other scheme and unsafe character on an http page', () => {
+      servedOver('http:')
+      for (const url of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/x', '//evil.example/x', 'http://x.test/\\a', 'http://x.test/\n']) {
+        expect(safeUrl(url), url).toBeUndefined()
+      }
+    })
+  })
+})
+
+describe('the other URL guards on an http page', () => {
+  it('stay https-only', () => {
+    servedOver('http:')
+    expect(safeWhatsappUrl('http://wa.me/5592991234567')).toBeUndefined()
+    expect(safeExternalUrl('http://example.com/x')).toBeUndefined()
+    expect(safeExternalUrl('https://example.com/x')).toBe('https://example.com/x')
   })
 })
 
@@ -96,5 +141,21 @@ describe('initials', () => {
   it('takes the first letters of the first two words', () => {
     expect(initials('alta rpm motos')).toBe('AR')
     expect(initials('  Loja  ')).toBe('L')
+  })
+})
+
+describe('safeMailbox', () => {
+  it('keeps an ordinary address, trimmed', () => {
+    expect(safeMailbox('  oi@alta.com.br ')).toBe('oi@alta.com.br')
+    expect(safeMailbox('a.b+c@sub.alta.com.br')).toBe('a.b+c@sub.alta.com.br')
+  })
+
+  it.each(['', undefined, 'oi', '@alta.com.br', 'oi@alta', 'oi@@alta.com', 'a@b@c.com', `${'a'.repeat(120)}@b.com`])('drops %j', (value) => {
+    expect(safeMailbox(value)).toBeUndefined()
+  })
+
+  it.each(['?', '&', '%', '/', '#', ',', ';', '<', '>', '"', '\\', ' ', '\t', '\u0007', '\u00a0'])('refuses the character %j anywhere in the address, as the server does', (char) => {
+    expect(safeMailbox(`a${char}b@alta.com`)).toBeUndefined()
+    expect(safeMailbox(`ab@alta${char}.com`)).toBeUndefined()
   })
 })

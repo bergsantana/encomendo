@@ -8,7 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, maria, orderAsOwner, orderProblem, settingsUsing, summaryOf } from '../../testing/orders'
-import { bancoId, corOption, farolId, guidaoAltoId, guidaoId, kit, kitId, quoteFor, serveCatalog } from './testkit'
+import { banco, bancoId, corOption, farol, farolId, guidaoAltoId, guidaoId, kit, kitId, quoteFor, serveCatalog, summaryOf as itemRow } from './testkit'
 import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
@@ -484,6 +484,34 @@ describe('the lines', () => {
 
     await button(wrapper, 'Fechar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  })
+})
+
+describe('a catalog row with "Preço sob consulta" (ADR 0037)', () => {
+  it('is listed as "Sob consulta" and cannot be added', async () => {
+    serve()
+    const onRequest = { ...itemRow(banco), name: 'Banco sob medida', priceOnRequest: true }
+    delete onRequest.price
+    server.use(http.get('*/api/v1/admin/catalog/items', () => HttpResponse.json({ items: [onRequest, itemRow(farol)] })))
+    const { wrapper } = await openForm()
+
+    await button(wrapper, 'Adicionar item').trigger('click')
+    await waitFor(() => expect(wrapper.findAll('[role=dialog] ul button')).toHaveLength(2))
+    const [sobMedida, priced] = wrapper.findAll('[role=dialog] ul button')
+    expect(plain(sobMedida?.text() ?? '')).toBe('Banco sob medidaSob consulta')
+    expect(sobMedida?.attributes('disabled')).toBeUndefined()
+    expect(sobMedida?.attributes('aria-disabled')).toBe('true')
+    expect(priced?.attributes('aria-disabled')).toBeUndefined()
+    expect(priced?.attributes('aria-describedby')).toBeUndefined()
+
+    const reason = wrapper.get(`#${sobMedida?.attributes('aria-describedby')}`)
+    expect(reason.text()).toBe('Preço sob consulta: não entra em pedidos.')
+    expect(wrapper.findAll('[role=dialog] .reason')).toHaveLength(1)
+
+    await sobMedida?.trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+    await priced?.trigger('click')
+    await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
   })
 })
 

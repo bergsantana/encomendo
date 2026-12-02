@@ -50,6 +50,13 @@ type Storefront struct {
 	// stored one, absent when empty (ADR 0036).
 	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`
 	Hero            *StoreHero             `json:"hero,omitempty"`
+	// The appearance settings as stored (ADR 0037), each absent while unset.
+	FooterImage    *AdminPortalPhoto `json:"footerImage,omitempty"`
+	Theme          *StoreTheme       `json:"theme,omitempty"`
+	Header         *StoreHeader      `json:"header,omitempty"`
+	Strip          *StoreStrip       `json:"strip,omitempty"`
+	CatalogDisplay *CatalogDisplay   `json:"catalogDisplay,omitempty"`
+	Footer         *StoreFooter      `json:"footer,omitempty"`
 }
 
 // FocalPoint is the CoverFocalPoint schema: percent of each axis, 0 to 100.
@@ -59,21 +66,25 @@ type FocalPoint struct {
 }
 
 // StoreHero is the StoreHero schema: the "Capa" text over the cover photo.
-// An absent title, text or cta means the store's default or no button.
+// An absent title, text, cta or label means the store's default or no
+// button; an absent shade the style's own; an absent panel none.
 type StoreHero struct {
 	Title      string           `json:"title,omitempty"`
 	Text       string           `json:"text,omitempty"`
 	CTA        portal.CTATarget `json:"cta,omitempty"`
 	FocalPoint *FocalPoint      `json:"focalPoint,omitempty"`
+	Label      string           `json:"label,omitempty"`
+	Shade      *int             `json:"shade,omitempty"`
+	Panel      bool             `json:"panel,omitempty"`
 }
 
 // newStoreHero maps a stored hero; the zero Hero is nil, so the key is left
 // out.
 func newStoreHero(h portal.Hero) *StoreHero {
-	if h.Title == "" && h.Text == "" && h.CTA == "" && h.Focal == nil {
+	if h.Title == "" && h.Text == "" && h.CTA == "" && h.Focal == nil && h.Label == "" && h.Shade == nil && !h.Panel {
 		return nil
 	}
-	out := &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA}
+	out := &StoreHero{Title: h.Title, Text: h.Text, CTA: h.CTA, Label: h.Label, Shade: h.Shade, Panel: h.Panel}
 	if h.Focal != nil {
 		out.FocalPoint = &FocalPoint{X: h.Focal.X, Y: h.Focal.Y}
 	}
@@ -87,7 +98,9 @@ func (u StoreOrigins) NewStorefront(v apportal.StorefrontView) Storefront {
 		Template: StorefrontTemplate{Key: v.Template.Key, Name: v.Template.Name}, Colour: v.Colour,
 		Logo: newAdminPhoto(v.Logo), Cover: newAdminPhoto(v.Cover), Sections: newStoreSections(v.Sections),
 		Info: newStoreInfo(v.Info), Published: v.Published, Address: u.Origin(v.Slug), Version: v.Version,
-		PresentationKey: v.Presentation, Hero: newStoreHero(v.Hero),
+		PresentationKey: v.Presentation, Hero: newStoreHero(v.Hero), FooterImage: newAdminPhoto(v.FooterImage),
+		Theme: newStoreTheme(v.Theme), Header: newStoreHeader(v.Header), Strip: newStoreStrip(v.Strip),
+		CatalogDisplay: newCatalogDisplay(v.CatalogDisplay), Footer: newStoreFooter(v.Footer),
 	}
 	if !v.Filter.IsZero() {
 		out.FilterAttributeID = &v.Filter
@@ -200,24 +213,31 @@ func (r UseTemplateRequest) Input() (apportal.UseTemplateInput, error) {
 	return in, f.err()
 }
 
-// PortalLookRequest is PUT /admin/portal/look. PresentationKey and Hero are
-// tri-state: a key that is absent keeps the stored value, null clears it, a
-// value sets it (ADR 0036, How it is saved). They stay raw so a value of the
-// wrong type is a field error and the hero decodes strictly.
+// PortalLookRequest is PUT /admin/portal/look. Every key but the colour and
+// the version is tri-state: absent keeps the stored value, null clears it, a
+// value sets it (ADR 0036, How it is saved; ADR 0037, API). They stay raw so
+// a value of the wrong type is a field error and each decodes strictly.
 type PortalLookRequest struct {
 	Colour          *string                   `json:"colour"`
 	PresentationKey Optional[json.RawMessage] `json:"presentationKey"`
 	Hero            Optional[json.RawMessage] `json:"hero"`
+	Theme           Optional[json.RawMessage] `json:"theme"`
+	Header          Optional[json.RawMessage] `json:"header"`
+	Strip           Optional[json.RawMessage] `json:"strip"`
+	Footer          Optional[json.RawMessage] `json:"footer"`
 	Version         *int                      `json:"version"`
 }
 
-// HeroRequest is the StoreHero schema as a request. The text rules, the
-// button's targets and the focal range are the domain's.
+// HeroRequest is the StoreHeroRequest schema. The text rules, the button's
+// targets and the focal and shade ranges are the domain's.
 type HeroRequest struct {
 	Title      string             `json:"title"`
 	Text       string             `json:"text"`
 	CTA        string             `json:"cta"`
 	FocalPoint *FocalPointRequest `json:"focalPoint"`
+	Label      string             `json:"label"`
+	Shade      *int               `json:"shade"`
+	Panel      bool               `json:"panel"`
 }
 
 // FocalPointRequest is the CoverFocalPoint schema as a request: both axes
@@ -230,6 +250,11 @@ type FocalPointRequest struct {
 const (
 	msgPresentationShape = "Escolha um estilo da lista."
 	msgHeroShape         = "Informe a capa com título, texto, botão e ponto da foto."
+	msgThemeShape        = "Informe a combinação e as treze cores."
+	msgHeaderShape       = "Informe o cabeçalho com a marca, os links e o carrinho."
+	msgStripShape        = "Informe a faixa com os itens."
+	msgFooterShape       = "Informe o rodapé com as partes e as redes."
+	msgDisplayShape      = "Informe o destaque e o que mostrar dos preços."
 )
 
 // Input returns the use case's input, or a ValidationError.
@@ -246,7 +271,20 @@ func (r PortalLookRequest) Input() (apportal.LookInput, error) {
 	}
 	in.Presentation = r.presentation(&f)
 	in.Hero = r.hero(&f)
+	in.Theme = strictDoc(&f, r.Theme, "theme", msgThemeShape, themeInput)
+	in.Header = strictDoc(&f, r.Header, "header", msgHeaderShape, HeaderRequest.input)
+	in.Strip = strictDoc(&f, r.Strip, "strip", msgStripShape, StripRequest.input)
+	in.Footer = strictDoc(&f, r.Footer, "footer", msgFooterShape, FooterRequest.input)
 	return in, f.err()
+}
+
+// themeInput converts a theme request. An empty preset would make the zero
+// Theme, which clears: here it is a missing field, never a way to clear.
+func themeInput(t StoreTheme, f *fields) portal.Theme {
+	if t.Preset == "" {
+		f.add("theme.preset", "Escolha uma combinação da lista.")
+	}
+	return t.domain()
 }
 
 // presentation returns the style to set: nil when the key is absent, a
@@ -289,13 +327,11 @@ func (r PortalLookRequest) hero(f *fields) *portal.Hero {
 		f.add("hero", msgHeroShape)
 		return nil
 	}
-	out = portal.Hero{Title: h.Title, Text: h.Text, CTA: portal.CTATarget(h.CTA)}
-	if p := h.FocalPoint; p != nil {
-		if p.X == nil || p.Y == nil {
-			f.add("hero.focalPoint", "Informe os dois valores do ponto da foto.")
+	out = portal.Hero{Title: h.Title, Text: h.Text, CTA: portal.CTATarget(h.CTA), Label: h.Label, Shade: h.Shade, Panel: h.Panel}
+	if h.FocalPoint != nil {
+		if out.Focal = h.FocalPoint.point(f, "hero.focalPoint"); out.Focal == nil {
 			return nil
 		}
-		out.Focal = &portal.FocalPoint{X: *p.X, Y: *p.Y}
 	}
 	return &out
 }
@@ -308,11 +344,14 @@ type StoreSectionsRequest struct {
 	Tracking *bool `json:"tracking"`
 }
 
-// PortalSectionsRequest is PUT /admin/portal/sections.
+// PortalSectionsRequest is PUT /admin/portal/sections. CatalogDisplay is
+// tri-state, as the look's settings: absent keeps, null returns to the
+// defaults (ADR 0037).
 type PortalSectionsRequest struct {
-	Sections          *StoreSectionsRequest `json:"sections"`
-	FilterAttributeID Optional[string]      `json:"filterAttributeId"`
-	Version           *int                  `json:"version"`
+	Sections          *StoreSectionsRequest     `json:"sections"`
+	FilterAttributeID Optional[string]          `json:"filterAttributeId"`
+	CatalogDisplay    Optional[json.RawMessage] `json:"catalogDisplay"`
+	Version           *int                      `json:"version"`
 }
 
 // Input returns the use case's input, or a ValidationError.
@@ -331,6 +370,7 @@ func (r PortalSectionsRequest) Input() (apportal.SectionsInput, error) {
 	if raw, ok := nullable(r.FilterAttributeID); ok {
 		in.Filter = parseID[shared.AttributeID](&f, raw, "filterAttributeId")
 	}
+	in.CatalogDisplay = strictDoc(&f, r.CatalogDisplay, "catalogDisplay", msgDisplayShape, CatalogDisplayRequest.input)
 	return in, f.err()
 }
 
@@ -409,7 +449,7 @@ func (r PortalPhotoUploadRequest) Input() (PortalUpload, error) {
 	if r.Slot != nil {
 		s, err := portal.ParsePhotoSlot(slot)
 		if err != nil {
-			f.add("slot", "Use logo ou cover.")
+			f.add("slot", "Use logo, cover ou footer.")
 		}
 		out.Slot = s
 	}

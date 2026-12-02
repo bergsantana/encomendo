@@ -115,14 +115,18 @@ type OptionInput struct {
 }
 
 // ItemInput is the contract's ItemInput: everything about an item but its
-// photos. Prices are in the store's currency. ProductionDays is 0 when the
-// field is absent or null. CategoryID is zero for "Sem categoria".
+// photos. Prices are in the store's currency. PriceCents and ProductionDays
+// are 0 when the field is absent or null. CategoryID is zero for "Sem
+// categoria".
 type ItemInput struct {
-	Name              string
-	Description       string
-	CategoryID        shared.CategoryID
-	SourcingMode      catalog.SourcingMode
-	PriceCents        int64
+	Name         string
+	Description  string
+	CategoryID   shared.CategoryID
+	SourcingMode catalog.SourcingMode
+	PriceCents   int64
+	// PriceOnRequest is "Preço sob consulta" (ADR 0037): PriceCents must
+	// then be 0.
+	PriceOnRequest    bool
 	ProductionDays    int
 	ProductionCost    CostField
 	MainSupplier      *SupplierInput
@@ -166,11 +170,14 @@ type ItemVersionInput struct {
 
 // KitInput is the contract's KitInput. A nil AssemblyDays or
 // SafetyMarginDays uses the store's default; an empty SwapDiscount means
-// keep.
+// keep. PriceCents is 0 when the field is absent.
 type KitInput struct {
-	Name              string
-	Description       string
-	PriceCents        int64
+	Name        string
+	Description string
+	PriceCents  int64
+	// PriceOnRequest is "Preço sob consulta" (ADR 0037): PriceCents must
+	// then be 0.
+	PriceOnRequest    bool
 	SwapDiscount      catalog.SwapMode
 	AssemblyDays      *int
 	SafetyMarginDays  *int

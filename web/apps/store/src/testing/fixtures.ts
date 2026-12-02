@@ -66,6 +66,7 @@ export function seatKit(overrides: Partial<StoreKit> = {}): StoreKit {
     name: 'Kit Banco Touring',
     description: 'Banco e manopla para viagem.',
     price: money(90000),
+    priceOnRequest: false,
     singleItemsTotal: money(100000),
     discount: money(10000),
     swapDiscount: 'lose',
@@ -101,7 +102,7 @@ export function seatKit(overrides: Partial<StoreKit> = {}): StoreKit {
 
 /** looseItem is an item with no options. */
 export function looseItem(overrides: Partial<StoreItem> = {}): StoreItem {
-  return { id: ids.item, name: 'Espelho retrovisor', categoryId: ids.category, price: money(8000), readyDays: 4, fitsValueIds: [ids.cg], options: [], photos: [], ...overrides }
+  return { id: ids.item, name: 'Espelho retrovisor', categoryId: ids.category, price: money(8000), priceOnRequest: false, readyDays: 4, fitsValueIds: [ids.cg], options: [], photos: [], ...overrides }
 }
 
 /** optionItem is an item whose client option is required. */
@@ -111,6 +112,7 @@ export function optionItem(): StoreItem {
     name: 'Capa de banco',
     categoryId: ids.category2,
     price: money(12000),
+    priceOnRequest: false,
     readyDays: 6,
     fitsValueIds: [],
     options: [{ id: ids.option, name: 'Cor da capa', required: true, choices: [{ id: ids.red, label: 'Vermelha', extraPrice: money(500), extraDays: 1 }] }],

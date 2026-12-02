@@ -130,6 +130,19 @@ describe('PortalToolbar', () => {
     expect(buttonNamed(wrapper, 'Celular').attributes('aria-pressed')).toBe('false')
   })
 
+  it('has "Importar estilo" and "Exportar estilo" as secondary buttons, before "Tirar do ar", and asks for each', async () => {
+    const { wrapper } = toolbar({ published: true })
+
+    const names = wrapper.findAll('.buttons > *').map((control) => control.text())
+    expect(names).toEqual(['Abrir', 'Copiar', 'Importar estilo', 'Exportar estilo', 'Tirar do ar', 'Ver prévia'])
+    expect(buttonNamed(wrapper, 'Importar estilo').classes()).toContain('enc-button--secondary')
+    expect(buttonNamed(wrapper, 'Exportar estilo').classes()).toContain('enc-button--secondary')
+    await buttonNamed(wrapper, 'Importar estilo').trigger('click')
+    await buttonNamed(wrapper, 'Exportar estilo').trigger('click')
+    expect(wrapper.emitted('importStyle')).toHaveLength(1)
+    expect(wrapper.emitted('exportStyle')).toHaveLength(1)
+  })
+
   it('asks to copy, publish, take down and preview', async () => {
     const live = toolbar({ published: true })
     await buttonNamed(live.wrapper, 'Copiar').trigger('click')

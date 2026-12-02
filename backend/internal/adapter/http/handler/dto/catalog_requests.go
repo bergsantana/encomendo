@@ -133,13 +133,16 @@ func (r OptionRequest) input(f *fields, path string) appcatalog.OptionInput {
 
 // ItemRequest is the ItemInput schema (POST /api/v1/admin/catalog/items).
 // The nullable fields (categoryId, productionDays, the suppliers) mean "none"
-// when null; the cost keys are tri-state (Optional).
+// when null; the cost keys are tri-state (Optional). priceCents may be left
+// out, as it must be with priceOnRequest ("Preço sob consulta", ADR 0037);
+// without the flag the domain then asks for a price.
 type ItemRequest struct {
 	Name                *string              `json:"name"`
 	Description         *string              `json:"description"`
 	CategoryID          Optional[string]     `json:"categoryId"`
 	SourcingMode        *string              `json:"sourcingMode"`
 	PriceCents          *int64               `json:"priceCents"`
+	PriceOnRequest      *bool                `json:"priceOnRequest"`
 	ProductionDays      *int                 `json:"productionDays"`
 	ProductionCostCents Optional[int64]      `json:"productionCostCents"`
 	MainSupplier        *SupplierItemRequest `json:"mainSupplier"`
@@ -160,7 +163,8 @@ func (r ItemRequest) Input() (appcatalog.ItemInput, error) {
 func (r ItemRequest) input(f *fields) appcatalog.ItemInput {
 	in := appcatalog.ItemInput{
 		Name: need(f, r.Name, "name"), Description: need(f, r.Description, "description"),
-		SourcingMode: catalog.SourcingMode(need(f, r.SourcingMode, "sourcingMode")), PriceCents: need(f, r.PriceCents, "priceCents"),
+		SourcingMode: catalog.SourcingMode(need(f, r.SourcingMode, "sourcingMode")),
+		PriceCents:   valueOr(r.PriceCents), PriceOnRequest: valueOr(r.PriceOnRequest),
 		ProductionCost: CostField(r.ProductionCostCents),
 		MainSupplier:   r.MainSupplier.input(f, "mainSupplier"), BackupSupplier: r.BackupSupplier.input(f, "backupSupplier"),
 		AttributeValueIDs: parseIDs[shared.AttributeValueID](f, needList(f, r.AttributeValueIDs, "attributeValueIds"), "attributeValueIds"),
@@ -249,10 +253,12 @@ type KitItemRequest struct {
 }
 
 // KitRequest is the KitInput schema (POST /api/v1/admin/catalog/kits).
+// priceCents may be left out, as ItemRequest's.
 type KitRequest struct {
 	Name              *string          `json:"name"`
 	Description       *string          `json:"description"`
 	PriceCents        *int64           `json:"priceCents"`
+	PriceOnRequest    *bool            `json:"priceOnRequest"`
 	SwapDiscount      *string          `json:"swapDiscount"`
 	AssemblyDays      Optional[int]    `json:"assemblyDays"`
 	SafetyMarginDays  Optional[int]    `json:"safetyMarginDays"`
@@ -271,7 +277,8 @@ func (r KitRequest) Input() (appcatalog.KitInput, error) {
 func (r KitRequest) input(f *fields) appcatalog.KitInput {
 	in := appcatalog.KitInput{
 		Name: need(f, r.Name, "name"), Description: need(f, r.Description, "description"),
-		PriceCents: need(f, r.PriceCents, "priceCents"), SwapDiscount: catalog.SwapMode(need(f, r.SwapDiscount, "swapDiscount")),
+		PriceCents: valueOr(r.PriceCents), PriceOnRequest: valueOr(r.PriceOnRequest),
+		SwapDiscount:      catalog.SwapMode(need(f, r.SwapDiscount, "swapDiscount")),
 		AttributeValueIDs: parseIDs[shared.AttributeValueID](f, needList(f, r.AttributeValueIDs, "attributeValueIds"), "attributeValueIds"),
 		Published:         need(f, r.Published, "published"),
 	}

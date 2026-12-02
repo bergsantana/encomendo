@@ -181,7 +181,8 @@ type Item struct {
 	Description       string                    `json:"description"`
 	CategoryID        *shared.CategoryID        `json:"categoryId"`
 	SourcingMode      string                    `json:"sourcingMode"`
-	Price             shared.Money              `json:"price"`
+	Price             *shared.Money             `json:"price,omitempty"`
+	PriceOnRequest    bool                      `json:"priceOnRequest"`
 	ProductionDays    *int                      `json:"productionDays"`
 	ReadyDays         int                       `json:"readyDays"`
 	MainSupplier      *SupplierItem             `json:"mainSupplier"`
@@ -201,8 +202,8 @@ type Item struct {
 func NewItem(v appcatalog.ItemView) Item {
 	out := Item{
 		ID: v.ID, Name: v.Name, Description: v.Description, CategoryID: categoryOf(v.CategoryID),
-		SourcingMode: string(v.SourcingMode), Price: v.Price, ReadyDays: v.ReadyDays,
-		MainSupplier: newSupplierItem(v.MainSupplier, nil), BackupSupplier: newSupplierItem(v.BackupSupplier, nil),
+		SourcingMode: string(v.SourcingMode), Price: priceUnless(v.Price, v.PriceOnRequest), PriceOnRequest: v.PriceOnRequest,
+		ReadyDays: v.ReadyDays, MainSupplier: newSupplierItem(v.MainSupplier, nil), BackupSupplier: newSupplierItem(v.BackupSupplier, nil),
 		AttributeValueIDs: nonNil(v.AttributeValueIDs), Options: newOptions(v.Options), Photos: newPhotos(v.Photos),
 		Published: v.Published, Archived: v.Archived, Version: v.Version,
 	}
@@ -235,6 +236,16 @@ func newSupplierItem(s *appcatalog.SupplierItemView, cost **shared.Money) *Suppl
 	return out
 }
 
+// priceUnless returns m, or nil for a product on request ("Preço sob
+// consulta", ADR 0037): its price and discount are left out of every
+// response, so no client can show them as R$ 0,00.
+func priceUnless(m shared.Money, onRequest bool) *shared.Money {
+	if onRequest {
+		return nil
+	}
+	return &m
+}
+
 func nonNil[T any](in []T) []T {
 	if in == nil {
 		return []T{}
@@ -248,7 +259,8 @@ type ItemSummary struct {
 	Name             string               `json:"name"`
 	CategoryID       *shared.CategoryID   `json:"categoryId"`
 	SourcingMode     string               `json:"sourcingMode"`
-	Price            shared.Money         `json:"price"`
+	Price            *shared.Money        `json:"price,omitempty"`
+	PriceOnRequest   bool                 `json:"priceOnRequest"`
 	ReadyDays        int                  `json:"readyDays"`
 	MainSupplierName *string              `json:"mainSupplierName"`
 	Published        bool                 `json:"published"`
@@ -263,7 +275,8 @@ type ItemSummary struct {
 func NewItemSummary(v appcatalog.ItemSummaryView) ItemSummary {
 	out := ItemSummary{
 		ID: v.ID, Name: v.Name, CategoryID: categoryOf(v.CategoryID), SourcingMode: string(v.SourcingMode),
-		Price: v.Price, ReadyDays: v.ReadyDays, Published: v.Published, Archived: v.Archived,
+		Price: priceUnless(v.Price, v.PriceOnRequest), PriceOnRequest: v.PriceOnRequest,
+		ReadyDays: v.ReadyDays, Published: v.Published, Archived: v.Archived,
 		Cover: newCover(v.Cover), Version: v.Version,
 	}
 	if v.MainSupplierName != "" {
@@ -301,9 +314,10 @@ type Kit struct {
 	ID                shared.KitID              `json:"id"`
 	Name              string                    `json:"name"`
 	Description       string                    `json:"description"`
-	Price             shared.Money              `json:"price"`
+	Price             *shared.Money             `json:"price,omitempty"`
+	PriceOnRequest    bool                      `json:"priceOnRequest"`
 	SingleItemsTotal  shared.Money              `json:"singleItemsTotal"`
-	Discount          shared.Money              `json:"discount"`
+	Discount          *shared.Money             `json:"discount,omitempty"`
 	SwapDiscount      string                    `json:"swapDiscount"`
 	AssemblyDays      *int                      `json:"assemblyDays"`
 	SafetyMarginDays  *int                      `json:"safetyMarginDays"`
@@ -321,8 +335,9 @@ type Kit struct {
 // NewKit maps a kit view.
 func NewKit(v appcatalog.KitView) Kit {
 	out := Kit{
-		ID: v.ID, Name: v.Name, Description: v.Description, Price: v.Price, SingleItemsTotal: v.SingleItemsTotal,
-		Discount: v.Discount, SwapDiscount: string(v.SwapDiscount), AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
+		ID: v.ID, Name: v.Name, Description: v.Description, Price: priceUnless(v.Price, v.PriceOnRequest),
+		PriceOnRequest: v.PriceOnRequest, SingleItemsTotal: v.SingleItemsTotal,
+		Discount: priceUnless(v.Discount, v.PriceOnRequest), SwapDiscount: string(v.SwapDiscount), AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
 		Days:  KitDays{SlowestItem: v.Days.SlowestItem, Assembly: v.Days.Assembly, SafetyMargin: v.Days.SafetyMargin, Total: v.Days.Total},
 		Items: make([]KitItem, 0, len(v.Items)), AttributeValueIDs: nonNil(v.AttributeValueIDs), Photos: newPhotos(v.Photos),
 		Published: v.Published, Archived: v.Archived, Version: v.Version,
@@ -344,7 +359,8 @@ type KitSummary struct {
 	ID               shared.KitID         `json:"id"`
 	Name             string               `json:"name"`
 	ItemCount        int                  `json:"itemCount"`
-	Price            shared.Money         `json:"price"`
+	Price            *shared.Money        `json:"price,omitempty"`
+	PriceOnRequest   bool                 `json:"priceOnRequest"`
 	SingleItemsTotal shared.Money         `json:"singleItemsTotal"`
 	TotalDays        int                  `json:"totalDays"`
 	Published        bool                 `json:"published"`
@@ -358,7 +374,8 @@ type KitSummary struct {
 // NewKitSummary maps a row of the Kits table.
 func NewKitSummary(v appcatalog.KitSummaryView) KitSummary {
 	out := KitSummary{
-		ID: v.ID, Name: v.Name, ItemCount: v.ItemCount, Price: v.Price, SingleItemsTotal: v.SingleItemsTotal,
+		ID: v.ID, Name: v.Name, ItemCount: v.ItemCount, Price: priceUnless(v.Price, v.PriceOnRequest),
+		PriceOnRequest: v.PriceOnRequest, SingleItemsTotal: v.SingleItemsTotal,
 		TotalDays: v.TotalDays, Published: v.Published, Archived: v.Archived, Cover: newCover(v.Cover), Version: v.Version,
 	}
 	if v.Costs != nil {

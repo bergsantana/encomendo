@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouterHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouterHistory, type RouterScrollBehavior } from 'vue-router'
 
 import ConfirmationView from './features/checkout/views/ConfirmationView.vue'
 import CheckoutView from './features/checkout/views/CheckoutView.vue'
@@ -9,6 +9,7 @@ import OrderView from './features/minhas-encomendas/views/OrderView.vue'
 import OrdersView from './features/minhas-encomendas/views/OrdersView.vue'
 import MontePage from './features/monte-o-seu/views/MontePage.vue'
 import TrackingView from './features/tracking/views/TrackingView.vue'
+import { prefersReducedMotion } from './sectionNavigation'
 import type { Site } from './site'
 import HomeView from './views/HomeView.vue'
 
@@ -19,6 +20,21 @@ declare module 'vue-router' {
     /** anyStatus lets the screen open while the page is unpublished or the store is unknown to the page route (tracking, the confirmation). */
     anyStatus?: boolean
   }
+}
+
+/**
+ * storeScrollBehavior decides where a navigation leaves the scroll. A saved
+ * position (back and forward) is restored; a hash scrolls to its anchor; a
+ * change that only touches the query of the home (Kits prontos) keeps the
+ * position, because `useSectionNavigation().go` scrolls to its target itself
+ * and the router's own scroll would run after it and throw the page to the top;
+ * every other navigation starts at the top.
+ */
+export const storeScrollBehavior: RouterScrollBehavior = (to: RouteLocationNormalized, from: RouteLocationNormalized, savedPosition) => {
+  if (savedPosition !== null) return savedPosition
+  if (to.hash !== '') return { el: to.hash, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }
+  if (to.name === 'home' && from.name === 'home' && to.path === from.path) return false
+  return { top: 0 }
 }
 
 /** accountRoutes are the only screens the `conta` host opens. */
@@ -44,7 +60,7 @@ export function createStoreRouter(site: Site, history: RouterHistory = createWeb
       { path: '/minhas-encomendas/:id', name: 'minhas-encomenda', component: OrderView, meta: { anyStatus: true } },
       { path: '/:rest(.*)*', redirect: '/' },
     ],
-    scrollBehavior: (to) => (to.hash === '' ? { top: 0 } : { el: to.hash, behavior: 'smooth' }),
+    scrollBehavior: storeScrollBehavior,
   })
   if (site.kind === 'account') {
     router.beforeEach((to) => (typeof to.name === 'string' && accountRoutes.has(to.name) ? true : { name: 'minhas-encomendas' }))

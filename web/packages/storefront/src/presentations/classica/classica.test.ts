@@ -11,8 +11,8 @@ import Home from './Home.vue'
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 const words = { item: 'peça', items: 'Peças', assembly: 'Montagem', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
 const filter = { attributeId: 'at-1', name: 'Moto', question: 'Qual a sua moto?', values: [{ id: 'v-1', label: 'CG 160' }] }
-const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), readyDays: 12, fitsValueIds: [], options: [], photos: [] }
-const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), readyDays: 12, fitsValueIds: [], options: [], photos: [] }
+const exhaust: StoreItem = { id: 'it-1', name: 'Escapamento', categoryId: 'cat-1', price: brl(149000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [] }
+const seat: StoreItem = { id: 'it-2', name: 'Banco', categoryId: 'cat-2', price: brl(89000), priceOnRequest: false, readyDays: 12, fitsValueIds: [], options: [], photos: [] }
 const catalog: StoreCatalog = {
   categories: [
     { id: 'cat-1', name: 'Escapamentos' },
@@ -199,6 +199,15 @@ describe('ClassicaHome on a phone', () => {
 })
 
 describe('ClassicaHome events', () => {
+  it('passes up the item whose name is chosen, to open its detail', async () => {
+    const home = await mountHome()
+
+    await home.findAll('h3 button').find((trigger) => trigger.text() === 'Escapamento')?.trigger('click')
+
+    expect(home.emitted('openItem')).toEqual([[exhaust]])
+    expect(home.emitted('add')).toBeUndefined()
+  })
+
   it('reports what the client does', async () => {
     const home = await mountHome()
 

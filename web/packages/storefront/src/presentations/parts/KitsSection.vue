@@ -6,7 +6,7 @@
  * Its columns follow the `store` container, not the window, so the admin
  * preview lays it out as the store page does.
  */
-import type { StoreKit, StoreWords } from '@encomendo/api'
+import type { CatalogDisplay, StoreKit, StoreWords } from '@encomendo/api'
 import { useId } from 'vue'
 
 import KitCard from '../../components/KitCard.vue'
@@ -18,6 +18,8 @@ defineProps<{
   fitsLabel?: string
   /** variant is how each KitCard is drawn; 'tile' by default. */
   variant?: 'tile' | 'row'
+  /** display is "Exibição de preços", passed to each card. */
+  display?: CatalogDisplay
 }>()
 
 defineEmits<{ open: [kitId: string] }>()
@@ -27,8 +29,10 @@ const titleId = useId()
 
 <template>
   <section
+    id="kits"
     class="kits"
     :aria-labelledby="titleId"
+    data-edit-group="catalogo"
   >
     <h2
       :id="titleId"
@@ -51,6 +55,7 @@ const titleId = useId()
           :kit="kit"
           :words="words"
           :variant="variant"
+          :display="display"
           @open="$emit('open', $event)"
         />
       </li>

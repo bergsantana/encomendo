@@ -3,7 +3,8 @@
  * PortalToolbar is the bar over the Página da loja workspace: the store's
  * address with "Abrir" and "Copiar", whether the page is "No ar" or "Em
  * preparação", the style in use ("Estilo da página: Custom"), the device of
- * the preview ("Computador" / "Celular"), the save state, and "Publicar" or
+ * the preview ("Computador" / "Celular"), the save state, "Importar estilo" and
+ * "Exportar estilo" (the style file, ADR 0037 section 10), and "Publicar" or
  * "Tirar do ar". The save state and the live state are separate indicators: an
  * unsaved field never makes a live store a draft (ADR 0036). It only shows
  * and asks; the view decides what each ask does.
@@ -12,7 +13,7 @@
  * (1360 px and up, `desktopAvailable`); anywhere narrower the preview is a
  * phone and there is nothing to choose. "Ver prévia" opens the preview as a
  * full-screen sheet and shows only below 901 px. On a phone the actions are
- * two short rows (Publicar and Ver prévia, then Abrir and Copiar) so the form
+ * short rows (Publicar and Ver prévia, then Abrir and Copiar, then Importar estilo and Exportar estilo) so the form
  * starts on the first screen.
  */
 import { BaseButton, IconCheck, IconCopy, IconExternalLink, IconWorldOff, IconX, PageToolbar } from '@encomendo/ui'
@@ -49,6 +50,8 @@ const emit = defineEmits<{
   publish: []
   unpublish: []
   preview: []
+  importStyle: []
+  exportStyle: []
 }>()
 
 const devices: readonly { id: Device; label: string }[] = [
@@ -134,6 +137,18 @@ const saveText = computed(() => {
               aria-hidden="true"
             />
             Copiar
+          </BaseButton>
+          <BaseButton
+            class="import-button"
+            @click="emit('importStyle')"
+          >
+            Importar estilo
+          </BaseButton>
+          <BaseButton
+            class="export-button"
+            @click="emit('exportStyle')"
+          >
+            Exportar estilo
           </BaseButton>
           <BaseButton
             v-if="published"
@@ -293,8 +308,8 @@ p {
 }
 /*
  * Weight by position too: "Publicar" (when shown) first, then "Ver prévia",
- * "Abrir" and "Copiar", and "Tirar do ar", the one that takes the store
- * offline, last and apart. CSS `order` only: the DOM (and so the keyboard)
+ * "Abrir" and "Copiar", "Importar estilo" and "Exportar estilo", and "Tirar
+ * do ar", the one that takes the store offline, last and apart. CSS `order` only: the DOM (and so the keyboard)
  * order stays as it was.
  */
 .publish-button {
@@ -310,8 +325,14 @@ p {
 .copy-button {
   order: 3;
 }
-.offline-button {
+.import-button {
   order: 4;
+}
+.export-button {
+  order: 5;
+}
+.offline-button {
+  order: 6;
 }
 
 /* Below 901 px the preview is behind "Ver prévia", always a phone. This is the one screen with a second breakpoint (a tablet or a narrow window). */

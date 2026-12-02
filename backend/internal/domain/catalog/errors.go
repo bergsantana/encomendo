@@ -71,6 +71,11 @@ var (
 	ErrPublishArchived = fmt.Errorf("catalog: archived rows cannot be published: %w", shared.ErrInvalid)
 	// ErrSwapRepeated means two swaps name the same kit item.
 	ErrSwapRepeated = fmt.Errorf("catalog: kit item swapped twice: %w", shared.ErrInvalid)
+	// ErrPriceOnRequest means a price was asked of a kit or item on request
+	// ("Preço sob consulta", ADR 0037), which has none: it is never sold,
+	// and a kit on request has no discount. The app layer refuses such a
+	// line before pricing it, with a field error.
+	ErrPriceOnRequest = fmt.Errorf("catalog: price on request: %w", shared.ErrInvalid)
 )
 
 // ErrItemMissing means an item the kit refers to is not in the ItemLookup the
@@ -147,7 +152,10 @@ const (
 	msgItemPrice            = "Informe o preço."
 	msgKitPrice             = "Informe o preço do kit."
 	msgAmountTooHigh        = "Use um valor de até R$ 1.000.000.000,00."
-	msgSourcingMode         = "Escolha a origem do item."
+	// msgPriceOnRequest refuses a price sent with "Preço sob consulta"
+	// (ADR 0037).
+	msgPriceOnRequest = "Tire o preço ou desmarque Preço sob consulta."
+	msgSourcingMode   = "Escolha a origem do item."
 
 	msgMainSupplier       = "Escolha o fornecedor principal."
 	msgBackupSupplier     = "Escolha o fornecedor reserva."
@@ -186,10 +194,13 @@ const (
 	msgTooManyKitItems = "Use até 50 itens no kit."
 	msgKitItemUnknown  = "Escolha um item do catálogo."
 	msgKitItemRepeated = "Este item já está no kit."
-	msgQuantity        = "Use uma quantidade de 1 a 99."
-	msgNoAlternatives  = "Escolha ao menos um item para a troca."
-	msgAlternativesOff = "Só itens que o cliente pode trocar têm alternativas."
-	msgAlternativeSelf = "O item não pode ser trocado por ele mesmo."
-	msgAlternativeDup  = "Esta alternativa já foi escolhida."
-	msgTooManyAlts     = "Use até 50 alternativas."
+	// msgKitItemOnRequest refuses an item on request as a kit item or an
+	// alternative: a kit adds up its items' prices (ADR 0037).
+	msgKitItemOnRequest = "Este item está com preço sob consulta e não pode entrar em um kit."
+	msgQuantity         = "Use uma quantidade de 1 a 99."
+	msgNoAlternatives   = "Escolha ao menos um item para a troca."
+	msgAlternativesOff  = "Só itens que o cliente pode trocar têm alternativas."
+	msgAlternativeSelf  = "O item não pode ser trocado por ele mesmo."
+	msgAlternativeDup   = "Esta alternativa já foi escolhida."
+	msgTooManyAlts      = "Use até 50 alternativas."
 )

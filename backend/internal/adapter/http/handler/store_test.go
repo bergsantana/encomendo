@@ -55,6 +55,8 @@ type storeCases struct {
 	noPix       bool
 	head        storefront.HeadView
 	photoKey    string
+	// facts, when set, changes the page's facts before Page answers them.
+	facts func(*apportal.PageFacts)
 }
 
 var _ storefront.UseCases = (*storeCases)(nil)
@@ -77,6 +79,9 @@ func (u *storeCases) Page(context.Context) (storefront.PageView, error) {
 		facts.Hero = &apportal.PageHero{Title: "Alta RPM", Text: "Tudo para a sua moto.", CTA: portal.CTAKits, Focal: &apportal.FocalPointView{X: 30, Y: 70}}
 	}
 	facts.PresentationKey = portal.MotosSport
+	if u.facts != nil {
+		u.facts(&facts)
+	}
 	return storefront.PageView{PageFacts: facts, WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}, u.err
 }
 

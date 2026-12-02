@@ -44,6 +44,8 @@ export interface ItemDraft {
   categoryId: string
   sourcingMode: SourcingMode
   price: string
+  /** priceOnRequest is "Preço sob consulta": no price is sent and the price field is hidden (ADR 0037). */
+  priceOnRequest: boolean
   productionDays: string
   productionCost: string
   main: SupplierDraft
@@ -72,6 +74,7 @@ export function emptyDraft(): ItemDraft {
     categoryId: '',
     sourcingMode: 'to_order',
     price: '',
+    priceOnRequest: false,
     productionDays: '',
     productionCost: '',
     main: emptySupplier(),
@@ -103,7 +106,8 @@ export function draftFromItem(item: Item): ItemDraft {
     description: item.description,
     categoryId: item.categoryId ?? '',
     sourcingMode: item.sourcingMode,
-    price: centsToText(item.price.cents),
+    price: item.price === undefined ? '' : centsToText(item.price.cents),
+    priceOnRequest: item.priceOnRequest,
     productionDays: item.productionDays === null ? '' : String(item.productionDays),
     productionCost: costText(item.productionCost),
     main: main ?? emptySupplier(),
@@ -161,7 +165,8 @@ function supplierInput(draft: ItemDraft, supplier: SupplierDraft, sendsCosts: bo
  * toItemInput builds the body of an item write from the form. A cost key is
  * left out unless `sendsCosts` (the owner is signed in) and the owner changed
  * that cost; then it carries the cents, or null for a cleared field
- * (ADR 0025). Fields the sourcing mode does not use are sent as null.
+ * (ADR 0025). Fields the sourcing mode does not use are sent as null. An
+ * item on request sends no priceCents at all (ADR 0037).
  */
 export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
   const inHouse = draft.sourcingMode === 'in_house'
@@ -170,7 +175,7 @@ export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
     description: draft.description.trim(),
     categoryId: draft.categoryId === '' ? null : draft.categoryId,
     sourcingMode: draft.sourcingMode,
-    priceCents: parseCents(draft.price) ?? Number.NaN,
+    ...priceFields(draft.price, draft.priceOnRequest),
     productionDays: inHouse ? wholeNumber(draft.productionDays) : null,
     mainSupplier: inHouse ? null : supplierInput(draft, draft.main, sendsCosts),
     backupSupplier: inHouse || draft.backup === null ? null : supplierInput(draft, draft.backup, sendsCosts),
@@ -195,6 +200,11 @@ export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
     if (production.costCents !== undefined) input.productionCostCents = production.costCents
   }
   return input
+}
+
+/** priceFields is the price part of an item or kit write: the flag, and the cents only when there is a price. */
+export function priceFields(price: string, onRequest: boolean): { priceCents?: number; priceOnRequest: boolean } {
+  return onRequest ? { priceOnRequest: true } : { priceCents: parseCents(price) ?? Number.NaN, priceOnRequest: false }
 }
 
 /** FormCheck is one thing to check before a save: the field key, the pt-BR message and whether it is right. */
@@ -222,7 +232,7 @@ const isMoneyOrBlank = (text: string): boolean => text.trim() === '' || parseCen
 export function itemChecks(draft: ItemDraft, sendsCosts: boolean): FormCheck[] {
   const checks: FormCheck[] = [
     { field: 'name', message: 'Informe o nome do item.', ok: draft.name.trim() !== '' },
-    { field: 'price', message: 'Informe o preço.', ok: parseCents(draft.price) !== null },
+    { field: 'price', message: 'Informe o preço.', ok: draft.priceOnRequest || parseCents(draft.price) !== null },
   ]
   if (draft.sourcingMode === 'in_house') {
     checks.push({

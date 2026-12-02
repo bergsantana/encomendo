@@ -10,7 +10,7 @@ const brl = (cents: number) => ({ cents, currency: 'BRL' })
 const words: StoreWords = { item: 'peça', items: 'Peças', assembly: 'Montagem', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
 
 function item(overrides: Partial<StoreItem> = {}): StoreItem {
-  return { id: 'it-1', name: 'Espelho retrovisor', categoryId: 'cat-1', price: brl(8000), readyDays: 4, fitsValueIds: [], options: [], photos: [], ...overrides }
+  return { id: 'it-1', name: 'Espelho retrovisor', categoryId: 'cat-1', price: brl(8000), priceOnRequest: false, readyDays: 4, fitsValueIds: [], options: [], photos: [], ...overrides }
 }
 
 const items = [item(), item({ id: 'it-2', name: 'Capa de banco', categoryId: 'cat-2' })]
@@ -22,6 +22,7 @@ function kit(overrides: Partial<StoreKit> = {}): StoreKit {
     name: 'Kit Touring',
     description: 'Banco e manopla.',
     price: brl(90000),
+    priceOnRequest: false,
     singleItemsTotal: brl(100000),
     discount: brl(10000),
     swapDiscount: 'keep',
@@ -67,6 +68,15 @@ describe('CatalogBrowser', () => {
 
     expect(wrapper.emitted('add')).toEqual([[items[0]]])
     expect(wrapper.emitted('change')).toEqual([[items[1], 3]])
+  })
+
+  it('passes up the item whose name is chosen, to open its detail', async () => {
+    const wrapper = browser()
+
+    await wrapper.get('h3 button').trigger('click')
+
+    expect(wrapper.emitted('open')).toEqual([[items[0]]])
+    expect(wrapper.emitted('add')).toBeUndefined()
   })
 
   it('narrows by chip and by search, accents and case aside, and says when nothing is found', async () => {

@@ -6,26 +6,34 @@
  * margin are never split out for a client (ADR 0027). `variant` only arranges
  * it: 'tile' (the default) puts the photo on top; 'row' (Esportiva) does the
  * same until a phone-wide `store` container, where the photo shrinks to a
- * 72 px thumbnail beside the text, or is left out when the kit has none.
+ * 72 px thumbnail beside the text, or is left out when the kit has none. The
+ * price follows the owner's "Exibição de preços" (`display`); the saving shows
+ * only where the price does.
  */
-import type { StoreKit, StoreWords } from '@encomendo/api'
+import type { CatalogDisplay, StoreKit, StoreWords } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import { countWords, formatDays, formatMoney, safeUrl } from '../format'
+import { priceLines } from '../priceDisplay'
+import ProductPrice from './ProductPrice.vue'
 
 const props = withDefaults(
   defineProps<{
     kit: StoreKit
     words: StoreWords
     variant?: 'tile' | 'row'
+    /** display is "Exibição de preços"; left out, the price shows as it always did. */
+    display?: CatalogDisplay
   }>(),
-  { variant: 'tile' },
+  { variant: 'tile', display: undefined },
 )
 
 defineEmits<{ open: [kitId: string] }>()
 
 const photo = computed(() => safeUrl(props.kit.photos[0]?.url))
+const showsPrice = computed(() => priceLines(props.kit, props.display).state === 'price')
+const saving = computed(() => (showsPrice.value ? (props.kit.discount?.cents ?? 0) : 0))
 const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + item.quantity, 0))
 </script>
 
@@ -39,14 +47,21 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
       class="kit-card__photo"
       :src="photo"
       alt=""
+      width="640"
+      height="480"
+      loading="lazy"
+      decoding="async"
     >
     <div class="kit-card__body">
       <h3 class="kit-card__name">
         {{ kit.name }}
       </h3>
-      <p class="kit-card__price enc-number">
-        {{ formatMoney(kit.price) }}
-      </p>
+      <ProductPrice
+        class="kit-card__price"
+        :product="kit"
+        :name="kit.name"
+        :display="display"
+      />
       <p class="kit-card__meta">
         {{ countWords(itemCount, words) }}
       </p>
@@ -54,7 +69,7 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
         Pronto em até {{ formatDays(kit.totalDays) }}
       </p>
       <p
-        v-if="kit.discount.cents > 0"
+        v-if="kit.discount && saving > 0"
         class="kit-card__saving"
       >
         Economize {{ formatMoney(kit.discount) }}

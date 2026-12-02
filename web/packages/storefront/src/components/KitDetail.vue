@@ -4,15 +4,21 @@
  * "Trocar" on the items the owner allows swapping, the client options as
  * required choices, the price block and "Adicionar ao pedido". The price it
  * shows is the one the parent passes (the server's quote after a swap); it
- * adds nothing up itself. A swapped item shows the alternative's name.
+ * adds nothing up itself. A swapped item shows the alternative's name. The
+ * price block follows the owner's "Exibição de preços" (`display`); a kit on
+ * request shows "Preço sob consulta" and "Consultar produto" and has no
+ * "Adicionar ao pedido", "Trocar" or option choices: nothing there can be
+ * ordered.
  */
-import type { StoreKit, StoreWords } from '@encomendo/api'
+import type { CatalogDisplay, StoreKit, StoreWords } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
 import { formatMoney, safeUrl } from '../format'
 import { missingOptions, type OptionPick } from '../options'
+import { priceLines } from '../priceDisplay'
 import OptionChoices from './OptionChoices.vue'
+import ProductPrice from './ProductPrice.vue'
 
 const props = defineProps<{
   kit: StoreKit
@@ -24,6 +30,8 @@ const props = defineProps<{
   price?: { cents: number; currency: string }
   /** added is true right after "Adicionar ao pedido": "Kit adicionado ao pedido." with "Ver pedido". */
   added?: boolean
+  /** display is "Exibição de preços"; left out, the price shows as it always did. */
+  display?: CatalogDisplay
 }>()
 
 const emit = defineEmits<{
@@ -34,10 +42,13 @@ const emit = defineEmits<{
 }>()
 
 const attempted = ref(false)
-const shownPrice = computed(() => props.price ?? props.kit.price)
+const product = computed(() => ({ price: props.price ?? props.kit.price, priceOnRequest: props.kit.priceOnRequest, inquiryUrl: props.kit.inquiryUrl }))
+const view = computed(() => priceLines(product.value, props.display))
 const photos = computed(() => props.kit.photos.map((photo) => safeUrl(photo.url)).filter((url): url is string => url !== undefined))
 // With a swap the sum of the singles is not the one the server sent.
-const showSingles = computed(() => props.swaps.length === 0 && props.kit.singleItemsTotal.cents !== props.kit.price.cents)
+const showSingles = computed(
+  () => view.value.state === 'price' && props.swaps.length === 0 && props.kit.price !== undefined && props.kit.singleItemsTotal.cents !== props.kit.price.cents,
+)
 
 function shownName(itemId: string, name: string): string {
   const swap = props.swaps.find((candidate) => candidate.itemId === itemId)
@@ -60,7 +71,11 @@ function add(): void {
       :key="url"
       class="kit-detail__photo"
       :src="url"
-      alt=""
+      :alt="kit.name"
+      width="960"
+      height="720"
+      loading="lazy"
+      decoding="async"
     >
     <h2 class="kit-detail__name">
       {{ kit.name }}
@@ -80,7 +95,7 @@ function add(): void {
         <div class="kit-detail__line">
           <span>{{ item.quantity }}× {{ shownName(item.itemId, item.name) }}</span>
           <BaseButton
-            v-if="item.swappable"
+            v-if="item.swappable && view.canBuy"
             :aria-label="`Trocar ${shownName(item.itemId, item.name)}`"
             @click="emit('swap', item.itemId)"
           >
@@ -88,7 +103,7 @@ function add(): void {
           </BaseButton>
         </div>
         <OptionChoices
-          v-if="item.options.length > 0"
+          v-if="item.options.length > 0 && view.canBuy"
           :item-id="item.itemId"
           :options="item.options"
           :picks="picks"
@@ -97,9 +112,13 @@ function add(): void {
         />
       </li>
     </ul>
-    <p class="kit-detail__price">
-      Kit: <span class="enc-number">{{ formatMoney(shownPrice) }}</span>
-    </p>
+    <ProductPrice
+      class="kit-detail__price"
+      prefix="Kit:"
+      :product="product"
+      :name="kit.name"
+      :display="display"
+    />
     <p
       v-if="showSingles"
       class="kit-detail__singles"
@@ -107,6 +126,7 @@ function add(): void {
       Separados: <span class="enc-number">{{ formatMoney(kit.singleItemsTotal) }}</span>
     </p>
     <BaseButton
+      v-if="view.canBuy"
       variant="primary"
       @click="add"
     >
@@ -133,6 +153,8 @@ function add(): void {
 }
 .kit-detail__photo {
   width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
   border-radius: var(--enc-radius-card);
   object-fit: cover;
 }

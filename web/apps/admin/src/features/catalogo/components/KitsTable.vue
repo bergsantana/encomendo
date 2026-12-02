@@ -8,7 +8,7 @@
 import type { KitSummary } from '@encomendo/api'
 import { computed } from 'vue'
 
-import { formatDays, formatMargin, formatMoney } from '../../../format'
+import { formatDays, formatMargin, formatMoney, formatPrice } from '../../../format'
 import ArchivedMark from './ArchivedMark.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
 
@@ -28,7 +28,7 @@ const emit = defineEmits<{
 const showMargin = computed(() => props.kits.some((kit) => kit.margin !== undefined))
 
 function margin(kit: KitSummary): string {
-  return kit.margin === null || kit.margin === undefined ? '—' : formatMargin(kit.margin, kit.price.currency)
+  return kit.margin === null || kit.margin === undefined ? '—' : formatMargin(kit.margin, kit.singleItemsTotal.currency)
 }
 </script>
 
@@ -103,7 +103,7 @@ function margin(kit: KitSummary): string {
           class="number enc-number enc-cards__meta"
           data-label="Preço do kit"
         >
-          {{ formatMoney(kit.price.cents, kit.price.currency) }}
+          {{ formatPrice(kit.price) }}
         </td>
         <td
           class="number enc-number enc-cards__meta"

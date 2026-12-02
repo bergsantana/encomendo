@@ -23,6 +23,7 @@ import FitBar from '../parts/FitBar.vue'
 import KitsSection from '../parts/KitsSection.vue'
 import OrderAside from '../parts/OrderAside.vue'
 import StoreHero from '../parts/StoreHero.vue'
+import StoreStrip from '../parts/StoreStrip.vue'
 import TrackingBox from '../parts/TrackingBox.vue'
 
 defineOptions({ name: 'CustomHome' })
@@ -57,13 +58,24 @@ async function chooseCategory(categoryId: string): Promise<void> {
 
 <template>
   <div class="custom">
-    <StoreHero
-      v-if="page.hero"
-      :page="page"
-      :links="links"
-      @navigate="emit('navigate', $event)"
-      @fit="fitBar?.focus()"
-    />
+    <div
+      v-if="page.hero || page.strip"
+      class="custom__lead"
+    >
+      <StoreHero
+        v-if="page.hero"
+        :page="page"
+        :links="links"
+        @navigate="emit('navigate', $event)"
+        @section="emit('section', $event)"
+        @fit="fitBar?.focus()"
+      />
+      <StoreStrip
+        v-if="page.strip"
+        :strip="page.strip"
+        @section="emit('section', $event)"
+      />
+    </div>
 
     <div class="custom__body">
       <div
@@ -140,6 +152,7 @@ async function chooseCategory(categoryId: string): Promise<void> {
               :kits="catalog.kits"
               :words="page.words"
               :fits-label="fitsLabel"
+              :display="page.catalogDisplay"
               @open="emit('openKit', $event)"
             />
             <CatalogBrowser
@@ -153,8 +166,10 @@ async function chooseCategory(categoryId: string): Promise<void> {
               :quantities="cart.quantities"
               :ready-now="cart.readyNow"
               :filtered="fits.selected !== null"
+              :display="page.catalogDisplay"
               @add="emit('add', $event)"
               @change="(item, quantity) => emit('change', item, quantity)"
+              @open="emit('openItem', $event)"
             >
               <template #lead>
                 <CategoryTiles
@@ -203,6 +218,10 @@ async function chooseCategory(categoryId: string): Promise<void> {
   flex-direction: column;
   gap: 24px;
   padding-bottom: 32px;
+}
+.custom__lead {
+  display: flex;
+  flex-direction: column;
 }
 .custom__body {
   box-sizing: border-box;

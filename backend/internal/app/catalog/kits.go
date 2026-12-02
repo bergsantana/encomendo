@@ -354,7 +354,7 @@ func kitDomainInput(in KitInput, currency string) (catalog.KitInput, error) {
 		return catalog.KitInput{}, err
 	}
 	return catalog.KitInput{
-		Name: in.Name, Description: in.Description, Price: price, SwapMode: in.SwapDiscount,
+		Name: in.Name, Description: in.Description, Price: price, PriceOnRequest: in.PriceOnRequest, SwapMode: in.SwapDiscount,
 		AssemblyDays: in.AssemblyDays, SafetyMarginDays: in.SafetyMarginDays, Items: in.Items,
 		AttributeValues: in.AttributeValueIDs,
 	}, nil

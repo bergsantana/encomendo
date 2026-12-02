@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -102,7 +103,9 @@ const maxLineQuantity = 99
 // unknown item or kit, an error matching catalog.ErrItemArchived for an
 // archived item or kit, the kit swap errors of catalog.Kit.PriceWithSwaps,
 // and a *shared.ValidationError for a bad quantity, a missing required
-// option or a choice that is not its option's.
+// option, a choice that is not its option's, or an item or kit on request
+// (on the line, or on the kit item: "Preço sob consulta" is never sold
+// through Encomendo, ADR 0037).
 func (s *Service) OrderLines(ctx context.Context, reqs []OrderLineRequest) ([]OrderLine, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
@@ -165,13 +168,16 @@ func (s *Service) kitLine(ctx context.Context, tenant shared.TenantID, path stri
 	if k.Archived() {
 		return OrderLine{}, fmt.Errorf("kit %s: %w", r.Kit, catalog.ErrItemArchived)
 	}
+	if k.PriceOnRequest() {
+		return OrderLine{}, fieldErr(path, msgLineOnRequest)
+	}
 	facts, err := s.kitFacts(ctx, tenant, k.Items())
 	if err != nil {
 		return OrderLine{}, err
 	}
 	price, err := k.PriceWithSwaps(domainLookup(facts), r.Swaps)
 	if err != nil {
-		return OrderLine{}, err
+		return OrderLine{}, onRequestLine(path, err)
 	}
 	line := OrderLine{Kit: &OrderKit{ID: k.ID(), Name: k.Name()}}
 	if d, ok := k.AssemblyDays(); ok {
@@ -203,8 +209,8 @@ func (s *Service) kitLine(ctx context.Context, tenant shared.TenantID, path stri
 	return line, nil
 }
 
-// orderItem loads one item for an order: archived items are refused, and
-// the options chosen for it are resolved.
+// orderItem loads one item for an order: archived items and items on
+// request are refused, and the options chosen for it are resolved.
 func (s *Service) orderItem(ctx context.Context, tenant shared.TenantID, path string, id shared.ItemID, qty int, choices []OptionChoice) (OrderItem, error) {
 	it, err := s.items.ByID(ctx, tenant, id)
 	if err != nil {
@@ -212,6 +218,9 @@ func (s *Service) orderItem(ctx context.Context, tenant shared.TenantID, path st
 	}
 	if it.Archived() {
 		return OrderItem{}, &catalog.ArchivedItemsError{Items: []shared.ItemID{id}}
+	}
+	if it.PriceOnRequest() {
+		return OrderItem{}, fieldErr(path, msgLineOnRequest)
 	}
 	options, err := chosenOptions(path, it, choices)
 	if err != nil {
@@ -366,6 +375,16 @@ func fieldErr(field, message string) error {
 	return shared.NewValidationError(shared.FieldError{Field: field, Message: message})
 }
 
+// onRequestLine turns the domain's refusal to price something on request (a
+// swap to an alternative marked on request since the kit was saved) into the
+// line's field error; other errors come back unchanged.
+func onRequestLine(path string, err error) error {
+	if errors.Is(err, catalog.ErrPriceOnRequest) {
+		return fieldErr(path, msgLineOnRequest)
+	}
+	return err
+}
+
 // pt-BR messages, from docs/product/design-document.md (Novo pedido).
 const (
 	msgLineKitOrItem   = "Escolha um kit ou um item."
@@ -374,4 +393,7 @@ const (
 	msgOptionRequired  = "Escolha %s."
 	msgOptionOneChoice = "Escolha só uma opção em %s."
 	msgOptionUnknown   = "Esta opção não é de um item da linha."
+	// msgLineOnRequest refuses an item or kit on request in any order
+	// (docs/product/design-document.md, Preço sob consulta; ADR 0037).
+	msgLineOnRequest = "Este item está com preço sob consulta. Defina um preço para vendê-lo."
 )

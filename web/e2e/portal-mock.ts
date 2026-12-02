@@ -24,6 +24,11 @@ interface PageState {
   pix?: { kind: string; key: string; receiver?: string }
   presentationKey?: string
   hero?: Record<string, unknown>
+  theme?: Record<string, unknown>
+  header?: Record<string, unknown>
+  strip?: Record<string, unknown>
+  footer?: Record<string, unknown>
+  catalogDisplay?: Record<string, unknown>
   cover?: { id: string; url: string; expiresAt: string; position: number }
   published: boolean
   address: string
@@ -94,8 +99,8 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     page: { published: mock.page.published, name: 'Alta RPM', words: mock.page.template.key === 'motos' ? motoWords : genericWords, colour: mock.page.colour },
     catalog: {
       categories: [],
-      items: [{ id: id(0x501), name: 'Guidão baixo com um nome bem comprido de proposito', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [] }],
-      kits: [{ id: id(0x601), name: 'Kit Scrambler', price: money(90000), singleItemsTotal: money(95000), discount: money(5000), swapDiscount: 'keep', totalDays: 12, items: [], fitsValueIds: [], photos: [] }],
+      items: [{ id: id(0x501), name: 'Guidão baixo com um nome bem comprido de proposito', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [], priceOnRequest: false }],
+      kits: [{ id: id(0x601), name: 'Kit Scrambler', price: money(90000), singleItemsTotal: money(95000), discount: money(5000), swapDiscount: 'keep', totalDays: 12, items: [], fitsValueIds: [], photos: [], priceOnRequest: false }],
     },
   })
 
@@ -151,9 +156,19 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     if (path === '/portal/look') {
       const key = body.presentationKey
       const style = key === undefined ? {} : { presentationKey: key === null || key === '' ? undefined : String(key) }
-      return save('look', { colour: String(body.colour), ...style, ...(body.hero === undefined ? {} : { hero: (body.hero as Record<string, unknown> | null) ?? undefined }) })
+      // Absent keeps, null clears: each look part is stored as sent.
+      const parts: Partial<PageState> = {}
+      for (const part of ['hero', 'theme', 'header', 'strip', 'footer'] as const) {
+        if (body[part] !== undefined) parts[part] = (body[part] as Record<string, unknown> | null) ?? undefined
+      }
+      // The server stores the header with its cart label filled ("Carrinho" when the owner wrote none).
+      if (parts.header !== undefined) parts.header = { cartLabel: 'Carrinho', ...parts.header }
+      return save('look', { colour: String(body.colour), ...style, ...parts })
     }
-    if (path === '/portal/sections') return save('sections', { sections: body.sections as PageState['sections'] })
+    if (path === '/portal/sections') {
+      const display = body.catalogDisplay === undefined ? {} : { catalogDisplay: (body.catalogDisplay as Record<string, unknown> | null) ?? undefined }
+      return save('sections', { sections: body.sections as PageState['sections'], ...display })
+    }
     if (path === '/portal/info') return save('info', { info: body.info as PageState['info'] })
     if (path === '/portal/pix') {
       const pix = body.pix as PageState['pix'] | null

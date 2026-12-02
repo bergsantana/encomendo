@@ -51,7 +51,7 @@ test.describe('Página da loja at phone size, against the real stack', () => {
     await expectThumbSized(48, page.getByRole('button', { name: 'Publicar', exact: true }), page.getByRole('button', { name: 'Ver prévia' }), page.getByRole('tab', { name: 'Modelo' }), page.getByRole('tab', { name: 'Pagamento' }))
 
     await fillPortalTabs(page, description)
-    for (const tab of ['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento']) {
+    for (const tab of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) {
       await page.getByRole('tab', { name: tab }).click()
       await expectNoSideScroll(page)
     }

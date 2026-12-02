@@ -5,14 +5,14 @@
  * items in the cart (useItemPicker). It is the `/monte` screen; the home page
  * shows the same section through StoreHome when it is the only one on.
  */
-import { CatalogBrowser, OptionsSheet } from '@encomendo/storefront'
+import { CatalogBrowser, ItemDetail, OptionsSheet } from '@encomendo/storefront'
 import { computed } from 'vue'
 
 import { usePageStore } from '../../../stores/page'
 import { useItemPicker } from '../useItemPicker'
 
 const page = usePageStore()
-const { quantities, readyNow, sheetItem, picks, add, change, choose, addWithOptions, closeSheet } = useItemPicker()
+const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail } = useItemPicker()
 
 const catalog = computed(() => page.catalog)
 </script>
@@ -40,11 +40,23 @@ const catalog = computed(() => page.catalog)
         :quantities="quantities"
         :ready-now="readyNow"
         :filtered="page.fitsValue !== null"
+        :display="page.page?.catalogDisplay"
         @add="add"
         @change="change"
+        @open="openDetail"
       />
     </div>
-    <!-- The sheet is fixed to the viewport, so it stays outside the size container (docs/plans/store-styles-phases-3-4.md). -->
+    <!-- The item detail and the sheet are fixed to the viewport, so they stay outside the size container (docs/plans/store-styles-phases-3-4.md). The sheet comes last, so it covers the detail it was opened from. -->
+    <ItemDetail
+      v-if="detailItem"
+      :item="detailItem"
+      :quantity="quantities[detailItem.id] ?? 0"
+      :ready-now="readyNow[detailItem.id] === true"
+      :display="page.page?.catalogDisplay"
+      @add="add(detailItem)"
+      @change="change(detailItem, $event)"
+      @close="closeDetail"
+    />
     <OptionsSheet
       v-if="sheetItem"
       :item="sheetItem"

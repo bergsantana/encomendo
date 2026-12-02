@@ -4,7 +4,8 @@
  * before styles: the "Serve em" step when the store marks a field, then "Kits
  * prontos" and "Monte o seu" (two big choices when both are on, the one
  * section directly when only one is), the box "Acompanhar pedido" and "Sobre
- * a loja". It implements the StoreHome contract (homeContract.ts).
+ * a loja". The strip ("Faixa"), when the owner has one, sits on top. It implements
+ * the StoreHome contract (homeContract.ts).
  */
 import { BaseButton } from '@encomendo/ui'
 import { computed } from 'vue'
@@ -14,6 +15,7 @@ import FitsStep from '../components/FitsStep.vue'
 import { plainClick, type HomeTarget, type StoreHomeEmits, type StoreHomeProps } from './homeContract'
 import CatalogBrowser from './parts/CatalogBrowser.vue'
 import KitsSection from './parts/KitsSection.vue'
+import StoreStrip from './parts/StoreStrip.vue'
 import TrackingBox from './parts/TrackingBox.vue'
 
 const props = defineProps<StoreHomeProps>()
@@ -35,6 +37,11 @@ function follow(event: MouseEvent, target: HomeTarget): void {
 
 <template>
   <div class="home">
+    <StoreStrip
+      v-if="page.strip"
+      :strip="page.strip"
+      @section="emit('section', $event)"
+    />
     <FitsStep
       v-if="page.filter"
       :filter="page.filter"
@@ -92,6 +99,7 @@ function follow(event: MouseEvent, target: HomeTarget): void {
           :kits="catalog.kits"
           :words="page.words"
           :fits-label="fitsLabel"
+          :display="page.catalogDisplay"
           @open="emit('openKit', $event)"
         />
         <CatalogBrowser
@@ -102,8 +110,10 @@ function follow(event: MouseEvent, target: HomeTarget): void {
           :quantities="cart.quantities"
           :ready-now="cart.readyNow"
           :filtered="fits.selected !== null"
+          :display="page.catalogDisplay"
           @add="emit('add', $event)"
           @change="(item, quantity) => emit('change', item, quantity)"
+          @open="emit('openItem', $event)"
         />
       </template>
     </template>

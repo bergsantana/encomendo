@@ -21,7 +21,8 @@ type Swap struct {
 // twice (ErrSwapRepeated), it is swappable (ErrSwapNotAllowed), With is one
 // of its listed alternatives (ErrSwapNotListed), and With is not another
 // member of the kit (ErrSwapNotAllowed). An alternative that was
-// archived since the kit was saved gives an *ArchivedItemsError.
+// archived since the kit was saved gives an *ArchivedItemsError, and one
+// marked on request ErrPriceOnRequest.
 func (k *Kit) swapped(lookup ItemLookup, swaps []Swap) (lines, removed, added []line, err error) {
 	lines = k.lines()
 	done := make(map[shared.ItemID]struct{}, len(swaps))
@@ -36,6 +37,9 @@ func (k *Kit) swapped(lookup ItemLookup, swaps []Swap) (lines, removed, added []
 		}
 		if with.Archived {
 			return nil, nil, nil, &ArchivedItemsError{Items: []shared.ItemID{sw.With}}
+		}
+		if with.PriceOnRequest {
+			return nil, nil, nil, fmt.Errorf("swap of %v for %v in kit %v: %w", sw.Item, sw.With, k.id, ErrPriceOnRequest)
 		}
 		done[sw.Item] = struct{}{}
 		removed = append(removed, line{sw.Item, k.items[i].Quantity})
@@ -77,14 +81,19 @@ func (k *Kit) checkSwap(i int, sw Swap, done map[shared.ItemID]struct{}) error {
 //   - SwapLoseDiscount: the sum of the resulting items' single-item prices ×
 //     quantity.
 //
-// It returns ErrSwapNotInKit, ErrSwapNotAllowed, ErrSwapNotListed or
-// ErrSwapRepeated for a swap that breaks the rules (see Swap),
+// It returns ErrPriceOnRequest for a kit on request, which has no price
+// (ADR 0037), or a swap to an alternative on request; ErrSwapNotInKit,
+// ErrSwapNotAllowed, ErrSwapNotListed or ErrSwapRepeated for a swap that
+// breaks the rules (see Swap),
 // ErrSwapPriceNotPositive when keeping the discount would leave a price of
 // zero or less (the owner's discount makes that swap impossible), an
 // *ArchivedItemsError for an archived alternative, ErrItemMissing when the
 // lookup lacks an item, and shared.ErrCurrencyMismatch when an item is priced
 // in another currency than the kit, in either mode.
 func (k *Kit) PriceWithSwaps(lookup ItemLookup, swaps []Swap) (shared.Money, error) {
+	if k.onRequest {
+		return shared.Money{}, fmt.Errorf("price of kit %v: %w", k.id, ErrPriceOnRequest)
+	}
 	lines, removed, added, err := k.swapped(lookup, swaps)
 	if err != nil {
 		return shared.Money{}, err

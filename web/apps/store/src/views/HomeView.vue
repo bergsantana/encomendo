@@ -6,11 +6,12 @@
  * link). `?secao=kits` is the kits view beside the two big choices. Nothing
  * here is an internal setting: the page only holds what the API sends a client.
  */
-import { OptionsSheet, StoreHome, type HomeCart, type HomeLinks, type HomeTarget } from '@encomendo/storefront'
+import { ItemDetail, OptionsSheet, StoreHome, type HomeCart, type HomeLinks, type HomeTarget } from '@encomendo/storefront'
 import { computed } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { useItemPicker } from '../features/monte-o-seu/useItemPicker'
+import { useSectionNavigation } from '../sectionNavigation'
 import { useCartStore } from '../stores/cart'
 import { usePageStore } from '../stores/page'
 
@@ -18,7 +19,8 @@ const page = usePageStore()
 const cart = useCartStore()
 const route = useRoute()
 const router = useRouter()
-const { quantities, readyNow, sheetItem, picks, add, change, choose, addWithOptions, closeSheet } = useItemPicker()
+const { go } = useSectionNavigation()
+const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail } = useItemPicker()
 
 const targets: Record<HomeTarget, RouteLocationRaw> = {
   kits: { name: 'home', query: { secao: 'kits' } },
@@ -68,11 +70,23 @@ function openTracking(token: string): void {
       @open-kit="openKit"
       @add="add"
       @change="change"
+      @open-item="openDetail"
       @navigate="navigate"
+      @section="go"
       @track="openTracking"
       @retry-catalog="page.loadCatalog()"
     />
-    <!-- The sheet is fixed to the viewport, so it stays outside StoreHome's size container (docs/plans/store-styles-phases-3-4.md). -->
+    <!-- The item detail and the sheet are fixed to the viewport, so they stay outside StoreHome's size container (docs/plans/store-styles-phases-3-4.md). The sheet comes last, so it covers the detail it was opened from. -->
+    <ItemDetail
+      v-if="detailItem"
+      :item="detailItem"
+      :quantity="quantities[detailItem.id] ?? 0"
+      :ready-now="readyNow[detailItem.id] === true"
+      :display="page.page?.catalogDisplay"
+      @add="add(detailItem)"
+      @change="change(detailItem, $event)"
+      @close="closeDetail"
+    />
     <OptionsSheet
       v-if="sheetItem"
       :item="sheetItem"

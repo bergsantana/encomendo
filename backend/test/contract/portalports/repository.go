@@ -63,6 +63,8 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Repositor
 		{"clearing the style and the hero stores none", repoClearStyleAndHero},
 		{"a template change resets a style that does not fit and keeps the hero", repoTemplateChangeResetsStyle},
 		{"a new cover photo clears the focal point", repoCoverChangeClearsFocal},
+		{"each appearance setting reads back on its own", repoAppearanceParts},
+		{"a new footer photo clears its focal point", repoFooterChangeClearsFocal},
 		{"a stale version conflicts with the style and hero changed", repoStaleStyleAndHero},
 		{"another store neither reads nor writes the row", repoIsolation},
 		{"the store page reads the row and writes none", repoStorePage},
@@ -118,9 +120,11 @@ func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
 		// The stored key, not the effective one: a retired style must survive.
 		Presentation: s.StoredPresentation(), Hero: s.Hero(),
+		Theme: s.Theme(), Header: s.Header(), Strip: s.Strip(), CatalogDisplay: s.CatalogDisplay(), Footer: s.Footer(),
 	}
 	r.LogoKey, _ = s.PhotoKey(portal.SlotLogo)
 	r.CoverKey, _ = s.PhotoKey(portal.SlotCover)
+	r.FooterKey, _ = s.PhotoKey(portal.SlotFooter)
 	r.Filter, _ = s.Filter()
 	r.PublishedAt, _ = s.PublishedAt()
 	return r
@@ -173,6 +177,40 @@ func repoStale(t *testing.T, h RepositoryHarness) {
 var fullHero = portal.Hero{
 	Title: "Peças para a sua moto", Text: "Do pedido à entrega, você acompanha.",
 	CTA: portal.CTABuild, Focal: &portal.FocalPoint{X: 0, Y: 100},
+	Label: "Monte a sua", Shade: func() *int { n := 0; return &n }(), Panel: true,
+}
+
+// fullAppearance sets every appearance setting of sf (ADR 0037) with every
+// field of each, and a footer photo.
+func (h RepositoryHarness) fullAppearance(s Store, sf *portal.Storefront) []error {
+	shade := 45
+	return []error{
+		sf.SetTheme(portal.Theme{Preset: portal.ThemeGaragem, Colours: portal.ThemeColours{
+			Ground: "#0B0B0C", Section: "#141416", Surface: "#1E1F22", Text: "#F5F5F5", Muted: "#B8BBC2",
+			Accent: "#E53935", Button: "#D32F2F", ButtonText: "#FFFFFF", Link: "#FF8A80",
+			Header: "#000000", HeaderText: "#FFFFFF", Footer: "#0B0B0C", FooterText: "#E6E6E6",
+		}}),
+		sf.SetHeader(portal.Header{Brand: portal.HeaderLogo, Cart: portal.CartIconText, CartLabel: "Sacola", Links: []portal.HeaderLink{
+			{Label: "Kits", Target: portal.TargetKits}, {Label: "Sobre", Target: portal.TargetAbout}, {Label: "Contato", Target: portal.TargetFooter},
+		}}),
+		sf.SetStrip(portal.Strip{Visible: true, Items: []portal.StripItem{
+			{Text: "Atendimento por vídeo", Icon: portal.StripVideo, Kind: portal.StripInfo},
+			{Text: "Agende", Icon: portal.StripCalendar, Kind: portal.StripButton, URL: "https://agenda.loja.com.br/x?y=1"},
+			{Text: "Acompanhe", Kind: portal.StripLink, Target: portal.TargetTracking},
+		}}),
+		sf.SetCatalogDisplay(portal.CatalogDisplay{Priority: portal.PriorityInstallments, ShowCash: true}),
+		sf.SetPhoto(portal.SlotFooter, portal.PortalPhotoKey(s.Tenant, portal.SlotFooter, shared.PhotoID(h.NewID()))),
+		sf.SetFooter(portal.Footer{
+			Visible: true, ShowBrand: true, ShowAbout: true, ShowContact: true, ShowSocial: true, ShowImage: true,
+			About: "Oficina desde 1998.\nManaus, AM.", Email: "contato@loja.com.br", Phone: "92987654321",
+			Social: []portal.SocialLink{
+				{Network: portal.SocialInstagram, URL: "https://instagram.com/loja"}, {Network: portal.SocialSite, URL: "https://loja.com.br"},
+			},
+			ImageMode: portal.FooterBackground, ImageFocal: &portal.FocalPoint{X: 20, Y: 80}, ImageShade: &shade,
+			BannerTitle: "Você recebe orientação.", BannerText: "Videoaulas e suporte.\nGrupo de apoio.",
+			ShowHighlight: true, HighlightTitle: "Sob encomenda", HighlightText: "Até 14 dias úteis.", HighlightNote: "Sábados não contam.",
+		}),
+	}
 }
 
 // full sets every setting of sf.
@@ -195,6 +233,11 @@ func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
 		sf.SetInfo(info), sf.SetPix(pix), sf.SetPresentation(portal.MotosSport), sf.SetHero(fullHero),
 		sf.Publish(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), true),
 	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, err := range h.fullAppearance(s, sf) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,9 +271,12 @@ func repoRoundTrip(t *testing.T, h RepositoryHarness) {
 	}
 	got.RemovePhoto(portal.SlotLogo)
 	got.RemovePhoto(portal.SlotCover)
+	got.RemovePhoto(portal.SlotFooter)
 	got.Unpublish()
 	for _, err := range []error{
 		got.SetPresentation(""), got.SetHero(portal.Hero{}), got.SetPix(portal.PixKey{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
+		got.SetTheme(portal.Theme{}), got.SetHeader(portal.Header{}), got.SetStrip(portal.Strip{}),
+		got.SetCatalogDisplay(portal.CatalogDisplay{}), got.SetFooter(portal.Footer{}),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -526,5 +572,56 @@ func repoNeedsTx(t *testing.T, h RepositoryHarness) {
 	}
 	if _, err := h.Repo.Save(ctx, portal.NewStorefront(s.Tenant)); !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("Save outside a transaction: %v", err)
+	}
+}
+
+func repoAppearanceParts(t *testing.T, h RepositoryHarness) {
+	s, _ := h.motosStore(t)
+	shade := 80
+	for name, set := range map[string]func(*portal.Storefront) error{
+		"a bare header": func(sf *portal.Storefront) error { return sf.SetHeader(portal.Header{Brand: portal.HeaderName}) },
+		"a hidden strip keeps its items": func(sf *portal.Storefront) error {
+			return sf.SetStrip(portal.Strip{Items: []portal.StripItem{{Text: "Entrega", Kind: portal.StripInfo}}})
+		},
+		"every price hidden": func(sf *portal.Storefront) error {
+			return sf.SetCatalogDisplay(portal.CatalogDisplay{Priority: portal.PriorityCash})
+		},
+		"a footer with only a shade": func(sf *portal.Storefront) error {
+			return sf.SetFooter(portal.Footer{ImageMode: portal.FooterBanner, ImageShade: &shade})
+		},
+		"a hero with only a label": func(sf *portal.Storefront) error { return sf.SetHero(portal.Hero{Label: "Ver"}) },
+	} {
+		sf := h.get(t, s.staff(), s.Tenant)
+		if err := set(sf); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := recordOf(sf)
+		want.Version = h.mustSave(t, s, sf)
+		same(t, name, recordOf(h.get(t, s.staff(), s.Tenant)), want)
+	}
+}
+
+func repoFooterChangeClearsFocal(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	photo := func() string { return portal.PortalPhotoKey(s.Tenant, portal.SlotFooter, shared.PhotoID(h.NewID())) }
+	footer := portal.Footer{Visible: true, ShowImage: true, ImageMode: portal.FooterBanner, ImageFocal: &portal.FocalPoint{X: 10, Y: 90}}
+	for _, err := range []error{sf.SetPhoto(portal.SlotFooter, photo()), sf.SetFooter(footer)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.mustSave(t, s, sf)
+	got := h.get(t, s.staff(), s.Tenant)
+	if !reflect.DeepEqual(got.Footer(), footer) {
+		t.Fatalf("footer = %+v, want %+v", got.Footer(), footer)
+	}
+	if err := got.SetPhoto(portal.SlotFooter, photo()); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, got)
+	after := h.get(t, s.staff(), s.Tenant)
+	footer.ImageFocal = nil
+	if !reflect.DeepEqual(after.Footer(), footer) {
+		t.Errorf("footer after a new photo = %+v, want %+v", after.Footer(), footer)
 	}
 }

@@ -131,6 +131,10 @@ func (noPortalReads) PublicCatalog(context.Context) (appcatalog.StoreCatalog, er
 	return appcatalog.StoreCatalog{}, nil
 }
 
+func (noPortalReads) PreviewPhotoURLs(context.Context, []shared.PhotoID) (map[shared.PhotoID]string, error) {
+	return map[shared.PhotoID]string{}, nil
+}
+
 type noLinks struct{}
 
 func (noLinks) Link(string, string) (string, error) { return "", nil }

@@ -85,6 +85,16 @@ func need[T any](f *fields, v *T, field string) T {
 	return *v
 }
 
+// valueOr returns *v, or the zero value of T for an optional key that is
+// absent or null.
+func valueOr[T any](v *T) T {
+	if v == nil {
+		var zero T
+		return zero
+	}
+	return *v
+}
+
 // needList returns v, or records that field is missing when v is nil: an
 // absent key and null both decode to a nil slice, and an empty array is
 // not nil.

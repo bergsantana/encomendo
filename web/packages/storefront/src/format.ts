@@ -59,6 +59,13 @@ const placeholderOrigin = 'https://x.invalid'
  * wrong on the server can never run a script or leave the store host.
  * A path is checked by resolving it against a placeholder origin and requiring
  * the origin to stay unchanged.
+ *
+ * One exception, for local development: when the page itself is served over
+ * `http:`, an absolute `http:` URL is accepted too, because the dev object
+ * store signs photo URLs as `http://localhost:9000/...`. A page served over
+ * `https:` (production) never accepts `http:`, so no mixed content. Only
+ * photo URLs pass through here for that purpose; `safeWhatsappUrl` and
+ * `safeExternalUrl` check `https:` again on their own.
  */
 export function safeUrl(url: string | undefined): string | undefined {
   if (url === undefined || url === '' || unsafeCharacters.test(url)) return undefined
@@ -70,10 +77,16 @@ export function safeUrl(url: string | undefined): string | undefined {
     }
   }
   try {
-    return new URL(url).protocol === 'https:' ? url : undefined
+    const protocol = new URL(url).protocol
+    return protocol === 'https:' || (protocol === 'http:' && pageIsServedOverHttp()) ? url : undefined
   } catch {
     return undefined
   }
+}
+
+/** pageIsServedOverHttp is true only in a browser page loaded over plain `http:`, which is local development. */
+function pageIsServedOverHttp(): boolean {
+  return typeof window !== 'undefined' && window.location.protocol === 'http:'
 }
 
 /**
@@ -91,6 +104,57 @@ export function safeWhatsappUrl(url: string | undefined): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/**
+ * safeExternalUrl returns an owner's external link (a strip item, a social
+ * network) as the parsed `https` address, or undefined: no relative path, no
+ * user or password, a host with a dot. The `href` is built from the parsed URL
+ * and never from the raw text, so nothing but an address can reach it (ADR 0037).
+ */
+export function safeExternalUrl(url: string | undefined): string | undefined {
+  if (url === undefined || url.startsWith('/') || safeUrl(url) === undefined) return undefined
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || !parsed.hostname.includes('.')) return undefined
+    return parsed.href
+  } catch {
+    return undefined
+  }
+}
+
+/** maxMailboxLength is the longest footer address the server accepts (`maxFooterEmail`). */
+const maxMailboxLength = 120
+
+/** mailtoSpecial are the characters that start or join a mailto parameter, or escape one. */
+const mailtoSpecial = '?&%/#,;<>"\\'
+
+function hasControlOrSpace(text: string): boolean {
+  return (
+    /\s/.test(text) ||
+    [...text].some((char) => {
+      const code = char.charCodeAt(0)
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0xfeff
+    })
+  )
+}
+
+/**
+ * safeMailbox returns the address to put in a `mailto:` link, or undefined
+ * when it is not safe to. It refuses the same characters as `checkEmail` in
+ * `backend/internal/domain/portal/footer.go` (`mailtoSpecial`: ? & % / # , ; < > " \,
+ * plus white space and control characters), so an address can never start or
+ * join a mailto parameter and add a bcc, a subject or a body to the client's
+ * message. A shape check only: one `@`, a local part and a domain with a dot.
+ */
+export function safeMailbox(value: string | undefined): string | undefined {
+  const text = (value ?? '').trim()
+  if (text === '' || text.length > maxMailboxLength) return undefined
+  if (hasControlOrSpace(text) || [...mailtoSpecial].some((char) => text.includes(char))) return undefined
+  const parts = text.split('@')
+  const [local, domain] = parts
+  if (parts.length !== 2 || local === '' || domain === undefined || !domain.replace(/^\.+|\.+$/g, '').includes('.')) return undefined
+  return text
 }
 
 /** initials are the first letters of a store's first two words, for a store with no logo. */

@@ -82,12 +82,20 @@ type StorePhotoRef struct {
 // StoreItem is a published item. ReadyDays is the days it needs before it is
 // ready, whatever its sourcing, so the client learns no lead time of a
 // supplier. CategoryID is the zero id ("") for "Sem categoria".
+//
+// An item on request ("Preço sob consulta", ADR 0037) has PriceOnRequest set
+// and a Price that means nothing: the contract leaves it out. InquiryURL is
+// its "Consultar produto" link; it depends on the store's WhatsApp number,
+// so it is never cached (json "-") and is filled after the cache by the
+// store page's use case (app/storefront), empty without a number.
 type StoreItem struct {
 	ID                shared.ItemID             `json:"id"`
 	Name              string                    `json:"name"`
 	Description       string                    `json:"description"`
 	CategoryID        shared.CategoryID         `json:"categoryId"`
 	Price             shared.Money              `json:"price"`
+	PriceOnRequest    bool                      `json:"priceOnRequest"`
+	InquiryURL        string                    `json:"-"`
 	ReadyDays         int                       `json:"readyDays"`
 	AttributeValueIDs []shared.AttributeValueID `json:"attributeValueIds"`
 	Options           []StoreOption             `json:"options"`
@@ -126,11 +134,17 @@ type StoreKitItem struct {
 // StoreKit is a published kit. TotalDays is its "Prazo calculado" (slowest
 // item + assembly + safety margin), given as a total only: how much of it
 // is the store's safety margin is the store's business.
+//
+// A kit on request has PriceOnRequest set, a Price and Discount that mean
+// nothing (the contract leaves them out), and items that cannot be swapped:
+// it is never sold. InquiryURL is as StoreItem's, never cached.
 type StoreKit struct {
 	ID                shared.KitID              `json:"id"`
 	Name              string                    `json:"name"`
 	Description       string                    `json:"description"`
 	Price             shared.Money              `json:"price"`
+	PriceOnRequest    bool                      `json:"priceOnRequest"`
+	InquiryURL        string                    `json:"-"`
 	SingleItemsTotal  shared.Money              `json:"singleItemsTotal"`
 	Discount          shared.Money              `json:"discount"`
 	SwapDiscount      catalog.SwapMode          `json:"swapDiscount"`
@@ -290,7 +304,7 @@ func storeItem(it PublishedItem) StoreItem {
 	}
 	return StoreItem{
 		ID: it.ID, Name: it.Name, Description: it.Description, CategoryID: it.Category, Price: it.Price,
-		ReadyDays: it.ReadyDays, AttributeValueIDs: values, Options: storeOptions(it.Options), Photos: photoRefs(it.Photos),
+		PriceOnRequest: it.PriceOnRequest, ReadyDays: it.ReadyDays, AttributeValueIDs: values, Options: storeOptions(it.Options), Photos: photoRefs(it.Photos),
 	}
 }
 
@@ -329,7 +343,7 @@ func storeKit(k *catalog.Kit, facts map[shared.ItemID]ItemFacts, d Defaults) (St
 		values = []shared.AttributeValueID{}
 	}
 	out := StoreKit{
-		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(),
+		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(), PriceOnRequest: k.PriceOnRequest(),
 		SingleItemsTotal: t.single, Discount: t.discount, SwapDiscount: k.SwapMode(), TotalDays: t.days.Total,
 		Items: make([]StoreKitItem, 0, len(k.Items())), AttributeValueIDs: values, Photos: photoRefs(k.Photos()),
 	}
@@ -340,7 +354,8 @@ func storeKit(k *catalog.Kit, facts map[shared.ItemID]ItemFacts, d Defaults) (St
 			ItemID: ki.Item, ItemName: f.Name, Quantity: ki.Quantity, UnitPrice: f.Facts.Price,
 			ReadyDays: f.Facts.ReadyDays, Alternatives: []StoreKitAlternative{}, Options: storeOptions(f.Options),
 		}
-		if ki.Swappable {
+		// A kit on request is never sold, so nothing in it is swapped.
+		if ki.Swappable && !k.PriceOnRequest() {
 			alts, err := storeAlternatives(k, ki, facts, lookup, d)
 			if err != nil {
 				return StoreKit{}, err
@@ -358,9 +373,9 @@ func storeKit(k *catalog.Kit, facts map[shared.ItemID]ItemFacts, d Defaults) (St
 // published, unarchived alternatives the kit can price as a swap. Each one
 // carries the kit's price and days with that one swap, from the domain's own
 // swap pricing, in the kit's swap mode. An alternative the kit cannot take
-// (the swap would leave a price of zero or less, or the kit already holds
-// it) is left out, so the store page never offers a swap that the order
-// would refuse.
+// (the swap would leave a price of zero or less, the kit already holds it,
+// or it was marked on request since the kit was saved) is left out, so the
+// store page never offers a swap that the order would refuse.
 func storeAlternatives(k *catalog.Kit, ki catalog.KitItem, facts map[shared.ItemID]ItemFacts, lookup catalog.ItemLookup, d Defaults) ([]StoreKitAlternative, error) {
 	out := []StoreKitAlternative{}
 	for _, alt := range ki.Alternatives {
@@ -370,7 +385,8 @@ func storeAlternatives(k *catalog.Kit, ki catalog.KitItem, facts map[shared.Item
 		}
 		swaps := []catalog.Swap{{Item: ki.Item, With: alt}}
 		price, err := k.PriceWithSwaps(lookup, swaps)
-		if errors.Is(err, catalog.ErrSwapPriceNotPositive) || errors.Is(err, catalog.ErrSwapNotAllowed) {
+		if errors.Is(err, catalog.ErrSwapPriceNotPositive) || errors.Is(err, catalog.ErrSwapNotAllowed) ||
+			errors.Is(err, catalog.ErrPriceOnRequest) {
 			continue
 		}
 		if err != nil {

@@ -149,11 +149,14 @@ type ItemFacts struct {
 // its store may read it: no supplier and no cost. ReadyDays is the stored
 // items.ready_days, so no staff-only table is read (ADR 0025).
 type PublishedItem struct {
-	ID              shared.ItemID
-	Name            string
-	Description     string
-	Category        shared.CategoryID
+	ID          shared.ItemID
+	Name        string
+	Description string
+	Category    shared.CategoryID
+	// Price is the zero amount when PriceOnRequest is set ("Preço sob
+	// consulta", ADR 0037).
 	Price           shared.Money
+	PriceOnRequest  bool
 	ReadyDays       int
 	AttributeValues []shared.AttributeValueID
 	Options         []catalog.CustomizationOption
@@ -227,6 +230,10 @@ type Items interface {
 	// item as a member or as an alternative, by name in pt-BR order, then id,
 	// each once.
 	ActiveKitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]Reference, error)
+	// KitsHolding is ActiveKitsHolding with archived kits too: what an item
+	// marked "Preço sob consulta" must not be in (ADR 0037), since an
+	// archived kit may be restored.
+	KitsHolding(ctx context.Context, tenant shared.TenantID, id shared.ItemID) ([]Reference, error)
 	// Published returns the store's published items that are not archived,
 	// by name in pt-BR order, then id. It works in any scope of the store.
 	Published(ctx context.Context, tenant shared.TenantID) ([]PublishedItem, error)

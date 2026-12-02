@@ -11,12 +11,15 @@ import (
 
 // ItemDetails is what a person edits about an item apart from how it is
 // sourced. Category is the zero CategoryID for "Sem categoria". Price is in
-// the store's currency, which the caller reads from the store's settings.
+// the store's currency, which the caller reads from the store's settings;
+// it is the zero amount of that currency when PriceOnRequest is set
+// ("Preço sob consulta", ADR 0037).
 type ItemDetails struct {
 	Name            string
 	Description     string
 	Category        shared.CategoryID
 	Price           shared.Money
+	PriceOnRequest  bool
 	AttributeValues []shared.AttributeValueID
 	Options         []OptionInput
 }
@@ -34,6 +37,7 @@ type details struct {
 	description string
 	category    shared.CategoryID
 	price       shared.Money
+	onRequest   bool
 	attributes  []shared.AttributeValueID
 	options     []CustomizationOption
 }
@@ -59,7 +63,8 @@ type Item struct {
 // NewItem returns an unpublished item at version 1. Names and descriptions
 // are trimmed. It returns a ValidationError listing every invalid field,
 // named as in the contract: "name", "description", "priceCents" (above zero
-// and not above R$ 1.000.000.000,00), "attributeValueIds", "options[i]..."
+// and not above R$ 1.000.000.000,00; the zero amount when PriceOnRequest is
+// set), "attributeValueIds", "options[i]..."
 // (see NewOption), "sourcingMode", and the sourcing fields ("mainSupplier.…",
 // "backupSupplier.…", "productionDays", "productionCostCents"; see
 // ReplaceSourcing). A cost in SetCost counts as a new cost; there is none to
@@ -105,7 +110,7 @@ func buildDetails(d ItemDetails) (details, error) {
 	errs := []error{
 		itemNameRule.check(name),
 		checkDescription(description),
-		checkPrice(d.Price),
+		checkPrice(d.Price, d.PriceOnRequest, msgItemPrice),
 		checkAttributeValues(d.AttributeValues, ErrInvalidItem),
 		oerr,
 	}
@@ -113,14 +118,24 @@ func buildDetails(d ItemDetails) (details, error) {
 		return details{}, err
 	}
 	return details{
-		name: name, description: description, category: d.Category, price: d.Price,
+		name: name, description: description, category: d.Category, price: d.Price, onRequest: d.PriceOnRequest,
 		attributes: cloneSlice(d.AttributeValues), options: options,
 	}, nil
 }
 
-func checkPrice(price shared.Money) error {
-	if price.Cents() <= 0 {
-		return fieldError(fieldPrice, msgItemPrice)
+// checkPrice reports a ValidationError on "priceCents" unless price is above
+// zero and within the catalog's limit, or, for a product on request
+// ("Preço sob consulta", ADR 0037), the zero amount: such a product has no
+// price at all, so a price sent with the flag is refused rather than
+// dropped. missing is the message for a price that is not above zero.
+func checkPrice(price shared.Money, onRequest bool, missing string) error {
+	switch {
+	case onRequest && price.Cents() != 0:
+		return fieldError(fieldPrice, msgPriceOnRequest)
+	case onRequest:
+		return nil
+	case price.Cents() <= 0:
+		return fieldError(fieldPrice, missing)
 	}
 	return checkAmount(fieldPrice, price)
 }
@@ -141,14 +156,17 @@ type ItemRecord struct {
 	Name        string
 	Description string
 	Category    shared.CategoryID
-	Price       shared.Money
-	Sourcing    SourcingRecord
-	Attributes  []shared.AttributeValueID
-	Options     []OptionInput
-	Photos      []Photo
-	Published   bool
-	Archived    bool
-	Version     int
+	// Price is the zero amount, in the item's currency, when PriceOnRequest
+	// is set: the row stores no price then (0028_price_on_request).
+	Price          shared.Money
+	PriceOnRequest bool
+	Sourcing       SourcingRecord
+	Attributes     []shared.AttributeValueID
+	Options        []OptionInput
+	Photos         []Photo
+	Published      bool
+	Archived       bool
+	Version        int
 }
 
 // RestoreItem rebuilds a stored item. It returns ErrInvalidItem when the
@@ -196,7 +214,7 @@ func recordInput(r ItemRecord) (ItemInput, error) {
 	in := ItemInput{
 		ItemDetails: ItemDetails{
 			Name: r.Name, Description: r.Description, Category: r.Category, Price: r.Price,
-			AttributeValues: r.Attributes, Options: r.Options,
+			PriceOnRequest: r.PriceOnRequest, AttributeValues: r.Attributes, Options: r.Options,
 		},
 		Sourcing: SourcingInput{Mode: s.Mode, ProductionDays: s.ProductionDays, ProductionCost: fromStored(s.ProductionCost)},
 	}
@@ -234,8 +252,12 @@ func (i *Item) Description() string { return i.description }
 func (i *Item) CategoryID() shared.CategoryID { return i.category }
 
 // Price returns the price the client pays, above zero, in the store's
-// currency.
+// currency; the zero amount of that currency for an item on request.
 func (i *Item) Price() shared.Money { return i.price }
+
+// PriceOnRequest reports "Preço sob consulta" (ADR 0037): the item has no
+// price, is never sold through Encomendo, and cannot be in a kit.
+func (i *Item) PriceOnRequest() bool { return i.onRequest }
 
 // SourcingMode returns how the store gets the item.
 func (i *Item) SourcingMode() SourcingMode { return i.src.mode }
@@ -339,11 +361,12 @@ func (i *Item) ProductionCost() *shared.Money {
 	return &c
 }
 
-// Margin returns the price minus Cost, and false when there is no cost.
-// Owner only. See MarginOf for the rounding.
+// Margin returns the price minus Cost, and false when there is no cost or
+// the item is on request (it has no price). Owner only. See MarginOf for the
+// rounding.
 func (i *Item) Margin() (Margin, bool) {
 	cost := i.Cost()
-	if cost == nil {
+	if cost == nil || i.onRequest {
 		return Margin{}, false
 	}
 	return MarginOf(i.price, *cost)
@@ -371,7 +394,7 @@ func MarginOf(price, cost shared.Money) (Margin, bool) {
 
 // Facts returns the item's data a kit needs; see ItemLookup.
 func (i *Item) Facts() ItemFacts {
-	return ItemFacts{Price: i.price, ReadyDays: i.ReadyDays(), Archived: i.archived, Cost: i.Cost()}
+	return ItemFacts{Price: i.price, PriceOnRequest: i.onRequest, ReadyDays: i.ReadyDays(), Archived: i.archived, Cost: i.Cost()}
 }
 
 // Edit replaces the item's details. It returns the ValidationError of

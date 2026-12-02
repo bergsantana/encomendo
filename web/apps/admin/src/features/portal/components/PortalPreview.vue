@@ -8,6 +8,14 @@
  * clicked or reached with the keyboard, so a "Falar com a loja" in it never
  * leaves the builder, and the events of StoreHome are not listened to.
  *
+ * Click to edit: a click on the picture finds the innermost part carrying
+ * `data-edit-group` (header, banner, strip, catalog, footer) whose box holds
+ * the point, and says `edit` with its group; the screen opens that group.
+ * Hovering outlines the part and names it under the picture. The picture
+ * stays inert and is not a control: a keyboard has the groups' tab list.
+ * The boxes come from `getBoundingClientRect`, which follows the zoomed
+ * desktop picture, so the point and the boxes share one coordinate system.
+ *
  * `device` 'phone' is a 390 px frame. 'desktop' is a 1280 px logical page
  * scaled with CSS `zoom` to the width the frame has, so the compositions'
  * container queries see 1280 px and lay out as on a desktop. There is no cart
@@ -15,13 +23,20 @@
  * compositions show the order in their own column, empty.
  */
 import type { StoreCatalog, StorePage } from '@encomendo/api'
-import { presentationFor, StoreFrame, StoreHeader, StoreHome, type HomeCart, type HomeLinks } from '@encomendo/storefront'
+import { presentationFor, StoreFooter, StoreFrame, StoreHeader, StoreHome, type HomeCart, type HomeLinks } from '@encomendo/storefront'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import { type EditGroup, editGroups, isEditGroup } from '../form'
 
 const props = defineProps<{
   page: StorePage
   catalog: StoreCatalog
   device: 'phone' | 'desktop'
+}>()
+
+const emit = defineEmits<{
+  /** edit is a click on a part of the picture: the group to open. */
+  edit: [group: EditGroup]
 }>()
 
 /** desktopWidth is the logical width of the desktop picture, in CSS pixels. */
@@ -37,6 +52,9 @@ const frame = ref<HTMLElement | null>(null)
 const zoom = ref(1)
 let observer: ResizeObserver | undefined
 
+const hovered = ref<EditGroup | null>(null)
+let outlined: HTMLElement | null = null
+
 const style = computed(() => presentationFor(props.page.presentationKey))
 const stageStyle = computed(() => (props.device === 'desktop' ? { width: `${desktopWidth}px`, '--preview-zoom': String(zoom.value) } : undefined))
 
@@ -50,6 +68,45 @@ onMounted(() => {
   observer.observe(frame.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
+
+/**
+ * partAt is the innermost editable part under the point: of the parts whose
+ * box holds it, the smallest (a part inside another is always the smaller).
+ */
+function partAt(x: number, y: number): { element: HTMLElement; group: EditGroup } | null {
+  let found: { element: HTMLElement; group: EditGroup; area: number } | null = null
+  for (const element of frame.value?.querySelectorAll<HTMLElement>('[data-edit-group]') ?? []) {
+    const group = element.dataset.editGroup
+    const box = element.getBoundingClientRect()
+    if (!isEditGroup(group) || x < box.left || x > box.right || y < box.top || y > box.bottom) continue
+    const area = box.width * box.height
+    if (found === null || area <= found.area) found = { element, group, area }
+  }
+  return found
+}
+
+function outline(element: HTMLElement | null): void {
+  if (outlined === element) return
+  outlined?.removeAttribute('data-edit-hover')
+  element?.setAttribute('data-edit-hover', '')
+  outlined = element
+}
+
+function hover(event: MouseEvent): void {
+  const part = partAt(event.clientX, event.clientY)
+  outline(part?.element ?? null)
+  hovered.value = part?.group ?? null
+}
+
+function leave(): void {
+  outline(null)
+  hovered.value = null
+}
+
+function edit(event: MouseEvent): void {
+  const part = partAt(event.clientX, event.clientY)
+  if (part !== null) emit('edit', part.group)
+}
 </script>
 
 <template>
@@ -57,13 +114,19 @@ onBeforeUnmount(() => observer?.disconnect())
     <p class="hint">
       Prévia: mostra só o que está marcado No portal.
     </p>
-    <!-- A picture of the page: its content is inert, so it is named as an image instead of being read as controls. -->
+    <!--
+      A picture of the page: its content is inert, so it is named as an image instead of being read as controls.
+      The pointer handlers are an extra for the mouse and touch; the keyboard opens the same groups from the tab list.
+    -->
     <div
       ref="frame"
       class="frame"
       :class="`frame--${device}`"
       role="img"
       aria-label="Prévia da página da loja"
+      @click="edit"
+      @mousemove="hover"
+      @mouseleave="leave"
     >
       <div
         class="stage"
@@ -75,14 +138,17 @@ onBeforeUnmount(() => observer?.disconnect())
           class="screen"
           :presentation-key="page.presentationKey"
           :colour="page.colour"
+          :theme="page.theme"
         >
           <StoreHeader
             :name="page.name"
-            :description="style ? undefined : page.info?.description"
+            :description="style || page.header !== undefined ? undefined : page.info?.description"
             :logo-url="page.logo?.url"
             :cover-url="style ? undefined : page.cover?.url"
             :whatsapp-url="page.whatsappUrl"
             :tone="style?.header"
+            :header="page.header"
+            :cart-count="0"
           />
           <main
             class="main"
@@ -99,9 +165,23 @@ onBeforeUnmount(() => observer?.disconnect())
               tracking-host=""
             />
           </main>
+          <StoreFooter
+            v-if="page.footer"
+            :footer="page.footer"
+            :name="page.name"
+            :logo-url="page.logo?.url"
+            :brand="page.header?.brand"
+          />
         </StoreFrame>
       </div>
     </div>
+    <p class="hint">
+      Clique em uma parte da prévia para editá-la.
+      <span
+        v-if="hovered"
+        class="hovering"
+      >Editar: {{ editGroups[hovered] }}</span>
+    </p>
   </div>
 </template>
 
@@ -128,6 +208,19 @@ onBeforeUnmount(() => observer?.disconnect())
   max-width: 100%;
   border: 8px solid var(--enc-ink);
   border-radius: 24px;
+}
+.frame {
+  cursor: pointer;
+}
+/* The hovered part is outlined inside its own box, so it is never cut by the frame; the name under the picture says it too. */
+.frame :deep([data-edit-hover]) {
+  outline: 3px solid var(--enc-accent);
+  outline-offset: -3px;
+}
+.hovering {
+  margin-left: var(--enc-space-2);
+  color: var(--enc-ink);
+  font-weight: 600;
 }
 .frame--desktop {
   box-sizing: border-box;

@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import type { Permission } from '@encomendo/api'
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
@@ -7,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { button, group, problem } from '../catalogo/testkit'
-import { type Backend, motoField, motos, motoWords, motosPage, page, serve } from './testkit'
+import { type Backend, motoField, motos, motoWords, motosPage, page, presetColours, serve } from './testkit'
 import { waitFor } from '../../testing/waits'
 import PortalPreview from './components/PortalPreview.vue'
 
@@ -92,7 +96,7 @@ describe('the top of the page', () => {
 
     expect(wrapper.get('h1').text()).toBe('Página da loja')
     expect(wrapper.text()).toContain('Em preparação')
-    expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Modelo', 'Aparência', 'Seções', 'Informações', 'Pagamento'])
+    expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento'])
     expect(button(wrapper, 'Publicar').exists()).toBe(true)
   })
 
@@ -117,7 +121,7 @@ describe('the top of the page', () => {
     expect(down.get('svg').attributes('aria-hidden')).toBe('true')
     expect(wrapper.findAll('.buttons button').map((control) => control.text())).not.toContain('Publicar')
     // The DOM (keyboard) order is kept; the visual order is the stylesheet's `order`, which jsdom does not apply.
-    expect(wrapper.findAll('.buttons > *').map((control) => control.text())).toEqual(['Abrir', 'Copiar', 'Tirar do ar', 'Ver prévia'])
+    expect(wrapper.findAll('.buttons > *').map((control) => control.text())).toEqual(['Abrir', 'Copiar', 'Importar estilo', 'Exportar estilo', 'Tirar do ar', 'Ver prévia'])
   })
 
   it('opens the address outside, with no way back to this page', async () => {
@@ -226,7 +230,7 @@ describe('Modelo', () => {
   })
 })
 
-describe('Aparência', () => {
+describe('Identidade e cores and Banner principal', () => {
   const jpeg = (size = 10, type = 'image/jpeg') => {
     const file = new File(['x'], 'logo.jpg', { type })
     Object.defineProperty(file, 'size', { value: size })
@@ -244,7 +248,7 @@ describe('Aparência', () => {
   it('offers the ten swatches by name with the current one chosen', async () => {
     use({ page: page({ colour: 'vinho' }) })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     const names = wrapper.findAll('.swatch').map((swatch) => swatch.text())
     expect(names).toEqual(['Grafite', 'Azul', 'Verde', 'Vinho', 'Laranja queimado', 'Petróleo', 'Roxo', 'Marrom', 'Oliva', 'Índigo'])
@@ -254,7 +258,7 @@ describe('Aparência', () => {
   it('shows the colour in the preview before saving, then saves it', async () => {
     const { seen } = use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     await field(wrapper, 'Azul').setValue(true)
     expect(wrapper.get('.screen').attributes('style')).toContain('#1F4E8C')
@@ -270,7 +274,7 @@ describe('Aparência', () => {
   it('uploads the logo, shows it, and removes it', async () => {
     const { seen } = use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     await choose(wrapper, 'Enviar logo', jpeg())
     expect(wrapper.get('img[alt="Logo atual"]').attributes('src')).toBe('http://storage.test/photo/logo')
@@ -285,7 +289,7 @@ describe('Aparência', () => {
   it('uploads the cover with its own words', async () => {
     use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Banner principal')
 
     expect(wrapper.text()).toContain('Larga, com pelo menos 1200 × 400 px.')
     await choose(wrapper, 'Enviar foto de capa', jpeg())
@@ -302,7 +306,7 @@ describe('Aparência', () => {
   ])('says so for %s', async (_name, file, refusal, message) => {
     use({}, ...(refusal === null ? [] : [http.put('*/api/v1/admin/portal/photos/:slot', () => refusal)]))
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     await choose(wrapper, 'Enviar logo', file)
 
@@ -312,7 +316,7 @@ describe('Aparência', () => {
   it('says the photo was not sent when storage refuses it', async () => {
     use({}, http.put('http://storage.test/up/:slot', () => new HttpResponse(null, { status: 403 })))
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     await choose(wrapper, 'Enviar logo', jpeg())
 
@@ -320,11 +324,11 @@ describe('Aparência', () => {
   })
 })
 
-describe('Seções', () => {
+describe('Catálogo', () => {
   it('shows the switches with the store words in the hints', async () => {
     use({ words: motoWords })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Seções')
+    await tab(wrapper, 'Catálogo')
 
     // The words of the template reach the builder once the layout has read them.
     await waitFor(() => expect(wrapper.text()).toContain('O cliente escolhe peça por peça.'))
@@ -336,7 +340,7 @@ describe('Seções', () => {
   it('does not call the API with both Kits prontos and Monte o seu off', async () => {
     const { seen } = use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Seções')
+    await tab(wrapper, 'Catálogo')
 
     await field(wrapper, 'Kits prontos').setValue(false)
     await field(wrapper, 'Monte o seu').setValue(false)
@@ -350,7 +354,7 @@ describe('Seções', () => {
   it('shows the same message when the server refuses it', async () => {
     use({}, http.put('*/api/v1/admin/portal/sections', () => problem(400, 'invalid', 'Inválido', { errors: [{ field: 'sections', message: 'Deixe Kits prontos ou Monte o seu ligado.' }] })))
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Seções')
+    await tab(wrapper, 'Catálogo')
 
     await button(wrapper, 'Salvar').trigger('click')
     await flushPromises()
@@ -361,7 +365,7 @@ describe('Seções', () => {
   it('saves the switches and the filter of the page', async () => {
     const { seen } = use({ attributes: [motoField] })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Seções')
+    await tab(wrapper, 'Catálogo')
 
     await field(wrapper, 'Acompanhar pedido').setValue(false)
     await field(wrapper, 'Filtro da página').setValue(motoField.id)
@@ -381,7 +385,7 @@ describe('Seções', () => {
   it('offers Nenhum, and saves it as no filter', async () => {
     const { seen } = use({ attributes: [motoField], page: page({ filterAttributeId: motoField.id }) })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Seções')
+    await tab(wrapper, 'Catálogo')
 
     await field(wrapper, 'Filtro da página').setValue('')
     await button(wrapper, 'Salvar').trigger('click')
@@ -673,7 +677,7 @@ describe('the preview', () => {
     use({ page: motosPage({ presentationKey: undefined, hero: undefined }), templates: [motos], attributes: [motoField], words: motoWords })
     const { wrapper } = await openPortal()
     expect(previewOf(wrapper).find('[data-presentation]').exists()).toBe(false)
-    await tab(wrapper, 'Aparência')
+    await tab(wrapper, 'Identidade e cores')
 
     await field(wrapper, 'Custom').setValue(true)
     await flushPromises()
@@ -744,8 +748,8 @@ describe('the workspace', () => {
   it('opens the preview as a sheet and keeps an unsaved Título da capa and the group when it closes, giving focus back to "Ver prévia"', async () => {
     use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Aparência')
-    await field(wrapper, 'Título da capa').setValue('Peças para a sua moto')
+    await tab(wrapper, 'Banner principal')
+    await field(wrapper, 'Título').setValue('Peças para a sua moto')
     const open = button(wrapper, 'Ver prévia')
     ;(open.element as HTMLElement).focus()
 
@@ -757,8 +761,8 @@ describe('the workspace', () => {
     await flushPromises()
 
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
-    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Aparência')
-    expect((field(wrapper, 'Título da capa').element as HTMLInputElement).value).toBe('Peças para a sua moto')
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Banner principal')
+    expect((field(wrapper, 'Título').element as HTMLInputElement).value).toBe('Peças para a sua moto')
     expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
     expect(document.activeElement).toBe(open.element)
   })
@@ -801,8 +805,8 @@ describe('the workspace', () => {
       expect(wrapper.get('[role=tablist]').attributes('aria-orientation')).toBe('vertical')
       await wrapper.get('#tab-modelo').trigger('keydown', { key: 'ArrowDown' })
       await flushPromises()
-      expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Aparência')
-      await wrapper.get('#tab-aparencia').trigger('keydown', { key: 'ArrowUp' })
+      expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Identidade e cores')
+      await wrapper.get('#tab-identidade').trigger('keydown', { key: 'ArrowUp' })
       await flushPromises()
       expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Modelo')
     })
@@ -840,5 +844,358 @@ describe('the workspace', () => {
       expect(button(wrapper, 'Computador').attributes('aria-pressed')).toBe('true')
       expect(frames(wrapper)).toEqual(['desktop'])
     })
+  })
+})
+
+describe('the appearance groups (ADR 0037)', () => {
+  const jpeg = () => new File(['x'], 'rodape.jpg', { type: 'image/jpeg' })
+
+  /** save presses the open group's "Salvar" and waits for the answer. */
+  async function save(wrapper: VueWrapper) {
+    await button(wrapper, 'Salvar').trigger('click')
+    await flushPromises()
+  }
+
+  it('picks a combination, shows it in the preview at once, and saves its thirteen colours with the one look write', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Identidade e cores')
+
+    await wrapper.findAll('.theme label.card').find((label) => label.text().startsWith('Garagem'))?.get('input').setValue(true)
+
+    expect(previewOf(wrapper).get('.screen').attributes('style')).toContain('--store-header-bg: #000000')
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    expect(seen.writes).toEqual([])
+
+    await save(wrapper)
+
+    expect(seen.writes).toHaveLength(1)
+    expect(seen.writes[0]?.name).toBe('look')
+    expect(seen.writes[0]?.body.theme).toMatchObject({ preset: 'garagem', colours: { ground: '#0B0B0C', button: '#D32F2F' } })
+    expect(wrapper.get('.save-state').text()).toBe('Página da loja salva.')
+  })
+
+  it('refuses to save colours below the contrast, names the pair, and opens that group from another one', async () => {
+    const { seen } = use({ page: page({ theme: { preset: 'claro', colours: { ...presetColours('claro'), text: '#F5F4F0' } } }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Rodapé')
+
+    await save(wrapper)
+
+    expect(seen.writes).toEqual([])
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Identidade e cores')
+    expect(wrapper.get('.issues').text()).toMatch(/Texto principal sobre Fundo da loja: \d,\d:1 \(mínimo 4,5:1\)\./)
+    expect(alerts(wrapper)).toContain('Confira os campos destacados.')
+
+    await button(wrapper, 'Ajustar contraste').trigger('click')
+    await save(wrapper)
+    expect(seen.writes).toHaveLength(1)
+  })
+
+  it('opens the group of the first field the server refuses, keeping its message', async () => {
+    use({}, http.put('*/api/v1/admin/portal/look', () => problem(400, 'invalid', 'Inválido', { errors: [{ field: 'header.links[0].label', message: 'Informe o texto.' }] })))
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Rodapé')
+    await field(wrapper, 'Mostrar o rodapé').setValue(true)
+
+    await save(wrapper)
+
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Cabeçalho')
+    expect(alerts(wrapper)).toContain('Confira os campos destacados.')
+    expect(wrapper.find('form[aria-label=Cabeçalho]').exists()).toBe(true)
+  })
+
+  it('adds a header link, shows it in the preview before saving, and sends only the header', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Cabeçalho')
+
+    await button(wrapper, 'Adicionar link').trigger('click')
+    await field(wrapper, 'Texto do link').setValue('Nossos kits')
+    await field(wrapper, 'Só o logo').setValue(true)
+
+    expect(previewOf(wrapper).get('header').text()).toContain('Nossos kits')
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    await save(wrapper)
+
+    expect(seen.writes[0]?.body).toEqual({
+      colour: 'grafite',
+      header: { brand: 'logo', links: [{ label: 'Nossos kits', target: 'kits' }] },
+      version: 1,
+    })
+    expect(wrapper.text()).toContain('Página da loja salva.')
+  })
+
+  it('draws a header link as hidden in the preview when its section is off, and says so in the group', async () => {
+    use({ page: page({ header: { brand: 'logo_name', links: [{ label: 'Acompanhe', target: 'tracking' }], cartLabel: 'Carrinho' }, sections: { kits: true, build: true, tracking: false } }) })
+    const { wrapper } = await openPortal()
+
+    expect(previewOf(wrapper).get('header').text()).not.toContain('Acompanhe')
+    await tab(wrapper, 'Cabeçalho')
+    expect(wrapper.text()).toContain('Destino oculto: este link não aparece na loja.')
+  })
+
+  it('turns "Acompanhar pedido" back on in Catálogo and the link comes back, unsaved', async () => {
+    use({ page: page({ header: { brand: 'logo_name', links: [{ label: 'Acompanhe', target: 'tracking' }], cartLabel: 'Carrinho' }, sections: { kits: true, build: true, tracking: false } }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Catálogo')
+
+    await field(wrapper, 'Acompanhar pedido').setValue(true)
+
+    expect(previewOf(wrapper).get('header').text()).toContain('Acompanhe')
+  })
+
+  it('saves the strip, with a plain-text item that is not a link, and shows it in the preview', async () => {
+    const { seen } = use({ page: motosPage({ presentationKey: 'motos_cruiser_1', hero: undefined }), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Faixa')
+
+    await button(wrapper, 'Adicionar item').trigger('click')
+    await field(wrapper, 'Texto').setValue('Atendimento pelo WhatsApp')
+    expect(previewOf(wrapper).text()).toContain('Atendimento pelo WhatsApp')
+    expect(previewOf(wrapper).find('[data-edit-group=faixa] a').exists()).toBe(false)
+    await save(wrapper)
+
+    expect(seen.writes[0]?.body.strip).toEqual({ visible: true, items: [{ text: 'Atendimento pelo WhatsApp', kind: 'info' }] })
+  })
+
+  it('refuses an external strip address that is not https before any call', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Faixa')
+    await button(wrapper, 'Adicionar item').trigger('click')
+    await field(wrapper, 'Texto').setValue('Nossa loja')
+    await field(wrapper, 'Tipo').setValue('link')
+    await field(wrapper, 'Leva para').setValue('external')
+    await field(wrapper, 'Endereço externo').setValue('http://loja.com.br')
+
+    await save(wrapper)
+
+    expect(seen.writes).toEqual([])
+    expect(wrapper.text()).toContain('Use um endereço que comece com https://.')
+  })
+
+  it('saves the footer with its text, contact and a network, and draws it in the preview', async () => {
+    const { seen } = use({ page: page({ info: { pickupAddress: 'Rua A, 1', extra: [] } }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Rodapé')
+
+    await field(wrapper, 'Mostrar o rodapé').setValue(true)
+    await field(wrapper, 'Texto do sobre nós').setValue('Oficina de motos')
+    await field(wrapper, 'E-mail').setValue('loja@exemplo.com.br')
+    await button(wrapper, 'Adicionar rede').trigger('click')
+    await field(wrapper, 'Endereço da rede').setValue('https://instagram.com/loja')
+
+    const footer = previewOf(wrapper).get('footer')
+    expect(footer.text()).toContain('Oficina de motos')
+    expect(footer.text()).toContain('Rua A, 1')
+    await save(wrapper)
+
+    expect(seen.writes[0]?.body.footer).toMatchObject({
+      visible: true,
+      about: 'Oficina de motos',
+      email: 'loja@exemplo.com.br',
+      social: [{ network: 'instagram', url: 'https://instagram.com/loja' }],
+    })
+  })
+
+  it('shows the store\'s WhatsApp and address in the footer group, read only, and goes to Informações', async () => {
+    use({ page: page({ info: { pickupAddress: 'Rua A, 1', extra: [] } }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Rodapé')
+
+    expect(wrapper.text()).toContain('(92) 99123-4567')
+    expect(wrapper.text()).toContain('Rua A, 1')
+    await button(wrapper, 'Alterar em Informações').trigger('click')
+
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Informações')
+  })
+
+  it('uploads the footer photo through its own slot, and removes it', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Rodapé')
+
+    const input = field(wrapper, 'Enviar imagem do rodapé')
+    Object.defineProperty(input.element, 'files', { value: [jpeg()], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+    await waitFor(() => expect(wrapper.text()).not.toContain('Enviando a foto…'))
+
+    expect(seen.writes[0]).toEqual({ name: 'photo:footer', body: { key: 't/x/portal/footer/k1', version: 1 } })
+    expect(wrapper.get('img[alt="Imagem do rodapé atual"]').attributes('src')).toBe('http://storage.test/photo/footer')
+
+    await button(wrapper, 'Remover imagem do rodapé').trigger('click')
+    await flushPromises()
+    expect(seen.writes[1]).toEqual({ name: 'photo:footer', body: { key: null, version: 2 } })
+  })
+
+  it('saves the price display with Catálogo', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Catálogo')
+
+    await field(wrapper, 'Mostrar preço à vista / Pix').setValue(false)
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    await save(wrapper)
+
+    expect(seen.writes[0]?.body.catalogDisplay).toEqual({ priority: 'cash', showCash: false, showInstallments: true, showInstallmentTotal: true })
+  })
+
+  it('keeps every group as typed when one look group is saved, because they share one write', async () => {
+    const { seen } = use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Cabeçalho')
+    await field(wrapper, 'Só o nome').setValue(true)
+    await tab(wrapper, 'Faixa')
+    await button(wrapper, 'Adicionar item').trigger('click')
+    await field(wrapper, 'Texto').setValue('Entrega rápida')
+
+    await save(wrapper)
+
+    expect(Object.keys(seen.writes[0]?.body ?? {}).sort()).toEqual(['colour', 'header', 'strip', 'version'])
+    expect(wrapper.get('.save-state').text()).toBe('Página da loja salva.')
+  })
+
+  it('opens the group of the part of the preview that was clicked, and gives its tab the focus', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    wrapper.findComponent(PortalPreview).vm.$emit('edit', 'rodape')
+    await flushPromises()
+
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Rodapé')
+    expect(wrapper.find('form[aria-label=Rodapé]').exists()).toBe(true)
+  })
+
+  it('closes the phone sheet when a part of its preview is clicked, so the form is what shows', async () => {
+    use()
+    const { wrapper } = await openPortal()
+    await button(wrapper, 'Ver prévia').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(true)
+
+    wrapper.findAllComponents(PortalPreview)[1]?.vm.$emit('edit', 'banner')
+    await flushPromises()
+
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Banner principal')
+  })
+
+  it('keeps the unsaved values of every group when the preview opens another', async () => {
+    use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Faixa')
+    await button(wrapper, 'Adicionar item').trigger('click')
+    await field(wrapper, 'Texto').setValue('Entrega rápida')
+
+    wrapper.findComponent(PortalPreview).vm.$emit('edit', 'cabecalho')
+    await flushPromises()
+    await tab(wrapper, 'Faixa')
+
+    expect((field(wrapper, 'Texto').element as HTMLInputElement).value).toBe('Entrega rápida')
+  })
+})
+
+describe('Importar estilo and Exportar estilo', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const ironGarage = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../../docs/examples/store-style/iron-garage.json'), 'utf8')
+
+  /** chooseStyle puts a file in the dialog's file input, as a person does. */
+  async function chooseStyle(wrapper: VueWrapper, text: string) {
+    const input = field(dialog(wrapper), 'Arquivo de estilo')
+    Object.defineProperty(input.element, 'files', { value: [new File([text], 'estilo.json', { type: 'application/json' })], configurable: true })
+    await input.trigger('change')
+    await flushPromises()
+  }
+
+  it('fills the form and the preview from the example after asking, and saves nothing', async () => {
+    const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+
+    await button(wrapper, 'Importar estilo').trigger('click')
+    await chooseStyle(wrapper, ironGarage)
+    expect(dialog(wrapper).text()).toContain('O arquivo substitui no formulário: Identidade e cores, Cabeçalho, Banner principal, Faixa, Catálogo, Rodapé. Nada é salvo até você clicar em Salvar.')
+    expect(previewOf(wrapper).text()).not.toContain('TRANSFORME SUA SHADOW 600!')
+    await button(dialog(wrapper), 'Importar estilo').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    const preview = previewOf(wrapper).text()
+    expect(preview).toContain('TRANSFORME SUA SHADOW 600!')
+    for (const text of ['Videoaulas de instalação', 'Suporte direto', 'Grupo exclusivo', 'Sem mensalidade']) expect(preview).toContain(text)
+    expect(wrapper.get('[role=status].notice').text()).toBe('Estilo importado. Confira a prévia e clique em Salvar. O Catálogo tem o seu próprio Salvar.')
+    expect(wrapper.get('.save-state').text()).toBe('Alterações não salvas')
+    expect(seen.writes).toEqual([])
+  })
+
+  it('saves what was imported with the look Salvar, the server judging it again', async () => {
+    const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+    await button(wrapper, 'Importar estilo').trigger('click')
+    await chooseStyle(wrapper, ironGarage)
+    await button(dialog(wrapper), 'Importar estilo').trigger('click')
+    await flushPromises()
+
+    await tab(wrapper, 'Cabeçalho')
+    await button(wrapper, 'Salvar').trigger('click')
+    await flushPromises()
+
+    expect(seen.writes).toHaveLength(1)
+    const body = seen.writes[0]?.body as {
+      presentationKey: string
+      theme: { preset: string }
+      header: unknown
+      hero: { title: string }
+      strip: { items: unknown[] }
+      footer: { highlightTitle: string }
+      catalogDisplay?: unknown
+    }
+    expect(seen.writes[0]?.name).toBe('look')
+    expect(body.presentationKey).toBe('motos_cruiser_1')
+    expect(body.theme.preset).toBe('garagem')
+    expect(body.header).toEqual({ brand: 'name', links: [{ label: 'Kits', target: 'kits' }, { label: 'Como funciona', target: 'about' }, { label: 'Acompanhar pedido', target: 'tracking' }], cart: 'icon' })
+    expect(body.hero.title).toBe('TRANSFORME SUA SHADOW 600!')
+    expect(body.strip.items).toHaveLength(4)
+    expect(body.footer.highlightTitle).toBe('PREPARADO SOB ENCOMENDA')
+    expect(body.catalogDisplay).toBeUndefined()
+  })
+
+  it('refuses a broken file with the reason and changes nothing', async () => {
+    const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+    await button(wrapper, 'Importar estilo').trigger('click')
+
+    await chooseStyle(wrapper, JSON.stringify({ format: 'encomendo/store-style', version: 1, hero: { title: 'Novo' }, header: { brand: 'name', links: [{ label: '', target: 'kits' }] } }))
+
+    expect(alerts(wrapper).join(' ')).toContain('Nada foi importado.')
+    expect(alerts(wrapper).join(' ')).toContain('Cabeçalho')
+    await button(dialog(wrapper), 'Cancelar').trigger('click')
+    expect(previewOf(wrapper).text()).not.toContain('Novo')
+    expect(wrapper.get('.save-state').text()).toBe('')
+    expect(seen.writes).toEqual([])
+  })
+
+  it('downloads the form as {slug}-estilo.json, in the same format', async () => {
+    use({ page: motosPage({ hero: { title: 'Alta RPM', cta: 'kits' } }), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+    const blobs: Blob[] = []
+    const created = vi.fn((blob: Blob) => {
+      blobs.push(blob)
+      return 'blob:style'
+    })
+    const revoked = vi.fn()
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked })
+    const clicked: { href: string; download: string }[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.href, download: this.download })
+    })
+
+    await button(wrapper, 'Exportar estilo').trigger('click')
+
+    expect(clicked).toEqual([{ href: 'blob:style', download: 'altarpm-estilo.json' }])
+    expect(blobs[0]?.type).toBe('application/json')
+    const file = JSON.parse(await (blobs[0] as Blob).text()) as Record<string, unknown>
+    expect(file).toMatchObject({ format: 'encomendo/store-style', version: 1, presentationKey: 'motos_cruiser_2', hero: { title: 'Alta RPM', cta: 'kits' }, theme: null })
   })
 })

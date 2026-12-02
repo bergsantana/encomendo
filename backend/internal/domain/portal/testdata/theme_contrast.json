@@ -1,0 +1,174 @@
+[
+  {
+    "name": "a dark set that passes",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    },
+    "failing": []
+  },
+  {
+    "name": "white text on a white section",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#FFFFFF",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    },
+    "failing": [
+      "text/section",
+      "muted/section",
+      "link/section"
+    ]
+  },
+  {
+    "name": "a light ground under light text",
+    "colours": {
+      "ground": "#F5F4F0",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    },
+    "failing": [
+      "text/ground",
+      "muted/ground",
+      "link/ground"
+    ]
+  },
+  {
+    "name": "red text on a red button",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#E53935",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    },
+    "failing": [
+      "buttonText/button"
+    ]
+  },
+  {
+    "name": "grey on grey header and footer",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#777777",
+      "headerText": "#999999",
+      "footer": "#666666",
+      "footerText": "#888888"
+    },
+    "failing": [
+      "headerText/header",
+      "footerText/footer"
+    ]
+  },
+  {
+    "name": "a button that vanishes into the ground",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#151515",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    },
+    "failing": [
+      "button/ground",
+      "button/surface"
+    ]
+  },
+  {
+    "name": "#767676 on white (4.54:1) passes",
+    "colours": {
+      "ground": "#FFFFFF",
+      "section": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "text": "#767676",
+      "muted": "#767676",
+      "accent": "#767676",
+      "button": "#767676",
+      "buttonText": "#FFFFFF",
+      "link": "#767676",
+      "header": "#767676",
+      "headerText": "#FFFFFF",
+      "footer": "#767676",
+      "footerText": "#FFFFFF"
+    },
+    "failing": []
+  },
+  {
+    "name": "#777777 on white (4.48:1) fails",
+    "colours": {
+      "ground": "#FFFFFF",
+      "section": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "text": "#777777",
+      "muted": "#767676",
+      "accent": "#767676",
+      "button": "#767676",
+      "buttonText": "#FFFFFF",
+      "link": "#767676",
+      "header": "#767676",
+      "headerText": "#FFFFFF",
+      "footer": "#767676",
+      "footerText": "#FFFFFF"
+    },
+    "failing": [
+      "text/ground",
+      "text/section",
+      "text/surface"
+    ]
+  }
+]

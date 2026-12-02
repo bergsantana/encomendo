@@ -1,0 +1,73 @@
+{
+  "format": "encomendo/store-style",
+  "version": 1,
+  "presentationKey": "motos_cruiser_1",
+  "colour": "grafite",
+  "theme": {
+    "preset": "garagem",
+    "colours": {
+      "ground": "#0B0B0C",
+      "section": "#141416",
+      "surface": "#1E1F22",
+      "text": "#F5F5F5",
+      "muted": "#B8BBC2",
+      "accent": "#E53935",
+      "button": "#D32F2F",
+      "buttonText": "#FFFFFF",
+      "link": "#FF8A80",
+      "header": "#000000",
+      "headerText": "#FFFFFF",
+      "footer": "#0B0B0C",
+      "footerText": "#E6E6E6"
+    }
+  },
+  "header": {
+    "brand": "name",
+    "links": [
+      { "label": "Kits", "target": "kits" },
+      { "label": "Como funciona", "target": "about" },
+      { "label": "Acompanhar pedido", "target": "tracking" }
+    ],
+    "cart": "icon"
+  },
+  "hero": {
+    "title": "TRANSFORME SUA SHADOW 600!",
+    "text": "Seu kit de conversão com videoaulas, suporte direto e comunidade exclusiva.",
+    "cta": "kits",
+    "label": "ESCOLHER MEU KIT",
+    "shade": 40,
+    "panel": false
+  },
+  "strip": {
+    "visible": true,
+    "items": [
+      { "text": "Videoaulas de instalação", "icon": "video", "kind": "info" },
+      { "text": "Suporte direto", "icon": "headset", "kind": "info" },
+      { "text": "Grupo exclusivo", "icon": "users", "kind": "info" },
+      { "text": "Sem mensalidade", "icon": "calendar", "kind": "info" }
+    ]
+  },
+  "catalogDisplay": {
+    "priority": "cash",
+    "showCash": true,
+    "showInstallments": true,
+    "showInstallmentTotal": true
+  },
+  "footer": {
+    "visible": true,
+    "showBrand": true,
+    "showAbout": true,
+    "showContact": true,
+    "showSocial": true,
+    "showImage": true,
+    "about": "Kits de conversão preparados sob encomenda, com orientação do início à instalação.",
+    "social": [],
+    "imageMode": "banner",
+    "bannerTitle": "Você recebe orientação. Do início à instalação.",
+    "bannerText": "Videoaulas, suporte da Iron Garage e acesso gratuito ao grupo de clientes.",
+    "showHighlight": true,
+    "highlightTitle": "PREPARADO SOB ENCOMENDA",
+    "highlightText": "Até 14 dias úteis para preparação e postagem após a confirmação do pagamento.",
+    "highlightNote": "Sábados, domingos e feriados não entram na contagem. O prazo de transporte é calculado separadamente pelo CEP."
+  }
+}

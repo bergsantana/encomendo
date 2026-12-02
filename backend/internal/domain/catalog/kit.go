@@ -34,9 +34,13 @@ const (
 // layer reads it from the items (Item.Facts) and passes it in, because a kit
 // cannot know it alone.
 type ItemFacts struct {
-	Price     shared.Money
-	ReadyDays int
-	Archived  bool
+	Price shared.Money
+	// PriceOnRequest is "Preço sob consulta" (ADR 0037): Price is then the
+	// zero amount, and the item can be neither a kit item nor an
+	// alternative.
+	PriceOnRequest bool
+	ReadyDays      int
+	Archived       bool
 	// Cost is the item's cost, owner only; nil when none is recorded.
 	Cost *shared.Money
 }
@@ -56,12 +60,14 @@ type KitItem struct {
 }
 
 // KitInput is everything the contract's KitInput replaces at once. Price is
-// in the store's currency. SwapMode may be empty for the default. A nil
-// AssemblyDays or SafetyMarginDays uses the store's default.
+// in the store's currency; the zero amount of it when PriceOnRequest is set
+// ("Preço sob consulta", ADR 0037). SwapMode may be empty for the default. A
+// nil AssemblyDays or SafetyMarginDays uses the store's default.
 type KitInput struct {
 	Name             string
 	Description      string
 	Price            shared.Money
+	PriceOnRequest   bool
 	SwapMode         SwapMode
 	AssemblyDays     *int
 	SafetyMarginDays *int
@@ -74,6 +80,7 @@ type kitDetails struct {
 	name        string
 	description string
 	price       shared.Money
+	onRequest   bool
 	swapMode    SwapMode
 	assembly    *int
 	margin      *int
@@ -98,12 +105,16 @@ type Kit struct {
 // NewKit returns an unpublished kit at version 1. The lookup holds the facts
 // of every item the input names. Names and descriptions are trimmed. It
 // returns a ValidationError listing every invalid field: "name",
-// "description", "priceCents", "swapDiscount", "assemblyDays" and
-// "safetyMarginDays" (0 to 60), "attributeValueIds", "items" (1 to 50), and
-// for the item at index i "items[i].itemId" (in the lookup, once in the kit),
+// "description", "priceCents" (as an item's; the zero amount for a kit on
+// request), "swapDiscount", "assemblyDays" and "safetyMarginDays" (0 to 60),
+// "attributeValueIds", "items" (1 to 50), and for the item at index i
+// "items[i].itemId" (in the lookup, once in the kit, not on request),
 // "items[i].quantity" (1 to 99) and "items[i].alternativeItemIds" (at least
-// one when swappable, none otherwise, each in the lookup, never the item
-// itself, no repeats). Only when those are valid does it return an
+// one when swappable, none otherwise), with "items[i].alternativeItemIds[j]"
+// for an alternative that is not in the lookup, is the item itself, is
+// repeated or is on request. A kit adds up its items' prices (ADR 0023), so
+// an item on request can be neither a member nor an alternative (ADR 0037).
+// Only when those are valid does it return an
 // *ArchivedItemsError, matching ErrItemArchived, listing the archived items
 // the kit holds or offers. It returns ErrInvalidKit for a zero tenant or id,
 // or a price without a currency.
@@ -132,7 +143,7 @@ func buildKit(in KitInput, lookup ItemLookup) (kitDetails, error) {
 	errs := []error{
 		kitNameRule.check(name),
 		checkDescription(description),
-		checkKitPrice(in.Price),
+		checkPrice(in.Price, in.PriceOnRequest, msgKitPrice),
 		checkSwapMode(mode),
 		checkDaysOverride(fieldAssemblyDays, in.AssemblyDays),
 		checkDaysOverride(fieldSafetyMargin, in.SafetyMarginDays),
@@ -146,17 +157,10 @@ func buildKit(in KitInput, lookup ItemLookup) (kitDetails, error) {
 		return kitDetails{}, &ArchivedItemsError{Items: archived}
 	}
 	return kitDetails{
-		name: name, description: description, price: in.Price, swapMode: mode,
+		name: name, description: description, price: in.Price, onRequest: in.PriceOnRequest, swapMode: mode,
 		assembly: cloneInt(in.AssemblyDays), margin: cloneInt(in.SafetyMarginDays),
 		items: items, attributes: cloneSlice(in.AttributeValues),
 	}, nil
-}
-
-func checkKitPrice(price shared.Money) error {
-	if price.Cents() <= 0 {
-		return fieldError(fieldPrice, msgKitPrice)
-	}
-	return checkAmount(fieldPrice, price)
 }
 
 func checkSwapMode(m SwapMode) error {
@@ -212,8 +216,12 @@ func buildKitItems(in []KitItem, lookup ItemLookup) ([]KitItem, error) {
 
 func checkKitItem(ki KitItem, lookup ItemLookup) error {
 	var errs []error
-	if _, ok := lookup[ki.Item]; !ok {
+	f, ok := lookup[ki.Item]
+	switch {
+	case !ok:
 		errs = append(errs, fieldError(fieldItemID, msgKitItemUnknown))
+	case f.PriceOnRequest:
+		errs = append(errs, fieldError(fieldItemID, msgKitItemOnRequest))
 	}
 	if ki.Quantity < 1 || ki.Quantity > maxQuantity {
 		errs = append(errs, fieldError(fieldQuantity, msgQuantity))
@@ -235,7 +243,7 @@ func checkAlternatives(ki KitItem, lookup ItemLookup) error {
 	seen := make(map[shared.ItemID]struct{}, len(alts))
 	for j, alt := range alts {
 		field := at(fieldAlternatives, j)
-		_, known := lookup[alt]
+		f, known := lookup[alt]
 		_, dup := seen[alt]
 		seen[alt] = struct{}{}
 		switch {
@@ -245,6 +253,8 @@ func checkAlternatives(ki KitItem, lookup ItemLookup) error {
 			errs = append(errs, fieldError(field, msgKitItemUnknown))
 		case dup:
 			errs = append(errs, fieldError(field, msgAlternativeDup))
+		case f.PriceOnRequest:
+			errs = append(errs, fieldError(field, msgKitItemOnRequest))
 		}
 	}
 	return shared.MergeValidation(errs...)
@@ -273,11 +283,14 @@ func archivedIn(items []KitItem, lookup ItemLookup) []shared.ItemID {
 
 // KitRecord is a kit as a repository stores it.
 type KitRecord struct {
-	Tenant           shared.TenantID
-	ID               shared.KitID
-	Name             string
-	Description      string
+	Tenant      shared.TenantID
+	ID          shared.KitID
+	Name        string
+	Description string
+	// Price is the zero amount, in the kit's currency, when PriceOnRequest
+	// is set: the row stores no price then (0028_price_on_request).
 	Price            shared.Money
+	PriceOnRequest   bool
 	SwapMode         SwapMode
 	AssemblyDays     *int
 	SafetyMarginDays *int
@@ -290,9 +303,10 @@ type KitRecord struct {
 }
 
 // RestoreKit rebuilds a stored kit. The lookup is checked for unknown items
-// only, never for archived ones: an item may be archived after the kit was
-// saved (the item's archive check only looks at kits that are not archived
-// at that moment), and such a kit must stay readable. It can be saved again
+// only, never for archived ones or ones on request: an item may be archived
+// after the kit was saved (the item's archive check only looks at kits that
+// are not archived at that moment), or marked on request by a write that
+// raced the kit's, and such a kit must stay readable. It can be saved again
 // only once the item is replaced, and a swap to an archived alternative is
 // refused by PriceWithSwaps. It returns ErrInvalidKit
 // when the record breaks a rule a stored kit always keeps: a version below
@@ -305,11 +319,11 @@ func RestoreKit(r KitRecord, lookup ItemLookup) (*Kit, error) {
 		return nil, fmt.Errorf("restore kit %v: %w", r.ID, ErrInvalidKit)
 	}
 	in := KitInput{
-		Name: r.Name, Description: r.Description, Price: r.Price, SwapMode: r.SwapMode,
+		Name: r.Name, Description: r.Description, Price: r.Price, PriceOnRequest: r.PriceOnRequest, SwapMode: r.SwapMode,
 		AssemblyDays: r.AssemblyDays, SafetyMarginDays: r.SafetyMarginDays, Items: r.Items,
 		AttributeValues: r.Attributes,
 	}
-	k, err := NewKit(r.Tenant, r.ID, in, withoutArchived(lookup))
+	k, err := NewKit(r.Tenant, r.ID, in, asStored(lookup))
 	if err != nil {
 		// The cause is text only: wrapping a ValidationError would make a bad
 		// stored row match shared.ErrInvalid and answer 400, not 500.
@@ -323,12 +337,13 @@ func RestoreKit(r KitRecord, lookup ItemLookup) (*Kit, error) {
 	return k, nil
 }
 
-// withoutArchived returns lookup with every item marked as not archived: a
-// stored kit keeps the items it held, even once they are archived.
-func withoutArchived(lookup ItemLookup) ItemLookup {
+// asStored returns lookup with every item marked as neither archived nor on
+// request: a stored kit keeps the items it held, whatever became of them.
+// Selling it still checks each item (the app layer's order lines).
+func asStored(lookup ItemLookup) ItemLookup {
 	out := make(ItemLookup, len(lookup))
 	for id, f := range lookup {
-		f.Archived = false
+		f.Archived, f.PriceOnRequest = false, false
 		out[id] = f
 	}
 	return out
@@ -347,8 +362,13 @@ func (k *Kit) Name() string { return k.name }
 // none.
 func (k *Kit) Description() string { return k.description }
 
-// Price returns the kit's price, above zero.
+// Price returns the kit's price, above zero; the zero amount of the store's
+// currency for a kit on request.
 func (k *Kit) Price() shared.Money { return k.price }
+
+// PriceOnRequest reports "Preço sob consulta" (ADR 0037): the kit has no
+// price, no discount and no margin, and is never sold through Encomendo.
+func (k *Kit) PriceOnRequest() bool { return k.onRequest }
 
 // SwapMode returns what a client's swap does to the price.
 func (k *Kit) SwapMode() SwapMode { return k.swapMode }
@@ -552,8 +572,12 @@ func (k *Kit) singleTotal(lines []line, lookup ItemLookup) (shared.Money, error)
 
 // Discount returns "Desconto do kit": SingleItemsTotal − Price. It is
 // negative when the kit costs more than its items (the product shows a
-// warning, without blocking). Errors are those of SingleItemsTotal.
+// warning, without blocking). A kit on request has no price, so no discount:
+// it returns ErrPriceOnRequest. Other errors are those of SingleItemsTotal.
 func (k *Kit) Discount(lookup ItemLookup) (shared.Money, error) {
+	if k.onRequest {
+		return shared.Money{}, fmt.Errorf("discount of kit %v: %w", k.id, ErrPriceOnRequest)
+	}
 	total, err := k.SingleItemsTotal(lookup)
 	if err != nil {
 		return shared.Money{}, err
@@ -622,10 +646,11 @@ func (k *Kit) Cost(lookup ItemLookup) (*shared.Money, error) {
 }
 
 // Margin returns the kit's price minus Cost, and false when there is no
-// cost. Owner only. See MarginOf for the rounding.
+// cost or the kit is on request (it has no price). Owner only. See MarginOf
+// for the rounding.
 func (k *Kit) Margin(lookup ItemLookup) (Margin, bool, error) {
 	cost, err := k.Cost(lookup)
-	if err != nil || cost == nil {
+	if err != nil || cost == nil || k.onRequest {
 		return Margin{}, false, err
 	}
 	m, ok := MarginOf(k.price, *cost)

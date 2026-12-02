@@ -91,6 +91,8 @@ type itemSpec struct {
 	// splitsStock makes the item one of origin Estoque whose option has
 	// "Separa o estoque".
 	splitsStock bool
+	// onRequest marks the item "Preço sob consulta", with no price.
+	onRequest bool
 }
 
 // buildItem returns a valid item of tn: to_order from a new supplier at 7
@@ -115,11 +117,15 @@ func (h Harness) buildItem(t *testing.T, tn tenant, spec itemSpec) *catalog.Item
 		}
 	}
 	choice := catalog.ChoiceInput{ID: shared.ChoiceID(h.NewID()), Label: "Vermelha", ExtraPrice: brl(t, 500), ExtraDays: 2}
+	price := brl(t, 10000)
+	if spec.onRequest {
+		price = brl(t, 0)
+	}
 	it, err := catalog.NewItem(tn.id, shared.ItemID(h.NewID()), catalog.ItemInput{
 		ItemDetails: catalog.ItemDetails{
-			Name: spec.name, Description: "Couro legítimo", Category: spec.category, Price: brl(t, 10000),
-			AttributeValues: spec.values,
-			Options:         []catalog.OptionInput{{ID: shared.OptionID(h.NewID()), Name: "Cor da costura", Required: true, SplitsStock: spec.splitsStock, Choices: []catalog.ChoiceInput{choice}}},
+			Name: spec.name, Description: "Couro legítimo", Category: spec.category, Price: price,
+			PriceOnRequest: spec.onRequest, AttributeValues: spec.values,
+			Options: []catalog.OptionInput{{ID: shared.OptionID(h.NewID()), Name: "Cor da costura", Required: true, SplitsStock: spec.splitsStock, Choices: []catalog.ChoiceInput{choice}}},
 		},
 		Sourcing: src,
 	})
@@ -158,6 +164,8 @@ type kitSpec struct {
 	values    []shared.AttributeValueID
 	published bool
 	archived  bool
+	// onRequest marks the kit "Preço sob consulta", with no price.
+	onRequest bool
 }
 
 func (h Harness) buildKit(t *testing.T, tn tenant, spec kitSpec) *catalog.Kit {
@@ -169,8 +177,12 @@ func (h Harness) buildKit(t *testing.T, tn tenant, spec kitSpec) *catalog.Kit {
 		}
 	}
 	assembly := 3
+	price := brl(t, 15000)
+	if spec.onRequest {
+		price = brl(t, 0)
+	}
 	k, err := catalog.NewKit(tn.id, shared.KitID(h.NewID()), catalog.KitInput{
-		Name: spec.name, Price: brl(t, 15000), SwapMode: catalog.SwapLoseDiscount, AssemblyDays: &assembly,
+		Name: spec.name, Price: price, PriceOnRequest: spec.onRequest, SwapMode: catalog.SwapLoseDiscount, AssemblyDays: &assembly,
 		Items: spec.items, AttributeValues: spec.values,
 	}, lookup)
 	if err != nil {
