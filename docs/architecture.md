@@ -120,6 +120,7 @@ internal/domain/
 │                          transitions.go, tracking_token.go, events.go
 ├── schedule/              deadline.go, readiness.go, alerts.go
 ├── production/            job.go, stage.go, capacity.go, assignment.go
+├── charge/                account.go, charge.go, fee.go, card_cost.go (online payments through Asaas; ADR 0039)
 └── portal/                storefront.go, template.go, palette.go, sections.go, info.go, pix.go, photo_key.go,
                            presentation.go, hero.go
                            (the slug and its reserved words stay in tenancy/slug.go; ADR 0033)
@@ -747,7 +748,7 @@ Build security and tenancy first. Each milestone ends with all tests green in CI
 
 All four below were answered on 2026-11-26 in ADR 0023: payments recorded by hand, a Vite SPA with server-set meta tags, subdomains only, and preset workflows only. They stay listed for history.
 
-- Payments: record deposits and balances manually first, or integrate PIX from milestone 4?
+- Payments: record deposits and balances manually first, or integrate PIX from milestone 4? *Revisited on 2026-12-02 by ADR 0039: online payments through Asaas subaccounts with the 1% Taxa do Encomendo, and an optional sinal (milestone 10). Recording by hand stays for cash and other payments.*
 - Store page SEO: is a Vite SPA enough, or does the store page need server rendering?
 - Custom domains per tenant (`loja.cliente.com.br`) in v1, or only `{slug}.encomendo.com.br`?
 - Status workflows: presets only in v1, or may a store later rename statuses or build its own list? Confirm the preset wording with real shops.
