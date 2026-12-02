@@ -14,10 +14,13 @@ import { RouterLink } from 'vue-router'
 import type { SuggestedWorkflow } from '../form'
 import ConfirmDialog from './ConfirmDialog.vue'
 
-defineProps<{
+const props = defineProps<{
   templates: readonly Template[]
   /** currentKey is the key of the template in use. */
   currentKey: string
+  /** styleKey and styleName are the page style saved ("" and "Padrão" for none). */
+  styleKey: string
+  styleName: string
   busy: boolean
   suggested: SuggestedWorkflow | null
   /** canSettings shows the link to Configurações, which only the owner opens. */
@@ -43,6 +46,20 @@ const question = computed(() => {
   const names = fits === null ? `${items} e ${assembly}` : `${items}, ${fits} e ${assembly}`
   const created = fits === null ? 'As categorias que faltam são criadas' : `As categorias e o campo ${fits} que faltam são criados`
   return `As palavras da loja passam a ser ${names}. ${created}; nada é apagado.`
+})
+
+/**
+ * styleReset is the sentence added when the new Modelo has no such style
+ * (docs/product/design-document.md, "Modelo"): the page goes back to Padrão
+ * and the server keeps the hero. Padrão belongs to every Modelo, so it never
+ * asks.
+ */
+const styleReset = computed(() => {
+  const template = asking.value
+  if (template === null || props.styleKey === '') return ''
+  if ((template.presentations ?? []).some((style) => style.key === props.styleKey)) return ''
+  const owner = props.templates.find((candidate) => candidate.key === props.currentKey)
+  return `O estilo ${props.styleName} é só do modelo ${owner?.name ?? props.currentKey}; a página volta ao Padrão.`
 })
 
 function confirm(): void {
@@ -107,6 +124,7 @@ function confirm(): void {
       @close="asking = null"
     >
       {{ question }}
+      {{ styleReset }}
     </ConfirmDialog>
   </section>
 </template>

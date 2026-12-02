@@ -18,7 +18,7 @@ var ErrNotPublished = fmt.Errorf("storefront: the store page is not published: %
 
 // PageView is the page's settings and "Falar com a loja": the wa.me link to
 // the store's WhatsApp, empty when the store has no number. An unpublished
-// page has no sections, filter or information.
+// page has no sections, filter, information or hero.
 type PageView struct {
 	apportal.PageFacts
 	WhatsAppURL string

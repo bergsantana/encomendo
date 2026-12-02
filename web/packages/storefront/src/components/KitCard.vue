@@ -3,7 +3,10 @@
  * KitCard is one kit of "Kits prontos": photo, name, price, how many items,
  * the days it takes and, when the kit costs less than its items, the saving.
  * It shows the kit's days as one number: the store's assembly days and safety
- * margin are never split out for a client (ADR 0027).
+ * margin are never split out for a client (ADR 0027). `variant` only arranges
+ * it: 'tile' (the default) puts the photo on top; 'row' (Esportiva) does the
+ * same until a phone-wide `store` container, where the photo shrinks to a
+ * 72 px thumbnail beside the text, or is left out when the kit has none.
  */
 import type { StoreKit, StoreWords } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
@@ -11,10 +14,14 @@ import { computed } from 'vue'
 
 import { countWords, formatDays, formatMoney, safeUrl } from '../format'
 
-const props = defineProps<{
-  kit: StoreKit
-  words: StoreWords
-}>()
+const props = withDefaults(
+  defineProps<{
+    kit: StoreKit
+    words: StoreWords
+    variant?: 'tile' | 'row'
+  }>(),
+  { variant: 'tile' },
+)
 
 defineEmits<{ open: [kitId: string] }>()
 
@@ -23,7 +30,10 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
 </script>
 
 <template>
-  <article class="kit-card">
+  <article
+    class="kit-card"
+    :class="`kit-card--${variant}`"
+  >
     <img
       v-if="photo"
       class="kit-card__photo"
@@ -99,5 +109,28 @@ const itemCount = computed(() => props.kit.items.reduce((sum, item) => sum + ite
 }
 .kit-card__body :deep(.enc-button) {
   margin-top: 8px;
+}
+@container store (max-width: 640px) {
+  .kit-card--row {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 12px;
+    padding: 12px;
+  }
+  .kit-card--row:not(:has(.kit-card__photo)) {
+    grid-template-columns: 1fr;
+  }
+  .kit-card--row .kit-card__photo {
+    width: 72px;
+    height: 72px;
+    aspect-ratio: auto;
+    border-radius: var(--enc-radius-card);
+  }
+  .kit-card--row .kit-card__body {
+    padding: 0;
+  }
+  .kit-card--row .kit-card__price {
+    font-size: 18px;
+  }
 }
 </style>

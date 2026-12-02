@@ -37,7 +37,7 @@ Each business gets its own page at a subdomain of encomendo.com.br, built from a
 - Follow the order: delivery forecast, steps, items in plain words, payment summary and a WhatsApp button.
 - Optionally log in to see all their orders from every Encomendo store.
 
-Owners customize the page with a logo, a brand color, a cover photo and sections switched on or off. Status colors, contrast and layout stay fixed so every store page stays readable and there is one front end to support.
+Owners customize the page with a logo, a brand color, a cover photo (with its title, text, button and framing) and sections switched on or off. Some templates, such as Motos, also offer a few page styles, each a layout the product controls. Every style shares the same ordering, price and tracking, and status colors and contrast stay fixed, so every store page stays readable and there is one commerce implementation to support (ADR 0036).
 
 ## 4. Order flow
 

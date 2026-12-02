@@ -1,0 +1,21 @@
+/*
+ * Clássica (motos_cruiser_2, ADR 0036): the owner's colour on the header,
+ * an ivory ground, Libre Baskerville upright for the page's headings. Body,
+ * prices and controls stay IBM Plex with tabular money. Every rule sits under
+ * the style's own frame, so nothing reaches the admin or the `conta` host.
+ * The colours are set by the frame from roles.ts; this file holds type only.
+ */
+.enc-store[data-presentation='motos_cruiser_2'] {
+  --store-display-font: 'Libre Baskerville', Georgia, 'Times New Roman', serif;
+  --store-display-style: normal;
+  --store-heading-case: none;
+}
+
+/* Only the page's own headings take the serif; item and kit names (h3) stay Plex. */
+.enc-store[data-presentation='motos_cruiser_2'] :is(h1, h2) {
+  font-family: var(--store-display-font);
+  font-style: var(--store-display-style);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: var(--store-heading-case);
+}

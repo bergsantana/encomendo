@@ -102,7 +102,10 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Capacidade por semana | `tenant_settings.weekly_capacity`, units started per week; the forecast is `schedule` capacity planning on read (ADR 0032) |
 | Responsável, pegar / largar | job assignment: `identity.PermProductionAssign` (`production:assign`, owner and admin) assigns anyone; `production:write` takes or drops (ADR 0032) |
 | Página da loja, Publicar / Tirar do ar | `portal.Storefront` and its `Publish` / `Unpublish`; the store page itself is `storefront` (ADR 0033) |
-| Modelo (da loja), palavras da loja | `portal.Template` (a seeded global row, key in `tenants.niche`) and its `portal.Words` (ADR 0033) |
+| Prévia (da página da loja), Computador / Celular | the preview-first editor of Página da loja: it renders the shared storefront composition with the unsaved form state, and the device controls change its layout, not only its size (ADR 0036) |
+| Modelo (da loja), palavras da loja | `portal.Template` (a seeded global row, key in `tenants.niche`) and its `portal.Words`; a Modelo can be the parent of page styles (ADR 0033, ADR 0036) |
+| Estilo da página; Padrão / Custom / Clássica / Esportiva | `portal.Presentation`, key `storefronts.presentation_key` (`motos_cruiser_1` / `motos_cruiser_2` / `motos_sport`; null = Padrão, the legacy layout), registry `portal.Presentations()` scoped by `Parents` (ADR 0036) |
+| Capa: título, texto, botão, enquadramento da foto | `portal.Hero`: `Title` (60), `Text` (160), `CTA` (`kits` / `build` / `fit`), `Focal` (`portal.FocalPoint`, 0–100 %) (ADR 0036) |
 | Filtro da página | the `catalog.Attribute` the store page asks first ("Qual a sua moto?"), `Storefront` filter (ADR 0033) |
 | Chave PIX, nome de quem recebe | `portal.PixKey`, shown after a store page order; Encomendo never takes the payment (ADR 0033) |
 | Pedido da loja | an order with `order.OriginStore`, placed by `apporder.ForStorefront.Place`; its contact is `order.PlacedContact` (ADR 0033) |

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -305,9 +306,12 @@ func TestList_CostsReachOnlyTheOwner(t *testing.T) {
 	if len(admin.Items) != 1 {
 		t.Fatalf("admin entries = %d, want only the rename: %s", len(admin.Items), jsonOf(t, admin))
 	}
+	// Opaque ids are random hex, so a cost such as "1800" may appear inside one
+	// by chance; the scan reads the page with every id blanked out.
+	adminPage := withoutIDs(jsonOf(t, admin))
 	for _, f := range []string{"cost", "Custo", "1500", "1800", "1700"} {
-		if strings.Contains(jsonOf(t, admin), f) {
-			t.Errorf("admin's page holds %q: %s", f, jsonOf(t, admin))
+		if strings.Contains(adminPage, f) {
+			t.Errorf("admin's page holds %q: %s", f, adminPage)
 		}
 	}
 	// The query itself leaves the cost-only tables out for the admin, so a
@@ -321,6 +325,15 @@ func TestList_CostsReachOnlyTheOwner(t *testing.T) {
 	if first := h.rows.Filters()[0]; len(first.SkipTables) != 0 {
 		t.Errorf("owner's filter skips %v", first.SkipTables)
 	}
+}
+
+// idValues matches every JSON "id" or "...Id" member with its string value.
+var idValues = regexp.MustCompile(`"(id|[a-zA-Z]+Id)":"[^"]*"`)
+
+// withoutIDs blanks the values of the id members of a JSON page, so a scan for
+// a cost or a word cannot match a random id.
+func withoutIDs(page string) string {
+	return idValues.ReplaceAllString(page, `"$1":""`)
 }
 
 func contains(list []string, s string) bool {

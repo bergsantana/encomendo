@@ -1,4 +1,4 @@
-import type { Attribute, StorePreview, Storefront, StoreWords, Template, TemplateApplied } from '@encomendo/api'
+import type { Attribute, StoreHero, StoreHeroRequest, StorePreview, Storefront, StoreWords, Template, TemplateApplied, TemplatePresentation } from '@encomendo/api'
 import { http, HttpResponse } from 'msw'
 
 import { settings } from '../catalogo/testkit'
@@ -15,11 +15,19 @@ export const genericWords: StoreWords = { item: 'item', items: 'Itens', assembly
 export const motoWords: StoreWords = { item: 'peça', items: 'Peças', assembly: 'Instalação', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
 
 export const generico: Template = { key: 'generico', name: 'Genérico', words: genericWords, categories: [] }
+/** motoStyles are the page styles of Motos, in display order, Padrão left out as the server does. */
+export const motoStyles: TemplatePresentation[] = [
+  { key: 'motos_cruiser_1', name: 'Custom' },
+  { key: 'motos_cruiser_2', name: 'Clássica' },
+  { key: 'motos_sport', name: 'Esportiva' },
+]
+
 export const motos: Template = {
   key: 'motos',
   name: 'Motos',
   words: motoWords,
   categories: ['Bancos'],
+  presentations: motoStyles,
   field: { name: 'Moto', values: ['CB 500X'] },
   suggestedWorkflow: { id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c8d02', version: 1, name: 'Pronta entrega', statuses: [] },
 }
@@ -43,6 +51,16 @@ export function page(overrides: Partial<Storefront> = {}): Storefront {
     version: 1,
     ...overrides,
   }
+}
+
+/** motosPage is a Storefront of the Motos template, with a style and a hero, as the server answers one. */
+export function motosPage(overrides: Partial<Storefront> = {}): Storefront {
+  return page({
+    template: { key: 'motos', name: 'Motos' },
+    presentationKey: 'motos_cruiser_2',
+    hero: { title: 'Alta RPM', text: 'Peças para a sua moto', cta: 'kits', focalPoint: { x: 30, y: 60 } },
+    ...overrides,
+  })
 }
 
 const money = (cents: number) => ({ cents, currency: 'BRL' })
@@ -90,6 +108,36 @@ export function serve(backend: Backend = {}) {
   let current = backend.page ?? page()
   const seen: Seen = { writes: [], wordsReads: 0 }
 
+  /** savedHero is the hero a PUT /portal/look saves: text trimmed, blank parts dropped, nothing left is no hero. */
+  function savedHero(hero: StoreHeroRequest | null): StoreHero | undefined {
+    if (hero === null) return undefined
+    const title = hero.title?.trim() ?? ''
+    const text = hero.text?.trim() ?? ''
+    const kept: StoreHero = {
+      ...(title === '' ? {} : { title }),
+      ...(text === '' ? {} : { text }),
+      ...(hero.cta === undefined || hero.cta === '' ? {} : { cta: hero.cta }),
+      ...(hero.focalPoint === undefined ? {} : { focalPoint: hero.focalPoint }),
+    }
+    return Object.keys(kept).length === 0 ? undefined : kept
+  }
+
+  /** look is what a PUT /portal/look changes: the colour always, the style and the hero when the body has them (absent keeps, null or empty clears). */
+  function look(body: Record<string, unknown>): Partial<Storefront> {
+    const change: Partial<Storefront> = { colour: body.colour as Storefront['colour'] }
+    if ('presentationKey' in body) change.presentationKey = body.presentationKey === null || body.presentationKey === '' ? undefined : (body.presentationKey as string)
+    if ('hero' in body) change.hero = savedHero(body.hero as StoreHeroRequest | null)
+    return change
+  }
+
+  /** withoutFocalPoint is the page after a new or removed cover: the server clears the point and keeps the rest of the hero. */
+  function withoutFocalPoint(hero: StoreHero | undefined): StoreHero | undefined {
+    if (hero === undefined) return undefined
+    const rest: StoreHero = { ...hero }
+    delete rest.focalPoint
+    return Object.keys(rest).length === 0 ? undefined : rest
+  }
+
   /** save records a write, bumps the version as the server does, and answers the page. */
   async function save(name: string, request: Request, change: (body: Record<string, unknown>) => Partial<Storefront>) {
     const body = (await request.json()) as Record<string, unknown>
@@ -111,11 +159,19 @@ export function serve(backend: Backend = {}) {
     http.put('*/api/v1/admin/portal/template', async ({ request }) => {
       const body = (await request.clone().json()) as { key: string }
       const chosen = (backend.templates ?? [generico, motos]).find((template) => template.key === body.key) ?? generico
-      const saved = await save('template', request, () => ({ template: { key: chosen.key, name: chosen.name } }))
-      const answer: TemplateApplied = { storefront: saved, ...(chosen.suggestedWorkflow === undefined ? {} : { suggestedWorkflow: chosen.suggestedWorkflow }) }
+      const resets = current.presentationKey !== undefined && !(chosen.presentations ?? []).some((style) => style.key === current.presentationKey)
+      const saved = await save('template', request, () => ({
+        template: { key: chosen.key, name: chosen.name },
+        ...(resets ? { presentationKey: undefined } : {}),
+      }))
+      const answer: TemplateApplied = {
+        storefront: saved,
+        ...(chosen.suggestedWorkflow === undefined ? {} : { suggestedWorkflow: chosen.suggestedWorkflow }),
+        ...(resets ? { presentationReset: true } : {}),
+      }
       return HttpResponse.json(answer)
     }),
-    http.put('*/api/v1/admin/portal/look', async ({ request }) => HttpResponse.json(await save('look', request, (body) => ({ colour: body.colour as Storefront['colour'] })))),
+    http.put('*/api/v1/admin/portal/look', async ({ request }) => HttpResponse.json(await save('look', request, look))),
     http.put('*/api/v1/admin/portal/sections', async ({ request }) =>
       HttpResponse.json(
         await save('sections', request, (body) => ({
@@ -138,7 +194,7 @@ export function serve(backend: Backend = {}) {
     http.put('*/api/v1/admin/portal/photos/:slot', async ({ request, params }) => {
       const slot = String(params.slot) as 'logo' | 'cover'
       const photo = { url: `http://storage.test/photo/${slot}`, expiresAt: '2026-12-01T00:00:00Z' }
-      return HttpResponse.json(await save(`photo:${slot}`, request, (body) => ({ [slot]: body.key === null ? undefined : photo })))
+      return HttpResponse.json(await save(`photo:${slot}`, request, (body) => ({ [slot]: body.key === null ? undefined : photo, ...(slot === 'cover' ? { hero: withoutFocalPoint(current.hero) } : {}) })))
     }),
   ]
   return { handlers, seen, page: () => current }

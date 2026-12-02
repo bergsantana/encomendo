@@ -88,11 +88,27 @@ func (r *Repo) PlantLogoKey(tenant shared.TenantID, key string) {
 	r.rows[tenant] = rec
 }
 
+// PlantPresentation stores key as tenant's raw style past every check, as a
+// style the registry has since retired would sit in the row, for tests of
+// what readers do with it: Get restores it as it is and Presentation reads
+// it as Padrão. Like PlantLogoKey, it needs a row that was saved once.
+func (r *Repo) PlantPresentation(tenant shared.TenantID, key portal.PresentationKey) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec := r.rows[tenant]
+	rec.Tenant, rec.Presentation = tenant, key
+	r.rows[tenant] = rec
+}
+
 // Stored returns the row of tenant, for tests that check what was written.
 func (r *Repo) Stored(tenant shared.TenantID) (portal.StorefrontRecord, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	rec, ok := r.rows[tenant]
+	if rec.Hero.Focal != nil {
+		f := *rec.Hero.Focal // the caller gets its own copy, as Storefront.Hero gives
+		rec.Hero.Focal = &f
+	}
 	return rec, ok
 }
 
@@ -150,6 +166,8 @@ func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 	rec := portal.StorefrontRecord{
 		Tenant: s.Tenant(), Template: s.Template(), Colour: s.Colour(), Sections: s.Sections(),
 		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
+		// The stored key, never the effective one: a retired style survives.
+		Presentation: s.StoredPresentation(), Hero: s.Hero(), // Hero returns its own Focal copy.
 	}
 	rec.LogoKey, _ = s.PhotoKey(portal.SlotLogo)
 	rec.CoverKey, _ = s.PhotoKey(portal.SlotCover)

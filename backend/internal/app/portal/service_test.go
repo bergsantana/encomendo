@@ -377,6 +377,10 @@ func TestSave_InvalidatesPageCache(t *testing.T) {
 			a, err := h.svc.UseTemplate(ctx, appportal.UseTemplateInput{Key: "motos", Version: v})
 			return a.Storefront, err
 		}},
+		{"SaveLook with a style", func(ctx context.Context, v int) (appportal.StorefrontView, error) {
+			style := portal.MotosSport
+			return h.svc.SaveLook(ctx, appportal.LookInput{Colour: portal.Azul, Presentation: &style, Hero: &portal.Hero{Title: "Olá"}, Version: v})
+		}},
 		{"Publish", func(ctx context.Context, v int) (appportal.StorefrontView, error) { return h.svc.Publish(ctx, v) }},
 		{"Unpublish", func(ctx context.Context, v int) (appportal.StorefrontView, error) { return h.svc.Unpublish(ctx, v) }},
 		{"SetPhoto remove", func(ctx context.Context, v int) (appportal.StorefrontView, error) {

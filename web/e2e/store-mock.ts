@@ -97,6 +97,27 @@ export interface StoreMockOptions {
   filter?: boolean
   /** notFound makes the Host name no store. */
   notFound?: boolean
+  /** colour is the page's swatch; azul by default. */
+  colour?: string
+  /** presentationKey is the page's style (ADR 0036); left out, the page is Padrão. */
+  presentationKey?: string
+  /** hero is the page's "Capa", sent only with a style and a published page, as the server does. */
+  hero?: Record<string, unknown>
+  /** cover gives the page a cover photo, served by the mock. */
+  cover?: boolean
+  /** photos gives each item a photo, served by the mock. */
+  photos?: boolean
+}
+
+/** photoSvg is a small generated picture the mock serves for every photo: no real image ships with the specs. */
+function photoSvg(seed: string): string {
+  const hue = [...seed].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 360
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="hsl(${hue} 18% 26%)"/><circle cx="820" cy="430" r="230" fill="hsl(${hue} 22% 52%)"/><rect x="0" y="640" width="1200" height="160" fill="hsl(${hue} 12% 16%)"/></svg>`
+}
+
+/** withPhoto gives an item the mock's photo of its own id. */
+function withPhoto<T extends { id: string }>(item: T, photos: boolean): T {
+  return photos ? { ...item, photos: [{ url: `/api/v1/store/photos/${item.id}` }] } : item
 }
 
 export interface StoreMock {
@@ -119,13 +140,17 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
     const url = new URL(request.url())
     const path = url.pathname.replace('/api/v1/store', '')
     if (options.notFound === true) return json(route, { type: 'about:blank', title: 'Loja não encontrada', status: 404, code: 'store_not_found' }, 404)
+    if (path.startsWith('/photos/')) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: photoSvg(path) })
     if (path === '/page') {
       const published = options.published !== false
       return json(route, {
         published,
         name: 'Alta RPM',
         words,
-        colour: 'azul',
+        colour: options.colour ?? 'azul',
+        ...(options.presentationKey === undefined ? {} : { presentationKey: options.presentationKey }),
+        ...(published && options.presentationKey !== undefined && options.hero !== undefined ? { hero: options.hero } : {}),
+        ...(options.cover === true ? { cover: { url: '/api/v1/store/photos/cover' } } : {}),
         ...(published ? { sections: { kits: true, build: true, tracking: true }, info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] } } : {}),
         ...(options.filter === true
           ? { filter: { attributeId: id(0xf1), name: 'Moto', question: 'Qual a sua moto?', values: [{ id: ids.cg, label: 'CG 160' }, { id: ids.xre, label: 'XRE 300' }] } }
@@ -134,8 +159,16 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
       })
     }
     if (path === '/catalog') {
-      seen.catalogReads.push(url.searchParams.get('fits'))
-      return json(route, { categories: [{ id: id(0xd1), name: 'Retrovisores' }, { id: id(0xd2), name: 'Capas' }], items: [mirror, cape], kits: [kit] })
+      const fits = url.searchParams.get('fits')
+      seen.catalogReads.push(fits)
+      const photos = options.photos === true
+      // The mock narrows the way the page expects: an entry with no "Serve em" values fits everything.
+      const serves = (entry: { fitsValueIds: string[] }) => fits === null || entry.fitsValueIds.length === 0 || entry.fitsValueIds.includes(fits)
+      return json(route, {
+        categories: [{ id: id(0xd1), name: 'Retrovisores' }, { id: id(0xd2), name: 'Capas' }],
+        items: [mirror, cape].filter(serves).map((item) => withPhoto(item, photos)),
+        kits: [kit].filter(serves),
+      })
     }
     if (path.startsWith('/kits/')) return json(route, kit)
     if (path === '/quote') {

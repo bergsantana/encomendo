@@ -3,6 +3,8 @@ package audit
 import (
 	"strings"
 	"testing"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 )
 
 // neverShown are columns no catalogue entry may list (doc.go).
@@ -163,4 +165,27 @@ func TestLooksLikeCost(t *testing.T) {
 			t.Errorf("looksLikeCost(%s) = %v, want %v", column, got, want)
 		}
 	}
+}
+
+func TestCatalogue_StyleNamesComeFromThePortalRegistry(t *testing.T) {
+	t.Parallel()
+	tab, ok := tableNamed("storefronts")
+	if !ok {
+		t.Fatal("storefronts is not in the catalogue")
+	}
+	for _, f := range tab.Fields {
+		if f.Column != "presentation_key" {
+			continue
+		}
+		if f.Null != "Padrão" || len(f.Values) != len(portal.Presentations()) {
+			t.Errorf("presentation_key null %q values %v", f.Null, f.Values)
+		}
+		for _, p := range portal.Presentations() {
+			if f.Values[p.Key.String()] != p.Name {
+				t.Errorf("style %s is %q, want %q", p.Key, f.Values[p.Key.String()], p.Name)
+			}
+		}
+		return
+	}
+	t.Error("storefronts does not list presentation_key")
 }

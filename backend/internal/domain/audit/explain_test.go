@@ -288,3 +288,66 @@ func TestExplain_OnlyTheReadersStore(t *testing.T) {
 		t.Errorf("a viewer with no store got %+v, want nothing", got)
 	}
 }
+
+func TestExplain_StorefrontStyleAndHero(t *testing.T) {
+	t.Parallel()
+	style := row(1, 20, "storefronts", RowUpdate,
+		data(t, "presentation_key", nil, "hero_title", nil, "hero_text", "Antigo", "hero_cta", nil, "cover_focal_x", nil),
+		data(t, "presentation_key", "motos_sport", "hero_title", "Sua moto, do seu jeito", "hero_text", nil, "hero_cta", "fit", "cover_focal_x", 40))
+	got := Explain([]Row{style}, admin)
+	if len(got) != 1 || got[0].Subject.Kind != SubjectStorefront {
+		t.Fatalf("entries = %+v, want one storefront entry", got)
+	}
+	want := map[string][2]string{
+		"presentation_key": {`"Padrão"`, `"Esportiva"`},
+		"hero_title":       {`null`, `"Sua moto, do seu jeito"`},
+		"hero_text":        {`"Antigo"`, `null`},
+		"hero_cta":         {`null`, `"Pergunta da página"`},
+	}
+	labels := map[string]string{
+		"presentation_key": "Estilo da página", "hero_title": "Título da capa", "hero_text": "Texto da capa", "hero_cta": "Botão da capa",
+	}
+	if len(got[0].Changes) != len(want) {
+		t.Fatalf("changes = %v, want the four listed fields (the focal point is not listed)", fields(got[0]))
+	}
+	for _, c := range got[0].Changes {
+		w, ok := want[c.Field]
+		if !ok || string(c.From) != w[0] || string(c.To) != w[1] || c.Label != labels[c.Field] {
+			t.Errorf("%s = %s -> %s label %q, want %v %q", c.Field, c.From, c.To, c.Label, w, labels[c.Field])
+		}
+	}
+}
+
+func TestExplain_StorefrontStyleBackToDefaultAndRetiredKey(t *testing.T) {
+	t.Parallel()
+	back := row(1, 21, "storefronts", RowUpdate, data(t, "presentation_key", "motos_cruiser_1"), data(t, "presentation_key", nil))
+	retired := row(2, 22, "storefronts", RowUpdate, data(t, "presentation_key", "motos_old"), data(t, "presentation_key", "motos_cruiser_2"))
+	got := Explain([]Row{back, retired}, owner)
+	if len(got) != 2 {
+		t.Fatalf("entries = %+v", got)
+	}
+	if c := got[1].Changes[0]; string(c.From) != `"Custom"` || string(c.To) != `"Padrão"` {
+		t.Errorf("back to Padrão = %s -> %s", c.From, c.To)
+	}
+	if c := got[0].Changes[0]; string(c.From) != `"motos_old"` || string(c.To) != `"Clássica"` {
+		t.Errorf("retired key = %s -> %s, want the stored key shown raw", c.From, c.To)
+	}
+}
+
+func TestExplain_StorefrontOnlyHeroButtonChangeAppears(t *testing.T) {
+	t.Parallel()
+	only := row(1, 23, "storefronts", RowUpdate,
+		data(t, "hero_cta", "kits", "colour", "#123456", "cover_focal_x", 10, "cover_focal_y", 10),
+		data(t, "hero_cta", "build", "colour", "#123456", "cover_focal_x", 50, "cover_focal_y", 50))
+	got := Explain([]Row{only}, admin)
+	if len(got) != 1 || len(got[0].Changes) != 1 {
+		t.Fatalf("entries = %+v, want one change", got)
+	}
+	if c := got[0].Changes[0]; c.Field != "hero_cta" || string(c.From) != `"Ver kits prontos"` || string(c.To) != `"Monte o seu"` {
+		t.Errorf("change = %+v", c)
+	}
+	focalOnly := row(2, 24, "storefronts", RowUpdate, data(t, "cover_focal_x", 10), data(t, "cover_focal_x", 50))
+	if got := Explain([]Row{focalOnly}, admin); len(got) != 0 {
+		t.Errorf("entries = %+v, want none: the focal point is not listed", got)
+	}
+}

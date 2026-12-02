@@ -120,7 +120,8 @@ internal/domain/
 │                          transitions.go, tracking_token.go, events.go
 ├── schedule/              deadline.go, readiness.go, alerts.go
 ├── production/            job.go, stage.go, capacity.go, assignment.go
-└── portal/                storefront.go, template.go, palette.go, sections.go, info.go, pix.go, photo_key.go
+└── portal/                storefront.go, template.go, palette.go, sections.go, info.go, pix.go, photo_key.go,
+                           presentation.go, hero.go
                            (the slug and its reserved words stay in tenancy/slug.go; ADR 0033)
 ```
 
@@ -411,7 +412,7 @@ Business users (owners, admins, staff) always log in. Clients may log in, but ne
 - One global account per client, used on every store page and in the client area (`Minhas encomendas`).
 - Orders link to the account at checkout (logged in) or by claiming a tracking link while logged in.
 - The client sees, for each linked order: store name, status, forecast, items in plain words and payment summary — the same client view as tracking.
-- Because the client cookie is shared across `*.encomendo.com.br`, tenants can never add scripts or custom HTML to store pages (the fixed layout in 8.3 guarantees this).
+- Because the client cookie is shared across `*.encomendo.com.br`, tenants can never add scripts or custom HTML to store pages (the code-owned style registry in 8.3 guarantees this).
 - Code requests are rate-limited per IP and per email; account deletion removes the account and unlinks its orders.
 
 ### 5.4 Authorization (RBAC + policy)
@@ -488,6 +489,8 @@ internal/adapter/postgres/migrations/
 │                                   payments, order_status_history, order_messages (staff-only)
 ├── 0014_idempotency.sql            idempotency_keys
 ├── 0015_settings_time_zone.sql     tenant_settings.time_zone
+├── …                               0016 to 0025: see the directory
+├── 0026_store_presentations.sql    storefronts.presentation_key, hero_* and cover_focal_* columns (ADR 0036)
 └── planned, in the order they are expected to land; each takes the next free number and
     carries its own RLS policies (ADR 0014):
     purchasing       supplier_orders, purchase_lines, receipts, receipt_photos
@@ -534,7 +537,7 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `receipts`, `receipt_photos` | Yes | `ok` / `defective` per line; item photo and invoice photo |
 | `production_jobs`, `production_stages` | Yes | One job per in-house item, written on its first write (the queue is read from orders); the store's ordered stage list. The weekly capacity is `tenant_settings.weekly_capacity`, in units, because orders read it and never depend on production (ADR 0032) |
 | `templates` | No | Global niche presets: categories, attributes, default sourcing per category, sample kits, wording, suggested status workflow; read-only to tenants |
-| `storefronts` | Yes | One row per store: palette colour, logo and cover photo keys, sections on/off in `jsonb` (Kits prontos, Monte o seu, Acompanhar pedido), the "Filtro da página" field, store information in `jsonb`, the PIX key and receiver, `published_at`, `version`; the template is `tenants.niche`. Read by the store page; written by staff; `client_read` for Minhas encomendas (ADR 0033, which drops `storefront_sections`) |
+| `storefronts` | Yes | One row per store: palette colour, logo and cover photo keys, sections on/off in `jsonb` (Kits prontos, Monte o seu, Acompanhar pedido), the "Filtro da página" field, store information in `jsonb`, the PIX key and receiver, the page style `presentation_key` (null = Padrão, no SQL allow-list) and the hero (`hero_title`, `hero_text`, `hero_cta`, `cover_focal_x`/`cover_focal_y`, all nullable; ADR 0036), `published_at`, `version`; the template is `tenants.niche`. Read by the store page; written by staff; `client_read` for Minhas encomendas (ADR 0033, which drops `storefront_sections`) |
 | `idempotency_keys` | Yes | `(tenant_id, key)` primary key, a SHA-256 of the user id, method, path and body, the `resource_id` the first call created, `expires_at` (24 hours). Written in the same transaction as the write it guards (ADR 0030); a replay answers the resource as it is now. `tenant_isolation`, not audited |
 | `audit_log`, `outbox_events` | Yes | Written by triggers or in the same transaction; append-only for `encomendo_app`, which never reads the outbox. `audit_log` is read by staff only (a scope with a tenant and no user reads nothing, 0010); `item_costs`, `suppliers`, `supplier_items`, `order_item_sourcing` and `order_messages` stay out of the audit because every role reads it and costs and phones are staff-only |
 
@@ -561,7 +564,7 @@ web/
     │                           composables/ (usePermission, usePagination, useForm), layouts/,
     │                           features/{auth,hoje,pedidos,compras,producao,estoque,catalogo,clientes,
     │                                     financeiro,members,portal,settings}/{views,components,store.ts}
-    └── store/src/              main.ts (tenant from the Host subdomain), one fixed layout,
+    └── store/src/              main.ts (tenant from the Host subdomain), one layout per style,
                                 sections/{KitsProntos,MonteOSeu,AcompanharPedido},
                                 features/{kits,monte-o-seu,checkout,tracking,login,minhas-encomendas}
 ```
@@ -642,11 +645,11 @@ mobile/
 - ViewModels obtained with `koinViewModel()`.
 - Tests: kotlin.test, Turbine and coroutines-test in `commonTest` with fakes from `core:testing`; Ktor `MockEngine` for `core:network`; in-memory Room tests; Compose Multiplatform UI tests for order and receiving screens. Shared tests run on the JVM and Android.
 
-### 8.3 Templates are data, the store page has one layout
+### 8.3 Templates are data, the store page has one layout per style
 
 A template is a niche preset stored as data: categories, item attributes ("Serve em"), default sourcing per category, sample kits, wording (e.g. Peças → Módulos, Montagem → Instalação) and a suggested status workflow. It is configuration, not separate code.
 
-A store page is saved as template id + branding (logo, brand color, cover photo) + sections on/off in `jsonb`. Status colors, contrast and layout stay fixed so every store page stays readable and there is one front end to support. Only the Vue store app renders it; the mobile portal builder previews it in a WebView.
+A store page is saved as template id + page style key + branding (logo, brand color, cover photo with its hero text, button and focal point) + sections on/off in `jsonb`. There is **one controlled layout per style, one shared commerce implementation** (ADR 0036): styles come from a code-owned registry scoped by the template's niche, no key means "Padrão" (the legacy layout), and an unknown or retired key reads as Padrão. Status colors and contrast stay fixed so every store page stays readable. Only the Vue store app renders it; the mobile portal builder previews it in a WebView.
 
 ### 8.4 Parity map
 

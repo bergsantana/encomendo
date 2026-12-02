@@ -24,6 +24,12 @@ declare module 'vue-router' {
     guestOnly?: boolean
     /** hideBottomNav leaves out the phone's bottom navigation bar: the screen has its own sticky bottom bar. */
     hideBottomNav?: boolean
+    /**
+     * wide lifts the page column's 1200 px cap (`--enc-content-max`) to 1680 px
+     * for this screen only: Página da loja holds a rail, a preview and a panel
+     * side by side at 1360 px and up (ADR 0036).
+     */
+    wide?: boolean
   }
 }
 

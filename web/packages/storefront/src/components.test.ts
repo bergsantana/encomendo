@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import AboutStore from './components/AboutStore.vue'
 import CartBar from './components/CartBar.vue'
 import FitsStep from './components/FitsStep.vue'
-import HomeSections from './components/HomeSections.vue'
 import ItemCard from './components/ItemCard.vue'
 import KitCard from './components/KitCard.vue'
 import KitDetail from './components/KitDetail.vue'
@@ -157,6 +156,39 @@ describe('StoreHeader', () => {
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.find('b').exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('<img src=x onerror=alert(1)>')
+  })
+
+  it('keeps the owner\'s band and "Falar com a loja" under it by default', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'azul', whatsappUrl: 'https://wa.me/5592991234567' } })
+
+    expect(wrapper.classes()).toContain('store-header--brand')
+    expect(wrapper.find('.store-header__band a').exists()).toBe(false)
+    expect(wrapper.get('a').text()).toBe('Falar com a loja')
+  })
+
+  it('draws a graphite band with "Falar com a loja" inside it, the words still its name', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'laranja', tone: 'graphite', whatsappUrl: 'https://wa.me/5592991234567' } })
+
+    expect(wrapper.classes()).toContain('store-header--graphite')
+    const talk = wrapper.get('.store-header__band a')
+    expect(talk.text()).toBe('Falar com a loja')
+    expect(talk.attributes('href')).toBe('https://wa.me/5592991234567')
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    expect(wrapper.get('h1').text()).toBe('Alta')
+  })
+
+  it('draws the owner-colour band of a styled page the same way: lined up, with "Falar com a loja" inside it', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'vinho', tone: 'brand', whatsappUrl: 'https://wa.me/5592991234567' } })
+
+    expect(wrapper.classes()).toEqual(expect.arrayContaining(['store-header--brand', 'store-header--styled']))
+    expect(wrapper.get('.store-header__band a').text()).toBe('Falar com a loja')
+    expect(wrapper.findAll('a')).toHaveLength(1)
+  })
+
+  it('leaves Padrão unstyled: no tone, no styled class', () => {
+    const wrapper = mount(StoreHeader, { props: { name: 'Alta', colour: 'vinho' } })
+
+    expect(wrapper.classes()).not.toContain('store-header--styled')
   })
 })
 
@@ -467,6 +499,24 @@ describe('ItemCard', () => {
     expect(wrapper.text()).toContain('Pronto em até 4 dias')
     expect(wrapper.find('img').exists()).toBe(false)
   })
+
+  it('is a list card by default and a tile when asked, with the same words and controls', async () => {
+    expect(mount(ItemCard, { props: { item: item(), quantity: 0 } }).classes()).toContain('item-card--list')
+
+    const tile = mount(ItemCard, { props: { item: item({ photos: [{ url: '/api/v1/store/photos/p1' }] }), quantity: 2, variant: 'tile' } })
+    expect(tile.classes()).toContain('item-card--tile')
+    expect(tile.get('img').attributes('src')).toBe('/api/v1/store/photos/p1')
+    expect(read(tile)).toContain('R$ 450,00')
+    expect(read(tile)).toContain('Pronto em até 4 dias')
+    expect(tile.get('[role="group"]').attributes('aria-label')).toBe('Quantidade de Capacete')
+    await tile.get('button[aria-label="Aumentar Capacete"]').trigger('click')
+    expect(tile.emitted('change')).toEqual([[3]])
+  })
+
+  it('leaves the photo out of a tile with no photo, or with an unsafe one', () => {
+    expect(mount(ItemCard, { props: { item: item({ photos: [] }), quantity: 0, variant: 'tile' } }).find('img').exists()).toBe(false)
+    expect(mount(ItemCard, { props: { item: item({ photos: [{ url: 'javascript:alert(1)' }] }), quantity: 0, variant: 'tile' } }).find('img').exists()).toBe(false)
+  })
 })
 
 describe('CartBar', () => {
@@ -476,6 +526,38 @@ describe('CartBar', () => {
     expect(read(wrapper)).toContain('3 peças · R$ 1.800,00')
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('open')).toHaveLength(1)
+  })
+
+  it('shows the ready date and the sinal hint when the quote has one', () => {
+    const wrapper = mount(CartBar, { props: { count: 3, total: brl(180000), words: motos, readyBy: '2026-12-12' } })
+
+    expect(read(wrapper)).toContain('Pronto até sáb., 12/12/2026')
+    expect(read(wrapper)).toContain('Se o sinal for pago hoje.')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
+  it('shows no date and no hint without a ready date', () => {
+    const text = read(mount(CartBar, { props: { count: 1, total: brl(100), words: motos } }))
+
+    expect(text).not.toContain('Pronto até')
+    expect(text).not.toContain('Se o sinal')
+  })
+
+  it('keeps the last total and date while the quote is recalculated, with the status', () => {
+    const wrapper = mount(CartBar, { props: { count: 3, total: brl(180000), words: motos, readyBy: '2026-12-12', updating: true } })
+    const text = read(wrapper)
+
+    expect(text).toContain('3 peças · R$ 1.800,00')
+    expect(text).toContain('Pronto até sáb., 12/12/2026')
+    expect(wrapper.get('[role="status"]').text()).toBe('Atualizando o total…')
+    expect(text).not.toContain('Se o sinal')
+  })
+
+  it('shows only the status while recalculating with no date yet', () => {
+    const wrapper = mount(CartBar, { props: { count: 1, total: brl(100), words: motos, updating: true } })
+
+    expect(read(wrapper)).not.toContain('Pronto até')
+    expect(wrapper.get('[role="status"]').text()).toBe('Atualizando o total…')
   })
 
   it('uses the generic word and renders nothing for an empty cart', () => {
@@ -705,59 +787,5 @@ describe('AboutStore', () => {
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.find('b').exists()).toBe(false)
     expect(wrapper.get('dd').text()).toBe('<script>alert(1)</script><b>x</b>')
-  })
-})
-
-describe('HomeSections', () => {
-  const on = { kits: true, build: true, tracking: true }
-
-  it('offers the two big choices with the store\'s words, and the tracking box', () => {
-    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
-
-    expect(wrapper.findAll('button').map((button) => read(button))).toEqual([
-      'Kits prontos Escolha um kit montado pela loja.',
-      'Monte o seu Escolha peça por peça.',
-      'Abrir',
-    ])
-    expect(wrapper.get('h2').text()).toBe('Acompanhar pedido')
-    expect(wrapper.get('label').text()).toBe('Tem o link do pedido? Cole aqui.')
-  })
-
-  it('uses Genérico\'s words when that is the store\'s template', () => {
-    const wrapper = mount(HomeSections, { props: { sections: on, words: generic } })
-
-    expect(wrapper.text()).toContain('Escolha item por item.')
-  })
-
-  it('emits the section the client chose', async () => {
-    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
-
-    await wrapper.findAll('button')[1]?.trigger('click')
-
-    expect(wrapper.emitted('choose')).toEqual([['build']])
-  })
-
-  it('shows no choice with one section on, since the page opens it directly', () => {
-    const wrapper = mount(HomeSections, { props: { sections: { kits: true, build: false, tracking: false }, words: motos } })
-
-    expect(wrapper.text()).toBe('')
-  })
-
-  it('hides the tracking box when that section is off, and keeps the choices', () => {
-    const wrapper = mount(HomeSections, { props: { sections: { ...on, tracking: false }, words: motos } })
-
-    expect(wrapper.text()).not.toContain('Acompanhar pedido')
-    expect(wrapper.text()).toContain('Kits prontos')
-  })
-
-  it('emits what was pasted, trimmed, and nothing for an empty box', async () => {
-    const wrapper = mount(HomeSections, { props: { sections: on, words: motos } })
-
-    await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('track')).toBeUndefined()
-
-    await wrapper.get('input').setValue('  https://loja.encomendo.com.br/p/abc  ')
-    await wrapper.get('form').trigger('submit')
-    expect(wrapper.emitted('track')).toEqual([['https://loja.encomendo.com.br/p/abc']])
   })
 })

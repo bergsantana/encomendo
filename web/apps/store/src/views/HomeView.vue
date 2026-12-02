@@ -1,31 +1,49 @@
 <script setup lang="ts">
 /**
- * HomeView is the store page at `/`: the "Serve em" step when the store
- * marks a field, then "Kits prontos" and "Monte o seu" (two big choices when
- * both are on, the one section directly when only one is), the box "Acompanhar
- * pedido" and "Sobre a loja". Nothing here is an internal setting: the page
- * only holds what the API sends a client.
+ * HomeView is the store page at `/`: StoreHome draws the page's style from
+ * the page, the catalog and the cart, and this view acts on what the client
+ * does there (the "Serve em" answer, a kit, an item, a link, a pasted order
+ * link). `?secao=kits` is the kits view beside the two big choices. Nothing
+ * here is an internal setting: the page only holds what the API sends a client.
  */
-import { AboutStore, FitsStep } from '@encomendo/storefront'
-import { BaseButton } from '@encomendo/ui'
+import { OptionsSheet, StoreHome, type HomeCart, type HomeLinks, type HomeTarget } from '@encomendo/storefront'
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
-import MonteOSeuView from '../features/monte-o-seu/views/MonteOSeuView.vue'
-import AcompanharPedido from '../sections/AcompanharPedido.vue'
-import KitsProntos from '../sections/KitsProntos.vue'
+import { useItemPicker } from '../features/monte-o-seu/useItemPicker'
+import { useCartStore } from '../stores/cart'
 import { usePageStore } from '../stores/page'
 
 const page = usePageStore()
+const cart = useCartStore()
 const route = useRoute()
 const router = useRouter()
+const { quantities, readyNow, sheetItem, picks, add, change, choose, addWithOptions, closeSheet } = useItemPicker()
 
-const both = computed(() => page.sections.kits && page.sections.build)
-const showKits = computed(() => page.sections.kits && (!page.sections.build || route.query.secao === 'kits'))
-const showBuild = computed(() => page.sections.build && !page.sections.kits)
+const targets: Record<HomeTarget, RouteLocationRaw> = {
+  kits: { name: 'home', query: { secao: 'kits' } },
+  build: { name: 'monte' },
+  order: { name: 'pedido' },
+}
+/** trackingHost is this store's host: "Acompanhar pedido" opens only its own links. */
+const trackingHost = window.location.host
+
+const links = computed<HomeLinks>(() => ({
+  kits: router.resolve(targets.kits).href,
+  build: router.resolve(targets.build).href,
+  order: router.resolve(targets.order).href,
+}))
+const view = computed(() => (route.query.secao === 'kits' ? 'kits' : 'home'))
+const fits = computed(() => ({ selected: page.fitsValue, answered: page.fitsAnswered, nothingForSelected: page.nothingForFits }))
+const catalogState = computed(() => ({ loading: page.catalogLoading, error: page.error }))
+const homeCart = computed<HomeCart>(() => ({ quantities: quantities.value, readyNow: readyNow.value, quote: cart.quote, quoting: cart.quoting, count: cart.count }))
 
 function openKit(kitId: string): void {
   void router.push({ name: 'kit', params: { id: kitId } })
+}
+
+function navigate(target: HomeTarget): void {
+  void router.push(targets[target])
 }
 
 function openTracking(token: string): void {
@@ -35,111 +53,33 @@ function openTracking(token: string): void {
 </script>
 
 <template>
-  <div class="home">
-    <FitsStep
-      v-if="page.filter"
-      :filter="page.filter"
-      :selected="page.fitsValue"
-      :compact="page.fitsValue !== null"
-      :nothing-for-selected="page.nothingForFits"
-      @select="page.chooseFits"
+  <div>
+    <StoreHome
+      v-if="page.page"
+      :page="page.page"
+      :catalog="page.catalog"
+      :catalog-state="catalogState"
+      :fits="fits"
+      :view="view"
+      :cart="homeCart"
+      :links="links"
+      :tracking-host="trackingHost"
+      @select-fits="page.chooseFits"
+      @open-kit="openKit"
+      @add="add"
+      @change="change"
+      @navigate="navigate"
+      @track="openTracking"
+      @retry-catalog="page.loadCatalog()"
     />
-
-    <template v-if="!page.needsFits">
-      <p
-        v-if="page.catalogLoading && page.catalog === null"
-        role="status"
-      >
-        Carregando a loja…
-      </p>
-      <div
-        v-else-if="page.error"
-        role="alert"
-      >
-        <p>{{ page.error }}</p>
-        <BaseButton @click="page.loadCatalog()">
-          Tentar de novo
-        </BaseButton>
-      </div>
-      <template v-else-if="page.catalog">
-        <ul
-          v-if="both"
-          class="home__choices"
-        >
-          <li>
-            <RouterLink
-              class="home__choice"
-              :to="{ name: 'home', query: { secao: 'kits' } }"
-            >
-              <strong>Kits prontos</strong>
-              <span>Escolha um kit montado pela loja.</span>
-            </RouterLink>
-          </li>
-          <li>
-            <RouterLink
-              class="home__choice"
-              :to="{ name: 'monte' }"
-            >
-              <strong>Monte o seu</strong>
-              <span>Escolha {{ page.words.item }} por {{ page.words.item }}.</span>
-            </RouterLink>
-          </li>
-        </ul>
-        <KitsProntos
-          v-if="showKits"
-          :kits="page.catalog.kits"
-          :words="page.words"
-          :fits-label="page.fitsLabel"
-          @open="openKit"
-        />
-        <MonteOSeuView v-if="showBuild" />
-      </template>
-    </template>
-
-    <AcompanharPedido
-      v-if="page.sections.tracking"
-      @open="openTracking"
+    <!-- The sheet is fixed to the viewport, so it stays outside StoreHome's size container (docs/plans/store-styles-phases-3-4.md). -->
+    <OptionsSheet
+      v-if="sheetItem"
+      :item="sheetItem"
+      :picks="picks"
+      @choose="choose"
+      @add="addWithOptions"
+      @close="closeSheet"
     />
-    <div id="sobre">
-      <AboutStore
-        v-if="page.page?.info"
-        :info="page.page.info"
-      />
-    </div>
   </div>
 </template>
-
-<style scoped>
-.home {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-.home__choices {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.home__choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 72px;
-  padding: 16px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
-  color: var(--enc-ink);
-  text-decoration: none;
-}
-.home__choice span {
-  color: var(--enc-ink-secondary);
-}
-@media (min-width: 641px) {
-  .home__choices {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-</style>

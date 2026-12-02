@@ -37,6 +37,16 @@ export const paletteHex: Record<PaletteColour, string> = {
   indigo: '#353C8F',
 }
 
+/**
+ * paletteHexFor is the hex of a swatch the server named, as a string: a key
+ * that is not one of the ten own entries (a prototype name such as
+ * `constructor`, or a swatch this build does not know) reads as graphite,
+ * never as something off the table's prototype chain.
+ */
+export function paletteHexFor(colour: string): string {
+  return Object.hasOwn(paletteHex, colour) ? paletteHex[colour as PaletteColour] : paletteHex.grafite
+}
+
 /** paletteNames are the swatch names the builder shows ("Aparência"). */
 export const paletteNames: Record<PaletteColour, string> = {
   grafite: 'Grafite',
@@ -57,7 +67,7 @@ export const paletteNames: Record<PaletteColour, string> = {
  * `--enc-brand` for the header band. Graphite does actions everywhere else.
  */
 export function brandStyle(colour: PaletteColour): Record<string, string> {
-  return { '--enc-primary': paletteHex[colour], '--enc-brand': paletteHex[colour] }
+  return { '--enc-primary': paletteHexFor(colour), '--enc-brand': paletteHexFor(colour) }
 }
 
 /** contrastWithWhite is the WCAG contrast ratio of white text on `hex`, from 1 to 21. */

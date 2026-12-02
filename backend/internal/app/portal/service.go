@@ -147,6 +147,8 @@ func (s *Service) view(ctx context.Context, sf *portal.Storefront, version int) 
 		Info: sf.Info(), Slug: facts.Slug, Version: version,
 	}
 	v.Filter, _ = sf.Filter()
+	v.Presentation, _ = sf.Presentation()
+	v.Hero = sf.Hero()
 	if p := sf.Pix(); !p.Zero() {
 		v.Pix = &p
 	}
@@ -208,11 +210,25 @@ func (s *Service) Storefront(ctx context.Context) (StorefrontView, error) {
 	return out, err
 }
 
-// SaveLook sets the brand colour. It returns the ValidationError of an
-// unknown colour and shared.ErrVersionConflict.
+// SaveLook sets the brand colour and, when the input carries them, the page
+// style and the hero: nil keeps the stored value, a pointer to the empty key
+// or to the zero Hero clears it. It returns one ValidationError that lists
+// every invalid field ("colour", "presentationKey", "hero.title" and the
+// other hero fields), and shared.ErrVersionConflict.
+//
+// Product rule: choosing a style is a visual change only (ADR 0036). It
+// never goes through UseTemplate, so it touches no catalog data, niche or
+// workflow, and it publishes no event: the audit trigger records the change.
 func (s *Service) SaveLook(ctx context.Context, in LookInput) (StorefrontView, error) {
 	return s.change(ctx, in.Version, func(_ context.Context, sf *portal.Storefront) error {
-		return sf.SetLook(in.Colour)
+		errs := []error{sf.SetLook(in.Colour)}
+		if in.Presentation != nil {
+			errs = append(errs, sf.SetPresentation(*in.Presentation))
+		}
+		if in.Hero != nil {
+			errs = append(errs, sf.SetHero(*in.Hero))
+		}
+		return shared.MergeValidation(errs...)
 	})
 }
 

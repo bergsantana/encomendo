@@ -12,6 +12,8 @@ const ana = { id: id(0x9e), name: 'Ana Souza', email: 'ana@altarpm.com.br' }
 
 const genericWords = { item: 'item', items: 'Itens', assembly: 'Montagem', fits: null, fitsQuestion: null }
 const motoWords = { item: 'peça', items: 'Peças', assembly: 'Instalação', fits: 'Moto', fitsQuestion: 'Qual a sua moto?' }
+const coverUrl = 'https://photos.e2e.test/cover.svg'
+const coverSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400"><rect width="1200" height="400" fill="#556"/><circle cx="600" cy="200" r="90" fill="#aab"/></svg>'
 const money = (cents: number) => ({ cents, currency: 'BRL' })
 
 interface PageState {
@@ -20,6 +22,9 @@ interface PageState {
   sections: { kits: boolean; build: boolean; tracking: boolean }
   info: { description?: string; hours?: string; pickupAddress?: string; extra: { title: string; text: string }[] }
   pix?: { kind: string; key: string; receiver?: string }
+  presentationKey?: string
+  hero?: Record<string, unknown>
+  cover?: { id: string; url: string; expiresAt: string; position: number }
   published: boolean
   address: string
   version: number
@@ -29,6 +34,8 @@ interface PageState {
 export interface Mock {
   page: PageState
   writes: { name: string; body: Record<string, unknown> }[]
+  /** conflict makes the next save answer `version_conflict`, as when someone else saved first; it clears itself. */
+  conflict: boolean
 }
 
 const problem = (route: Route, status: number, code: string, title: string, extra: Record<string, unknown> = {}) =>
@@ -38,6 +45,10 @@ const problem = (route: Route, status: number, code: string, title: string, extr
 export interface Options {
   /** nothingPublished makes "Publicar" answer `nothing_published`. */
   nothingPublished?: boolean
+  /** motos starts the page on the Motos template, which has styles, with this one saved (empty for Padrão). */
+  motos?: string
+  /** cover gives the page a cover photo (an inline image), so the framing control and the hero photo show. */
+  cover?: boolean
 }
 
 /**
@@ -48,15 +59,18 @@ export interface Options {
 export async function mockPortal(page: Page, options: Options = {}): Promise<Mock> {
   const mock: Mock = {
     page: {
-      template: { key: 'generico', name: 'Genérico' },
+      template: options.motos === undefined ? { key: 'generico', name: 'Genérico' } : { key: 'motos', name: 'Motos' },
+      ...(options.motos ? { presentationKey: options.motos } : {}),
       colour: 'grafite',
       sections: { kits: true, build: true, tracking: true },
       info: { extra: [] },
+      ...(options.cover === true ? { cover: { id: id(0x701), url: coverUrl, expiresAt: '2030-01-01T00:00:00Z', position: 0 } } : {}),
       published: false,
       address: 'https://altarpm.encomendo.com.br',
       version: 1,
     },
     writes: [],
+    conflict: false,
   }
   const session = {
     accessToken: 'e2e-access',
@@ -68,12 +82,16 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     permissions: ['order:read', 'catalog:read', 'portal:write', 'settings:read', 'settings:write'],
     memberships: [{ tenant: store, role: 'owner', status: 'active' }],
   }
-  const templates = [
+  const templates: { key: string; name: string; words: unknown; categories: string[]; presentations?: { key: string; name: string }[]; field?: unknown }[] = [
     { key: 'generico', name: 'Genérico', words: genericWords, categories: [] },
-    { key: 'motos', name: 'Motos', words: motoWords, categories: ['Bancos'], field: { name: 'Moto', values: ['CB 500X'] } },
+    { key: 'motos', name: 'Motos', words: motoWords, categories: ['Bancos'], presentations: [
+        { key: 'motos_cruiser_1', name: 'Custom' },
+        { key: 'motos_cruiser_2', name: 'Clássica' },
+        { key: 'motos_sport', name: 'Esportiva' },
+      ], field: { name: 'Moto', values: ['CB 500X'] } },
   ]
   const preview = () => ({
-    page: { published: mock.page.published, name: 'Alta RPM', words: genericWords, colour: mock.page.colour },
+    page: { published: mock.page.published, name: 'Alta RPM', words: mock.page.template.key === 'motos' ? motoWords : genericWords, colour: mock.page.colour },
     catalog: {
       categories: [],
       items: [{ id: id(0x501), name: 'Guidão baixo com um nome bem comprido de proposito', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [] }],
@@ -81,6 +99,7 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     },
   })
 
+  await page.route(coverUrl, (route) => route.fulfill({ contentType: 'image/svg+xml', body: coverSvg }))
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: session }))
   await page.route('**/api/v1/admin/**', async (route) => {
     const request = route.request()
@@ -89,6 +108,10 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     const body = request.postData() === null ? {} : (JSON.parse(request.postData() ?? '{}') as Record<string, unknown>)
     /** save records a write and answers the page with the version moved on. */
     const save = (name: string, change: Partial<PageState>) => {
+      if (mock.conflict) {
+        mock.conflict = false
+        return problem(route, 409, 'version_conflict', 'A página mudou')
+      }
       mock.writes.push({ name, body })
       Object.assign(mock.page, change, { version: mock.page.version + 1 })
       return route.fulfill({ json: mock.page })
@@ -119,10 +142,17 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     if (path === '/portal/template') {
       const chosen = templates.find((template) => template.key === body.key) ?? templates[0]
       mock.writes.push({ name: 'template', body })
+      // A style the new Modelo lacks goes back to Padrão on the server; the hero stays.
+      const resets = mock.page.presentationKey !== undefined && !(chosen?.presentations ?? []).some((style) => style.key === mock.page.presentationKey)
       Object.assign(mock.page, { template: { key: chosen?.key ?? 'generico', name: chosen?.name ?? 'Genérico' }, version: mock.page.version + 1 })
-      return route.fulfill({ json: { storefront: mock.page } })
+      if (resets) delete mock.page.presentationKey
+      return route.fulfill({ json: { storefront: mock.page, ...(resets ? { presentationReset: true } : {}) } })
     }
-    if (path === '/portal/look') return save('look', { colour: String(body.colour) })
+    if (path === '/portal/look') {
+      const key = body.presentationKey
+      const style = key === undefined ? {} : { presentationKey: key === null || key === '' ? undefined : String(key) }
+      return save('look', { colour: String(body.colour), ...style, ...(body.hero === undefined ? {} : { hero: (body.hero as Record<string, unknown> | null) ?? undefined }) })
+    }
     if (path === '/portal/sections') return save('sections', { sections: body.sections as PageState['sections'] })
     if (path === '/portal/info') return save('info', { info: body.info as PageState['info'] })
     if (path === '/portal/pix') {

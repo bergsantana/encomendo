@@ -45,8 +45,18 @@ func (s *Service) templateView(ctx context.Context, t portal.Template) (Template
 	}
 	return TemplateView{
 		Key: t.Key, Name: t.Name, Words: t.Words, Categories: append([]string{}, t.Categories...),
-		Field: t.Field, SuggestedWorkflow: suggested,
+		Field: t.Field, SuggestedWorkflow: suggested, Presentations: presentationViews(t.Key),
 	}, nil
+}
+
+// presentationViews lists the styles of template key, without Padrão.
+func presentationViews(key portal.TemplateKey) []PresentationView {
+	styles := portal.PresentationsOf(key)
+	out := make([]PresentationView, 0, len(styles))
+	for _, p := range styles {
+		out = append(out, PresentationView{Key: p.Key, Name: p.Name})
+	}
+	return out
 }
 
 // suggestion looks up the preset a template suggests; nil for none. A preset
@@ -85,6 +95,10 @@ func workflowView(w workflow.Workflow) *WorkflowRefView {
 // only suggested: SuggestedWorkflow is set when the template's preset is not
 // the one new orders already take.
 //
+// A change of niche that the style does not fit resets the page to Padrão in
+// the same version bump, and the answer says so (PresentationReset); the hero
+// is kept (ADR 0036).
+//
 // It also stores the template key as the store's niche, through tenancy
 // (owner or admin). It returns portal.ErrTemplateNotFound and
 // shared.ErrVersionConflict. A failure in any step undoes the others: the
@@ -92,14 +106,18 @@ func workflowView(w workflow.Workflow) *WorkflowRefView {
 func (s *Service) UseTemplate(ctx context.Context, in UseTemplateInput) (TemplateApplied, error) {
 	var suggested *WorkflowRefView
 	var current WorkflowRef
+	var reset bool
 	view, err := s.change(ctx, in.Version, func(ctx context.Context, sf *portal.Storefront) error {
 		t, err := s.repo.Template(ctx, in.Key)
 		if err != nil {
 			return fmt.Errorf("read template %s: %w", in.Key, err)
 		}
+		before, _ := sf.Presentation()
 		if err := sf.UseTemplate(t); err != nil {
 			return err
 		}
+		after, _ := sf.Presentation()
+		reset = before != "" && after == ""
 		if err := s.tenancy.SetNiche(ctx, t.Key); err != nil {
 			return fmt.Errorf("set niche: %w", err)
 		}
@@ -113,7 +131,7 @@ func (s *Service) UseTemplate(ctx context.Context, in UseTemplateInput) (Templat
 		return TemplateApplied{}, err
 	}
 	s.invalidateCatalog(ctx)
-	return TemplateApplied{Storefront: view, SuggestedWorkflow: suggested, CurrentWorkflow: current}, nil
+	return TemplateApplied{Storefront: view, SuggestedWorkflow: suggested, CurrentWorkflow: current, PresentationReset: reset}, nil
 }
 
 // seedCatalog adds the template's missing categories and field, and makes

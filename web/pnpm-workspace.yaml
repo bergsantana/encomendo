@@ -5,9 +5,12 @@ packages:
 # One version per dependency for the whole workspace. Packages refer to these
 # with "catalog:" so upgrades happen in one place.
 catalog:
+  "@fontsource/barlow-condensed": ^5.3.0
   "@fontsource/ibm-plex-mono": ^5.3.0
   "@fontsource/ibm-plex-sans": ^5.3.0
   "@fontsource/ibm-plex-sans-condensed": ^5.3.0
+  "@fontsource/libre-baskerville": ^5.3.0
+  "@fontsource/saira-condensed": ^5.3.0
   "@tabler/icons-vue": ^3.53.0
   pinia: ^4.1.0
   vue: ^3.5.46

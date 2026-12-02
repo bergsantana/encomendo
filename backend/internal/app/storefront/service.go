@@ -46,8 +46,9 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 }
 
 // facts reads the page's settings. An unpublished page carries only its
-// name, words, colour, photos and WhatsApp number: the sections, filter and
-// information are dropped here too, whatever the port returned.
+// name, words, colour, photos, WhatsApp number and style: the sections,
+// filter, information and hero are dropped here too, whatever the port
+// returned.
 func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
 	// Every store page use case starts here or calls RequireStore itself: a
 	// staff or platform scope never reads the store page, even though its data
@@ -60,7 +61,7 @@ func (s *Service) facts(ctx context.Context) (apportal.PageFacts, error) {
 		return apportal.PageFacts{}, fmt.Errorf("read store page: %w", err)
 	}
 	if !facts.Published {
-		facts.Sections, facts.Filter, facts.Info = nil, nil, nil
+		facts.Sections, facts.Filter, facts.Info, facts.Hero = nil, nil, nil, nil
 	}
 	return facts, nil
 }

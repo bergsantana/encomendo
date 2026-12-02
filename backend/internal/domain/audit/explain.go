@@ -246,6 +246,9 @@ func sameJSON(a, b json.RawMessage) bool {
 // never leaves this package.
 func render(f Field, raw json.RawMessage) (json.RawMessage, bool) {
 	if isNull(raw) {
+		if f.Null != "" {
+			return marshal(f.Null)
+		}
 		return jsonNull, true
 	}
 	var v any

@@ -71,7 +71,7 @@ test.describe('Página da loja at phone size, against the real stack', () => {
     const ask = await expectSheetFits(page, 'Publicar a página da loja?', ['Publicar', 'Voltar'])
     await ask.getByRole('button', { name: 'Publicar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Página publicada.' })).toBeVisible()
-    await expect(page.getByText('Publicada', { exact: true })).toBeVisible()
+    await expect(page.getByText('No ar', { exact: true })).toBeVisible()
 
     // The store host answers, on the same phone.
     await page.goto(storeOrigin(owner.slug))

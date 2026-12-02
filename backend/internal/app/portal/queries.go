@@ -41,14 +41,18 @@ func tenantOf(ctx context.Context) (shared.TenantID, error) {
 // the settings are read from the repositories. The filter's name and values
 // are read from the catalog on every call, not cached with the page, so a
 // new value shows as soon as the catalog's own cache is dropped; a filter
-// whose field was deleted is left out. An unpublished page carries only what
-// "Loja em preparação" shows.
+// whose field was deleted is left out, and so is a hero button whose target
+// the page no longer offers. An unpublished page carries only what "Loja em
+// preparação" shows, with its style and no hero.
 func (s *Service) Page(ctx context.Context) (PageFacts, error) {
 	facts, err := s.cachedPage(ctx)
 	if err != nil {
 		return PageFacts{}, err
 	}
-	return s.withFilterField(ctx, facts)
+	if facts, err = s.withFilterField(ctx, facts); err != nil {
+		return PageFacts{}, err
+	}
+	return withAvailableCTA(facts), nil
 }
 
 // cachedPage is the page's settings through the cache, without the filter's
@@ -105,6 +109,10 @@ func pageFacts(sf *portal.Storefront, t portal.Template, store StoreFacts) PageF
 		Published: sf.Published(), Name: store.Name, Words: t.Words, Colour: sf.Colour(),
 		Logo: photoID(sf, portal.SlotLogo), Cover: photoID(sf, portal.SlotCover), WhatsAppPhone: store.WhatsAppPhone,
 	}
+	// A key the registry no longer has, or that no longer fits the niche,
+	// reads as Padrão (ADR 0036, reading is lenient).
+	key, styled := sf.Presentation()
+	f.PresentationKey = key
 	if !f.Published {
 		return f
 	}
@@ -113,7 +121,48 @@ func pageFacts(sf *portal.Storefront, t portal.Template, store StoreFacts) PageF
 	if id, ok := sf.Filter(); ok {
 		f.Filter = &PageFilter{AttributeID: id, Question: t.Words.FitsQuestion}
 	}
+	if styled {
+		f.Hero = pageHero(sf.Hero())
+	}
 	return f
+}
+
+// pageHero is the stored hero as the page facts carry it.
+func pageHero(h portal.Hero) *PageHero {
+	out := &PageHero{Title: h.Title, Text: h.Text, CTA: h.CTA}
+	if h.Focal != nil {
+		out.Focal = &FocalPointView{X: h.Focal.X, Y: h.Focal.Y}
+	}
+	return out
+}
+
+// withAvailableCTA drops the hero button when its target is not on the page:
+// kits and build need their section on, fit needs a filter that exists. The
+// cached facts can be up to 5 minutes old, so a button must never point at a
+// target the page has since lost (ADR 0036, What the public page carries).
+func withAvailableCTA(facts PageFacts) PageFacts {
+	if facts.Hero == nil || facts.Hero.CTA == "" || ctaAvailable(facts) {
+		return facts
+	}
+	hero := *facts.Hero // the cached copy is shared; never change it in place
+	hero.CTA = ""
+	facts.Hero = &hero
+	return facts
+}
+
+func ctaAvailable(facts PageFacts) bool {
+	if facts.Sections == nil {
+		return false
+	}
+	switch facts.Hero.CTA {
+	case portal.CTAKits:
+		return facts.Sections.Kits
+	case portal.CTABuild:
+		return facts.Sections.Build
+	case portal.CTAFit:
+		return facts.Filter != nil
+	}
+	return false
 }
 
 // photoID returns the id of the photo in slot, nil for none. A stored key

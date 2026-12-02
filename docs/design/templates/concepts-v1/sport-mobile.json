@@ -1,0 +1,20 @@
+{
+  "generator": "built-in image_gen",
+  "approved": true,
+  "approvedOn": "2026-12-02",
+  "style": "Esportivas",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "nativeDimensions": {
+    "width": 852,
+    "height": 1846
+  },
+  "prompt": "Use case: ui-mockup. Create ONE extremely polished, realistic flat ecommerce website UI concept, full bleed, straight-on browser content only, no perspective, no device bezel, no browser chrome, no surrounding artboard, no collage and no presentation captions. This is a Brazilian motorcycle parts storefront with the supplied illustrative store name IRON ROAD, not the Encomendo admin editor. The UI must be a usable designed storefront, not a motorcycle poster. User-visible text is Brazilian Portuguese. A small unobtrusive 'Demonstração' text identifies fixture data. Common commerce: real-looking photoreal motorcycle/product imagery; readable upright sans-serif utility text around 16 CSS px; tabular money; thin outlined consistent icons; practical whitespace and alignment. Every product clearly displays price and 'Pronto em até 12 dias'. Show a selected bike control with an edit affordance and 'Ver tudo'. Show both 'Kits prontos' and 'Monte o seu' as distinct purchase paths. Preserve one selected cart item, the first exhaust, total 'R$ 1.490,00', 'Sinal para confirmar R$ 447,00', date 'Pronto até 18/12/2026', and 'Se o sinal for pago hoje.' A primary 'Ver pedido' action opens the order. Catalog fixtures are 'Escapamento' at 'R$ 1.490,00', 'Banco' at 'R$ 890,00', 'Manoplas' at 'R$ 290,00'. No instalments, reviews, stars, favourites, best-seller claims, trust-claim strips, sourcing badges, 'Em estoque', manufacturer logos, giant decorative geometry, tiny unreadable controls, fake shipping promises, gradients on buttons or text, or huge repeated promotional blocks. No internal suppliers, costs or margins. Reference images are VISUAL REFERENCES ONLY: do not reproduce their whole composite pages, bad UI, sourcing badges or unsupported claims. Use high craft typography and crisp accurate Portuguese.\n\nMobile one viewport EXACT logical390 x844px portrait ratio390:844, may render2x780x1688 with same ratio. Full-bleed website screenshot, no bezel/OS chrome. Use reference8.png SPORT direction with black header, white/cool grey catalog, deep racing red #B91C1C action, short condensed assertive headings and crisp upright16px sans utility. This is a compact task-first sport-bike storefront, structurally distinct from both cruiser concepts. REGION ORDER:64px header IRON ROAD, menu/search and cart1, subtle 'Demonstração'. A short125px performance photo banner of a modern sport motorcycle in a pit garage, white/red/blue bodywork without logos, with concise legible 'PERFORMANCE PARA SUA MOTO.' heading. Immediately a prominent100px light fit finder labelled 'Qual a sua moto?' with ONE large48px select showing 'Esportiva 600', 'Alterar' and 'Ver tudo'. Next a compact row 'Kits prontos' / 'Monte o seu'. Then technical small photographic category row 'Escapamentos', 'Freios', 'Suspensão' and a separate48px 'Filtrar' action with a search field or compact search affordance. Under 'Peças para sua moto' show two efficient horizontal product rows on white: a black sport exhaust 'Escapamento' priceR$1.490,00 and a pair of grips 'Manoplas' priceR$290,00, each real photo, 'Pronto em até 12 dias', accessible labelled add button. No manufacturer-logo bar and no sourcing filters. Bottom ONE pinned white order bar around120px with '1 item · R$ 1.490,00', 'Sinal R$ 447,00', 'Pronto até 18/12/2026', solid dark-red48px 'Ver pedido', and 'Se o sinal for pago hoje.' Never stack a second navigation bar. Keep48px controls, adequate whitespace, modest photo presence and no unreadable mini text. This is the sporty technical interpretation of the same commerce flow.",
+  "reference": [
+    "../8.png"
+  ],
+  "source": "sources/sport-mobile.png",
+  "fixtureData": true
+}

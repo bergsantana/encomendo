@@ -58,6 +58,12 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Repositor
 		{"the first save stores version 2; a second first save conflicts", repoFirstSave},
 		{"a stale version conflicts", repoStale},
 		{"every setting reads back whole, and clears", repoRoundTrip},
+		{"a style and a full hero read back whole", repoStyleAndHero},
+		{"a retired style survives a save and reads as Padrão", repoRetiredStyle},
+		{"clearing the style and the hero stores none", repoClearStyleAndHero},
+		{"a template change resets a style that does not fit and keeps the hero", repoTemplateChangeResetsStyle},
+		{"a new cover photo clears the focal point", repoCoverChangeClearsFocal},
+		{"a stale version conflicts with the style and hero changed", repoStaleStyleAndHero},
 		{"another store neither reads nor writes the row", repoIsolation},
 		{"the store page reads the row and writes none", repoStorePage},
 		{"the templates: one by key, all Genérico first then by name", repoTemplates},
@@ -110,6 +116,8 @@ func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 	r := portal.StorefrontRecord{
 		Tenant: s.Tenant(), Template: s.Template(), Colour: s.Colour(), Sections: s.Sections(),
 		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
+		// The stored key, not the effective one: a retired style must survive.
+		Presentation: s.StoredPresentation(), Hero: s.Hero(),
 	}
 	r.LogoKey, _ = s.PhotoKey(portal.SlotLogo)
 	r.CoverKey, _ = s.PhotoKey(portal.SlotCover)
@@ -161,6 +169,12 @@ func repoStale(t *testing.T, h RepositoryHarness) {
 	}
 }
 
+// fullHero sets every field of the hero.
+var fullHero = portal.Hero{
+	Title: "Peças para a sua moto", Text: "Do pedido à entrega, você acompanha.",
+	CTA: portal.CTABuild, Focal: &portal.FocalPoint{X: 0, Y: 100},
+}
+
 // full sets every setting of sf.
 func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
 	t.Helper()
@@ -178,7 +192,8 @@ func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
 	for _, err := range []error{
 		sf.UseTemplate(tpl), sf.SetLook("vinho"), sf.SetPhoto(portal.SlotLogo, logo), sf.SetPhoto(portal.SlotCover, cover),
 		sf.SetSections(portal.Sections{Kits: true, Build: false, Tracking: true}, h.NewField(t, s.Tenant)),
-		sf.SetInfo(info), sf.SetPix(pix), sf.Publish(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), true),
+		sf.SetInfo(info), sf.SetPix(pix), sf.SetPresentation(portal.MotosSport), sf.SetHero(fullHero),
+		sf.Publish(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), true),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -215,7 +230,7 @@ func repoRoundTrip(t *testing.T, h RepositoryHarness) {
 	got.RemovePhoto(portal.SlotCover)
 	got.Unpublish()
 	for _, err := range []error{
-		got.SetPix(portal.PixKey{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
+		got.SetPresentation(""), got.SetHero(portal.Hero{}), got.SetPix(portal.PixKey{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -224,6 +239,179 @@ func repoRoundTrip(t *testing.T, h RepositoryHarness) {
 	cleared := recordOf(got)
 	cleared.Version = h.mustSave(t, s, got)
 	same(t, "every setting cleared", recordOf(h.get(t, s.staff(), s.Tenant)), cleared)
+}
+
+// motosStore returns a new store that picked Motos and saved, with its page.
+func (h RepositoryHarness) motosStore(t *testing.T) (Store, *portal.Storefront) {
+	t.Helper()
+	s := h.NewStore(t)
+	sf := h.get(t, s.staff(), s.Tenant)
+	if err := sf.UseTemplate(h.template(t, s, "motos")); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, sf)
+	return s, h.get(t, s.staff(), s.Tenant)
+}
+
+func repoStyleAndHero(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	for _, err := range []error{sf.SetPresentation(portal.MotosCruiser2), sf.SetHero(fullHero)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := recordOf(sf)
+	want.Version = h.mustSave(t, s, sf)
+	got := h.get(t, s.staff(), s.Tenant)
+	same(t, "the style and the hero", recordOf(got), want)
+	if key, ok := got.Presentation(); !ok || key != portal.MotosCruiser2 {
+		t.Errorf("Presentation() = %q, %v, want %q", key, ok, portal.MotosCruiser2)
+	}
+	if hero := got.Hero(); !reflect.DeepEqual(hero, fullHero) {
+		t.Errorf("hero = %+v, want %+v", hero, fullHero)
+	}
+}
+
+// retiredStyle is a key the registry never listed, as a retired one.
+const retiredStyle = portal.PresentationKey("motos_retired")
+
+func repoRetiredStyle(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	rec := recordOf(sf)
+	rec.Presentation = retiredStyle
+	retired, err := portal.RestoreStorefront(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := recordOf(retired)
+	want.Version = h.mustSave(t, s, retired)
+	got := h.get(t, s.staff(), s.Tenant)
+	same(t, "the retired style", recordOf(got), want)
+	if got.StoredPresentation() != retiredStyle {
+		t.Errorf("stored key = %q, want %q", got.StoredPresentation(), retiredStyle)
+	}
+	if key, ok := got.Presentation(); ok || key != "" {
+		t.Errorf("Presentation() = %q, %v, want Padrão", key, ok)
+	}
+	// Saving other settings keeps the retired key.
+	if err := got.SetLook("azul"); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, got)
+	if k := h.get(t, s.staff(), s.Tenant).StoredPresentation(); k != retiredStyle {
+		t.Errorf("stored key after another save = %q, want %q", k, retiredStyle)
+	}
+}
+
+func repoClearStyleAndHero(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	for _, err := range []error{sf.SetPresentation(portal.MotosSport), sf.SetHero(fullHero)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.mustSave(t, s, sf)
+
+	got := h.get(t, s.staff(), s.Tenant)
+	for _, err := range []error{got.SetPresentation(""), got.SetHero(portal.Hero{})} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := recordOf(got)
+	want.Version = h.mustSave(t, s, got)
+	cleared := h.get(t, s.staff(), s.Tenant)
+	same(t, "the cleared style and hero", recordOf(cleared), want)
+	if cleared.StoredPresentation() != "" || !reflect.DeepEqual(cleared.Hero(), portal.Hero{}) {
+		t.Errorf("read back style %q and hero %+v, want none", cleared.StoredPresentation(), cleared.Hero())
+	}
+
+	// Each hero field clears on its own: only one is set at a time.
+	for _, hero := range []portal.Hero{
+		{Title: "Só o título"}, {Text: "Só o texto"}, {CTA: portal.CTAFit}, {Focal: &portal.FocalPoint{X: 50, Y: 50}}, {},
+	} {
+		sf := h.get(t, s.staff(), s.Tenant)
+		if err := sf.SetHero(hero); err != nil {
+			t.Fatal(err)
+		}
+		h.mustSave(t, s, sf)
+		if got := h.get(t, s.staff(), s.Tenant).Hero(); !reflect.DeepEqual(got, hero) {
+			t.Errorf("hero read back = %+v, want %+v", got, hero)
+		}
+	}
+}
+
+func repoTemplateChangeResetsStyle(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	hero := portal.Hero{Title: "Peças", CTA: portal.CTAKits}
+	for _, err := range []error{sf.SetPresentation(portal.MotosSport), sf.SetHero(hero)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.mustSave(t, s, sf)
+
+	// "Usar este modelo": the new template and the reset style in one save.
+	got := h.get(t, s.staff(), s.Tenant)
+	if err := got.UseTemplate(h.template(t, s, "solar")); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, got)
+	after := h.get(t, s.staff(), s.Tenant)
+	if after.Template() != "solar" {
+		t.Errorf("template = %q, want solar", after.Template())
+	}
+	if after.StoredPresentation() != "" {
+		t.Errorf("stored style = %q, want none: the style does not fit solar", after.StoredPresentation())
+	}
+	if !reflect.DeepEqual(after.Hero(), hero) {
+		t.Errorf("hero = %+v, want it kept: %+v", after.Hero(), hero)
+	}
+}
+
+func repoCoverChangeClearsFocal(t *testing.T, h RepositoryHarness) {
+	s, sf := h.motosStore(t)
+	cover := func() string { return portal.PortalPhotoKey(s.Tenant, portal.SlotCover, shared.PhotoID(h.NewID())) }
+	hero := portal.Hero{Title: "Peças", Focal: &portal.FocalPoint{X: 30, Y: 70}}
+	for _, err := range []error{sf.SetPhoto(portal.SlotCover, cover()), sf.SetHero(hero)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.mustSave(t, s, sf)
+	if got := h.get(t, s.staff(), s.Tenant).Hero(); !reflect.DeepEqual(got, hero) {
+		t.Fatalf("hero = %+v, want %+v", got, hero)
+	}
+
+	got := h.get(t, s.staff(), s.Tenant)
+	if err := got.SetPhoto(portal.SlotCover, cover()); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSave(t, s, got)
+	after := h.get(t, s.staff(), s.Tenant)
+	if want := (portal.Hero{Title: "Peças"}); !reflect.DeepEqual(after.Hero(), want) {
+		t.Errorf("hero after a new cover = %+v, want %+v: the focal point goes, the text stays", after.Hero(), want)
+	}
+	if _, ok := after.PhotoKey(portal.SlotCover); !ok {
+		t.Error("the new cover was not stored")
+	}
+}
+
+func repoStaleStyleAndHero(t *testing.T, h RepositoryHarness) {
+	s, _ := h.motosStore(t)
+	a, b := h.get(t, s.staff(), s.Tenant), h.get(t, s.staff(), s.Tenant)
+	if err := a.SetPresentation(portal.MotosCruiser1); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetHero(fullHero); err != nil {
+		t.Fatal(err)
+	}
+	want := recordOf(a)
+	want.Version = h.mustSave(t, s, a)
+	if _, err := h.save(s.staff(), b); !errors.Is(err, shared.ErrVersionConflict) {
+		t.Errorf("a stale save: %v, want ErrVersionConflict", err)
+	}
+	same(t, "the row after the stale save", recordOf(h.get(t, s.staff(), s.Tenant)), want)
 }
 
 func repoIsolation(t *testing.T, h RepositoryHarness) {

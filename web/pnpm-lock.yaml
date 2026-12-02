@@ -6,6 +6,9 @@ settings:
 
 catalogs:
   default:
+    '@fontsource/barlow-condensed':
+      specifier: ^5.3.0
+      version: 5.3.0
     '@fontsource/ibm-plex-mono':
       specifier: ^5.3.0
       version: 5.3.0
@@ -13,6 +16,12 @@ catalogs:
       specifier: ^5.3.0
       version: 5.3.0
     '@fontsource/ibm-plex-sans-condensed':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource/libre-baskerville':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource/saira-condensed':
       specifier: ^5.3.0
       version: 5.3.0
     '@tabler/icons-vue':
@@ -242,6 +251,15 @@ importers:
       '@encomendo/ui':
         specifier: workspace:*
         version: link:../ui
+      '@fontsource/barlow-condensed':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource/libre-baskerville':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource/saira-condensed':
+        specifier: 'catalog:'
+        version: 5.3.0
       '@tabler/icons-vue':
         specifier: 'catalog:'
         version: 3.53.0(vue@3.5.46(typescript@6.0.3))
@@ -455,6 +473,9 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@fontsource/barlow-condensed@5.3.0':
+    resolution: {integrity: sha512-RA7MmIx0v3eQ6Gcf74qLVLOwLB0GpPOzx+eU9iG/AmCnSJGcIWYeU8y6CEMGZ210MGwGg5CZhzLkkvyZdTTk1g==}
+
   '@fontsource/ibm-plex-mono@5.3.0':
     resolution: {integrity: sha512-eTgnZjZEGk1QtD3ZstF+Vclo2HLAni8YMy34/DxllwZvyz1lR/1RF/xTiAquOBO7MvqBx8D2Ig2WCPMVfdZu7Q==}
 
@@ -463,6 +484,12 @@ packages:
 
   '@fontsource/ibm-plex-sans@5.3.0':
     resolution: {integrity: sha512-CbE4CbbEEZJX860XyUiRpsksXIQR8Rp2XDva2VO53NJox9tVNtusrysd2x5YkUEY3ErQ66W1IiiQL8/wihhw5w==}
+
+  '@fontsource/libre-baskerville@5.3.0':
+    resolution: {integrity: sha512-IA6OLq36/JWMX70Fha15sri2qWsijFh7hgdDXCRZHjKUHtWarLQoiGilvm7iMqm7HiYFEv9acF3+IuRHO9kUiA==}
+
+  '@fontsource/saira-condensed@5.3.0':
+    resolution: {integrity: sha512-e5ZTpIy/pE8CbB23mpm1b+dCmeapNheSrtQDXtbfDbGpm1r2oIfs5TzTpY2nzETEwei3DEFL9smm0rmFURzJtw==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2471,11 +2498,17 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
+  '@fontsource/barlow-condensed@5.3.0': {}
+
   '@fontsource/ibm-plex-mono@5.3.0': {}
 
   '@fontsource/ibm-plex-sans-condensed@5.3.0': {}
 
   '@fontsource/ibm-plex-sans@5.3.0': {}
+
+  '@fontsource/libre-baskerville@5.3.0': {}
+
+  '@fontsource/saira-condensed@5.3.0': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

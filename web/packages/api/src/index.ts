@@ -286,6 +286,10 @@ export { getReadiness } from './health'
 export type { Status } from './health'
 export { getStoreCatalog, getStoreKit, getStorePage, getStoreTracking, claimStoreOrder, placeStoreOrder, quoteStoreOrder } from './store'
 export type {
+  CoverFocalPoint,
+  HeroCta,
+  PresentationKey,
+  StoreHero,
   ClaimResult,
   ClientItemState,
   ClientOrder,
@@ -375,8 +379,10 @@ export type {
   PortalVersionRequest,
   Storefront,
   StorePreview,
+  StoreHeroRequest,
   Template,
   TemplateApplied,
   TemplateList,
+  TemplatePresentation,
   UseTemplateRequest,
 } from './portal'

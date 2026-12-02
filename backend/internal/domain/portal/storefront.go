@@ -11,22 +11,28 @@ import (
 // besides its catalog. It holds no catalog data and no order data. Fields are
 // unexported; every change goes through a method that keeps the rules.
 type Storefront struct {
-	tenant      shared.TenantID
-	template    TemplateKey
-	colour      Colour
-	logoKey     string
-	coverKey    string
-	sections    Sections
-	filter      shared.AttributeID
-	info        Info
-	pix         PixKey
-	publishedAt time.Time // zero while unpublished
-	version     int
+	tenant   shared.TenantID
+	template TemplateKey
+	colour   Colour
+	logoKey  string
+	coverKey string
+	sections Sections
+	filter   shared.AttributeID
+	info     Info
+	pix      PixKey
+	// presentation is the stored style key; empty is Padrão. It may name a
+	// style the registry no longer has (ADR 0036): Presentation reads it
+	// leniently and StoredPresentation returns it as it is.
+	presentation PresentationKey
+	hero         Hero
+	publishedAt  time.Time // zero while unpublished
+	version      int
 }
 
 // NewStorefront returns the settings of a store that has none yet: Genérico,
 // grafite, Kits prontos, Monte o seu and Acompanhar pedido on, no photos, no
-// filter, no information, no PIX key, unpublished, version 1.
+// filter, no information, no PIX key, Padrão with no hero, unpublished,
+// version 1.
 func NewStorefront(tenant shared.TenantID) *Storefront {
 	return &Storefront{
 		tenant:   tenant,
@@ -38,19 +44,24 @@ func NewStorefront(tenant shared.TenantID) *Storefront {
 }
 
 // StorefrontRecord is a storefront as a repository stores it. Empty photo
-// keys, a zero Filter, a zero Pix and a zero PublishedAt mean none.
+// keys, a zero Filter, a zero Pix, a zero Hero, an empty Presentation
+// (Padrão) and a zero PublishedAt mean none.
 type StorefrontRecord struct {
-	Tenant      shared.TenantID
-	Template    TemplateKey
-	Colour      Colour
-	LogoKey     string
-	CoverKey    string
-	Sections    Sections
-	Filter      shared.AttributeID
-	Info        Info
-	Pix         PixKey
-	PublishedAt time.Time
-	Version     int
+	Tenant   shared.TenantID
+	Template TemplateKey
+	Colour   Colour
+	LogoKey  string
+	CoverKey string
+	Sections Sections
+	Filter   shared.AttributeID
+	Info     Info
+	Pix      PixKey
+	// Presentation is the stored style key, which may be one the registry
+	// no longer lists.
+	Presentation PresentationKey
+	Hero         Hero
+	PublishedAt  time.Time
+	Version      int
 }
 
 // RestoreStorefront rebuilds a stored storefront. It returns an error
@@ -58,7 +69,9 @@ type StorefrontRecord struct {
 // breaks a rule a stored one always keeps: no tenant, a version below 1, a
 // bad template key or colour, sections with neither Kits nor Build, a photo
 // key that is not this store's own, or information or a PIX key that is not
-// in normal form. A bad stored row is a bug and must answer 500, not 400.
+// in normal form, a style key that is not well formed (an unknown one is
+// fine: a retired style must survive a round trip, ADR 0036), or a hero that
+// is not in normal form. A bad stored row is a bug and must answer 500, not 400.
 func RestoreStorefront(r StorefrontRecord) (*Storefront, error) {
 	fail := func(why string) (*Storefront, error) {
 		return nil, fmt.Errorf("restore storefront %v: %w: %s", r.Tenant, ErrInvalidStorefront, why)
@@ -87,10 +100,17 @@ func RestoreStorefront(r StorefrontRecord) (*Storefront, error) {
 	if !storedPixIsNormal(r.Pix) {
 		return fail("PIX key is not in normal form")
 	}
+	if _, err := ParsePresentationKey(string(r.Presentation)); err != nil {
+		return fail("presentation key")
+	}
+	if !storedHeroIsNormal(r.Hero) {
+		return fail("hero is not in normal form")
+	}
 	return &Storefront{
 		tenant: r.Tenant, template: r.Template, colour: r.Colour,
 		logoKey: r.LogoKey, coverKey: r.CoverKey, sections: r.Sections, filter: r.Filter,
-		info: r.Info, pix: r.Pix, publishedAt: r.PublishedAt, version: r.Version,
+		info: r.Info, pix: r.Pix, presentation: r.Presentation, hero: r.Hero.copy(),
+		publishedAt: r.PublishedAt, version: r.Version,
 	}, nil
 }
 
@@ -166,6 +186,25 @@ func (s *Storefront) Info() Info {
 // Pix returns the PIX key; Zero when there is none.
 func (s *Storefront) Pix() PixKey { return s.pix }
 
+// Presentation returns the style the page is shown with, and whether there
+// is one. Reading is lenient (ADR 0036): a stored key the registry does not
+// have, or one whose parents no longer list the template in use, reads as
+// Padrão, ("", false). The stored key is untouched.
+func (s *Storefront) Presentation() (PresentationKey, bool) {
+	p, ok := LookupPresentation(s.presentation)
+	if !ok || !p.Fits(s.template) {
+		return "", false
+	}
+	return p.Key, true
+}
+
+// StoredPresentation returns the key as stored, retired or mismatched ones
+// included, for the repository. Use Presentation to know what the page shows.
+func (s *Storefront) StoredPresentation() PresentationKey { return s.presentation }
+
+// Hero returns a copy of the hero; the zero Hero when there is none.
+func (s *Storefront) Hero() Hero { return s.hero.copy() }
+
 // Published reports whether the page is open to the public.
 func (s *Storefront) Published() bool { return !s.publishedAt.IsZero() }
 
@@ -184,15 +223,51 @@ func (s *Storefront) CheckVersion(expected int) error {
 	return nil
 }
 
-// UseTemplate sets the template key and nothing else: creating the
-// template's categories and field is the use case's job, through the catalog
-// (ADR 0033). A template with no valid key is ErrInvalidTemplate, and
-// nothing changes.
+// UseTemplate sets the template key and the style that goes with it:
+// creating the template's categories and field is the use case's job,
+// through the catalog (ADR 0033). When the niche changes, the style is kept
+// only if the registry lists the new template as a parent of the stored key;
+// otherwise it resets to Padrão in the same change, and the hero is kept
+// (ADR 0036). Applying the template already in use changes nothing about the
+// style, so a retired key is not cleared by it. A template with no valid key
+// is ErrInvalidTemplate, and nothing changes.
 func (s *Storefront) UseTemplate(t Template) error {
 	if _, err := ParseTemplateKey(string(t.Key)); err != nil {
 		return err
 	}
+	if t.Key != s.template {
+		if p, ok := LookupPresentation(s.presentation); !ok || !p.Fits(t.Key) {
+			s.presentation = ""
+		}
+	}
 	s.template = t.Key
+	return nil
+}
+
+// SetPresentation sets the page style. The empty key is Padrão and always
+// allowed. Any other key must be in the registry and list the template in
+// use as a parent, else it returns a ValidationError on "presentationKey"
+// and nothing changes: writing is strict (ADR 0036).
+func (s *Storefront) SetPresentation(k PresentationKey) error {
+	if k != "" {
+		if p, ok := LookupPresentation(k); !ok || !p.Fits(s.template) {
+			return fieldError("presentationKey", msgPresentation)
+		}
+	}
+	s.presentation = k
+	return nil
+}
+
+// SetHero replaces the hero with h, normalized by NormalizeHero. It returns
+// that ValidationError, and nothing changes. The focal point is accepted
+// with no cover photo: the editor offers it only when there is one, and
+// SetPhoto clears it when the cover changes.
+func (s *Storefront) SetHero(h Hero) error {
+	n, err := NormalizeHero(h)
+	if err != nil {
+		return err
+	}
+	s.hero = n
 	return nil
 }
 
@@ -208,27 +283,33 @@ func (s *Storefront) SetLook(c Colour) error {
 
 // SetPhoto sets the photo of slot to key. key must be exactly the key
 // PortalPhotoKey builds for this store and slot, else it returns
-// ErrInvalidPhotoKey and nothing changes.
+// ErrInvalidPhotoKey and nothing changes. A different cover clears the
+// hero's focal point, which belongs to one image (ADR 0036); the same cover
+// again, and the logo, leave it.
 func (s *Storefront) SetPhoto(slot PhotoSlot, key string) error {
 	if _, err := ParsePortalPhotoKey(key, s.tenant, slot); err != nil {
 		return err
 	}
 	if slot == SlotLogo {
 		s.logoKey = key
-	} else {
-		s.coverKey = key
+		return nil
 	}
+	if key != s.coverKey {
+		s.hero.Focal = nil
+	}
+	s.coverKey = key
 	return nil
 }
 
 // RemovePhoto clears the photo of slot. An unknown slot or an empty one is a
-// no-op.
+// no-op. Removing the cover also clears the hero's focal point.
 func (s *Storefront) RemovePhoto(slot PhotoSlot) {
 	switch slot {
 	case SlotLogo:
 		s.logoKey = ""
 	case SlotCover:
 		s.coverKey = ""
+		s.hero.Focal = nil
 	}
 }
 

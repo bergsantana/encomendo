@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
- * CatalogTabs are the sections of Catálogo ("Itens", "Kits") as a tab list:
- * one tab is in the Tab order, and the arrow keys, Home and End move between
- * tabs, selecting the one they land on. Each tab controls a panel named
- * `panel-{id}` and is named `tab-{id}`; the view renders the panels.
+ * CatalogTabs are the sections of a screen ("Itens", "Kits"; the groups of
+ * Página da loja) as a tab list: one tab is in the Tab order, and the arrow
+ * keys, Home and End move between tabs, selecting the one they land on. Each
+ * tab controls a panel named `panel-{id}` and is named `tab-{id}`; the view
+ * renders the panels. A horizontal list moves with ArrowLeft and ArrowRight,
+ * a vertical one (the settings rail of Página da loja) with ArrowUp and
+ * ArrowDown, and `aria-orientation` says which, as the tabs pattern asks.
  */
 import { nextTick, useTemplateRef } from 'vue'
 
@@ -11,6 +14,8 @@ const props = defineProps<{
   tabs: readonly { id: string; label: string }[]
   /** label is the accessible name of the list. */
   label: string
+  /** orientation is how the list is laid out and which arrow keys move in it; horizontal by default. */
+  orientation?: 'horizontal' | 'vertical'
 }>()
 
 /** selected is the id of the open tab. */
@@ -20,8 +25,9 @@ const list = useTemplateRef<HTMLElement>('list')
 
 function targetFor(key: string, index: number): number | null {
   const count = props.tabs.length
-  if (key === 'ArrowRight') return (index + 1) % count
-  if (key === 'ArrowLeft') return (index - 1 + count) % count
+  const [back, forward] = props.orientation === 'vertical' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
+  if (key === forward) return (index + 1) % count
+  if (key === back) return (index - 1 + count) % count
   if (key === 'Home') return 0
   if (key === 'End') return count - 1
   return null
@@ -43,8 +49,10 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
   <div
     ref="list"
     class="tabs"
+    :class="{ 'tabs--vertical': orientation === 'vertical' }"
     role="tablist"
     :aria-label="label"
+    :aria-orientation="orientation === 'vertical' ? 'vertical' : 'horizontal'"
   >
     <button
       v-for="(tab, index) in tabs"
@@ -81,6 +89,24 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 .tabs [role='tab'][aria-selected='true'] {
   box-shadow: inset 0 -3px 0 var(--enc-accent);
   font-weight: 600;
+}
+
+/* Vertical: a rail of tabs, the open one marked on its left edge like the menu. */
+.tabs--vertical {
+  flex-direction: column;
+  gap: 2px;
+  border-bottom: 0;
+}
+.tabs--vertical [role='tab'] {
+  text-align: left;
+  border-radius: var(--enc-radius-card);
+}
+.tabs--vertical [role='tab']:hover:not([aria-selected='true']) {
+  background: var(--enc-hover);
+}
+.tabs--vertical [role='tab'][aria-selected='true'] {
+  box-shadow: inset 3px 0 0 var(--enc-accent);
+  background: var(--enc-ground);
 }
 
 /*
