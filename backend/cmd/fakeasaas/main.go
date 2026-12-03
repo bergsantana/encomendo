@@ -48,20 +48,19 @@ func run(log *slog.Logger) error {
 	fake := asaasfake.New(asaasfake.Options{
 		ParentKey: os.Getenv("FAKEASAAS_PARENT_KEY"), PublicURL: os.Getenv("FAKEASAAS_PUBLIC_URL"),
 	})
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	srv := newServer(addr, fake.Handler())
 	servers := []*http.Server{srv}
 	errs := make(chan error, 2)
 	if tlsAddr := os.Getenv("FAKEASAAS_TLS_ADDR"); tlsAddr != "" {
-		secure, err := startTLS(tlsAddr, fake.Handler(), errs)
+		secure, err := startTLS(ctx, tlsAddr, fake.Handler(), errs)
 		if err != nil {
 			return err
 		}
 		servers = append(servers, secure)
 		log.Info("FAKE ASAAS over TLS, with a certificate made at start", "addr", tlsAddr)
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -89,12 +88,13 @@ func newServer(addr string, h http.Handler) *http.Server {
 
 // startTLS serves h over TLS on addr with a certificate made now for
 // FAKEASAAS_TLS_HOSTS; a failure to serve is sent on errs.
-func startTLS(addr string, h http.Handler, errs chan<- error) (*http.Server, error) {
+func startTLS(ctx context.Context, addr string, h http.Handler, errs chan<- error) (*http.Server, error) {
 	cert, err := selfSigned(tlsHosts(os.Getenv("FAKEASAAS_TLS_HOSTS")), time.Now())
 	if err != nil {
 		return nil, err
 	}
-	listener, err := net.Listen("tcp", addr)
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
