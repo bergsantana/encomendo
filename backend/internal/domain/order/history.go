@@ -38,6 +38,11 @@ const (
 	// or a name.
 	HistoryClientLinked   HistoryKind = "client_linked"   // the client added the order to their account; no user
 	HistoryClientUnlinked HistoryKind = "client_unlinked" // the team took it out of the account
+
+	// The milestone 10 kinds (ADR 0039). Neither has a user: the system
+	// writes them.
+	HistoryReleasedNoDeposit HistoryKind = "released_no_deposit" // "Pedido sem sinal: liberado pelo sistema"
+	HistoryPaymentRefunded   HistoryKind = "payment_refunded"    // part of an online payment went back through the provider
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the
@@ -62,7 +67,13 @@ type HistoryEntry struct {
 	Payment       shared.PaymentID
 	PaymentKind   PaymentKind
 	PaymentMethod PaymentMethod
-	Amount        shared.Money // a payment, a void, or the new total of a change
+	Amount        shared.Money // a payment, a void, a refund, or the new total of a change
+	// Online says a payment, void or refund came through the store's
+	// payment provider account ("Asaas" in the UI; ADR 0039 section 3).
+	// Installments is a card payment's number of installments, 1 to 12;
+	// 0 for any other entry.
+	Online       bool
+	Installments int
 
 	OldDate, NewDate shared.CivilDate
 	Reason           string

@@ -76,7 +76,12 @@ type NewSpec struct {
 // New makes an order at its workflow's first status (a draft), or, for a
 // store page order, at the first status of phase awaiting_deposit. Nothing
 // is released yet, so every item's expected date and the promise are
-// forecast from Today. It returns a *shared.ValidationError listing every
+// forecast from Today. A store page order with no sinal due is not
+// released here, though nothing is awaited: the store page scope can't
+// write what a release sets off (purchases, stock, production) under RLS,
+// so the app publishes PlacedWithoutDeposit and the worker calls
+// ReleaseWithoutDeposit in the store's system scope (ADR 0039 section 9,
+// decided during the build). It returns a *shared.ValidationError listing every
 // field that breaks a rule, and shared.ErrInvalid for a missing id, number,
 // customer, workflow or tracking hash, or a store page order that breaks
 // what the store page may ask (checkOrigin).

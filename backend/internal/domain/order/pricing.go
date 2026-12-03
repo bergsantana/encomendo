@@ -54,7 +54,9 @@ func (o *Order) DepositDue() shared.Money {
 	return mustMoney((total*int64(o.terms.DepositPercent)+50)/100, o.currency())
 }
 
-// Paid returns the sum of the payments that are not void.
+// Paid returns what the payments that are not void count towards the
+// order: each one's amount less what was refunded of it, never its card
+// cost (ADR 0039 section 3).
 func (o *Order) Paid() shared.Money { return o.sumPayments(func(Payment) bool { return true }) }
 
 // depositPaidSoFar returns the sum of the deposit payments that are not void.
@@ -65,8 +67,8 @@ func (o *Order) depositPaidSoFar() shared.Money {
 func (o *Order) sumPayments(keep func(Payment) bool) shared.Money {
 	var cents int64
 	for _, p := range o.payments {
-		if !p.Voided() && keep(p) {
-			cents += p.amount.Cents()
+		if keep(p) {
+			cents += p.Counted().Cents()
 		}
 	}
 	return mustMoney(cents, o.currency())

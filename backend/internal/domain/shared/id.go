@@ -617,3 +617,59 @@ func (id StageID) MarshalText() ([]byte, error) { return marshalTyped(id) }
 
 // UnmarshalText works as ID.UnmarshalText.
 func (id *StageID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// PaymentAccountID identifies a store's account with the payment provider ("Conta de recebimento", ADR 0039).
+type PaymentAccountID ID
+
+// ParsePaymentAccountID parses a payment account id; see ParseID for the errors.
+func ParsePaymentAccountID(s string) (PaymentAccountID, error) {
+	return parseTyped[PaymentAccountID](s)
+}
+
+// String returns the canonical form.
+func (id PaymentAccountID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id PaymentAccountID) IsZero() bool { return id == PaymentAccountID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id PaymentAccountID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *PaymentAccountID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ChargeID identifies a Cobrança: one online request for an amount of an order (ADR 0039).
+type ChargeID ID
+
+// ParseChargeID parses a charge id; see ParseID for the errors.
+func ParseChargeID(s string) (ChargeID, error) { return parseTyped[ChargeID](s) }
+
+// String returns the canonical form.
+func (id ChargeID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ChargeID) IsZero() bool { return id == ChargeID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ChargeID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ChargeID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ChargeAttemptID identifies one try to pay a Cobrança: one Pix code or card payment made with the provider (ADR 0039).
+type ChargeAttemptID ID
+
+// ParseChargeAttemptID parses a charge attempt id; see ParseID for the errors.
+func ParseChargeAttemptID(s string) (ChargeAttemptID, error) { return parseTyped[ChargeAttemptID](s) }
+
+// String returns the canonical form.
+func (id ChargeAttemptID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ChargeAttemptID) IsZero() bool { return id == ChargeAttemptID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ChargeAttemptID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ChargeAttemptID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }

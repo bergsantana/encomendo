@@ -57,6 +57,9 @@ type Item struct {
 	published bool
 	archived  bool
 	version   int
+	// asksDeposit is "Pede sinal" (ADR 0039 section 9): a new item asks, and
+	// so does every item stored before the switch existed.
+	asksDeposit bool
 	photoSet
 }
 
@@ -83,7 +86,7 @@ func NewItem(tenant shared.TenantID, id shared.ItemID, in ItemInput) (*Item, err
 	if err := shared.MergeValidation(derr, serr, splitError(derr, serr, d, src)); err != nil {
 		return nil, err
 	}
-	return &Item{tenant: tenant, id: id, details: d, src: src, version: 1}, nil
+	return &Item{tenant: tenant, id: id, details: d, src: src, version: 1, asksDeposit: true}, nil
 }
 
 // splitError checks "Separa o estoque" against the mode once both halves
@@ -167,6 +170,9 @@ type ItemRecord struct {
 	Published      bool
 	Archived       bool
 	Version        int
+	// AsksDeposit is "Pede sinal"; the column defaults to true, so items
+	// stored before ADR 0039 ask.
+	AsksDeposit bool
 }
 
 // RestoreItem rebuilds a stored item. It returns ErrInvalidItem when the
@@ -201,6 +207,7 @@ func RestoreItem(r ItemRecord) (*Item, error) {
 		return nil, fmt.Errorf("restore item %v: %w: %s", r.ID, ErrInvalidItem, err.Error())
 	}
 	i.photoSet, i.published, i.archived, i.version = photos, r.Published, r.Archived, r.Version
+	i.asksDeposit = r.AsksDeposit
 	for k := range i.options {
 		i.options[k].splitsStock = keep[k]
 	}
@@ -392,9 +399,22 @@ func MarginOf(price, cost shared.Money) (Margin, bool) {
 	return Margin{Cents: cents, BasisPoints: cents * 10000 / price.Cents()}, true
 }
 
+// AsksDeposit reports "Pede sinal" (ADR 0039 section 9): whether an order
+// holding the item asks for a sinal while the store's "Pedir sinal" is on.
+// A kit asks when any of its items does (Kit.AsksDeposit).
+func (i *Item) AsksDeposit() bool { return i.asksDeposit }
+
+// SetAsksDeposit turns "Pede sinal" on or off. Orders already made keep
+// their deposit percent (ADR 0039, choice D): the switch only feeds the
+// quote of new orders.
+func (i *Item) SetAsksDeposit(asks bool) { i.asksDeposit = asks }
+
 // Facts returns the item's data a kit needs; see ItemLookup.
 func (i *Item) Facts() ItemFacts {
-	return ItemFacts{Price: i.price, PriceOnRequest: i.onRequest, ReadyDays: i.ReadyDays(), Archived: i.archived, Cost: i.Cost()}
+	return ItemFacts{
+		Price: i.price, PriceOnRequest: i.onRequest, ReadyDays: i.ReadyDays(), Archived: i.archived, Cost: i.Cost(),
+		AsksDeposit: i.asksDeposit,
+	}
 }
 
 // Edit replaces the item's details. It returns the ValidationError of
