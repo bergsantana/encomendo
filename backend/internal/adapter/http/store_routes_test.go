@@ -15,6 +15,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	"github.com/bergsantana/encomendo/backend/internal/app/clientarea"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -102,6 +103,28 @@ func (u *storeReached) Head(ctx context.Context) (storefront.HeadView, error) {
 	return storefront.HeadView{Title: "Alta RPM", Description: "Peças.", URL: "https://altarpm.encomendo.com.br"}, nil
 }
 
+// storePaymentsReached is an appcharge.ForStorefront that counts its calls
+// on the store page use case's recorder, and refuses with ErrNotPublished.
+type storePaymentsReached struct{ uc *storeReached }
+
+var _ appcharge.ForStorefront = (*storePaymentsReached)(nil)
+
+func (u storePaymentsReached) PaymentOptions(ctx context.Context, _ shared.Secret) (appcharge.OptionsView, error) {
+	return appcharge.OptionsView{}, u.uc.hit(ctx)
+}
+
+func (u storePaymentsReached) PayPix(ctx context.Context, _ appcharge.PixInput) (appcharge.PixView, error) {
+	return appcharge.PixView{}, u.uc.hit(ctx)
+}
+
+func (u storePaymentsReached) PayCard(ctx context.Context, _ appcharge.CardInput) (appcharge.CardView, error) {
+	return appcharge.CardView{}, u.uc.hit(ctx)
+}
+
+func (u storePaymentsReached) Check(ctx context.Context, _ shared.Secret) (appcharge.CheckView, error) {
+	return appcharge.CheckView{}, u.uc.hit(ctx)
+}
+
 type noSigner struct{}
 
 func (noSigner) SignGet(context.Context, string, time.Duration) (string, time.Time, error) {
@@ -162,6 +185,10 @@ func storeRouter(t *testing.T, uc *storeReached, orders *meOrdersReached, l *cou
 	if err != nil {
 		t.Fatal(err)
 	}
+	payments, err := handler.NewStorePayments(handler.StorePaymentsDeps{UseCases: storePaymentsReached{uc: uc}, Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
 	hosts, err := middleware.NewStoreHosts("encomendo.com.br", true, tenancy.NewSlugPolicy("admin", "api"))
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +198,7 @@ func storeRouter(t *testing.T, uc *storeReached, orders *meOrdersReached, l *cou
 		t.Fatal(err)
 	}
 	ip := ratelimit.NewClientIP(config.DefaultTrustedProxies())
-	router, err := NewRouter(log, Handlers{Health: handler.NewHealth(log, time.Second), Store: store, Me: me, ClientOrders: mine}, RouterOptions{
+	router, err := NewRouter(log, Handlers{Health: handler.NewHealth(log, time.Second), Store: store, Me: me, ClientOrders: mine, StorePayments: payments}, RouterOptions{
 		RateLimits:  middleware.NewRateLimits(l, ip, p, log),
 		Authn:       middleware.NewAuthn(tokens{}, openDenylist{}, log),
 		ClientGuard: middleware.CrossOriginSelf(hosts, log),
@@ -204,6 +231,13 @@ var storeOperations = []storeOperation{
 	{"GET", "/api/v1/store/track/" + sampleToken, "", "store-tracking", true, true},
 	{"POST", "/api/v1/store/track/" + sampleToken + "/claim", `{}`, "store-tracking", true, true},
 	{"GET", "/api/v1/store/photos/" + sampleID, "", "store-photo", false, false},
+	// Online payments (ADR 0039): the payment block and the check work for a
+	// suspended store, opening a Pix code or a card payment does not; no
+	// route reads a bearer.
+	{"GET", "/api/v1/store/track/" + sampleToken + "/payment", "", "store-payment-read", false, true},
+	{"POST", "/api/v1/store/track/" + sampleToken + "/payment/pix", `{"name":"Maria","cpf":"24971563792"}`, "store-payment", false, false},
+	{"POST", "/api/v1/store/track/" + sampleToken + "/payment/card", `{"name":"Maria","cpf":"24971563792","installments":3}`, "store-payment", false, false},
+	{"POST", "/api/v1/store/track/" + sampleToken + "/payment/check", `{}`, "store-payment-read", false, true},
 }
 
 func storeRequest(op storeOperation, host, origin, token string) *http.Request {
@@ -222,7 +256,9 @@ func storeRequest(op storeOperation, host, origin, token string) *http.Request {
 
 // claimOrigin is the origin the claim route is called from: the store's own.
 func originFor(op storeOperation, host string) string {
-	if op.path != "/api/v1/store/track/"+sampleToken+"/claim" {
+	claims := op.path == "/api/v1/store/track/"+sampleToken+"/claim"
+	pays := op.method == "POST" && strings.Contains(op.path, "/payment/")
+	if !claims && !pays {
 		return ""
 	}
 	return "https://" + host

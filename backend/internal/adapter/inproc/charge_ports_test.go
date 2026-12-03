@@ -122,4 +122,3 @@ func TestStorefrontPayments_ApprovedAsksTheStoreSettings(t *testing.T) {
 		t.Errorf("settings error = %v", err)
 	}
 }
-

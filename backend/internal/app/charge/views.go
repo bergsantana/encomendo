@@ -28,6 +28,10 @@ type AccountView struct {
 	// OwnRates is false when the installment lines use the configured
 	// table: "Se a loja negociou outra tarifa, ela não aparece aqui".
 	OwnRates bool
+	// Rates is the card rates table the installment lines use, the account's
+	// own or the configured one (OwnRates says which). Its zero value for an
+	// account that is not approved.
+	Rates charge.Rates
 	// TermsAccepted is the version the owner accepted, TermsCurrent the
 	// version now; NeedsTerms is true when the owner must accept again.
 	TermsAccepted, TermsCurrent int

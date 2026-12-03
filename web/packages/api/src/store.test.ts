@@ -57,7 +57,15 @@ function first(seen: Seen[]): Seen {
 }
 
 const money = (cents: number) => ({ cents, currency: 'BRL' })
-const quote: StoreQuote = { lines: [], total: money(90000), deposit: money(45000), depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+const quote: StoreQuote = {
+  lines: [],
+  total: money(90000),
+  deposit: money(45000),
+  depositPercent: 50,
+  noDepositDue: false,
+  readyBy: '2026-12-12',
+  freightToAgree: false,
+}
 const orderBody: StoreOrderRequest = {
   lines: [{ itemId, quantity: 2 }],
   handover: 'pickup',

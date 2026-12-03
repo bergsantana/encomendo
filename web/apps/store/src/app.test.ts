@@ -132,7 +132,7 @@ describe('a page with a style', () => {
   })
 
   it('marks the cart bar to step aside for the order column on the home only', async () => {
-    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, noDepositDue: false, readyBy: '2026-12-12', freightToAgree: false }
     serveStore(server, { page: custom(), quote })
     const { wrapper, router } = await openStore('/')
 
@@ -147,7 +147,7 @@ describe('a page with a style', () => {
   })
 
   it('keeps room under the footer while the cart bar shows, and not without a footer', async () => {
-    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+    const quote = { lines: [{ price: { cents: 8000, currency: 'BRL' }, items: [{ name: 'Espelho retrovisor', quantity: 1, unitPrice: { cents: 8000, currency: 'BRL' }, options: [], readyNow: false }] }], total: { cents: 8000, currency: 'BRL' }, deposit: { cents: 4000, currency: 'BRL' }, depositPercent: 50, noDepositDue: false, readyBy: '2026-12-12', freightToAgree: false }
     serveStore(server, { page: storePage({ footer: { brand: true, about: 'Oficina de motos.', social: [] } }), quote })
     const { wrapper, router } = await openStore('/monte')
     expect(wrapper.get('.store').classes()).not.toContain('store--bar')

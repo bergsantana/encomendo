@@ -45,6 +45,9 @@ const (
 	KindPhone = "phone"
 	// KindClient is a client account (ADR 0033), never a staff user.
 	KindClient = "client"
+	// KindAttempt is one online payment attempt (ADR 0039): the store page's
+	// read-back of it asks Asaas, so it is counted per attempt.
+	KindAttempt = "attempt"
 )
 
 // The staff rules of ADR 0021. Per-IP rules run in middleware.RateLimits;
@@ -100,6 +103,17 @@ var (
 	ClientRefreshByIP     = Rule{Name: "client-refresh", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
 )
 
+// The rules of online payments on the store page (ADR 0039, step 10.7).
+// Creating a Pix code or a card payment makes calls to Asaas, so it is the
+// tightest; reading the payment block and asking for a check is polled by the
+// page every few seconds. The per-attempt rule runs in the use case's
+// limiter, once per read-back of one attempt at Asaas.
+var (
+	StorePaymentByIP     = Rule{Name: "store-payment", Kind: KindIP, Limit: 20, Window: 10 * time.Minute}
+	StorePaymentReadByIP = Rule{Name: "store-payment-read", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+	StoreChargeCheck     = Rule{Name: "store-charge-check", Kind: KindAttempt, Limit: 10, Window: time.Minute}
+)
+
 // The ceilings of ADR 0034, which amends ADR 0021: a rule on every route
 // that had none. APIByIP runs in middleware.RateLimits.ByIPOnRefusal and
 // counts only the requests authn refuses; the per-user and per-client
@@ -145,6 +159,7 @@ func Rules() []Rule {
 		StoreClaimByClient, StoreConfirmationEmailByEmail,
 		ClientEmailCodeByIP, ClientEmailCodeByEmail, ClientEmailCodeVerifyByIP, ClientEmailCodeVerifyByEmail,
 		ClientGoogleNonceByIP, ClientGoogleByIP, ClientRefreshByIP,
+		StorePaymentByIP, StorePaymentReadByIP, StoreChargeCheck,
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 	}
 }

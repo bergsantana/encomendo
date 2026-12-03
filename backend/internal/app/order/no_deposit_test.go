@@ -181,3 +181,20 @@ func TestChange_AnOpenOrderKeepsItsSinal(t *testing.T) {
 		t.Errorf("after the switch: %d%% at %s, want 50%% still waiting", out.Order.Terms.DepositPercent, out.Order.Status.Key)
 	}
 }
+
+// The tracking page of an order with no sinal due never says "Aguardando o
+// sinal", even in the moment before the worker releases it: the client sees
+// "Pedido confirmado" with nothing due (ADR 0039 section 9).
+func TestTrack_NoSinalAwaitsNothing(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	h.catalog.SetAsksDeposit(h.banco, false)
+	placed, _ := h.place(h.page(), t, nil)
+	v, err := h.svc.Storefront().Track(h.page(), tokenOf(t, placed.TrackingURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.AwaitingDeposit || !v.DepositDue.IsZero() {
+		t.Errorf("tracking = awaiting %v, sinal due %v; want an order that awaits nothing", v.AwaitingDeposit, v.DepositDue)
+	}
+}

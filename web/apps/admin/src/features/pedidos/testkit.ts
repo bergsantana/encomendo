@@ -36,6 +36,7 @@ function item(itemId: string, name: string, cents: number, overrides: Partial<It
     published: true,
     archived: false,
     version: 1,
+    asksDeposit: true,
     ...overrides,
   }
 }
@@ -77,6 +78,7 @@ export const kit: Kit = {
   published: true,
   archived: false,
   version: 1,
+  asksDeposit: true,
 }
 
 /** summaryOf is the catalog list row of an item, as the item list answers it. */
@@ -126,6 +128,7 @@ export function quoteFor(overrides: Partial<Quote> = {}): Quote {
     refundDue: brl(0),
     depositPercent: 40,
     depositDue: brl(55500),
+    noDepositDue: false,
     assemblyDays: 3,
     safetyMarginDays: 2,
     deliveryDate: '2026-12-20',
