@@ -384,8 +384,24 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	}
 	if h.Payments != nil {
 		maps.Copy(routes, paymentRoutes(h.Payments))
+	} else {
+		maps.Copy(routes, paymentsOff())
 	}
 	return routes
+}
+
+// paymentsOff mounts every admin payment route of the contract with the
+// router's 404 while ASAAS_ENABLED is off. The routes stay behind authn and
+// the suspended-store check like every admin route, so a caller learns that
+// payments are off only after proving who it is: no token is 401 and a
+// suspended store 403 (ADR 0022, ADR 0039 section 12).
+func paymentsOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := paymentRoutes(&handler.Payments{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	return off
 }
 
 // paymentRoutes are the online payment operations of the contract, served
@@ -656,9 +672,14 @@ func withProblemFallback(mux *http.ServeMux) http.Handler {
 			})
 			return
 		}
-		respond.Write(w, respond.Problem{
-			Status: http.StatusNotFound, Code: respond.CodeNotFound,
-			Title: "Não encontrado", Instance: r.URL.Path,
-		})
+		notFound(w, r)
+	})
+}
+
+// notFound answers the router's 404 problem for a path it does not serve.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	respond.Write(w, respond.Problem{
+		Status: http.StatusNotFound, Code: respond.CodeNotFound,
+		Title: "Não encontrado", Instance: r.URL.Path,
 	})
 }

@@ -240,7 +240,7 @@ Two facts shaped the design:
 ### 12. Go-live switch
 
 - **`ASAAS_ENABLED` off (the production default until the user turns it on):**
-  - the admin's Pagamento section and every charge route answer `404`;
+  - the admin's Pagamento section and every charge route answer `404` to a signed-in caller of an active store; they stay behind authn and the suspended-store check, so no token is still `401` and a suspended store `403`;
   - the store page shows today's PIX key flow;
   - the worker skips the Asaas jobs.
 - **The optional sinal** (section 9) doesn't depend on the switch.

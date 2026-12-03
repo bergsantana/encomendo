@@ -250,3 +250,36 @@ func TestRouter_PaymentWritesCheckTheirOrigin(t *testing.T) {
 		}
 	}
 }
+
+// With ASAAS_ENABLED off the admin payment routes still sit behind authn and
+// the suspended-store check, so a caller learns nothing before proving who it
+// is: no token is 401 and a suspended store is 403, as for every admin route
+// (ADR 0022); only a valid caller of an active store gets the 404.
+func TestRouter_PaymentRoutesOffStillAuthenticate(t *testing.T) {
+	t.Parallel()
+
+	for _, op := range adminPaymentOperations {
+		t.Run(op.method+" "+op.path, func(t *testing.T) {
+			t.Parallel()
+
+			checks := 0
+			rec := httptest.NewRecorder()
+			adminRouterWith(t, &tenancyReached{}, suspended{calls: &checks}).ServeHTTP(rec, adminRequest(op.method, op.path, ""))
+			if rec.Code != http.StatusUnauthorized || checks != 0 {
+				t.Errorf("without a token: %d after %d checks, want 401 before any check", rec.Code, checks)
+			}
+
+			rec = httptest.NewRecorder()
+			adminRouterWith(t, &tenancyReached{}, suspended{calls: &checks}).ServeHTTP(rec, adminRequest(op.method, op.path, "staff"))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"tenant_suspended"`) {
+				t.Errorf("suspended store: %d %s, want 403 tenant_suspended", rec.Code, rec.Body.String())
+			}
+
+			rec = httptest.NewRecorder()
+			adminRouterWith(t, &tenancyReached{}, activeStores{}).ServeHTTP(rec, adminRequest(op.method, op.path, "staff"))
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("active store: %d %s, want 404", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
