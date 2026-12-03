@@ -1,0 +1,14 @@
+{
+  "id": "evt_05b708f961d739ea7eba7e4db318f621&368604920",
+  "event": "PAYMENT_RECEIVED",
+  "dateCreated": "2026-12-02 16:45:03",
+  "account": {"id": "47ed0d25-f9fb-4b35-b23a-d8895caf92b7", "ownerId": null},
+  "payment": {
+    "object": "payment", "id": "pay_1_a1B2c3D4e5F6g7", "dateCreated": "2026-12-02",
+    "customer": "cus_G7Dvo4iphUNk", "installment": "2765d086-c7c5-5cca-898a-4262d212587c",
+    "value": 100, "netValue": 94.51, "billingType": "CREDIT_CARD", "status": "RECEIVED",
+    "creditCard": {"creditCardNumber": "8829", "creditCardBrand": "MASTERCARD"},
+    "split": [{"id": "c788f2e1-0a5b-41b9-b0be-ff3641fb0cbe", "walletId": "48548710-9baa-4ec1-a11f-9010193527c6", "fixedValue": 20, "status": "PENDING"}],
+    "futureField": {"anything": [1, 2, 3]}
+  }
+}
