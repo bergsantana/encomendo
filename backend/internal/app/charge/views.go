@@ -23,7 +23,7 @@ type AccountView struct {
 	Anticipation    bool
 	InstallmentCost charge.InstallmentCost
 	// AnticipationAvailable is false when the account does not answer for
-	// automatic anticipation: "Indisponível no momento".
+	// automatic anticipation (the screen says it is unavailable).
 	AnticipationAvailable bool
 	// OwnRates is false when the installment lines use the configured
 	// table: "Se a loja negociou outra tarifa, ela não aparece aqui".
@@ -61,8 +61,8 @@ type AttemptView struct {
 	FeeRefunded  *shared.Money
 }
 
-// ChargeView is a Cobrança for staff, on the order screen.
-type ChargeView struct {
+// OrderCharge is a Cobrança for staff, on the order screen.
+type OrderCharge struct {
 	ID     shared.ChargeID
 	Order  shared.OrderID
 	Kind   order.PaymentKind
@@ -78,9 +78,9 @@ type ChargeView struct {
 	Attempts    []AttemptView
 }
 
-func chargeView(c *charge.Charge, role shared.Role, now time.Time) ChargeView {
+func chargeView(c *charge.Charge, role shared.Role, now time.Time) OrderCharge {
 	exp, _ := c.ExpiresAt()
-	v := ChargeView{
+	v := OrderCharge{
 		ID: c.ID(), Order: c.Order(), Kind: c.Kind(), Amount: c.Amount(), Origin: c.Origin(), State: c.State(),
 		ExpiresAt: exp, CreatedBy: c.CreatedBy(), CreatedAt: c.CreatedAt(), NeedsRefund: c.NeedsRefund(),
 	}

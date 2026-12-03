@@ -101,10 +101,10 @@ type UseCases interface {
 	SetInstallmentCost(ctx context.Context, cost charge.InstallmentCost) (AccountView, error)
 	AcceptTerms(ctx context.Context, version int) (AccountView, error)
 	MonthFees(ctx context.Context, months int) ([]MonthFeeView, error)
-	CreateCharge(ctx context.Context, in CreateChargeInput) (ChargeView, error)
-	CancelCharge(ctx context.Context, id shared.ChargeID) (ChargeView, error)
-	Charges(ctx context.Context, order shared.OrderID) ([]ChargeView, error)
-	Refund(ctx context.Context, in RefundRequest) (ChargeView, error)
+	CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error)
+	CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error)
+	Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error)
+	Refund(ctx context.Context, in RefundRequest) (OrderCharge, error)
 }
 
 // NewService returns a Service over d, or an error naming the first

@@ -439,24 +439,8 @@ func (s *Service) prepare(ctx context.Context, in PixInput, method charge.Method
 // there is none, and the attempt to reuse.
 func (s *Service) cobranca(ctx context.Context, p *prepared) error {
 	if p.current == nil {
-		opened, err := s.d.StoreCharges.OpenCharge(ctx, p.token, shared.ChargeID(s.d.IDs.NewID()), p.kind, p.amount)
-		if err != nil {
-			return fmt.Errorf("open the charge: %w", err)
-		}
-		charges, err := s.d.StoreCharges.Charges(ctx, p.token)
-		if err != nil {
-			return fmt.Errorf("read the charges: %w", err)
-		}
-		for i := range charges {
-			if c := &charges[i]; c.Origin == charge.OriginStorePage && c.State == charge.StateOpen && c.Kind == p.kind {
-				p.current = c
-			}
-		}
-		if p.current == nil {
-			if !opened {
-				return ErrOnlinePaymentOff
-			}
-			return errors.New("the charge just opened is not readable")
+		if err := s.openOwn(ctx, p); err != nil {
+			return err
 		}
 	}
 	if p.current.Amount != p.amount {
@@ -472,6 +456,31 @@ func (s *Service) cobranca(ctx context.Context, p *prepared) error {
 		}
 	}
 	return nil
+}
+
+// openOwn opens the store page's own Cobrança for the target, or finds the
+// one of that kind that is already open.
+func (s *Service) openOwn(ctx context.Context, p *prepared) error {
+	opened, err := s.d.StoreCharges.OpenCharge(ctx, p.token, shared.ChargeID(s.d.IDs.NewID()), p.kind, p.amount)
+	if err != nil {
+		return fmt.Errorf("open the charge: %w", err)
+	}
+	charges, err := s.d.StoreCharges.Charges(ctx, p.token)
+	if err != nil {
+		return fmt.Errorf("read the charges: %w", err)
+	}
+	for i := range charges {
+		if c := &charges[i]; c.Origin == charge.OriginStorePage && c.State == charge.StateOpen && c.Kind == p.kind {
+			p.current = c
+		}
+	}
+	switch {
+	case p.current != nil:
+		return nil
+	case !opened:
+		return ErrOnlinePaymentOff
+	}
+	return errors.New("the charge just opened is not readable")
 }
 
 func pixExpired(a StoreAttempt, now time.Time) bool {

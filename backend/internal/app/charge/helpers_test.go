@@ -174,7 +174,7 @@ func errIs(t *testing.T, err, want error) {
 }
 
 // staffCharge makes a staff Cobrança of kind for the order.
-func (w *world) staffCharge(o storeOrder, kind order.PaymentKind, k string) appcharge.ChargeView {
+func (w *world) staffCharge(o storeOrder, kind order.PaymentKind, k string) appcharge.OrderCharge {
 	w.t.Helper()
 	v, err := w.svc.CreateCharge(w.as(w.staff), appcharge.CreateChargeInput{Order: o.ID, Kind: kind, Key: key(k)})
 	if err != nil {

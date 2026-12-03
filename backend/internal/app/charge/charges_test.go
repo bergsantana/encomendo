@@ -245,7 +245,7 @@ func TestRefund_Authorization(t *testing.T) {
 
 // paidPix makes a paid Pix attempt of R$ 400,00 on a R$ 1.000,00 order and
 // returns its charge, attempt and provider payment.
-func (w *world) paidPix(o storeOrder) (appcharge.ChargeView, shared.ChargeAttemptID, string) {
+func (w *world) paidPix(o storeOrder) (appcharge.OrderCharge, shared.ChargeAttemptID, string) {
 	w.t.Helper()
 	if _, err := w.svc.Storefront().PayPix(w.page(), w.pix(o)); err != nil {
 		w.t.Fatal(err)

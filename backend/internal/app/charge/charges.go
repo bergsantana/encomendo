@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -29,16 +29,16 @@ var ErrNothingToCharge = fmt.Errorf("charge: nothing is owed of that kind: %w", 
 // charge.ErrAccountNotApproved when the store can't charge online yet,
 // ErrNothingToCharge, charge.ErrBelowMinimum (with the message "Pagamentos
 // online a partir de R$ 5,00.") and ErrOnlinePaymentOff for a closed order.
-func (s *Service) CreateCharge(ctx context.Context, in CreateChargeInput) (ChargeView, error) {
+func (s *Service) CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	if in.Key.IsZero() {
-		return ChargeView{}, ErrIdempotencyKeyRequired
+		return OrderCharge{}, ErrIdempotencyKeyRequired
 	}
 	if !in.Kind.Valid() {
-		return ChargeView{}, invalid("kind", "Escolha o que cobrar: o sinal ou o saldo.")
+		return OrderCharge{}, invalid("kind", "Escolha o que cobrar: o sinal ou o saldo.")
 	}
 	var out *charge.Charge
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -60,7 +60,7 @@ func (s *Service) CreateCharge(ctx context.Context, in CreateChargeInput) (Charg
 		return s.d.Events.Publish(ctx, Created{Charge: c.ID(), Order: c.Order(), Kind: c.Kind(), Amount: c.Amount(), By: by.UserID()})
 	})
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	return chargeView(out, by.Role(), s.d.Clock.Now()), nil
 }
@@ -139,14 +139,14 @@ func belowMinimumMessage() string {
 // ErrChargeNotFound, charge.ErrChargeNotOpen, and charge.ErrAlreadyPaid when
 // Asaas says an attempt was paid in the meantime (the payment will be
 // recorded as any other). An outage carries MsgAsaasUnavailable.
-func (s *Service) CancelCharge(ctx context.Context, id shared.ChargeID) (ChargeView, error) {
+func (s *Service) CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	tenant := by.TenantID()
 	if err := s.cancelAtProvider(ctx, tenant, id); err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	var out *charge.Charge
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -164,7 +164,7 @@ func (s *Service) CancelCharge(ctx context.Context, id shared.ChargeID) (ChargeV
 		return s.d.Events.Publish(ctx, Cancelled{Charge: id, Order: c.Order(), Amount: c.Amount(), By: by.UserID()})
 	})
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	return chargeView(out, by.Role(), s.d.Clock.Now()), nil
 }
@@ -235,7 +235,7 @@ func (s *Service) cancelRef(ctx context.Context, tenant shared.TenantID, key Sec
 // Charges returns the order's Cobranças with their attempts, newest first,
 // for any role that reads orders (order:read). The Taxa do Encomendo is in
 // the owner's answer only.
-func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]ChargeView, error) {
+func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error) {
 	by, err := authz.Require(ctx, identity.PermOrderRead)
 	if err != nil {
 		return nil, err
@@ -249,7 +249,7 @@ func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]ChargeVi
 		return nil, fmt.Errorf("read the charges of order %s: %w", order, err)
 	}
 	now := s.d.Clock.Now()
-	out := make([]ChargeView, len(list))
+	out := make([]OrderCharge, len(list))
 	for i, c := range list {
 		out[i] = chargeView(c, by.Role(), now)
 	}
@@ -269,24 +269,24 @@ func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]ChargeVi
 // charge.ErrAttemptNotFound, charge.ErrRefundExceeds (with the message "O
 // valor passa do que pode ser devolvido (R$ …).") and charge.ErrInvalidMove
 // for an attempt that holds no money.
-func (s *Service) Refund(ctx context.Context, in RefundRequest) (ChargeView, error) {
+func (s *Service) Refund(ctx context.Context, in RefundRequest) (OrderCharge, error) {
 	by, err := authz.Require(ctx, identity.PermOrderOverride)
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	if in.Key.IsZero() {
-		return ChargeView{}, ErrIdempotencyKeyRequired
+		return OrderCharge{}, ErrIdempotencyKeyRequired
 	}
 	tenant := by.TenantID()
 	plan, replayed, err := s.planRefund(ctx, tenant, in)
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	if replayed {
 		return chargeView(plan.charge, by.Role(), s.d.Clock.Now()), nil
 	}
 	if err := s.askRefund(ctx, tenant, plan); err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Idempotency.Remember(ctx, in.Key, plan.attempt.ID().String(), idempotencyTTL); err != nil {
@@ -297,7 +297,7 @@ func (s *Service) Refund(ctx context.Context, in RefundRequest) (ChargeView, err
 		})
 	})
 	if err != nil {
-		return ChargeView{}, err
+		return OrderCharge{}, err
 	}
 	return chargeView(plan.charge, by.Role(), s.d.Clock.Now()), nil
 }

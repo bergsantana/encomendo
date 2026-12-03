@@ -67,7 +67,7 @@ func TestOpenAccount_Authorization(t *testing.T) {
 	for name, ctx := range map[string]func() context.Context{
 		"admin": func() context.Context { return w.as(w.admin) }, "staff": func() context.Context { return w.as(w.staff) },
 		"viewer": func() context.Context { return w.as(w.viewer) }, "system": func() context.Context { return w.as(w.system) },
-		"store page": func() context.Context { return w.page() }, "nobody": func() context.Context { return context.Background() },
+		"store page": func() context.Context { return w.page() }, "nobody": context.Background,
 	} {
 		if _, err := w.svc.OpenAccount(ctx(), openInput()); err == nil || errors.Is(err, appcharge.ErrAccountExists) {
 			t.Errorf("%s: OpenAccount error = %v, want a refusal", name, err)

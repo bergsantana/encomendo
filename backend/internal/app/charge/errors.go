@@ -74,7 +74,7 @@ const (
 	MsgCheckCPF = "Confira o CPF."
 	// MsgAnticipationOff is shown when the account does not answer for
 	// anticipation.
-	MsgAnticipationOff = "Antecipação automática: indisponível no momento."
+	MsgAnticipationOff = "Antecipação automática: indisponível no momento." //nolint:misspell // pt-BR: "momento" is Portuguese, not a misspelling of "memento"
 )
 
 // messageFor wraps err with text, unless err already is a MessageError.
