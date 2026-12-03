@@ -227,6 +227,7 @@ describe('OrderAside', () => {
     total: brl(149000),
     deposit: brl(44700),
     depositPercent: 30,
+    noDepositDue: false,
     readyBy: '2026-12-18',
     freightToAgree: true,
   }

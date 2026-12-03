@@ -1018,3 +1018,48 @@ func TestClientAmounts_MatchTheDomain(t *testing.T) {
 		})
 	}
 }
+
+// The store page reads what an order owes by its id with the client read
+// model, in a store page scope only, and a store never reads another's.
+func TestStorefront_DueFor(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	placed, id := h.place(h.page(), t, nil)
+	_ = placed
+	due, err := h.svc.Storefront().DueFor(h.page(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if due.Order != id || due.Number != "P-0001" || due.Total.Cents() != 100_000 || due.DepositOwed.Cents() != 50_000 ||
+		due.BalanceDue.Cents() != 100_000 || !due.AwaitingDeposit || due.Closed {
+		t.Errorf("before the sinal = %+v", due)
+	}
+
+	staff, err := h.svc.Get(h.staff(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	if due, err = h.svc.Storefront().DueFor(h.page(), id); err != nil || !due.DepositOwed.IsZero() || due.BalanceDue.Cents() != 50_000 || due.AwaitingDeposit {
+		t.Errorf("after the sinal = %+v, %v", due, err)
+	}
+
+	v, err := h.svc.Get(h.staff(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Cancel(h.admin(t), apporder.CancelInput{Order: id, Reason: "Desistiu", Version: v.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if due, err = h.svc.Storefront().DueFor(h.page(), id); err != nil || !due.Closed || due.AwaitingDeposit {
+		t.Errorf("cancelled = %+v, %v", due, err)
+	}
+
+	if _, err := h.svc.Storefront().DueFor(h.owner(t), id); !errors.Is(err, authz.ErrNotStore) {
+		t.Errorf("staff: %v, want ErrNotStore", err)
+	}
+	other := appshared.WithScope(context.Background(), appshared.Scope{TenantID: shared.TenantID(testkit.NextID()), Store: true})
+	if _, err := h.svc.Storefront().DueFor(other, id); !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("another store: %v, want not found", err)
+	}
+}

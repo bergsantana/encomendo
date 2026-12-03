@@ -666,3 +666,44 @@ func TestHead_URLFromSlug(t *testing.T) {
 		t.Errorf("description = %q", got.Description)
 	}
 }
+
+// Once the store's Asaas account is approved the manual PIX key is not
+// shown after an order or on the tracking page, and is not even read
+// (ADR 0039 sections 1 and 12). A failure to tell is a failure, never a
+// leak of the key.
+func TestPix_HiddenOnceTheAsaasAccountIsApproved(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	pay := &fake.Payments{Online: true}
+	r.svc = storefront.NewService(storefront.Deps{
+		Pages: r.pages, Catalog: r.catalog, Orders: r.orders,
+		Store:         &fake.Store{Defaults: apptenancy.StoreDefaultsView{Slug: "altarpm", StoreName: "Alta RPM"}},
+		Confirmations: r.mail, Links: fake.Links{}, Limiter: r.limiter, Payments: pay, BaseDomain: "encomendo.com.br",
+	})
+	placed, err := r.svc.Place(r.page(), placeIn("maria@example.com"))
+	if err != nil || placed.Pix != nil {
+		t.Fatalf("Place: pix %+v, %v; want no key", placed.Pix, err)
+	}
+	r.orders.Tracked = deposit(t, 6000)
+	tracked, err := r.svc.Track(r.page(), shared.Secret{})
+	if err != nil || tracked.Pix != nil {
+		t.Fatalf("Track: pix %+v, %v; want no key", tracked.Pix, err)
+	}
+	if r.pages.PixReads != 0 {
+		t.Errorf("the PIX key was read %d times for an approved store", r.pages.PixReads)
+	}
+
+	pay.Online = false
+	if tracked, err = r.svc.Track(r.page(), shared.Secret{}); err != nil || tracked.Pix == nil {
+		t.Errorf("Track before approval: pix %+v, %v; want the key", tracked.Pix, err)
+	}
+
+	pay.Err = errors.New("db down")
+	if _, err := r.svc.Track(r.page(), shared.Secret{}); err == nil {
+		t.Error("Track answered although the account could not be read")
+	}
+	before := r.orders.Places
+	if _, err := r.svc.Place(r.page(), placeIn("maria@example.com")); err == nil || r.orders.Places != before {
+		t.Errorf("Place with an unreadable account: %v, places %d -> %d; want a refusal before the order", err, before, r.orders.Places)
+	}
+}

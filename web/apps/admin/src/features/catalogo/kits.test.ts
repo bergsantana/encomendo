@@ -79,6 +79,7 @@ function kit(overrides: Partial<Kit> = {}): Kit {
     published: true,
     archived: false,
     version: 4,
+    asksDeposit: true,
     ...overrides,
   }
 }

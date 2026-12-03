@@ -33,6 +33,10 @@ type UpdateSettingsRequest struct {
 	DepositPercent        *int  `json:"depositPercent"`
 	AssemblyDays          *int  `json:"assemblyDays"`
 	SafetyMarginDays      *int  `json:"safetyMarginDays"`
+	// AsksDeposit is "Pedir sinal" (ADR 0039 section 9). Optional: left out
+	// keeps the stored switch, so a client that does not know it never stops
+	// a store asking for a sinal.
+	AsksDeposit *bool `json:"asksDeposit"`
 	// WhatsAppPhone is required but may be null for "no number".
 	WhatsAppPhone nullableString `json:"whatsappPhone"`
 	// TimeZone is optional: an older client that leaves it out keeps the
@@ -131,6 +135,7 @@ func (r UpdateSettingsRequest) Input() (apptenancy.UpdateSettingsInput, error) {
 			WeeklyCapacity: capacity,
 		},
 		KeepWeeklyCapacity: !r.WeeklyCapacity.set,
+		AsksDeposit:        r.AsksDeposit,
 		Version:            *r.Version,
 	}, nil
 }
@@ -140,6 +145,7 @@ type TenantSettings struct {
 	StockEnabled          bool              `json:"stockEnabled"`
 	ProductionEnabled     bool              `json:"productionEnabled"`
 	PurchaseBeforeDeposit bool              `json:"purchaseBeforeDeposit"`
+	AsksDeposit           bool              `json:"asksDeposit"`
 	DepositPercent        int               `json:"depositPercent"`
 	AssemblyDays          int               `json:"assemblyDays"`
 	SafetyMarginDays      int               `json:"safetyMarginDays"`
@@ -224,7 +230,7 @@ func NewTenantSettings(s apptenancy.SettingsView) TenantSettings {
 	return TenantSettings{
 		WeeklyCapacity: capacity,
 		StockEnabled:   s.Editable.StockEnabled, ProductionEnabled: s.Editable.ProductionEnabled,
-		PurchaseBeforeDeposit: s.Editable.PurchaseBeforeDeposit, DepositPercent: s.Editable.DepositPercent,
+		PurchaseBeforeDeposit: s.Editable.PurchaseBeforeDeposit, AsksDeposit: s.Editable.AsksDeposit, DepositPercent: s.Editable.DepositPercent,
 		AssemblyDays: s.Editable.AssemblyDays, SafetyMarginDays: s.Editable.SafetyMarginDays,
 		WhatsAppPhone: phone, TimeZone: string(s.Editable.TimeZone), Currency: s.Currency,
 		StatusWorkflow: newStatusWorkflowRef(s.Workflow),

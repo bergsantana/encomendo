@@ -101,6 +101,7 @@ function quote(overrides: Partial<StoreQuote> = {}): StoreQuote {
     total: brl(180000),
     deposit: brl(90000),
     depositPercent: 50,
+    noDepositDue: false,
     readyBy: '2026-12-12',
     freightToAgree: false,
     ...overrides,
