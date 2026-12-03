@@ -7,6 +7,7 @@
 -- encomendo_app    the API: no superuser, no BYPASSRLS, no DDL (docs/architecture.md 5.5)
 -- encomendo_platform  cmd/worker's store list: reads only what 0019 grants, read-only (ADR 0032)
 -- encomendo_store_fn  no login: owns the store page functions and client views of 0021 (ADR 0033)
+-- encomendo_webhook_fn  no login: owns the Asaas webhook functions of 0029 (ADR 0039)
 -- encomendo_backup    the backup sidecar's WAL-G connection: may start and stop a backup, nothing else (ADR 0034)
 
 CREATE ROLE encomendo_owner LOGIN PASSWORD 'encomendo_owner_dev';
@@ -18,6 +19,8 @@ ALTER ROLE encomendo_platform SET default_transaction_read_only = on;
 CREATE ROLE encomendo_store_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 -- Migrations hand it objects; the owner never acts with its grants.
 GRANT encomendo_store_fn TO encomendo_owner WITH INHERIT FALSE;
+CREATE ROLE encomendo_webhook_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_webhook_fn TO encomendo_owner WITH INHERIT FALSE;
 
 -- No superuser, no REPLICATION: the grants in database.sqlinc are all that
 -- WAL-G's backup-push needs, so the role reads no table and no WAL stream.

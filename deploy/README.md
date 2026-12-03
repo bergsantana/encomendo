@@ -52,6 +52,22 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml up 
 - An existing database needs the worker's role created once by hand, before the release with migration `0019_worker`: see below.
 - Store pages on `{slug}.encomendo.com.br` need the Cloudflare token, the wildcard DNS record and the Google client: see "Store pages" below, and set them up before the release that carries milestone 7.
 
+### The webhook functions' role
+
+Milestone 10 adds `encomendo_webhook_fn`, another role nobody logs in as (ADR 0039). It owns the two `SECURITY DEFINER` functions the public Asaas webhook calls in migration `0029_online_payments`, and reads only an account's webhook reference and token hash, never its key. `encomendo_owner` is granted it `WITH INHERIT FALSE`, as `encomendo_store_fn`.
+
+A new data volume gets it from `init-prod.sh`. A database created before milestone 10 needs it once, by hand, **before** deploying the release with `0029`, or `migrate` stops there:
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_webhook_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_webhook_fn TO encomendo_owner WITH INHERIT FALSE;
+SQL
+```
+
+It has no password. If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
+
 ### Store pages
 
 A store's page lives at `{slug}.{BASE_DOMAIN}`, and `conta.{BASE_DOMAIN}` is the client area and the Google sign-in (ADR 0033). Caddy serves every name under `BASE_DOMAIN` with one wildcard certificate, which Let's Encrypt only gives through a DNS challenge. So Caddy runs from `deploy/caddy/Dockerfile`, the stock image plus the Cloudflare DNS module (pinned there), and `release.yml` publishes it as `{IMAGE_REPO}/caddy` next to `api` and `web`. Do these once, before the release that carries milestone 7:

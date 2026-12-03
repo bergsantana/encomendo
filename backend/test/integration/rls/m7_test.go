@@ -345,24 +345,30 @@ func TestStoreFnRole(t *testing.T) {
 		UNION ALL SELECT c.relname || ' ' || c.relkind::text || ' ' || array_to_string(c.reloptions, ',') FROM pg_class c
 		WHERE c.relowner = 'encomendo_store_fn'::regrole`)
 	want := []string{
-		"asaas_webhook_account true", "asaas_webhook_event true",
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
-		"client_orders v security_barrier=true", "client_unlink_own_orders true", "staff_unlink_client true",
-		"store_add_charge_attempt true", "store_claim_order true",
+		"client_orders v security_barrier=true", "client_unlink_own_orders true", "order_amount_open false",
+		"staff_unlink_client true", "store_add_charge_attempt true", "store_claim_order true",
 		"store_customer true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
-		"store_order_charges true", "store_order_claimed_now true", "store_order_is_new true", "store_payment_account true",
+		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true",
+		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
 		"store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned by encomendo_store_fn = %v, want %v", owned, want)
 	}
-	// Every SECURITY DEFINER function is one of them: none runs as the owner.
+	// Every SECURITY DEFINER function is one of them, or one of the webhook
+	// role's (TestWebhookFnRole): none runs as the owner.
 	others := tableNames(t, db, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-		WHERE n.nspname = 'public' AND p.prosecdef AND p.proowner <> 'encomendo_store_fn'::regrole`)
+		WHERE n.nspname = 'public' AND p.prosecdef
+		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole)`)
 	if len(others) != 0 {
 		t.Errorf("SECURITY DEFINER functions owned by another role: %v", others)
 	}
 }
+
+// staffHandPaymentQual is payments' staff_insert and staff_update since 0029:
+// staff write payments by hand only, never an online one (ADR 0039).
+const staffHandPaymentQual = "((tenant_id = current_tenant_id()) AND (current_user_id() IS NOT NULL) AND (charge_attempt_id IS NULL))"
 
 // staffQual and tenantQual are the two expressions of the split tables'
 // per-command policies.
@@ -381,7 +387,6 @@ func TestSplitPolicies(t *testing.T) {
 		    OR roles = '{encomendo_store_fn}')`)
 	want := []string{
 		"charge_attempts.store_fn_insert INSERT encomendo_store_fn", "charge_attempts.store_fn_read SELECT encomendo_store_fn",
-		"charge_events.store_fn_webhook INSERT encomendo_store_fn",
 		"charges.store_fn_insert INSERT encomendo_store_fn", "charges.store_fn_read SELECT encomendo_store_fn",
 		"customers.store_fn_insert INSERT encomendo_store_fn", "customers.store_fn_read SELECT encomendo_store_fn",
 		"items.store_fn_read SELECT encomendo_store_fn",
@@ -400,7 +405,7 @@ func TestSplitPolicies(t *testing.T) {
 		"orders.store_fn_link UPDATE encomendo_store_fn", "orders.store_fn_read SELECT encomendo_store_fn",
 		"orders.system_update UPDATE public",
 		"orders.tenant_insert INSERT public", "orders.tenant_read SELECT public",
-		"payment_accounts.store_fn_read SELECT encomendo_store_fn", "payment_accounts.store_fn_webhook SELECT encomendo_store_fn",
+		"payment_accounts.store_fn_read SELECT encomendo_store_fn",
 		"payments.staff_delete DELETE public", "payments.staff_insert INSERT public",
 		"payments.staff_update UPDATE public", "payments.store_fn_read SELECT encomendo_store_fn",
 		"payments.system_insert INSERT public", "payments.system_update UPDATE public",
@@ -418,8 +423,12 @@ func TestSplitPolicies(t *testing.T) {
 	loose := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
 		WHERE schemaname = 'public' AND permissive = 'PERMISSIVE'
 		  AND ((policyname = 'tenant_read' AND qual <> $1)
-		    OR (policyname IN ('staff_update', 'staff_delete') AND qual <> $2)
-		    OR (policyname IN ('staff_update', 'staff_insert') AND with_check <> $2))`, tenantQual, staffOnlyQual)
+		    OR (policyname IN ('staff_update', 'staff_delete') AND qual <> $2 AND tablename <> 'payments')
+		    OR (policyname IN ('staff_update', 'staff_insert') AND with_check <> $2 AND tablename <> 'payments')
+		    OR (tablename = 'payments' AND policyname IN ('staff_update', 'staff_insert')
+		        AND (coalesce(qual, $3) <> $3 OR coalesce(with_check, $3) <> $3))
+		    OR (tablename = 'payments' AND policyname = 'staff_delete' AND qual <> $2))`,
+		tenantQual, staffOnlyQual, staffHandPaymentQual)
 	if len(loose) != 0 {
 		t.Errorf("tenant_read or staff_* policies with another expression: %v", loose)
 	}
