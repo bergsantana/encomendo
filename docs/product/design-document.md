@@ -1031,7 +1031,7 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
   - Step 2, "Dados da conta": "Nome ou razão social", "E-mail" (hint "O Asaas envia o acesso da conta para este e-mail."), "CPF ou CNPJ", "Data de nascimento" (CPF) or "Tipo de empresa" ("MEI", "Limitada", "Individual", "Associação"; CNPJ), "Celular", the address fields of Clientes, "Renda ou faturamento mensal". Button "Criar conta no Asaas". While it sends: "Criando a conta…".
   - Errors: the field messages of Clientes, "Confira o CPF.", "Confira o CNPJ.", "Informe a data de nascimento.", "Informe a renda ou o faturamento mensal.", and from Asaas: "O Asaas recusou estes dados: {motivo}." Asaas down: "Não foi possível falar com o Asaas agora. Tente de novo em instantes."
 - **With an account:** "Conta no Asaas" with its state, in words and an icon:
-  - "Envie os documentos": "O Asaas enviou um e-mail para {email} com o acesso à conta. Crie a senha e envie os documentos da loja pelo app ou site do Asaas." with "Abrir o Asaas" (Asaas's login, in a new tab).
+  - "Envie os documentos": "O Asaas enviou um e-mail para o endereço informado, com o acesso à conta. Crie a senha e envie os documentos da loja pelo app ou site do Asaas." with "Abrir o Asaas" (Asaas's login, in a new tab).
   - "Em análise": "O Asaas está analisando a conta. Avisamos aqui quando terminar."
   - "Aprovada": "A loja recebe pagamentos online."
   - "Recusada": "O Asaas recusou a conta: {motivo}. Fale com o suporte do Encomendo."
