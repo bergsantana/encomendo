@@ -41,8 +41,9 @@ interface Row {
   verb?: string
   /** order is set for an order entry, which names the order and the customer. */
   order?: Need['order']
-  /** number is the order number of an online payment entry; the API sends no customer name for it. */
+  /** number and customerName name the order of an online payment entry ("P-0231 Ana Souza Pagamento contestado no cartão."). */
   number?: string
+  customerName?: string
   /** alert is set for a late or at-risk entry, which carries the same tag the order list shows. */
   alert?: 'late' | 'at_risk'
   restock?: { to: RouteLocationRaw; label: string }
@@ -135,6 +136,7 @@ const rows = computed<Row[]>(() => [
     sentence: paymentSentence(payment.kind),
     verb: payment.kind === 'to_refund' ? 'Resolver' : 'Abrir pedido',
     number: payment.number,
+    customerName: payment.customerName,
   })),
   ...props.lowStock.map((item) => ({
     key: `low-${item.id}`,
@@ -183,7 +185,8 @@ const hidden = computed(() => rows.value.length - visibleRows)
                 v-else-if="row.number"
                 class="who"
               >
-                <span class="enc-code">{{ row.number }}</span>
+                <span class="enc-code">{{ row.number }}</span>{{ ' ' }}
+                <span>{{ row.customerName }}</span>
               </span>{{ ' ' }}
               <span class="what">
                 <AlertBadge
