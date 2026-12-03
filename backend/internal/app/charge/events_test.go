@@ -151,3 +151,64 @@ func TestStatus_ApprovedAndTheMinimumForEveryRoleThatReadsOrders(t *testing.T) {
 		t.Errorf("the store page: %v, want a refusal", err)
 	}
 }
+
+func TestChargeToSend(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.approvedAccount()
+	o := w.newOrder(100000, 40000)
+	other := w.newOrder(50000, 0)
+	c := w.staffCharge(o, order.PaymentDeposit, "k1")
+
+	got, err := w.svc.ChargeToSend(w.as(w.staff), o.ID, c.ID)
+	if err != nil || got.ID != c.ID || got.Kind != order.PaymentDeposit || got.Amount.Cents() != 40000 {
+		t.Fatalf("an open Cobrança: %+v, %v; want its own kind and amount", got, err)
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.admin), o.ID, c.ID); err != nil {
+		t.Errorf("admin: %v", err)
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.viewer), o.ID, c.ID); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("viewer: %v, want ErrForbidden (order:write)", err)
+	}
+	if _, err := w.svc.ChargeToSend(w.page(), o.ID, c.ID); err == nil {
+		t.Error("the store page was served")
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.staff), other.ID, c.ID); !errors.Is(err, appcharge.ErrChargeNotFound) {
+		t.Errorf("another order's Cobrança: %v, want ErrChargeNotFound", err)
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.staff), o.ID, shared.ChargeID(w.ids.NewID())); !errors.Is(err, appcharge.ErrChargeNotFound) {
+		t.Errorf("unknown: %v", err)
+	}
+
+	// Past its 3 days.
+	expired := w.staffCharge(w.newOrder(100000, 40000), order.PaymentDeposit, "k2")
+	w.clock.Advance(73 * 3600e9)
+	if _, err := w.svc.ChargeToSend(w.as(w.staff), expired.Order, expired.ID); !errors.Is(err, charge.ErrChargeNotOpen) {
+		t.Errorf("expired: %v, want ErrChargeNotOpen", err)
+	}
+
+	// Cancelled.
+	p := w.newOrder(100000, 40000)
+	cancelled := w.staffCharge(p, order.PaymentDeposit, "k3")
+	if _, err := w.svc.CancelCharge(w.as(w.staff), cancelled.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.staff), p.ID, cancelled.ID); !errors.Is(err, charge.ErrChargeNotOpen) {
+		t.Errorf("cancelled: %v, want ErrChargeNotOpen", err)
+	}
+
+	// Paid.
+	q := w.newOrder(100000, 40000)
+	paid := w.staffCharge(q, order.PaymentDeposit, "k4")
+	if _, err := w.svc.Storefront().PayPix(w.page(), appcharge.PixInput{Token: q.Token, Charge: paid.ID, Payer: payer()}); err != nil {
+		t.Fatal(err)
+	}
+	pay := w.firstPayment(q)
+	w.provider.Pay(pay)
+	if res, err := w.svc.ApplyPayment(w.as(w.system), w.tenant, pay); err != nil || res.Outcome != appcharge.OutcomeRecorded {
+		t.Fatalf("apply: %+v, %v", res, err)
+	}
+	if _, err := w.svc.ChargeToSend(w.as(w.staff), q.ID, paid.ID); !errors.Is(err, charge.ErrChargeNotOpen) {
+		t.Errorf("paid: %v, want ErrChargeNotOpen", err)
+	}
+}

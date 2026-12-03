@@ -268,9 +268,9 @@ echo "    default locale: builtin C.UTF-8"
 
 roles="$(rsql postgres -c "SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN
   ('encomendo_owner', 'encomendo_app', 'encomendo_platform', 'encomendo_store_fn', 'encomendo_webhook_fn',
-  'encomendo_backup')")"
-[ "$roles" = "encomendo_app encomendo_backup encomendo_owner encomendo_platform encomendo_store_fn encomendo_webhook_fn" ] || fail "roles are: $roles"
-echo "    the six roles exist: $roles"
+  'encomendo_online_fn', 'encomendo_backup')")"
+[ "$roles" = "encomendo_app encomendo_backup encomendo_online_fn encomendo_owner encomendo_platform encomendo_store_fn encomendo_webhook_fn" ] || fail "roles are: $roles"
+echo "    the seven roles exist: $roles"
 done_step checks
 
 # ---------------------------------------------------------------------------

@@ -360,7 +360,7 @@ func TestStoreFnRole(t *testing.T) {
 	// role's (TestWebhookFnRole): none runs as the owner.
 	others := tableNames(t, db, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'public' AND p.prosecdef
-		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole)`)
+		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole, 'encomendo_online_fn'::regrole)`)
 	if len(others) != 0 {
 		t.Errorf("SECURITY DEFINER functions owned by another role: %v", others)
 	}
@@ -405,7 +405,7 @@ func TestSplitPolicies(t *testing.T) {
 		"orders.store_fn_link UPDATE encomendo_store_fn", "orders.store_fn_read SELECT encomendo_store_fn",
 		"orders.system_update UPDATE public",
 		"orders.tenant_insert INSERT public", "orders.tenant_read SELECT public",
-		"payment_accounts.store_fn_client_read SELECT encomendo_store_fn", "payment_accounts.store_fn_read SELECT encomendo_store_fn",
+		"payment_accounts.store_fn_read SELECT encomendo_store_fn",
 		"payments.staff_delete DELETE public", "payments.staff_insert INSERT public",
 		"payments.staff_update UPDATE public", "payments.store_fn_read SELECT encomendo_store_fn",
 		"payments.system_insert INSERT public", "payments.system_update UPDATE public",
