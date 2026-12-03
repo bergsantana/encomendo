@@ -463,12 +463,5 @@ func (s *Service) MonthFees(ctx context.Context, months int) ([]MonthFeeView, er
 // requireSystem checks that the caller is the system principal of tenant,
 // in that store's system scope.
 func (s *Service) requireSystem(ctx context.Context, tenant shared.TenantID) error {
-	p, err := authz.RequireSystem(ctx)
-	if err != nil {
-		return err
-	}
-	if p.TenantID() != tenant {
-		return fmt.Errorf("charge: call for another store: %w", shared.ErrForbidden)
-	}
-	return nil
+	return requireStoreSystem(ctx, tenant)
 }

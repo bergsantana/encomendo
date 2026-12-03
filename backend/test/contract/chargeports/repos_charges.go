@@ -3,6 +3,7 @@ package chargeports
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ var chargeCases = []reposCase{
 	{"Save writes the states, adds an attempt and checks the version", chargeSave},
 	{"a provider payment id is used once per store", chargeProviderUnique},
 	{"Attention lists the charges Hoje shows and Stale the pending attempts", chargeAttentionStale},
+	{"Expiring lists the open charges past their expiry, oldest expiry first", chargeExpiring},
 	{"another store, the store page and a missing transaction are refused", chargeScopes},
 	{"the system scope reads and saves the charges of its store", chargeSystem},
 }
@@ -224,6 +226,47 @@ func chargeAttentionStale(t *testing.T, h ReposHarness) {
 	})
 }
 
+func chargeExpiring(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	ord := h.NewOrder(t, s.Tenant)
+	// Staff charges expire 3 days after they are made.
+	older := h.newCharge(t, s, ord, 10000, when)
+	newer := h.newCharge(t, s, ord, 20000, when.Add(time.Hour))
+	cancelled := h.newCharge(t, s, ord, 30000, when)
+	if err := cancelled.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*charge.Charge{newer, older, cancelled} {
+		h.must(t, s.Staff(), func(ctx context.Context) error { return h.Charges.Create(ctx, c) })
+	}
+	expiry, _ := older.ExpiresAt()
+	h.must(t, s.System(), func(ctx context.Context) error {
+		for _, c := range []struct {
+			now   time.Time
+			limit int
+			want  []shared.ChargeID
+		}{
+			{expiry.Add(-time.Second), 0, nil},
+			{expiry, 0, []shared.ChargeID{older.ID()}},
+			{expiry.Add(2 * time.Hour), 0, []shared.ChargeID{older.ID(), newer.ID()}},
+			{expiry.Add(2 * time.Hour), 1, []shared.ChargeID{older.ID()}},
+		} {
+			got, err := h.Charges.Expiring(ctx, s.Tenant, c.now, c.limit)
+			if err != nil {
+				return err
+			}
+			ids := make([]shared.ChargeID, len(got))
+			for i, g := range got {
+				ids[i] = g.ID()
+			}
+			if !slices.Equal(ids, c.want) {
+				t.Errorf("Expiring at %v, limit %d = %v, want %v", c.now, c.limit, ids, c.want)
+			}
+		}
+		return nil
+	})
+}
+
 func chargeScopes(t *testing.T, h ReposHarness) {
 	a, b := h.NewStore(t), h.NewStore(t)
 	c := h.newCharge(t, a, h.NewOrder(t, a.Tenant), 40000, when)
@@ -239,6 +282,7 @@ func chargeScopes(t *testing.T, h ReposHarness) {
 		},
 		"Attention": func(ctx context.Context) error { _, err := h.Charges.Attention(ctx, a.Tenant); return err },
 		"Stale":     func(ctx context.Context) error { _, err := h.Charges.Stale(ctx, a.Tenant, when, 1); return err },
+		"Expiring":  func(ctx context.Context) error { _, err := h.Charges.Expiring(ctx, a.Tenant, when, 1); return err },
 		"Create": func(ctx context.Context) error {
 			return h.Charges.Create(ctx, h.newCharge(t, a, c.Order(), 40000, when))
 		},

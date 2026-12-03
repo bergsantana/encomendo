@@ -248,11 +248,19 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Prob
 // trackingPrefix starts the paths that carry a tracking token.
 const trackingPrefix = "/api/v1/store/track/"
 
+// webhookPrefix starts the paths that carry a store's Asaas webhook
+// reference (ADR 0039).
+const webhookPrefix = "/api/v1/webhooks/asaas/"
+
 // instanceOf is the problem's instance: the request path, except on the
-// tracking routes, where the path holds the order's secret token and the
-// instance names the route instead, so no error report that records
-// problem bodies ever stores a token (ADR 0033).
+// tracking routes, where the path holds the order's secret token, and on
+// the Asaas webhook, where it holds the store's account reference: there
+// the instance names the route instead, so no error report that records
+// problem bodies ever stores a token or a reference (ADRs 0033 and 0039).
 func instanceOf(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, webhookPrefix) {
+		return webhookPrefix + "{accountRef}"
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, trackingPrefix)
 	if !ok {
 		return r.URL.Path

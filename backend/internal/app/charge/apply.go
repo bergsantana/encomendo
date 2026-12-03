@@ -36,6 +36,9 @@ type ForSystem interface {
 	// Unsettled lists the provider payments of attempts still pending since
 	// before olderThan, for the read-back of lost webhooks.
 	Unsettled(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]string, error)
+	// ExpireCharges closes the open Cobranças past their expiry and returns
+	// how many it closed.
+	ExpireCharges(ctx context.Context, tenant shared.TenantID, limit int) (int, error)
 }
 
 var _ ForSystem = (*Service)(nil)

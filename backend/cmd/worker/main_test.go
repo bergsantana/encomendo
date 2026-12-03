@@ -250,7 +250,7 @@ func (n *notifier) StoreOrderPlaced(_ context.Context, id shared.OrderID) error 
 func TestOrderCreated_OnlyStorePageOrdersAreNoticed(t *testing.T) {
 	t.Parallel()
 	n := &notifier{}
-	h := handlers(n)["order.created"]
+	h := handlers(n, newReleaser(), nil)["order.created"]
 	id := shared.OrderID(shared.NewV7(1, [10]byte{4}))
 	for name, payload := range map[string]string{
 		"a staff order":      `{"order":"` + id.String() + `","origin":"admin"}`,
