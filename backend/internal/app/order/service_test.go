@@ -323,6 +323,24 @@ func TestCreate_SendToCustomerMovesOnAndStoresNoLink(t *testing.T) {
 	}
 }
 
+func TestCreate_SendToCustomerWithNoSinalIsReleasedBySystem(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	zero := 0
+	v := h.create(h.admin(t), t, func(in *apporder.CreateInput) {
+		in.SendToCustomer, in.Terms.DepositPercent = true, &zero
+	})
+	// ADR 0039 section 9: nothing is awaited, so the system releases it and
+	// moves it on in the same write.
+	if v.Order.Status.Key != "purchasing" {
+		t.Fatalf("status %s, want purchasing", v.Order.Status.Key)
+	}
+	want := []string{"order.created", "order.advanced", "order.released_no_deposit", "order.advanced"}
+	if got := h.events.Names(); !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
+	}
+}
+
 func TestRecordPayment_ConfirmsTheDepositOnceAndReplays(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

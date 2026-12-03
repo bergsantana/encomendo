@@ -163,11 +163,14 @@ func (s *Service) build(ctx context.Context, in CreateInput, c CustomerFacts, w 
 		if !ok {
 			return nil, shared.Secret{}, nil, fmt.Errorf("workflow %s has no awaiting_deposit status: %w", wf.Key(), shared.ErrInvalid)
 		}
-		// No guard applies on the way to awaiting_deposit.
-		if err := o.Advance(next.Key, nil, by, today, now); err != nil {
+		// No guard applies on the way to awaiting_deposit. An order with no
+		// sinal due goes on at once, released by the system (ADR 0039
+		// section 9).
+		res, err := o.Advance(next.Key, nil, by, today, now)
+		if err != nil {
 			return nil, shared.Secret{}, nil, err
 		}
-		events = append(events, order.Advanced{Order: o.ID(), From: wf.First().Key, To: next.Key, Phase: next.Phase})
+		events = append(events, advanceEvents(o, res)...)
 	}
 	return o, token, events, nil
 }

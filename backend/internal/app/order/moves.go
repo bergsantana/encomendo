@@ -116,6 +116,21 @@ func systemMove(o *order.Order, from workflow.Status) []appshared.Event {
 	return []appshared.Event{order.Advanced{Order: o.ID(), From: from.Key, To: to.Key, Phase: to.Phase}}
 }
 
+// advanceEvents are the events of a move: the move asked for, then, when
+// the order had no sinal due, the system's release and its move on from
+// awaiting_deposit (ADR 0039 section 9).
+func advanceEvents(o *order.Order, res order.AdvanceResult) []appshared.Event {
+	events := []appshared.Event{order.Advanced{Order: o.ID(), From: res.From.Key, To: res.Moved.Key, Phase: res.Moved.Phase}}
+	if res.ReleasedBySystem {
+		release, _ := o.ReleaseDate() // the system just set it
+		events = append(events, order.ReleasedNoDeposit{Order: o.ID(), ReleaseDate: release})
+	}
+	if res.To.Key != res.Moved.Key {
+		events = append(events, order.Advanced{Order: o.ID(), From: res.Moved.Key, To: res.To.Key, Phase: res.To.Phase})
+	}
+	return events
+}
+
 // VoidPayment voids a wrong payment (order:override, the owner's; ADR 0030).
 func (s *Service) VoidPayment(ctx context.Context, in VoidPaymentInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderOverride, order: in.Order, version: in.Version,
@@ -146,11 +161,11 @@ func (s *Service) Release(ctx context.Context, in VersionInput) (View, error) {
 func (s *Service) Advance(ctx context.Context, in AdvanceInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderWrite, order: in.Order, version: in.Version,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
-			from := o.Status().Key
-			if err := o.Advance(in.To, in.Handover, w.by, w.today, w.now); err != nil {
+			res, err := o.Advance(in.To, in.Handover, w.by, w.today, w.now)
+			if err != nil {
 				return nil, err
 			}
-			return []appshared.Event{order.Advanced{Order: o.ID(), From: from, To: o.Status().Key, Phase: o.Phase()}}, nil
+			return advanceEvents(o, res), nil
 		}})
 }
 
