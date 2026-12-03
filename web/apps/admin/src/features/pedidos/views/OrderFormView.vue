@@ -56,6 +56,7 @@ const {
   catalogResults,
   catalogSearching,
   catalogError,
+  hasOpenCharge,
 } = storeToRefs(store)
 const route = useRoute()
 const router = useRouter()
@@ -345,6 +346,13 @@ function quotedLine(index: number) {
         :errors="fieldErrors"
       />
 
+      <p
+        v-if="order && hasOpenCharge"
+        class="open-charge"
+        role="status"
+      >
+        Este pedido tem cobrança aberta. Ao salvar, ela é cancelada e o link para de funcionar.
+      </p>
       <QuoteSummary
         class="form-summary"
         :quote="quote"
@@ -430,6 +438,15 @@ function quotedLine(index: number) {
   flex-direction: column;
   align-items: flex-start;
   gap: 16px;
+}
+.open-charge {
+  margin: 0;
+  padding: var(--enc-space-2) var(--enc-space-3);
+  border: 1px solid var(--enc-status-waiting-text);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-status-waiting-fill);
+  color: var(--enc-status-waiting-text);
+  font-weight: 600;
 }
 .form,
 .done {
