@@ -44,6 +44,8 @@ type world struct {
 	secrets  *sharedfake.Secrets
 	tx       *sharedfake.TxManager
 	svc      *appcharge.Service
+	// names are the team members the events name.
+	names actorNames
 
 	owner, admin, staff, viewer, system shared.Principal
 }
@@ -55,7 +57,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{
 		t: t, clock: clock, ids: ids, tenant: shared.TenantID(ids.NewID()),
 		ledger: fake.NewLedger().WithClock(clock), provider: fake.NewProvider(clock), orders: fake.NewOrders(ids),
-		events: sharedfake.NewEvents(), cache: sharedfake.NewCache(clock), limiter: fake.NewLimiter(2), secrets: sharedfake.NewSecrets(), tx: sharedfake.NewTxManager(),
+		names: actorNames{}, events: sharedfake.NewEvents(), cache: sharedfake.NewCache(clock), limiter: fake.NewLimiter(2), secrets: sharedfake.NewSecrets(), tx: sharedfake.NewTxManager(),
 	}
 	rates, err := charge.NewRates([]charge.RateBand{{UpTo: 1, BasisPoints: 299}, {UpTo: 6, BasisPoints: 349}, {UpTo: 12, BasisPoints: 399}}, 49)
 	if err != nil {
@@ -64,8 +66,8 @@ func newWorld(t *testing.T) *world {
 	w.svc, err = appcharge.NewService(appcharge.Deps{
 		Provider: w.provider, Vault: fake.Vault{}, Accounts: w.ledger.Accounts(), Charges: w.ledger.Charges(),
 		StoreCharges: w.ledger.StoreCharges(), Reports: w.ledger.Reports(), Orders: w.orders,
-		Store:   fake.Store{Value: appcharge.StoreFacts{Slug: "motopecas", Zone: storeZone}},
-		Secrets: w.secrets, Idempotency: sharedfake.NewIdempotency(clock), Tx: w.tx, Clock: clock, IDs: ids,
+		Store:  fake.Store{Value: appcharge.StoreFacts{Slug: "motopecas", Zone: storeZone}},
+		Actors: w.names, Secrets: w.secrets, Idempotency: sharedfake.NewIdempotency(clock), Tx: w.tx, Clock: clock, IDs: ids,
 		Events: w.events, Cache: w.cache, Limiter: w.limiter, FallbackRates: rates, WebhookBaseURL: "https://api.encomendo.test",
 		StoreOrigin: func(slug string) string { return "https://" + slug + ".encomendo.test" }, FeeWalletID: "wallet-encomendo",
 	})
@@ -88,7 +90,21 @@ func (w *world) principal(role shared.Role) shared.Principal {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.names[p.UserID()] = "Ana " + string(role)
 	return p
+}
+
+// actorNames is appcharge.Actors over a map.
+type actorNames map[shared.UserID]string
+
+func (a actorNames) Names(_ context.Context, _ shared.TenantID, ids []shared.UserID) (map[shared.UserID]string, error) {
+	out := map[shared.UserID]string{}
+	for _, id := range ids {
+		if n, ok := a[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
 }
 
 // as returns a context for the principal, with the scope it brings.
@@ -137,7 +153,7 @@ func (w *world) newOrder(total, deposit int64) storeOrder {
 	oid := w.ids.NewID()
 	token := shared.Secret(sha256.Sum256(oid[:]))
 	w.orders.SetDue(appcharge.OrderDue{
-		Order: id, Number: "P-0231", Currency: "BRL", DepositOwed: brl(deposit), BalanceDue: brl(total), Total: brl(total), AwaitingDeposit: deposit > 0,
+		Order: id, Number: "P-0231", CustomerName: "Maria Souza", Currency: "BRL", DepositOwed: brl(deposit), BalanceDue: brl(total), Total: brl(total), AwaitingDeposit: deposit > 0,
 	})
 	w.ledger.AddOrder(w.tenant, id, token, total)
 	return storeOrder{ID: id, Token: token}

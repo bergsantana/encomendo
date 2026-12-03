@@ -56,6 +56,10 @@ export function historyText(entry: HistoryEntry, items: Order['items'], online: 
       return `${who} enviou o link de acompanhamento`
     case 'cancelled':
       return `${who} cancelou${entry.reason ? `: ${entry.reason}` : ''}`
+    case 'released_no_deposit':
+      return 'Pedido sem sinal: liberado pelo sistema'
+    case 'payment_refunded':
+      return `O sistema registrou a devolução de ${money} (Asaas)`
     case 'promised_date':
       return `${who} informou o prazo do fornecedor de ${entry.itemName ?? 'um item'}: ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}`
     default:

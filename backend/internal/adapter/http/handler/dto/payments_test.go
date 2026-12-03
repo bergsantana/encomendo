@@ -10,6 +10,7 @@ import (
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
 )
@@ -134,7 +135,8 @@ func TestOpenAccountRequest_TheCPFNeverPrints(t *testing.T) {
 	}
 	raw, _ := json.Marshal(r)
 	for _, out := range []string{string(raw), fmtV(r)} {
-		if strings.Contains(out, "529") || strings.Contains(out, "52998") {
+		// "529" alone also matches a pointer address that %+v prints.
+		if strings.Contains(out, "529.98") || strings.Contains(out, "52998") {
 			t.Errorf("the CPF printed: %s", out)
 		}
 	}
@@ -176,5 +178,22 @@ func TestStorePayment_HasNoStaffOnlyField(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"installments":[]`) {
 		t.Errorf("a block with no lines has null installments: %s", raw)
+	}
+}
+
+// An order's history line of an online payment says so, with the card's
+// installments; one of a payment by hand writes neither key.
+func TestHistoryEntry_OnlinePaymentsSayAsaasAndTheInstallments(t *testing.T) {
+	t.Parallel()
+	card := dto.NewHistoryEntry(apporder.HistoryView{
+		Kind: order.HistoryPayment, PaymentMethod: order.MethodCreditCard, Online: true, Installments: 3,
+	})
+	raw, err := json.Marshal(card)
+	if err != nil || !strings.Contains(string(raw), `"online":true`) || !strings.Contains(string(raw), `"installments":3`) {
+		t.Errorf("online card = %s, %v", raw, err)
+	}
+	byHand, _ := json.Marshal(dto.NewHistoryEntry(apporder.HistoryView{Kind: order.HistoryPayment, PaymentMethod: order.MethodPix}))
+	if strings.Contains(string(byHand), "online") || strings.Contains(string(byHand), "installments") {
+		t.Errorf("a payment by hand = %s, want neither key", byHand)
 	}
 }

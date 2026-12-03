@@ -484,6 +484,9 @@ func (s *Service) cancelBySystem(ctx context.Context, tenant shared.TenantID, id
 			return fmt.Errorf("save the charge: %w", err)
 		}
 		cancelled = true
+		if err := s.note(ctx, Note{Charge: id, Kind: NoteCancelled}); err != nil {
+			return err
+		}
 		return s.d.Events.Publish(ctx, Cancelled{Charge: id, Order: c.Order(), Amount: c.Amount()})
 	})
 	return cancelled, err

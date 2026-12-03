@@ -10,6 +10,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -89,13 +90,16 @@ type StorePhotoRef struct {
 // so it is never cached (json "-") and is filled after the cache by the
 // store page's use case (app/storefront), empty without a number.
 type StoreItem struct {
-	ID                shared.ItemID             `json:"id"`
-	Name              string                    `json:"name"`
-	Description       string                    `json:"description"`
-	CategoryID        shared.CategoryID         `json:"categoryId"`
-	Price             shared.Money              `json:"price"`
-	PriceOnRequest    bool                      `json:"priceOnRequest"`
-	InquiryURL        string                    `json:"-"`
+	ID             shared.ItemID     `json:"id"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	CategoryID     shared.CategoryID `json:"categoryId"`
+	Price          shared.Money      `json:"price"`
+	PriceOnRequest bool              `json:"priceOnRequest"`
+	InquiryURL     string            `json:"-"`
+	// Card is the card installment line of an approved store (ADR 0039),
+	// added by app/storefront after the cache, never inside it.
+	Card              *charge.CardOffer         `json:"-"`
 	ReadyDays         int                       `json:"readyDays"`
 	AttributeValueIDs []shared.AttributeValueID `json:"attributeValueIds"`
 	Options           []StoreOption             `json:"options"`
@@ -145,6 +149,7 @@ type StoreKit struct {
 	Price             shared.Money              `json:"price"`
 	PriceOnRequest    bool                      `json:"priceOnRequest"`
 	InquiryURL        string                    `json:"-"`
+	Card              *charge.CardOffer         `json:"-"` // as StoreItem's
 	SingleItemsTotal  shared.Money              `json:"singleItemsTotal"`
 	Discount          shared.Money              `json:"discount"`
 	SwapDiscount      catalog.SwapMode          `json:"swapDiscount"`

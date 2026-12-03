@@ -23,6 +23,18 @@ func TrackingMessage(f MessageFacts, link string) string {
 		f.CustomerFirstName, f.Store, f.Number, link)
 }
 
+// ChargeMessage is the text that asks the client to pay a Cobrança (ADR
+// 0039): the sinal or the saldo, by Pix or card, on the order's tracking
+// link. Any kind but the sinal reads "saldo".
+func ChargeMessage(f MessageFacts, kind PaymentKind, amount shared.Money, link string) string {
+	what := "saldo"
+	if kind == PaymentDeposit {
+		what = "sinal"
+	}
+	return fmt.Sprintf("Olá, %s! Aqui é da %s. Você pode pagar o %s do pedido %s, %s, por Pix ou cartão neste link: %s",
+		f.CustomerFirstName, f.Store, what, f.Number, amount.PtBR(), link)
+}
+
 // CreatedMessage is the text sent with a new order ("Salvar e enviar ao
 // cliente"), with its tracking link.
 func CreatedMessage(f MessageFacts, link string) string {

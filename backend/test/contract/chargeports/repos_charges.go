@@ -22,6 +22,7 @@ var chargeCases = []reposCase{
 	{"Attention lists the charges Hoje shows and Stale the pending attempts", chargeAttentionStale},
 	{"Expiring lists the open charges past their expiry, oldest expiry first", chargeExpiring},
 	{"Holding lists the charges whose money the provider accepted since a time, newest first", chargeHolding},
+	{"notes are appended, listed by order oldest first and kept per store", chargeNotes},
 	{"another store, the store page and a missing transaction are refused", chargeScopes},
 	{"the system scope reads and saves the charges of its store", chargeSystem},
 }
@@ -332,7 +333,11 @@ func chargeScopes(t *testing.T, h ReposHarness) {
 		"Create": func(ctx context.Context) error {
 			return h.Charges.Create(ctx, h.newCharge(t, a, c.Order(), 40000, when))
 		},
-		"Save": func(ctx context.Context) error { return h.Charges.Save(ctx, c) },
+		"Save":  func(ctx context.Context) error { return h.Charges.Save(ctx, c) },
+		"Notes": func(ctx context.Context) error { _, err := h.Charges.Notes(ctx, a.Tenant, c.Order()); return err },
+		"Note": func(ctx context.Context) error {
+			return h.Charges.Note(ctx, appcharge.Note{ID: h.NewID(), Charge: c.ID(), Kind: appcharge.NoteCancelled, At: when})
+		},
 	}
 	for name, call := range calls {
 		if err := h.in(t, b.Staff(), call); err == nil {
@@ -344,6 +349,66 @@ func chargeScopes(t *testing.T, h ReposHarness) {
 		if err := call(context.Background()); !errors.Is(err, appshared.ErrNoTransaction) {
 			t.Errorf("%s outside a transaction: %v", name, err)
 		}
+	}
+}
+
+func chargeNotes(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	ord, other := h.NewOrder(t, s.Tenant), h.NewOrder(t, s.Tenant)
+	c := h.newCharge(t, s, ord, 40000, when)
+	elsewhere := h.newCharge(t, s, other, 10000, when)
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		if err := h.Charges.Create(ctx, c); err != nil {
+			return err
+		}
+		return h.Charges.Create(ctx, elsewhere)
+	})
+	user := shared.UserID(h.NewID())
+	refund := appcharge.Note{ID: h.NewID(), Charge: c.ID(), Kind: appcharge.NoteRefundRequested, By: user, Amount: brl(t, 10000), At: when.Add(time.Hour)}
+	cancel := appcharge.Note{ID: h.NewID(), Charge: c.ID(), Kind: appcharge.NoteCancelled, At: when.Add(2 * time.Hour)}
+	noted := appcharge.Note{ID: h.NewID(), Charge: elsewhere.ID(), Kind: appcharge.NoteCancelled, By: user, At: when}
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		// Written out of order: read back by time.
+		for _, n := range []appcharge.Note{cancel, refund, noted} {
+			if err := h.Charges.Note(ctx, n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		got, err := h.Charges.Notes(ctx, s.Tenant, ord)
+		if err != nil {
+			return err
+		}
+		checkNotes(t, got, refund, cancel)
+		return nil
+	})
+	unknown := appcharge.Note{ID: h.NewID(), Charge: shared.ChargeID(h.NewID()), Kind: appcharge.NoteCancelled, At: when}
+	if err := h.in(t, s.Staff(), func(ctx context.Context) error { return h.Charges.Note(ctx, unknown) }); err == nil {
+		t.Error("a note of an unknown charge was kept")
+	}
+	b := h.NewStore(t)
+	h.must(t, b.Staff(), func(ctx context.Context) error {
+		got, err := h.Charges.Notes(ctx, b.Tenant, ord)
+		if err != nil || len(got) != 0 {
+			t.Errorf("another store read %d notes of the order (%v)", len(got), err)
+		}
+		return nil
+	})
+}
+
+// checkNotes fails t unless got is the refund then the cancellation.
+func checkNotes(t *testing.T, got []appcharge.Note, refund, cancel appcharge.Note) {
+	t.Helper()
+	if len(got) != 2 || got[0].ID != refund.ID || got[1].ID != cancel.ID {
+		t.Fatalf("Notes = %+v, want the refund then the cancellation of this order's charge only", got)
+	}
+	if r := got[0]; r.Kind != refund.Kind || r.By != refund.By || r.Amount != refund.Amount || r.Charge != refund.Charge || !r.At.Equal(refund.At) {
+		t.Errorf("refund note = %+v, want %+v", r, refund)
+	}
+	if n := got[1]; n.Kind != cancel.Kind || !n.By.IsZero() || !n.Amount.IsZero() {
+		t.Errorf("cancellation note = %+v, want the system's, with no amount", n)
 	}
 }
 

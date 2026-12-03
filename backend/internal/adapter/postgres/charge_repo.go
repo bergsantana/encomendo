@@ -190,6 +190,39 @@ func (r *ChargeRepo) Holding(ctx context.Context, tenant shared.TenantID, since 
 	return loadCharges(db, q)
 }
 
+// Note implements appcharge.Charges: charge_log is append-only.
+func (*ChargeRepo) Note(ctx context.Context, n appcharge.Note) error {
+	tenant := txScope(ctx).TenantID
+	db, err := chargeScope(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	row := models.ChargeLogFromNote(tenant, n)
+	return wrap("insert the charge note", db.Create(&row).Error)
+}
+
+// Notes implements appcharge.Charges.
+func (*ChargeRepo) Notes(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]appcharge.Note, error) {
+	db, err := chargeScope(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	var rows []models.ChargeLog
+	err = db.Table("charge_log").Select(models.ChargeLogColumns).
+		Where("tenant_id = ? AND charge_id IN (SELECT id FROM charges WHERE tenant_id = ? AND order_id = ?)", tenant.String(), tenant.String(), order.String()).
+		Order("at, id").Find(&rows).Error
+	if err != nil {
+		return nil, wrap("read the charge notes", err)
+	}
+	out := make([]appcharge.Note, len(rows))
+	for i, r := range rows {
+		if out[i], err = r.ToNote(); err != nil {
+			return nil, fmt.Errorf("stored charge note %s is invalid: %s", r.ID, err.Error())
+		}
+	}
+	return out, nil
+}
+
 // Create implements appcharge.Charges. A charge id or a provider payment id
 // already used is shared.ErrConflict.
 func (*ChargeRepo) Create(ctx context.Context, c *charge.Charge) error {

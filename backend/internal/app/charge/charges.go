@@ -62,7 +62,7 @@ func (s *Service) CreateCharge(ctx context.Context, in CreateChargeInput) (Order
 	if err != nil {
 		return OrderCharge{}, err
 	}
-	return chargeView(out, by.Role(), s.d.Clock.Now()), nil
+	return s.viewOf(ctx, out, by), nil
 }
 
 // replay returns the charge a key already made, with true, or false for a
@@ -161,12 +161,15 @@ func (s *Service) CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCh
 			return fmt.Errorf("save the charge: %w", err)
 		}
 		out = c
+		if err := s.note(ctx, Note{Charge: id, Kind: NoteCancelled, By: by.UserID()}); err != nil {
+			return err
+		}
 		return s.d.Events.Publish(ctx, Cancelled{Charge: id, Order: c.Order(), Amount: c.Amount(), By: by.UserID()})
 	})
 	if err != nil {
 		return OrderCharge{}, err
 	}
-	return chargeView(out, by.Role(), s.d.Clock.Now()), nil
+	return s.viewOf(ctx, out, by), nil
 }
 
 // cancelAtProvider cancels the pending attempts of an open charge at Asaas,
@@ -232,6 +235,35 @@ func (s *Service) cancelRef(ctx context.Context, tenant shared.TenantID, key Sec
 	}
 }
 
+// ChargeToSend returns the Cobrança of the order the team is about to send
+// to the client ("Enviar pelo WhatsApp", order:write): its kind and amount
+// come from here, so the message never repeats what a client of the API
+// typed. It returns ErrChargeNotFound for one that is not the order's and
+// charge.ErrChargeNotOpen for one that is paid, cancelled, refunded or past
+// its 3 days.
+func (s *Service) ChargeToSend(ctx context.Context, ord shared.OrderID, id shared.ChargeID) (OrderCharge, error) {
+	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	if err != nil {
+		return OrderCharge{}, err
+	}
+	var c *charge.Charge
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		c, err = s.d.Charges.ByID(ctx, by.TenantID(), id)
+		return err
+	})
+	if err != nil {
+		return OrderCharge{}, fmt.Errorf("read charge %s: %w", id, err)
+	}
+	if c.Order() != ord {
+		return OrderCharge{}, ErrChargeNotFound
+	}
+	v := chargeView(c, by.Role(), s.d.Clock.Now())
+	if v.State != charge.StateOpen {
+		return OrderCharge{}, charge.ErrChargeNotOpen
+	}
+	return v, nil
+}
+
 // Charges returns the order's Cobranças with their attempts, newest first,
 // for any role that reads orders (order:read). The Taxa do Encomendo is in
 // the owner's answer only.
@@ -240,9 +272,15 @@ func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]OrderCha
 	if err != nil {
 		return nil, err
 	}
-	var list []*charge.Charge
+	var (
+		list  []*charge.Charge
+		notes []Note
+	)
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		list, err = s.d.Charges.ByOrder(ctx, by.TenantID(), order)
+		if list, err = s.d.Charges.ByOrder(ctx, by.TenantID(), order); err != nil {
+			return err
+		}
+		notes, err = s.d.Charges.Notes(ctx, by.TenantID(), order)
 		return err
 	})
 	if err != nil {
@@ -252,8 +290,65 @@ func (s *Service) Charges(ctx context.Context, order shared.OrderID) ([]OrderCha
 	out := make([]OrderCharge, len(list))
 	for i, c := range list {
 		out[i] = chargeView(c, by.Role(), now)
+		out[i].Events = eventsOf(c, notes)
 	}
+	s.nameEvents(ctx, by.TenantID(), out)
 	return out, nil
+}
+
+// eventsOf lists what happened to c, oldest first: made by a person (a
+// Cobrança the client made has no such line), then its notes.
+func eventsOf(c *charge.Charge, notes []Note) []Event {
+	var out []Event
+	if by := c.CreatedBy(); !by.IsZero() {
+		out = append(out, Event{Kind: EventCreated, At: c.CreatedAt(), By: by, Amount: c.Amount()})
+	}
+	for _, n := range notes {
+		if n.Charge != c.ID() {
+			continue
+		}
+		e := Event{At: n.At, By: n.By, Amount: c.Amount()}
+		switch n.Kind {
+		case NoteCancelled:
+			e.Kind = EventCancelled
+		case NoteRefundRequested:
+			e.Kind, e.Amount = EventRefundRequested, n.Amount
+		default:
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// nameEvents fills the names of the people in the events. A name that
+// cannot be read is left empty: the line then says only who it can.
+func (s *Service) nameEvents(ctx context.Context, tenant shared.TenantID, charges []OrderCharge) {
+	if s.d.Actors == nil {
+		return
+	}
+	seen := map[shared.UserID]bool{}
+	var ids []shared.UserID
+	for _, c := range charges {
+		for _, e := range c.Events {
+			if !e.By.IsZero() && !seen[e.By] {
+				seen[e.By] = true
+				ids = append(ids, e.By)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	names, err := s.d.Actors.Names(ctx, tenant, ids)
+	if err != nil {
+		return
+	}
+	for _, c := range charges {
+		for k := range c.Events {
+			c.Events[k].ByName = names[c.Events[k].By]
+		}
+	}
 }
 
 // Refund asks Asaas to give back all or part of one paid attempt ("Devolver
@@ -283,13 +378,16 @@ func (s *Service) Refund(ctx context.Context, in RefundRequest) (OrderCharge, er
 		return OrderCharge{}, err
 	}
 	if replayed {
-		return chargeView(plan.charge, by.Role(), s.d.Clock.Now()), nil
+		return s.viewOf(ctx, plan.charge, by), nil
 	}
 	if err := s.askRefund(ctx, tenant, plan); err != nil {
 		return OrderCharge{}, err
 	}
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.d.Idempotency.Remember(ctx, in.Key, plan.attempt.ID().String(), idempotencyTTL); err != nil {
+			return err
+		}
+		if err := s.note(ctx, Note{Charge: plan.charge.ID(), Kind: NoteRefundRequested, By: by.UserID(), Amount: plan.amount}); err != nil {
 			return err
 		}
 		return s.d.Events.Publish(ctx, RefundRequested{
@@ -299,7 +397,7 @@ func (s *Service) Refund(ctx context.Context, in RefundRequest) (OrderCharge, er
 	if err != nil {
 		return OrderCharge{}, err
 	}
-	return chargeView(plan.charge, by.Role(), s.d.Clock.Now()), nil
+	return s.viewOf(ctx, plan.charge, by), nil
 }
 
 // refundPlan is a refund checked against the domain and ready to ask Asaas.
@@ -437,4 +535,34 @@ func feeSplit(splits []ProviderSplit, wallet string) (ProviderSplit, bool) {
 		return splits[0], true
 	}
 	return ProviderSplit{}, false
+}
+
+// note appends n to the charge's notes, stamped now, in the caller's
+// transaction.
+func (s *Service) note(ctx context.Context, n Note) error {
+	n.ID, n.At = s.d.IDs.NewID(), s.d.Clock.Now()
+	if err := s.d.Charges.Note(ctx, n); err != nil {
+		return fmt.Errorf("note the charge: %w", err)
+	}
+	return nil
+}
+
+// viewOf is c as the caller sees it, with its events. Notes that cannot be
+// read leave the events without them: the write that came before already
+// succeeded and its answer must not fail for a line of history.
+func (s *Service) viewOf(ctx context.Context, c *charge.Charge, by shared.Principal) OrderCharge {
+	v := chargeView(c, by.Role(), s.d.Clock.Now())
+	var notes []Note
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		notes, err = s.d.Charges.Notes(ctx, by.TenantID(), c.Order())
+		return err
+	})
+	if err != nil {
+		notes = nil
+	}
+	v.Events = eventsOf(c, notes)
+	all := []OrderCharge{v}
+	s.nameEvents(ctx, by.TenantID(), all)
+	return all[0]
 }

@@ -269,7 +269,7 @@ func buildPaymentHandlers(log *slog.Logger, svc services, h *apihttp.Handlers) e
 		return nil
 	}
 	var err error
-	if h.Payments, err = handler.NewPayments(handler.PaymentsDeps{UseCases: svc.charge, Log: log}); err != nil {
+	if h.Payments, err = handler.NewPayments(handler.PaymentsDeps{UseCases: svc.charge, Links: svc.orders, Log: log}); err != nil {
 		return err
 	}
 	h.StorePayments, err = handler.NewStorePayments(handler.StorePaymentsDeps{UseCases: svc.charge.Storefront(), Log: log})
@@ -293,9 +293,13 @@ func buildStoreHandlers(cfg config.Config, log *slog.Logger, svc services, h *ap
 	}); err != nil {
 		return err
 	}
-	h.Portal, err = handler.NewPortal(handler.PortalDeps{
+	portalDeps := handler.PortalDeps{
 		UseCases: svc.portal, Pages: svc.portal, Catalog: svc.catalog, Links: links, Limiter: svc.limiter, Origins: origins, Log: log,
-	})
+	}
+	if svc.charge != nil { // a nil *Service would not be a nil interface
+		portalDeps.Online = svc.charge
+	}
+	h.Portal, err = handler.NewPortal(portalDeps)
 	return err
 }
 

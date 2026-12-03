@@ -289,7 +289,7 @@ var clientViewColumns = []string{
 	"id", "tenant_id", "number", "origin", "workflow_id", "workflow_version", "status_key", "cancelled",
 	"delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents", "deposit_percent",
 	"deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug", "store_logo_key",
-	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone",
+	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone", "store_pays_online",
 	"order_id", "line_id", "line_position", "kit_name", "position", "name", "quantity", "options", "client_state",
 	"kind", "amount_cents",
 }

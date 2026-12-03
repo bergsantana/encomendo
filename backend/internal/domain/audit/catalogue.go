@@ -475,16 +475,25 @@ func itemName(row RowData) string {
 	return "Item"
 }
 
-// paymentName is "Pagamento de R$ 300,00 (Pix)": the amount a client pays is
-// not a cost.
+// paymentName is "Pagamento de R$ 300,00 (Pix)", or "(Pix, Asaas)" for a
+// payment made through the store's Asaas account (ADR 0039): the amount a
+// client pays is not a cost. The row carries the attempt's id only to tell
+// the two apart, and the id itself is never shown.
 func paymentName(row RowData) string {
 	var cents int64
 	if raw, ok := row["amount_cents"]; !ok || json.Unmarshal(raw, &cents) != nil {
 		return "Pagamento"
 	}
 	name := "Pagamento de " + formatMoney(cents, stringOf(row, "currency"))
-	if method, ok := paymentMethods[stringOf(row, "method")]; ok {
+	method, known := paymentMethods[stringOf(row, "method")]
+	online := !isNull(valueOf(row, "charge_attempt_id"))
+	switch {
+	case known && online:
+		name += " (" + method + ", Asaas)"
+	case known:
 		name += " (" + method + ")"
+	case online:
+		name += " (Asaas)"
 	}
 	return name
 }

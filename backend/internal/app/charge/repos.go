@@ -89,6 +89,12 @@ type Charges interface {
 	// Newest first, at most limit (0 for all). The worker's daily read-back
 	// finds there the refunds and chargebacks a lost or paused webhook hid.
 	Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]*charge.Charge, error)
+	// Note appends what happened to a charge (a cancellation, a refund
+	// asked). It is append-only; a note of a charge that does not exist is
+	// an error.
+	Note(ctx context.Context, n Note) error
+	// Notes returns the notes of the charges of an order, oldest first.
+	Notes(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]Note, error)
 	// Create stores a new charge, with the attempts it already has.
 	Create(ctx context.Context, c *charge.Charge) error
 	// Save writes the charge's state and its attempts' states, refunds and
@@ -97,6 +103,30 @@ type Charges interface {
 	// not have yet is inserted. It returns shared.ErrVersionConflict
 	// otherwise.
 	Save(ctx context.Context, c *charge.Charge) error
+}
+
+// NoteKind says what a Note records.
+type NoteKind string
+
+// The note kinds.
+const (
+	// NoteCancelled is a Cobrança cancelled, by a person or by the system
+	// because the order changed (By zero).
+	NoteCancelled NoteKind = "cancelled"
+	// NoteRefundRequested is a refund asked of the provider by the owner.
+	NoteRefundRequested NoteKind = "refund_requested"
+)
+
+// Note is one thing that happened to a Cobrança after it was made,
+// for the order screen. By is zero for the system. Amount is the refund's,
+// towards the order, and zero for a cancellation.
+type Note struct {
+	ID     shared.ID
+	Charge shared.ChargeID
+	Kind   NoteKind
+	By     shared.UserID
+	Amount shared.Money
+	At     time.Time
 }
 
 // StoreSettings is what the store page may know of the store's account
@@ -240,6 +270,9 @@ type Reports interface {
 type OrderDue struct {
 	Order  shared.OrderID
 	Number string // "P-0231"
+	// CustomerName is the order's customer, read only in a staff scope (the
+	// worker and the store page leave it empty): Hoje's lines name them.
+	CustomerName string
 	// Currency is the order's currency.
 	Currency string
 	// DepositOwed is what is still owed of the sinal, zero when it is paid or

@@ -85,6 +85,7 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 		Provider: provider, Vault: vault, Accounts: postgres.NewPaymentAccounts(), Charges: postgres.NewCharges(),
 		StoreCharges: postgres.NewStoreCharges(), Reports: postgres.NewChargeReports(),
 		Orders: inproc.NewChargeOrders(system, c.orders, c.orders.Storefront()), Store: inproc.NewChargeStore(c.tenancy),
+		Actors:  inproc.NewProductionMembers(c.tenancy),
 		Secrets: base.secrets, Idempotency: postgres.NewIdempotency(), Tx: base.tx, Clock: base.clock, IDs: base.ids,
 		Events: postgres.NewOutbox(), Cache: base.cache, Limiter: checks, FallbackRates: rates,
 		WebhookBaseURL: cfg.WebhookBaseURL, StoreOrigin: origins.Origin, FeeWalletID: cfg.WalletID,

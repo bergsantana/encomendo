@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"testing"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -27,7 +28,7 @@ const (
 		FROM ch RETURNING tenant_id, id)`
 )
 
-// m10Tables are the tables of 0029_online_payments: all four under
+// m10Tables are the tables of 0029_online_payments: all five under
 // system_or_staff, so the worker processes them and a store page scope
 // never sees them.
 var m10Tables = []tenantTable{
@@ -47,6 +48,13 @@ var m10Tables = []tenantTable{
 		name: "charge_attempts", column: "tenant_id", grants: "siu", set: "state = 'cancelled'", seeded: true,
 		systemOrStaff: true,
 		insert:        insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + `, ` + cteAttempt + ` SELECT 1`),
+	},
+	{
+		// Append-only: a note of a Cobrança (a cancellation, a refund asked).
+		name: "charge_log", column: "tenant_id", grants: "si", set: "kind = 'cancelled'", seeded: true, systemOrStaff: true,
+		insert: insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + `
+			INSERT INTO charge_log (tenant_id, id, charge_id, kind, by_user, currency, at)
+			SELECT tenant_id, gen_random_uuid(), id, 'cancelled', NULL, 'BRL', now() FROM ch`),
 	},
 	{
 		// Written only by asaas_webhook_event: encomendo_app has no INSERT.
@@ -763,5 +771,96 @@ func TestPaymentAccounts_AuditNeverHoldsTheKey(t *testing.T) {
 	}
 	if leaked != 0 {
 		t.Errorf("%d audit rows of the account hold its key or token hash, or lost its other columns", leaked)
+	}
+}
+
+// TestClientOrders_StorePaysOnlineIsTheOnlyThingTheyLearnOfTheAccount:
+// client_orders tells a client account, for its own orders only, whether
+// the order's store has an approved Asaas account (Minhas encomendas then
+// shows no PIX key); the payment tables themselves stay closed to it, and
+// no other scope reads the flag (ADR 0039).
+func TestClientOrders_StorePaysOnlineIsTheOnlyThingTheyLearnOfTheAccount(t *testing.T) {
+	t.Parallel()
+	c := seedClients(t)
+	app := env.Open(t, pgtest.App)
+	newAsaasAccount(t, c.w.a, "approved")
+	newAsaasAccount(t, c.w.b, "under_review")
+	flags := func(ctx context.Context, tx *sql.Tx) (map[string]bool, error) {
+		rows, err := tx.QueryContext(ctx, `SELECT id::text, store_pays_online FROM client_orders`)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = rows.Close() }() // read to the end below
+		out := map[string]bool{}
+		for rows.Next() {
+			var id string
+			var online bool
+			if err := rows.Scan(&id, &online); err != nil {
+				return nil, err
+			}
+			out[id] = online
+		}
+		return out, rows.Err()
+	}
+	// The first account has an order in A (approved) and one in B (not);
+	// the second only in A.
+	for _, tc := range []struct {
+		name    string
+		account shared.ClientAccountID
+		want    map[string]bool
+	}{
+		{"first", c.first, map[string]bool{c.firstOrders[0]: true, c.firstOrders[1]: false}},
+		{"second", c.second, map[string]bool{c.secondOrder: true}},
+	} {
+		err := inScope(t, app, asClient(tc.account), func(ctx context.Context, tx *sql.Tx) error {
+			got, err := flags(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("%s account reads %v, want %v", tc.name, got, tc.want)
+			}
+			for _, table := range []string{"payment_accounts", "charges", "charge_attempts"} {
+				if n, err := count(ctx, tx, "SELECT count(*) FROM "+table); err != nil || n != 0 {
+					t.Errorf("%s as the %s client: %d rows (err %v), want 0", table, tc.name, n, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Store A's page sees its own orders' flag; a client with no order in
+	// store C sees nothing of C's account; staff, the system and the rest
+	// read no row.
+	err := inScope(t, app, storePage(c.w), func(ctx context.Context, tx *sql.Tx) error {
+		got, err := flags(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for id, online := range got {
+			if !online {
+				t.Errorf("store A's page reads order %s as not paying online", id)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, scope := range map[string]appshared.Scope{
+		"staff": storeA(c.w), "the system": systemScope(c.w), "no scope": {}, "a stranger client": asClient(shared.ClientAccountID(pgtest.NewID())),
+	} {
+		err := inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
+			got, err := flags(ctx, tx)
+			if err != nil || len(got) != 0 {
+				t.Errorf("client_orders in %s's scope: %v (err %v), want no row", name, got, err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

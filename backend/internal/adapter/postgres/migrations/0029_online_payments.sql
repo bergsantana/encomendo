@@ -1,7 +1,7 @@
 -- Milestone 10: online payments through Asaas, the Taxa do Encomendo and the
 -- optional sinal (ADR 0039; docs/plans/m10-online-payments.md, Schema).
 --
--- Four new tables, all under system_or_staff (0017, 0019): staff read and
+-- Five new tables, all under system_or_staff (0017, 0019): staff read and
 -- write them, and so does the worker's system scope, which processes the
 -- webhook inbox, reads payments back from Asaas with the store's own key,
 -- refreshes the account every day and cancels open charges. A store page
@@ -12,7 +12,8 @@
 --     key is kept only as AES-256-GCM ciphertext (adapter/secretbox) and the
 --     webhook token only as its SHA-256. The owner-only rule (payment:account)
 --     is the app layer's: RLS knows no roles.
---   - charges: a Cobrança, one requested amount of an order.
+--   - charges: a Cobrança, one requested amount of an order. charge_log keeps
+--     what happened to it afterwards: a cancellation, a refund asked.
 --   - charge_attempts: each Asaas payment made for a Cobrança (a Pix code or
 --     a card try), with its Asaas ids, the Taxa do Encomendo (fee_cents,
 --     owner only) and the order payment it produced.
@@ -238,6 +239,29 @@ CREATE INDEX charge_attempts_tenant_pending_idx ON charge_attempts (tenant_id, c
 -- paid becomes "A devolver" (ADR 0039, section 6).
 CREATE UNIQUE INDEX charge_attempts_one_paid_idx ON charge_attempts (tenant_id, charge_id) WHERE payment_id IS NOT NULL;
 
+-- What happened to a Cobrança after it was made, for the order screen
+-- ("Ana cancelou a cobrança", "O sistema cancelou a cobrança de R$ 100,00
+-- (o pedido mudou)", "Ana pediu a devolução de R$ 50,00"): a staff
+-- cancellation, one the system made because the order changed, and a refund
+-- asked of Asaas. Append-only; who created a Cobrança is charges.created_by.
+CREATE TABLE charge_log (
+    tenant_id    uuid        NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+    id           uuid        NOT NULL,
+    charge_id    uuid        NOT NULL,
+    kind         text        NOT NULL CHECK (kind IN ('cancelled', 'refund_requested')),
+    by_user      uuid,        -- null for the system
+    amount_cents bigint      CHECK (amount_cents BETWEEN 1 AND 5000000000000), -- a refund's, towards the order
+    currency     char(3)     NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    at           timestamptz NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, charge_id) REFERENCES charges (tenant_id, id) ON DELETE CASCADE,
+    -- A refund is asked by a person and has an amount; a cancellation has none.
+    CHECK ((kind = 'refund_requested') = (amount_cents IS NOT NULL)),
+    CHECK (kind = 'cancelled' OR by_user IS NOT NULL)
+);
+CREATE INDEX charge_log_tenant_charge_idx ON charge_log (tenant_id, charge_id, at);
+
 -- The webhook inbox. Asaas's event ids are opaque and contain '&'. The body
 -- is kept only until the worker has processed the event.
 CREATE TABLE charge_events (
@@ -438,13 +462,13 @@ CREATE POLICY system_update ON stock_reservations FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_is_system())
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
 
--- Row level security: system_or_staff on all four, as 0019's tables.
+-- Row level security: system_or_staff on all five, as 0019's tables.
 -- +goose StatementBegin
 DO $$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['payment_accounts', 'charges', 'charge_attempts', 'charge_events'] LOOP
+    FOREACH t IN ARRAY ARRAY['payment_accounts', 'charges', 'charge_attempts', 'charge_events', 'charge_log'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('CREATE POLICY system_or_staff ON %I
@@ -469,6 +493,7 @@ GRANT UPDATE (state, expires_at, version, updated_at) ON charges TO encomendo_ap
 GRANT SELECT, INSERT ON charge_attempts TO encomendo_app;
 GRANT UPDATE (provider_installment_id, state, fee_refunded_cents, refunded_cents, payment_id, pix_expires_at,
     pix_payload, pix_qr_image, invoice_url, updated_at) ON charge_attempts TO encomendo_app;
+GRANT SELECT, INSERT ON charge_log TO encomendo_app;
 GRANT SELECT ON charge_events TO encomendo_app;
 GRANT UPDATE (body, processed_at, next_attempt_at, failed_at, attempts, last_error, updated_at) ON charge_events
     TO encomendo_app;
@@ -526,6 +551,15 @@ CREATE POLICY store_fn_read ON charge_attempts FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
 CREATE POLICY store_fn_insert ON charge_attempts FOR INSERT TO encomendo_store_fn
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_store());
+-- client_orders says whether the order's store takes online payment, so
+-- Minhas encomendas can drop the manual PIX key. The view is the store
+-- functions' owner's, so it reads payment_accounts under its own policy, as
+-- 0022 does for tenant_settings: only the account of a store where this
+-- client account has an order, and only its state, never a key.
+CREATE POLICY store_fn_client_read ON payment_accounts FOR SELECT TO encomendo_store_fn
+    USING (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL AND EXISTS (
+        SELECT 1 FROM orders o WHERE o.tenant_id = payment_accounts.tenant_id
+          AND o.client_account_id = current_client_account_id()));
 
 -- What encomendo_webhook_fn, the webhook functions' own NOLOGIN role, reads
 -- and writes: an account's reference and token hash, and the inbox, in an
@@ -923,6 +957,26 @@ WHERE p.voided_at IS NULL
     OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
         AND o.client_account_id = current_client_account_id()))
 GROUP BY p.tenant_id, p.order_id, p.kind, p.currency;
+-- client_orders gains, last, whether the store's account is approved (ADR
+-- 0039): the client views learn nothing else of the account.
+CREATE OR REPLACE VIEW client_orders WITH (security_barrier = true) AS
+SELECT o.id, o.tenant_id, o.number, o.origin, o.workflow_id, o.workflow_version, o.status_key,
+       o.cancelled_at IS NOT NULL AS cancelled, o.delivery_date, o.handover, o.currency,
+       o.subtotal_cents, o.freight_cents, o.discount_cents, o.deposit_percent, o.deposit_confirmed_cents,
+       o.client_account_id IS NOT NULL AS linked, o.created_at,
+       t.name AS store_name, t.slug AS store_slug, s.logo_key AS store_logo_key,
+       s.info ->> 'pickupAddress' AS store_pickup_address,
+       s.pix_kind AS store_pix_kind, s.pix_value AS store_pix_value, s.pix_receiver AS store_pix_receiver,
+       ts.whatsapp_phone AS store_whatsapp_phone,
+       EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = o.tenant_id AND a.state = 'approved')
+           AS store_pays_online
+FROM orders o
+JOIN tenants t ON t.id = o.tenant_id
+LEFT JOIN storefronts s ON s.tenant_id = o.tenant_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = o.tenant_id
+WHERE (current_is_store() AND o.tenant_id = current_tenant_id())
+   OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
+       AND o.client_account_id = current_client_account_id());
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
 
@@ -978,6 +1032,25 @@ WHERE p.voided_at IS NULL
     OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
         AND o.client_account_id = current_client_account_id()))
 GROUP BY p.tenant_id, p.order_id, p.kind, p.currency;
+-- A view loses a column only by being made again, as in 0022's Down.
+DROP VIEW client_orders;
+CREATE VIEW client_orders WITH (security_barrier = true) AS
+SELECT o.id, o.tenant_id, o.number, o.origin, o.workflow_id, o.workflow_version, o.status_key,
+       o.cancelled_at IS NOT NULL AS cancelled, o.delivery_date, o.handover, o.currency,
+       o.subtotal_cents, o.freight_cents, o.discount_cents, o.deposit_percent, o.deposit_confirmed_cents,
+       o.client_account_id IS NOT NULL AS linked, o.created_at,
+       t.name AS store_name, t.slug AS store_slug, s.logo_key AS store_logo_key,
+       s.info ->> 'pickupAddress' AS store_pickup_address,
+       s.pix_kind AS store_pix_kind, s.pix_value AS store_pix_value, s.pix_receiver AS store_pix_receiver,
+       ts.whatsapp_phone AS store_whatsapp_phone
+FROM orders o
+JOIN tenants t ON t.id = o.tenant_id
+LEFT JOIN storefronts s ON s.tenant_id = o.tenant_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = o.tenant_id
+WHERE (current_is_store() AND o.tenant_id = current_tenant_id())
+   OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
+       AND o.client_account_id = current_client_account_id());
+GRANT SELECT ON client_orders TO encomendo_app;
 DROP FUNCTION store_order_deposit_check();
 DROP FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text);
@@ -1051,6 +1124,7 @@ ALTER TABLE payments
     DROP COLUMN card_cost_cents,
     DROP COLUMN charge_attempt_id;
 
+DROP TABLE charge_log;
 DROP TABLE charge_events;
 DROP TABLE charge_attempts;
 DROP TABLE charges;

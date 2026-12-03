@@ -14,6 +14,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
+	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
@@ -66,11 +67,25 @@ func (u *paymentsReached) CancelCharge(context.Context, shared.ChargeID) (appcha
 func (u *paymentsReached) Charges(context.Context, shared.OrderID) ([]appcharge.OrderCharge, error) {
 	return nil, u.hit()
 }
+func (u *paymentsReached) Status(context.Context) (appcharge.StatusView, error) {
+	return appcharge.StatusView{}, u.hit()
+}
+func (u *paymentsReached) ChargeToSend(context.Context, shared.OrderID, shared.ChargeID) (appcharge.OrderCharge, error) {
+	return appcharge.OrderCharge{}, u.hit()
+}
 func (u *paymentsReached) Refund(context.Context, appcharge.RefundRequest) (appcharge.OrderCharge, error) {
 	return appcharge.OrderCharge{}, u.hit()
 }
 func (u *paymentsReached) Attention(context.Context) ([]appcharge.AttentionView, error) {
 	return nil, u.hit()
+}
+
+// noChargeLinks is a ChargeLinks no route reaches before its use case
+// refuses.
+type noChargeLinks struct{}
+
+func (noChargeLinks) SendChargeLink(context.Context, shared.OrderID, apporder.ChargeAsk) (apporder.LinkView, error) {
+	return apporder.LinkView{}, shared.ErrForbidden
 }
 
 // paymentsRouter mounts the admin and store page payment routes with the
@@ -89,7 +104,7 @@ func paymentsRouter(t *testing.T, uc *paymentsReached, store *storeReached, on b
 	}
 	h := Handlers{Health: handler.NewHealth(log, time.Second), Store: storePage}
 	if on {
-		if h.Payments, err = handler.NewPayments(handler.PaymentsDeps{UseCases: uc, Log: log}); err != nil {
+		if h.Payments, err = handler.NewPayments(handler.PaymentsDeps{UseCases: uc, Links: noChargeLinks{}, Log: log}); err != nil {
 			t.Fatal(err)
 		}
 		if h.StorePayments, err = handler.NewStorePayments(handler.StorePaymentsDeps{UseCases: storePaymentsReached{uc: store}, Log: log}); err != nil {
@@ -132,6 +147,7 @@ var adminPaymentOperations = []struct{ method, path, body string }{
 	{"GET", "/api/v1/admin/orders/" + sampleID + "/charges", ""},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/charges", `{"kind":"deposit"}`},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/charges/" + sampleID + "/cancel", `{}`},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/charges/" + sampleID + "/tracking-link", `{}`},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/charges/" + sampleID + "/refund", `{"attemptId":"` + sampleID + `"}`},
 }
 

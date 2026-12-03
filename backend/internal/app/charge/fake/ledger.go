@@ -56,9 +56,15 @@ type Ledger struct {
 	charges  map[shared.ChargeID]charge.Record
 	pix      map[shared.ChargeAttemptID]pixRow
 	events   map[shared.ID]*eventRow
+	notes    []noteRow
 	tokens   map[shared.SecretHash]orderRow2
 	fail     error
 	clock    appshared.Clock
+}
+
+type noteRow struct {
+	tenant shared.TenantID
+	appcharge.Note
 }
 
 type orderRow2 struct {
@@ -495,6 +501,49 @@ func (c charges) Save(ctx context.Context, ch *charge.Charge) error {
 		c.l.charges[old.ID] = old
 	})
 	return nil
+}
+
+// Note implements appcharge.Charges.
+func (c charges) Note(ctx context.Context, n appcharge.Note) error {
+	if err := c.l.begin(ctx); err != nil {
+		return err
+	}
+	scope := appshared.ScopeFrom(ctx)
+	if err := staffScope(ctx, scope.TenantID); err != nil {
+		return err
+	}
+	c.l.mu.Lock()
+	defer c.l.mu.Unlock()
+	if rec, ok := c.l.charges[n.Charge]; !ok || rec.Tenant != scope.TenantID {
+		return appcharge.ErrChargeNotFound
+	}
+	c.l.notes = append(c.l.notes, noteRow{tenant: scope.TenantID, Note: n})
+	sharedfake.OnRollback(ctx, func() {
+		c.l.mu.Lock()
+		defer c.l.mu.Unlock()
+		c.l.notes = slices.DeleteFunc(c.l.notes, func(r noteRow) bool { return r.ID == n.ID })
+	})
+	return nil
+}
+
+// Notes implements appcharge.Charges.
+func (c charges) Notes(ctx context.Context, tenant shared.TenantID, ord shared.OrderID) ([]appcharge.Note, error) {
+	if err := c.l.begin(ctx); err != nil {
+		return nil, err
+	}
+	if err := staffScope(ctx, tenant); err != nil {
+		return nil, err
+	}
+	c.l.mu.Lock()
+	defer c.l.mu.Unlock()
+	var out []appcharge.Note
+	for _, r := range c.l.notes {
+		if rec, ok := c.l.charges[r.Charge]; r.tenant == tenant && ok && rec.Order == ord {
+			out = append(out, r.Note)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b appcharge.Note) int { return a.At.Compare(b.At) })
+	return out, nil
 }
 
 type storeCharges struct{ l *Ledger }

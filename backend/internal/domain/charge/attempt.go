@@ -130,6 +130,19 @@ func (a Attempt) Expired(now time.Time) bool {
 	return a.method == MethodPix && !a.refs.PixExpiry.IsZero() && !now.Before(a.refs.PixExpiry)
 }
 
+// Refundable returns the most a refund may ask for now, towards the order
+// (what it counts less what was refunded), and whether it must be asked
+// whole (a card in installments, and a payment "A devolver", which never
+// counted on the order). It is zero for an attempt that holds no
+// money to give back: pending, cancelled, refunded or contested.
+func (a Attempt) Refundable() (max shared.Money, wholeOnly bool) {
+	left := a.price.Amount.Cents() - a.refunded.Cents()
+	if a.state == AttemptContested || !CanMoveAttempt(a.state, AttemptRefunded) || left <= 0 {
+		return money(0, a.price.Amount.Currency()), false
+	}
+	return money(left, a.price.Amount.Currency()), a.state == AttemptToRefund || (a.method == MethodCard && a.installments > 1)
+}
+
 // FeeRefundFor returns the fee a refund of amount would give back, for the
 // provider's split refund sent with it (ADR 0039 section 14).
 func (a Attempt) FeeRefundFor(amount shared.Money) shared.Money {

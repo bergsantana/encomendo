@@ -8,6 +8,7 @@ import (
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -219,21 +220,43 @@ type StoreCategory struct {
 	Name string            `json:"name"`
 }
 
+// StoreCardOffer is the StoreCardOffer schema: the card line of a product of
+// a store that takes online payment, "ou {count}x de R$ {installment} sem
+// juros" (noInterest) or "ou até {count}x no cartão". Never a rate, a fee or
+// what the client pays when the client pays the interest.
+type StoreCardOffer struct {
+	Count       int           `json:"count"`
+	NoInterest  bool          `json:"noInterest"`
+	Installment *shared.Money `json:"installment,omitempty"`
+}
+
+func newStoreCardOffer(o *charge.CardOffer) *StoreCardOffer {
+	if o == nil {
+		return nil
+	}
+	out := &StoreCardOffer{Count: o.Count, NoInterest: o.NoInterest}
+	if o.NoInterest {
+		out.Installment = &o.Installment
+	}
+	return out
+}
+
 // StoreItem is the StoreItem schema: a published item, with no supplier,
 // cost, margin or stock count. An item on request has no price and may have
 // an inquiryUrl (ADR 0037).
 type StoreItem struct {
-	ID             shared.ItemID             `json:"id"`
-	Name           string                    `json:"name"`
-	Description    string                    `json:"description,omitempty"`
-	CategoryID     *shared.CategoryID        `json:"categoryId,omitempty"`
-	Price          *shared.Money             `json:"price,omitempty"`
-	PriceOnRequest bool                      `json:"priceOnRequest"`
-	InquiryURL     string                    `json:"inquiryUrl,omitempty"`
-	ReadyDays      int                       `json:"readyDays"`
-	FitsValues     []shared.AttributeValueID `json:"fitsValueIds"`
-	Options        []StoreOption             `json:"options"`
-	Photos         []StorePhoto              `json:"photos"`
+	ID               shared.ItemID             `json:"id"`
+	Name             string                    `json:"name"`
+	Description      string                    `json:"description,omitempty"`
+	CategoryID       *shared.CategoryID        `json:"categoryId,omitempty"`
+	Price            *shared.Money             `json:"price,omitempty"`
+	PriceOnRequest   bool                      `json:"priceOnRequest"`
+	InquiryURL       string                    `json:"inquiryUrl,omitempty"`
+	CardInstallments *StoreCardOffer           `json:"cardInstallments,omitempty"`
+	ReadyDays        int                       `json:"readyDays"`
+	FitsValues       []shared.AttributeValueID `json:"fitsValueIds"`
+	Options          []StoreOption             `json:"options"`
+	Photos           []StorePhoto              `json:"photos"`
 }
 
 // StoreKitAlternative is one item a client may swap a kit item for.
@@ -267,6 +290,7 @@ type StoreKit struct {
 	Price            *shared.Money             `json:"price,omitempty"`
 	PriceOnRequest   bool                      `json:"priceOnRequest"`
 	InquiryURL       string                    `json:"inquiryUrl,omitempty"`
+	CardInstallments *StoreCardOffer           `json:"cardInstallments,omitempty"`
 	SingleItemsTotal shared.Money              `json:"singleItemsTotal"`
 	Discount         *shared.Money             `json:"discount,omitempty"`
 	SwapDiscount     catalog.SwapMode          `json:"swapDiscount"`
@@ -291,7 +315,7 @@ func fitsValues(in []shared.AttributeValueID) []shared.AttributeValueID {
 func NewStoreItem(i appcatalog.StoreItem) StoreItem {
 	out := StoreItem{
 		ID: i.ID, Name: i.Name, Description: i.Description, Price: priceUnless(i.Price, i.PriceOnRequest),
-		PriceOnRequest: i.PriceOnRequest, InquiryURL: i.InquiryURL, ReadyDays: i.ReadyDays,
+		PriceOnRequest: i.PriceOnRequest, InquiryURL: i.InquiryURL, CardInstallments: newStoreCardOffer(i.Card), ReadyDays: i.ReadyDays,
 		FitsValues: fitsValues(i.AttributeValueIDs), Options: newStoreOptions(i.Options), Photos: newStorePhotos(i.Photos),
 	}
 	if !i.CategoryID.IsZero() {
@@ -304,7 +328,7 @@ func NewStoreItem(i appcatalog.StoreItem) StoreItem {
 func NewStoreKit(k appcatalog.StoreKit) StoreKit {
 	out := StoreKit{
 		ID: k.ID, Name: k.Name, Description: k.Description, Price: priceUnless(k.Price, k.PriceOnRequest),
-		PriceOnRequest: k.PriceOnRequest, InquiryURL: k.InquiryURL, SingleItemsTotal: k.SingleItemsTotal,
+		PriceOnRequest: k.PriceOnRequest, InquiryURL: k.InquiryURL, CardInstallments: newStoreCardOffer(k.Card), SingleItemsTotal: k.SingleItemsTotal,
 		Discount: priceUnless(k.Discount, k.PriceOnRequest), SwapDiscount: k.SwapDiscount, TotalDays: k.TotalDays,
 		Items: make([]StoreKitItem, 0, len(k.Items)), FitsValues: fitsValues(k.AttributeValueIDs), Photos: newStorePhotos(k.Photos),
 	}
@@ -590,6 +614,8 @@ type StoreTracking struct {
 	Order       ClientOrder `json:"order"`
 	Pix         *Pix        `json:"pix,omitempty"`
 	WhatsAppURL string      `json:"whatsappUrl,omitempty"`
+	// PayViaLink is Minhas encomendas' only: pay on the link the store sent.
+	PayViaLink bool `json:"payViaLink,omitempty"`
 }
 
 // NewStoreTracking maps the tracking page's view.
@@ -601,7 +627,7 @@ func (u StoreOrigins) NewStoreTracking(v storefront.TrackingView) StoreTracking 
 // as tracking, with the PIX key while the sinal is due and the store's
 // WhatsApp link, built by the caller from its number.
 func (u StoreOrigins) NewClientAreaOrder(v apporder.ClientOrderView, whatsAppURL string) StoreTracking {
-	out := StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL}
+	out := StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL, PayViaLink: v.PayViaLink}
 	if v.Pix != nil {
 		out.Pix = &Pix{Kind: v.Pix.Kind, Key: v.Pix.Value, Receiver: v.Pix.Receiver}
 	}

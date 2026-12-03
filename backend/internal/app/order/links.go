@@ -77,10 +77,31 @@ func messageFacts(f StoreFacts, c CustomerFacts, o *order.Order) order.MessageFa
 	}
 }
 
+// ChargeAsk is the Cobrança a tracking link's message asks the client to
+// pay: its kind (the sinal or the saldo) and its amount. The caller reads it
+// from the charge itself, never from the client.
+type ChargeAsk struct {
+	Kind   order.PaymentKind
+	Amount shared.Money
+}
+
 // SendTrackingLink issues a new tracking link for the order (order:write)
 // and the wa.me link that sends it. The previous link stops working, since
 // only the hash of the newest is kept (ADR 0030).
 func (s *Service) SendTrackingLink(ctx context.Context, id shared.OrderID) (LinkView, error) {
+	return s.sendLink(ctx, id, nil)
+}
+
+// SendChargeLink is SendTrackingLink with the message of a Cobrança: "Você
+// pode pagar o {sinal | saldo} do pedido {número}, R$ {valor}, por Pix ou
+// cartão neste link" (ADR 0039). The link is the order's tracking page,
+// where the Cobrança is paid; a new one replaces the old, and the Cobrança
+// stays payable on it.
+func (s *Service) SendChargeLink(ctx context.Context, id shared.OrderID, ask ChargeAsk) (LinkView, error) {
+	return s.sendLink(ctx, id, &ask)
+}
+
+func (s *Service) sendLink(ctx context.Context, id shared.OrderID, ask *ChargeAsk) (LinkView, error) {
 	var out LinkView
 	_, err := s.write(ctx, write{
 		perm: identity.PermOrderWrite, order: id, anyVersion: true,
@@ -90,7 +111,7 @@ func (s *Service) SendTrackingLink(ctx context.Context, id shared.OrderID) (Link
 				return nil, fmt.Errorf("tracking token: %w", err)
 			}
 			o.RotateTracking(token.Hash(), w.by, w.now)
-			out, err = s.trackingMessage(ctx, o, token, w)
+			out, err = s.trackingMessage(ctx, o, token, w, ask)
 			return nil, err
 		},
 	})
@@ -98,8 +119,9 @@ func (s *Service) SendTrackingLink(ctx context.Context, id shared.OrderID) (Link
 }
 
 // trackingMessage builds the tracking link of token, which o now holds,
-// and the recorded wa.me message that sends it to the customer.
-func (s *Service) trackingMessage(ctx context.Context, o *order.Order, token shared.Secret, w writeCtx) (LinkView, error) {
+// and the recorded wa.me message that sends it to the customer: the
+// tracking message, or a Cobrança's when ask is set.
+func (s *Service) trackingMessage(ctx context.Context, o *order.Order, token shared.Secret, w writeCtx, ask *ChargeAsk) (LinkView, error) {
 	link, err := s.d.Tracking.URL(w.facts.Slug, token)
 	if err != nil {
 		return LinkView{}, fmt.Errorf("tracking url: %w", err)
@@ -108,7 +130,11 @@ func (s *Service) trackingMessage(ctx context.Context, o *order.Order, token sha
 	if err != nil {
 		return LinkView{}, err
 	}
-	text := order.TrackingMessage(messageFacts(w.facts, c, o), link)
+	facts := messageFacts(w.facts, c, o)
+	text := order.TrackingMessage(facts, link)
+	if ask != nil {
+		text = order.ChargeMessage(facts, ask.Kind, ask.Amount, link)
+	}
 	wa, err := s.message(ctx, outgoing{order: o, to: c, kind: MessageTrackingLink, text: text, link: link, by: w.by.UserID(), at: w.now})
 	if err != nil {
 		return LinkView{}, err
@@ -154,7 +180,7 @@ func (s *Service) UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedVi
 			if !ok {
 				return nil, shared.ErrVersionConflict
 			}
-			links, err = s.trackingMessage(ctx, o, token, w)
+			links, err = s.trackingMessage(ctx, o, token, w, nil)
 			return nil, err
 		},
 	})

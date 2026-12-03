@@ -413,7 +413,8 @@ func (*Orders) History(ctx context.Context, tenant shared.TenantID, id shared.Or
 }
 
 // Payments returns the payments recorded in [from, to), voided ones included
-// and marked, oldest first.
+// and marked, oldest first, with what was refunded and the card cost of an
+// online one.
 func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to time.Time) ([]apporder.PaymentRow, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -427,8 +428,12 @@ func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to ti
 		Currency    string    `gorm:"column:currency"`
 		RecordedAt  time.Time `gorm:"column:recorded_at"`
 		Voided      bool      `gorm:"column:voided"`
+		Online      bool      `gorm:"column:online"`
+		RefundedCts int64     `gorm:"column:refunded_cents"`
+		CardCostCts int64     `gorm:"column:card_cost_cents"`
 	}
-	err = db.Raw(`SELECT order_id, kind, method, amount_cents, currency, recorded_at, voided_at IS NOT NULL AS voided
+	err = db.Raw(`SELECT order_id, kind, method, amount_cents, currency, recorded_at, voided_at IS NOT NULL AS voided,
+			charge_attempt_id IS NOT NULL AS online, refunded_cents, card_cost_cents
 		FROM payments
 		WHERE tenant_id = ? AND recorded_at >= ? AND recorded_at < ?
 		ORDER BY recorded_at, id`, tenant.String(), from.UTC(), to.UTC()).Scan(&rows).Error
@@ -445,9 +450,18 @@ func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to ti
 		if err != nil {
 			return nil, fmt.Errorf("stored payment amount is invalid: %s", err.Error()) // a bug, never bad input
 		}
+		refunded, err := shared.NewMoney(r.RefundedCts, r.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("stored payment refund is invalid: %s", err.Error()) // a bug, never bad input
+		}
+		cardCost, err := shared.NewMoney(r.CardCostCts, r.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("stored payment card cost is invalid: %s", err.Error()) // a bug, never bad input
+		}
 		out = append(out, apporder.PaymentRow{
 			Order: oid, Kind: order.PaymentKind(r.Kind), Method: order.PaymentMethod(r.Method),
 			Amount: amount, At: r.RecordedAt.UTC(), Voided: r.Voided,
+			Online: r.Online, Refunded: refunded, CardCost: cardCost,
 		})
 	}
 	return out, nil

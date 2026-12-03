@@ -81,6 +81,12 @@ func (cl *Client) AccountFees(ctx context.Context, key charge.Secret) (charge.Fe
 				DiscountExpires string  `json:"discountExpiration"`
 			} `json:"creditCard"`
 		} `json:"payment"`
+		Anticipation struct {
+			CreditCard *struct {
+				Detached    percent `json:"detachedMonthlyFeeValue"`
+				Installment percent `json:"installmentMonthlyFeeValue"`
+			} `json:"creditCard"`
+		} `json:"anticipation"`
 	}
 	err := cl.do(ctx, call{method: http.MethodGet, path: "/myAccount/fees", key: key, out: &out})
 	if errors.Is(err, charge.ErrNotFound) || errors.Is(err, charge.ErrProviderUnauthorized) {
@@ -96,6 +102,9 @@ func (cl *Client) AccountFees(ctx context.Context, key charge.Secret) (charge.Fe
 		return charge.Fees{}, fmt.Errorf("account fees: no card rates in the answer: %w", charge.ErrUnsupported)
 	}
 	fees := charge.Fees{CardFixedCents: cc.Operation.cents, CardOneBP: cc.One.bp, CardUpToSixBP: cc.UpToSix.bp, CardUpToTwelveBP: cc.UpToTwelve.bp}
+	if a := out.Anticipation.CreditCard; a != nil {
+		fees.AnticipationOneBP, fees.AnticipationInstallmentBP = a.Detached.bp, a.Installment.bp
+	}
 	if until, perr := parseTime(cc.DiscountExpires); perr == nil && !until.IsZero() && cl.now().Before(until) && cc.DiscountOne.bp > 0 {
 		fees.CardOneBP, fees.CardUpToSixBP, fees.CardUpToTwelveBP = cc.DiscountOne.bp, cc.DiscountSix.bp, cc.DiscountTwelve.bp
 	}

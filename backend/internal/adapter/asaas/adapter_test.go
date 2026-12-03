@@ -139,7 +139,7 @@ func TestAccountFees(t *testing.T) {
 
 	// Present: the public rates, the expired discount ignored.
 	got, err := serve(200, string(fixture(t, "fees.json"))).AccountFees(t.Context(), key)
-	if want := (charge.Fees{CardFixedCents: 49, CardOneBP: 299, CardUpToSixBP: 349, CardUpToTwelveBP: 399}); err != nil || got != want {
+	if want := (charge.Fees{CardFixedCents: 49, CardOneBP: 299, CardUpToSixBP: 349, CardUpToTwelveBP: 399, AnticipationOneBP: 249, AnticipationInstallmentBP: 200}); err != nil || got != want {
 		t.Errorf("fees = %+v, %v; want %+v", got, err, want)
 	}
 	// A discount that has not expired is the rate in force.

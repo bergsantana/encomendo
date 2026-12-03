@@ -72,7 +72,7 @@ func (o *ChargeOrders) DueFor(ctx context.Context, tenant shared.TenantID, id sh
 	}
 	closed := v.Status.Phase == workflow.PhaseHandedOver || v.Status.Phase == workflow.PhaseCancelled
 	return appcharge.OrderDue{
-		Order: v.ID, Number: v.Number, Currency: v.Total.Currency(), DepositOwed: v.DepositOwed, BalanceDue: v.BalanceDue,
+		Order: v.ID, Number: v.Number, CustomerName: v.Customer.Name, Currency: v.Total.Currency(), DepositOwed: v.DepositOwed, BalanceDue: v.BalanceDue,
 		Total: v.Total, Closed: closed,
 		AwaitingDeposit: !closed && v.Status.Phase == workflow.PhaseAwaitingDeposit && !v.DepositOwed.IsZero(),
 	}, nil
@@ -147,13 +147,13 @@ func NewStorefrontPayments(charges appcharge.StoreCharges, tx appshared.TxManage
 	return &StorefrontPayments{settings: charges, tx: tx}
 }
 
-// Approved implements appstorefront.OnlinePayments.
-func (p *StorefrontPayments) Approved(ctx context.Context) (bool, error) {
-	var approved bool
+// Settings implements appstorefront.OnlinePayments.
+func (p *StorefrontPayments) Settings(ctx context.Context) (appstorefront.OnlineSettings, error) {
+	var out appstorefront.OnlineSettings
 	err := p.tx.WithinTx(ctx, func(ctx context.Context) error {
 		s, err := p.settings.Settings(ctx)
-		approved = s.Approved
+		out = appstorefront.OnlineSettings{Approved: s.Approved, InstallmentCost: s.InstallmentCost}
 		return err
 	})
-	return approved, err
+	return out, err
 }

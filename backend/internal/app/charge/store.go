@@ -169,7 +169,7 @@ func (f *Storefront) lines(ctx context.Context, t target) []charge.InstallmentLi
 	if plain, err := f.s.d.Vault.Open(t.key.Ciphertext, t.key.KeyID, AccountBind(t.tenant, t.key.Account)); err == nil {
 		rates, _ = f.s.rates(ctx, t.tenant, NewSecret(string(plain)))
 	}
-	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallments, rates, t.settings.InstallmentCost)
+	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallmentsFor(t.amount), rates, t.settings.InstallmentCost)
 	if err != nil {
 		return nil
 	}

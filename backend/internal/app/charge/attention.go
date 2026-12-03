@@ -33,9 +33,9 @@ type AttentionView struct {
 	Charge  shared.ChargeID
 	Attempt shared.ChargeAttemptID
 	Order   shared.OrderID
-	// Number is the order's number, "P-0231".
-	Number string
-	Kind   AttentionKind
+	// Number is the order's number, "P-0231"; CustomerName its customer.
+	Number, CustomerName string
+	Kind                 AttentionKind
 	// Amount is what the payment counts towards the order.
 	Amount shared.Money
 	// Since is when the attempt was made.
@@ -56,18 +56,17 @@ func (s *Service) Attention(ctx context.Context) ([]AttentionView, error) {
 		if err != nil {
 			return err
 		}
-		numbers := map[shared.OrderID]string{}
+		orders := map[shared.OrderID]OrderDue{}
 		for _, c := range list {
-			number, ok := numbers[c.Order()]
+			due, ok := orders[c.Order()]
 			if !ok {
-				due, err := s.d.Orders.DueFor(ctx, by.TenantID(), c.Order())
-				if err != nil {
+				var err error
+				if due, err = s.d.Orders.DueFor(ctx, by.TenantID(), c.Order()); err != nil {
 					return fmt.Errorf("read order %s: %w", c.Order(), err)
 				}
-				number = due.Number
-				numbers[c.Order()] = number
+				orders[c.Order()] = due
 			}
-			out = append(out, attentionOf(c, number)...)
+			out = append(out, attentionOf(c, due)...)
 		}
 		return nil
 	})
@@ -79,7 +78,7 @@ func (s *Service) Attention(ctx context.Context) ([]AttentionView, error) {
 
 // attentionOf is the rows of one charge: an attempt "A devolver" or
 // contested each.
-func attentionOf(c *charge.Charge, number string) []AttentionView {
+func attentionOf(c *charge.Charge, due OrderDue) []AttentionView {
 	var rows []AttentionView
 	for _, a := range c.Attempts() {
 		kind := AttentionKind("")
@@ -92,7 +91,7 @@ func attentionOf(c *charge.Charge, number string) []AttentionView {
 			continue
 		}
 		rows = append(rows, AttentionView{
-			Charge: c.ID(), Attempt: a.ID(), Order: c.Order(), Number: number, Kind: kind, Amount: a.Price().Amount,
+			Charge: c.ID(), Attempt: a.ID(), Order: c.Order(), Number: due.Number, CustomerName: due.CustomerName, Kind: kind, Amount: a.Price().Amount,
 			Since: a.CreatedAt(),
 		})
 	}
