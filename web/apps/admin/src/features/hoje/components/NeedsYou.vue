@@ -12,7 +12,7 @@
  * opens Estoque on "Estoque baixo", and "Repor estoque" next to it opens that
  * item's restock sheet there.
  */
-import type { PurchasingNeed, StockItem } from '@encomendo/api'
+import type { PaymentAttentionList, PurchasingNeed, StockItem } from '@encomendo/api'
 import { BaseButton, PageSection } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
@@ -26,6 +26,8 @@ const props = defineProps<{
   needs: readonly Need[]
   /** purchasing is Compras' entries: notices first, then pedidos de compra with no promised date, then items to send. */
   purchasing: readonly PurchasingNeed[]
+  /** payments are the online payments "A devolver" and "Contestada"; empty when the server has no online payment or the role does not write orders. */
+  payments?: PaymentAttentionList['items']
   /** lowStock are the items de estoque below their minimum; empty for a role that does not change the stock. */
   lowStock: readonly StockItem[]
 }>()
@@ -39,6 +41,8 @@ interface Row {
   verb?: string
   /** order is set for an order entry, which names the order and the customer. */
   order?: Need['order']
+  /** number is the order number of an online payment entry; the API sends no customer name for it. */
+  number?: string
   /** alert is set for a late or at-risk entry, which carries the same tag the order list shows. */
   alert?: 'late' | 'at_risk'
   restock?: { to: RouteLocationRaw; label: string }
@@ -69,6 +73,11 @@ function sentence(need: GroupedNeed): string {
 /** verb is what the owner does on the order the entry opens. */
 function verb(need: Need): string {
   return need.kind === 'late' || need.kind === 'at_risk' ? 'Resolver' : 'Abrir pedido'
+}
+
+/** paymentSentence is the product's wording for an online payment that needs the store (docs/product/design-document.md, Milestone 10 screens). */
+function paymentSentence(kind: PaymentAttentionList['items'][number]['kind']): string {
+  return kind === 'to_refund' ? 'Pagamento online acima do que falta: devolva pelo Asaas.' : 'Pagamento contestado no cartão.'
 }
 
 /** purchasingSentence is the product's wording for a purchasing need (docs/product/design-document.md, Changes to Hoje). */
@@ -120,6 +129,13 @@ const rows = computed<Row[]>(() => [
     order: need.order,
     alert: need.kind === 'late' || need.kind === 'at_risk' ? need.kind : undefined,
   })),
+  ...(props.payments ?? []).map((payment) => ({
+    key: `payment-${payment.attemptId}`,
+    to: { name: 'order', params: { orderId: payment.orderId } },
+    sentence: paymentSentence(payment.kind),
+    verb: payment.kind === 'to_refund' ? 'Resolver' : 'Abrir pedido',
+    number: payment.number,
+  })),
   ...props.lowStock.map((item) => ({
     key: `low-${item.id}`,
     to: { name: 'stock', query: { filter: 'low' } },
@@ -162,6 +178,12 @@ const hidden = computed(() => rows.value.length - visibleRows)
               >
                 <span class="enc-code">{{ row.order.number }}</span>{{ ' ' }}
                 <span>{{ row.order.customer.name }}</span>
+              </span>
+              <span
+                v-else-if="row.number"
+                class="who"
+              >
+                <span class="enc-code">{{ row.number }}</span>
               </span>{{ ' ' }}
               <span class="what">
                 <AlertBadge
