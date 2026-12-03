@@ -38,6 +38,8 @@ export interface Confirmation {
   email: string
   /** signedIn says the order went to a client account when it was placed. */
   signedIn: boolean
+  /** name is the contact name typed on Finalizar, to prefill "Nome de quem paga". Never the CPF: that is never kept. */
+  name?: string
 }
 
 /** PlaceInput is what the Finalizar form adds to the cart: who the client is and where to deliver. */
@@ -331,7 +333,7 @@ export const useCartStore = defineStore('cart', () => {
     try {
       const key = await keyFor(JSON.stringify(body))
       const placed = await placeStoreOrder(api, body, key, callOptions())
-      confirmation.value = confirmationOf(placed, input.contact.email ?? '')
+      confirmation.value = confirmationOf(placed, input.contact.email ?? '', input.contact.name)
       storage?.write('confirmation', confirmation.value)
       clearOrder()
       return true
@@ -344,8 +346,8 @@ export const useCartStore = defineStore('cart', () => {
     }
   }
 
-  function confirmationOf(placed: StorePlacedOrder, email: string): Confirmation {
-    return { placed, email, signedIn: clientSession.current() !== null }
+  function confirmationOf(placed: StorePlacedOrder, email: string, name: string): Confirmation {
+    return { placed, email, signedIn: clientSession.current() !== null, name }
   }
 
   function refuse(failure: ApiError): void {

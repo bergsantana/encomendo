@@ -9,16 +9,41 @@
  */
 import type { StoreTracking } from '@encomendo/api'
 import { formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingSteps } from '@encomendo/storefront'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { copyText } from '../../clipboard'
 import StoreMark from '../../components/StoreMark.vue'
 import { useStoreSlug } from '../../siteContext'
+import PaymentPanel from '../payment/PaymentPanel.vue'
+import { usePaymentStore } from '../payment/store'
 import { logoSrc } from './storeLogo'
 
 const props = defineProps<{
   tracking: StoreTracking
+  /**
+   * paymentToken is the order's tracking token, which pays an order online
+   * (ADR 0039). A view that has none, such as one order of Minhas encomendas
+   * until step 10.10 gives it a way to pay, leaves it out and keeps the PIX key.
+   */
+  paymentToken?: string
 }>()
+
+const emit = defineEmits<{
+  /** paid says an online payment was recorded: the screen reads the order again. */
+  paid: []
+}>()
+
+const payment = usePaymentStore()
+// Read in setup, not on mount, so the first paint never shows the sinal block of the wrong flow.
+// Two sources, not one array: the order is read again after a payment, and that must not read the block again.
+watch(
+  [() => props.paymentToken, () => props.tracking.order.cancelled],
+  ([token, cancelled]) => {
+    payment.reset()
+    void payment.load(cancelled ? null : (token ?? null), { hasKey: props.tracking.pix !== undefined })
+  },
+  { immediate: true },
+)
 
 const slug = useStoreSlug()
 const order = computed(() => props.tracking.order)
@@ -79,10 +104,14 @@ async function copyKey(key: string): Promise<void> {
     <TrackingItems :items="order.items" />
     <PaymentBlock
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
-      :deposit="order.depositDue"
+      :deposit="payment.manual ? order.depositDue : null"
       :pix="tracking.pix"
       :copied="keyCopied"
       @copy-key="copyKey"
+    />
+    <PaymentPanel
+      :token="order.cancelled ? null : (paymentToken ?? null)"
+      @paid="emit('paid')"
     />
     <p
       v-if="copyFailed"

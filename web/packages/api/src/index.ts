@@ -284,7 +284,19 @@ export type {
 } from './orders'
 export { getReadiness } from './health'
 export type { Status } from './health'
-export { getStoreCatalog, getStoreKit, getStorePage, getStoreTracking, claimStoreOrder, placeStoreOrder, quoteStoreOrder } from './store'
+export {
+  checkStorePayment,
+  claimStoreOrder,
+  getStoreCatalog,
+  getStoreKit,
+  getStorePage,
+  getStorePayment,
+  getStoreTracking,
+  payStoreOrderWithCard,
+  payStoreOrderWithPix,
+  placeStoreOrder,
+  quoteStoreOrder,
+} from './store'
 export type {
   CartDisplay,
   CatalogDisplay,
@@ -326,8 +338,16 @@ export type {
   StoreKitItem,
   StoreOption,
   StoreOrderRequest,
+  StoreCard,
+  StoreCardRequest,
+  StoreInstallmentLine,
   StorePage,
+  StorePayerRequest,
+  StorePayment,
+  StorePaymentCheck,
+  StorePaymentDue,
   StorePhoto,
+  StorePix,
   StorePlacedOrder,
   StoreQuote,
   StoreQuoteRequest,

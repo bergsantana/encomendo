@@ -20,6 +20,8 @@ defineProps<{
   readyBy?: string
   /** updating says the quote is being recalculated: the last total and date stay, with a status. */
   updating?: boolean
+  /** noDepositDue is the quote's flag: no sinal is awaited, so the date counts from the order, not from the sinal. */
+  noDepositDue?: boolean
 }>()
 
 defineEmits<{ open: [] }>()
@@ -50,7 +52,7 @@ defineEmits<{ open: [] }>()
           v-else
           class="cart-bar__hint"
         >
-          Se o sinal for pago hoje.
+          {{ noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje.' }}
         </p>
       </template>
       <p

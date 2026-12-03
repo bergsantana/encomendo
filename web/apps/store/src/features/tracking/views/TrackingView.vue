@@ -137,6 +137,8 @@ watch(token, (next, before) => {
     <TrackingDetail
       v-else-if="tracking.tracking"
       :tracking="tracking.tracking"
+      :payment-token="token"
+      @paid="tracking.refresh(token)"
     >
       <section class="track__claim">
         <p
