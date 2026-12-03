@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { countWords, formatDays, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeExternalUrl, safeMailbox, safeUrl, safeWhatsappUrl } from './format'
+import { countWords, formatDays, formatInstantDate, formatInstantTime, formatMoney, formatSignedDifference, formatWeekdayDate, initials, safeExternalUrl, safeMailbox, safeUrl, safeWhatsappUrl } from './format'
 
 const brl = (cents: number) => ({ cents, currency: 'BRL' })
 // Intl puts a no-break space after "R$".
@@ -157,5 +157,14 @@ describe('safeMailbox', () => {
   it.each(['?', '&', '%', '/', '#', ',', ';', '<', '>', '"', '\\', ' ', '\t', '\u0007', '\u00a0'])('refuses the character %j anywhere in the address, as the server does', (char) => {
     expect(safeMailbox(`a${char}b@alta.com`)).toBeUndefined()
     expect(safeMailbox(`ab@alta${char}.com`)).toBeUndefined()
+  })
+})
+
+describe('formatInstantDate and formatInstantTime', () => {
+  it('show the day and the hour of an instant, and nothing for a value that is no date', () => {
+    expect(formatInstantDate('2026-12-05T15:00:00Z')).toMatch(/^\p{L}+\.?, 0[45]\/12\/2026$/u)
+    expect(formatInstantTime('2026-12-05T15:30:00Z')).toMatch(/^\d{2}:30$/)
+    expect(formatInstantDate('amanhã')).toBe('')
+    expect(formatInstantTime('')).toBe('')
   })
 })

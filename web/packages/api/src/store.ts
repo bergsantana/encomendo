@@ -97,6 +97,22 @@ export type ClientOrder = Schemas['ClientOrder']
 export type ClientItemState = Schemas['ClientItemState']
 /** ClientStore is the store a client order belongs to: name, slug and logo. */
 export type ClientStore = Schemas['ClientStore']
+/** StorePayment is the payment block of the confirmation and the tracking page: what is due and how to pay it (ADR 0039). */
+export type StorePayment = Schemas['StorePayment']
+/** StorePaymentDue is what the page asks the client to pay now: the sinal, a store Cobrança or the rest of the order. */
+export type StorePaymentDue = Schemas['StorePaymentDue']
+/** StoreInstallmentLine is one line of "Em quantas vezes?", priced by the server. */
+export type StoreInstallmentLine = Schemas['StoreInstallmentLine']
+/** StorePix is a Pix code: the QR image, the "copia e cola" text and when it expires. */
+export type StorePix = Schemas['StorePix']
+/** StoreCard is a card payment: the Asaas page where the client types the card. */
+export type StoreCard = Schemas['StoreCard']
+/** StorePayerRequest is "Nome de quem paga" and "CPF de quem paga", sent to Asaas only. */
+export type StorePayerRequest = Schemas['StorePayerRequest']
+/** StoreCardRequest is the payer and the number of installments. */
+export type StoreCardRequest = Schemas['StoreCardRequest']
+/** StorePaymentCheck is what a check of the pending payment found. */
+export type StorePaymentCheck = Schemas['StorePaymentCheck']
 /** ClaimResult says whether the order was added to the account now or already was. */
 export type ClaimResult = Schemas['ClaimResult']
 
@@ -189,4 +205,41 @@ export function getStoreTracking(client: HttpClient, token: string, options: Sto
  */
 export function claimStoreOrder(client: HttpClient, token: string): Promise<ClaimResult> {
   return client.post<ClaimResult>(`${store}/track/${encodeURIComponent(token)}/claim`, {})
+}
+
+/**
+ * getStorePayment calls GET /api/v1/store/track/{token}/payment: the payment
+ * block (ADR 0039). It answers 404 while the server's online payments are off,
+ * which the page reads as "keep the manual flow".
+ */
+export function getStorePayment(client: HttpClient, token: string, options: StoreCallOptions = {}): Promise<StorePayment> {
+  return client.get<StorePayment>(`${store}/track/${encodeURIComponent(token)}/payment`, callOptions(options))
+}
+
+/**
+ * payStoreOrderWithPix calls POST /api/v1/store/track/{token}/payment/pix.
+ * The CPF in `payer` goes to Asaas only: this function never keeps, logs or
+ * puts it in a URL. The store page sends no Idempotency-Key (ADR 0039):
+ * tapping again answers the code that is still open.
+ */
+export function payStoreOrderWithPix(client: HttpClient, token: string, payer: StorePayerRequest, options: StoreCallOptions = {}): Promise<StorePix> {
+  return client.post<StorePix>(`${store}/track/${encodeURIComponent(token)}/payment/pix`, payer, callOptions(options))
+}
+
+/**
+ * payStoreOrderWithCard calls POST /api/v1/store/track/{token}/payment/card
+ * and answers the Asaas page where the client types the card. The card number
+ * is never typed in this app.
+ */
+export function payStoreOrderWithCard(client: HttpClient, token: string, request: StoreCardRequest, options: StoreCallOptions = {}): Promise<StoreCard> {
+  return client.post<StoreCard>(`${store}/track/${encodeURIComponent(token)}/payment/card`, request, callOptions(options))
+}
+
+/**
+ * checkStorePayment calls POST /api/v1/store/track/{token}/payment/check: the
+ * server reads Asaas back for the client's own pending payment. Call it
+ * politely and respect the `Retry-After` of a 429.
+ */
+export function checkStorePayment(client: HttpClient, token: string, options: StoreCallOptions = {}): Promise<StorePaymentCheck> {
+  return client.post<StorePaymentCheck>(`${store}/track/${encodeURIComponent(token)}/payment/check`, {}, callOptions(options))
 }

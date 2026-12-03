@@ -550,6 +550,13 @@ describe('CartBar', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
+  it('counts the date from the order, not from the sinal, when no sinal is due', () => {
+    const text = read(mount(CartBar, { props: { count: 3, total: brl(180000), words: motos, readyBy: '2026-12-12', noDepositDue: true } }))
+
+    expect(text).toContain('Se o pedido for feito hoje.')
+    expect(text).not.toContain('Se o sinal for pago hoje.')
+  })
+
   it('shows no date and no hint without a ready date', () => {
     const text = read(mount(CartBar, { props: { count: 1, total: brl(100), words: motos } }))
 
@@ -598,6 +605,15 @@ describe('OrderSummary', () => {
     expect(wrapper.emitted('remove')).toEqual([[1]])
     await wrapper.findAll('button').find((button) => button.text() === 'Continuar')?.trigger('click')
     expect(wrapper.emitted('continue')).toHaveLength(1)
+  })
+
+  it('says there is no sinal, and counts the date from the order, when the server says none is due', () => {
+    const text = read(mount(OrderSummary, { props: { quote: quote({ deposit: brl(0), depositPercent: 0, noDepositDue: true }), handover: 'pickup' } }))
+
+    expect(text).toContain('Sem sinal: o pedido é confirmado ao ser feito.')
+    expect(text).toContain('Se o pedido for feito hoje.')
+    expect(text).not.toContain('Sinal para confirmar')
+    expect(text).not.toContain('a loja recebe o sinal')
   })
 
   it('says the freight is to be agreed, and outside the sinal, on a delivery', () => {
