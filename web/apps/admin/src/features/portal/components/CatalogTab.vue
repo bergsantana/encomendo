@@ -4,8 +4,11 @@
  * "Acompanhar pedido", each with its hint, "Filtro da página" (the field of
  * the store's items the client chooses first, "Serve em") and "Exibição de
  * preços" (ADR 0037). At least one of the first two stays on. The niche words
- * in the hints are the store's. Encomendo has no installments yet, so their
- * choices are shown disabled with the reason; no installment is ever shown.
+ * in the hints are the store's. The installment choices ("Parcelamento no
+ * cartão", "Mostrar parcelas", "Mostrar total parcelado") work only once the
+ * store's Asaas account is approved (`onlinePaymentApproved`); until then they
+ * are shown disabled with the reason. The installments themselves are the
+ * server's: the page never works one out.
  */
 import type { Attribute, CatalogDisplay, StoreWords } from '@encomendo/api'
 import { BaseButton, BaseSelect, PageSection } from '@encomendo/ui'
@@ -18,6 +21,8 @@ const props = defineProps<{
   words: StoreWords
   issues: Issues
   busy: boolean
+  /** onlinePaymentApproved is the store's Asaas account being approved, which is what makes installments exist. */
+  onlinePaymentApproved?: boolean
 }>()
 
 const model = defineModel<SectionsDraft>({ required: true })
@@ -28,7 +33,9 @@ const emit = defineEmits<{
 }>()
 
 const prefix = useId()
-const installmentsWhy = 'O Encomendo ainda não calcula parcelas. Estas opções passam a valer quando a loja tiver parcelamento configurado.'
+// Not in the design document: it words why the choices are off before the account is approved.
+const installmentsWhy = 'O parcelamento no cartão vale quando a conta do Asaas da loja for aprovada, em Configurações › Pagamento.'
+const installmentsHint = 'O parcelamento vem do Asaas e aparece nos produtos que podem ser divididos em duas ou mais parcelas. O total parcelado só aparece quando o servidor o informa.'
 
 const filterOptions = computed(() => [{ value: '', label: 'Nenhum' }, ...props.attributes.map((attribute) => ({ value: attribute.id, label: attribute.name }))])
 const filterName = computed(() => props.attributes.find((attribute) => attribute.id === model.value.filterAttributeId)?.name)
@@ -126,9 +133,10 @@ function show(key: 'showCash' | 'showInstallments' | 'showInstallmentTotal', eve
               type="radio"
               :name="`${prefix}-priority`"
               value="installments"
-              disabled
+              :disabled="!onlinePaymentApproved"
               :checked="display.priority === 'installments'"
               :aria-describedby="`${prefix}-why`"
+              @change="display = { ...display, priority: 'installments' }"
             >
             Parcelamento no cartão
           </label>
@@ -144,18 +152,20 @@ function show(key: 'showCash' | 'showInstallments' | 'showInstallmentTotal', eve
         <label class="enc-check">
           <input
             type="checkbox"
-            disabled
+            :disabled="!onlinePaymentApproved"
             :checked="display.showInstallments"
             :aria-describedby="`${prefix}-why`"
+            @change="show('showInstallments', $event)"
           >
           Mostrar parcelas
         </label>
         <label class="enc-check">
           <input
             type="checkbox"
-            disabled
+            :disabled="!onlinePaymentApproved"
             :checked="display.showInstallmentTotal"
             :aria-describedby="`${prefix}-why`"
+            @change="show('showInstallmentTotal', $event)"
           >
           Mostrar total parcelado
         </label>
@@ -163,7 +173,7 @@ function show(key: 'showCash' | 'showInstallments' | 'showInstallmentTotal', eve
           :id="`${prefix}-why`"
           class="hint"
         >
-          {{ installmentsWhy }}
+          {{ onlinePaymentApproved ? installmentsHint : installmentsWhy }}
         </p>
         <p class="hint">
           Produtos com Preço sob consulta mostram Consultar produto, em qualquer configuração.

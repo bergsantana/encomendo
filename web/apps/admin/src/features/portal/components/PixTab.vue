@@ -3,7 +3,10 @@
  * PixTab is "Pagamento": the store's PIX key ("Tipo", "Chave") and the name of
  * who receives, shown to the client after an order with the sinal's value.
  * Encomendo receives no payment; the team records the sinal on the order. An
- * empty key removes the PIX key. The server checks the key by its type.
+ * empty key removes the PIX key. The server checks the key by its type. With
+ * the Asaas account approved, a note says the page shows the Asaas Pix and not
+ * this key (the key still shows below Asaas's minimum, which the note leaves
+ * to Configurações › Pagamento).
  */
 import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
 
@@ -12,6 +15,8 @@ import { type Issues, type PixDraft, pixKinds } from '../form'
 defineProps<{
   issues: Issues
   busy: boolean
+  /** onlinePaymentApproved is the store's Asaas account being approved: the page then shows the Asaas Pix and not this key. */
+  onlinePaymentApproved?: boolean
 }>()
 
 const model = defineModel<PixDraft>({ required: true })
@@ -42,6 +47,13 @@ function pickKind(value: string): void {
     <h2>Chave PIX</h2>
     <p class="hint">
       Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido.
+    </p>
+    <p
+      v-if="onlinePaymentApproved"
+      class="hint"
+      role="note"
+    >
+      Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave.
     </p>
     <BaseSelect
       :model-value="model.kind"
