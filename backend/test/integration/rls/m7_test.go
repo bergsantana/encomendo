@@ -82,7 +82,7 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 		}
 	}
 	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
-		"idempotency_keys.store_own_keys ALL", "outbox_events.store_order_created INSERT")
+		"idempotency_keys.store_own_keys ALL", "outbox_events.store_own_events INSERT")
 	sort.Strings(want)
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
 		WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE'`)
@@ -347,7 +347,8 @@ func TestStoreFnRole(t *testing.T) {
 	want := []string{
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
 		"client_orders v security_barrier=true", "client_unlink_own_orders true", "order_amount_open false",
-		"staff_unlink_client true", "store_add_charge_attempt true", "store_claim_order true",
+		"staff_unlink_client true", "store_account_is true", "store_add_charge_attempt true", "store_attempt_is true",
+		"store_claim_order true",
 		"store_customer true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true",
 		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
