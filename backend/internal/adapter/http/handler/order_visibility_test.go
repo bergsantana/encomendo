@@ -49,7 +49,7 @@ func newVisRig(t *testing.T) *visRig {
 		Repo: repo, Catalog: cat, Customers: customers, Workflows: workflows,
 		Store: fake.NewStore(apporder.StoreFacts{
 			Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
-			DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
+			AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 		}),
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(clock),
 		Secrets: sharedfake.NewSecrets(), Tx: sharedfake.NewTxManager(), Events: sharedfake.NewEvents(), Clock: clock, IDs: ids,

@@ -48,7 +48,11 @@ type StorePlacedView struct {
 	Number  string
 	Total   shared.Money
 	Deposit shared.Money // "Pague o sinal para confirmar"
-	ReadyBy shared.CivilDate
+	// NoDepositDue is "Pedido confirmado" instead of "Pague o sinal": the
+	// order asks for no sinal, and the system releases it in a moment (ADR
+	// 0039 section 9). A replay reads it from the order as it is now.
+	NoDepositDue bool
+	ReadyBy      shared.CivilDate
 	// Lines are the cart as it was placed, priced as the quote showed it,
 	// for the confirmation email; none on a replay.
 	Lines []StoreQuoteLine
@@ -218,7 +222,8 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 		return StorePlacedView{}, false, err
 	}
 	return StorePlacedView{
-		Number: rec.Number.String(), Total: a.total, Deposit: a.deposit, ReadyBy: rec.Promise, Replayed: true,
+		Number: rec.Number.String(), Total: a.total, Deposit: a.deposit, NoDepositDue: a.deposit.IsZero(), ReadyBy: rec.Promise,
+		Replayed: true,
 	}, true, nil
 }
 
@@ -240,8 +245,7 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 	if err := s.d.Idempotency.Remember(ctx, p.key, o.ID().String(), idempotencyTTL); err != nil {
 		return StorePlacedView{}, fmt.Errorf("remember idempotency key: %w", err)
 	}
-	wf := o.Workflow()
-	if err := s.publish(ctx, []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version(), Origin: o.Origin()}}); err != nil {
+	if err := s.publish(ctx, placedEvents(o)); err != nil {
 		return StorePlacedView{}, err
 	}
 	if !p.caller.Client.IsZero() {
@@ -254,9 +258,23 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 		return StorePlacedView{}, fmt.Errorf("tracking url: %w", err)
 	}
 	return StorePlacedView{
-		Number: o.Number().String(), Total: total(o), Deposit: o.DepositDue(), ReadyBy: o.Promise(),
+		Number: o.Number().String(), Total: total(o), Deposit: o.DepositDue(), NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
 		Lines: storeQuoteView(o, onShelf).Lines, TrackingURL: link, ContactEmail: p.contact.Email.String(),
 	}, nil
+}
+
+// placedEvents are the events of a new store page order: order.created,
+// and order.placed_without_deposit when it asks for no sinal. The store
+// page scope can't write what a release sets off (purchases, stock,
+// production), so the worker releases it on that event
+// (System.ReleaseWithoutDeposit; ADR 0039 section 9).
+func placedEvents(o *order.Order) []appshared.Event {
+	wf := o.Workflow()
+	events := []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version(), Origin: o.Origin()}}
+	if o.AwaitsSystemRelease() {
+		events = append(events, order.PlacedWithoutDeposit{Order: o.ID()})
+	}
+	return events
 }
 
 // buildStore makes the order in memory: the published lines, the store's

@@ -305,49 +305,64 @@ func upsertSourcing(db *gorm.DB, rows []models.OrderItemSourcing) error {
 
 // storedPayment is what savePayments reads of the payments already stored.
 type storedPayment struct {
-	ID     string `gorm:"column:id"`
-	Voided bool   `gorm:"column:voided"`
+	ID            string `gorm:"column:id"`
+	Voided        bool   `gorm:"column:voided"`
+	RefundedCents int64  `gorm:"column:refunded_cents"`
 }
 
 // savePayments inserts the payments the order has and the table lacks, and
-// records the voids the table has not seen. Payments are never deleted, and
-// a void is never undone: the domain forbids it and the update names only a
-// payment still not voided.
+// records the voids and refunds the table has not seen. Payments are never
+// deleted, and a void is never undone: the domain forbids it and the update
+// names only a payment still not voided. Only an online payment is refunded
+// (ADR 0039 section 7), and what was refunded only grows.
 func savePayments(db *gorm.DB, rows models.OrderRows) error {
 	if len(rows.Payments) == 0 {
 		return nil
 	}
 	var stored []storedPayment
-	err := db.Table("payments").Select("id, voided_at IS NOT NULL AS voided").
+	err := db.Table("payments").Select("id, voided_at IS NOT NULL AS voided, refunded_cents").
 		Where("tenant_id = ? AND order_id = ?", rows.Order.TenantID, rows.Order.ID).Scan(&stored).Error
 	if err != nil {
 		return wrap("read stored payments", err)
 	}
-	known := make(map[string]bool, len(stored))
+	known := make(map[string]storedPayment, len(stored))
 	for _, s := range stored {
-		known[s.ID] = s.Voided
+		known[s.ID] = s
 	}
 	var fresh []models.Payment
 	for _, p := range rows.Payments {
-		voided, ok := known[p.ID]
-		switch {
-		case !ok:
+		s, ok := known[p.ID]
+		if !ok {
 			fresh = append(fresh, p)
-		case !voided && p.VoidedAt != nil:
-			err := db.Model(&models.Payment{}).Where("tenant_id = ? AND id = ? AND voided_at IS NULL", p.TenantID, p.ID).
-				Updates(map[string]any{
-					"voided_at": *p.VoidedAt, "voided_by": nilableString(p.VoidedBy), "void_reason": nilableString(p.VoidReason),
-					"updated_at": gorm.Expr("now()"),
-				}).Error
-			if err != nil {
-				return wrap("void payment", err)
-			}
+			continue
+		}
+		if err := updatePayment(db, s, p); err != nil {
+			return err
 		}
 	}
 	if len(fresh) == 0 {
 		return nil
 	}
 	return wrap("insert payments", db.Create(&fresh).Error)
+}
+
+// updatePayment writes what changed on a stored payment s: its void, and
+// what went back of it through a refund. It writes nothing when neither
+// changed.
+func updatePayment(db *gorm.DB, s storedPayment, p models.Payment) error {
+	set := map[string]any{}
+	if !s.Voided && p.VoidedAt != nil {
+		set["voided_at"], set["voided_by"], set["void_reason"] = *p.VoidedAt, nilableString(p.VoidedBy), nilableString(p.VoidReason)
+	}
+	if p.RefundedCents != s.RefundedCents {
+		set["refunded_cents"] = p.RefundedCents
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	set["updated_at"] = gorm.Expr("now()")
+	err := db.Model(&models.Payment{}).Where("tenant_id = ? AND id = ? AND voided_at IS NULL", p.TenantID, p.ID).Updates(set).Error
+	return wrap("update payment", err)
 }
 
 func nilableString(s *string) any {

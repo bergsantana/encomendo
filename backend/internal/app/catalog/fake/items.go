@@ -31,7 +31,7 @@ func split(it *catalog.Item) (itemRow, links, *shared.Money) {
 		Tenant: it.TenantID(), ID: it.ID(), Name: it.Name(), Description: it.Description(), Category: it.CategoryID(),
 		Price: it.Price(), PriceOnRequest: it.PriceOnRequest(), Sourcing: catalog.SourcingRecord{Mode: it.SourcingMode(), ProductionDays: it.ProductionDays()},
 		Attributes: it.AttributeValueIDs(), Options: optionInputs(it.Options()), Photos: it.Photos(),
-		Published: it.Published(), Archived: it.Archived(), Version: it.Version(),
+		Published: it.Published(), Archived: it.Archived(), Version: it.Version(), AsksDeposit: it.AsksDeposit(),
 	}
 	var l links
 	if m, ok := it.MainSupplier(); ok {
@@ -175,7 +175,10 @@ func (s *Store) facts(scope appshared.Scope, tenant shared.TenantID, ids []share
 			continue
 		}
 		seen[id] = true
-		f := catalog.ItemFacts{Price: row.rec.Price, PriceOnRequest: row.rec.PriceOnRequest, ReadyDays: row.readyDays, Archived: row.rec.Archived}
+		f := catalog.ItemFacts{
+			Price: row.rec.Price, PriceOnRequest: row.rec.PriceOnRequest, ReadyDays: row.readyDays, Archived: row.rec.Archived,
+			AsksDeposit: row.rec.AsksDeposit,
+		}
 		if withCost && seesStaff(scope, tenant) {
 			f.Cost = s.costOf(row)
 		}

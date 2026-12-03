@@ -38,6 +38,7 @@ func RunItemsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("\"Separa o estoque\" reads back on the store page", func(t *testing.T) { itemSplitsStockOnStorePage(t, newHarness(t)) })
 	t.Run("\"Preço sob consulta\" reads back with no price", func(t *testing.T) { itemOnRequest(t, newHarness(t)) })
 	t.Run("KitsHolding counts archived kits too", func(t *testing.T) { itemAnyKits(t, newHarness(t)) })
+	t.Run("\"Pede sinal\" reads back as saved, on by default", func(t *testing.T) { itemAsksDeposit(t, newHarness(t)) })
 }
 
 func sameMoney(a, b *shared.Money) bool {

@@ -126,6 +126,8 @@ type ItemView struct {
 	Archived          bool
 	Version           int
 	Costs             *ItemCosts
+	// AsksDeposit is "Pede sinal" (ADR 0039 section 9).
+	AsksDeposit bool
 }
 
 // ItemSummaryView is a row of the Itens table (the ItemSummary schema).
@@ -283,7 +285,7 @@ func itemView(it *catalog.Item, version int, names map[shared.SupplierID]string,
 		ProductionDays: it.ProductionDays(), ReadyDays: it.ReadyDays(),
 		MainSupplier: supplierView(main, hasMain, names), BackupSupplier: supplierView(backup, hasBackup, names),
 		AttributeValueIDs: it.AttributeValueIDs(), Options: optionViews(it.Options()), Photos: photos,
-		Published: it.Published(), Archived: it.Archived(), Version: version,
+		Published: it.Published(), Archived: it.Archived(), Version: version, AsksDeposit: it.AsksDeposit(),
 	}
 	if seesCosts {
 		v.Costs = itemCosts(it)

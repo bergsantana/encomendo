@@ -88,7 +88,7 @@ func lineSpecs(
 }
 
 func lineSpec(l appcatalog.OrderLine) order.LineSpec {
-	spec := order.LineSpec{Price: l.Price, AssemblyDays: l.AssemblyDays, SafetyMarginDays: l.SafetyMarginDays}
+	spec := order.LineSpec{Price: l.Price, AssemblyDays: l.AssemblyDays, SafetyMarginDays: l.SafetyMarginDays, AsksDeposit: l.AsksDeposit}
 	if k := l.Kit; k != nil {
 		snap := order.KitSnapshot{Kit: k.ID, Name: k.Name}
 		for _, sw := range k.Swaps {
@@ -221,7 +221,7 @@ func (s *OrderStore) Facts(ctx context.Context) (apporder.StoreFacts, error) {
 	}
 	return apporder.StoreFacts{
 		Name: v.StoreName, Slug: v.Slug, WhatsApp: v.WhatsAppPhone, Currency: v.Currency,
-		DepositPercent: v.DepositPercent, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
+		AsksDeposit: v.AsksDeposit, DepositPercent: v.DepositPercent, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
 		Location: loc, PurchaseBeforeDeposit: v.PurchaseBeforeDeposit,
 		StockEnabled: v.StockEnabled, ProductionEnabled: v.ProductionEnabled, WeeklyCapacity: v.WeeklyCapacity,
 	}, nil

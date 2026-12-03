@@ -19,6 +19,7 @@ var updateCases = []contractCase{
 	{"a payment is stored once and a void is recorded", updateVoidsPayment},
 	{"an item's move is stored", updateStoresItemMove},
 	{"a switch to the backup supplier is stored", updateStoresBackupSwitch},
+	{"the system's online payment, refund and void are stored", updateStoresOnlinePayment},
 }
 
 // updateStoresItemMove: an item received with its check reads back with its

@@ -351,6 +351,12 @@ type historyDetailJSON struct {
 	Stage            string      `json:"stage,omitempty"`  // the production stage of a board move
 	Alert            string      `json:"alert,omitempty"`  // the alert an "alert" entry notes (staff data)
 	Origin           string      `json:"origin,omitempty"` // where a "created" entry's order was made (ADR 0033)
+	// Online marks a payment, void or refund made through the store's
+	// payment provider account ("Asaas" in the history), and Installments
+	// a card payment's installments (0029, ADR 0039: no column of their
+	// own, as every other field of an entry).
+	Online       bool `json:"online,omitempty"`
+	Installments int  `json:"installments,omitempty"`
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -360,7 +366,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		PaymentKind: string(e.PaymentKind), PaymentMethod: string(e.PaymentMethod),
 		OldDate: e.OldDate.String(), NewDate: e.NewDate.String(), Reason: e.Reason,
 		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
-		Origin: string(e.Origin),
+		Origin: string(e.Origin), Online: e.Online, Installments: e.Installments,
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -391,6 +397,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Check, e.PaymentKind, e.PaymentMethod = order.Check(j.Check), order.PaymentKind(j.PaymentKind), order.PaymentMethod(j.PaymentMethod)
 	e.Reason, e.CustomerApproved, e.Ref = j.Reason, j.CustomerApproved, j.Ref
 	e.Stage, e.Alert, e.Origin = j.Stage, schedule.Alert(j.Alert), order.Origin(j.Origin)
+	e.Online, e.Installments = j.Online, j.Installments
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err

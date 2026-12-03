@@ -14,6 +14,11 @@ import (
 // QuoteView is what an order would be: prices, deposit and dates, all
 // computed by the server, with nothing saved.
 //
+// NoDepositDue says the order asks for no sinal: its deposit due is zero,
+// because "Pedir sinal" is off, no line asks or an owner set 0% (ADR 0039
+// section 9). The screens read "Sem sinal" then, and such an order is
+// released by the system once it reaches awaiting_deposit.
+//
 // RefundDue is what the changed order would owe back, zero for a new order.
 // DaysAfterDeposit counts calendar days from the day the deadline counts
 // from to DeliveryDate: today for a new order and for a change to an order
@@ -25,6 +30,7 @@ type QuoteView struct {
 	Subtotal, Freight, Discount    shared.Money
 	Total, DepositDue, RefundDue   shared.Money
 	DepositPercent                 int
+	NoDepositDue                   bool
 	AssemblyDays, SafetyMarginDays int
 	DeliveryDate, ArrivalLimit     shared.CivilDate
 	DaysAfterDeposit               int
@@ -130,7 +136,7 @@ func quoteView(o *order.Order, w writeCtx) QuoteView {
 	t := o.Terms()
 	v := QuoteView{
 		Subtotal: o.Subtotal(), Freight: t.Freight, Discount: t.Discount, Total: total(o), DepositDue: o.DepositDue(),
-		RefundDue: o.RefundDue(), DepositPercent: t.DepositPercent, AssemblyDays: o.AssemblyDaysCounted(),
+		RefundDue: o.RefundDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), AssemblyDays: o.AssemblyDaysCounted(),
 		SafetyMarginDays: t.SafetyMarginDays, DeliveryDate: o.Promise(), ArrivalLimit: o.ArrivalLimit(),
 	}
 	from := w.today

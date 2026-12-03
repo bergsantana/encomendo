@@ -24,7 +24,10 @@ type StoreDefaultsView struct {
 	ProductionEnabled bool
 	// PurchaseBeforeDeposit is "Liberar compras antes do sinal" (ADR 0031).
 	PurchaseBeforeDeposit bool
-	DepositPercent        int
+	// AsksDeposit is "Pedir sinal" (ADR 0039 section 9): off, no new order
+	// asks for a sinal, whatever DepositPercent says.
+	AsksDeposit    bool
+	DepositPercent int
 	// WeeklyCapacity is "Capacidade por semana", in units; 0 for no limit.
 	WeeklyCapacity int
 	TimeZone       tenancy.TimeZone
@@ -89,7 +92,7 @@ func storeDefaults(ctx context.Context, tenants Tenants, tx appshared.TxManager)
 	return StoreDefaultsView{
 		Currency: st.Currency(), AssemblyDays: e.AssemblyDays, SafetyMarginDays: e.SafetyMarginDays,
 		StockEnabled: e.StockEnabled, ProductionEnabled: e.ProductionEnabled, PurchaseBeforeDeposit: e.PurchaseBeforeDeposit,
-		DepositPercent: e.DepositPercent, WeeklyCapacity: e.WeeklyCapacity, TimeZone: e.TimeZone, Slug: store.Slug().String(), StoreName: store.Name().String(),
+		AsksDeposit: e.AsksDeposit, DepositPercent: e.DepositPercent, WeeklyCapacity: e.WeeklyCapacity, TimeZone: e.TimeZone, Slug: store.Slug().String(), StoreName: store.Name().String(),
 		WhatsAppPhone: e.WhatsAppPhone, Workflow: st.Workflow(),
 	}, nil
 }

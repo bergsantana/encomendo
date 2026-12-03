@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -116,7 +117,14 @@ func PrincipalFrom(ctx context.Context) (shared.Principal, bool) {
 // is selected, ErrScopeMismatch when the RLS scope is not the caller's, and
 // an error matching shared.ErrForbidden for a client account or a role
 // without perm.
+//
+// A system principal passes only where GrantSystem granted it perm in ctx
+// (see GrantSystem), in its own store's system scope; anywhere else it is
+// refused as before.
 func Require(ctx context.Context, perm identity.Permission) (shared.Principal, error) {
+	if p, ok := PrincipalFrom(ctx); ok && p.Audience() == shared.AudienceSystem {
+		return requireGranted(ctx, p, perm)
+	}
 	p, err := RequireUser(ctx)
 	if err != nil {
 		return shared.Principal{}, err
@@ -128,6 +136,46 @@ func Require(ctx context.Context, perm identity.Permission) (shared.Principal, e
 		return shared.Principal{}, fmt.Errorf("authz: role %s lacks %s: %w", p.Role(), perm, shared.ErrForbidden)
 	}
 	return p, nil
+}
+
+type grantKey struct{}
+
+// systemGrant is what GrantSystem put in a context: the store it was made
+// for and the permissions it grants there.
+type systemGrant struct {
+	tenant shared.TenantID
+	perms  []identity.Permission
+}
+
+// GrantSystem returns a copy of ctx in which Require grants perms to the
+// system principal of ctx, in its own store's system scope, and the error
+// of RequireSystem when ctx has no such caller.
+//
+// It exists for the few system use cases that run a staff write path for
+// the worker: app/order's System records an online payment and releases a
+// store page order with no sinal due exactly as staff would, so the
+// catalog's sourcing, the supplier names and the stock reservations it
+// reaches through the order's ports authorize it as they authorize staff
+// (ADR 0039, decided during the build). Only those use cases call it, and
+// only for the permissions that path needs; no staff use case is reached
+// with it, and a system principal stays refused everywhere else.
+func GrantSystem(ctx context.Context, perms ...identity.Permission) (context.Context, error) {
+	p, err := RequireSystem(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, grantKey{}, systemGrant{tenant: p.TenantID(), perms: slices.Clone(perms)}), nil
+}
+
+// requireGranted is Require for a system principal p: it passes when ctx
+// carries GrantSystem's grant of perm for p's store, and p is a system
+// caller of its own store's scope (RequireSystem).
+func requireGranted(ctx context.Context, p shared.Principal, perm identity.Permission) (shared.Principal, error) {
+	g, ok := ctx.Value(grantKey{}).(systemGrant)
+	if !ok || g.tenant != p.TenantID() || !slices.Contains(g.perms, perm) {
+		return shared.Principal{}, fmt.Errorf("authz: %s token on a staff use case: %w", p.Audience(), shared.ErrForbidden)
+	}
+	return RequireSystem(ctx)
 }
 
 // RequireClient returns the caller when it is a client account whose RLS

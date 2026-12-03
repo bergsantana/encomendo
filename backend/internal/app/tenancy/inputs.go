@@ -25,9 +25,14 @@ type CreateTenantInput struct {
 // that leaves it out, keeps the stored zone. KeepWeeklyCapacity does the
 // same for "Capacidade por semana", where 0 already means "no limit": true
 // keeps the stored value and ignores Settings.WeeklyCapacity.
+//
+// AsksDeposit is "Pedir sinal" (ADR 0039 section 9): nil keeps the stored
+// switch, so a client that does not send it never stops the store asking
+// for a sinal. Settings.AsksDeposit is ignored.
 type UpdateSettingsInput struct {
 	Settings           tenancy.Editable
 	KeepWeeklyCapacity bool
+	AsksDeposit        *bool
 	Version            int
 }
 

@@ -274,8 +274,11 @@ type Store interface {
 
 // StoreFacts are the store's settings and identity for orders.
 type StoreFacts struct {
-	Name, Slug, WhatsApp           string
-	Currency                       string
+	Name, Slug, WhatsApp string
+	Currency             string
+	// AsksDeposit is "Pedir sinal" (ADR 0039 section 9): off, a new order
+	// asks for no sinal; on, it asks for DepositPercent when any line asks.
+	AsksDeposit                    bool
 	DepositPercent                 int
 	AssemblyDays, SafetyMarginDays int
 	Location                       *time.Location // the store's time zone

@@ -64,6 +64,12 @@ func (w *storeWorld) page() appshared.Scope { return appshared.Scope{TenantID: w
 // returns it with its token.
 func (w *storeWorld) place(t *testing.T) (*order.Order, shared.Secret) {
 	t.Helper()
+	return w.placeWith(t, nil)
+}
+
+// placeWith is place with the order's spec changed by change first.
+func (w *storeWorld) placeWith(t *testing.T, change func(*order.NewSpec)) (*order.Order, shared.Secret) {
+	t.Helper()
 	var tok shared.Secret
 	copy(tok[:], pgtest.RandomHash())
 	var o *order.Order
@@ -75,6 +81,9 @@ func (w *storeWorld) place(t *testing.T) (*order.Order, shared.Secret) {
 		spec := testkit.NewOrder().FromStore().WithItems(2).Spec(t)
 		spec.Tenant, spec.Customer, spec.Number, spec.Tracking = w.tenant, w.customer, n, tok.Hash()
 		spec.Workflow = defaultWorkflow(t, w.tx)
+		if change != nil {
+			change(&spec)
+		}
 		if o, err = order.New(spec); err != nil {
 			return err
 		}

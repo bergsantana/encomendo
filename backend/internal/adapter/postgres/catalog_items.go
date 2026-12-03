@@ -73,7 +73,7 @@ func (*Items) Update(ctx context.Context, it *catalog.Item) error {
 			"name": m.Name, "description": m.Description, "category_id": m.CategoryID,
 			"sourcing_mode": m.SourcingMode, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
 			"production_days": m.ProductionDays,
-			"ready_days":      m.ReadyDays, "published": m.Published,
+			"ready_days":      m.ReadyDays, "published": m.Published, "asks_deposit": m.AsksDeposit,
 			// An item that stays archived keeps the date it was archived.
 			"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", it.Archived()),
 			"version":     it.Version() + 1, "updated_at": gorm.Expr("now()"),
@@ -247,6 +247,7 @@ type factsRow struct {
 	ReadyDays      int
 	Archived       bool
 	SourcingMode   string
+	AsksDeposit    bool
 	MainCents      *int64
 	MainCurrency   *string
 	OwnCents       *int64
@@ -267,7 +268,7 @@ func (*Items) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.It
 	var rows []factsRow
 	err = db.Table("items AS i").
 		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
-			i.archived_at IS NOT NULL AS archived, i.sourcing_mode,
+			i.archived_at IS NOT NULL AS archived, i.sourcing_mode, i.asks_deposit,
 			m.cost_cents AS main_cents, m.currency AS main_currency,
 			c.cost_cents AS own_cents, c.currency AS own_currency`).
 		Joins("LEFT JOIN supplier_items m ON m.tenant_id = i.tenant_id AND m.item_id = i.id AND m.role = 'main'").
@@ -294,7 +295,7 @@ func (*Items) PublicFacts(ctx context.Context, tenant shared.TenantID, ids []sha
 	var rows []factsRow
 	err = db.Table("items AS i").
 		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
-			i.archived_at IS NOT NULL AS archived, i.sourcing_mode`).
+			i.archived_at IS NOT NULL AS archived, i.sourcing_mode, i.asks_deposit`).
 		Where("i.tenant_id = ? AND i.id IN ?", tenant.String(), idStrings(ids)).Scan(&rows).Error
 	if err != nil {
 		return nil, wrap("read public item facts", err)
@@ -373,7 +374,9 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 	if r.SourcingMode == string(catalog.ModeInHouse) {
 		cents, currency = r.OwnCents, r.OwnCurrency
 	}
-	facts := catalog.ItemFacts{Price: price, PriceOnRequest: r.PriceOnRequest, ReadyDays: r.ReadyDays, Archived: r.Archived}
+	facts := catalog.ItemFacts{
+		Price: price, PriceOnRequest: r.PriceOnRequest, ReadyDays: r.ReadyDays, Archived: r.Archived, AsksDeposit: r.AsksDeposit,
+	}
 	if cents != nil && currency != nil {
 		cost, err := shared.NewMoney(*cents, *currency)
 		if err != nil {

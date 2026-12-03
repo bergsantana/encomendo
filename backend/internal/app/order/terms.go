@@ -5,16 +5,19 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// newBaseline is what a new order's terms default to: the store's deposit,
-// the kits' own days (the longest of them) or the store's, no freight and
-// no discount (ADR 0023, ADR 0030).
+// newBaseline is what a new order's terms default to: the deposit percent
+// the store's switches give these lines (depositPercent), the kits' own
+// days (the longest of them) or the store's, no freight and no discount
+// (ADR 0023, ADR 0030). Staff orders and store page orders both start
+// here, so one implementation decides the sinal of every new order (ADR
+// 0039, choice C).
 func newBaseline(f StoreFacts, lines []order.LineSpec) (order.Terms, error) {
 	zero, err := shared.ZeroMoney(f.Currency)
 	if err != nil {
 		return order.Terms{}, err
 	}
 	t := order.Terms{
-		Freight: zero, Discount: zero, DepositPercent: f.DepositPercent,
+		Freight: zero, Discount: zero, DepositPercent: depositPercent(f, lines),
 		AssemblyDays: f.AssemblyDays, SafetyMarginDays: f.SafetyMarginDays,
 	}
 	assembly, margin := -1, -1
@@ -33,6 +36,17 @@ func newBaseline(f StoreFacts, lines []order.LineSpec) (order.Terms, error) {
 		t.SafetyMarginDays = margin
 	}
 	return t, nil
+}
+
+// depositPercent is the sinal a new order of lines asks for (ADR 0039
+// section 9): none with "Pedir sinal" off or when no line asks ("Pede
+// sinal"), the store's percent otherwise, all or nothing.
+func depositPercent(f StoreFacts, lines []order.LineSpec) int {
+	asks := make([]bool, len(lines))
+	for i, l := range lines {
+		asks[i] = l.AsksDeposit
+	}
+	return order.DepositPercentFor(f.AsksDeposit, f.DepositPercent, asks)
 }
 
 // resolveTerms turns in into the order's terms over baseline: a field left

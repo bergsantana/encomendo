@@ -192,7 +192,7 @@ func (src storeSource) looseLine(i int, path string, r OrderLineRequest) (OrderL
 	if err != nil {
 		return OrderLine{}, err
 	}
-	return OrderLine{Price: price, Items: []OrderItem{item}}, nil
+	return OrderLine{Price: price, Items: []OrderItem{item}, AsksDeposit: f.Facts.AsksDeposit}, nil
 }
 
 func (src storeSource) kitLine(i int, path string, r OrderLineRequest) (OrderLine, error) {
@@ -210,7 +210,8 @@ func (src storeSource) kitLine(i int, path string, r OrderLineRequest) (OrderLin
 	if k.PriceOnRequest() {
 		return OrderLine{}, fieldErr(path, msgLineOnRequest)
 	}
-	price, err := k.PriceWithSwaps(lookupOf(src.facts), r.Swaps)
+	lookup := lookupOf(src.facts)
+	price, err := k.PriceWithSwaps(lookup, r.Swaps)
 	if err != nil {
 		return OrderLine{}, onRequestLine(path, notOnStoreIfArchived(i, err))
 	}
@@ -219,7 +220,11 @@ func (src storeSource) kitLine(i int, path string, r OrderLineRequest) (OrderLin
 			return OrderLine{}, &NotOnStoreError{Line: i}
 		}
 	}
-	line := OrderLine{Kit: &OrderKit{ID: k.ID(), Name: k.Name()}}
+	asks, err := k.AsksDepositWithSwaps(lookup, r.Swaps)
+	if err != nil {
+		return OrderLine{}, err
+	}
+	line := OrderLine{Kit: &OrderKit{ID: k.ID(), Name: k.Name()}, AsksDeposit: asks}
 	if d, ok := k.AssemblyDays(); ok {
 		line.AssemblyDays = &d
 	}
