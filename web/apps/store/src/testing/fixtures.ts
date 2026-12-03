@@ -3,11 +3,14 @@ import type {
   ClientOrderSummary,
   ClientProfile,
   ClientSession,
+  StoreCard,
   StoreCatalog,
   StoreItem,
   StoreKit,
   StoreOrderRequest,
   StorePage,
+  StorePayment,
+  StorePix,
   StorePlacedOrder,
   StoreQuote,
   StoreTracking,
@@ -226,4 +229,53 @@ export function orderSummary(overrides: Partial<ClientOrderSummary> = {}): Clien
 /** orderBody reads the JSON body a test server saw as an order request. */
 export function asOrder(body: unknown): StoreOrderRequest {
   return body as StoreOrderRequest
+}
+
+/** storePayment is the payment block of an order whose sinal is due and whose store has an approved Asaas account. */
+export function storePayment(overrides: Partial<StorePayment> = {}): StorePayment {
+  return {
+    enabled: true,
+    number: 'P-0231',
+    due: { kind: 'deposit', amount: money(4000) },
+    minimum: money(500),
+    belowMinimum: false,
+    installments: [
+      { count: 1, installment: money(4000), first: money(4000), total: money(4000), cardSurcharge: money(0) },
+      { count: 3, installment: money(1333), first: money(1334), total: money(4000), cardSurcharge: money(0) },
+    ],
+    clientPaysInterest: false,
+    pix: null,
+    card: null,
+    ...overrides,
+  }
+}
+
+/** storePix is a Pix code of the sinal that is good for the next hour. */
+export function storePix(overrides: Partial<StorePix> = {}): StorePix {
+  return {
+    chargeId: '0190f3c4-5e1a-7b2c-8d3e-0000000000c1',
+    attemptId: '0190f3c4-5e1a-7b2c-8d3e-0000000000c2',
+    amount: money(4000),
+    payload: '00020126580014br.gov.bcb.pix0136codigo-pix-copia-e-cola',
+    // One transparent pixel: the page only has to draw what the API sent.
+    imagePng: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    expired: false,
+    ...overrides,
+  }
+}
+
+/** storeCard is a card payment of the sinal in three installments, waiting on Asaas's page. */
+export function storeCard(overrides: Partial<StoreCard> = {}): StoreCard {
+  return {
+    chargeId: '0190f3c4-5e1a-7b2c-8d3e-0000000000c1',
+    attemptId: '0190f3c4-5e1a-7b2c-8d3e-0000000000c3',
+    invoiceUrl: 'https://sandbox.asaas.com/i/abc123',
+    installments: 3,
+    amount: money(4000),
+    cardSurcharge: money(0),
+    total: money(4000),
+    returnDropped: false,
+    ...overrides,
+  }
 }

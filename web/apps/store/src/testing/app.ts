@@ -46,6 +46,8 @@ export function serveStore(
       await record(seen.catalog, request)
       return HttpResponse.json(options.catalog ?? storeCatalog())
     }),
+    // Online payments are off unless a test serves the block: the store page keeps the PIX key (ADR 0039 section 12).
+    http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'store_not_found')),
     http.post('*/api/v1/store/quote', async ({ request }) => {
       const body = await record(seen.quotes, request)
       const quote = options.quote
@@ -85,8 +87,11 @@ export function serveSession(server: SetupServer, session: ClientSession | null 
 }
 
 /** placedOrderKept saves a confirmation in this tab, as "Fazer pedido" leaves it. */
-export function placedOrderKept(placed: StorePlacedOrder, extra: { email?: string; signedIn?: boolean } = {}): void {
-  sessionStorage.setItem('encomendo:store:altarpm:confirmation', JSON.stringify({ placed, email: extra.email ?? 'ana@example.com', signedIn: extra.signedIn ?? false }))
+export function placedOrderKept(placed: StorePlacedOrder, extra: { email?: string; signedIn?: boolean; name?: string } = {}): void {
+  sessionStorage.setItem(
+    'encomendo:store:altarpm:confirmation',
+    JSON.stringify({ placed, email: extra.email ?? 'ana@example.com', signedIn: extra.signedIn ?? false, ...(extra.name === undefined ? {} : { name: extra.name }) }),
+  )
 }
 
 /** signOutEverywhere drops the page's one session holder, which lives as long as the test file does. */

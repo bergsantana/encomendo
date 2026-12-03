@@ -46,6 +46,22 @@ export const useTrackingStore = defineStore('tracking', () => {
     return read(() => getStoreTracking(api, token))
   }
 
+  /**
+   * refresh reads the order again without a loading state, so the page stays
+   * as it is while the new totals arrive (after an online payment was seen).
+   * A failed read keeps what the client already sees.
+   */
+  async function refresh(token: string): Promise<void> {
+    reads += 1
+    const mine = reads
+    try {
+      const found = await getStoreTracking(api, token)
+      if (mine === reads) tracking.value = found
+    } catch {
+      // The order on screen is still the last good one; the next visit reads it again.
+    }
+  }
+
   /** loadById reads one of the signed-in client's orders, from Minhas encomendas. */
   function loadById(orderId: string): Promise<void> {
     return read(() => getClientOrder(api, orderId))
@@ -59,5 +75,5 @@ export const useTrackingStore = defineStore('tracking', () => {
     error.value = null
   }
 
-  return { status, tracking, error, loadByToken, loadById, reset }
+  return { status, tracking, error, loadByToken, loadById, refresh, reset }
 })
