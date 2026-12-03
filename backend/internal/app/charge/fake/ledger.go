@@ -37,6 +37,8 @@ type eventRow struct {
 	tenant shared.TenantID
 	appcharge.InboxEvent
 	processed time.Time
+	failed    time.Time
+	next      time.Time
 	lastError string
 }
 
@@ -392,6 +394,39 @@ func (c charges) Stale(ctx context.Context, tenant shared.TenantID, olderThan ti
 	return got, err
 }
 
+func (c charges) Expiring(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]*charge.Charge, error) {
+	got, err := c.find(ctx, tenant, func(r charge.Record) bool {
+		return r.State == charge.StateOpen && !r.ExpiresAt.IsZero() && !r.ExpiresAt.After(now)
+	})
+	slices.SortStableFunc(got, func(a, b *charge.Charge) int {
+		ea, _ := a.ExpiresAt()
+		eb, _ := b.ExpiresAt()
+		return ea.Compare(eb)
+	})
+	if limit > 0 && len(got) > limit {
+		got = got[:limit]
+	}
+	return got, err
+}
+
+// holdingStates are the attempt states whose money the provider accepted
+// and could still give back or lose.
+var holdingStates = []charge.AttemptState{
+	charge.AttemptConfirmed, charge.AttemptReceived, charge.AttemptPartiallyRefunded, charge.AttemptContested, charge.AttemptToRefund,
+}
+
+func (c charges) Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]*charge.Charge, error) {
+	got, err := c.find(ctx, tenant, func(r charge.Record) bool {
+		return slices.ContainsFunc(r.Attempts, func(a charge.AttemptRecord) bool {
+			return slices.Contains(holdingStates, a.State) && !a.CreatedAt.Before(since)
+		})
+	})
+	if limit > 0 && len(got) > limit {
+		got = got[:limit]
+	}
+	return got, err
+}
+
 // providerTaken reports whether another attempt of the store already has one
 // of the record's provider payment ids.
 func (l *Ledger) providerTaken(rec charge.Record) bool {
@@ -621,7 +656,7 @@ func zeroOf(m shared.Money) shared.Money {
 
 type inbox struct{ l *Ledger }
 
-func (i inbox) Pending(ctx context.Context, tenant shared.TenantID, limit int) ([]appcharge.InboxEvent, error) {
+func (i inbox) Pending(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]appcharge.InboxEvent, error) {
 	if err := i.l.begin(ctx); err != nil {
 		return nil, err
 	}
@@ -632,7 +667,7 @@ func (i inbox) Pending(ctx context.Context, tenant shared.TenantID, limit int) (
 	defer i.l.mu.Unlock()
 	var out []appcharge.InboxEvent
 	for _, e := range i.l.events {
-		if e.tenant == tenant && e.processed.IsZero() {
+		if e.tenant == tenant && e.processed.IsZero() && e.failed.IsZero() && !e.next.After(now) {
 			ev := e.InboxEvent
 			ev.Body = bytes.Clone(ev.Body)
 			out = append(out, ev)
@@ -649,13 +684,42 @@ func (i inbox) Pending(ctx context.Context, tenant shared.TenantID, limit int) (
 
 func (i inbox) row(tenant shared.TenantID, id shared.ID) (*eventRow, error) {
 	e := i.l.events[id]
-	if e == nil || e.tenant != tenant {
-		return nil, fmt.Errorf("charge event %s: %w", id, shared.ErrNotFound)
+	if e == nil || e.tenant != tenant || !e.processed.IsZero() || !e.failed.IsZero() {
+		return nil, fmt.Errorf("open charge event %s: %w", id, shared.ErrNotFound)
 	}
 	return e, nil
 }
 
 func (i inbox) Processed(ctx context.Context, tenant shared.TenantID, id shared.ID, at time.Time) error {
+	return i.change(ctx, tenant, id, func(e *eventRow) {
+		e.processed, e.Body, e.Attempts, e.lastError = at, nil, e.Attempts+1, ""
+	})
+}
+
+func (i inbox) Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, next time.Time) error {
+	return i.change(ctx, tenant, id, func(e *eventRow) {
+		e.Attempts++
+		e.lastError = truncate(reason, 500)
+		e.next = next
+	})
+}
+
+func (i inbox) Postpone(ctx context.Context, tenant shared.TenantID, id shared.ID, next time.Time) error {
+	return i.change(ctx, tenant, id, func(e *eventRow) { e.next = next })
+}
+
+func (i inbox) GaveUp(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, at time.Time) error {
+	return i.change(ctx, tenant, id, func(e *eventRow) {
+		e.Attempts++
+		e.lastError = truncate(reason, 500)
+		e.failed, e.Body = at, nil
+	})
+}
+
+// change applies fn to an open event of the store, undone on rollback. A
+// closed event (processed or given up on) is not found, as it is no longer
+// the worker's to change.
+func (i inbox) change(ctx context.Context, tenant shared.TenantID, id shared.ID, fn func(*eventRow)) error {
 	if err := i.l.begin(ctx); err != nil {
 		return err
 	}
@@ -669,7 +733,7 @@ func (i inbox) Processed(ctx context.Context, tenant shared.TenantID, id shared.
 		return err
 	}
 	old := *e
-	e.processed, e.Body, e.Attempts = at, nil, e.Attempts+1
+	fn(e)
 	sharedfake.OnRollback(ctx, func() {
 		i.l.mu.Lock()
 		defer i.l.mu.Unlock()
@@ -678,28 +742,17 @@ func (i inbox) Processed(ctx context.Context, tenant shared.TenantID, id shared.
 	return nil
 }
 
-func (i inbox) Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string) error {
-	if err := i.l.begin(ctx); err != nil {
-		return err
+// EventState returns what the inbox keeps of an event: its tries, whether
+// it was processed or given up on, its retry time and whether its body is
+// still there.
+func (l *Ledger) EventState(id shared.ID) (attempts int, processed, failed bool, next time.Time, hasBody bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.events[id]
+	if e == nil {
+		return 0, false, false, time.Time{}, false
 	}
-	if err := staffScope(ctx, tenant); err != nil {
-		return err
-	}
-	i.l.mu.Lock()
-	defer i.l.mu.Unlock()
-	e, err := i.row(tenant, id)
-	if err != nil {
-		return err
-	}
-	old := *e
-	e.Attempts++
-	e.lastError = truncate(reason, 500)
-	sharedfake.OnRollback(ctx, func() {
-		i.l.mu.Lock()
-		defer i.l.mu.Unlock()
-		*e = old
-	})
-	return nil
+	return e.Attempts, !e.processed.IsZero(), !e.failed.IsZero(), e.next, len(e.Body) > 0
 }
 
 // LastError returns the reason the last failed try of an event gave.

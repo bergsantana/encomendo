@@ -6,7 +6,15 @@
 //   - the outbox relay (ADR 0034): every OUTBOX_INTERVAL it lists, as
 //     encomendo_platform, the stores with due events and hands each store's
 //     events to their handlers, the staff email about a store page order
-//     first among them.
+//     first among them, and the release of a store page order placed with
+//     no sinal due (ADR 0039 section 9);
+//   - with ASAAS_ENABLED on (ADR 0039 sections 5, 6 and 12): the charge
+//     follow-ups among the relay's handlers, and on a loop of their own, so
+//     an Asaas outage never holds up the relay, the Asaas webhook inbox,
+//     every 15 minutes the read-back of lost webhooks and the expiry of
+//     staff Cobranças, and once a day each account's refresh and the
+//     read-back of the payments a refund or a chargeback may still change.
+//     With it off none of these run.
 package main
 
 import (
@@ -18,6 +26,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/notify"
@@ -80,39 +90,62 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	w, err := buildWorker(db, platformDB, cache, mail, cfg.AdminOrigin, log)
+	w, err := buildWorker(workerDeps{db: db, platformDB: platformDB, cache: cache, mail: mail, cfg: cfg, log: log})
 	if err != nil {
 		return err
 	}
-	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String())
+	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String(),
+		"asaas", cfg.Payments.Enabled)
 	return w.loop(ctx, cfg.Interval, cfg.OutboxInterval)
 }
 
-// buildWorker wires the daily check, the relay and its handlers, and the
-// purges over the application role's connection, and the store lists over
-// the platform role's.
-func buildWorker(db, platformDB *postgres.DB, cache *redis.Client, mail *notify.SMTP, adminOrigin string, log *slog.Logger) (worker, error) {
-	checker, err := buildChecker(db, cache, log)
+// workerDeps is what buildWorker wires from.
+type workerDeps struct {
+	db, platformDB *postgres.DB
+	cache          *redis.Client
+	mail           *notify.SMTP
+	cfg            config.Worker
+	log            *slog.Logger
+}
+
+// buildWorker wires the daily check, the relay and its handlers, the
+// purges and, with Asaas on, the payment jobs over the application role's
+// connection, and the store lists over the platform role's.
+func buildWorker(d workerDeps) (worker, error) {
+	checker, err := buildChecker(d.db, d.cache, d.log)
 	if err != nil {
 		return worker{}, err
 	}
-	notices, err := buildNotices(db, cache, mail, adminOrigin, log)
+	notices, err := buildNotices(d.db, d.cache, d.mail, d.cfg.AdminOrigin, d.log)
 	if err != nil {
 		return worker{}, err
 	}
-	tx, clock := postgres.NewTxManager(db), system.NewClock()
-	relays, err := relay.NewService(postgres.NewOutboxRelay(), tx, clock, handlers(notices))
+	ports := newWorkerPorts(d.db, d.cache, d.log)
+	orders, err := buildOrderSystem(ports)
 	if err != nil {
 		return worker{}, err
 	}
-	audits, err := appaudit.NewPurger(postgres.NewAuditRows(), tx, clock)
+	stores := postgres.NewPlatformStores(d.platformDB)
+	w := worker{stores: stores, checker: checker, clock: ports.clock, log: d.log}
+	var charges chargeFollowUps
+	if d.cfg.Payments.Enabled {
+		svc, inbox, err := buildCharges(d.cfg.Payments, ports, orders, d.log)
+		if err != nil {
+			return worker{}, err
+		}
+		charges = svc
+		w.payments = &paymentJobs{stores: stores, inbox: inbox, charges: svc, clock: ports.clock, log: d.log}
+	}
+	relays, err := relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, handlers(notices, orders, charges))
 	if err != nil {
 		return worker{}, err
 	}
-	return worker{
-		stores: postgres.NewPlatformStores(platformDB), checker: checker, relay: relays,
-		purgers: map[string]purger{"audit": audits, "outbox": relays}, clock: clock, log: log,
-	}, nil
+	audits, err := appaudit.NewPurger(postgres.NewAuditRows(), ports.tx, ports.clock)
+	if err != nil {
+		return worker{}, err
+	}
+	w.relay, w.purgers = relays, map[string]purger{"audit": audits, "outbox": relays}
+	return w, nil
 }
 
 // buildNotices wires the staff email of store page orders: the order read,
@@ -208,14 +241,31 @@ type worker struct {
 	checker storeChecker
 	relay   outboxRelay
 	purgers map[string]purger
-	clock   interface{ Now() time.Time }
-	log     *slog.Logger
+	// payments is the Asaas side; nil while ASAAS_ENABLED is off.
+	payments *paymentJobs
+	clock    interface{ Now() time.Time }
+	log      *slog.Logger
 }
 
-// loop runs both rounds now, then the daily round every daily and the relay
-// round every relayEvery, until ctx ends. One goroutine: a slow round only
-// delays the next, and never runs beside itself.
+// loop runs the stores' loop and, with Asaas on, the Asaas jobs' loop
+// beside it, until ctx ends: an Asaas outage slows only its own jobs, never
+// a release or a staff email of the relay (security review of step 10.6,
+// M2).
 func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return w.storesLoop(ctx, daily, relayEvery) })
+	if w.payments != nil {
+		g.Go(func() error { return w.payments.loop(ctx, relayEvery) })
+	}
+	err := g.Wait()
+	w.log.Info("worker stopped")
+	return err
+}
+
+// storesLoop runs both rounds now, then the daily round every daily and the
+// relay round every relayEvery, until ctx ends. One goroutine: a slow round
+// only delays the next, and never runs beside itself.
+func (w worker) storesLoop(ctx context.Context, daily, relayEvery time.Duration) error {
 	dailyTick, relayTick := time.NewTicker(daily), time.NewTicker(relayEvery)
 	defer dailyTick.Stop()
 	defer relayTick.Stop()
@@ -224,7 +274,6 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	for {
 		select {
 		case <-ctx.Done():
-			w.log.Info("worker stopped")
 			return nil
 		case <-dailyTick.C:
 			w.round(ctx)
@@ -280,9 +329,15 @@ func (w worker) drain(ctx context.Context, tenant shared.TenantID) {
 // systemContext is ctx with tenant's system principal, or false after
 // logging why there is none.
 func (w worker) systemContext(ctx context.Context, tenant shared.TenantID) (context.Context, bool) {
+	return systemContext(ctx, w.log, tenant)
+}
+
+// systemContext is ctx with tenant's system principal, which sets that
+// store's system scope, or false after logging why there is none.
+func systemContext(ctx context.Context, log *slog.Logger, tenant shared.TenantID) (context.Context, bool) {
 	p, err := shared.NewSystemPrincipal(tenant)
 	if err != nil {
-		w.log.Error("system principal", "tenant", tenant.String(), "err", err)
+		log.Error("system principal", "tenant", tenant.String(), "err", err)
 		return nil, false
 	}
 	return authz.WithPrincipal(ctx, p), true

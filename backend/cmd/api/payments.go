@@ -5,7 +5,9 @@ import (
 	"log/slog"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/asaas"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
@@ -86,6 +88,21 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 		Secrets: base.secrets, Idempotency: postgres.NewIdempotency(), Tx: base.tx, Clock: base.clock, IDs: base.ids,
 		Events: postgres.NewOutbox(), Cache: base.cache, Limiter: checks, FallbackRates: rates,
 		WebhookBaseURL: cfg.WebhookBaseURL, StoreOrigin: origins.Origin, FeeWalletID: cfg.WalletID,
+	})
+}
+
+// buildWebhookIf builds Asaas's webhook only when ASAAS_ENABLED is on, and
+// returns nil otherwise, so its route is not registered (404). It stores
+// each event through 0029's webhook functions in an empty scope
+// (postgres.AsaasWebhooks); cmd/worker processes them (ADR 0039 section 5).
+// Its two limits count with the API's own limiter, keyed by pseudonyms.
+func buildWebhookIf(cfg config.Config, log *slog.Logger, db *postgres.DB, svc services) (*handler.AsaasWebhook, error) {
+	if !cfg.Payments.Enabled {
+		return nil, nil
+	}
+	return handler.NewAsaasWebhook(handler.AsaasWebhookDeps{
+		Inbox: postgres.NewAsaasWebhooks(postgres.NewTxManager(db)), Parse: asaas.ParseWebhook,
+		Limiter: svc.limiter, ClientIP: ratelimit.NewClientIP(cfg.TrustedProxies), Pseudonyms: svc.pseudonyms, Log: log,
 	})
 }
 

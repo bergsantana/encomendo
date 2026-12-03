@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/asaas"
+	"github.com/bergsantana/encomendo/backend/internal/app/charge"
 )
 
 func TestParseWebhook_PaymentEvent(t *testing.T) {
@@ -34,6 +35,32 @@ func TestParseWebhook_AccountEvent(t *testing.T) {
 	}
 	if !asaas.IsHandledEvent(ev.Type) || asaas.IsHandledEvent("PAYMENT_BANK_SLIP_VIEWED") || asaas.IsHandledEvent("ACCOUNT_STATUS_BANK_ACCOUNT_INFO_APPROVED") {
 		t.Error("IsHandledEvent disagrees with the list of handled events")
+	}
+}
+
+// The kind is what the worker does with the event: read a payment back,
+// read the account, or nothing (stored and ignored).
+func TestParseWebhook_Kind(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]charge.WebhookKind{
+		`{"id":"e&1","event":"PAYMENT_RECEIVED","payment":{"id":"pay_1"}}`:           charge.WebhookPayment,
+		`{"id":"e&2","event":"PAYMENT_CHARGEBACK_DISPUTE","payment":{"id":"pay_1"}}`: charge.WebhookPayment,
+		`{"id":"e&3","event":"PAYMENT_RECEIVED"}`:                                    charge.WebhookOther,
+		`{"id":"e&4","event":"PAYMENT_BANK_SLIP_VIEWED","payment":{"id":"pay_1"}}`:   charge.WebhookOther,
+		`{"id":"e&5","event":"ACCOUNT_STATUS_GENERAL_APPROVAL_REJECTED"}`:            charge.WebhookAccount,
+		`{"id":"e&6","event":"ACCOUNT_STATUS_BANK_ACCOUNT_INFO_APPROVED"}`:           charge.WebhookOther,
+		`{"id":"e&7","event":"TRANSFER_DONE"}`:                                       charge.WebhookOther,
+	} {
+		ev, err := asaas.ParseWebhook([]byte(body))
+		if err != nil || ev.Kind != want {
+			t.Errorf("%s: kind %q, %v; want %q", body, ev.Kind, err, want)
+		}
+	}
+	for _, name := range []string{"webhook_payment_received.json", "webhook_account_status.json"} {
+		ev, err := asaas.ParseWebhook(fixture(t, name))
+		if err != nil || ev.Kind == charge.WebhookOther {
+			t.Errorf("%s: kind %q, %v", name, ev.Kind, err)
+		}
 	}
 }
 

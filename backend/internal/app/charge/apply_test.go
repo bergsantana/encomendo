@@ -291,7 +291,14 @@ func TestApplyPayment_NeverTrustsAPaymentThatIsNotTheAttempts(t *testing.T) {
 	if _, err := w.svc.ApplyPayment(w.as(w.system), w.tenant, pay); !errors.Is(err, appcharge.ErrPaymentMismatch) {
 		t.Errorf("another reference: %v", err)
 	}
-	w.provider.Tamper(pay, func(p *appcharge.ProviderPayment) { p.ExternalReference = ""; p.AmountCents = 1 })
+	// A payment that names no attempt is not this attempt's either: every
+	// payment Encomendo makes names one.
+	w.provider.Tamper(pay, func(p *appcharge.ProviderPayment) { p.ExternalReference = "" })
+	if _, err := w.svc.ApplyPayment(w.as(w.system), w.tenant, pay); !errors.Is(err, appcharge.ErrPaymentMismatch) {
+		t.Errorf("no reference: %v", err)
+	}
+	attempt := w.charges(o)[0].Attempts()[0].ID().String()
+	w.provider.Tamper(pay, func(p *appcharge.ProviderPayment) { p.ExternalReference = attempt; p.AmountCents = 1 })
 	if _, err := w.svc.ApplyPayment(w.as(w.system), w.tenant, pay); !errors.Is(err, appcharge.ErrPaymentMismatch) {
 		t.Errorf("another amount: %v", err)
 	}

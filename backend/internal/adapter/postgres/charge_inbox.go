@@ -29,13 +29,19 @@ func NewChargeInbox() *ChargeInbox { return &ChargeInbox{} }
 // maxLastError is the longest last_error the table keeps.
 const maxLastError = 500
 
+// openEvent is the condition of an event the worker still has to process:
+// neither processed nor given up on.
+const openEvent = "processed_at IS NULL AND failed_at IS NULL"
+
 // Pending implements appcharge.Inbox.
-func (*ChargeInbox) Pending(ctx context.Context, tenant shared.TenantID, limit int) ([]appcharge.InboxEvent, error) {
+func (*ChargeInbox) Pending(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]appcharge.InboxEvent, error) {
 	db, err := chargeScope(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
-	q := db.Table("charge_events").Select(models.ChargeEventColumns).Where("tenant_id = ? AND processed_at IS NULL", tenant.String()).Order("received_at, id")
+	q := db.Table("charge_events").Select(models.ChargeEventColumns).
+		Where("tenant_id = ? AND "+openEvent+" AND (next_attempt_at IS NULL OR next_attempt_at <= ?)", tenant.String(), now.UTC()).
+		Order("received_at, id")
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
@@ -52,14 +58,15 @@ func (*ChargeInbox) Pending(ctx context.Context, tenant shared.TenantID, limit i
 	return out, nil
 }
 
-// close writes cols of the event, once the event is the store's.
+// update writes cols of the event, when it is the store's and still open:
+// a closed event is not found.
 func (*ChargeInbox) update(ctx context.Context, tenant shared.TenantID, id shared.ID, doing string, cols map[string]any) error {
 	db, err := chargeScope(ctx, tenant)
 	if err != nil {
 		return err
 	}
 	cols["updated_at"] = gorm.Expr("now()")
-	res := db.Table("charge_events").Where("tenant_id = ? AND id = ?", tenant.String(), id.String()).Updates(cols)
+	res := db.Table("charge_events").Where("tenant_id = ? AND id = ? AND "+openEvent, tenant.String(), id.String()).Updates(cols)
 	ok, err := affected(res, doing)
 	if err != nil {
 		return err
@@ -73,16 +80,36 @@ func (*ChargeInbox) update(ctx context.Context, tenant shared.TenantID, id share
 // Processed implements appcharge.Inbox.
 func (c *ChargeInbox) Processed(ctx context.Context, tenant shared.TenantID, id shared.ID, at time.Time) error {
 	return c.update(ctx, tenant, id, "close the event", map[string]any{
-		"processed_at": at.UTC(), "body": nil, "attempts": gorm.Expr("attempts + 1"), "last_error": nil,
+		"processed_at": at.UTC(), "body": nil, "attempts": gorm.Expr("attempts + 1"), "last_error": nil, "next_attempt_at": nil,
 	})
 }
 
 // Failed implements appcharge.Inbox.
-func (c *ChargeInbox) Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string) error {
+func (c *ChargeInbox) Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, next time.Time) error {
+	return c.update(ctx, tenant, id, "count the failed try", map[string]any{
+		"attempts": gorm.Expr("attempts + 1"), "last_error": lastError(reason), "next_attempt_at": next.UTC(),
+	})
+}
+
+// Postpone implements appcharge.Inbox.
+func (c *ChargeInbox) Postpone(ctx context.Context, tenant shared.TenantID, id shared.ID, next time.Time) error {
+	return c.update(ctx, tenant, id, "postpone the event", map[string]any{"next_attempt_at": next.UTC()})
+}
+
+// GaveUp implements appcharge.Inbox.
+func (c *ChargeInbox) GaveUp(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, at time.Time) error {
+	return c.update(ctx, tenant, id, "give up the event", map[string]any{
+		"attempts": gorm.Expr("attempts + 1"), "last_error": lastError(reason), "failed_at": at.UTC(), "body": nil,
+		"next_attempt_at": nil,
+	})
+}
+
+// lastError is reason cut to what the table keeps.
+func lastError(reason string) string {
 	if utf8.RuneCountInString(reason) > maxLastError {
-		reason = string([]rune(reason)[:maxLastError])
+		return string([]rune(reason)[:maxLastError])
 	}
-	return c.update(ctx, tenant, id, "count the failed try", map[string]any{"attempts": gorm.Expr("attempts + 1"), "last_error": reason})
+	return reason
 }
 
 // ChargeReports implements appcharge.Reports over charge_attempts, in a

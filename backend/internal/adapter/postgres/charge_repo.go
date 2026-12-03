@@ -155,6 +155,41 @@ func (r *ChargeRepo) Stale(ctx context.Context, tenant shared.TenantID, olderTha
 	return loadCharges(db, q)
 }
 
+// Expiring implements appcharge.Charges.
+func (r *ChargeRepo) Expiring(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]*charge.Charge, error) {
+	db, err := chargeScope(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	q := db.Table("charges").Where("tenant_id = ? AND state = 'open' AND expires_at <= ?", tenant.String(), now.UTC()).
+		Order("expires_at, id")
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	return loadCharges(db, q)
+}
+
+// holdingStates are the attempt states whose money Asaas accepted and could
+// still give back or lose (appcharge.Charges.Holding).
+var holdingStates = []string{
+	string(charge.AttemptConfirmed), string(charge.AttemptReceived), string(charge.AttemptPartiallyRefunded),
+	string(charge.AttemptContested), string(charge.AttemptToRefund),
+}
+
+// Holding implements appcharge.Charges.
+func (r *ChargeRepo) Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]*charge.Charge, error) {
+	db, err := chargeScope(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	q := newest(db.Table("charges").Where(`tenant_id = ? AND EXISTS (SELECT 1 FROM charge_attempts a WHERE a.tenant_id = charges.tenant_id
+		AND a.charge_id = charges.id AND a.state IN ? AND a.created_at >= ?)`, tenant.String(), holdingStates, since.UTC()))
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	return loadCharges(db, q)
+}
+
 // Create implements appcharge.Charges. A charge id or a provider payment id
 // already used is shared.ErrConflict.
 func (*ChargeRepo) Create(ctx context.Context, c *charge.Charge) error {

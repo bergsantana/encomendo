@@ -17,7 +17,10 @@
 --     a card try), with its Asaas ids, the Taxa do Encomendo (fee_cents,
 --     owner only) and the order payment it produced.
 --   - charge_events: the webhook inbox, keyed by Asaas's event id per store.
---     The body is dropped once processed.
+--     The body is dropped once processed or given up on.
+--
+-- The worker finds the stores with work as encomendo_platform, which reads
+-- only which stores have events due and which have an (approved) account.
 --
 -- The public sides go through SECURITY DEFINER functions, as 0021's store
 -- functions do:
@@ -52,9 +55,10 @@
 -- items does (ADR 0039, choice B). A store page order's percent is checked
 -- at commit against its items and the store (store_order_deposit_check).
 --
--- Audit: payment_accounts (never its key or token: audit_row now also drops
--- every *_ciphertext column, as it drops *_hash) and charges get the
--- trigger, with their lines in domain/audit's catalogue. charge_attempts
+-- Audit: payment_accounts (never its key, token or webhook reference:
+-- audit_row now also drops every *_ciphertext column, as it drops *_hash, and
+-- account_ref) and charges get the trigger, with their lines in
+-- domain/audit's catalogue. charge_attempts
 -- stays out (the fee is the owner's, and the Pix code and QR image would
 -- only bloat the log; the payment it produces and its charge's state are
 -- audited), and so does charge_events (the raw inbox).
@@ -63,7 +67,9 @@
 
 -- +goose Up
 
--- audit_row as in 0023, leaving *_ciphertext columns out as well as *_hash.
+-- audit_row as in 0023, leaving *_ciphertext columns out as well as *_hash,
+-- and account_ref, the webhook reference: with it in the log, anyone who
+-- reads the store's Atividade could post to its webhook URL.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION audit_row() RETURNS trigger
     LANGUAGE plpgsql
@@ -85,11 +91,13 @@ BEGIN
     END IF;
     IF TG_OP <> 'INSERT' THEN
         SELECT jsonb_object_agg(key, value) INTO old_row
-        FROM jsonb_each(to_jsonb(OLD)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext';
+        FROM jsonb_each(to_jsonb(OLD)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext'
+            AND key <> 'account_ref';
     END IF;
     IF TG_OP <> 'DELETE' THEN
         SELECT jsonb_object_agg(key, value) INTO new_row
-        FROM jsonb_each(to_jsonb(NEW)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext';
+        FROM jsonb_each(to_jsonb(NEW)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext'
+            AND key <> 'account_ref';
     END IF;
     actor_kind := CASE
         WHEN current_is_system() THEN 'system'
@@ -240,6 +248,11 @@ CREATE TABLE charge_events (
     body              jsonb       CHECK (octet_length(body::text) <= 262144),
     received_at       timestamptz NOT NULL DEFAULT now(),
     processed_at      timestamptz,
+    -- The worker's retries: a failed try waits until next_attempt_at, with
+    -- backoff; an event it gave up on (failed_at) is closed like a
+    -- processed one, its body dropped and its last error kept.
+    next_attempt_at   timestamptz,
+    failed_at         timestamptz,
     attempts          int         NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     last_error        text        CHECK (char_length(last_error) <= 500),
     created_at        timestamptz NOT NULL DEFAULT now(),
@@ -247,9 +260,11 @@ CREATE TABLE charge_events (
     PRIMARY KEY (id),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, provider_event_id),
-    CHECK ((processed_at IS NULL) = (body IS NOT NULL))
+    CHECK (processed_at IS NULL OR failed_at IS NULL),
+    CHECK ((processed_at IS NULL AND failed_at IS NULL) = (body IS NOT NULL))
 );
-CREATE INDEX charge_events_tenant_pending_idx ON charge_events (tenant_id, received_at) WHERE processed_at IS NULL;
+CREATE INDEX charge_events_tenant_pending_idx ON charge_events (tenant_id, received_at)
+    WHERE processed_at IS NULL AND failed_at IS NULL;
 
 -- A payment and the attempt that produced it (null for one recorded by
 -- hand). Only an online payment carries a card cost or a refund, both made
@@ -455,7 +470,18 @@ GRANT SELECT, INSERT ON charge_attempts TO encomendo_app;
 GRANT UPDATE (provider_installment_id, state, fee_refunded_cents, refunded_cents, payment_id, pix_expires_at,
     pix_payload, pix_qr_image, invoice_url, updated_at) ON charge_attempts TO encomendo_app;
 GRANT SELECT ON charge_events TO encomendo_app;
-GRANT UPDATE (body, processed_at, attempts, last_error, updated_at) ON charge_events TO encomendo_app;
+GRANT UPDATE (body, processed_at, next_attempt_at, failed_at, attempts, last_error, updated_at) ON charge_events
+    TO encomendo_app;
+
+-- The worker's store lists (cmd/worker, as encomendo_platform, as 0019 and
+-- 0023 do): which stores have webhook events due, and which have an Asaas
+-- account and whether it is approved (the read-back of lost webhooks, the
+-- expiry of staff Cobranças and the daily refresh). Never an event's type
+-- or body, an account's key, reference, token hash or Asaas ids.
+GRANT SELECT (tenant_id, processed_at, failed_at, next_attempt_at) ON charge_events TO encomendo_platform;
+CREATE POLICY platform_list ON charge_events FOR SELECT TO encomendo_platform USING (true);
+GRANT SELECT (tenant_id, state) ON payment_accounts TO encomendo_platform;
+CREATE POLICY platform_list ON payment_accounts FOR SELECT TO encomendo_platform USING (true);
 
 -- Audit (ADR 0034): the account (its key and token never reach the log, see
 -- audit_row) and the charges. The account's daily refresh is not an entry:

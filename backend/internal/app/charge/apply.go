@@ -36,6 +36,13 @@ type ForSystem interface {
 	// Unsettled lists the provider payments of attempts still pending since
 	// before olderThan, for the read-back of lost webhooks.
 	Unsettled(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]string, error)
+	// ExpireCharges closes the open Cobranças past their expiry and returns
+	// how many it closed.
+	ExpireCharges(ctx context.Context, tenant shared.TenantID, limit int) (int, error)
+	// Holding lists the provider payments of attempts made since whose
+	// money the provider accepted and could still give back or lose, for
+	// the daily read-back of refunds and chargebacks.
+	Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]string, error)
 }
 
 var _ ForSystem = (*Service)(nil)
@@ -215,7 +222,10 @@ func (s *Service) attemptFor(c *charge.Charge, f providerFacts) (charge.Attempt,
 		if refs.Payment != f.payment.ID && (refs.Installment == "" || refs.Installment != f.payment.InstallmentID) {
 			continue
 		}
-		if ref := f.payment.ExternalReference; ref != "" && ref != a.ID().String() {
+		// Every payment Encomendo makes names its attempt; one that names
+		// nothing, or another, is not this attempt's (security review of
+		// step 10.6, L2).
+		if f.payment.ExternalReference != a.ID().String() {
 			return charge.Attempt{}, ErrPaymentMismatch
 		}
 		if f.total() != a.Price().Total.Cents() {
@@ -485,6 +495,47 @@ func (s *Service) RefreshStore(ctx context.Context, tenant shared.TenantID) erro
 		return err
 	}
 	return s.refresh(ctx, tenant)
+}
+
+// Holding implements ForSystem: the provider payments of the attempts made
+// at or after since that hold money (confirmed, received, partly refunded,
+// contested or "A devolver"), newest charge first, from at most limit
+// charges. A refund or a chargeback whose webhook was lost, or sat in a
+// queue Asaas paused, is found when ApplyPayment reads these back (security
+// review of step 10.6, M2).
+func (s *Service) Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]string, error) {
+	if err := s.requireSystem(ctx, tenant); err != nil {
+		return nil, err
+	}
+	var list []*charge.Charge
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		list, err = s.d.Charges.Holding(ctx, tenant, since, limit)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read the charges holding money: %w", err)
+	}
+	var ids []string
+	for _, c := range list {
+		for _, a := range c.Attempts() {
+			if holds(a.State()) && !a.CreatedAt().Before(since) {
+				ids = append(ids, a.Provider().Payment)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// holds reports whether an attempt in state holds money the provider could
+// still give back or lose.
+func holds(s charge.AttemptState) bool {
+	switch s {
+	case charge.AttemptConfirmed, charge.AttemptReceived, charge.AttemptPartiallyRefunded, charge.AttemptContested,
+		charge.AttemptToRefund:
+		return true
+	}
+	return false
 }
 
 // Unsettled implements ForSystem.

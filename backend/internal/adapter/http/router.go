@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
@@ -52,6 +53,9 @@ type Handlers struct {
 	// unless ASAAS_ENABLED is on, so their routes answer 404.
 	Payments      *handler.Payments
 	StorePayments *handler.StorePayments
+	// AsaasWebhook is Asaas's webhook, POST /api/v1/webhooks/asaas/{accountRef}
+	// (ADR 0039 section 5); nil unless ASAAS_ENABLED is on.
+	AsaasWebhook *handler.AsaasWebhook
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
@@ -179,6 +183,9 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 	if h.hasAdmin() {
 		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
 	}
+	if h.AsaasWebhook != nil {
+		mountWebhook(routes, h.AsaasWebhook)
+	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
 		middleware.RequestID,
@@ -186,6 +193,20 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		middleware.Recover(log),
 		middleware.SecurityHeaders(opts.HSTS),
 	), routes.recorded, nil
+}
+
+// webhookDeadline bounds one Asaas webhook call: two short statements, so a
+// stuck database answers 500 and Asaas retries, well before its own timeout.
+const webhookDeadline = 10 * time.Second
+
+// mountWebhook mounts Asaas's webhook. It is public, with no session and no
+// store host: the reference in its path names the store. Its two limits, per
+// IP and per reference, are counted by the handler itself before it reads
+// the body (ratelimit.WebhookByIP, ratelimit.WebhookByRef), so only the
+// deadline is in front of it.
+func mountWebhook(routes *routeTable, h *handler.AsaasWebhook) {
+	routes.handle("POST /api/v1/webhooks/asaas/{accountRef}", []ratelimit.Rule{ratelimit.WebhookByIP, ratelimit.WebhookByRef}, h,
+		middleware.Deadline(webhookDeadline))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if

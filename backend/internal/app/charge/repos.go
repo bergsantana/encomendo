@@ -79,6 +79,16 @@ type Charges interface {
 	// before olderThan, oldest first, at most limit: the ones the worker
 	// reads back in case a webhook was lost (ADR 0039 section 13, check 2).
 	Stale(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]*charge.Charge, error)
+	// Expiring returns the open charges whose expiry is not after now (the
+	// staff Cobranças past their 3 days), oldest expiry first, at most
+	// limit (0 for all).
+	Expiring(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]*charge.Charge, error)
+	// Holding returns the charges with an attempt made at or after since
+	// whose money the provider accepted and could still give back or lose:
+	// confirmed, received, partly refunded, contested or "A devolver".
+	// Newest first, at most limit (0 for all). The worker's daily read-back
+	// finds there the refunds and chargebacks a lost or paused webhook hid.
+	Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]*charge.Charge, error)
 	// Create stores a new charge, with the attempts it already has.
 	Create(ctx context.Context, c *charge.Charge) error
 	// Save writes the charge's state and its attempts' states, refunds and
@@ -186,14 +196,21 @@ type InboxEvent struct {
 // Inbox is the webhook inbox of one store, read and closed by the worker in
 // the store's system scope. Only the webhook function writes events.
 type Inbox interface {
-	// Pending returns the events not yet processed, oldest first, at most
-	// limit.
-	Pending(ctx context.Context, tenant shared.TenantID, limit int) ([]InboxEvent, error)
+	// Pending returns the events neither processed nor given up on that are
+	// due by now (never tried, or their retry time is not after now),
+	// oldest first, at most limit (0 for all).
+	Pending(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]InboxEvent, error)
 	// Processed closes an event and drops its body.
 	Processed(ctx context.Context, tenant shared.TenantID, id shared.ID, at time.Time) error
-	// Failed counts a failed try and keeps the first 500 characters of the
-	// reason; the event stays pending.
-	Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string) error
+	// Failed counts a failed try, keeps the first 500 characters of the
+	// reason, and leaves the event pending until next.
+	Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, next time.Time) error
+	// Postpone leaves an open event pending until next without counting a
+	// try: the provider was down, which says nothing about the event.
+	Postpone(ctx context.Context, tenant shared.TenantID, id shared.ID, next time.Time) error
+	// GaveUp counts a last failed try and closes the event at at, as failed:
+	// its body is dropped and the first 500 characters of the reason kept.
+	GaveUp(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, at time.Time) error
 }
 
 // MonthFee is one month of the Taxa do Encomendo report, in the store's

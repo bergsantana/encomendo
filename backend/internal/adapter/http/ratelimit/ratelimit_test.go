@@ -150,6 +150,8 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"admin-read user 600 1m0s", "admin-write user 120 1m0s",
 		"me-read client 300 1m0s", "me-write client 30 1m0s",
 		"store-photo ip 3000 10m0s",
+		// The Asaas webhook (ADR 0039, step 10.6).
+		"asaas-webhook ip 3000 1m0s", "asaas-webhook-ref webhook-ref 600 1m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {
@@ -236,6 +238,10 @@ func TestPseudonyms(t *testing.T) {
 	}
 	if p.IP("x") == p.Email(email(t, "x@example.com")) {
 		t.Error("an address and an email can share a value")
+	}
+	ref := "Zm9vYmFyYmF6cXV4cXV1eGNvcmdl"
+	if got := p.WebhookRef(ref); len(got) != 64 || strings.Contains(got, ref) || got == p.IP(ref) || got == p.WebhookRef(ref+"x") {
+		t.Errorf("WebhookRef = %q, want a keyed value of its own kind with no trace of the reference", got)
 	}
 	id, err := shared.ParseID("01936d1e-8b5a-7c2e-9f3a-1b2c3d4e5f60")
 	if err != nil {

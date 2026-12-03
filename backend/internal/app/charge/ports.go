@@ -391,12 +391,31 @@ type PixCode struct {
 	ExpiresAt      time.Time
 }
 
+// WebhookKind is what a webhook event asks of the worker. The adapter that
+// knows the provider's event names decides it, so the worker never
+// branches on them.
+type WebhookKind string
+
+// The kinds of webhook event.
+const (
+	// WebhookOther is an event the worker stores and ignores: one the
+	// webhook was not registered for, or one without the id it needs.
+	WebhookOther WebhookKind = ""
+	// WebhookPayment asks for the payment to be read back (ApplyPayment).
+	WebhookPayment WebhookKind = "payment"
+	// WebhookAccount asks for the account's state to be read
+	// (RefreshStore).
+	WebhookAccount WebhookKind = "account"
+)
+
 // WebhookEvent is what Asaas's webhook body says, and nothing the worker
 // should trust for money: it only says what to read back.
 type WebhookEvent struct {
 	// ID is Asaas's event id, opaque (it contains '&'); the inbox dedupes on it.
 	ID   string
 	Type string
+	// Kind is what the event asks of the worker.
+	Kind WebhookKind
 	// AccountID is Asaas's id of the (sub)account the event is about.
 	AccountID string
 	// PaymentID and InstallmentID are set on payment events, when present.

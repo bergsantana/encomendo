@@ -3,6 +3,7 @@ package asaas
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/charge"
 )
@@ -36,5 +37,22 @@ func ParseWebhook(body []byte) (charge.WebhookEvent, error) {
 	if in.Payment != nil {
 		ev.PaymentID, ev.InstallmentID = in.Payment.ID, in.Payment.Installment
 	}
+	ev.Kind = kindOf(ev)
 	return ev, nil
+}
+
+// kindOf says what the worker does with an event: only the events the
+// webhook is registered for (HandledEvents) ask for anything, a payment
+// event only when it names its payment.
+func kindOf(ev charge.WebhookEvent) charge.WebhookKind {
+	switch {
+	case !IsHandledEvent(ev.Type):
+		return charge.WebhookOther
+	case strings.HasPrefix(ev.Type, "PAYMENT_") && ev.PaymentID != "":
+		return charge.WebhookPayment
+	case strings.HasPrefix(ev.Type, "ACCOUNT_STATUS_"):
+		return charge.WebhookAccount
+	default:
+		return charge.WebhookOther
+	}
 }

@@ -14,16 +14,27 @@ import (
 
 var inboxCases = []reposCase{
 	{"pending events come oldest first and closing one drops it from the list", inboxFlow},
-	{"a failed try is counted and the event stays pending", inboxFailed},
+	{"a failed try is counted and the event waits for its retry time", inboxFailed},
+	{"an event given up on is closed and its body dropped", inboxGaveUp},
+	{"a postponed event waits without a try counted", inboxPostponed},
 	{"a store sees only its own events", inboxIsolation},
 }
 
+// later is the suites' "now" for Pending: an event never tried is due
+// whatever the time, and the retry times the suites set are around it.
+var later = when.Add(24 * time.Hour)
+
 func (h ReposHarness) pending(t *testing.T, s Store, limit int) []appcharge.InboxEvent {
+	t.Helper()
+	return h.pendingAt(t, s, later, limit)
+}
+
+func (h ReposHarness) pendingAt(t *testing.T, s Store, now time.Time, limit int) []appcharge.InboxEvent {
 	t.Helper()
 	var got []appcharge.InboxEvent
 	h.must(t, s.System(), func(ctx context.Context) error {
 		var err error
-		got, err = h.Inbox.Pending(ctx, s.Tenant, limit)
+		got, err = h.Inbox.Pending(ctx, s.Tenant, now, limit)
 		return err
 	})
 	return got
@@ -64,6 +75,17 @@ func inboxFlow(t *testing.T, h ReposHarness) {
 	if !errors.Is(err, shared.ErrNotFound) {
 		t.Errorf("closing an unknown event: %v", err)
 	}
+	// A closed event is no longer the worker's: closing it again, failing
+	// it or giving it up finds nothing.
+	for name, call := range map[string]func(ctx context.Context) error{
+		"Processed": func(ctx context.Context) error { return h.Inbox.Processed(ctx, s.Tenant, got[0].ID, when) },
+		"Failed":    func(ctx context.Context) error { return h.Inbox.Failed(ctx, s.Tenant, got[0].ID, "x", when) },
+		"GaveUp":    func(ctx context.Context) error { return h.Inbox.GaveUp(ctx, s.Tenant, got[0].ID, "x", when) },
+	} {
+		if err := h.in(t, s.System(), call); !errors.Is(err, shared.ErrNotFound) {
+			t.Errorf("%s on a processed event: %v", name, err)
+		}
+	}
 }
 
 func inboxFailed(t *testing.T, h ReposHarness) {
@@ -71,17 +93,67 @@ func inboxFailed(t *testing.T, h ReposHarness) {
 	h.newAccount(t, s, false)
 	h.Deliver(t, s, "evt_x", `{"event":"PAYMENT_RECEIVED"}`)
 	ev := h.pending(t, s, 0)[0]
+	retry := later.Add(time.Minute)
 	h.must(t, s.System(), func(ctx context.Context) error {
-		return h.Inbox.Failed(ctx, s.Tenant, ev.ID, strings.Repeat("é", 600))
+		return h.Inbox.Failed(ctx, s.Tenant, ev.ID, strings.Repeat("é", 600), later)
 	})
-	h.must(t, s.System(), func(ctx context.Context) error { return h.Inbox.Failed(ctx, s.Tenant, ev.ID, "second try") })
-	got := h.pending(t, s, 0)
-	if len(got) != 1 || got[0].Attempts != 2 || len(got[0].Body) == 0 {
-		t.Errorf("pending = %+v", got)
+	h.must(t, s.System(), func(ctx context.Context) error { return h.Inbox.Failed(ctx, s.Tenant, ev.ID, "second try", retry) })
+	if got := h.pendingAt(t, s, retry.Add(-time.Second), 0); len(got) != 0 {
+		t.Errorf("an event waiting for its retry is pending: %+v", got)
 	}
-	err := h.in(t, s.System(), func(ctx context.Context) error { return h.Inbox.Failed(ctx, s.Tenant, h.NewID(), "x") })
+	got := h.pendingAt(t, s, retry, 0)
+	if len(got) != 1 || got[0].Attempts != 2 || len(got[0].Body) == 0 {
+		t.Errorf("pending at its retry time = %+v", got)
+	}
+	err := h.in(t, s.System(), func(ctx context.Context) error { return h.Inbox.Failed(ctx, s.Tenant, h.NewID(), "x", later) })
 	if !errors.Is(err, shared.ErrNotFound) {
 		t.Errorf("failing an unknown event: %v", err)
+	}
+	// Closing it after its failures clears the retry.
+	h.must(t, s.System(), func(ctx context.Context) error { return h.Inbox.Processed(ctx, s.Tenant, ev.ID, when) })
+	if got := h.pendingAt(t, s, retry.Add(time.Hour), 0); len(got) != 0 {
+		t.Errorf("a processed event is still pending: %+v", got)
+	}
+}
+
+func inboxPostponed(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	h.newAccount(t, s, false)
+	h.Deliver(t, s, "evt_wait", `{"event":"PAYMENT_RECEIVED"}`)
+	ev := h.pending(t, s, 0)[0]
+	h.must(t, s.System(), func(ctx context.Context) error { return h.Inbox.Postpone(ctx, s.Tenant, ev.ID, later) })
+	if got := h.pendingAt(t, s, later.Add(-time.Second), 0); len(got) != 0 {
+		t.Errorf("a postponed event is pending before its time: %+v", got)
+	}
+	got := h.pendingAt(t, s, later, 0)
+	if len(got) != 1 || got[0].Attempts != 0 || len(got[0].Body) == 0 {
+		t.Errorf("at its time = %+v, want it pending with no try counted", got)
+	}
+	err := h.in(t, s.System(), func(ctx context.Context) error { return h.Inbox.Postpone(ctx, s.Tenant, h.NewID(), later) })
+	if !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("postponing an unknown event: %v", err)
+	}
+}
+
+func inboxGaveUp(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	h.newAccount(t, s, false)
+	h.Deliver(t, s, "evt_gone", `{"event":"PAYMENT_RECEIVED"}`)
+	h.Deliver(t, s, "evt_next", `{"event":"PAYMENT_RECEIVED"}`)
+	ev := h.pending(t, s, 0)[0]
+	h.must(t, s.System(), func(ctx context.Context) error {
+		return h.Inbox.GaveUp(ctx, s.Tenant, ev.ID, strings.Repeat("x", 700), when)
+	})
+	got := h.pending(t, s, 0)
+	if len(got) != 1 || got[0].ProviderEventID != "evt_next" {
+		t.Errorf("pending after giving one up = %+v", got)
+	}
+	if h.Deliver(t, s, "evt_gone", `{"again":true}`) {
+		t.Error("an event given up on was stored again")
+	}
+	err := h.in(t, s.System(), func(ctx context.Context) error { return h.Inbox.GaveUp(ctx, s.Tenant, h.NewID(), "x", when) })
+	if !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("giving up an unknown event: %v", err)
 	}
 }
 
@@ -95,9 +167,11 @@ func inboxIsolation(t *testing.T, h ReposHarness) {
 		t.Errorf("another store's inbox shows %d events", n)
 	}
 	calls := map[string]func(ctx context.Context) error{
-		"Pending":   func(ctx context.Context) error { _, err := h.Inbox.Pending(ctx, a.Tenant, 0); return err },
+		"Pending":   func(ctx context.Context) error { _, err := h.Inbox.Pending(ctx, a.Tenant, later, 0); return err },
 		"Processed": func(ctx context.Context) error { return h.Inbox.Processed(ctx, a.Tenant, ev.ID, when) },
-		"Failed":    func(ctx context.Context) error { return h.Inbox.Failed(ctx, a.Tenant, ev.ID, "x") },
+		"Failed":    func(ctx context.Context) error { return h.Inbox.Failed(ctx, a.Tenant, ev.ID, "x", when) },
+		"GaveUp":    func(ctx context.Context) error { return h.Inbox.GaveUp(ctx, a.Tenant, ev.ID, "x", when) },
+		"Postpone":  func(ctx context.Context) error { return h.Inbox.Postpone(ctx, a.Tenant, ev.ID, when) },
 	}
 	for name, call := range calls {
 		if err := h.in(t, b.System(), call); err == nil {
