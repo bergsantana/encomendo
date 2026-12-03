@@ -19,32 +19,38 @@
 --   - charge_events: the webhook inbox, keyed by Asaas's event id per store.
 --     The body is dropped once processed.
 --
--- The public sides go through SECURITY DEFINER functions owned by
--- encomendo_store_fn, as 0021's store functions do:
+-- The public sides go through SECURITY DEFINER functions, as 0021's store
+-- functions do:
 --
---   - The webhook runs before any store is known, in an empty scope:
+--   - The webhook runs before any store is known, in an empty scope, through
+--     two functions owned by their own NOLOGIN role, encomendo_webhook_fn,
+--     which reads an account's reference and token hash and nothing else:
 --     asaas_webhook_account maps the opaque reference of the URL to the store
 --     and its token hash, and asaas_webhook_event stores the event only when
 --     the token's hash matches again, so the handler never needs a tenant
 --     scope at all (ADR 0039, Decided during the build).
---   - The store page reaches its order's charges only by the plain tracking
---     token, which each function hashes itself: store_order_charges reads
---     them, store_open_charge and store_add_charge_attempt write them, and
---     store_payment_account hands the app the approved account's encrypted
---     key and installment setting. The store page scope gets no policy on
---     the new tables.
+--   - The store page, through functions owned by encomendo_store_fn, reaches
+--     its order's charges only by the plain tracking token, which each
+--     function hashes itself: store_order_charges reads them,
+--     store_open_charge and store_add_charge_attempt write them (a
+--     cancelled order, or one that owes less, stops being payable at once),
+--     store_payment_settings says whether the store takes online payments,
+--     and store_payment_key hands the app the approved account's encrypted
+--     key only for an order that still owes money. The store page scope gets
+--     no policy on the new tables.
 --
 -- payments gains the attempt that produced it, the card cost the client paid
--- on top (never counted towards the order) and the amount refunded. The
--- worker's system scope may record and update a payment only when it carries
--- an attempt: a payment by hand is always a staff member's. client_order_
--- payments counts a payment less what was refunded of it.
+-- on top (never counted towards the order) and the amount refunded. An
+-- online payment is the worker's system scope's alone, for an attempt of a
+-- Cobrança of the same order; a payment by hand is always a staff member's,
+-- and staff never touch an online one. client_order_payments counts a
+-- payment less what was refunded of it.
 --
 -- The optional sinal: tenant_settings.asks_deposit ("Pedir sinal") and
 -- items.asks_deposit ("Pede sinal"), both true, so nothing changes for an
 -- existing store. A kit has no column of its own: it asks when any of its
--- items does (ADR 0039, choice B). A store page order may now be written at
--- 0%, or at the store's percent while the store asks.
+-- items does (ADR 0039, choice B). A store page order's percent is checked
+-- at commit against its items and the store (store_order_deposit_check).
 --
 -- Audit: payment_accounts (never its key or token: audit_row now also drops
 -- every *_ciphertext column, as it drops *_hash) and charges get the
@@ -168,6 +174,10 @@ CREATE TABLE charges (
     CHECK (origin = 'store_page' OR expires_at IS NOT NULL)
 );
 CREATE INDEX charges_tenant_order_idx ON charges (tenant_id, order_id, created_at DESC);
+-- One open store page Cobrança per order and kind: tapping "Pagar" again
+-- reuses it (store_open_charge), so the store page cannot pile them up.
+CREATE UNIQUE INDEX charges_store_page_open_idx ON charges (tenant_id, order_id, kind)
+    WHERE origin = 'store_page' AND state = 'open';
 -- Hoje's needs ("A devolver", "Contestada") and the worker's open charges.
 CREATE INDEX charges_tenant_attention_idx ON charges (tenant_id, state, created_at)
     WHERE state IN ('open', 'to_refund', 'contested');
@@ -267,6 +277,41 @@ CREATE POLICY system_update ON payments FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_is_system() AND charge_attempt_id IS NOT NULL)
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_system() AND charge_attempt_id IS NOT NULL);
 
+-- And an online payment is the system's alone: staff insert and change only
+-- payments by hand (0021's staff policies, narrowed), so no staff member
+-- can claim an attempt, void an Asaas payment or write its refund or card
+-- cost (payments_online_only keeps both at zero on a payment by hand). The
+-- column grants are the role's, so the policies carry the rule.
+DROP POLICY staff_insert ON payments;
+CREATE POLICY staff_insert ON payments FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL AND charge_attempt_id IS NULL);
+DROP POLICY staff_update ON payments;
+CREATE POLICY staff_update ON payments FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL AND charge_attempt_id IS NULL)
+    WITH CHECK (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL AND charge_attempt_id IS NULL);
+
+-- payments_same_order: an online payment's attempt is one made for a
+-- Cobrança of the payment's own order. It runs as the caller, so an
+-- attempt the caller cannot see fails too.
+-- +goose StatementBegin
+CREATE FUNCTION payments_same_order() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM charge_attempts a
+            JOIN charges c ON c.tenant_id = a.tenant_id AND c.id = a.charge_id
+            WHERE a.tenant_id = NEW.tenant_id AND a.id = NEW.charge_attempt_id AND c.order_id = NEW.order_id) THEN
+        RAISE EXCEPTION 'payment %: its attempt is not one of its order''s Cobranças', NEW.id USING ERRCODE = '23503';
+    END IF;
+    RETURN NEW;
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION payments_same_order() FROM PUBLIC;
+CREATE TRIGGER payments_same_order BEFORE INSERT OR UPDATE OF charge_attempt_id, order_id ON payments
+    FOR EACH ROW WHEN (NEW.charge_attempt_id IS NOT NULL) EXECUTE FUNCTION payments_same_order();
+
 -- The history of the system's own moves (ADR 0039): "Pedido sem sinal:
 -- liberado pelo sistema" and a refund through Asaas, both with no author.
 -- An Asaas payment reuses the payment kind with no author (by_user is
@@ -346,10 +391,10 @@ CREATE POLICY system_update ON orders FOR UPDATE
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
 CREATE POLICY system_update ON order_lines FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_is_system())
-    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system() AND order_line_stored(tenant_id, id, order_id));
 CREATE POLICY system_update ON order_items FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_is_system())
-    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system() AND order_item_stored(tenant_id, id, line_id));
 CREATE POLICY system_read ON order_item_sourcing FOR SELECT
     USING (tenant_id = current_tenant_id() AND current_is_system());
 CREATE POLICY system_insert ON order_item_sourcing FOR INSERT
@@ -426,10 +471,11 @@ CREATE TRIGGER payment_accounts_audit_update AFTER UPDATE ON payment_accounts
 CREATE TRIGGER charges_audit AFTER INSERT OR UPDATE OR DELETE ON charges
     FOR EACH ROW EXECUTE FUNCTION audit_row();
 
--- What encomendo_store_fn reads and writes for the functions below, column
--- by column, under its own policies.
-GRANT SELECT (tenant_id, account_ref, webhook_token_hash, state, installment_cost, api_key_ciphertext,
-    api_key_key_id) ON payment_accounts TO encomendo_store_fn;
+-- What encomendo_store_fn reads and writes for the store functions below,
+-- column by column, under its own policies, all bounded by the store page's
+-- own store. It reads no webhook column: those are encomendo_webhook_fn's.
+GRANT SELECT (tenant_id, id, provider_account_id, state, installment_cost, api_key_ciphertext, api_key_key_id)
+    ON payment_accounts TO encomendo_store_fn;
 GRANT SELECT (tenant_id, id, order_id, kind, amount_cents, currency, origin, expires_at, state, created_at)
     ON charges TO encomendo_store_fn;
 GRANT INSERT (tenant_id, id, order_id, kind, amount_cents, currency, origin, state) ON charges TO encomendo_store_fn;
@@ -439,20 +485,13 @@ GRANT SELECT (tenant_id, id, charge_id, provider_payment_id, method, installment
 GRANT INSERT (tenant_id, id, charge_id, provider_payment_id, provider_installment_id, method, installments,
     amount_cents, currency, card_cost_cents, fee_cents, pix_expires_at, pix_payload, pix_qr_image, invoice_url, state)
     ON charge_attempts TO encomendo_store_fn;
-GRANT INSERT (tenant_id, id, provider_event_id, event_type, body) ON charge_events TO encomendo_store_fn;
 GRANT SELECT (refunded_cents) ON payments TO encomendo_store_fn;
+-- The sinal check of a store page order (store_order_deposit_check, below).
+GRANT SELECT (asks_deposit, deposit_percent) ON tenant_settings TO encomendo_store_fn;
+GRANT SELECT (asks_deposit) ON items TO encomendo_store_fn;
 
--- The policies of encomendo_store_fn. The webhook's two read and write in an
--- empty scope, as store_tenant reads tenants (0021); the others are bounded
--- by the store page's own store.
-CREATE POLICY store_fn_webhook ON payment_accounts FOR SELECT TO encomendo_store_fn
-    USING (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
-        AND NOT current_is_store() AND NOT current_is_system());
 CREATE POLICY store_fn_read ON payment_accounts FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
-CREATE POLICY store_fn_webhook ON charge_events FOR INSERT TO encomendo_store_fn
-    WITH CHECK (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
-        AND NOT current_is_store() AND NOT current_is_system());
 CREATE POLICY store_fn_read ON charges FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
 CREATE POLICY store_fn_insert ON charges FOR INSERT TO encomendo_store_fn
@@ -461,6 +500,24 @@ CREATE POLICY store_fn_read ON charge_attempts FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
 CREATE POLICY store_fn_insert ON charge_attempts FOR INSERT TO encomendo_store_fn
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_store());
+
+-- What encomendo_webhook_fn, the webhook functions' own NOLOGIN role, reads
+-- and writes: an account's reference and token hash, and the inbox, in an
+-- empty scope only, as store_tenant reads tenants (0021). It never sees an
+-- account's key. It is created outside migrations, as encomendo_store_fn is
+-- (deploy/postgres/init.sql; deploy/README.md for an existing database):
+-- this migration fails until it exists, on purpose.
+GRANT USAGE ON SCHEMA public TO encomendo_webhook_fn;
+GRANT EXECUTE ON FUNCTION current_tenant_id(), current_user_id(), current_client_account_id(), current_is_system(),
+    current_is_store() TO encomendo_webhook_fn;
+GRANT SELECT (tenant_id, account_ref, webhook_token_hash) ON payment_accounts TO encomendo_webhook_fn;
+GRANT INSERT (tenant_id, id, provider_event_id, event_type, body) ON charge_events TO encomendo_webhook_fn;
+CREATE POLICY webhook_fn_read ON payment_accounts FOR SELECT TO encomendo_webhook_fn
+    USING (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
+        AND NOT current_is_store() AND NOT current_is_system());
+CREATE POLICY webhook_fn_insert ON charge_events FOR INSERT TO encomendo_webhook_fn
+    WITH CHECK (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
+        AND NOT current_is_store() AND NOT current_is_system());
 
 -- asaas_webhook_account returns the store whose webhook URL carries p_ref,
 -- and the SHA-256 of its webhook token, for the handler's constant-time
@@ -489,8 +546,8 @@ $$;
 -- else: the caller learns no store. The handler checks the token in
 -- constant time first (asaas_webhook_account); this check keeps the inbox
 -- closed to any caller that skipped it. A timing difference here reveals
--- only how a hash of the guess compares, never the token. Bad arguments are
--- 22023.
+-- only how a hash of the guess compares, never the token. Bad arguments,
+-- a body over the inbox's 256 KB included, are 22023.
 -- +goose StatementBegin
 CREATE FUNCTION asaas_webhook_event(p_ref text, p_token text, p_event_id text, p_event_type text, p_body jsonb)
     RETURNS text
@@ -527,31 +584,86 @@ BEGIN
                 placing substring(int8send(floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3)
                 FROM 1 FOR 6), 52, 1), 53, 1), 'hex')::uuid,
             p_event_id, p_event_type, p_body);
-    EXCEPTION WHEN unique_violation THEN
-        RETURN 'duplicate';
+    EXCEPTION
+        WHEN unique_violation THEN
+            RETURN 'duplicate';
+        WHEN check_violation THEN
+            RAISE EXCEPTION 'asaas_webhook_event: the body is too large' USING ERRCODE = '22023';
     END;
     RETURN 'stored';
 END
 $$;
 -- +goose StatementEnd
 
--- store_payment_account returns, for the store page's own store, the
--- encrypted key of its Asaas account and who pays the installment cost, or
--- no row unless the account is approved: the store page then keeps the
--- manual PIX key flow (ADR 0039, section 1). Only the server can decrypt
--- the key (PAYMENT_ACCOUNT_KEY); nothing else of the account leaves.
+-- order_amount_open is what the order still owes: its total less what was
+-- paid, a voided payment not counted and a payment counted less what was
+-- refunded of it. Run as its caller, the store functions' role; the one
+-- expression of what a store page may still ask for.
 -- +goose StatementBegin
-CREATE FUNCTION store_payment_account()
-    RETURNS TABLE (installment_cost text, api_key_ciphertext bytea, api_key_key_id text)
+CREATE FUNCTION order_amount_open(p_tenant uuid, p_order uuid) RETURNS bigint
+    LANGUAGE sql STABLE
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+SELECT o.subtotal_cents + o.freight_cents - o.discount_cents
+    - coalesce((SELECT sum(p.amount_cents - p.refunded_cents) FROM payments p
+        WHERE p.tenant_id = o.tenant_id AND p.order_id = o.id AND p.voided_at IS NULL), 0)
+FROM orders o WHERE o.tenant_id = p_tenant AND o.id = p_order
+$$;
+-- +goose StatementEnd
+
+-- store_order_payable returns the id of the store's order with this plain
+-- tracking token when it is not cancelled and still owes money, else null.
+-- +goose StatementBegin
+CREATE FUNCTION store_order_payable(p_token text) RETURNS uuid
+    LANGUAGE sql STABLE
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+SELECT o.id FROM orders o
+WHERE o.tenant_id = current_tenant_id() AND o.tracking_token_hash = tracking_token_hash(p_token)
+  AND o.cancelled_at IS NULL AND order_amount_open(o.tenant_id, o.id) > 0
+$$;
+-- +goose StatementEnd
+
+-- store_payment_settings returns, for the store page's own store, who pays
+-- the installment cost and whether its Asaas account is approved, or no row
+-- when the store has no account. Approved means the store page offers the
+-- online payment and hides the manual PIX key (ADR 0039, section 1).
+-- +goose StatementBegin
+CREATE FUNCTION store_payment_settings() RETURNS TABLE (installment_cost text, approved boolean)
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path = pg_catalog, public, pg_temp
     AS $$
 BEGIN
     IF NOT current_is_store() THEN
-        RAISE EXCEPTION 'store_payment_account runs only in a store page scope' USING ERRCODE = '42501';
+        RAISE EXCEPTION 'store_payment_settings runs only in a store page scope' USING ERRCODE = '42501';
     END IF;
-    RETURN QUERY SELECT a.installment_cost, a.api_key_ciphertext, a.api_key_key_id FROM payment_accounts a
-        WHERE a.tenant_id = current_tenant_id() AND a.state = 'approved';
+    RETURN QUERY SELECT a.installment_cost, a.state = 'approved' FROM payment_accounts a
+        WHERE a.tenant_id = current_tenant_id();
+END
+$$;
+-- +goose StatementEnd
+
+-- store_payment_key returns the encrypted key of the store's approved Asaas
+-- account, its key id, its Asaas account id and the account's own id, only
+-- when this plain tracking token names an order of the store that is not
+-- cancelled and still owes money: the store page needs the key only to make
+-- or read that order's charge. No row otherwise. Only the server can
+-- decrypt the key (PAYMENT_ACCOUNT_KEY).
+-- +goose StatementBegin
+CREATE FUNCTION store_payment_key(p_token text)
+    RETURNS TABLE (api_key_ciphertext bytea, api_key_key_id text, provider_account_id text, account_id uuid)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+    IF NOT current_is_store() THEN
+        RAISE EXCEPTION 'store_payment_key runs only in a store page scope' USING ERRCODE = '42501';
+    END IF;
+    IF store_order_payable(p_token) IS NULL THEN
+        RETURN;
+    END IF;
+    RETURN QUERY SELECT a.api_key_ciphertext, a.api_key_key_id, a.provider_account_id, a.id FROM payment_accounts a
+        WHERE a.tenant_id = current_tenant_id() AND a.state = 'approved' AND a.api_key_ciphertext IS NOT NULL;
 END
 $$;
 -- +goose StatementEnd
@@ -559,8 +671,9 @@ $$;
 -- store_order_charges returns the open or paid Cobranças of the store's
 -- order with this plain tracking token, one row per attempt not cancelled
 -- (attempt columns null for a Cobrança with none yet), newest first: what
--- the tracking page shows and the app reuses. No row for a malformed token
--- or another store's. Never the fee, the author or the installment id.
+-- the tracking page shows and the app reuses. No row for a malformed token,
+-- another store's, or a cancelled order. Never the fee, the author or the
+-- installment id.
 -- +goose StatementBegin
 CREATE FUNCTION store_order_charges(p_token text)
     RETURNS TABLE (charge_id uuid, kind text, amount_cents bigint, currency char(3), origin text, charge_state text,
@@ -581,7 +694,7 @@ BEGIN
         JOIN charges c ON c.tenant_id = o.tenant_id AND c.order_id = o.id
         LEFT JOIN charge_attempts a ON a.tenant_id = c.tenant_id AND a.charge_id = c.id AND a.state <> 'cancelled'
         WHERE o.tenant_id = current_tenant_id() AND o.tracking_token_hash = tracking_token_hash(p_token)
-          AND c.state IN ('open', 'paid')
+          AND o.cancelled_at IS NULL AND c.state IN ('open', 'paid')
         ORDER BY c.created_at DESC, c.id DESC, a.created_at DESC, a.id DESC;
 END
 $$;
@@ -589,12 +702,14 @@ $$;
 
 -- store_open_charge makes p_id, a store page Cobrança of p_amount_cents
 -- (kind p_kind) on the store's order with this plain tracking token, in the
--- order's currency, and returns true; false when the token names no order of
--- the store. The order must not be cancelled, and the amount must fit what
--- is still open: the total less what was paid, net of refunds. The app
--- decides the amount (the sinal, or the whole order); this bound keeps a
--- store page scope from asking more than the order owes. Bad arguments and
--- a cancelled order or an amount that does not fit are 22023.
+-- order's currency, and returns true. It returns false when the token names
+-- no order of the store, and when the order already has an open store page
+-- Cobrança of that kind: the app reads that one with store_order_charges and
+-- reuses it (one open per order and kind, charges_store_page_open_idx). The
+-- order must not be cancelled, and the amount must fit what it still owes
+-- (order_amount_open): the app decides the amount (the sinal, or the whole
+-- order); this bound keeps a store page scope from asking more. Bad
+-- arguments, a cancelled order and an amount that does not fit are 22023.
 -- +goose StatementBegin
 CREATE FUNCTION store_open_charge(p_token text, p_id uuid, p_kind text, p_amount_cents bigint) RETURNS boolean
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -602,7 +717,6 @@ CREATE FUNCTION store_open_charge(p_token text, p_id uuid, p_kind text, p_amount
     AS $$
 DECLARE
     o record;
-    paid bigint;
 BEGIN
     IF NOT current_is_store() THEN
         RAISE EXCEPTION 'store_open_charge runs only in a store page scope' USING ERRCODE = '42501';
@@ -611,19 +725,21 @@ BEGIN
         OR p_amount_cents < 1 THEN
         RAISE EXCEPTION 'store_open_charge: bad arguments' USING ERRCODE = '22023';
     END IF;
-    SELECT x.id, x.currency, x.cancelled_at, x.subtotal_cents + x.freight_cents - x.discount_cents AS total INTO o
+    SELECT x.id, x.currency, x.cancelled_at INTO o
     FROM orders x
     WHERE x.tenant_id = current_tenant_id() AND x.tracking_token_hash = tracking_token_hash(p_token);
     IF NOT FOUND THEN
         RETURN false;
     END IF;
-    SELECT coalesce(sum(p.amount_cents - p.refunded_cents), 0) INTO paid FROM payments p
-    WHERE p.tenant_id = current_tenant_id() AND p.order_id = o.id AND p.voided_at IS NULL;
-    IF o.cancelled_at IS NOT NULL OR p_amount_cents > o.total - paid THEN
+    IF o.cancelled_at IS NOT NULL OR p_amount_cents > order_amount_open(current_tenant_id(), o.id) THEN
         RAISE EXCEPTION 'store_open_charge: the order owes no such amount' USING ERRCODE = '22023';
     END IF;
-    INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency, origin, state)
-    VALUES (current_tenant_id(), p_id, o.id, p_kind, p_amount_cents, o.currency, 'store_page', 'open');
+    BEGIN
+        INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency, origin, state)
+        VALUES (current_tenant_id(), p_id, o.id, p_kind, p_amount_cents, o.currency, 'store_page', 'open');
+    EXCEPTION WHEN unique_violation THEN
+        RETURN false;
+    END;
     RETURN true;
 END
 $$;
@@ -632,7 +748,10 @@ $$;
 -- store_add_charge_attempt records p_id, the Asaas payment the app just made
 -- for the open, unexpired Cobrança p_charge of the store's order with this
 -- plain tracking token, as pending and for the Cobrança's own amount, and
--- returns true; false when p_charge is no open Cobrança of that order. The
+-- returns true. It returns false when p_charge is no open Cobrança of that
+-- order, when the order is cancelled, and when the Cobrança asks more than
+-- the order still owes (order_amount_open): a cancelled or reduced order
+-- stops being payable at once, before the worker cancels its charges. The
 -- method's fields follow the table's checks (a Pix code has no
 -- installments, a card no Pix code). Bad arguments are 22023.
 -- +goose StatementBegin
@@ -656,7 +775,9 @@ BEGIN
     FROM orders o
     JOIN charges ch ON ch.tenant_id = o.tenant_id AND ch.order_id = o.id
     WHERE o.tenant_id = current_tenant_id() AND o.tracking_token_hash = tracking_token_hash(p_token)
-      AND ch.id = p_charge AND ch.state = 'open' AND (ch.expires_at IS NULL OR ch.expires_at > now());
+      AND o.cancelled_at IS NULL AND ch.id = p_charge AND ch.state = 'open'
+      AND (ch.expires_at IS NULL OR ch.expires_at > now())
+      AND ch.amount_cents <= order_amount_open(o.tenant_id, o.id);
     IF NOT FOUND THEN
         RETURN false;
     END IF;
@@ -675,28 +796,95 @@ END
 $$;
 -- +goose StatementEnd
 
--- Grants first: once encomendo_store_fn owns them, encomendo_owner, which
--- does not inherit it, can no longer grant on them (0021).
+-- store_order_deposit_check is the database's own check of a store page
+-- order's sinal (ADR 0039, section 9; order.DepositPercentFor): at commit,
+-- the order's deposit percent is the store's while the store asks for a
+-- sinal and any of its items does, and 0 otherwise. An item asks unless it
+-- names a catalog item of the store that does not ask, so an item with no
+-- catalog reference, or one the store lacks, asks: a forged line can never
+-- drop the sinal. A kit line holds one item per kit item, so a kit asks
+-- when any of its items does. It checks only what a store page scope
+-- inserted; staff set any percent (order:manage). Deferred constraint
+-- triggers on orders and order_items run it at commit, once the order's
+-- items are in.
+-- +goose StatementBegin
+CREATE FUNCTION store_order_deposit_check() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+DECLARE
+    target uuid;
+    o record;
+    asks boolean;
+    expected int;
+BEGIN
+    IF NOT current_is_store() THEN
+        RETURN NULL;
+    END IF;
+    IF TG_TABLE_NAME = 'orders' THEN
+        target := NEW.id;
+    ELSE
+        target := NEW.order_id;
+    END IF;
+    SELECT x.deposit_percent, s.asks_deposit AS store_asks, s.deposit_percent AS store_percent INTO o
+    FROM orders x JOIN tenant_settings s ON s.tenant_id = x.tenant_id
+    WHERE x.tenant_id = current_tenant_id() AND x.id = target AND x.origin = 'store';
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    asks := EXISTS (SELECT 1 FROM order_items i
+        WHERE i.tenant_id = current_tenant_id() AND i.order_id = target
+          AND NOT EXISTS (SELECT 1 FROM items c WHERE c.tenant_id = i.tenant_id
+              AND c.id::text = i.snapshot ->> 'catalogItem' AND NOT c.asks_deposit));
+    expected := CASE WHEN o.store_asks AND asks THEN o.store_percent ELSE 0 END;
+    IF o.deposit_percent <> expected THEN
+        RAISE EXCEPTION 'store order %: the deposit percent is not the one its lines and the store ask', target
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END
+$$;
+-- +goose StatementEnd
+CREATE CONSTRAINT TRIGGER orders_store_deposit AFTER INSERT ON orders
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.origin = 'store')
+    EXECUTE FUNCTION store_order_deposit_check();
+CREATE CONSTRAINT TRIGGER order_items_store_deposit AFTER INSERT ON order_items
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+    EXECUTE FUNCTION store_order_deposit_check();
+
+-- Grants first: once encomendo_store_fn and encomendo_webhook_fn own them,
+-- encomendo_owner, which inherits neither, can no longer grant on them
+-- (0021). The two helpers and the trigger function are run only by their
+-- owner, from the functions above and the triggers.
 REVOKE ALL ON FUNCTION asaas_webhook_account(text), asaas_webhook_event(text, text, text, text, jsonb),
-    store_payment_account(), store_order_charges(text), store_open_charge(text, uuid, text, bigint),
-    store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text, text, text)
+    order_amount_open(uuid, uuid), store_order_payable(text), store_payment_settings(), store_payment_key(text),
+    store_order_charges(text), store_open_charge(text, uuid, text, bigint),
+    store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text, text, text),
+    store_order_deposit_check()
     FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION asaas_webhook_account(text), asaas_webhook_event(text, text, text, text, jsonb),
-    store_payment_account(), store_order_charges(text), store_open_charge(text, uuid, text, bigint),
+    store_payment_settings(), store_payment_key(text), store_order_charges(text),
+    store_open_charge(text, uuid, text, bigint),
     store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text, text, text)
     TO encomendo_app;
 
--- Hand the functions to encomendo_store_fn, and count refunds in the client
--- view as that role (it owns the view; 0022 replaced it the same way). The
--- view's columns stay as they were.
+-- Hand the functions to their roles, and count refunds in the client view
+-- as encomendo_store_fn (it owns the view; 0022 replaced it the same way).
+-- The view's columns stay as they were.
+GRANT CREATE ON SCHEMA public TO encomendo_webhook_fn;
+ALTER FUNCTION asaas_webhook_account(text) OWNER TO encomendo_webhook_fn;
+ALTER FUNCTION asaas_webhook_event(text, text, text, text, jsonb) OWNER TO encomendo_webhook_fn;
+REVOKE CREATE ON SCHEMA public FROM encomendo_webhook_fn;
 GRANT CREATE ON SCHEMA public TO encomendo_store_fn;
-ALTER FUNCTION asaas_webhook_account(text) OWNER TO encomendo_store_fn;
-ALTER FUNCTION asaas_webhook_event(text, text, text, text, jsonb) OWNER TO encomendo_store_fn;
-ALTER FUNCTION store_payment_account() OWNER TO encomendo_store_fn;
+ALTER FUNCTION order_amount_open(uuid, uuid) OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_order_payable(text) OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_payment_settings() OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_payment_key(text) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_order_charges(text) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_open_charge(text, uuid, text, bigint) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text) OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_order_deposit_check() OWNER TO encomendo_store_fn;
 SET LOCAL ROLE encomendo_store_fn;
 -- What was paid, by kind: voided payments do not count, and a payment
 -- counts less what was refunded of it (ADR 0039, section 7).
@@ -714,8 +902,10 @@ REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
 
 -- A store page order may now be written at 0% (no line asks for a sinal,
 -- or the store asks for none) or at the store's percent while the store
--- asks: the app decides from the lines (ADR 0039, section 9), which RLS
--- cannot see when the order row goes in. Everything else as in 0022.
+-- asks: the lines are not in when the order row goes in, so the policy
+-- takes either, and store_order_deposit_check (above) holds the order to
+-- the one its lines call for at commit (ADR 0039, section 9). Everything
+-- else as in 0022.
 DROP POLICY tenant_insert ON orders;
 CREATE POLICY tenant_insert ON orders FOR INSERT
     WITH CHECK (tenant_id = current_tenant_id() AND (current_user_id() IS NOT NULL
@@ -747,6 +937,8 @@ CREATE POLICY tenant_insert ON orders FOR INSERT
                 AND s.deposit_percent = orders.deposit_percent)
             AND number = (SELECT c.last_number FROM order_counters c WHERE c.tenant_id = orders.tenant_id))));
 
+DROP TRIGGER order_items_store_deposit ON order_items;
+DROP TRIGGER orders_store_deposit ON orders;
 -- encomendo_owner does not inherit encomendo_store_fn, so it puts the view
 -- back and drops that role's functions as that role.
 GRANT CREATE ON SCHEMA public TO encomendo_store_fn;
@@ -760,15 +952,26 @@ WHERE p.voided_at IS NULL
     OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
         AND o.client_account_id = current_client_account_id()))
 GROUP BY p.tenant_id, p.order_id, p.kind, p.currency;
+DROP FUNCTION store_order_deposit_check();
 DROP FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text);
 DROP FUNCTION store_open_charge(text, uuid, text, bigint);
 DROP FUNCTION store_order_charges(text);
-DROP FUNCTION store_payment_account();
+DROP FUNCTION store_payment_key(text);
+DROP FUNCTION store_payment_settings();
+DROP FUNCTION store_order_payable(text);
+DROP FUNCTION order_amount_open(uuid, uuid);
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
+SET LOCAL ROLE encomendo_webhook_fn;
 DROP FUNCTION asaas_webhook_event(text, text, text, text, jsonb);
 DROP FUNCTION asaas_webhook_account(text);
 RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
+REVOKE SELECT (asks_deposit, deposit_percent) ON tenant_settings FROM encomendo_store_fn;
+REVOKE SELECT (asks_deposit) ON items FROM encomendo_store_fn;
+REVOKE EXECUTE ON FUNCTION current_tenant_id(), current_user_id(), current_client_account_id(), current_is_system(),
+    current_is_store() FROM encomendo_webhook_fn;
+REVOKE USAGE ON SCHEMA public FROM encomendo_webhook_fn;
 
 ALTER TABLE order_status_history NO FORCE ROW LEVEL SECURITY;
 DELETE FROM order_status_history WHERE kind IN ('released_no_deposit', 'payment_refunded');
@@ -800,6 +1003,15 @@ DROP POLICY system_upsert ON order_lines;
 DROP FUNCTION order_item_stored(uuid, uuid, uuid);
 DROP FUNCTION order_line_stored(uuid, uuid, uuid);
 
+DROP TRIGGER payments_same_order ON payments;
+DROP FUNCTION payments_same_order();
+DROP POLICY staff_update ON payments;
+CREATE POLICY staff_update ON payments FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL)
+    WITH CHECK (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL);
+DROP POLICY staff_insert ON payments;
+CREATE POLICY staff_insert ON payments FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_user_id() IS NOT NULL);
 REVOKE SELECT (refunded_cents) ON payments FROM encomendo_store_fn;
 DROP POLICY system_update ON payments;
 DROP POLICY system_insert ON payments;
