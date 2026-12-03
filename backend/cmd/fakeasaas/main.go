@@ -11,6 +11,12 @@
 //	                      links, such as http://localhost:8082; default: the
 //	                      Host of each request
 //	FAKEASAAS_PARENT_KEY  the key POST /v3/accounts expects; default any
+//	FAKEASAAS_TLS_ADDR    when set, also serve everything over TLS on this
+//	                      address, with a certificate made at start for
+//	                      FAKEASAAS_TLS_HOSTS (comma separated, default
+//	                      localhost,127.0.0.1). Asaas's invoice URLs are
+//	                      always https, and charge_attempts refuses any
+//	                      other, so FAKEASAAS_PUBLIC_URL names this address.
 //
 // The pages are at /dev (accounts and payments) and /i/{id} (an invoice).
 package main
@@ -19,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -41,9 +48,16 @@ func run(log *slog.Logger) error {
 	fake := asaasfake.New(asaasfake.Options{
 		ParentKey: os.Getenv("FAKEASAAS_PARENT_KEY"), PublicURL: os.Getenv("FAKEASAAS_PUBLIC_URL"),
 	})
-	srv := &http.Server{
-		Addr: addr, Handler: fake.Handler(),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second,
+	srv := newServer(addr, fake.Handler())
+	servers := []*http.Server{srv}
+	errs := make(chan error, 2)
+	if tlsAddr := os.Getenv("FAKEASAAS_TLS_ADDR"); tlsAddr != "" {
+		secure, err := startTLS(tlsAddr, fake.Handler(), errs)
+		if err != nil {
+			return err
+		}
+		servers = append(servers, secure)
+		log.Info("FAKE ASAAS over TLS, with a certificate made at start", "addr", tlsAddr)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -52,15 +66,41 @@ func run(log *slog.Logger) error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			log.Error("shutdown", "error", err)
+		for _, s := range servers {
+			if err := s.Shutdown(shutdown); err != nil {
+				log.Error("shutdown", "error", err)
+			}
 		}
 	}()
 	log.Info("FAKE ASAAS — desenvolvimento: not Asaas, never for production", "addr", addr)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	go func() { errs <- srv.ListenAndServe() }()
+	if err := <-errs; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second,
+	}
+}
+
+// startTLS serves h over TLS on addr with a certificate made now for
+// FAKEASAAS_TLS_HOSTS; a failure to serve is sent on errs.
+func startTLS(addr string, h http.Handler, errs chan<- error) (*http.Server, error) {
+	cert, err := selfSigned(tlsHosts(os.Getenv("FAKEASAAS_TLS_HOSTS")), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	srv := newServer(addr, h)
+	go func() { errs <- serveTLS(srv, listener, cert) }()
+	return srv, nil
 }
 
 func env(key, fallback string) string {

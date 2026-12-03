@@ -29,6 +29,35 @@ make dev-up     # postgres, redis, migrate, api, Vite admin and store, with hot 
 - `make stack-up` starts the built-image stack behind nginx instead (admin at `admin.localhost:8080`), as CI does.
 - Several worktrees at once: `scripts/worktree-env.sh <slot 1-9>` gives each its own project name and ports.
 
+### Online payments locally (fake Asaas)
+
+Online payments (ADR 0039) run against `cmd/fakeasaas`, an in-memory fake of Asaas with dev pages to approve an account, pay, refund and charge back. It is built from `fakeasaas.dev.Dockerfile` and never goes into a production image or `docker-compose.prod.yml`.
+
+- `make dev-up` always starts it.
+- `make stack-up` starts it only with the compose profile `payments`.
+- The api and worker use it only when `ASAAS_ENABLED=true`. Off is the default, and then nothing about Asaas is read.
+
+Set these in `.env` (other variables keep their defaults):
+
+```bash
+ASAAS_ENABLED=true
+COMPOSE_PROFILES=payments     # make stack-up starts fakeasaas
+FAKEASAAS_PORT=8082           # API and the /dev pages, plain HTTP: http://localhost:8082/dev
+FAKEASAAS_TLS_PORT=8083       # invoice pages over https, as Asaas's (the database takes https only)
+OUTBOX_INTERVAL=5s            # optional: the worker applies payments and releases sooner (5s is the least)
+```
+
+The fake makes its TLS certificate at start. Accept it once in the browser before paying by card. Its state lives in memory and is lost when it restarts.
+
+The payment specs (`web/e2e/payments.spec.ts`, `web/e2e/phone-payments.spec.ts`) need a fresh stack with the variables above. Run them from `web/` with `E2E_FAKEASAAS_URL` naming the fake's plain HTTP port. `E2E_SHOTS_DIR` is optional and saves a screenshot of each key screen:
+
+```bash
+E2E_BASE_URL=http://admin.localhost:$WEB_PORT E2E_MAILPIT_URL=http://localhost:$MAILPIT_PORT \
+E2E_FAKEASAAS_URL=http://localhost:$FAKEASAAS_PORT pnpm e2e payments
+```
+
+Without `E2E_FAKEASAAS_URL`, or with payments off on the stack, the specs skip.
+
 ## Production
 
 On the host (Docker with Compose v2), once:
