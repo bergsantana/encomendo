@@ -13,6 +13,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -207,6 +208,11 @@ func Error(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) 
 func StoreError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	p := problemFor(err)
 	p.References, p.Guard = nil, ""
+	if p.Code == CodeProviderRefused || p.Code == CodeProviderKeyRejected {
+		// Asaas's own reasons, and the state of the store's account, are the
+		// owner's: the client reads only that the payment could not open.
+		p = Problem{Status: http.StatusServiceUnavailable, Code: CodeProviderUnavailable, Title: appcharge.MsgPaymentUnavailable}
+	}
 	writeError(w, r, log, p, err)
 }
 

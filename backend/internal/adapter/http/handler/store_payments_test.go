@@ -210,7 +210,7 @@ func TestStorePayments_RefusalsNeverEchoTheCPF(t *testing.T) {
 	f.provider.FailWith("CreateCustomer", nil)
 
 	// An Asaas that does not answer, and one that breaks, leave the page its
-	// sentence and the log no CPF.
+	// sentence, and the log what the provider's error said and nothing the client typed.
 	f.provider.FailWith("CreatePayment", appcharge.ErrProviderUnavailable)
 	rec = f.onPage("POST", o.pagePath("/pix"), payerBody(""))
 	var p respond.Problem
@@ -219,13 +219,25 @@ func TestStorePayments_RefusalsNeverEchoTheCPF(t *testing.T) {
 		rec.Header().Get("Retry-After") == "" {
 		t.Errorf("Asaas down: %d %s", rec.Code, rec.Body.String())
 	}
+	// Asaas refusing the payment, or the store's key, is the same sentence:
+	// its reasons and the state of the account are the owner's.
+	for _, failure := range []error{
+		&appcharge.RefusedError{Reasons: []string{"A conta da loja está bloqueada."}}, appcharge.ErrProviderUnauthorized,
+	} {
+		f.provider.FailWith("CreatePayment", failure)
+		rec = f.onPage("POST", o.pagePath("/pix"), payerBody(""))
+		if rec.Code != 503 || code(t, rec) != respond.CodeProviderUnavailable || strings.Contains(rec.Body.String(), "bloqueada") ||
+			!strings.Contains(rec.Body.String(), "Não foi possível abrir o pagamento agora.") {
+			t.Errorf("%v: %d %s", failure, rec.Code, rec.Body.String())
+		}
+	}
 	f.provider.FailWith("CreatePayment", fmt.Errorf("asaas says the CPF %s is odd", payPayerCPF))
 	rec = f.onPage("POST", o.pagePath("/pix"), payerBody(""))
-	if rec.Code != 500 || strings.Contains(rec.Body.String(), "24971563792") || strings.Contains(rec.Body.String(), payPayerCPF) {
+	if rec.Code != 503 || strings.Contains(rec.Body.String(), "24971563792") || strings.Contains(rec.Body.String(), payPayerCPF) {
 		t.Errorf("a broken Asaas: %d %s", rec.Code, rec.Body.String())
 	}
 
-	if !strings.Contains(f.logs.String(), "request failed") {
+	if !strings.Contains(f.logs.String(), "request could not be served now") {
 		t.Fatal("the handlers' log was not captured, so the checks below prove nothing")
 	}
 	// A CPF that does not pass the use case's own check never reaches the

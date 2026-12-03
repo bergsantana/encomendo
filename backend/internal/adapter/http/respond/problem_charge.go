@@ -90,7 +90,9 @@ func chargeProblemFor(err error) (Problem, bool) {
 
 // chargeProviderProblem maps what Asaas did: it did not answer, refused the
 // data, or no longer accepts the account's key. A *MessageError brings the
-// pt-BR text the use case chose for the screen.
+// pt-BR text the use case chose for the screen; the store page's one
+// (MsgPaymentUnavailable) stands for any failure at Asaas, so the provider's
+// own reasons never reach a client.
 func chargeProviderProblem(err error) (Problem, bool) {
 	var msg *appcharge.MessageError
 	text := ""
@@ -99,11 +101,13 @@ func chargeProviderProblem(err error) (Problem, bool) {
 	}
 	var refused *appcharge.RefusedError
 	switch {
-	case errors.Is(err, appcharge.ErrProviderUnavailable):
+	case errors.Is(err, appcharge.ErrProviderUnavailable), text == appcharge.MsgPaymentUnavailable:
 		if text == "" {
 			text = appcharge.MsgAsaasUnavailable
 		}
 		return Problem{Status: http.StatusServiceUnavailable, Code: CodeProviderUnavailable, Title: text}, true
+	case errors.Is(err, appcharge.ErrUnsupported) && text != "":
+		return Problem{Status: http.StatusConflict, Code: CodeAnticipationUnavailable, Title: text}, true
 	case errors.As(err, &refused):
 		return Problem{Status: http.StatusUnprocessableEntity, Code: CodeProviderRefused, Title: refused.Message()}, true
 	case errors.Is(err, appcharge.ErrProviderUnauthorized):
@@ -111,8 +115,6 @@ func chargeProviderProblem(err error) (Problem, bool) {
 			Status: http.StatusConflict, Code: CodeProviderKeyRejected,
 			Title: "O Asaas deixou de aceitar a chave de acesso da conta. Fale com o suporte do Encomendo.",
 		}, true
-	case errors.Is(err, appcharge.ErrUnsupported) && text != "":
-		return Problem{Status: http.StatusConflict, Code: CodeAnticipationUnavailable, Title: text}, true
 	}
 	return Problem{}, false
 }
