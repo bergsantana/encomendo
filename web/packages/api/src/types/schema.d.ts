@@ -3218,7 +3218,7 @@ export interface components {
          * @description New permissions are added as features land; existing ones never change.
          * @enum {string}
          */
-        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write";
+        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie

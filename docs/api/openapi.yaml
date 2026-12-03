@@ -6532,6 +6532,7 @@ components:
         - order:override
         - order:read
         - order:write
+        - payment:account
         - portal:write
         - production:assign
         - production:write
