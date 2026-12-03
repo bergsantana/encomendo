@@ -647,6 +647,8 @@ describe('Pedido feito', () => {
     keepConfirmation(placedOrder({ pix: undefined, confirmationEmail: false }))
     serveStore(server)
     const { wrapper } = await openStore('/pedido-feito')
+    // With no PIX key the page first asks for the online payment block; the sentence shows once that read settles.
+    await settle()
 
     expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
