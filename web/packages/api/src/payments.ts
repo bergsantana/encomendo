@@ -1,5 +1,6 @@
 import type { HttpClient } from './http'
 import { idempotencyHeaders } from './idempotency'
+import type { TrackingLink } from './orders'
 import type { components } from './types/schema'
 
 type Schemas = components['schemas']
@@ -22,6 +23,8 @@ export type PaymentAttentionKind = Schemas['PaymentAttentionKind']
 export type OrderCharge = Schemas['OrderCharge']
 /** OrderChargeList is the order's Cobranças, newest first. */
 export type OrderChargeList = Schemas['OrderChargeList']
+/** ChargeEvent is one thing done to a Cobrança: made, cancelled or a refund asked, with who did it (null for the system) and the amount. */
+export type ChargeEvent = Schemas['ChargeEvent']
 /** ChargeAttempt is one Pix code or card try of a Cobrança. */
 export type ChargeAttempt = Schemas['ChargeAttempt']
 /** ChargeState is the state of a Cobrança: Aberta, Paga, Expirada, Cancelada, Devolvida, Contestada or A devolver. */
@@ -115,4 +118,16 @@ export function cancelOrderCharge(client: HttpClient, orderId: string, chargeId:
  */
 export function refundOrderCharge(client: HttpClient, orderId: string, chargeId: string, body: RefundChargeRequest, idempotencyKey: string): Promise<OrderCharge> {
   return client.post<OrderCharge>(chargePath(orderId, `/${encodeURIComponent(chargeId)}/refund`), body, { headers: idempotencyHeaders(idempotencyKey) })
+}
+
+/**
+ * sendChargeLink calls POST …/charges/{id}/tracking-link ("Enviar pelo
+ * WhatsApp" of a Cobrança): a new tracking link, with the `wa.me` message that
+ * asks the client to pay this Cobrança; the previous link stops working and
+ * the Cobrança stays payable on the new one. The client never sends an amount.
+ * Throws `charge_not_open` (409) for a Cobrança that is paid, cancelled,
+ * refunded or expired.
+ */
+export function sendChargeLink(client: HttpClient, orderId: string, chargeId: string): Promise<TrackingLink> {
+  return client.post<TrackingLink>(chargePath(orderId, `/${encodeURIComponent(chargeId)}/tracking-link`), {})
 }

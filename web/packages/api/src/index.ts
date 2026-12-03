@@ -293,11 +293,13 @@ export {
   openPaymentAccount,
   refreshPaymentAccount,
   refundOrderCharge,
+  sendChargeLink,
   setPaymentAnticipation,
   setPaymentInstallmentCost,
 } from './payments'
 export type {
   ChargeAttempt,
+  ChargeEvent,
   ChargeState,
   CreateChargeRequest,
   InstallmentCost,

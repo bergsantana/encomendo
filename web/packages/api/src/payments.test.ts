@@ -14,6 +14,7 @@ import {
   openPaymentAccount,
   refreshPaymentAccount,
   refundOrderCharge,
+  sendChargeLink,
   setPaymentAnticipation,
   setPaymentInstallmentCost,
 } from './payments'
@@ -107,6 +108,30 @@ describe('payments', () => {
     await refundOrderCharge(client, orderId, chargeId, { attemptId: 'a1', amountCents: 1000 }, 'key-2')
 
     expect(keys).toEqual({ create: 'key-1', refund: 'key-2' })
+  })
+
+  it('sends the Cobrança link: a POST with no amount, answering the new tracking link', async () => {
+    const link = { trackingUrl: 'https://loja.encomendo.com.br/p/novo', whatsappUrl: 'https://wa.me/5592991234567?text=x' }
+    let body: unknown = 'unread'
+    server.use(
+      http.post(`${base}/api/v1/admin/orders/${orderId}/charges/${chargeId}/tracking-link`, async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(link)
+      }),
+    )
+
+    await expect(sendChargeLink(client, orderId, chargeId)).resolves.toEqual(link)
+    expect(body).toEqual({})
+  })
+
+  it('throws charge_not_open when the Cobrança can no longer be paid', async () => {
+    server.use(
+      http.post(`${base}/api/v1/admin/orders/${orderId}/charges/${chargeId}/tracking-link`, () =>
+        HttpResponse.json({ status: 409, code: 'charge_not_open', title: 'Aberta' }, { status: 409, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    )
+
+    await expect(sendChargeLink(client, orderId, chargeId)).rejects.toMatchObject({ code: 'charge_not_open', status: 409 })
   })
 
   it('throws the problem code of a refusal', async () => {
