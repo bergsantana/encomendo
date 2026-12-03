@@ -187,6 +187,9 @@ type KitView struct {
 	Archived          bool
 	Version           int
 	Costs             *Costs
+	// AsksDeposit is "Pede sinal: sim (um item do kit pede)": a kit has no
+	// switch and asks when any of its items does (ADR 0039, choice B).
+	AsksDeposit bool
 }
 
 // KitSummaryView is a row of the Kits table (the KitSummary schema). Price
@@ -404,8 +407,13 @@ func kitView(k *catalog.Kit, version int, facts map[shared.ItemID]ItemFacts, d D
 	if err != nil {
 		return KitView{}, err
 	}
+	asks, err := k.AsksDeposit(lookupOf(facts))
+	if err != nil {
+		return KitView{}, err
+	}
 	v := KitView{
-		ID: k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(), PriceOnRequest: k.PriceOnRequest(),
+		AsksDeposit: asks,
+		ID:          k.ID(), Name: k.Name(), Description: k.Description(), Price: k.Price(), PriceOnRequest: k.PriceOnRequest(),
 		SingleItemsTotal: t.single, Discount: t.discount, SwapDiscount: k.SwapMode(), Days: t.days,
 		Items: kitItemViews(k, facts), AttributeValueIDs: k.AttributeValueIDs(), Photos: photos,
 		Published: k.Published(), Archived: k.Archived(), Version: version, Costs: t.costs,

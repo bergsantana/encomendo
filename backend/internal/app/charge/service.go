@@ -105,6 +105,7 @@ type UseCases interface {
 	CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error)
 	Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error)
 	Refund(ctx context.Context, in RefundRequest) (OrderCharge, error)
+	Attention(ctx context.Context) ([]AttentionView, error)
 }
 
 // NewService returns a Service over d, or an error naming the first

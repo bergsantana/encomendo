@@ -7,6 +7,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -48,9 +49,9 @@ func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (Place
 	if err != nil {
 		return PlacedView{}, err
 	}
-	key, err := s.d.Pages.Pix(ctx)
+	key, err := s.pixKey(ctx)
 	if err != nil {
-		return PlacedView{}, fmt.Errorf("read pix key: %w", err)
+		return PlacedView{}, err
 	}
 	placed, err := s.d.Orders.Place(ctx, in)
 	if err != nil {
@@ -129,12 +130,33 @@ func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView,
 	if order.Cancelled || order.DepositDue.Cents() <= 0 {
 		return out, nil
 	}
-	key, err := s.d.Pages.Pix(ctx)
+	key, err := s.pixKey(ctx)
 	if err != nil {
-		return TrackingView{}, fmt.Errorf("read pix key: %w", err)
+		return TrackingView{}, err
 	}
 	out.Pix = pixView(key)
 	return out, nil
+}
+
+// pixKey is the store's manual PIX key, or the zero key once the store's
+// Asaas account is approved: every online Pix then carries the Taxa do
+// Encomendo, so the page shows the Asaas Pix and not this key (ADR 0039
+// sections 1 and 12). The key is never read for an approved store.
+func (s *Service) pixKey(ctx context.Context) (portal.PixKey, error) {
+	if s.d.Payments != nil {
+		online, err := s.d.Payments.Approved(ctx)
+		if err != nil {
+			return portal.PixKey{}, fmt.Errorf("read the payment account: %w", err)
+		}
+		if online {
+			return portal.PixKey{}, nil
+		}
+	}
+	key, err := s.d.Pages.Pix(ctx)
+	if err != nil {
+		return portal.PixKey{}, fmt.Errorf("read pix key: %w", err)
+	}
+	return key, nil
 }
 
 // Claim implements UseCases: the order use case does the work, and a
