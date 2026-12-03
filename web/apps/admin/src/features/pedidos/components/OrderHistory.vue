@@ -9,16 +9,22 @@ import type { HistoryEntry, Order } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { ref, useId } from 'vue'
 
+import type { OnlinePayment } from '../charges'
 import { historyText } from '../historyText'
 
-defineProps<{
-  entries: readonly HistoryEntry[]
-  items: Order['items']
-  timeZone?: string
-  loading: boolean
-  error: string | null
-  hasMore: boolean
-}>()
+withDefaults(
+  defineProps<{
+    entries: readonly HistoryEntry[]
+    items: Order['items']
+    timeZone?: string
+    loading: boolean
+    error: string | null
+    hasMore: boolean
+    /** online tells which payments Asaas made, so their entries say "Asaas" and the installments (the API's history entry has no flag for it). */
+    online?: ReadonlyMap<string, OnlinePayment>
+  }>(),
+  { timeZone: undefined, online: () => new Map() },
+)
 
 const emit = defineEmits<{
   more: []
@@ -65,7 +71,7 @@ function when(instant: string, timeZone: string | undefined): string {
           v-for="(entry, index) in entries"
           :key="`${entry.at}-${index}`"
         >
-          <span>{{ historyText(entry, items) }}</span>
+          <span>{{ historyText(entry, items, online) }}</span>
           <time
             class="muted"
             :datetime="entry.at"
