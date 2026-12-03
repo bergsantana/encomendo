@@ -2,7 +2,6 @@ import type { HistoryEntry, Order } from '@encomendo/api'
 
 import { formatCivilDate, formatMoney } from '../../format'
 import { paymentMethodLabel } from '../../paymentLabels'
-import type { OnlinePayment } from './charges'
 import { itemStatusLabel } from './labels'
 
 /**
@@ -16,17 +15,13 @@ import { itemStatusLabel } from './labels'
  * ao fornecedor (C-0012)", "Ana recebeu {item} com defeito: {nota}").
  *
  * A payment Asaas made reads "(Pix, Asaas)" or "(Cartão de crédito, Asaas,
- * 3x)": the API's entry carries no flag for it, so `online` (the Cobranças'
- * attempts by payment, from the order screen) says which payments those are.
- * The milestone 10 kinds (ADR 0039) have the system's words: "Pedido sem sinal:
- * liberado pelo sistema" and "O sistema registrou a devolução de {valor}
- * (Asaas)".
+ * 3x)", from the entry's own `online` and `installments` (ADR 0039). The
+ * milestone 10 kinds have the system's words: "Pedido sem sinal: liberado
+ * pelo sistema" and "O sistema registrou a devolução de {valor} (Asaas)".
  */
-export function historyText(entry: HistoryEntry, items: Order['items'], online: ReadonlyMap<string, OnlinePayment> = new Map()): string {
+export function historyText(entry: HistoryEntry, items: Order['items']): string {
   const who = entry.by?.name ?? 'O sistema'
   const money = entry.amount === undefined ? '' : formatMoney(entry.amount.cents, entry.amount.currency)
-  const system = systemEntry(entry, money)
-  if (system !== null) return system
   switch (entry.kind) {
     case 'created':
       return entry.origin === 'store' ? 'Pedido feito pela página da loja' : `${who} criou o pedido`
@@ -43,7 +38,7 @@ export function historyText(entry: HistoryEntry, items: Order['items'], online: 
     case 'backup_supplier':
       return `${who} usou o fornecedor reserva em ${entry.itemName ?? 'um item'}`
     case 'payment':
-      return `${who} registrou ${entry.paymentKind === 'deposit' ? 'o sinal' : 'o saldo'} de ${money}${paymentForm(entry, online)}`
+      return `${who} registrou ${entry.paymentKind === 'deposit' ? 'o sinal' : 'o saldo'} de ${money}${paymentForm(entry)}`
     case 'payment_voided':
       return `${who} anulou o pagamento de ${money}${entry.reason ? `: ${entry.reason}` : ''}`
     case 'released':
@@ -68,28 +63,15 @@ export function historyText(entry: HistoryEntry, items: Order['items'], online: 
 }
 
 /**
- * systemEntry words the kinds milestone 10 added (ADR 0039). The generated
- * `HistoryKind` does not list them yet, so the kind is compared as text; an
- * entry of any other kind is null.
- */
-function systemEntry(entry: HistoryEntry, money: string): string | null {
-  const kind: string = entry.kind
-  if (kind === 'released_no_deposit') return 'Pedido sem sinal: liberado pelo sistema'
-  if (kind === 'payment_refunded') return `O sistema registrou a devolução de ${money} (Asaas)`
-  return null
-}
-
-/**
  * paymentForm is " (Pix)" for a payment recorded by hand, and for one Asaas made
  * " (Pix, Asaas)" or " (Cartão de crédito, Asaas, 3x)": the number of
  * installments only when the card was in more than one.
  */
-function paymentForm(entry: HistoryEntry, online: ReadonlyMap<string, OnlinePayment>): string {
+function paymentForm(entry: HistoryEntry): string {
   if (entry.paymentMethod === undefined) return ''
   const label = paymentMethodLabel(entry.paymentMethod)
-  const attempt = entry.paymentId === undefined ? undefined : online.get(entry.paymentId)?.attempt
-  if (attempt === undefined) return ` (${label})`
-  const installments = attempt.method === 'card' && attempt.installments > 1 ? `, ${attempt.installments}x` : ''
+  if (entry.online !== true) return ` (${label})`
+  const installments = entry.installments !== undefined && entry.installments > 1 ? `, ${entry.installments}x` : ''
   return ` (${label}, Asaas${installments})`
 }
 

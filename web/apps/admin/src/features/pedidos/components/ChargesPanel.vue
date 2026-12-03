@@ -3,19 +3,21 @@
  * ChargesPanel is "Cobranças" inside "Pagamentos": the order's online
  * Cobranças (Criada em, O quê, Valor, Situação in icon and word, and for the
  * Dono the Taxa do Encomendo), the notices "A devolver" and "Contestada", and
- * the buttons "Cobrar pelo Asaas", "Cancelar cobrança" on an open one,
- * "Criar outra cobrança" on an expired one and (Dono) "Devolver pelo Asaas".
+ * the buttons "Cobrar pelo Asaas", "Enviar pelo WhatsApp" and "Cancelar
+ * cobrança" on an open one, "Criar outra cobrança" on an expired one and
+ * (Dono) "Devolver pelo Asaas". Each row also lists what was done to the
+ * Cobrança ("Ana criou uma cobrança de R$ 300,00"), from its `events`.
  * The states, the amounts and the fee are the API's. The Taxa do Encomendo
  * column shows only when the API sent a fee, which is for the Dono alone.
  */
 import type { OrderCharge } from '@encomendo/api'
-import { BaseButton, PageSection } from '@encomendo/ui'
+import { BaseButton, IconBrandWhatsapp, PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import PaymentTag from '../../../components/PaymentTag.vue'
 import { formatDate, formatMoney } from '../../../format'
 import { paymentKindLabel } from '../../../paymentLabels'
-import { chargeStateView, contested, moneyAttempt, toRefund } from '../charges'
+import { chargeEventText, chargeStateView, contested, moneyAttempt, toRefund } from '../charges'
 
 const props = defineProps<{
   charges: readonly OrderCharge[]
@@ -34,6 +36,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   charge: []
+  sendLink: [chargeId: string]
   cancel: [chargeId: string]
   refund: [chargeId: string, attemptId: string]
 }>()
@@ -124,6 +127,9 @@ function feeOf(charge: OrderCharge): string {
           <th scope="col">
             Situação
           </th>
+          <th scope="col">
+            O que foi feito
+          </th>
           <th
             v-if="showFee"
             scope="col"
@@ -170,6 +176,22 @@ function feeOf(charge: OrderCharge): string {
             />
           </td>
           <td
+            class="enc-cards__line"
+            data-label="O que foi feito"
+          >
+            <ul
+              v-if="charge.events.length > 0"
+              class="events"
+            >
+              <li
+                v-for="(event, index) in charge.events"
+                :key="`${event.kind}-${event.at}-${index}`"
+              >
+                {{ chargeEventText(event) }}
+              </li>
+            </ul>
+          </td>
+          <td
             v-if="showFee"
             class="number enc-number enc-cards__meta"
             data-label="Taxa do Encomendo"
@@ -177,14 +199,26 @@ function feeOf(charge: OrderCharge): string {
             {{ feeOf(charge) }}
           </td>
           <td class="enc-cards__actions">
-            <BaseButton
-              v-if="canCancel && charge.state === 'open'"
-              :disabled="busy"
-              :aria-label="`Cancelar a cobrança de ${money(charge.amount)}`"
-              @click="emit('cancel', charge.id)"
-            >
-              Cancelar cobrança
-            </BaseButton>
+            <template v-if="canCancel && charge.state === 'open'">
+              <BaseButton
+                :disabled="busy"
+                :aria-label="`Enviar pelo WhatsApp a cobrança de ${money(charge.amount)}`"
+                @click="emit('sendLink', charge.id)"
+              >
+                <IconBrandWhatsapp
+                  :size="18"
+                  aria-hidden="true"
+                />
+                Enviar pelo WhatsApp
+              </BaseButton>
+              <BaseButton
+                :disabled="busy"
+                :aria-label="`Cancelar a cobrança de ${money(charge.amount)}`"
+                @click="emit('cancel', charge.id)"
+              >
+                Cancelar cobrança
+              </BaseButton>
+            </template>
             <BaseButton
               v-else-if="canCharge && charge.id === renewId"
               :disabled="busy"
@@ -251,6 +285,14 @@ thead th {
 }
 .number {
   text-align: right;
+}
+.events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .buttons {
   display: flex;

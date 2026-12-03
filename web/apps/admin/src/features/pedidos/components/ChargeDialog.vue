@@ -3,10 +3,10 @@
  * ChargeDialog is "Cobrar pelo Asaas": "O que cobrar" with "Sinal: {valor}"
  * (what is still owed of the deposit) and "Saldo: {valor}", the hint "O link
  * vale por 3 dias." and "Criar cobrança". When the amount is below the online
- * minimum (known to the Dono) the button is disabled with "Pagamentos online
- * a partir de R$ {mínimo}."; for other roles the server says it. After the
+ * minimum (the Cobranças list carries it for every role) the button is
+ * disabled with "Pagamentos online a partir de R$ {mínimo}.". After the
  * Cobrança is made the dialog says "Cobrança criada." and offers "Enviar pelo
- * WhatsApp", which sends the order's tracking link, where the client pays.
+ * WhatsApp", which sends the client the message that asks to pay it.
  * The amounts are the order's, as the API sent them. A sheet on the phone.
  */
 import type { Order } from '@encomendo/api'
@@ -18,7 +18,7 @@ import type { PaymentKind } from '../../../paymentLabels'
 
 const props = defineProps<{
   order: Order
-  /** minimum is the least an online payment may be, or null when this role can't know it. */
+  /** minimum is the least an online payment may be, as the Cobranças list sent it (null before it is read). */
   minimum: { cents: number; currency: string } | null
   error: string | null
   busy: boolean
@@ -63,6 +63,13 @@ const belowMinimum = computed(() => props.minimum !== null && chosen.value !== u
       </p>
       <p class="hint">
         O cliente paga por Pix ou cartão no link de acompanhamento do pedido.
+      </p>
+      <p
+        v-if="error"
+        role="alert"
+        class="error"
+      >
+        {{ error }}
       </p>
       <div class="buttons enc-sheet-actions">
         <BaseButton

@@ -15,7 +15,7 @@ import { computed, ref } from 'vue'
 import { centsToText, formatMoney, parseCents } from '../../../format'
 
 const props = defineProps<{
-  /** max is the most that can go back: what the payment counts now. */
+  /** max is the most that can go back, as the API serves it for the attempt (`refundable`); for a card in installments it is the fixed amount. */
   max: { cents: number; currency: string }
   /** suggested is the order's "Valor a devolver", or null when it has none. */
   suggested: { cents: number; currency: string } | null

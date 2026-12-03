@@ -1,6 +1,8 @@
-import type { ChargeAttempt, ChargeState, OrderCharge } from '@encomendo/api'
+import type { ChargeAttempt, ChargeEvent, ChargeState, OrderCharge } from '@encomendo/api'
 import { IconAlertTriangle, IconBan, IconCircleCheck, IconClock, IconReceiptRefund } from '@encomendo/ui'
 import type { Component } from 'vue'
+
+import { formatMoney } from '../../format'
 
 /** ChargeStateView is how a Cobrança's state reads: the word, its icon and the tone of its tag (never colour alone). */
 export interface ChargeStateView {
@@ -96,4 +98,26 @@ export function contested(charges: readonly OrderCharge[]): { charge: OrderCharg
   return charges
     .filter((charge) => charge.state === 'contested')
     .map((charge) => ({ charge, amount: charge.attempts.find((attempt) => attempt.state === 'contested')?.amount ?? charge.amount }))
+}
+
+/**
+ * chargeEventText words one thing done to a Cobrança, as the design document
+ * does: "{quem} criou uma cobrança de {valor}", "{quem} cancelou a cobrança de
+ * {valor}", "O sistema cancelou a cobrança de {valor} (o pedido mudou)" (no
+ * author) and "{quem} pediu a devolução de {valor}". The API sends a name that
+ * is empty for a person who left the team; the line then says "Alguém da
+ * equipe" (not in the design document).
+ */
+export function chargeEventText(event: ChargeEvent): string {
+  const amount = formatMoney(event.amount.cents, event.amount.currency)
+  const system = event.by === null
+  const who = event.by === null ? 'O sistema' : event.by.name === '' ? 'Alguém da equipe' : event.by.name
+  switch (event.kind) {
+    case 'created':
+      return `${who} criou uma cobrança de ${amount}`
+    case 'cancelled':
+      return system ? `${who} cancelou a cobrança de ${amount} (o pedido mudou)` : `${who} cancelou a cobrança de ${amount}`
+    case 'refund_requested':
+      return `${who} pediu a devolução de ${amount}`
+  }
 }

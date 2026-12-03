@@ -8,7 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, openApp } from '../../testing/app'
 import { authSession, problem } from '../../testing/fixtures'
 import { brl, encomendaMontagem, orderAsAdmin, orderAsOwner } from '../../testing/orders'
-import { accountIn, attempt, charge } from '../../testing/payments'
+import { attempt, charge } from '../../testing/payments'
 import { waitFor } from '../../testing/waits'
 import { newOrderState, type OrderState, serveOrder } from './testkit'
 
@@ -54,13 +54,16 @@ interface Served {
   posts: { path: string; body: unknown; key: string | null }[]
 }
 
-/** serveCharges answers the Cobranças and the owner's account; a null list leaves the server with Asaas off (404). */
-function serveCharges(list: OrderCharge[] | null, account = accountIn('approved')): Served {
+/**
+ * serveCharges answers the Cobranças list with whether the account is approved
+ * and the online minimum (the list carries both for every role, so the screen
+ * never reads the owner's account); a null list leaves the server with Asaas off (404).
+ */
+function serveCharges(list: OrderCharge[] | null, gate: { approved?: boolean; minimum?: ReturnType<typeof brl> } = {}): Served {
   const served: Served = { charges: list ?? [], posts: [] }
   if (list === null) return served
   server.use(
-    http.get('*/api/v1/admin/orders/:id/charges', () => HttpResponse.json({ items: served.charges })),
-    http.get('*/api/v1/admin/payments/account', () => HttpResponse.json(account)),
+    http.get('*/api/v1/admin/orders/:id/charges', () => HttpResponse.json({ items: served.charges, approved: gate.approved ?? true, minimum: gate.minimum ?? brl(500) })),
     http.post('*/api/v1/admin/orders/:id/charges', async ({ request }) => {
       served.posts.push({ path: 'create', body: await request.json(), key: request.headers.get('Idempotency-Key') })
       return HttpResponse.json(charge({ id: chargeId }), { status: 201 })
@@ -68,6 +71,10 @@ function serveCharges(list: OrderCharge[] | null, account = accountIn('approved'
     http.post('*/api/v1/admin/orders/:id/charges/:chargeId/cancel', async ({ request }) => {
       served.posts.push({ path: 'cancel', body: await request.json(), key: null })
       return HttpResponse.json(charge({ state: 'cancelled' }))
+    }),
+    http.post('*/api/v1/admin/orders/:id/charges/:chargeId/tracking-link', ({ params }) => {
+      served.posts.push({ path: `link:${String(params.chargeId)}`, body: null, key: null })
+      return HttpResponse.json({ trackingUrl: 'https://altarpm.encomendo.com.br/p/novo', whatsappUrl: 'https://wa.me/5592991234567?text=cobranca' })
     }),
     http.post('*/api/v1/admin/orders/:id/charges/:chargeId/refund', async ({ request }) => {
       served.posts.push({ path: 'refund', body: await request.json(), key: request.headers.get('Idempotency-Key') })
@@ -139,11 +146,25 @@ describe('"Cobrar pelo Asaas"', () => {
     expect(wrapper.text()).not.toContain('Cobrar pelo Asaas')
   })
 
-  it('is not offered to the Dono while the account is not approved', async () => {
-    serveCharges([], accountIn('under_review'))
-    const { wrapper } = await openOrder(asAdmin())
+  it.each(['owner', 'admin', 'staff'] as const)('is not offered to the %s while the account is not approved, which the list says', async (role) => {
+    serveCharges([], { approved: false })
+    const { wrapper } = await openOrder(asAdmin(), role)
 
     expect(wrapper.text()).not.toContain('Cobrar pelo Asaas')
+  })
+
+  it('never reads the owner\'s account: the list carries what the gate needs', async () => {
+    serveCharges([])
+    let read = false
+    server.use(
+      http.get('*/api/v1/admin/payments/account', () => {
+        read = true
+        return HttpResponse.json({})
+      }),
+    )
+    await openOrder(asOwner())
+
+    expect(read).toBe(false)
   })
 
   it('offers the sinal still owed and the saldo, with the amounts of the order, and the 3-day hint', async () => {
@@ -187,7 +208,7 @@ describe('"Cobrar pelo Asaas"', () => {
     expect(button(wrapper.get('[role=dialog]'), 'Enviar pelo WhatsApp').exists()).toBe(true)
   })
 
-  it('sends the tracking link the way "Enviar link de acompanhamento" does, and closes', async () => {
+  it('asks the Cobrança\'s own link route, opens the wa.me message it answers, and closes', async () => {
     const served = serveCharges([])
     const state = asAdmin()
     const { wrapper } = await openOrder(state)
@@ -198,10 +219,25 @@ describe('"Cobrar pelo Asaas"', () => {
     await button(wrapper.get('[role=dialog]'), 'Enviar pelo WhatsApp').trigger('click')
     await waitFor(() => expect(wrapper.find('[role=dialog]').exists()).toBe(false))
 
-    expect(state.calls.tracking).toHaveLength(1)
-    expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=link', '_blank', 'noopener')
-    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
-    expect(served.posts.map((post) => post.path)).toEqual(['create'])
+    expect(served.posts.map((post) => post.path)).toEqual(['create', `link:${chargeId}`])
+    expect(state.calls.tracking ?? []).toHaveLength(0)
+    expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=cobranca', '_blank', 'noopener')
+    expect(wrapper.get('.notice [role=status]').text()).toBe('Link de acompanhamento criado.')
+  })
+
+  it('keeps the dialog open with the refusal when the Cobrança is no longer open', async () => {
+    serveCharges([])
+    server.use(http.post('*/api/v1/admin/orders/:id/charges/:chargeId/tracking-link', () => problem(409, 'charge_not_open', 'Cobrança')))
+    const { wrapper } = await openOrder(asAdmin())
+    await button(section(wrapper), 'Cobrar pelo Asaas').trigger('click')
+    await wrapper.get('[role=dialog] form').trigger('submit')
+    await waitFor(() => expect(wrapper.find('[role=dialog] [role=status]').exists()).toBe(true))
+
+    await button(wrapper.get('[role=dialog]'), 'Enviar pelo WhatsApp').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[role=dialog] [role=alert]').text()).toBe('Esta cobrança já não está aberta. Recarregue para ver a situação.')
+    expect(window.open).not.toHaveBeenCalled()
   })
 
   it('keeps its key on a retry of the same cobrança, and makes a new one for the next', async () => {
@@ -247,9 +283,9 @@ describe('"Cobrar pelo Asaas"', () => {
     expect(wrapper.find('[role=dialog] form').exists()).toBe(true)
   })
 
-  it('disables "Criar cobrança" with the reason when the amount is below the minimum the Dono knows', async () => {
-    serveCharges([], accountIn('approved', { minimum: brl(500) }))
-    const { wrapper } = await openOrder(asAdmin('aguardando_sinal', { depositOwed: brl(300), balanceDue: brl(129990) }))
+  it.each(['owner', 'admin', 'staff'] as const)('disables "Criar cobrança" with the reason for the %s when the amount is below the minimum the list carries', async (role) => {
+    serveCharges([], { minimum: brl(500) })
+    const { wrapper } = await openOrder(asAdmin('aguardando_sinal', { depositOwed: brl(300), balanceDue: brl(129990) }), role)
     await button(section(wrapper), 'Cobrar pelo Asaas').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
 
@@ -286,7 +322,7 @@ describe('the list of Cobranças', () => {
     const { wrapper } = await openOrder(asAdmin('confirmado'))
 
     const table = section(wrapper).get('table')
-    expect(table.findAll('th').map((th) => th.text())).toEqual(['Criada em', 'O quê', 'Valor', 'Situação', 'Ações'])
+    expect(table.findAll('th').map((th) => th.text())).toEqual(['Criada em', 'O quê', 'Valor', 'Situação', 'O que foi feito', 'Ações'])
     const rows = table.findAll('tbody tr')
     expect(plain(rows[0]?.text() ?? '')).toContain('02/12/2026')
     expect(plain(rows[0]?.text() ?? '')).toContain('Sinal')
@@ -322,6 +358,30 @@ describe('the list of Cobranças', () => {
     expect(viewer.wrapper.findAll('button').map((b) => b.text())).not.toContain('Cancelar cobrança')
   })
 
+  it('offers "Enviar pelo WhatsApp" on an open one, and opens the message the API makes for that Cobrança', async () => {
+    const served = serveCharges([charge({ id: chargeId, state: 'open' })])
+    const state = asAdmin('confirmado')
+    const { wrapper } = await openOrder(state, 'staff')
+
+    await button(section(wrapper), 'Enviar pelo WhatsApp').trigger('click')
+    await waitFor(() => expect(window.open).toHaveBeenCalled())
+
+    expect(served.posts.map((post) => post.path)).toEqual([`link:${chargeId}`])
+    expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567?text=cobranca', '_blank', 'noopener')
+    expect(wrapper.get('.notice [role=status]').text()).toBe('Link de acompanhamento criado.')
+  })
+
+  it('offers it on an open one only, and not to the Visualizador', async () => {
+    serveCharges([charge({ id: 'c1', state: 'open' }), charge({ id: 'c2', state: 'paid' })])
+    const writer = await openOrder(asAdmin('confirmado'), 'staff')
+    expect(writer.wrapper.findAll('button').filter((b) => b.text() === 'Enviar pelo WhatsApp')).toHaveLength(1)
+    writer.wrapper.unmount()
+
+    serveCharges([charge({ id: 'c1', state: 'open' })])
+    const viewer = await openOrder(asAdmin('confirmado'), 'viewer')
+    expect(viewer.wrapper.findAll('button').map((b) => b.text())).not.toContain('Enviar pelo WhatsApp')
+  })
+
   it('says "Expirada" and offers "Criar outra cobrança", which opens the same dialog', async () => {
     serveCharges([charge({ state: 'expired' })])
     const { wrapper } = await openOrder(asAdmin('confirmado'))
@@ -330,6 +390,52 @@ describe('the list of Cobranças', () => {
     await button(section(wrapper), 'Criar outra cobrança').trigger('click')
 
     expect(wrapper.get('[role=dialog] h2').text()).toBe('Cobrar pelo Asaas')
+  })
+})
+
+describe('what was done to a Cobrança', () => {
+  const ana = { id: recordedBy.id, name: 'Ana' }
+  const at = '2026-12-02T15:00:00Z'
+  const eventsOf = (wrapper: VueWrapper) => section(wrapper).findAll('ul.events li').map((li) => plain(li.text()))
+
+  it('lists the lines of the design document: made, cancelled by a person, cancelled by the system, a refund asked', async () => {
+    serveCharges([
+      charge({ id: 'c1', state: 'cancelled', events: [{ kind: 'created', at, by: ana, amount: brl(30000) }, { kind: 'cancelled', at, by: ana, amount: brl(30000) }] }),
+      charge({ id: 'c2', state: 'cancelled', events: [{ kind: 'created', at, by: ana, amount: brl(70000) }, { kind: 'cancelled', at, by: null, amount: brl(70000) }] }),
+      charge({ id: 'c3', state: 'paid', events: [{ kind: 'created', at, by: ana, amount: brl(5000) }, { kind: 'refund_requested', at, by: ana, amount: brl(2000) }] }),
+    ])
+    const { wrapper } = await openOrder(asAdmin('confirmado'))
+
+    expect(eventsOf(wrapper)).toEqual([
+      'Ana criou uma cobrança de R$ 300,00',
+      'Ana cancelou a cobrança de R$ 300,00',
+      'Ana criou uma cobrança de R$ 700,00',
+      'O sistema cancelou a cobrança de R$ 700,00 (o pedido mudou)',
+      'Ana criou uma cobrança de R$ 50,00',
+      'Ana pediu a devolução de R$ 20,00',
+    ])
+  })
+
+  it('says "Alguém da equipe" for a person who left the team, whose name the API sends empty', async () => {
+    serveCharges([charge({ events: [{ kind: 'created', at, by: { id: recordedBy.id, name: '' }, amount: brl(30000) }] })])
+    const { wrapper } = await openOrder(asAdmin('confirmado'))
+
+    expect(eventsOf(wrapper)).toEqual(['Alguém da equipe criou uma cobrança de R$ 300,00'])
+  })
+
+  it('shows no lines for a Cobrança the client made, which has no event', async () => {
+    serveCharges([charge({ origin: 'store_page', createdBy: null, events: [] })])
+    const { wrapper } = await openOrder(asAdmin('confirmado'))
+
+    expect(eventsOf(wrapper)).toEqual([])
+  })
+
+  it('labels the column and every cell for the phone cards', async () => {
+    serveCharges([charge({ events: [{ kind: 'created', at, by: ana, amount: brl(30000) }] })])
+    const { wrapper } = await openOrder(asAdmin('confirmado'))
+
+    expect(section(wrapper).findAll('th').map((th) => th.text())).toContain('O que foi feito')
+    expect(section(wrapper).get('td[data-label="O que foi feito"]').text()).toContain('Ana criou uma cobrança')
   })
 })
 
@@ -499,7 +605,7 @@ describe('"Devolver pelo Asaas"', () => {
   })
 
   it('fixes the amount for a card in installments, with "só devolução total", and sends none', async () => {
-    const { dialog, served } = await openRefund(state(), [paid({}, { method: 'card', installments: 3 })])
+    const { dialog, served } = await openRefund(state(), [paid({}, { method: 'card', installments: 3, refundWholeOnly: true })])
 
     expect(value(dialog)).toBe('300,00')
     expect(field(dialog, 'Valor').attributes('disabled')).toBeDefined()
@@ -509,6 +615,31 @@ describe('"Devolver pelo Asaas"', () => {
     await flushPromises()
 
     expect(served.posts[0]?.body).toEqual({ attemptId })
+  })
+
+  it('takes the most that can go back from the attempt, not from the payment', async () => {
+    const { dialog, served } = await openRefund(state(), [paid({}, { refundable: brl(12000), refunded: brl(18000), state: 'partially_refunded' })])
+
+    expect(value(dialog)).toBe('120,00')
+    expect(plain(dialog.text())).toContain('Até R$ 120,00.')
+    await field(dialog, 'Valor').setValue('120,01')
+    await dialog.get('form').trigger('submit')
+    expect(plain(dialog.text())).toContain('O valor passa do que pode ser devolvido (R$ 120,00).')
+    expect(served.posts).toEqual([])
+  })
+
+  it('fixes the amount at what the attempt says can go back when the API says whole only, whatever the card', async () => {
+    const { dialog } = await openRefund(state(), [paid({}, { method: 'pix', refundWholeOnly: true, refundable: brl(25000) })])
+
+    expect(value(dialog)).toBe('250,00')
+    expect(field(dialog, 'Valor').attributes('disabled')).toBeDefined()
+    expect(dialog.text()).toContain('Cartão parcelado: só devolução total.')
+  })
+
+  it('lets the amount change for a card in installments the API does not mark whole only', async () => {
+    const { dialog } = await openRefund(state(), [paid({}, { method: 'card', installments: 3, refundWholeOnly: false })])
+
+    expect(field(dialog, 'Valor').attributes('disabled')).toBeUndefined()
   })
 
   it('shows the server\'s sentence for an amount it refuses', async () => {
@@ -543,7 +674,7 @@ describe('"Devolver pelo Asaas"', () => {
 })
 
 describe('the notices "A devolver" and "Contestada"', () => {
-  const toRefundCharge = charge({ id: chargeId, state: 'to_refund', needsRefund: true, attempts: [attempt({ id: attemptId, state: 'to_refund', paymentId: null, amount: brl(5000) })] })
+  const toRefundCharge = charge({ id: chargeId, state: 'to_refund', needsRefund: true, attempts: [attempt({ id: attemptId, state: 'to_refund', paymentId: null, amount: brl(5000), refundable: brl(5000), refundWholeOnly: true })] })
 
   it('says "A devolver" with the amount, and the Dono gives it back from there', async () => {
     const served = serveCharges([toRefundCharge])
@@ -601,17 +732,17 @@ describe('cancelling an order with online payments', () => {
 describe('the history', () => {
   const at = '2026-12-02T15:00:00Z'
   const entries: HistoryEntry[] = [
-    // The generated HistoryKind does not list the milestone 10 kinds yet; the API sends them.
-    { kind: 'released_no_deposit', at, by: null } as unknown as HistoryEntry,
-    { kind: 'payment', at, by: null, paymentId, paymentKind: 'deposit', paymentMethod: 'pix', amount: brl(30000) },
-    { kind: 'payment', at, by: null, paymentId: secondPaymentId, paymentKind: 'balance', paymentMethod: 'cartao_credito', amount: brl(70000) },
-    { kind: 'payment', at, by: { id: recordedBy.id, name: 'Ana' }, paymentId: '0190f3c4-5e1a-7b2c-8d3e-000000005003', paymentKind: 'deposit', paymentMethod: 'pix', amount: brl(1000) },
-    { kind: 'payment_voided', at, by: null, amount: brl(30000), reason: 'Devolvido pelo Asaas' },
-    { kind: 'payment_refunded', at, by: null, amount: brl(5000) } as unknown as HistoryEntry,
+    { kind: 'released_no_deposit', at, by: null },
+    { kind: 'payment', at, by: null, online: true, paymentId, paymentKind: 'deposit', paymentMethod: 'pix', amount: brl(30000) },
+    { kind: 'payment', at, by: null, online: true, installments: 3, paymentId: secondPaymentId, paymentKind: 'balance', paymentMethod: 'cartao_credito', amount: brl(70000) },
+    { kind: 'payment', at, by: { id: recordedBy.id, name: 'Ana' }, online: false, paymentId: '0190f3c4-5e1a-7b2c-8d3e-000000005003', paymentKind: 'deposit', paymentMethod: 'pix', amount: brl(1000) },
+    { kind: 'payment_voided', at, by: null, online: true, amount: brl(30000), reason: 'Devolvido pelo Asaas' },
+    { kind: 'payment_refunded', at, by: null, online: true, amount: brl(5000) },
   ]
 
-  it('words the new entries, with "Asaas" and the installments of the payments Asaas made', async () => {
-    serveCharges([paid(), paid({ id: 'c2' }, { id: 'a2', method: 'card', installments: 3, paymentId: secondPaymentId })])
+  it('words the new entries from the entries themselves, with "Asaas" and the installments, and reads no Cobrança for it', async () => {
+    // No Cobranças at all (Asaas off for the list): the entries alone say where a payment came from.
+    serveCharges(null)
     const state = asOwner('confirmado')
     state.history = entries
     const { wrapper } = await openOrder(state)
