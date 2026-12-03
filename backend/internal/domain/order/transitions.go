@@ -69,9 +69,11 @@ func (o *Order) moveOnFromDeposit(now time.Time) {
 	o.addHistory(HistoryEntry{Kind: HistoryStatus, At: now, From: from, To: next})
 }
 
-// hasDeposit reports whether deposit payments reach the deposit due, and
+// hasDeposit reports whether deposit payments reached the deposit due, and
 // the deposit due is above zero (a 0% deposit releases nothing by itself).
-func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.DepositPaid() }
+// A refund leaves it true: the owner's release can't re-arm the dates
+// either (depositReached; ADR 0039 section 7).
+func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.depositReached() }
 
 // Advance moves the order to status to of its own workflow, on behalf of
 // by. The move must be one workflow.CanMove allows, and the guard of every

@@ -394,3 +394,118 @@ func TestChange_DueChanged(t *testing.T) {
 		})
 	}
 }
+
+// releasedOnline is a waiting order whose R$ 500,00 sinal was paid online
+// on 2026-12-02, with its promise.
+func releasedOnline(t *testing.T) (*order.Order, order.OnlinePaymentSpec, shared.CivilDate) {
+	t.Helper()
+	o := waitingOrder(t, testkit.PresetEncomendaMontagem)
+	s := online(t, o, order.PaymentDeposit, 50_000)
+	if confirmed, err := o.RecordOnlinePayment(s); err != nil || !confirmed {
+		t.Fatalf("sinal: confirmed %v err %v", confirmed, err)
+	}
+	return o, s, o.Promise()
+}
+
+// wantStillReleased fails t unless the order kept its 2026-12-02 release
+// and promise.
+func wantStillReleased(t *testing.T, o *order.Order, promise shared.CivilDate) {
+	t.Helper()
+	if got, _ := o.ReleaseDate(); got != date(t, "2026-12-02") || o.Promise() != promise {
+		t.Errorf("release %s promise %s, want 2026-12-02 and %s: a refund re-armed the release", got, o.Promise(), promise)
+	}
+}
+
+func TestRefund_NeverReArmsTheRelease(t *testing.T) {
+	t.Parallel()
+
+	// ADR 0039 section 7, decided during the build: money that went back
+	// through the provider never makes a later sinal release the order
+	// again, nor confirm the deposit a second time.
+	t.Run("partial refund, then a top-up", func(t *testing.T) {
+		t.Parallel()
+		o, s, promise := releasedOnline(t)
+		if _, err := o.RefundPayment(order.RefundSpec{Payment: s.ID, Amount: brl(t, 1_000), By: system(t, o), At: day1}); err != nil {
+			t.Fatal(err)
+		}
+		top := online(t, o, order.PaymentDeposit, 1_000)
+		top.Today = date(t, "2026-12-20")
+		if confirmed, err := o.RecordOnlinePayment(top); err != nil || confirmed {
+			t.Errorf("top-up: confirmed %v err %v, want recorded and not confirmed again", confirmed, err)
+		}
+		wantStillReleased(t, o, promise)
+		if !o.DepositPaid() {
+			t.Error("the topped-up sinal does not count as paid")
+		}
+	})
+	t.Run("full refund, then a new online sinal", func(t *testing.T) {
+		t.Parallel()
+		o, s, promise := releasedOnline(t)
+		if _, err := o.RefundPayment(order.RefundSpec{Payment: s.ID, Amount: brl(t, 50_000), By: system(t, o), At: day1}); err != nil {
+			t.Fatal(err)
+		}
+		again := online(t, o, order.PaymentDeposit, 50_000)
+		again.Today = date(t, "2026-12-20")
+		if confirmed, err := o.RecordOnlinePayment(again); err != nil || confirmed {
+			t.Errorf("new sinal: confirmed %v err %v, want recorded and not confirmed again", confirmed, err)
+		}
+		wantStillReleased(t, o, promise)
+	})
+	t.Run("hand void, then a new payment still re-releases (ADR 0030)", func(t *testing.T) {
+		t.Parallel()
+		o := waitingOrder(t, testkit.PresetEncomendaMontagem)
+		if _, err := pay(t, o, order.PaymentDeposit, 50_000, "2026-12-02"); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.VoidPayment(o.Payments()[0].ID(), "Pix devolvido", owner(t, o), day1); err != nil {
+			t.Fatal(err)
+		}
+		confirmed, err := pay(t, o, order.PaymentDeposit, 50_000, "2026-12-20")
+		if err != nil || !confirmed {
+			t.Fatalf("new sinal: confirmed %v err %v", confirmed, err)
+		}
+		if got, _ := o.ReleaseDate(); got != date(t, "2026-12-20") {
+			t.Errorf("release = %s, want the day it was paid again", got)
+		}
+	})
+}
+
+func TestRelease_RefusedAfterARefund(t *testing.T) {
+	t.Parallel()
+
+	// A list that goes straight to ready keeps the paid order waiting (a
+	// guard fails), so the owner could try to release it after the sinal
+	// went back: the refund does not re-arm the release.
+	spec := testkit.NewOrder().Spec(t)
+	spec.Workflow = directToReady(t)
+	o, err := order.New(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o = restoreAt(t, o, "awaiting_deposit", nil)
+	s := online(t, o, order.PaymentDeposit, 50_000)
+	if _, err := o.RecordOnlinePayment(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.RefundPayment(order.RefundSpec{Payment: s.ID, Amount: brl(t, 50_000), By: system(t, o), At: day1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Release(owner(t, o), date(t, "2026-12-10"), day1); !errors.Is(err, order.ErrAlreadyReleased) {
+		t.Errorf("owner's release after a refund: %v, want ErrAlreadyReleased", err)
+	}
+}
+
+// directToReady is a list that goes from the sinal straight to ready.
+func directToReady(t *testing.T) workflow.Workflow {
+	t.Helper()
+	wf, err := workflow.New(shared.WorkflowID(testkit.NextID()), 1, "direto_pronto", "Direto para pronto", []workflow.Status{
+		{Key: "draft", Label: "Rascunho", ClientLabel: "Pedido recebido", Phase: workflow.PhaseDraft},
+		{Key: "awaiting_deposit", Label: "Aguardando sinal", ClientLabel: "Aguardando o sinal", Phase: workflow.PhaseAwaitingDeposit},
+		{Key: "ready", Label: "Pronto", ClientLabel: "Pronto", Phase: workflow.PhaseReady},
+		{Key: "delivered", Label: "Entregue", ClientLabel: "Entregue", Phase: workflow.PhaseHandedOver},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wf
+}
