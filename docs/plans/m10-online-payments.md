@@ -87,7 +87,7 @@ The client then picks a way to pay.
 **"Pagar com cartão":**
 1. The client picks the number of installments on Encomendo's page, from 1x to 12x. Each line shows the installment and the total, computed by the backend from the store's setting:
    - "3x de R$ 100,00 sem juros" when the store pays;
-   - "3x de R$ 103,62 (total R$ 310,86)" when the client pays.
+   - "3x de R$ 100,52 (total R$ 301,56)" when the client pays.
 2. Encomendo creates a card charge with that number of installments and sends the client to Asaas's invoice page. The card is typed there.
 3. Asaas returns the client to the tracking page.
 

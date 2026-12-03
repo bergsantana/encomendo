@@ -109,7 +109,7 @@ Two facts shaped the design:
 - **Card:**
   1. The client picks 1x to 12x on Encomendo's page. Each line comes from the backend, by the store's setting:
      - "3x de R$ 100,00 sem juros" when the store pays;
-     - "3x de R$ 103,62 (total R$ 310,86)" when the client pays.
+     - "3x de R$ 100,52 (total R$ 301,56)" when the client pays.
   2. Encomendo creates a card charge with that number of installments and sends the client to Asaas's `invoiceUrl`.
   3. Asaas returns the client to the tracking page.
 - **A staff charge ("Cobrança") is paid on Encomendo's own tracking page**, not on an Asaas page. Staff send the order's tracking link with a `wa.me` message (rule 8), and the tracking page shows the requested amount with the same Pix and card choices as the store page. Asaas's payment links carry no split, and its hosted checkout can't add the card cost when the client pays it, so neither can take the Taxa do Encomendo under both installment settings (section 14).
