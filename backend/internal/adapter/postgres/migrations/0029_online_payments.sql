@@ -930,6 +930,28 @@ CREATE FUNCTION store_takes_online(p_tenant uuid) RETURNS boolean
 $$;
 -- +goose StatementEnd
 
+-- The RLS helpers of the store page's events (store_own_events, below):
+-- whether an attempt of that Cobrança with that Asaas payment, or a payment
+-- account, is the current store's. False outside a store page scope. They run as
+-- encomendo_store_fn, which reads those columns of its own store only.
+-- +goose StatementBegin
+CREATE FUNCTION store_attempt_is(p_charge uuid, p_attempt uuid, p_provider_payment text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+    SELECT current_is_store() AND EXISTS (SELECT 1 FROM charge_attempts a
+        WHERE a.tenant_id = current_tenant_id() AND a.charge_id = p_charge AND a.id = p_attempt
+          AND a.provider_payment_id = p_provider_payment)
+$$;
+CREATE FUNCTION store_account_is(p_account uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+    SELECT current_is_store() AND EXISTS (SELECT 1 FROM payment_accounts a
+        WHERE a.tenant_id = current_tenant_id() AND a.id = p_account)
+$$;
+-- +goose StatementEnd
+
 -- Grants first: once encomendo_store_fn and encomendo_webhook_fn own them,
 -- encomendo_owner, which inherits neither, can no longer grant on them
 -- (0021). The two helpers and the trigger function are run only by their
@@ -938,8 +960,10 @@ REVOKE ALL ON FUNCTION asaas_webhook_account(text), asaas_webhook_event(text, te
     order_amount_open(uuid, uuid), store_order_payable(text), store_payment_settings(), store_payment_key(text),
     store_order_charges(text), store_open_charge(text, uuid, text, bigint),
     store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text, text, text),
-    store_order_deposit_check(), store_takes_online(uuid)
+    store_order_deposit_check(), store_takes_online(uuid), store_attempt_is(uuid, uuid, text), store_account_is(uuid)
     FROM PUBLIC;
+-- A policy's functions run as whoever writes the row: the API's role.
+GRANT EXECUTE ON FUNCTION store_attempt_is(uuid, uuid, text), store_account_is(uuid) TO encomendo_app;
 -- A view's function is checked against whoever reads the view, so the API's
 -- role holds it too; it answers only in a client's or the store page's scope.
 GRANT EXECUTE ON FUNCTION store_takes_online(uuid) TO encomendo_store_fn, encomendo_app;
@@ -969,6 +993,8 @@ ALTER FUNCTION store_open_charge(text, uuid, text, bigint) OWNER TO encomendo_st
 ALTER FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_order_deposit_check() OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_attempt_is(uuid, uuid, text) OWNER TO encomendo_store_fn;
+ALTER FUNCTION store_account_is(uuid) OWNER TO encomendo_store_fn;
 SET LOCAL ROLE encomendo_store_fn;
 -- What was paid, by kind: voided payments do not count, and a payment
 -- counts less what was refunded of it (ADR 0039, section 7).
@@ -1022,7 +1048,33 @@ CREATE POLICY tenant_insert ON orders FOR INSERT
                 AND (orders.deposit_percent = 0 OR (s.asks_deposit AND s.deposit_percent = orders.deposit_percent)))
             AND number = (SELECT c.last_number FROM order_counters c WHERE c.tenant_id = orders.tenant_id))));
 
+-- The store page publishes, besides the creation of its own new order (0021),
+-- the events milestone 10 gave it, each of its own store, and no other, so
+-- it can forge none for the worker to act on (ADR 0039, decided during the
+-- build, step 10.11): the release of the new order it placed with no sinal
+-- (order.placed_without_deposit, which the worker runs), a payment its check
+-- saw at Asaas for one of its attempts (charge.payment_seen; the worker reads
+-- the payment back from Asaas before it records anything), and a key Asaas
+-- refused during one of its calls (charge.key_rejected, for its own account).
+-- CASE, not OR: a cast runs only for the event it belongs to.
+DROP POLICY store_order_created ON outbox_events;
+CREATE POLICY store_own_events ON outbox_events AS RESTRICTIVE FOR INSERT TO encomendo_app
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE CASE name
+            WHEN 'order.created' THEN store_order_is_new((payload ->> 'order')::uuid)
+                OR store_order_claimed_now((payload ->> 'order')::uuid)
+            WHEN 'order.placed_without_deposit' THEN store_order_is_new((payload ->> 'order')::uuid)
+            WHEN 'charge.payment_seen' THEN store_attempt_is((payload ->> 'charge')::uuid, (payload ->> 'attempt')::uuid,
+                payload ->> 'providerPayment')
+            WHEN 'charge.key_rejected' THEN store_account_is((payload ->> 'account')::uuid)
+            ELSE false END END);
+
 -- +goose Down
+DROP POLICY store_own_events ON outbox_events;
+CREATE POLICY store_order_created ON outbox_events AS RESTRICTIVE FOR INSERT TO encomendo_app
+    WITH CHECK (CASE WHEN NOT current_is_store() THEN true
+        ELSE name = 'order.created' AND (store_order_is_new((payload ->> 'order')::uuid)
+            OR store_order_claimed_now((payload ->> 'order')::uuid)) END);
 DROP POLICY tenant_insert ON orders;
 CREATE POLICY tenant_insert ON orders FOR INSERT
     WITH CHECK (tenant_id = current_tenant_id() AND (current_user_id() IS NOT NULL
@@ -1074,6 +1126,8 @@ WHERE (current_is_store() AND o.tenant_id = current_tenant_id())
    OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
        AND o.client_account_id = current_client_account_id());
 GRANT SELECT ON client_orders TO encomendo_app;
+DROP FUNCTION store_account_is(uuid);
+DROP FUNCTION store_attempt_is(uuid, uuid, text);
 DROP FUNCTION store_order_deposit_check();
 DROP FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text);

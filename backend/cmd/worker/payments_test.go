@@ -116,10 +116,6 @@ func (r *recorder) CancelOpenCharges(ctx context.Context, tenant shared.TenantID
 	return 1, r.record(ctx, "cancel", tenant, id.String())
 }
 
-func (r *recorder) MarkKeyRejected(ctx context.Context, tenant shared.TenantID) error {
-	return r.record(ctx, "key", tenant, "")
-}
-
 func (r *recorder) Process(ctx context.Context, tenant shared.TenantID) (appcharge.InboxRun, error) {
 	return r.run, r.record(ctx, "inbox", tenant, "")
 }
@@ -391,7 +387,7 @@ func TestHandlers_EachCallsItsUseCaseForTheScopesStore(t *testing.T) {
 		"order.cancelled":              {`{"order":"` + id.String() + `"}`, "cancel", id.String()},
 		"order.placed_without_deposit": {`{"order":"` + id.String() + `"}`, "release", id.String()},
 		"charge.payment_seen":          {`{"charge":"x","attempt":"y","providerPayment":"pay_9"}`, "apply", "pay_9"},
-		"charge.key_rejected":          {`{"account":"z"}`, "key", ""},
+		"charge.key_rejected":          {`{"account":"z"}`, "refresh", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -428,23 +424,48 @@ func TestHandlers_BadPayloadsAreErrors(t *testing.T) {
 	}
 }
 
-// accountless is a recorder whose store has no account to mark.
-type accountless struct{ *recorder }
-
-func (accountless) MarkKeyRejected(context.Context, shared.TenantID) error {
-	return appcharge.ErrAccountNotFound
+// refreshing is a recorder whose RefreshStore answers err, as the charge
+// service does after it asked Asaas with the store's key.
+type refreshing struct {
+	*recorder
+	err error
 }
 
-func TestHandlers_KeyRejectedWithoutAnAccountIsDone(t *testing.T) {
-	t.Parallel()
-	h := handlers(&notifier{}, newReleaser(), accountless{newRecorder()})["charge.key_rejected"]
-	if err := h(inSystem(t, storeA), []byte(`{}`)); err != nil {
-		t.Errorf("a store without an account: %v", err)
+func (r refreshing) RefreshStore(ctx context.Context, tenant shared.TenantID) error {
+	if err := r.record(ctx, "refresh", tenant, ""); err != nil {
+		return err
 	}
-	r := newRecorder()
-	r.fail[storeA.String()] = true
-	if err := handlers(&notifier{}, newReleaser(), r)["charge.key_rejected"](inSystem(t, storeA), []byte(`{}`)); err == nil {
-		t.Error("a failing mark was no error, so the relay would not retry it")
+	return r.err
+}
+
+// TestHandlers_KeyRejectedAsksAsaasFirst: a key Asaas refused during a store
+// page call is only a report, since one 403 there (a permission of one
+// endpoint, an edge refusing a request) is no proof the key is gone. The
+// handler reads the account back from Asaas (RefreshStore), which marks it
+// rejected only when Asaas refuses the key again, and records the state
+// Asaas gives otherwise. Security review of step 10.11.
+func TestHandlers_KeyRejectedAsksAsaasFirst(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		err  error
+		done bool
+	}{
+		"Asaas still takes the key":               {nil, true},
+		"Asaas refuses it: the account is marked": {fmt.Errorf("read the account state: %w", appcharge.ErrProviderUnauthorized), true},
+		"the store has no account left":           {appcharge.ErrAccountNotFound, true},
+		"Asaas is down: the relay tries again":    {fmt.Errorf("read the account state: %w", appcharge.ErrProviderUnavailable), false},
+	} {
+		r := refreshing{newRecorder(), c.err}
+		err := handlers(&notifier{}, newReleaser(), r)["charge.key_rejected"](inSystem(t, storeA), []byte(`{"account":"z"}`))
+		if (err == nil) != c.done {
+			t.Errorf("%s: err = %v, want done %v", name, err, c.done)
+		}
+		if got := r.seen("refresh"); len(got) != 1 || got[0].tenant != storeA {
+			t.Errorf("%s: refresh calls = %+v, want one for the scope's store", name, got)
+		}
+		if got := r.seen("key"); len(got) != 0 {
+			t.Errorf("%s: the account was marked without asking Asaas: %+v", name, got)
+		}
 	}
 }
 

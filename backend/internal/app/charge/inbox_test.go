@@ -46,10 +46,6 @@ func (s *systemCalls) CancelOpenCharges(context.Context, shared.TenantID, shared
 	return 0, errors.New("not the inbox's")
 }
 
-func (s *systemCalls) MarkKeyRejected(context.Context, shared.TenantID) error {
-	return errors.New("not the inbox's")
-}
-
 func (s *systemCalls) Unsettled(context.Context, shared.TenantID, time.Time, int) ([]string, error) {
 	return nil, errors.New("not the inbox's")
 }

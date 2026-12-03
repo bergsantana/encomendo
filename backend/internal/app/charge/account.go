@@ -264,8 +264,9 @@ func (s *Service) accountView(a *charge.Account) AccountView {
 // key ("Atualizar situação"), for the owner. Using the key also keeps it
 // alive, which Asaas disables after 3 months unused. An account whose key
 // Asaas no longer accepts is marked rejected with that reason and the call
-// returns an error matching ErrProviderUnauthorized, once: nothing retries
-// it.
+// returns an error matching ErrProviderUnauthorized. The worker's daily
+// round reads the account again, and a key Asaas accepts again brings it
+// back to the state Asaas gives.
 func (s *Service) RefreshAccount(ctx context.Context) (AccountView, error) {
 	by, err := authz.Require(ctx, identity.PermPaymentAccount)
 	if err != nil {
@@ -332,19 +333,11 @@ func (s *Service) keyFailure(ctx context.Context, tenant shared.TenantID, doing 
 	return providerError(doing, MsgAsaasUnavailable, err)
 }
 
-// MarkKeyRejected is the worker's answer to a KeyRejected event the store
-// page published: it marks the store's account as no longer accepted by
-// Asaas (see markKeyRejected). It needs the system principal of the store.
-func (s *Service) MarkKeyRejected(ctx context.Context, tenant shared.TenantID) error {
-	if err := s.requireSystem(ctx, tenant); err != nil {
-		return err
-	}
-	return s.markKeyRejected(ctx, tenant)
-}
-
 // markKeyRejected makes the account's state rejected with a reason, so it
-// stops charging, and nothing retries the key. The owner's calls and the
-// worker run it, in a staff or system scope.
+// stops charging. The owner's calls and the worker's reads (RefreshStore,
+// which the charge.key_rejected event also runs) mark it only when Asaas
+// itself refused the key just now; the worker's daily round reads every
+// account again, so a key Asaas accepts again brings the account back.
 func (s *Service) markKeyRejected(ctx context.Context, tenant shared.TenantID) error {
 	return s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		a, _, err := s.d.Accounts.ByTenant(ctx, tenant)

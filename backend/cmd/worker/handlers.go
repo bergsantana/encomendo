@@ -30,7 +30,7 @@ type orderReleaser interface {
 type chargeFollowUps interface {
 	ApplyPayment(ctx context.Context, tenant shared.TenantID, providerPaymentID string) (appcharge.ApplyResult, error)
 	CancelOpenCharges(ctx context.Context, tenant shared.TenantID, order shared.OrderID) (int, error)
-	MarkKeyRejected(ctx context.Context, tenant shared.TenantID) error
+	RefreshStore(ctx context.Context, tenant shared.TenantID) error
 }
 
 // handlers are the outbox's consumers, by event name (ADR 0034). An event
@@ -138,17 +138,22 @@ func paymentSeen(charges chargeFollowUps) relay.Handler {
 	}
 }
 
-// keyRejected marks the store's account, whose key Asaas refused during a
-// store page call that could not write the account itself. A store with no
-// account left has nothing to mark.
+// keyRejected answers a store page call whose key Asaas refused. The store
+// page's word is only a report: one 403 there (a permission of one endpoint,
+// an edge refusing a request) is no proof the key is gone, so the store's
+// account is read back from Asaas (RefreshStore), which marks it rejected
+// only when Asaas refuses the key again and otherwise records the state
+// Asaas gives (security review of step 10.11). A refusal is done, not
+// retried: the account is marked, and the daily round asks again. A store
+// with no account left has nothing to read.
 func keyRejected(charges chargeFollowUps) relay.Handler {
 	return func(ctx context.Context, _ json.RawMessage) error {
 		tenant, err := scopeStore(ctx)
 		if err != nil {
 			return err
 		}
-		err = charges.MarkKeyRejected(ctx, tenant)
-		if errors.Is(err, appcharge.ErrAccountNotFound) {
+		err = charges.RefreshStore(ctx, tenant)
+		if errors.Is(err, appcharge.ErrAccountNotFound) || errors.Is(err, appcharge.ErrProviderUnauthorized) {
 			return nil
 		}
 		return err

@@ -619,6 +619,34 @@ describe('what goes wrong while paying', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  // Found by the step 10.11 end to end: the store function refused the
+  // attempt, the block still offered payment, and the page re-showed the form
+  // with no word, so the tap seemed to do nothing.
+  it.each([
+    ['online_payment_off', 'Não foi possível abrir o pagamento agora. Tente de novo em instantes.'],
+    ['amount_changed', 'O valor do pedido mudou. Confira e tente de novo.'],
+  ])('says why a payment the block still offers was refused (%s), with the focus on the sentence', async (code, sentence) => {
+    for (const pay of ['Pix', 'card'] as const) {
+      serveOrder(pay === 'Pix' ? { pix: () => problem(409, code) } : { card: problem(409, code) })
+      const { wrapper } = await openStore('/p/tok_abc123')
+      await settle()
+
+      if (pay === 'Pix') await payWithPix(wrapper)
+      else {
+        await button(wrapper, 'Pagar com cartão').trigger('click')
+        await settle()
+        await fillPayer(wrapper)
+        await button(wrapper, 'Continuar para o pagamento').trigger('click')
+        await settle()
+      }
+
+      const alert = wrapper.get('[role="alert"]')
+      expect(alert.text(), pay).toBe(sentence)
+      expect(document.activeElement, pay).toBe(alert.element)
+      wrapper.unmount()
+    }
+  })
+
   it('sends one request for a double tap', async () => {
     const calls = serveOrder()
     const { wrapper } = await openStore('/p/tok_abc123')

@@ -53,6 +53,7 @@ const lapsed = ref(false)
 const cardDeadline = ref<number | null>(null)
 const form = useTemplateRef<{ focusFirst: (errors?: PayerErrors) => void }>('form')
 const heading = useTemplateRef<HTMLElement>('heading')
+const problem = useTemplateRef<HTMLElement>('problem')
 const headingId = useId()
 const fallbackLink = ref<string | null>(null)
 
@@ -148,6 +149,20 @@ async function payWithPix(): Promise<void> {
     await focusHeading()
     return
   }
+  await focusRefusal()
+}
+
+/**
+ * focusRefusal puts the focus where a refused payment is explained: on the
+ * first field to fix, or on the sentence when no field is at fault, so the
+ * tap never seems to do nothing.
+ */
+async function focusRefusal(): Promise<void> {
+  if (Object.keys(store.fieldErrors).length === 0 && store.error !== null) {
+    await nextTick()
+    problem.value?.focus()
+    return
+  }
   form.value?.focusFirst(store.fieldErrors)
 }
 
@@ -170,7 +185,7 @@ async function payWithCard(): Promise<void> {
   }
   const made = await store.payWithCard(props.token, { name: name.value, cpf: digitsOf(cpf.value) }, installments.value)
   if (made === null) {
-    form.value?.focusFirst(store.fieldErrors)
+    await focusRefusal()
     return
   }
   const url = safeUrl(made.invoiceUrl)
@@ -374,8 +389,10 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
 
       <p
         v-if="store.error"
+        ref="problem"
         class="pay__error"
         role="alert"
+        tabindex="-1"
       >
         {{ store.error }}
       </p>

@@ -141,8 +141,12 @@ export const usePaymentStore = defineStore('payment', () => {
       return
     }
     if (failure.code === 'online_payment_off' || failure.code === 'below_minimum') {
-      // The block changed under the client: show what it is now, with no sentence of its own.
+      // The block may have changed under the client: show what it is now. When
+      // it still offers payment, the server refused this one try (the store
+      // function would not record it), so say so rather than re-show the form
+      // with no word (step 10.11).
       await load(token)
+      if (status.value === 'online') error.value = providerDown
       return
     }
     // Read the block again first: reading clears the problem, and the sentence must outlive it.

@@ -12,8 +12,26 @@
 # API:         http://localhost:${API_PORT:-8081}
 # Mail:        http://localhost:${MAILPIT_PORT:-8025}  (Mailpit catches every email)
 # Photos:      http://localhost:${MINIO_PORT:-9000}  (Silo, the MinIO fork; Android: adb reverse tcp:9000 tcp:9000)
+# Fake Asaas:  http://localhost:${FAKEASAAS_PORT:-8082}/dev, invoices on https://localhost:${FAKEASAAS_TLS_PORT:-8083}
+#              (profile "payments" only; see below)
 
 name: ${COMPOSE_PROJECT_NAME:-encomendo}
+
+# Online payments against the fake Asaas (ADR 0039 section 13), for local
+# stacks and the payment e2e only. ASAAS_ENABLED is off by default, and then
+# the api and worker read none of the rest. To run payments, set in .env:
+#   ASAAS_ENABLED=true
+#   COMPOSE_PROFILES=payments   (starts the fakeasaas service)
+# The keys are fakes; the development sealing key is refused outside
+# development. docker-compose.prod.yml has none of this.
+x-asaas-local: &asaas-local
+  ASAAS_ENABLED: ${ASAAS_ENABLED:-false}
+  ASAAS_BASE_URL: http://fakeasaas:8082/v3
+  ASAAS_API_KEY: ${ASAAS_API_KEY:-fakeasaas-parent-key}
+  ASAAS_WALLET_ID: ${ASAAS_WALLET_ID:-11111111-1111-4111-8111-111111111111}
+  # The fake calls the api from inside the compose network.
+  ASAAS_WEBHOOK_BASE_URL: http://api:8080
+  PAYMENT_ACCOUNT_KEYS: dev:ZGV2LW9ubHktcGF5bWVudC1hY2NvdW50LWtleS0zMmI=
 
 services:
   postgres:
@@ -101,6 +119,7 @@ services:
       STORAGE_ACCESS_KEY: encomendo
       STORAGE_SECRET_KEY: encomendo_minio_dev # local only
       STORAGE_USE_SSL: "false" # local MinIO only
+      <<: *asaas-local
     ports:
       - "${API_PORT:-8081}:8080"
     depends_on:
@@ -134,6 +153,9 @@ services:
       SMTP_ADDR: mailpit:1025
       SMTP_FROM: nao-responda@encomendo.localhost
       SMTP_REQUIRE_TLS: "false" # Mailpit only
+      # The Asaas side (ADR 0039): the webhook inbox, the read-backs and the
+      # accounts' daily refresh, with ASAAS_ENABLED on.
+      <<: *asaas-local
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -141,6 +163,32 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+
+  # Fake Asaas (ADR 0039 section 13): the subset of Asaas's API that
+  # adapter/asaas uses, with dev pages at /dev to approve an account, pay,
+  # refund and charge back, and the invoice page /i/{id}. Built from
+  # fakeasaas.dev.Dockerfile, never part of a production image, and only
+  # started with the "payments" profile (COMPOSE_PROFILES=payments). It has
+  # no authentication: never expose it.
+  fakeasaas:
+    profiles: [payments]
+    build:
+      context: ..
+      dockerfile: deploy/fakeasaas.dev.Dockerfile
+    environment:
+      # The api and worker call it over plain HTTP inside the network.
+      FAKEASAAS_ADDR: ":8082"
+      # Invoice pages are https, as Asaas's are and as charge_attempts
+      # requires: the fake also serves TLS, with a certificate it makes at
+      # start (accept it once in the browser; Playwright ignores it).
+      FAKEASAAS_TLS_ADDR: ":8443"
+      FAKEASAAS_TLS_HOSTS: localhost,127.0.0.1
+      # The address a browser reaches it at, for invoice links.
+      FAKEASAAS_PUBLIC_URL: https://localhost:${FAKEASAAS_TLS_PORT:-8083}
+      FAKEASAAS_PARENT_KEY: ${ASAAS_API_KEY:-fakeasaas-parent-key}
+    ports:
+      - "${FAKEASAAS_PORT:-8082}:8082" # API and the /dev pages, plain HTTP
+      - "${FAKEASAAS_TLS_PORT:-8083}:8443" # the same over TLS: invoice pages
 
   mailpit:
     image: axllent/mailpit:v1.34

@@ -270,8 +270,9 @@ func TestPayPix_ARejectedKeyTellsTheWorker(t *testing.T) {
 	if len(names) != 1 || names[0] != "charge.key_rejected" {
 		t.Fatalf("events = %v", names)
 	}
-	if err := w.svc.MarkKeyRejected(w.as(w.system), w.tenant); err != nil {
-		t.Fatal(err)
+	// The worker reads the account back; Asaas refuses the key again, so it is marked.
+	if err := w.svc.RefreshStore(w.as(w.system), w.tenant); !errors.Is(err, appcharge.ErrProviderUnauthorized) {
+		t.Fatalf("refresh = %v, want the key refused", err)
 	}
 	if v, _ := w.svc.Account(w.as(w.owner)); v.Approved {
 		t.Error("the account still charges")
@@ -279,8 +280,8 @@ func TestPayPix_ARejectedKeyTellsTheWorker(t *testing.T) {
 	if _, err := w.svc.Storefront().PayPix(w.page(), w.pix(o)); !errors.Is(err, appcharge.ErrOnlinePaymentOff) {
 		t.Errorf("a rejected account took a payment: %v", err)
 	}
-	if err := w.svc.MarkKeyRejected(w.as(w.staff), w.tenant); !errors.Is(err, shared.ErrForbidden) {
-		t.Errorf("staff marked an account: %v", err)
+	if err := w.svc.RefreshStore(w.as(w.staff), w.tenant); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("staff ran the system's refresh: %v", err)
 	}
 }
 
