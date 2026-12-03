@@ -1,4 +1,4 @@
-import type { CatalogDisplay } from '@encomendo/api'
+import type { CatalogDisplay, StoreItem } from '@encomendo/api'
 
 import { safeWhatsappUrl, type MoneyValue } from './format'
 
@@ -14,6 +14,8 @@ export interface PricedProduct {
   price?: MoneyValue
   priceOnRequest?: boolean
   inquiryUrl?: string
+  /** cardInstallments is the server's "Parcelamento no cartão" for this price (ADR 0039); absent when the store takes no card payment or the price does not split. */
+  cardInstallments?: StoreItem['cardInstallments']
 }
 
 /**
@@ -24,11 +26,14 @@ export interface PricedProduct {
  */
 export type PriceState = 'price' | 'on_request' | 'hidden' | 'unavailable'
 
-/** PriceLine is one price the card shows. Only the price ("à vista / Pix") exists today; an installment line is a new `kind`. */
-export interface PriceLine {
-  kind: 'cash'
-  money: MoneyValue
-}
+/**
+ * PriceLine is one price the card shows: the price ("à vista / Pix") or the
+ * card installments the server offered. An installment line has the value of
+ * an installment only when the store pays the interest ("ou 3x de R$ 100,00
+ * sem juros"); otherwise it has the count only ("ou até 12x no cartão"),
+ * because what the client pays depends on rates the page never shows.
+ */
+export type PriceLine = { kind: 'cash'; money: MoneyValue } | { kind: 'installments'; count: number; installment?: MoneyValue }
 
 /** PriceView is what a card or the kit page shows of one product's price. */
 export interface PriceView {
@@ -47,19 +52,28 @@ function hasPrice(price: MoneyValue | undefined): price is MoneyValue {
 
 /**
  * priceLines decides what a product's price shows under the owner's "Exibição
- * de preços". Encomendo has no installment rule, so an installment condition is
- * never available: the 'installments' priority falls back to the price, and a
- * future installment field only adds a case here. A product on request never
- * shows a price (and so never "R$ 0,00"); a product with no price and no flag
- * is "unavailable" and cannot be bought. Hiding the price (`showCash` off)
- * leaves the product for sale. The cart, the order summary and checkout do not
- * read this: they always show every value.
+ * de preços". The installment line is the server's `cardInstallments`, shown
+ * only when "Mostrar parcelas" is on and the product has one; it is never
+ * worked out here. The 'installments' priority puts it first and, when the
+ * product has none, falls back to the price. "Mostrar total parcelado" shows a
+ * total only when the server sends one, which it does not today, so it adds
+ * nothing. A product on request never shows a price (and so never "R$ 0,00");
+ * a product with no price and no flag is "unavailable" and cannot be bought.
+ * Hiding the price (`showCash` off) leaves the product for sale. The cart, the
+ * order summary and checkout do not read this: they always show every value.
  */
 export function priceLines(product: PricedProduct, display: CatalogDisplay = defaultCatalogDisplay): PriceView {
   if (product.priceOnRequest === true) return { state: 'on_request', lines: [], inquiryUrl: safeWhatsappUrl(product.inquiryUrl), canBuy: false }
   const price = product.price
   if (!hasPrice(price)) return { state: 'unavailable', lines: [], canBuy: false }
-  const order: readonly ('cash' | 'installments')[] = display.priority === 'installments' ? ['installments', 'cash'] : ['cash', 'installments']
-  const lines = order.flatMap((kind): PriceLine[] => (kind === 'cash' && display.showCash ? [{ kind: 'cash', money: price }] : []))
+  const offer = product.cardInstallments
+  const cash: PriceLine[] = display.showCash ? [{ kind: 'cash', money: price }] : []
+  const card: PriceLine[] = display.showInstallments && offer !== undefined && offer.count > 1 ? [installmentLine(offer)] : []
+  const lines = display.priority === 'installments' ? [...card, ...cash] : [...cash, ...card]
   return { state: lines.length > 0 ? 'price' : 'hidden', lines, canBuy: true }
+}
+
+function installmentLine(offer: NonNullable<StoreItem['cardInstallments']>): PriceLine {
+  if (offer.noInterest && offer.installment !== undefined) return { kind: 'installments', count: offer.count, installment: offer.installment }
+  return { kind: 'installments', count: offer.count }
 }
