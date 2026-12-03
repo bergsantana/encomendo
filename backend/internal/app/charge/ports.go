@@ -199,12 +199,16 @@ type Provider interface {
 // of their own. Plaintext is bytes so the vault knows nothing of Secret.
 type KeyVault interface {
 	// Seal encrypts plain under the vault's current key and returns the
-	// ciphertext with the id of that key, both to be stored.
-	Seal(plain []byte) (ciphertext []byte, keyID string, err error)
-	// Open decrypts a ciphertext with the key named keyID. It fails, with
-	// no partial plaintext, for a ciphertext that was altered or truncated
-	// and for a key id the vault does not hold.
-	Open(ciphertext []byte, keyID string) ([]byte, error)
+	// ciphertext with the id of that key, both to be stored. bind names the
+	// owner of the secret and is authenticated with it: for a store's Asaas
+	// key it is the tenant id bytes followed by the payment account id
+	// bytes (see AccountBind).
+	Seal(plain, bind []byte) (ciphertext []byte, keyID string, err error)
+	// Open decrypts a ciphertext with the key named keyID and the bind it
+	// was sealed with. It fails, with no partial plaintext, for a ciphertext
+	// that was altered or truncated, one sealed for another owner (a wrong
+	// bind), and for a key id the vault does not hold.
+	Open(ciphertext []byte, keyID string, bind []byte) ([]byte, error)
 }
 
 // AccountInput is what Asaas needs to open a store's subaccount

@@ -5,9 +5,14 @@
 // payments, so any context's port can take it.
 //
 // What it guarantees:
-//   - A ciphertext is nonce || sealed, with a fresh random nonce each time,
-//     and the id of the key that sealed it is bound into the authentication,
-//     so changing a stored key id makes Open fail instead of trying keys.
+//   - A ciphertext is nonce || sealed, with a fresh random nonce each time.
+//     The id of the key that sealed it and a bind chosen by the caller are
+//     authenticated with it, so changing a stored key id makes Open fail
+//     instead of trying keys, and a ciphertext copied to another owner's
+//     row (another store's account) fails to open with that owner's bind.
+//     Each context chooses its own bind: charge uses the tenant id bytes
+//     followed by the payment account id bytes; milestone 9 will bind its
+//     Melhor Envio tokens to its own owner.
 //   - Keys come from configuration as a map of key id to 32 bytes, with one
 //     current id that seals. Open uses the key the caller names, so a key
 //     that was rotated out still opens what it sealed until it is removed.

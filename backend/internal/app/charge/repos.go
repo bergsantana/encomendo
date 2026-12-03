@@ -1,0 +1,291 @@
+package charge
+
+import (
+	"context"
+	"time"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
+
+// AccountSecrets is what a repository keeps beside the domain Account and
+// the domain never sees (ADR 0039 section 11): the sealed API key, and the
+// webhook's opaque reference and the SHA-256 of its token.
+type AccountSecrets struct {
+	// Ref is the opaque reference in the webhook URL.
+	Ref string
+	// WebhookTokenHash is the SHA-256 of the webhook token; the token itself
+	// is kept nowhere.
+	WebhookTokenHash [32]byte
+	// KeyCiphertext and KeyID are KeyVault.Seal's output for the account's
+	// API key, bound to AccountBind.
+	KeyCiphertext []byte
+	KeyID         string
+}
+
+// AccountBind is the bind the account's key is sealed with: the tenant id
+// bytes followed by the payment account id bytes, so a ciphertext copied to
+// another store's row fails to open.
+func AccountBind(tenant shared.TenantID, account shared.PaymentAccountID) []byte {
+	bind := make([]byte, 0, len(tenant)+len(account))
+	bind = append(bind, tenant[:]...)
+	return append(bind, account[:]...)
+}
+
+// Accounts keeps each store's account. Every method takes the tenant of the
+// transaction's scope (staff or system; the store page has no access) and
+// refuses another.
+type Accounts interface {
+	// ByTenant returns the store's account with its secrets, or
+	// ErrAccountNotFound.
+	ByTenant(ctx context.Context, tenant shared.TenantID) (*charge.Account, AccountSecrets, error)
+	// Create stores a store's first account with its secrets. It returns
+	// shared.ErrConflict (ErrAccountExists is the use case's reading of it)
+	// when the store already has one.
+	Create(ctx context.Context, a *charge.Account, s AccountSecrets) error
+	// Save writes the account's state, anticipation, installment cost and
+	// terms, when its stored version is still a.Version(); the stored
+	// version then becomes a.Version()+1. It returns shared.ErrVersionConflict
+	// otherwise and ErrAccountNotFound for an account that is gone.
+	Save(ctx context.Context, a *charge.Account) error
+	// Refreshed records that the provider was read at at. It changes
+	// nothing else, not the version, so a daily read never conflicts with
+	// the owner's edit.
+	Refreshed(ctx context.Context, tenant shared.TenantID, at time.Time) error
+}
+
+// Charges keeps the Cobranças and their attempts, in a staff or system
+// scope. The store page reads its own through StoreCharges.
+type Charges interface {
+	// ByID returns the charge with its attempts, or ErrChargeNotFound.
+	ByID(ctx context.Context, tenant shared.TenantID, id shared.ChargeID) (*charge.Charge, error)
+	// ByOrder returns the order's charges, newest first.
+	ByOrder(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]*charge.Charge, error)
+	// OpenByOrder returns the order's open charges, newest first.
+	OpenByOrder(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]*charge.Charge, error)
+	// ByProviderPayment returns the charge that holds the attempt made for
+	// that provider payment, or ErrChargeNotFound. It locks the charge for
+	// the rest of the transaction, so two events for it apply one after the
+	// other.
+	ByProviderPayment(ctx context.Context, tenant shared.TenantID, providerPaymentID string) (*charge.Charge, error)
+	// ByProviderInstallment is ByProviderPayment for a card in
+	// installments, by the provider's installment id.
+	ByProviderInstallment(ctx context.Context, tenant shared.TenantID, providerInstallmentID string) (*charge.Charge, error)
+	// Attention returns the charges Hoje lists, "A devolver" and
+	// "Contestada", oldest first.
+	Attention(ctx context.Context, tenant shared.TenantID) ([]*charge.Charge, error)
+	// Stale returns the charges with an attempt still pending that was made
+	// before olderThan, oldest first, at most limit: the ones the worker
+	// reads back in case a webhook was lost (ADR 0039 section 13, check 2).
+	Stale(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]*charge.Charge, error)
+	// Create stores a new charge, with the attempts it already has.
+	Create(ctx context.Context, c *charge.Charge) error
+	// Save writes the charge's state and its attempts' states, refunds and
+	// order payment links, when its stored version is still c.Version(); the
+	// stored version then becomes c.Version()+1. An attempt the store does
+	// not have yet is inserted. It returns shared.ErrVersionConflict
+	// otherwise.
+	Save(ctx context.Context, c *charge.Charge) error
+}
+
+// StoreSettings is what the store page may know of the store's account
+// without a tracking token: whether it takes online payments and who pays
+// the installment cost.
+type StoreSettings struct {
+	Approved        bool
+	InstallmentCost charge.InstallmentCost
+}
+
+// StoreKey is the approved account's sealed key, handed to a store page
+// call only for an order of that store that still owes money.
+type StoreKey struct {
+	Ciphertext      []byte
+	KeyID           string
+	ProviderAccount string
+	Account         shared.PaymentAccountID
+}
+
+// StoreAttempt is one attempt as the store page sees it: never the fee,
+// the author, the installment id or what was refunded.
+type StoreAttempt struct {
+	ID              shared.ChargeAttemptID
+	ProviderPayment string
+	Method          charge.Method
+	Installments    int
+	CardCost        shared.Money
+	PixExpiresAt    time.Time // zero for a card
+	PixPayload      string    // "copia e cola"
+	PixImage        string    // base64 of a PNG, no data: prefix
+	InvoiceURL      string
+	State           charge.AttemptState
+}
+
+// StoreCharge is one Cobrança as the store page sees it, with its attempts
+// that are not cancelled, newest first.
+type StoreCharge struct {
+	ID        shared.ChargeID
+	Kind      order.PaymentKind
+	Amount    shared.Money
+	Origin    charge.Origin
+	State     charge.State
+	ExpiresAt time.Time // zero for a store page charge
+	Attempts  []StoreAttempt
+}
+
+// NewAttempt is an attempt the store page just made at the provider.
+type NewAttempt struct {
+	ID           shared.ChargeAttemptID
+	Charge       shared.ChargeID
+	Method       charge.Method
+	Installments int
+	Price        charge.Price
+	Refs         charge.ProviderRefs
+	PixPayload   string
+	PixImage     string
+}
+
+// StoreCharges is the store page's way to the charge tables: the store
+// functions of migration 0029, keyed by the plain tracking token, since a
+// store page scope has no policy on them (ADR 0039, Decided during the
+// build). It needs a store page scope and refuses any other.
+type StoreCharges interface {
+	// Settings reads the store's account settings; Approved is false when
+	// the store has no account or it is not approved.
+	Settings(ctx context.Context) (StoreSettings, error)
+	// Key returns the sealed key for the order with that token, and false
+	// when the account is not approved or the token names no order of the
+	// store that is not cancelled and still owes money.
+	Key(ctx context.Context, token shared.Secret) (StoreKey, bool, error)
+	// OrderByToken returns the order's id, and false for an unknown token.
+	OrderByToken(ctx context.Context, token shared.Secret) (shared.OrderID, bool, error)
+	// Charges returns the order's open or paid charges, newest first.
+	Charges(ctx context.Context, token shared.Secret) ([]StoreCharge, error)
+	// OpenCharge makes a store page Cobrança for the order with that token,
+	// bounded by what the order still owes. It returns false when the token
+	// names no order or the amount does not fit; a Cobrança of that kind
+	// that is already open is left as it is (read it with Charges).
+	OpenCharge(ctx context.Context, token shared.Secret, id shared.ChargeID, kind order.PaymentKind, amount shared.Money) (bool, error)
+	// AddAttempt records the provider payment made for an open, unexpired
+	// Cobrança of the order with that token. It returns false when there
+	// is none.
+	AddAttempt(ctx context.Context, token shared.Secret, a NewAttempt) (bool, error)
+}
+
+// InboxEvent is a webhook event waiting for the worker. Body is dropped
+// once the event is processed.
+type InboxEvent struct {
+	ID              shared.ID
+	ProviderEventID string
+	Type            string
+	Body            []byte
+	ReceivedAt      time.Time
+	Attempts        int
+}
+
+// Inbox is the webhook inbox of one store, read and closed by the worker in
+// the store's system scope. Only the webhook function writes events.
+type Inbox interface {
+	// Pending returns the events not yet processed, oldest first, at most
+	// limit.
+	Pending(ctx context.Context, tenant shared.TenantID, limit int) ([]InboxEvent, error)
+	// Processed closes an event and drops its body.
+	Processed(ctx context.Context, tenant shared.TenantID, id shared.ID, at time.Time) error
+	// Failed counts a failed try and keeps the first 500 characters of the
+	// reason; the event stays pending.
+	Failed(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string) error
+}
+
+// MonthFee is one month of the Taxa do Encomendo report, in the store's
+// time zone (ADR 0039 section 4).
+type MonthFee struct {
+	// Month is the first day of the month.
+	Month shared.CivilDate
+	// Payments counts the attempts whose money was accepted that month.
+	Payments int
+	// Received is what the clients paid, card cost included, less the fee:
+	// what the store receives before the provider's own tariffs.
+	Received shared.Money
+	// Fee is the Taxa do Encomendo on those payments; FeeReturned the part
+	// given back by refunds.
+	Fee, FeeReturned shared.Money
+}
+
+// Reports reads the owner's report across a store's attempts.
+type Reports interface {
+	// MonthFees returns one row per month from the month of since up to now
+	// (months with no payment left out), newest first, with months cut in
+	// zone. Only the owner's use case calls it.
+	MonthFees(ctx context.Context, tenant shared.TenantID, since time.Time, zone *time.Location) ([]MonthFee, error)
+}
+
+// OrderDue is what an order still asks, read from the order context.
+type OrderDue struct {
+	Order  shared.OrderID
+	Number string // "P-0231"
+	// Currency is the order's currency.
+	Currency string
+	// DepositOwed is what is still owed of the sinal, zero when it is paid or
+	// none is due; BalanceDue what is still owed of the whole order; Total
+	// the order's total.
+	DepositOwed, BalanceDue, Total shared.Money
+	// AwaitingDeposit is true while a sinal is owed, so the store page asks
+	// for it first.
+	AwaitingDeposit bool
+	// Closed is true for a cancelled or handed over order.
+	Closed bool
+}
+
+// OnlinePayment is a confirmed Asaas payment to record on its order.
+type OnlinePayment struct {
+	Tenant       shared.TenantID
+	Order        shared.OrderID
+	Kind         order.PaymentKind
+	Amount       shared.Money // towards the order
+	CardCost     shared.Money // paid on top, zero for a Pix
+	Method       order.PaymentMethod
+	Installments int
+	Charge       shared.ChargeID
+	Attempt      shared.ChargeAttemptID
+	At           time.Time
+}
+
+// OrderPayments is the order side of payments, implemented over app/order
+// in adapter/inproc (a context never calls another's service directly). It
+// runs in the scope of the transaction it is called in: DueFor in a staff,
+// store page or system scope; the others in the store's system scope.
+type OrderPayments interface {
+	// DueFor reads what the order still owes. It returns an error matching
+	// shared.ErrNotFound for an order of another store.
+	DueFor(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (OrderDue, error)
+	// RecordOnlinePayment records the payment as the system and says
+	// whether it confirmed the sinal. It returns order.ErrPaymentExceedsDue
+	// when it no longer fits, and order.ErrOrderClosed for a closed order.
+	RecordOnlinePayment(ctx context.Context, p OnlinePayment) (payment shared.PaymentID, depositConfirmed bool, err error)
+	// RefundOnlinePayment applies a refund Asaas confirmed, as the system,
+	// and reports whether it voided the payment.
+	RefundOnlinePayment(ctx context.Context, tenant shared.TenantID, order shared.OrderID, payment shared.PaymentID, amount shared.Money, at time.Time) (voided bool, err error)
+}
+
+// StoreFacts are the store's own facts the charge use cases need.
+type StoreFacts struct {
+	// Slug is the store's address name.
+	Slug string
+	// Zone is the store's time zone, which cuts the months of the fee
+	// report.
+	Zone *time.Location
+}
+
+// Store reads the store of the transaction's scope (staff, store page or
+// system). *apptenancy.Service answers it through adapter/inproc.
+type Store interface {
+	Facts(ctx context.Context) (StoreFacts, error)
+}
+
+// CheckLimiter bounds how often the store page may ask the provider about
+// one attempt: a read-back by the client's own page is a read of Asaas.
+type CheckLimiter interface {
+	// Allow reports whether one more read of the attempt may go to the
+	// provider now, and counts it when it may.
+	Allow(ctx context.Context, tenant shared.TenantID, attempt shared.ChargeAttemptID) (bool, error)
+}
