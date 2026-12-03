@@ -1,0 +1,170 @@
+{"object": "list", "hasMore": false, "totalCount": 12, "limit": 100, "offset": 0, "data": [
+{
+  "object": "payment", "id": "pay_1_inst0000000001", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 1,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000001", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000001", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000001", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000002", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 2,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000002", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000002", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000002", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000003", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 3,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000003", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000003", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000003", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000004", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 4,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000004", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000004", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000004", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000005", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 5,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000005", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000005", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000005", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000006", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 6,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000006", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000006", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000006", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000007", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 7,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000007", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000007", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000007", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000008", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 8,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000008", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000008", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000008", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000009", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 9,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000009", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000009", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000009", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000010", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 10,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000010", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000010", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000010", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000011", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.66, "netValue": 15.86, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 11,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000011", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000011", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.16, "percentualValue": null, "totalValue": 0.16, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.66, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000011", "value": 0.16, "done": true}]}], "chargeback": null
+},
+{
+  "object": "payment", "id": "pay_1_inst0000000012", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": "2765d086-c7c5-5cca-898a-4262d212587c", "paymentLink": null,
+  "value": 16.74, "netValue": 15.94, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "CREDIT_CARD", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "REFUNDED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": 12,
+  "invoiceUrl": "https://sandbox.asaas.com/i/1_inst0000000012", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "c788f2e1-0a5b-41b9-b0be-000000000012", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 0.24, "percentualValue": null, "totalValue": 0.24, "status": "REFUNDED", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": [{"dateCreated": "2026-12-02 16:45:03", "status": "DONE", "value": 16.74, "endToEndIdentifier": null, "description": null, "effectiveDate": "2026-12-02 16:45:03", "transactionReceiptUrl": null, "refundedSplits": [{"id": "c788f2e1-0a5b-41b9-b0be-000000000012", "value": 0.24, "done": true}]}], "chargeback": null
+}
+]}

@@ -34,6 +34,8 @@ type Config struct {
 	Google   Google
 	SMTP     SMTP
 	Storage  Storage
+	// Payments is online payments through Asaas (ADR 0039), off by default.
+	Payments Payments
 	// TrustedProxies are the proxies whose X-Forwarded-For the API reads
 	// (ADR 0021): exact addresses in production, the private ranges by
 	// default in development and test.
@@ -218,6 +220,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Google:         r.google(env),
 		SMTP:           r.smtp(env),
 		Storage:        r.storage(env),
+		Payments:       r.payments(env),
 		TrustedProxies: r.proxies(env),
 	}
 	r.check(env == EnvDevelopment || env == EnvTest || env == EnvProduction,
@@ -249,6 +252,9 @@ type Worker struct {
 	SMTP SMTP
 	// AdminOrigin is where the links in staff notices point.
 	AdminOrigin string
+	// Payments is online payments through Asaas (ADR 0039): the worker
+	// processes the webhook inbox and refreshes the accounts when it is on.
+	Payments Payments
 }
 
 // LoadWorker reads the configuration of cmd/worker.
@@ -266,7 +272,7 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 		Log: r.log(), Database: db("DATABASE_URL"), PlatformDatabase: db("PLATFORM_DATABASE_URL"),
 		Redis: Redis{URL: r.required("REDIS_URL")}, Interval: r.duration("WORKER_INTERVAL", time.Hour),
 		OutboxInterval: r.duration("OUTBOX_INTERVAL", 30*time.Second),
-		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"),
+		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"), Payments: r.payments(env),
 	}
 	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)
 	r.check(cfg.OutboxInterval >= 5*time.Second, "OUTBOX_INTERVAL must be at least 5s, got %s", cfg.OutboxInterval)

@@ -1,0 +1,14 @@
+{
+  "object": "payment", "id": "pay_080225913252", "dateCreated": "2026-12-02",
+  "customer": "cus_000005219613", "subscription": null, "installment": null, "paymentLink": null,
+  "value": 189.9, "netValue": 188.91, "originalValue": null, "interestValue": null,
+  "description": "Pedido P-0231", "billingType": "PIX", "canBePaidAfterDueDate": true, "pixTransaction": null,
+  "status": "RECEIVED", "dueDate": "2026-12-02", "originalDueDate": "2026-12-02",
+  "paymentDate": "2026-12-02", "clientPaymentDate": "2026-12-02", "confirmedDate": "2026-12-02", "installmentNumber": null,
+  "invoiceUrl": "https://sandbox.asaas.com/i/080225913252", "externalReference": "order:3f2a",
+  "deleted": false, "anticipated": false, "anticipable": false,
+  "split": [
+    {"id": "fd41396a-7453-47d0-9411-c8543522591d", "walletId": "7f1e1a62-8c3a-4a56-9c10-0a1b2c3d4e5f", "fixedValue": 1.9, "percentualValue": null, "totalValue": 1.9, "status": "PENDING", "cancellationReason": null, "externalReference": null, "description": "Taxa do Encomendo"}
+  ],
+  "refunds": null, "chargeback": null
+}
