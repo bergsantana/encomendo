@@ -132,6 +132,22 @@ describe('the payment block of Acompanhar pedido', () => {
     expect(calls.payments).toBe(0)
   })
 
+  it('shows the PIX key the API kept for a sinal below Asaas\'s minimum on an approved store, and asks nothing of the payment route', async () => {
+    const calls = serveOrder({ payment: storePayment({ enabled: false, belowMinimum: true, installments: [] }) })
+    const belowMinimum = storeTracking(
+      { awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(800), depositDue: money(300) },
+      { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
+    )
+    server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json(belowMinimum)))
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
+    expect(say(wrapper)).toContain('R$ 3,00')
+    expect(say(wrapper)).not.toContain('Pagar com Pix')
+    expect(calls.payments).toBe(0)
+  })
+
   it('keeps the manual flow when the server answers 404 for the payment block', async () => {
     serveOrder()
     server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'not_found')))

@@ -299,6 +299,16 @@ describe('one primary button per screen', () => {
 describe('KitDetail', () => {
   const base = { kit: kit(), words: motos, swaps: [], picks: [] }
 
+  it('shows the kit\'s card installments, and drops them when a swap changes the price the server priced', () => {
+    const offer = { count: 3, noInterest: true, installment: brl(30000) }
+    const listed = mount(KitDetail, { props: { ...base, kit: kit({ cardInstallments: offer }) } })
+    expect(read(listed)).toContain('Kit: R$ 900,00 ou 3x de R$ 300,00 sem juros')
+
+    const swapped = mount(KitDetail, { props: { ...base, kit: kit({ cardInstallments: offer }), swaps: [{ itemId: 'it-1', withItemId: 'alt-1' }], price: brl(102000) } })
+    expect(read(swapped)).toContain('Kit: R$ 1.020,00')
+    expect(read(swapped)).not.toContain('sem juros')
+  })
+
   it('lists the items, the swap button and the price block with the separate total', async () => {
     const wrapper = mount(KitDetail, { props: base })
     const text = read(wrapper)
@@ -743,6 +753,22 @@ describe('PaymentBlock', () => {
     expect(wrapper.text()).not.toContain('Chave copiada.')
   })
 
+  it('says to pay on the store\'s link, with no key and no "combine", when the client pays via the link (Minhas encomendas)', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(0), balanceDue: brl(90000) }, deposit: brl(45000), payViaLink: true } })
+    const text = read(wrapper)
+
+    expect(text).toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(text).toContain('R$ 450,00')
+    expect(text).not.toContain('Chave PIX')
+    expect(text).not.toContain('Combine o pagamento do sinal com a loja.')
+  })
+
+  it('says it too when only the balance is due', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) }, deposit: null, payViaLink: true } })
+
+    expect(read(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
+  })
+
   it('confirms the copy', () => {
     const wrapper = mount(PaymentBlock, { props: { deposit: brl(90000), pix, copied: true } })
 
@@ -947,6 +973,20 @@ describe('ItemDetail', () => {
     expect(wrapper.get('a').attributes('href')).toBe(inquiry)
     expect(wrapper.get('a').text()).toBe('Consultar produto')
     expect(wrapper.find('button[aria-label^="Adicionar"], [role="group"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows "ou 3x de R$ … sem juros" under the price when the store pays the interest', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ cardInstallments: { count: 3, noInterest: true, installment: brl(15000) } }), quantity: 0 }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('R$ 450,00 ou 3x de R$ 150,00 sem juros')
+    wrapper.unmount()
+  })
+
+  it('shows "ou até 12x no cartão", with no value, when the client pays the interest', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ cardInstallments: { count: 12, noInterest: false } }), quantity: 0 }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('R$ 450,00 ou até 12x no cartão')
     wrapper.unmount()
   })
 
