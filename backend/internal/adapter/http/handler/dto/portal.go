@@ -43,9 +43,13 @@ type Storefront struct {
 	Info              StoreInfo           `json:"info"`
 	Pix               *Pix                `json:"pix,omitempty"`
 	Published         bool                `json:"published"`
-	PublishedAt       *time.Time          `json:"publishedAt,omitempty"`
-	Address           string              `json:"address"`
-	Version           int                 `json:"version"`
+	// OnlinePaymentApproved is true while the store's Asaas account is
+	// approved: the page then shows the Asaas Pix, not the PIX key above
+	// (ADR 0039). False while online payment is off.
+	OnlinePaymentApproved bool       `json:"onlinePaymentApproved"`
+	PublishedAt           *time.Time `json:"publishedAt,omitempty"`
+	Address               string     `json:"address"`
+	Version               int        `json:"version"`
 	// PresentationKey is the effective style, absent for Padrão. Hero is the
 	// stored one, absent when empty (ADR 0036).
 	PresentationKey portal.PresentationKey `json:"presentationKey,omitempty"`

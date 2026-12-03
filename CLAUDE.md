@@ -123,6 +123,13 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Avisos por e-mail, aviso de pedido da loja | the member's switch `tenancy.Membership.NotifiesStoreOrders`; the email is `apporder.StaffNotices.StoreOrderPlaced`, run by the outbox relay (`app/relay`) in `cmd/worker` (ADR 0034) |
 | Minha conta (equipe) | the caller's own membership in the selected store: `apptenancy.Members.Mine` |
 | Excluir minha conta (cliente) | `appidentity.ClientAccounts.DeleteAccount`, through the store function `client_delete_account`; the stores keep their orders and customers (ADR 0034) |
+| Receber pelo Asaas, Conta de recebimento | `charge.Account`: the store's Asaas subaccount, states `awaiting_documents` / `under_review` / `approved` / `rejected`; owner only, `identity.PermPaymentAccount` (`payment:account`) (ADR 0039) |
+| Cobrança; Cobrar pelo Asaas | `charge.Charge`: one online request for an amount of an order, paid on Encomendo's page by Pix or card; each Pix code or card try is a `charge.Attempt` (one Asaas payment); never called "pagamento", which is the `order.Payment` a paid attempt produces (ADR 0039) |
+| Taxa do Encomendo | `charge.Fee`: 1% of what the client pays, split to Encomendo's wallet, owner only (ADR 0039) |
+| Juros do parcelamento: a loja paga / o cliente paga; Acréscimo do cartão | `charge.InstallmentCost` (`store` / `client`); the card cost part of an `order.Payment`, never counted towards the order (ADR 0039) |
+| Antecipação automática do cartão | anticipation on `charge.Account`, set on Asaas by the owner (ADR 0039) |
+| A devolver, Devolver pelo Asaas, Contestada | a charge paid after its amount stopped fitting the balance; the refund (`order:override`); a chargeback (ADR 0039) |
+| Pedir sinal (loja) / Pede sinal (item), Pedido sem sinal | `tenancy` setting `AsksDeposit` / `catalog.Item.AsksDeposit`; an order whose deposit due is zero, released by the system when it reaches awaiting_deposit (ADR 0039) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.
 

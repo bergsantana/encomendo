@@ -64,14 +64,14 @@ type Table struct {
 	Fields         []Field
 }
 
-// Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020 and
-// 0023). A migration test compares it with the tables that have an audit
+// Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020, 0023
+// and 0029). A migration test compares it with the tables that have an audit
 // trigger, and every column whose name holds "cost", "paid" or "margin"
 // with the fields flagged Cost.
 func Catalogue() []Table {
 	var out []Table
 	for _, group := range [][]Table{
-		teamTables(), {settingsTable()}, catalogTables(), supplierTables(), customerTables(),
+		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()},
 	} {
 		out = append(out, group...)
@@ -110,6 +110,7 @@ func teamTables() []Table {
 
 func settingsTable() Table {
 	return Table{Name: "tenant_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+		{Column: "asks_deposit", Label: "Pedir sinal", Kind: KindBool}, // ADR 0039
 		{Column: "deposit_percent", Label: "Sinal (%)", Kind: KindNumber},
 		{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
 		{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
@@ -122,6 +123,27 @@ func settingsTable() Table {
 			"America/Sao_Paulo": "Horário de Brasília", "America/Manaus": "Horário do Amazonas (Manaus)",
 			"America/Rio_Branco": "Horário do Acre (Rio Branco)", "America/Noronha": "Horário de Fernando de Noronha",
 		}},
+	}}
+}
+
+// paymentAccountTable is the store's Asaas account, "Conta de recebimento"
+// (ADR 0039), a part of the settings. Its Asaas ids, key id and webhook
+// reference are never shown, and audit_row never stores its key or token.
+// installment_cost says who pays the installments, not a cost, but every
+// column named so is flagged Cost; the setting is the owner's anyway.
+func paymentAccountTable() Table {
+	return Table{Name: "payment_accounts", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+		{Column: "state", Label: "Conta de recebimento", Kind: KindText, Values: map[string]string{
+			"awaiting_documents": "Envie os documentos", "under_review": "Em análise", "approved": "Aprovada",
+			"rejected": "Recusada",
+		}},
+		{Column: "state_reason", Label: "Motivo", Kind: KindText},
+		{Column: "anticipation", Label: "Antecipação automática do cartão", Kind: KindBool},
+		{Column: "installment_cost", Label: "Juros do parcelamento", Kind: KindText, Cost: true, Values: map[string]string{
+			"store": "A loja paga", "client": "O cliente paga",
+		}},
+		{Column: "terms_version", Label: "Versão dos termos", Kind: KindText},
+		{Column: "terms_accepted_at", Label: "Termos aceitos em", Kind: KindDateTime},
 	}}
 }
 
@@ -144,6 +166,7 @@ func catalogTables() []Table {
 			{Column: "price_cents", Label: "Preço", Kind: KindMoney},
 			{Column: "price_on_request", Label: "Preço sob consulta", Kind: KindBool}, // ADR 0037; price_cents is null while it is on
 			{Column: "production_days", Label: "Dias de produção", Kind: KindNumber},
+			{Column: "asks_deposit", Label: "Pede sinal", Kind: KindBool}, // ADR 0039
 			{Column: "published", Label: "No portal", Kind: KindBool},
 			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
 		}},
@@ -249,10 +272,29 @@ func orderTables() []Table {
 				{Column: "kind", Label: "Tipo", Kind: KindText, Values: map[string]string{"deposit": "Sinal", "balance": "Saldo"}},
 				{Column: "amount_cents", Label: "Valor", Kind: KindMoney},
 				{Column: "method", Label: "Forma", Kind: KindText, Values: paymentMethods},
+				// The client's "Acréscimo do cartão" (ADR 0039); flagged as every
+				// column named a cost is.
+				{Column: "card_cost_cents", Label: "Acréscimo do cartão", Kind: KindMoney, Cost: true},
+				{Column: "refunded_cents", Label: "Devolvido", Kind: KindMoney},
 				{Column: "voided_at", Label: "Anulado em", Kind: KindDateTime},
 				{Column: "void_reason", Label: "Motivo da anulação", Kind: KindText},
 			}},
+		// A Cobrança (ADR 0039). Its attempts are not audited: the Taxa do
+		// Encomendo on them is the owner's.
+		{Name: "charges", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+			Part: chargeName, CurrencyColumn: "currency", Fields: []Field{
+				{Column: "kind", Label: "Tipo", Kind: KindText, Values: map[string]string{"deposit": "Sinal", "balance": "Saldo"}},
+				{Column: "amount_cents", Label: "Valor", Kind: KindMoney},
+				{Column: "origin", Label: "Origem", Kind: KindText, Values: map[string]string{"store_page": "Página da loja", "staff": "Equipe"}},
+				{Column: "state", Label: "Situação", Kind: KindText, Values: chargeStates},
+				{Column: "expires_at", Label: "Vale até", Kind: KindDateTime},
+			}},
 	}
+}
+
+var chargeStates = map[string]string{
+	"open": "Aberta", "paid": "Paga", "expired": "Expirada", "cancelled": "Cancelada", "refunded": "Devolvida",
+	"contested": "Contestada", "to_refund": "A devolver",
 }
 
 var lineStatuses = map[string]string{
@@ -433,18 +475,36 @@ func itemName(row RowData) string {
 	return "Item"
 }
 
-// paymentName is "Pagamento de R$ 300,00 (Pix)": the amount a client pays is
-// not a cost.
+// paymentName is "Pagamento de R$ 300,00 (Pix)", or "(Pix, Asaas)" for a
+// payment made through the store's Asaas account (ADR 0039): the amount a
+// client pays is not a cost. The row carries the attempt's id only to tell
+// the two apart, and the id itself is never shown.
 func paymentName(row RowData) string {
 	var cents int64
 	if raw, ok := row["amount_cents"]; !ok || json.Unmarshal(raw, &cents) != nil {
 		return "Pagamento"
 	}
 	name := "Pagamento de " + formatMoney(cents, stringOf(row, "currency"))
-	if method, ok := paymentMethods[stringOf(row, "method")]; ok {
+	method, known := paymentMethods[stringOf(row, "method")]
+	online := !isNull(valueOf(row, "charge_attempt_id"))
+	switch {
+	case known && online:
+		name += " (" + method + ", Asaas)"
+	case known:
 		name += " (" + method + ")"
+	case online:
+		name += " (Asaas)"
 	}
 	return name
+}
+
+// chargeName names a Cobrança by its amount, "Cobrança de R$ 150,00".
+func chargeName(row RowData) string {
+	var cents int64
+	if raw, ok := row["amount_cents"]; !ok || json.Unmarshal(raw, &cents) != nil {
+		return "Cobrança"
+	}
+	return "Cobrança de " + formatMoney(cents, stringOf(row, "currency"))
 }
 
 // formatMoney writes cents as the screens do, "R$ 1.234,56" for BRL; any

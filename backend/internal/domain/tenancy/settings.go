@@ -35,11 +35,16 @@ type Editable struct {
 	StockEnabled          bool // Estoque and the stock sourcing mode
 	ProductionEnabled     bool // Produção and the in-house sourcing mode
 	PurchaseBeforeDeposit bool // purchases before the Sinal is paid
-	DepositPercent        int
-	AssemblyDays          int
-	SafetyMarginDays      int    // Margem de segurança
-	WhatsAppPhone         string // 55 + DDD + number, digits only; "" for none
-	TimeZone              TimeZone
+	// AsksDeposit is "Pedir sinal" (ADR 0039 section 9): off, no new order
+	// asks for a sinal; on, a new order asks for DepositPercent when any of
+	// its lines asks. DepositPercent is kept while it is off, so turning it
+	// back on restores the store's percent.
+	AsksDeposit      bool
+	DepositPercent   int
+	AssemblyDays     int
+	SafetyMarginDays int    // Margem de segurança
+	WhatsAppPhone    string // 55 + DDD + number, digits only; "" for none
+	TimeZone         TimeZone
 	// WeeklyCapacity is "Capacidade por semana": the in-house units the
 	// workshop starts per week, 0 for no limit (ADR 0032). The API's null
 	// is 0.
@@ -47,7 +52,8 @@ type Editable struct {
 }
 
 // Validate returns a ValidationError listing every field out of range: the
-// deposit 0 to 100, assembly days and safety margin 0 to 365, the WhatsApp
+// deposit 0 to 100 (checked whether or not AsksDeposit is on, since it is
+// kept for when it is turned back on), assembly days and safety margin 0 to 365, the WhatsApp
 // number as wa.me needs it, a time zone among Zones, and a weekly capacity
 // of 0 (no limit) or 1 to 100000.
 func (e Editable) Validate() error {
@@ -89,7 +95,7 @@ type Settings struct {
 }
 
 // DefaultSettings returns a new store's settings (docs/architecture.md 4.2):
-// deposit 50%, assembly 3 days, safety margin 2 days, BRL, Brasília time,
+// "Pedir sinal" on (ADR 0039 section 9), deposit 50%, assembly 3 days, safety margin 2 days, BRL, Brasília time,
 // stock and production off, purchases only after the deposit, and workflow
 // as the status workflow. It returns ErrInvalidSettings for a zero tenant or
 // workflow.
@@ -100,7 +106,7 @@ func DefaultSettings(tenant shared.TenantID, workflow WorkflowRef) (*Settings, e
 	return &Settings{
 		tenant:   tenant,
 		workflow: workflow,
-		editable: Editable{DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: ZoneSaoPaulo},
+		editable: Editable{AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: ZoneSaoPaulo},
 		currency: defaultCurrency,
 		version:  1,
 	}, nil

@@ -170,6 +170,17 @@ type Payment struct {
 	VoidedAt    *time.Time `gorm:"column:voided_at"`
 	VoidedBy    *string    `gorm:"column:voided_by"`
 	VoidReason  *string    `gorm:"column:void_reason"`
+	// ChargeAttemptID names the Asaas payment an online payment came from;
+	// nil for one recorded by hand (0029). CardCostCents is what the client
+	// paid on top ("Acréscimo do cartão"), RefundedCents what went back.
+	ChargeAttemptID *string `gorm:"column:charge_attempt_id"`
+	CardCostCents   int64   `gorm:"column:card_cost_cents"`
+	RefundedCents   int64   `gorm:"column:refunded_cents"`
+	// ChargeID and Installments are read through charge_attempts, never
+	// written: payments has no column for them (ADR 0039, decided during
+	// the build).
+	ChargeID     *string `gorm:"->;column:charge_id"`
+	Installments *int    `gorm:"->;column:installments"`
 }
 
 // TableName returns payments.
@@ -344,6 +355,7 @@ func paymentFromRecord(tenant, orderID, currency string, p order.PaymentRecord) 
 		TenantID: tenant, ID: p.ID.String(), OrderID: orderID, Kind: string(p.Kind), AmountCents: p.Amount.Cents(),
 		Currency: currency, Method: string(p.Method), RecordedBy: optID(p.By), RecordedAt: p.At.UTC(),
 		VoidedAt: timeOrNil(p.VoidedAt), VoidedBy: optID(p.VoidedBy), VoidReason: optString(p.VoidReason),
+		ChargeAttemptID: optID(p.Attempt), CardCostCents: p.CardCost.Cents(), RefundedCents: p.Refunded.Cents(),
 	}
 }
 
@@ -586,5 +598,29 @@ func (m Payment) toRecord() (order.PaymentRecord, error) {
 	if m.VoidReason != nil {
 		p.VoidReason = *m.VoidReason
 	}
-	return p, nil
+	if p.CardCost, err = shared.NewMoney(m.CardCostCents, m.Currency); err != nil {
+		return p, fmt.Errorf("payment %s: %w", m.ID, err)
+	}
+	if p.Refunded, err = shared.NewMoney(m.RefundedCents, m.Currency); err != nil {
+		return p, fmt.Errorf("payment %s: %w", m.ID, err)
+	}
+	return p, m.onlineRecord(&p)
+}
+
+// onlineRecord fills the charge, attempt and installments of an online
+// payment from its attempt, read through charge_attempts. A payment by hand
+// has none. The domain records 0 installments for a Pix, which
+// charge_attempts stores as 1.
+func (m Payment) onlineRecord(p *order.PaymentRecord) error {
+	var err error
+	if p.Attempt, err = parseOptID[shared.ChargeAttemptID](m.ChargeAttemptID); err != nil {
+		return err
+	}
+	if p.Charge, err = parseOptID[shared.ChargeID](m.ChargeID); err != nil {
+		return err
+	}
+	if m.Installments != nil && p.Method != order.MethodPix {
+		p.Installments = *m.Installments
+	}
+	return nil
 }

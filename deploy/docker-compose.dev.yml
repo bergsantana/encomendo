@@ -11,6 +11,9 @@
 # Admin:  http://localhost:${ADMIN_PORT:-5173}
 # Store:  http://<slug>.localhost:${STORE_PORT:-5174}   (e.g. altarpm.localhost)
 # API:    http://localhost:${API_PORT:-8081}
+# Fake Asaas (online payments, ADR 0039): http://localhost:${FAKEASAAS_PORT:-8082}/dev
+#         Always started here; the api and worker use it when ASAAS_ENABLED=true
+#         (off by default). Its settings are in docker-compose.yml.
 
 x-web-dev: &web-dev
   build:
@@ -49,6 +52,20 @@ services:
             - bin/
             - coverage/
             - "*.out"
+
+  # Fake Asaas (docker-compose.yml): started on every dev stack, whatever
+  # the profile, and rebuilt when the fake changes.
+  fakeasaas:
+    profiles: !reset []
+    develop:
+      watch:
+        - action: rebuild
+          path: ../backend/internal/adapter/asaas
+          ignore:
+            - "**/*_test.go"
+            - testdata/
+        - action: rebuild
+          path: ../backend/cmd/fakeasaas
 
   web:
     profiles: [static]

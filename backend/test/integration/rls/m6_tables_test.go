@@ -126,12 +126,17 @@ func TestSystemOrStaffTables(t *testing.T) {
 }
 
 // TestSystemScope_ReadsNoStaffOnlyTable: the worker's scope is no staff
-// user, so the internal tables stay shut to it (ADR 0024).
+// user, so the internal tables stay shut to it (ADR 0024), but for those
+// 0029 opens to its releases (systemReleaseTables, pinned by
+// TestSystemReleasePolicies).
 func TestSystemScope_ReadsNoStaffOnlyTable(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
 	app := env.Open(t, pgtest.App)
 	for _, name := range staffOnlyTables() {
+		if slices.Contains(systemReleaseTables, name) {
+			continue
+		}
 		err := inScope(t, app, systemScope(w), func(ctx context.Context, tx *sql.Tx) error {
 			n, err := count(ctx, tx, "SELECT count(*) FROM "+name)
 			if err == nil && n != 0 {
@@ -180,16 +185,19 @@ func TestSystemOrStaffPolicies(t *testing.T) {
 
 // TestPlatformPolicies pins the platform role's store list (security review
 // of 6.1, M4): one SELECT policy per table it reads, for encomendo_platform
-// alone, and no other policy names that role. 0023 adds the outbox, where
-// its column grants keep it to which stores have work.
+// alone, and no other policy names that role. 0023 adds the outbox and 0029
+// the Asaas inbox and accounts, where its column grants keep it to which
+// stores have work (TestOutbox_PlatformColumns, TestPaymentTables_PlatformColumns).
 func TestPlatformPolicies(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
 	got := tableNames(t, db, `SELECT tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || qual
 		FROM pg_policies WHERE schemaname = 'public' AND 'encomendo_platform' = ANY(roles)`)
 	want := []string{
+		"charge_events platform_list SELECT encomendo_platform true",
 		"daily_checks platform_list SELECT encomendo_platform true",
 		"outbox_events platform_list SELECT encomendo_platform true",
+		"payment_accounts platform_list SELECT encomendo_platform true",
 		"tenant_settings platform_list SELECT encomendo_platform true",
 		"tenants platform_list SELECT encomendo_platform true",
 	}

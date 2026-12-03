@@ -73,7 +73,7 @@ func TestInprocOrderItems_Contract(t *testing.T) {
 		repo.Link(workflows, customers)
 		svc, err := apporder.NewService(apporder.Deps{
 			Stock: stock, Repo: repo, Catalog: cat, Customers: customers, Workflows: workflows,
-			Store: orderfake.NewStore(apporder.StoreFacts{Name: "Alta RPM", Slug: "altarpm", Currency: "BRL",
+			Store: orderfake.NewStore(apporder.StoreFacts{AsksDeposit: true, Name: "Alta RPM", Slug: "altarpm", Currency: "BRL",
 				DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, StockEnabled: true, Location: time.UTC}),
 			Tracking: orderfake.Tracking{}, WhatsApp: orderfake.WhatsApp{},
 			Idempotency: sharedfake.NewIdempotency(clock), Secrets: sharedfake.NewSecrets(),

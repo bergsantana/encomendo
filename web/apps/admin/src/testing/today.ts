@@ -29,7 +29,7 @@ export function emptyFinance(from = '2026-11-01', to = '2026-11-27'): FinanceSum
   return {
     from,
     to,
-    received: { total: brl(0), byKind: [], byMethod: [] },
+    received: { total: brl(0), byKind: [], byMethod: [], cardSurcharge: brl(0) },
     toReceive: { total: brl(0), orders: 0, list: [] },
     toRefund: [],
     margins: [],

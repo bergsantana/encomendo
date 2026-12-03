@@ -392,6 +392,7 @@ describe('the item form', () => {
         attributeValueIds: [serveEm.values[0]?.id],
         options: [{ name: 'Cor da costura', required: false, splitsStock: false, choices: [{ label: 'Vermelha', extraPriceCents: 5000, extraDays: 2 }] }],
         published: false,
+        asksDeposit: true,
       },
     ])
     expect(wrapper.get('[role=status]').text()).toBe('Item salvo.')

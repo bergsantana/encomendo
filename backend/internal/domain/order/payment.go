@@ -47,6 +47,11 @@ func (m PaymentMethod) Valid() bool {
 
 // Payment is money the store received for an order. A wrong one is voided,
 // never deleted.
+//
+// A payment made online (ADR 0039 section 3) also names the Cobrança and
+// the attempt that produced it, carries the card cost the client paid on
+// top ("Acréscimo do cartão"), which never counts towards the order, and
+// what was refunded of it through the provider.
 type Payment struct {
 	id         shared.PaymentID
 	kind       PaymentKind
@@ -57,6 +62,12 @@ type Payment struct {
 	voidedBy   shared.UserID
 	voidedAt   time.Time
 	voidReason string
+
+	charge       shared.ChargeID
+	attempt      shared.ChargeAttemptID
+	installments int          // a card payment's installments; 0 otherwise
+	cardCost     shared.Money // what the client paid on top of amount; zero unless the client pays the card cost
+	refunded     shared.Money // what went back through the provider and no longer counts
 }
 
 // ID returns the payment's id.
@@ -77,6 +88,41 @@ func (p Payment) RecordedBy() (shared.UserID, time.Time) { return p.by, p.at }
 // Voided reports whether the payment was voided.
 func (p Payment) Voided() bool { return !p.voidedAt.IsZero() }
 
+// Online reports whether the payment came through the store's payment
+// provider account, recorded by the system (ADR 0039 section 3). Nobody
+// voids it by hand: money that arrived goes back through a refund.
+func (p Payment) Online() bool { return !p.attempt.IsZero() }
+
+// Charge returns the Cobrança and the attempt that produced an online
+// payment, and false for one recorded by hand.
+func (p Payment) Charge() (shared.ChargeID, shared.ChargeAttemptID, bool) {
+	return p.charge, p.attempt, p.Online()
+}
+
+// Installments returns the number of installments of an online card
+// payment, 1 to 12, and 0 for any other payment.
+func (p Payment) Installments() int { return p.installments }
+
+// CardCost returns "Acréscimo do cartão": what the client paid on top of
+// Amount because the store passes the card cost on (ADR 0039 section 3). It
+// never counts towards the deposit, the balance or the total; reports show
+// it apart. It is zero for every other payment.
+func (p Payment) CardCost() shared.Money { return p.cardCost }
+
+// Refunded returns what went back to the client through the provider. A
+// partial refund lowers what the payment counts by that much (ADR 0039
+// section 7); a full one voids the payment.
+func (p Payment) Refunded() shared.Money { return p.refunded }
+
+// Counted returns what the payment counts towards the order: its amount
+// less what was refunded, and zero once voided.
+func (p Payment) Counted() shared.Money {
+	if p.Voided() {
+		return mustMoney(0, p.amount.Currency())
+	}
+	return mustMoney(p.amount.Cents()-p.refunded.Cents(), p.amount.Currency())
+}
+
 // Void returns who voided the payment, when and why, and false when it was
 // not voided.
 func (p Payment) Void() (by shared.UserID, at time.Time, reason string, ok bool) {
@@ -95,36 +141,40 @@ type PaymentSpec struct {
 }
 
 // RecordPayment records a payment and reports whether it confirmed the
-// deposit: the deposit payments that are not void reach the deposit due,
-// when they did not before. The deposit due is then fixed at that amount.
-// Unless the owner released the order, the release date becomes Today and
-// every date counts from it; the promise follows unless it was changed by
-// hand (ADR 0030). A confirmation on an order waiting for its deposit also
+// deposit: the deposit payments that are not voided by hand reach the
+// deposit due, when they did not before; what went back through the
+// provider still counts, so a refund never re-arms it (depositReached).
+// The deposit due is then fixed at that amount. Unless the owner released
+// the order, the release date becomes Today and every date counts from it;
+// the promise follows unless it was changed by hand (ADR 0030). A confirmation on an order waiting for its deposit also
 // moves the order on, as the system (see moveOnFromDeposit). It returns
 // ErrOrderClosed after handover or cancel, a ValidationError for an unknown
 // kind or method or an amount that is not above zero, and
 // ErrPaymentExceedsDue for an amount above the balance due.
 func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) {
-	if o.Closed() {
-		return false, ErrOrderClosed
-	}
-	if err := o.checkPayment(s); err != nil {
+	if err := o.admit(s); err != nil {
 		return false, err
 	}
-	if o.HasPendingSourcing() {
-		return false, ErrSourcingPending
-	}
-	if s.Amount.Cents() > o.BalanceDue().Cents() {
-		return false, ErrPaymentExceedsDue
-	}
-	wasPaid := o.DepositPaid()
-	o.payments = append(o.payments, Payment{
+	zero := mustMoney(0, o.currency())
+	return o.addPayment(Payment{
 		id: s.ID, kind: s.Kind, amount: s.Amount, method: s.Method, by: s.By.UserID(), at: s.At,
+		cardCost: zero, refunded: zero,
+	}, s.Today), nil
+}
+
+// addPayment appends a payment already checked against the order, records
+// it in the history, and applies a deposit it confirms (see RecordPayment).
+// It reports whether it confirmed the deposit.
+func (o *Order) addPayment(p Payment, today shared.CivilDate) bool {
+	wasPaid := o.depositReached()
+	o.payments = append(o.payments, p)
+	o.addHistory(HistoryEntry{
+		Kind: HistoryPayment, By: p.by, At: p.at, Payment: p.id, Amount: p.amount, PaymentKind: p.kind,
+		PaymentMethod: p.method, Online: p.Online(), Installments: p.installments,
 	})
-	o.addHistory(HistoryEntry{Kind: HistoryPayment, By: s.By.UserID(), At: s.At, Payment: s.ID, Amount: s.Amount, PaymentKind: s.Kind, PaymentMethod: s.Method})
-	confirmed := !wasPaid && o.DepositPaid()
+	confirmed := !wasPaid && o.depositReached()
 	if !confirmed {
-		return false, nil
+		return false
 	}
 	if o.depositFrozen == nil {
 		due := o.DepositDue().Cents()
@@ -133,10 +183,27 @@ func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) 
 	// A deposit paid again after a void releases the order again, from the
 	// day it was paid; an owner's release stands.
 	if o.releasedBy.IsZero() {
-		o.release(s.Today)
+		o.release(today)
 	}
-	o.moveOnFromDeposit(s.At)
-	return true, nil
+	o.moveOnFromDeposit(p.at)
+	return true
+}
+
+// admit returns why the order can't take payment s now, or nil.
+func (o *Order) admit(s PaymentSpec) error {
+	if o.Closed() {
+		return ErrOrderClosed
+	}
+	if err := o.checkPayment(s); err != nil {
+		return err
+	}
+	if o.HasPendingSourcing() {
+		return ErrSourcingPending
+	}
+	if s.Amount.Cents() > o.BalanceDue().Cents() {
+		return ErrPaymentExceedsDue
+	}
+	return nil
 }
 
 func (o *Order) checkPayment(s PaymentSpec) error {
@@ -161,8 +228,10 @@ func (o *Order) checkPayment(s PaymentSpec) error {
 // balance. Voiding a deposit never undoes the release: purchases and dates
 // may already depend on it. It returns ErrPaymentNotFound, a
 // ValidationError for a payment already void or a reason that is empty or
-// over 500 characters. Only the owner may void (order:override), which the
-// app layer checks.
+// over 500 characters, and ErrOnlinePaymentNotVoidable for a payment made
+// online, which only a refund through the provider takes back
+// (RefundPayment). Only the owner may void (order:override), which the app
+// layer checks.
 func (o *Order) VoidPayment(id shared.PaymentID, reason string, by shared.Principal, now time.Time) error {
 	i := o.paymentIndex(id)
 	if i < 0 {
@@ -170,6 +239,11 @@ func (o *Order) VoidPayment(id shared.PaymentID, reason string, by shared.Princi
 	}
 	if o.payments[i].Voided() {
 		return fieldError("paymentId", msgPaymentVoided)
+	}
+	if o.payments[i].Online() {
+		// Product rule: real money that arrived goes back through a refund,
+		// never a void by hand (ADR 0039 section 3).
+		return refuse(ErrOnlinePaymentNotVoidable, "paymentId", msgOnlinePaymentVoid)
 	}
 	reason, err := requiredReason(reason)
 	if err != nil {

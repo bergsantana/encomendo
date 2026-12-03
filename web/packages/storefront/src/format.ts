@@ -12,6 +12,24 @@ export function formatMoney(money: MoneyValue): string {
 }
 
 /**
+ * formatInstantDate shows the day of an instant from the API ("2026-12-05T15:00:00Z")
+ * as "sáb., 05/12/2026", in the viewer's zone: "Vale até {data}." is a moment
+ * the client lives, unlike a civil day. A value that is no date shows nothing.
+ */
+export function formatInstantDate(instant: string): string {
+  const moment = new Date(instant)
+  if (Number.isNaN(moment.getTime())) return ''
+  return new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(moment)
+}
+
+/** formatInstantTime shows the time of an instant as "14:35", in the viewer's zone ("Este código vale até {hora}."). */
+export function formatInstantTime(instant: string): string {
+  const moment = new Date(instant)
+  if (Number.isNaN(moment.getTime())) return ''
+  return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(moment)
+}
+
+/**
  * formatSignedDifference shows a price difference from the sheet of a swap:
  * "+ R$ 120,00", "− R$ 40,00" (a real minus sign) or "Mesmo preço". It takes
  * the two amounts the server computed and subtracts whole cents.

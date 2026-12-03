@@ -24,6 +24,7 @@ type UseCases interface {
 	ChangeDeliveryDate(ctx context.Context, in DateInput) (MessagedView, error)
 	RecordStockDefect(ctx context.Context, in ItemNoteInput) (View, error)
 	SendTrackingLink(ctx context.Context, id shared.OrderID) (LinkView, error)
+	SendChargeLink(ctx context.Context, id shared.OrderID, ask ChargeAsk) (LinkView, error)
 	UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedView, error)
 	Cancel(ctx context.Context, in CancelInput) (View, error)
 	Get(ctx context.Context, id shared.OrderID) (View, error)
@@ -178,6 +179,15 @@ type PaymentRow struct {
 	Amount shared.Money
 	At     time.Time
 	Voided bool
+	// Online says the payment came through the store's Asaas account (ADR
+	// 0039): it carries a charge attempt.
+	Online bool
+	// Refunded is what went back to the client; the payment counts its Amount
+	// less this (ADR 0039 section 7). Zero for a payment recorded by hand.
+	Refunded shared.Money
+	// CardCost is "Acréscimo do cartão": what the client paid on top, never
+	// counted towards the order. Zero unless the client paid the card cost.
+	CardCost shared.Money
 }
 
 // Message is one wa.me message made for an order, as order_messages keeps
@@ -274,8 +284,11 @@ type Store interface {
 
 // StoreFacts are the store's settings and identity for orders.
 type StoreFacts struct {
-	Name, Slug, WhatsApp           string
-	Currency                       string
+	Name, Slug, WhatsApp string
+	Currency             string
+	// AsksDeposit is "Pedir sinal" (ADR 0039 section 9): off, a new order
+	// asks for no sinal; on, it asks for DepositPercent when any line asks.
+	AsksDeposit                    bool
 	DepositPercent                 int
 	AssemblyDays, SafetyMarginDays int
 	Location                       *time.Location // the store's time zone

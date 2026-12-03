@@ -27,11 +27,25 @@ type MoneyByKey struct {
 	Total shared.Money
 }
 
+// MoneyByMethod is an amount received under one payment method, split by
+// whether it came through the store's Asaas account (ADR 0039).
+type MoneyByMethod struct {
+	Key    string // a PaymentMethod
+	Online bool   // "Pix (Asaas)" and "Cartão (Asaas)" apart from the hand-recorded forms
+	Total  shared.Money
+}
+
 // ReceivedView is the money recorded in the period, voided payments left out.
+// A payment counts what it counts towards its order: its amount less what
+// was refunded (ADR 0039 section 7).
 type ReceivedView struct {
 	Total    shared.Money
-	ByKind   []MoneyByKey // by key; only kinds with payments
-	ByMethod []MoneyByKey // by key; only methods with payments
+	ByKind   []MoneyByKey    // by key; only kinds with payments
+	ByMethod []MoneyByMethod // by method, hand-recorded before online; only those with payments
+	// CardSurcharge is "Acréscimo do cartão": what clients paid on top for
+	// the card's installments. It is not revenue towards any order, so it is
+	// in no total above.
+	CardSurcharge shared.Money
 }
 
 // ToReceiveView is the balance still due on active orders, whatever the
@@ -182,7 +196,9 @@ func (s *Service) Finance(ctx context.Context, from, to shared.CivilDate) (Finan
 	return out, err
 }
 
-// received sums the payments recorded in [start, end) that were not voided.
+// received sums what the payments recorded in [start, end) count towards
+// their orders (amount less refunded, voided ones left out), and apart from
+// that the card surcharge of the ones not voided.
 func (s *Service) received(ctx context.Context, r readCtx, start, end time.Time) (ReceivedView, error) {
 	rows, err := s.d.Repo.Payments(ctx, r.by.TenantID(), start, end)
 	if err != nil {
@@ -192,24 +208,73 @@ func (s *Service) received(ctx context.Context, r readCtx, start, end time.Time)
 	if err != nil {
 		return ReceivedView{}, fmt.Errorf("store currency: %w", err)
 	}
-	out := ReceivedView{Total: zero}
-	byKind, byMethod := map[string]shared.Money{}, map[string]shared.Money{}
+	out := ReceivedView{Total: zero, CardSurcharge: zero}
+	byKind, byMethod := map[string]shared.Money{}, map[methodKey]shared.Money{}
 	for _, p := range rows {
 		if p.Voided {
 			continue
 		}
-		if out.Total, err = out.Total.Add(p.Amount); err != nil {
+		counted, err := shared.NewMoney(p.Amount.Cents()-p.Refunded.Cents(), r.facts.Currency)
+		if err != nil {
+			return ReceivedView{}, fmt.Errorf("payment counted amount: %w", err)
+		}
+		surcharge, err := shared.NewMoney(p.CardCost.Cents(), r.facts.Currency)
+		if err != nil {
+			return ReceivedView{}, fmt.Errorf("payment card cost: %w", err)
+		}
+		if out.Total, err = out.Total.Add(counted); err != nil {
 			return ReceivedView{}, fmt.Errorf("sum payments: %w", err)
 		}
-		if err := addTo(byKind, string(p.Kind), p.Amount, zero); err != nil {
+		if out.CardSurcharge, err = out.CardSurcharge.Add(surcharge); err != nil {
+			return ReceivedView{}, fmt.Errorf("sum card surcharge: %w", err)
+		}
+		if err := addTo(byKind, string(p.Kind), counted, zero); err != nil {
 			return ReceivedView{}, err
 		}
-		if err := addTo(byMethod, string(p.Method), p.Amount, zero); err != nil {
+		mk := methodKey{key: string(p.Method), online: p.Online}
+		if err := addToMethod(byMethod, mk, counted, zero); err != nil {
 			return ReceivedView{}, err
 		}
 	}
-	out.ByKind, out.ByMethod = sortedMoney(byKind), sortedMoney(byMethod)
+	out.ByKind, out.ByMethod = sortedMoney(byKind), sortedMethods(byMethod)
 	return out, nil
+}
+
+type methodKey struct {
+	key    string
+	online bool
+}
+
+func addToMethod(m map[methodKey]shared.Money, key methodKey, amount, zero shared.Money) error {
+	cur, ok := m[key]
+	if !ok {
+		cur = zero
+	}
+	sum, err := cur.Add(amount)
+	if err != nil {
+		return fmt.Errorf("sum %s payments: %w", key.key, err)
+	}
+	m[key] = sum
+	return nil
+}
+
+// sortedMethods lists the hand-recorded methods first, then the online
+// ones, each by key.
+func sortedMethods(m map[methodKey]shared.Money) []MoneyByMethod {
+	out := make([]MoneyByMethod, 0, len(m))
+	for k, v := range m {
+		out = append(out, MoneyByMethod{Key: k.key, Online: k.online, Total: v})
+	}
+	slices.SortFunc(out, func(a, b MoneyByMethod) int {
+		if a.Online != b.Online {
+			if a.Online {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a.Key, b.Key)
+	})
+	return out
 }
 
 func addTo(m map[string]shared.Money, key string, amount, zero shared.Money) error {

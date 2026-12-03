@@ -28,6 +28,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appclientarea "github.com/bergsantana/encomendo/backend/internal/app/clientarea"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
@@ -125,6 +126,9 @@ type services struct {
 	storefront *appstorefront.Service
 	clientarea *appclientarea.Service
 	audit      *appaudit.Service
+	// charge is online payments through Asaas (ADR 0039); nil unless
+	// ASAAS_ENABLED is on, and then no payment route is registered.
+	charge     *appcharge.Service
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -144,6 +148,9 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	svc.pseudonyms, svc.limiter = pseudonyms, limiter
 	h, err := buildHandlers(cfg, log, svc)
 	if err != nil {
+		return nil, err
+	}
+	if h.AsaasWebhook, err = buildWebhookIf(cfg, log, w.db, svc); err != nil {
 		return nil, err
 	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
@@ -242,6 +249,9 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	if orderH.Membership, err = handler.NewMembership(handler.MembershipDeps{UseCases: svc.tenancy, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
+	if err = buildPaymentHandlers(log, svc, &orderH); err != nil {
+		return apihttp.Handlers{}, err
+	}
 	if orderH.ClientAuth, orderH.Me, err = buildClientHandlers(cfg, log, svc); err != nil {
 		return apihttp.Handlers{}, err
 	}
@@ -249,6 +259,21 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 		return apihttp.Handlers{}, err
 	}
 	return orderH, nil
+}
+
+// buildPaymentHandlers builds the payment handlers only when online payments
+// are on (ADR 0039 section 12); a nil group is not mounted, so with
+// ASAAS_ENABLED off its routes answer 404.
+func buildPaymentHandlers(log *slog.Logger, svc services, h *apihttp.Handlers) error {
+	if svc.charge == nil {
+		return nil
+	}
+	var err error
+	if h.Payments, err = handler.NewPayments(handler.PaymentsDeps{UseCases: svc.charge, Links: svc.orders, Log: log}); err != nil {
+		return err
+	}
+	h.StorePayments, err = handler.NewStorePayments(handler.StorePaymentsDeps{UseCases: svc.charge.Storefront(), Log: log})
+	return err
 }
 
 // buildStoreHandlers builds the store page, Minhas encomendas and the page
@@ -268,9 +293,13 @@ func buildStoreHandlers(cfg config.Config, log *slog.Logger, svc services, h *ap
 	}); err != nil {
 		return err
 	}
-	h.Portal, err = handler.NewPortal(handler.PortalDeps{
+	portalDeps := handler.PortalDeps{
 		UseCases: svc.portal, Pages: svc.portal, Catalog: svc.catalog, Links: links, Limiter: svc.limiter, Origins: origins, Log: log,
-	})
+	}
+	if svc.charge != nil { // a nil *Service would not be a nil interface
+		portalDeps.Online = svc.charge
+	}
+	h.Portal, err = handler.NewPortal(portalDeps)
 	return err
 }
 
@@ -373,7 +402,8 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	store, err := buildStore(cfg, base, storeContexts{
-		tenancy: tenancySvc, catalog: catalog, workflows: workflows, orders: orders, photos: photos, mail: w.mail, limits: l,
+		tenancy: tenancySvc, catalog: catalog, workflows: workflows, orders: orders, stock: inventory, photos: photos,
+		mail: w.mail, limits: l, log: log,
 	})
 	if err != nil {
 		return services{}, err
@@ -389,6 +419,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
+		charge: store.charge,
 	}, nil
 }
 
@@ -400,15 +431,20 @@ type storeContexts struct {
 	workflows *appworkflow.Service
 	orders    *apporder.Service
 	photos    *storage.S3
+	stock     *appinventory.Service
 	mail      *notify.SMTP
 	limits    limits
+	log       *slog.Logger
 }
 
-// storeSide is the portal, the store page and Minhas encomendas.
+// storeSide is the portal, the store page and Minhas encomendas, and online
+// payments, which the store page asks whether the store's account is
+// approved (nil with ASAAS_ENABLED off).
 type storeSide struct {
 	portal     *apportal.Service
 	storefront *appstorefront.Service
 	clientarea *appclientarea.Service
+	charge     *appcharge.Service
 }
 
 // buildStore wires the portal, the store page and Minhas encomendas. The
@@ -417,6 +453,14 @@ type storeSide struct {
 // the request path, with a per-recipient limit that fails closed; the store
 // page's wa.me links use the one builder (ADR 0033).
 func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, error) {
+	// Online payments stand on the order side and are built first: the store
+	// page asks whether the account is approved to hide the manual PIX key.
+	charges, err := buildChargeIf(cfg, c.log, base, chargeContexts{
+		tenancy: c.tenancy, catalog: c.catalog, workflows: c.workflows, orders: c.orders, stock: c.stock, limits: c.limits,
+	})
+	if err != nil {
+		return storeSide{}, err
+	}
 	portal := apportal.NewService(apportal.Deps{
 		Repo: postgres.NewStorefronts(), Catalog: inproc.NewPortalCatalog(c.catalog), Tenancy: inproc.NewPortalTenancy(c.tenancy),
 		Workflows: inproc.NewPortalWorkflows(c.workflows), Photos: storage.NewPortalStore(c.photos),
@@ -429,9 +473,11 @@ func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, 
 	store := appstorefront.NewService(appstorefront.Deps{
 		Pages: inproc.NewStorefrontPages(portal), Catalog: inproc.NewStorefrontCatalog(c.catalog),
 		Orders: inproc.NewStorefrontOrders(c.orders.Storefront()), Store: c.tenancy, Confirmations: c.mail,
-		Links: notify.NewWhatsAppLinks(), Limiter: confirmations, BaseDomain: cfg.Origins.BaseDomain,
+		Links: notify.NewWhatsAppLinks(), Limiter: confirmations, Payments: onlinePayments(charges != nil, base), BaseDomain: cfg.Origins.BaseDomain,
 	})
-	return storeSide{portal: portal, storefront: store, clientarea: appclientarea.NewService(inproc.NewClientAreaOrders(c.orders))}, nil
+	return storeSide{
+		portal: portal, storefront: store, clientarea: appclientarea.NewService(inproc.NewClientAreaOrders(c.orders)), charge: charges,
+	}, nil
 }
 
 // buildIdentity builds staff sign-in and client sign-in on the same ports.

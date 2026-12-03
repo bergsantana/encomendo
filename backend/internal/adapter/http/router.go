@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
@@ -46,13 +47,22 @@ type Handlers struct {
 	// membership, both under /api/v1/admin (ADR 0034).
 	Audit      *handler.Audit
 	Membership *handler.Membership
+	// Payments is the owner's Pagamento section and the order's Cobranças,
+	// under /api/v1/admin (ADR 0039), and StorePayments the store page's
+	// online payment, under /api/v1/store/track/{token}/payment. Both are nil
+	// unless ASAAS_ENABLED is on, so their routes answer 404.
+	Payments      *handler.Payments
+	StorePayments *handler.StorePayments
+	// AsaasWebhook is Asaas's webhook, POST /api/v1/webhooks/asaas/{accountRef}
+	// (ADR 0039 section 5); nil unless ASAAS_ENABLED is on.
+	AsaasWebhook *handler.AsaasWebhook
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
-		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil
+		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -168,10 +178,13 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		mountMe(routes, h.Me, h.ClientOrders, opts)
 	}
 	if h.Store != nil {
-		mountStore(routes, h.Store, opts)
+		mountStore(routes, h.Store, h.StorePayments, opts)
 	}
 	if h.hasAdmin() {
 		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
+	}
+	if h.AsaasWebhook != nil {
+		mountWebhook(routes, h.AsaasWebhook)
 	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
@@ -180,6 +193,20 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		middleware.Recover(log),
 		middleware.SecurityHeaders(opts.HSTS),
 	), routes.recorded, nil
+}
+
+// webhookDeadline bounds one Asaas webhook call: two short statements, so a
+// stuck database answers 500 and Asaas retries, well before its own timeout.
+const webhookDeadline = 10 * time.Second
+
+// mountWebhook mounts Asaas's webhook. It is public, with no session and no
+// store host: the reference in its path names the store. Its two limits, per
+// IP and per reference, are counted by the handler itself before it reads
+// the body (ratelimit.WebhookByIP, ratelimit.WebhookByRef), so only the
+// deadline is in front of it.
+func mountWebhook(routes *routeTable, h *handler.AsaasWebhook) {
+	routes.handle("POST /api/v1/webhooks/asaas/{accountRef}", []ratelimit.Rule{ratelimit.WebhookByIP, ratelimit.WebhookByRef}, h,
+		middleware.Deadline(webhookDeadline))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -355,7 +382,49 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 		routes["GET /api/v1/admin/membership"] = h.Membership.Get
 		routes["PUT /api/v1/admin/membership/notifications"] = h.Membership.SetNotifications
 	}
+	if h.Payments != nil {
+		maps.Copy(routes, paymentRoutes(h.Payments))
+	} else {
+		maps.Copy(routes, paymentsOff())
+	}
 	return routes
+}
+
+// paymentsOff mounts every admin payment route of the contract with the
+// router's 404 while ASAAS_ENABLED is off. The routes stay behind authn and
+// the suspended-store check like every admin route, so a caller learns that
+// payments are off only after proving who it is: no token is 401 and a
+// suspended store 403 (ADR 0022, ADR 0039 section 12).
+func paymentsOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := paymentRoutes(&handler.Payments{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	return off
+}
+
+// paymentRoutes are the online payment operations of the contract, served
+// only with ASAAS_ENABLED on (ADR 0039 section 12): the owner's Pagamento
+// section and the order's Cobranças.
+func paymentRoutes(p *handler.Payments) map[string]http.HandlerFunc {
+	const account = "/api/v1/admin/payments/account"
+	const charges = "/api/v1/admin/orders/{orderId}/charges"
+	return map[string]http.HandlerFunc{
+		"GET " + account:                                p.GetAccount,
+		"POST " + account:                               p.OpenAccount,
+		"POST " + account + "/refresh":                  p.RefreshAccount,
+		"PUT " + account + "/anticipation":              p.SetAnticipation,
+		"PUT " + account + "/installment-cost":          p.SetInstallmentCost,
+		"POST " + account + "/terms":                    p.AcceptTerms,
+		"GET /api/v1/admin/payments/fees":               p.Fees,
+		"GET /api/v1/admin/payments/attention":          p.Attention,
+		"GET " + charges:                                p.ListCharges,
+		"POST " + charges:                               p.CreateCharge,
+		"POST " + charges + "/{chargeId}/cancel":        p.CancelCharge,
+		"POST " + charges + "/{chargeId}/tracking-link": p.SendChargeLink,
+		"POST " + charges + "/{chargeId}/refund":        p.RefundCharge,
+	}
 }
 
 // portalRoutes are the thirteen page builder operations of the contract and
@@ -603,9 +672,14 @@ func withProblemFallback(mux *http.ServeMux) http.Handler {
 			})
 			return
 		}
-		respond.Write(w, respond.Problem{
-			Status: http.StatusNotFound, Code: respond.CodeNotFound,
-			Title: "Não encontrado", Instance: r.URL.Path,
-		})
+		notFound(w, r)
+	})
+}
+
+// notFound answers the router's 404 problem for a path it does not serve.
+func notFound(w http.ResponseWriter, r *http.Request) {
+	respond.Write(w, respond.Problem{
+		Status: http.StatusNotFound, Code: respond.CodeNotFound,
+		Title: "Não encontrado", Instance: r.URL.Path,
 	})
 }

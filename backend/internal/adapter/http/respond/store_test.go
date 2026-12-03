@@ -69,6 +69,22 @@ func TestProblems_TrackingTokenNeverInTheInstance(t *testing.T) {
 	}
 }
 
+// A problem on the Asaas webhook never repeats the store's account
+// reference (ADR 0039).
+func TestProblems_WebhookRefNeverInTheInstance(t *testing.T) {
+	t.Parallel()
+
+	const ref = "c3RvcmUtYS1yZWZlcmVuY2UtMDAwMDAwMDAwMDAwMDA"
+	r := httptest.NewRequest("POST", "/api/v1/webhooks/asaas/"+ref, nil)
+	rec := httptest.NewRecorder()
+	RateLimited(rec, r, 1)
+	var p map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || p["instance"] != "/api/v1/webhooks/asaas/{accountRef}" ||
+		strings.Contains(rec.Body.String(), ref) {
+		t.Errorf("429 on the webhook: %s", rec.Body.String())
+	}
+}
+
 // not_on_store names the line, and store_quote_changed carries only the new
 // quote; neither reaches a client with a field it was not meant to have.
 func TestStoreError_QuoteAndLineAreTheOnlyExtras(t *testing.T) {

@@ -70,7 +70,9 @@ func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.O
 
 // loadRecords reads the lines, items, sourcing and payments of heads, all of
 // one store, with one query per table, and joins them into records in the
-// order of heads. The sourcing is read only in a staff scope.
+// order of heads. The sourcing is read only in a staff scope or the
+// worker's system scope (ADR 0039: the system records Asaas payments and
+// releases orders, and its save must write the sourcing back as stored).
 func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads []models.Order) ([]order.Record, error) {
 	if len(heads) == 0 {
 		return nil, nil
@@ -91,10 +93,16 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, position").Find(&items).Error; err != nil {
 		return nil, wrap("read order items", err)
 	}
-	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, recorded_at, id").Find(&payments).Error; err != nil {
+	// An online payment's charge and installments live on its attempt
+	// (0029); a staff or system scope reads both tables.
+	err := db.Table("payments AS p").Select("p.*, a.charge_id, a.installments").
+		Joins("LEFT JOIN charge_attempts a ON a.tenant_id = p.tenant_id AND a.id = p.charge_attempt_id").
+		Where("p.tenant_id = ? AND p.order_id IN ?", t, ids).Order("p.order_id, p.recorded_at, p.id").Find(&payments).Error
+	if err != nil {
 		return nil, wrap("read payments", err)
 	}
-	if hasStaff(ctx) {
+	readSourcing := hasStaff(ctx) || txScope(ctx).System
+	if readSourcing {
 		err := db.Where("tenant_id = ? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id = ? AND order_id IN ?)",
 			t, t, ids).Find(&sourcing).Error
 		if err != nil {
@@ -116,7 +124,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
 	for _, r := range rows {
-		r.SourcingRead = hasStaff(ctx)
+		r.SourcingRead = readSourcing
 		rec, err := r.ToRecord()
 		if err != nil {
 			// %s, not %w: a broken stored row is a bug (500), and the decode
@@ -405,7 +413,8 @@ func (*Orders) History(ctx context.Context, tenant shared.TenantID, id shared.Or
 }
 
 // Payments returns the payments recorded in [from, to), voided ones included
-// and marked, oldest first.
+// and marked, oldest first, with what was refunded and the card cost of an
+// online one.
 func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to time.Time) ([]apporder.PaymentRow, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -419,8 +428,12 @@ func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to ti
 		Currency    string    `gorm:"column:currency"`
 		RecordedAt  time.Time `gorm:"column:recorded_at"`
 		Voided      bool      `gorm:"column:voided"`
+		Online      bool      `gorm:"column:online"`
+		RefundedCts int64     `gorm:"column:refunded_cents"`
+		CardCostCts int64     `gorm:"column:card_cost_cents"`
 	}
-	err = db.Raw(`SELECT order_id, kind, method, amount_cents, currency, recorded_at, voided_at IS NOT NULL AS voided
+	err = db.Raw(`SELECT order_id, kind, method, amount_cents, currency, recorded_at, voided_at IS NOT NULL AS voided,
+			charge_attempt_id IS NOT NULL AS online, refunded_cents, card_cost_cents
 		FROM payments
 		WHERE tenant_id = ? AND recorded_at >= ? AND recorded_at < ?
 		ORDER BY recorded_at, id`, tenant.String(), from.UTC(), to.UTC()).Scan(&rows).Error
@@ -437,9 +450,18 @@ func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to ti
 		if err != nil {
 			return nil, fmt.Errorf("stored payment amount is invalid: %s", err.Error()) // a bug, never bad input
 		}
+		refunded, err := shared.NewMoney(r.RefundedCts, r.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("stored payment refund is invalid: %s", err.Error()) // a bug, never bad input
+		}
+		cardCost, err := shared.NewMoney(r.CardCostCts, r.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("stored payment card cost is invalid: %s", err.Error()) // a bug, never bad input
+		}
 		out = append(out, apporder.PaymentRow{
 			Order: oid, Kind: order.PaymentKind(r.Kind), Method: order.PaymentMethod(r.Method),
 			Amount: amount, At: r.RecordedAt.UTC(), Voided: r.Voided,
+			Online: r.Online, Refunded: refunded, CardCost: cardCost,
 		})
 	}
 	return out, nil

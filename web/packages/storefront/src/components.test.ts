@@ -101,6 +101,7 @@ function quote(overrides: Partial<StoreQuote> = {}): StoreQuote {
     total: brl(180000),
     deposit: brl(90000),
     depositPercent: 50,
+    noDepositDue: false,
     readyBy: '2026-12-12',
     freightToAgree: false,
     ...overrides,
@@ -297,6 +298,16 @@ describe('one primary button per screen', () => {
 
 describe('KitDetail', () => {
   const base = { kit: kit(), words: motos, swaps: [], picks: [] }
+
+  it('shows the kit\'s card installments, and drops them when a swap changes the price the server priced', () => {
+    const offer = { count: 3, noInterest: true, installment: brl(30000) }
+    const listed = mount(KitDetail, { props: { ...base, kit: kit({ cardInstallments: offer }) } })
+    expect(read(listed)).toContain('Kit: R$ 900,00 ou 3x de R$ 300,00 sem juros')
+
+    const swapped = mount(KitDetail, { props: { ...base, kit: kit({ cardInstallments: offer }), swaps: [{ itemId: 'it-1', withItemId: 'alt-1' }], price: brl(102000) } })
+    expect(read(swapped)).toContain('Kit: R$ 1.020,00')
+    expect(read(swapped)).not.toContain('sem juros')
+  })
 
   it('lists the items, the swap button and the price block with the separate total', async () => {
     const wrapper = mount(KitDetail, { props: base })
@@ -549,6 +560,13 @@ describe('CartBar', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
+  it('counts the date from the order, not from the sinal, when no sinal is due', () => {
+    const text = read(mount(CartBar, { props: { count: 3, total: brl(180000), words: motos, readyBy: '2026-12-12', noDepositDue: true } }))
+
+    expect(text).toContain('Se o pedido for feito hoje.')
+    expect(text).not.toContain('Se o sinal for pago hoje.')
+  })
+
   it('shows no date and no hint without a ready date', () => {
     const text = read(mount(CartBar, { props: { count: 1, total: brl(100), words: motos } }))
 
@@ -597,6 +615,15 @@ describe('OrderSummary', () => {
     expect(wrapper.emitted('remove')).toEqual([[1]])
     await wrapper.findAll('button').find((button) => button.text() === 'Continuar')?.trigger('click')
     expect(wrapper.emitted('continue')).toHaveLength(1)
+  })
+
+  it('says there is no sinal, and counts the date from the order, when the server says none is due', () => {
+    const text = read(mount(OrderSummary, { props: { quote: quote({ deposit: brl(0), depositPercent: 0, noDepositDue: true }), handover: 'pickup' } }))
+
+    expect(text).toContain('Sem sinal: o pedido é confirmado ao ser feito.')
+    expect(text).toContain('Se o pedido for feito hoje.')
+    expect(text).not.toContain('Sinal para confirmar')
+    expect(text).not.toContain('a loja recebe o sinal')
   })
 
   it('says the freight is to be agreed, and outside the sinal, on a delivery', () => {
@@ -724,6 +751,22 @@ describe('PaymentBlock', () => {
     await wrapper.findAll('button').find((button) => button.text() === 'Copiar chave')?.trigger('click')
     expect(wrapper.emitted('copyKey')).toEqual([['a1b2-c3d4']])
     expect(wrapper.text()).not.toContain('Chave copiada.')
+  })
+
+  it('says to pay on the store\'s link, with no key and no "combine", when the client pays via the link (Minhas encomendas)', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(0), balanceDue: brl(90000) }, deposit: brl(45000), payViaLink: true } })
+    const text = read(wrapper)
+
+    expect(text).toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(text).toContain('R$ 450,00')
+    expect(text).not.toContain('Chave PIX')
+    expect(text).not.toContain('Combine o pagamento do sinal com a loja.')
+  })
+
+  it('says it too when only the balance is due', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) }, deposit: null, payViaLink: true } })
+
+    expect(read(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
   })
 
   it('confirms the copy', () => {
@@ -930,6 +973,20 @@ describe('ItemDetail', () => {
     expect(wrapper.get('a').attributes('href')).toBe(inquiry)
     expect(wrapper.get('a').text()).toBe('Consultar produto')
     expect(wrapper.find('button[aria-label^="Adicionar"], [role="group"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows "ou 3x de R$ … sem juros" under the price when the store pays the interest', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ cardInstallments: { count: 3, noInterest: true, installment: brl(15000) } }), quantity: 0 }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('R$ 450,00 ou 3x de R$ 150,00 sem juros')
+    wrapper.unmount()
+  })
+
+  it('shows "ou até 12x no cartão", with no value, when the client pays the interest', () => {
+    const wrapper = mount(ItemDetail, { props: { item: item({ cardInstallments: { count: 12, noInterest: false } }), quantity: 0 }, attachTo: document.body })
+
+    expect(read(wrapper)).toContain('R$ 450,00 ou até 12x no cartão')
     wrapper.unmount()
   })
 

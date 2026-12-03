@@ -3,7 +3,19 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, createHttpClient } from './http'
-import { claimStoreOrder, getStoreCatalog, getStoreKit, getStorePage, getStoreTracking, placeStoreOrder, quoteStoreOrder } from './store'
+import {
+  checkStorePayment,
+  claimStoreOrder,
+  getStoreCatalog,
+  getStoreKit,
+  getStorePage,
+  getStorePayment,
+  getStoreTracking,
+  payStoreOrderWithCard,
+  payStoreOrderWithPix,
+  placeStoreOrder,
+  quoteStoreOrder,
+} from './store'
 import type { StoreOrderRequest, StoreQuote } from './store'
 
 const base = 'http://loja.test'
@@ -57,7 +69,15 @@ function first(seen: Seen[]): Seen {
 }
 
 const money = (cents: number) => ({ cents, currency: 'BRL' })
-const quote: StoreQuote = { lines: [], total: money(90000), deposit: money(45000), depositPercent: 50, readyBy: '2026-12-12', freightToAgree: false }
+const quote: StoreQuote = {
+  lines: [],
+  total: money(90000),
+  deposit: money(45000),
+  depositPercent: 50,
+  noDepositDue: false,
+  readyBy: '2026-12-12',
+  freightToAgree: false,
+}
 const orderBody: StoreOrderRequest = {
   lines: [{ itemId, quantity: 2 }],
   handover: 'pickup',
@@ -271,5 +291,52 @@ describe('tracking and claim', () => {
     server.use(http.post(`${store}/track/tok/claim`, () => problem(status, code)))
 
     await expect(claimStoreOrder(client, 'tok')).rejects.toMatchObject({ status, code })
+  })
+})
+
+describe('the payment block of the tracking page', () => {
+  it('reads the block anonymously, escaping the token', async () => {
+    const seen = record('get', '/track/ab%2Fc/payment', { enabled: true })
+
+    await expect(getStorePayment(client, 'ab/c')).resolves.toEqual({ enabled: true })
+    expect(first(seen).authorization).toBeNull()
+  })
+
+  it('posts the payer for a Pix with no Idempotency-Key and no Authorization', async () => {
+    const seen = record('post', '/track/tok/payment/pix', { chargeId: 'c1' })
+
+    await payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', chargeId: 'c1' })
+
+    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', chargeId: 'c1' })
+    expect(first(seen).key).toBeNull()
+    expect(first(seen).authorization).toBeNull()
+  })
+
+  it('posts the payer and the installments for a card', async () => {
+    const seen = record('post', '/track/tok/payment/card', { invoiceUrl: 'https://asaas.test/i/1' })
+
+    await expect(payStoreOrderWithCard(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', installments: 3 })).resolves.toEqual({
+      invoiceUrl: 'https://asaas.test/i/1',
+    })
+    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', installments: 3 })
+  })
+
+  it('posts an empty body to check', async () => {
+    const seen = record('post', '/track/tok/payment/check', { recorded: false, seen: false, throttled: false })
+
+    await expect(checkStorePayment(client, 'tok')).resolves.toEqual({ recorded: false, seen: false, throttled: false })
+    expect(first(seen).body).toEqual({})
+  })
+
+  it('reads Retry-After of a 429 and the code of a provider that did not answer', async () => {
+    server.use(
+      http.post(`${store}/track/tok/payment/check`, () =>
+        HttpResponse.json({ status: 429, code: 'rate_limited', title: 'Muitas tentativas' }, { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '30' } }),
+      ),
+      http.post(`${store}/track/tok/payment/pix`, () => problem(503, 'provider_unavailable')),
+    )
+
+    await expect(checkStorePayment(client, 'tok')).rejects.toMatchObject({ status: 429, retryAfterSeconds: 30 })
+    await expect(payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '1' })).rejects.toMatchObject({ status: 503, code: 'provider_unavailable' })
   })
 })

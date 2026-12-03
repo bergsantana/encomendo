@@ -54,7 +54,9 @@ func (o *Order) DepositDue() shared.Money {
 	return mustMoney((total*int64(o.terms.DepositPercent)+50)/100, o.currency())
 }
 
-// Paid returns the sum of the payments that are not void.
+// Paid returns what the payments that are not void count towards the
+// order: each one's amount less what was refunded of it, never its card
+// cost (ADR 0039 section 3).
 func (o *Order) Paid() shared.Money { return o.sumPayments(func(Payment) bool { return true }) }
 
 // depositPaidSoFar returns the sum of the deposit payments that are not void.
@@ -65,11 +67,31 @@ func (o *Order) depositPaidSoFar() shared.Money {
 func (o *Order) sumPayments(keep func(Payment) bool) shared.Money {
 	var cents int64
 	for _, p := range o.payments {
-		if !p.Voided() && keep(p) {
-			cents += p.amount.Cents()
+		if keep(p) {
+			cents += p.Counted().Cents()
 		}
 	}
 	return mustMoney(cents, o.currency())
+}
+
+// depositReached reports whether the deposit payments reach the deposit
+// due counting them as they arrived: a payment voided by hand is out, but
+// what went back through the provider still counts. It decides whether a
+// deposit payment confirms the deposit and releases the order. A refund,
+// partial or full, never re-arms the release (ADR 0039 section 7, decided
+// during the build): the store already bought and dated from it, and a
+// sinal paid again after it confirms nothing and moves no date. Only a
+// hand void takes a deposit back so that the next one releases the order
+// again (ADR 0030). An online payment is never voided by hand, so a void
+// one was refunded.
+func (o *Order) depositReached() bool {
+	var cents int64
+	for _, p := range o.payments {
+		if p.kind == PaymentDeposit && (!p.Voided() || p.Online()) {
+			cents += p.amount.Cents()
+		}
+	}
+	return cents >= o.DepositDue().Cents()
 }
 
 // DepositPaid reports whether the deposit payments that are not void reach

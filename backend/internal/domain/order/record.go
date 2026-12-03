@@ -81,7 +81,9 @@ type ItemRecord struct {
 	SourcingPending bool
 }
 
-// PaymentRecord is a stored payment.
+// PaymentRecord is a stored payment. Charge and Attempt are zero for a
+// payment recorded by hand; CardCost and Refunded may be the zero Money,
+// read as zero in the order's currency (payments stored before ADR 0039).
 type PaymentRecord struct {
 	ID         shared.PaymentID
 	Kind       PaymentKind
@@ -92,6 +94,12 @@ type PaymentRecord struct {
 	VoidedBy   shared.UserID
 	VoidedAt   time.Time
 	VoidReason string
+
+	Charge       shared.ChargeID
+	Attempt      shared.ChargeAttemptID
+	Installments int
+	CardCost     shared.Money
+	Refunded     shared.Money
 }
 
 // Record returns every field of the order, for the repository to store.
@@ -121,7 +129,11 @@ func (o *Order) Record() Record {
 		r.Lines = append(r.Lines, lr)
 	}
 	for _, p := range o.payments {
-		r.Payments = append(r.Payments, PaymentRecord{p.id, p.kind, p.amount, p.method, p.by, p.at, p.voidedBy, p.voidedAt, p.voidReason})
+		r.Payments = append(r.Payments, PaymentRecord{
+			ID: p.id, Kind: p.kind, Amount: p.amount, Method: p.method, By: p.by, At: p.at,
+			VoidedBy: p.voidedBy, VoidedAt: p.voidedAt, VoidReason: p.voidReason,
+			Charge: p.charge, Attempt: p.attempt, Installments: p.installments, CardCost: p.cardCost, Refunded: p.refunded,
+		})
 	}
 	return r
 }
@@ -173,9 +185,43 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 		return nil, err
 	}
 	for _, p := range r.Payments {
-		o.payments = append(o.payments, Payment{p.ID, p.Kind, p.Amount, p.Method, p.By, p.At, p.VoidedBy, p.VoidedAt, p.VoidReason})
+		pay, err := o.restorePayment(p)
+		if err != nil {
+			return nil, err
+		}
+		o.payments = append(o.payments, pay)
 	}
 	return o, nil
+}
+
+// restorePayment rebuilds a stored payment. It returns ErrInvalidRecord for
+// a charge without its attempt (or the reverse), a card cost or a refund on
+// a payment recorded by hand, a negative card cost, or a refund that is
+// negative or above the amount.
+func (o *Order) restorePayment(p PaymentRecord) (Payment, error) {
+	currency := o.currency()
+	cardCost, refunded := orZero(p.CardCost, currency), orZero(p.Refunded, currency)
+	online := !p.Attempt.IsZero()
+	switch {
+	case p.Charge.IsZero() == online,
+		!online && (!cardCost.IsZero() || !refunded.IsZero() || p.Installments != 0),
+		cardCost.Currency() != currency || cardCost.IsNegative(),
+		refunded.Currency() != currency || refunded.IsNegative() || refunded.Cents() > p.Amount.Cents():
+		return Payment{}, fmt.Errorf("%w: payment %v of order %v", ErrInvalidRecord, p.ID, o.id)
+	}
+	return Payment{
+		id: p.ID, kind: p.Kind, amount: p.Amount, method: p.Method, by: p.By, at: p.At,
+		voidedBy: p.VoidedBy, voidedAt: p.VoidedAt, voidReason: p.VoidReason,
+		charge: p.Charge, attempt: p.Attempt, installments: p.Installments, cardCost: cardCost, refunded: refunded,
+	}, nil
+}
+
+// orZero returns m, or zero in currency when m is the zero Money.
+func orZero(m shared.Money, currency string) shared.Money {
+	if m.Currency() == "" {
+		return mustMoney(0, currency)
+	}
+	return m
 }
 
 func (o *Order) restoreLines(lines []LineRecord, progressUnread bool) error {

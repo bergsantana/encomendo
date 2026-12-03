@@ -34,6 +34,8 @@ const props = defineProps<{
   /** defaultAssemblyDays and defaultSafetyMarginDays are the store's, for the "Padrão da loja" hints. */
   defaultAssemblyDays: number | null
   defaultSafetyMarginDays: number | null
+  /** asksDeposit is the store's "Pedir sinal"; the kit's own "Pede sinal" line shows only while it is on. */
+  asksDeposit: boolean
   saving: boolean
   /** formError is the message above the form; `fieldErrors` the ones next to the fields. */
   formError: string | null
@@ -236,6 +238,12 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
           :kit="kit"
           :edited="edited"
         />
+        <p
+          v-if="asksDeposit && kit !== null"
+          class="asks-deposit"
+        >
+          {{ kit.asksDeposit ? 'Pede sinal: sim (um item do kit pede)' : 'Pede sinal: não' }}
+        </p>
 
         <AttributePicker
           v-model="draft.attributeValueIds"
@@ -308,6 +316,10 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
 </template>
 
 <style scoped>
+.asks-deposit {
+  margin: 0;
+  color: var(--enc-ink-secondary);
+}
 .form,
 .fields {
   display: flex;

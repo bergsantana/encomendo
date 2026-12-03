@@ -233,6 +233,8 @@ tags:
     description: Página da loja — template, look, sections, information, PIX key, publishing (ADR 0033).
   - name: audit
     description: Atividade da loja, who changed what in the store (ADR 0034). Dono and Admin.
+  - name: payments
+    description: Pagamento online pelo Asaas — the owner's account and the order's Cobranças (ADR 0039). Served only with `ASAAS_ENABLED` on; off, every route answers 404.
 
 paths:
   /healthz:
@@ -5181,7 +5183,7 @@ paths:
       tags: [me]
       operationId: getClientOrder
       summary: One of the account's orders.
-      description: "An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key, and \"Falar com a loja\" as `whatsappUrl`."
+      description: "An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key (and not when the store's Asaas account is approved, then `payViaLink`), and \"Falar com a loja\" as `whatsappUrl`."
       security:
         - clientBearer: []
       parameters:
@@ -5646,6 +5648,772 @@ paths:
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
+  # --- Online payments through Asaas (ADR 0039). Served only with ASAAS_ENABLED on; off, every route below answers 404. ---
+
+  /api/v1/admin/payments/account:
+    get:
+      tags: [payments]
+      operationId: getPaymentAccount
+      summary: 'Configurações › Pagamento: the store''s Asaas account and its settings.'
+      description: |
+        Needs `payment:account` (owner). A store with no account answers
+        `exists: false`. An approved account also says whether automatic
+        anticipation is available and whether the card rates in `cardRates`
+        are the account's own (`ownRates`) or the server's fallback table.
+        The key, the webhook reference and its token are never in an answer.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    post:
+      tags: [payments]
+      operationId: openPaymentAccount
+      summary: '"Criar conta no Asaas": opens the store''s subaccount.'
+      description: |
+        Needs `payment:account` (owner). Sends the form to Asaas, which
+        creates the subaccount and its webhook; Asaas emails the owner to set
+        a password and send the documents. The CPF or CNPJ only passes to
+        Asaas: it is never stored, logged or answered. `terms` is the version
+        of the terms the owner accepted (`termsCurrent` of the account view,
+        1 now).
+
+        - `400 invalid`: `errors` lists every field ("Confira o CPF.",
+          "Informe a data de nascimento.", ...). A CPF needs `birthDate`, a
+          CNPJ needs `companyType`.
+        - `409 account_exists`: one account per store.
+        - `422 provider_refused`: Asaas refused the data; `title` is "O Asaas
+          recusou estes dados: {motivo}."
+        - `503 provider_unavailable`: "Não foi possível falar com o Asaas
+          agora. Tente de novo em instantes."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenPaymentAccountRequest"
+      responses:
+        "201":
+          description: The account, awaiting its documents.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/PaymentInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "422":
+          $ref: "#/components/responses/PaymentRefused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/account/refresh:
+    post:
+      tags: [payments]
+      operationId: refreshPaymentAccount
+      summary: '"Atualizar situação": reads the account''s state from Asaas.'
+      description: |
+        Needs `payment:account` (owner). Using the key also keeps it alive.
+        An account whose key Asaas no longer accepts is marked rejected and
+        answers `409 provider_key_rejected` once.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: The account as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/account/anticipation:
+    put:
+      tags: [payments]
+      operationId: setPaymentAnticipation
+      summary: '"Antecipação automática do cartão": turns it on or off at Asaas.'
+      description: |
+        Needs `payment:account` (owner), and an approved account
+        (`409 account_not_approved`). An account that does not answer for it is
+        `409 anticipation_unavailable` ("Antecipação automática: indisponível
+        no momento."). The answer keeps the state Asaas reports.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentAnticipationRequest"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/account/installment-cost:
+    put:
+      tags: [payments]
+      operationId: setPaymentInstallmentCost
+      summary: '"Juros do parcelamento": who pays the card installment cost.'
+      description: |
+        Needs `payment:account` (owner). `store` is "A loja paga (parcelado
+        sem juros)", `client` is "O cliente paga (o valor da parcela
+        aumenta)". An account that is not approved is
+        `409 account_not_approved`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInstallmentCostRequest"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/account/terms:
+    post:
+      tags: [payments]
+      operationId: acceptPaymentTerms
+      summary: '"Ler e aceitar": the owner accepts the current terms again.'
+      description: |
+        Needs `payment:account` (owner). `version` must be `termsCurrent`
+        (`400 invalid` on `version` otherwise). Until the owner accepts, the
+        account keeps working and `needsTerms` stays true.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentTermsRequest"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/fees:
+    get:
+      tags: [payments]
+      operationId: listPaymentFees
+      summary: '"Taxa do Encomendo › Ver por mês": the fee per month.'
+      description: |
+        Needs `payment:account` (owner): the Taxa do Encomendo is the owner's
+        alone. One row per month with an online payment, newest first, in the
+        store's time zone; `months` (1 to 36, default 12) is how many months
+        back to read, this one included.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: months
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 36
+            default: 12
+      responses:
+        "200":
+          description: The months.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthFeeList"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/payments/attention:
+    get:
+      tags: [payments]
+      operationId: listPaymentAttention
+      summary: 'Hoje, "Precisa de você": online payments "A devolver" and "Contestada".'
+      description: |
+        Needs `order:write` (owner, admin and staff; the viewer sees no Hoje
+        needs). Oldest first. It carries no fee. Refunding is the owner's
+        (`refundCharge`).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The payments that need the store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAttentionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/charges:
+    get:
+      tags: [payments]
+      operationId: listOrderCharges
+      summary: 'Pagamentos › Cobranças: the order''s online charges, newest first.'
+      description: |
+        Needs `order:read`. The Taxa do Encomendo (`fee`, `feeRefunded` on an
+        attempt) is in the owner's answer only; every other role's leaves the
+        keys out.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: The Cobranças.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderChargeList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    post:
+      tags: [payments]
+      operationId: createOrderCharge
+      summary: '"Criar cobrança": asks the client to pay the sinal or the saldo online.'
+      description: |
+        Needs `order:write`. Requires `Idempotency-Key`. The amount is never
+        sent: it is what the order still owes of `kind`. The Cobrança is
+        payable for 3 days on the order's tracking page, by Pix or card; the
+        team sends the tracking link with `sendTrackingLink`.
+
+        - `400 below_minimum`: "Pagamentos online a partir de R$ 5,00."
+        - `409 account_not_approved`, `nothing_to_charge`,
+          `online_payment_off` (a closed order).
+
+        A retry with the same key and body answers `201` with the same
+        Cobrança.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChargeRequest"
+      responses:
+        "201":
+          description: The Cobrança.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCharge"
+        "400":
+          $ref: "#/components/responses/PaymentInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/charges/{chargeId}/cancel:
+    post:
+      tags: [payments]
+      operationId: cancelOrderCharge
+      summary: '"Cancelar cobrança": the link stops working.'
+      description: |
+        Needs `order:write`. The pending Pix codes and card payments are
+        cancelled at Asaas first. `409 charge_not_open` for one that is no
+        longer open; `409 charge_already_paid` when Asaas says an attempt was
+        paid meanwhile (the payment is then recorded as any other).
+        `503 provider_unavailable` when Asaas does not answer.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/ChargeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: The Cobrança, cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCharge"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/charges/{chargeId}/tracking-link:
+    post:
+      tags: [payments]
+      operationId: sendChargeLink
+      summary: '"Enviar pelo WhatsApp": a new tracking link and the message that asks the client to pay this Cobrança.'
+      description: |
+        Needs `order:write`. Like `sendTrackingLink`, every call issues a new
+        link (the previous one stops working) and records the message in the
+        order's history; the Cobrança stays payable on the new link, which is
+        the order's tracking page. The message is built here, from the
+        Cobrança's own kind and amount (rule 8, a `wa.me` link, nothing is
+        sent): "Olá, {nome}! Aqui é da {loja}. Você pode pagar o {sinal |
+        saldo} do pedido {número}, R$ {valor}, por Pix ou cartão neste link:
+        {link}".
+
+        - `409 charge_not_open` for a Cobrança that is paid, cancelled,
+          refunded or past its 3 days.
+        - `404` for a Cobrança that is not this order's.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/ChargeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: The new link and the message link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingLink"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/orders/{orderId}/charges/{chargeId}/refund:
+    post:
+      tags: [payments]
+      operationId: refundOrderCharge
+      summary: '"Devolver pelo Asaas": asks Asaas to give back all or part of one payment.'
+      description: |
+        Needs `order:override` (owner). Requires `Idempotency-Key`. The money
+        goes back, and the order's payment changes, when Asaas confirms: the
+        answer is the Cobrança with the request recorded. `amountCents` is
+        what goes back towards the order; left out, everything the payment
+        still holds. The Taxa do Encomendo is returned in proportion.
+
+        - `400 invalid` on `amountCents`: "O valor passa do que pode ser
+          devolvido (R$ {máximo})." and "Informe um valor maior que zero.";
+          on a card in installments, "Cartão parcelado: só devolução total."
+        - `409 charge_state`: the attempt holds no money.
+        - `503 provider_unavailable`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/ChargeId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefundChargeRequest"
+      responses:
+        "200":
+          description: The Cobrança.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderCharge"
+        "400":
+          $ref: "#/components/responses/PaymentInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/store/track/{token}/payment:
+    get:
+      tags: [store]
+      operationId: getStorePayment
+      summary: 'The payment block of "Pedido feito" and "Acompanhar pedido": what is due and how to pay it.'
+      description: |
+        Public, by the order's tracking token; works for a suspended store.
+        `enabled` is false while the store's Asaas account is not approved,
+        when nothing is due, or below the online minimum
+        (`belowMinimum`): the page then keeps the manual flow. `due` is what
+        the page asks now: the store's open Cobrança (`chargeId` and
+        `expiresAt`, "A loja pediu o pagamento..."), else the sinal, else the
+        whole order. `installments` are the lines of "Em quantas vezes?",
+        priced by the store's setting, and `pix` and `card` the client's own
+        open payment, if any. Never the Taxa do Encomendo, the account or
+        anything staff-only.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      responses:
+        "200":
+          description: The payment block.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePayment"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
+        "5XX":
+          $ref: "#/components/responses/ClientServerFailure"
+
+  /api/v1/store/track/{token}/payment/pix:
+    post:
+      tags: [store]
+      operationId: payStoreOrderWithPix
+      summary: '"Pagar com Pix": a Pix code for what is due.'
+      description: |
+        Public, by the tracking token. Tapping again for the same amount
+        answers the code that is still open. The CPF or CNPJ goes only to
+        Asaas: it is never stored, logged or answered. Rate-limited per IP.
+
+        - `400 invalid`: "Informe o nome de quem paga.", "Confira o CPF."
+          (also when Asaas refuses the document).
+        - `400 below_minimum`: "Pagamentos online a partir de R$ 5,00."
+        - `409 online_payment_off`: the account is not approved, or nothing
+          is due. `409 amount_changed`: "O valor do pedido mudou. Confira e
+          tente de novo."
+        - `503 provider_unavailable`: "Não foi possível abrir o pagamento
+          agora. Tente de novo em instantes."
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StorePayerRequest"
+      responses:
+        "200":
+          description: The Pix code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePix"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "409":
+          $ref: "#/components/responses/StorePaymentConflict"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
+        "503":
+          $ref: "#/components/responses/StorePaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ClientServerFailure"
+
+  /api/v1/store/track/{token}/payment/card:
+    post:
+      tags: [store]
+      operationId: payStoreOrderWithCard
+      summary: '"Pagar com cartão": the Asaas page where the client types the card.'
+      description: |
+        Public, by the tracking token. The card number is typed on Asaas's
+        page, never here. `installments` is 1 to 12; the card cost the client
+        pays, if the store passes it on, is computed by the server from the
+        store's rates and answered as `cardSurcharge`. The errors are those of
+        `payStoreOrderWithPix`, plus `400 invalid` on `installments`
+        ("Escolha de 1 a 12 parcelas.").
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreCardRequest"
+      responses:
+        "200":
+          description: Where to send the client.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreCard"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "409":
+          $ref: "#/components/responses/StorePaymentConflict"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
+        "503":
+          $ref: "#/components/responses/StorePaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ClientServerFailure"
+
+  /api/v1/store/track/{token}/payment/check:
+    post:
+      tags: [store]
+      operationId: checkStorePayment
+      summary: 'The page asks whether its pending payment was seen.'
+      description: |
+        Public, by the tracking token; works for a suspended store. Asaas is
+        read back for the client's own pending attempts (at most 3, each at
+        most 10 times a minute), so a lost webhook only delays the payment.
+        `recorded` says a Cobrança of the order is paid; `seen` that Asaas
+        says the client's payment was paid and the order will show it in
+        seconds; `throttled` that the read was skipped for asking too often.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/TrackingToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: What the check found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePaymentCheck"
+        "400":
+          $ref: "#/components/responses/ClientInvalid"
+        "404":
+          $ref: "#/components/responses/StoreNotFound"
+        "429":
+          $ref: "#/components/responses/ClientRateLimited"
+        "5XX":
+          $ref: "#/components/responses/ClientServerFailure"
+
+  /api/v1/webhooks/asaas/{accountRef}:
+    post:
+      tags: [payments]
+      operationId: receiveAsaasWebhook
+      summary: Asaas posts a store's payment and account events.
+      description: |
+        Public: Asaas calls it, with no session and on no store host (ADR 0039
+        section 5). The path's `accountRef` names one store's Asaas account
+        and the `asaas-access-token` header carries the token Encomendo chose
+        for that store when it registered the webhook; only its SHA-256 is
+        stored. An event is stored once per store, keyed by its `id`; the
+        worker reads the payment back from Asaas and never trusts the body
+        for money. Every event is stored, a type nobody acts on included.
+        Served only with `ASAAS_ENABLED` on; off, it answers 404.
+
+        No answer carries a body or a detail, so a caller learns nothing it
+        did not send. Limits are per address (3000 a minute) and per
+        reference (600 a minute), counted before the body is read.
+      security: []
+      parameters:
+        - name: accountRef
+          in: path
+          required: true
+          description: The store's opaque webhook reference, never its id or slug. A reference of another shape is `401`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{22,64}$'
+        - name: asaas-access-token
+          in: header
+          required: false
+          description: The store's webhook token. A secret; a missing or wrong one is `401`.
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        description: Asaas's event, at most 64 KB. Only `id` and `event` are read here.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, event]
+              properties:
+                id:
+                  type: string
+                  maxLength: 200
+                  description: Asaas's event id, opaque; it contains `&`.
+                event:
+                  type: string
+                  maxLength: 100
+                  example: PAYMENT_RECEIVED
+              additionalProperties: true
+      responses:
+        "200":
+          description: The event is stored, or the store already had it. No body.
+        "400":
+          description: The body is no Asaas event. No body.
+        "401":
+          description: No store has this reference, or the token is not its token. No body.
+        "413":
+          description: The body is over 64 KB. No body.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: The event could not be stored; Asaas delivers it again. No body.
+
 components:
   securitySchemes:
     bearerAuth:
@@ -5932,6 +6700,13 @@ components:
       description: The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`.
       schema:
         type: string
+    ChargeId:
+      name: chargeId
+      in: path
+      required: true
+      description: A Cobrança of the order (ADR 0039).
+      schema:
+        $ref: "#/components/schemas/Uuid"
     FitsFilter:
       name: fits
       in: query
@@ -6328,6 +7103,78 @@ components:
           schema:
             $ref: "#/components/schemas/StoreProblem"
 
+    PaymentInvalid:
+      description: |
+        `invalid`: the input breaks a rule; `errors` lists the fields.
+        `below_minimum`: the amount is under the online minimum ("Pagamentos
+        online a partir de R$ 5,00."). `idempotency_key_required`: the
+        `Idempotency-Key` header is missing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PaymentConflict:
+      description: |
+        The state of the account, the order or the Cobrança refuses the call:
+
+        - `conflict`: the same `Idempotency-Key` is still being handled; try
+          again.
+        - `account_exists`: the store already has an Asaas account.
+        - `account_not_approved`: the call needs an approved account.
+        - `anticipation_unavailable`: the account does not answer for
+          automatic anticipation.
+        - `provider_key_rejected`: Asaas no longer accepts the account's key.
+          The worker reads the account again every day, so a key Asaas accepts
+          again brings it back; a key Asaas disabled needs support.
+        - `online_payment_off`: the order takes no online payment now (it was
+          cancelled or handed over).
+        - `nothing_to_charge`: the order owes nothing of that kind.
+        - `charge_not_open`: the Cobrança is no longer open.
+        - `charge_already_paid`: another attempt of it was paid first.
+        - `charge_state`: the payment holds no money to give back.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PaymentRefused:
+      description: "`provider_refused`: Asaas understood the data and said no. `title` is \"O Asaas recusou estes dados: {motivo}.\"; the provider's reasons never carry a CPF."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PaymentUnavailable:
+      description: "`provider_unavailable`: Asaas did not answer. `title` is \"Não foi possível falar com o Asaas agora. Tente de novo em instantes.\" Wait `Retry-After` seconds. `not_ready`: another dependency is down."
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StorePaymentConflict:
+      description: |
+        `online_payment_off`: the store's account is not approved, or nothing
+        is due; the page keeps the manual flow. `amount_changed`: the amount
+        due is no longer the one shown ("O valor do pedido mudou. Confira e
+        tente de novo."). `conflict`: a retry while the first call is still
+        running. A closed problem (`StoreProblem`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+    StorePaymentUnavailable:
+      description: |
+        `provider_unavailable`: Asaas did not answer, "Não foi possível abrir o
+        pagamento agora. Tente de novo em instantes." Wait `Retry-After`
+        seconds. A closed problem (`StoreProblem`).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
+
   schemas:
     Status:
       type: object
@@ -6426,6 +7273,20 @@ components:
             - google_email_unverified
             - google_needs_email_code
             - not_linked
+            - provider_unavailable
+            - provider_refused
+            - provider_key_rejected
+            - account_exists
+            - payment_account_not_found
+            - account_not_approved
+            - anticipation_unavailable
+            - online_payment_off
+            - amount_changed
+            - nothing_to_charge
+            - below_minimum
+            - charge_not_open
+            - charge_already_paid
+            - charge_state
         detail:
           type: string
         instance:
@@ -6532,6 +7393,7 @@ components:
         - order:override
         - order:read
         - order:write
+        - payment:account
         - portal:write
         - production:assign
         - production:write
@@ -6811,6 +7673,16 @@ components:
         purchaseBeforeDeposit:
           type: boolean
           description: Generate purchases before the deposit ("Sinal") is paid. Off by default.
+        asksDeposit:
+          type: boolean
+          description: |
+            "Pedir sinal" (ADR 0039 section 9). Off, no new order asks for a
+            sinal: it is confirmed when it is made, and purchases and
+            production start at once; open orders keep their sinal. On (true)
+            by default, and always present in what the server answers. On
+            update, leaving it out keeps the stored value, so a client that
+            does not know it never stops a store asking for a sinal. It needs
+            no Asaas account.
         depositPercent:
           type: integer
           minimum: 0
@@ -6845,7 +7717,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/EditableSettings"
         - type: object
-          required: [currency, statusWorkflow, version, timeZone]
+          required: [currency, statusWorkflow, version, timeZone, asksDeposit]
           properties:
             currency:
               type: string
@@ -7389,6 +8261,7 @@ components:
         - published
         - archived
         - version
+        - asksDeposit
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -7448,6 +8321,9 @@ components:
         version:
           type: integer
           minimum: 1
+        asksDeposit:
+          type: boolean
+          description: '"Pede sinal" (ADR 0039 section 9): when false, and no other item of the order asks, the order asks for no sinal.'
         productionCost:
           description: Owner only, `in_house` only; absent otherwise. Null when no cost is recorded.
           oneOf:
@@ -7528,6 +8404,9 @@ components:
             $ref: "#/components/schemas/CustomizationOptionInput"
         published:
           type: boolean
+        asksDeposit:
+          type: boolean
+          description: '"Pede sinal", true on a new item (ADR 0039 section 9). Left out on a replace keeps the stored value.'
     ReplaceItemRequest:
       allOf:
         - $ref: "#/components/schemas/ItemInput"
@@ -7666,6 +8545,7 @@ components:
         - published
         - archived
         - version
+        - asksDeposit
       properties:
         id:
           $ref: "#/components/schemas/Uuid"
@@ -7721,6 +8601,9 @@ components:
         version:
           type: integer
           minimum: 1
+        asksDeposit:
+          type: boolean
+          description: 'Derived, never sent: "Pede sinal: sim (um item do kit pede)". A kit asks for a sinal when any item it holds does (ADR 0039, choice B).'
         cost:
           description: Owner only; absent for every other role. The sum of the items' costs times their quantities; null when one has none.
           oneOf:
@@ -8525,7 +9408,7 @@ components:
             $ref: "#/components/schemas/QuoteItem"
     Quote:
       type: object
-      required: [lines, subtotal, freight, discount, total, refundDue, depositPercent, depositDue, assemblyDays, safetyMarginDays, deliveryDate, daysAfterDeposit, arrivalLimit]
+      required: [lines, subtotal, freight, discount, total, refundDue, depositPercent, depositDue, noDepositDue, assemblyDays, safetyMarginDays, deliveryDate, daysAfterDeposit, arrivalLimit]
       description: |
         Prices, deposit and dates, all computed by the server; the client
         does no money or date arithmetic. `cost` and `margin` are owner
@@ -8555,6 +9438,9 @@ components:
         depositDue:
           $ref: "#/components/schemas/Money"
           description: The full deposit (Sinal) of the quoted order.
+        noDepositDue:
+          type: boolean
+          description: '"Sem sinal": the deposit due is zero, because the store does not ask for one or no line asks. The order is released when it leaves its draft (ADR 0039 section 9).'
         assemblyDays:
           type: integer
           description: The days counted in the deadline; 0 when the workflow has no assembling.
@@ -9169,7 +10055,7 @@ components:
           description: Absent on the last page.
     HistoryKind:
       type: string
-      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked, client_deleted]
+      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked, client_deleted, released_no_deposit, payment_refunded]
     HistoryEntry:
       type: object
       required: [kind, at]
@@ -9212,6 +10098,21 @@ components:
           the `payment` or `released` entry of the same moment.
         - `client_deleted` (no `by`): the client deleted their account, which
           unlinked the order. It carries no account id, email or name.
+
+        Milestone 10 (ADR 0039), none with a `by` ("O sistema"):
+
+        - a `payment` recorded from an online charge has `online: true` and,
+          for a card, `installments` ("O sistema registrou o saldo de R$
+          700,00 (Cartão de crédito, Asaas, 3x)"); a `payment_voided` by a
+          refund has `online: true` and the reason "Devolvido pelo Asaas".
+        - `payment_refunded`: part of an online payment went back, with
+          `paymentId`, `paymentKind`, `paymentMethod`, `amount` and
+          `online: true` ("O sistema registrou a devolução de {valor}
+          (Asaas)").
+        - `released_no_deposit`: "Pedido sem sinal: liberado pelo sistema".
+
+        What was done to a Cobrança (made, cancelled, a refund asked) is not
+        in this list: `listOrderCharges` carries it as `events`.
       properties:
         kind:
           $ref: "#/components/schemas/HistoryKind"
@@ -9251,7 +10152,15 @@ components:
           $ref: "#/components/schemas/PaymentMethod"
         amount:
           $ref: "#/components/schemas/Money"
-          description: A payment's or a void's amount, or the new total of a change.
+          description: A payment's, a void's or a refund's amount, or the new total of a change.
+        online:
+          type: boolean
+          description: The payment, void or refund came through the store's Asaas account. Absent when false.
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: A card payment's number of installments. Absent for any other entry.
         oldDate:
           $ref: "#/components/schemas/CivilDate"
         newDate:
@@ -9350,6 +10259,18 @@ components:
           description: A `PaymentKind` or a `PaymentMethod`.
         total:
           $ref: "#/components/schemas/Money"
+    MoneyByMethod:
+      type: object
+      required: [key, online, total]
+      properties:
+        key:
+          type: string
+          description: A `PaymentMethod`.
+        online:
+          type: boolean
+          description: True for payments made through the store's Asaas account ("Pix (Asaas)", "Cartão (Asaas)").
+        total:
+          $ref: "#/components/schemas/Money"
     FinanceSummary:
       type: object
       required: [from, to, received, toReceive, toRefund, margins, marginsTotal, truncated]
@@ -9377,8 +10298,11 @@ components:
           $ref: "#/components/schemas/CivilDate"
         received:
           type: object
-          required: [total, byKind, byMethod]
-          description: Payments recorded in the period, voids excluded.
+          required: [total, byKind, byMethod, cardSurcharge]
+          description: |
+            Payments recorded in the period, voids excluded. A payment counts what it counts
+            towards its order: its amount less what was refunded (ADR 0039). Payments made
+            through the store's Asaas account are listed apart in `byMethod` (`online`).
           properties:
             total:
               $ref: "#/components/schemas/Money"
@@ -9388,8 +10312,12 @@ components:
                 $ref: "#/components/schemas/MoneyByKey"
             byMethod:
               type: array
+              description: By method, the hand-recorded forms first, then the online ones ("Pix (Asaas)", "Cartão (Asaas)").
               items:
-                $ref: "#/components/schemas/MoneyByKey"
+                $ref: "#/components/schemas/MoneyByMethod"
+            cardSurcharge:
+              $ref: "#/components/schemas/Money"
+              description: '"Acréscimo do cartão": what clients paid on top for the card installments. It is in no total above and is not revenue towards any order.'
         toReceive:
           type: object
           required: [total, orders, list]
@@ -11006,6 +11934,26 @@ components:
           $ref: "#/components/schemas/Uuid"
         name:
           type: string
+    StoreCardOffer:
+      type: object
+      additionalProperties: false
+      required: [count, noInterest]
+      description: |
+        "Parcelamento no cartão" (ADR 0037, ADR 0039): present only while the store's Asaas account is
+        approved, on a product with a price of at least two installments of R$ 5,00. `noInterest` is
+        true when the store pays the installment cost: "ou {count}x de R$ {installment} sem juros".
+        Otherwise the client pays it and the page says "ou até {count}x no cartão", with no value:
+        what the client pays depends on rates the page never shows. Computed on each read.
+      properties:
+        count:
+          type: integer
+          minimum: 2
+          maximum: 12
+        noInterest:
+          type: boolean
+        installment:
+          $ref: "#/components/schemas/Money"
+          description: Each installment after the first (the first carries the leftover cents). Only when `noInterest` is true.
     StoreItem:
       type: object
       additionalProperties: false
@@ -11030,6 +11978,8 @@ components:
           type: string
           format: uri
           description: '"Consultar produto": a `wa.me` link with "Olá! Quero consultar o preço de {nome}.". Present only when `priceOnRequest` is true and the store has a WhatsApp number.'
+        cardInstallments:
+          $ref: "#/components/schemas/StoreCardOffer"
         readyDays:
           $ref: "#/components/schemas/Days"
           description: '"Pronto em até {dias} dias": the item''s own days, never a supplier''s name or date.'
@@ -11111,6 +12061,8 @@ components:
           type: string
           format: uri
           description: '"Consultar produto": as `StoreItem.inquiryUrl`, with the kit''s name.'
+        cardInstallments:
+          $ref: "#/components/schemas/StoreCardOffer"
         singleItemsTotal:
           $ref: "#/components/schemas/Money"
           description: '"Separados": the items at single-item prices.'
@@ -11177,7 +12129,7 @@ components:
     StoreQuote:
       type: object
       additionalProperties: false
-      required: [lines, total, deposit, depositPercent, readyBy, freightToAgree]
+      required: [lines, total, deposit, depositPercent, noDepositDue, readyBy, freightToAgree]
       properties:
         lines:
           type: array
@@ -11229,6 +12181,9 @@ components:
           type: integer
           minimum: 0
           maximum: 100
+        noDepositDue:
+          type: boolean
+          description: '"Sem sinal: o pedido é confirmado ao ser feito." The store does not ask for a sinal, or no item of the cart does (ADR 0039 section 9).'
         readyBy:
           $ref: "#/components/schemas/CivilDate"
           description: '"Pronto até", if the sinal were paid today.'
@@ -11311,7 +12266,7 @@ components:
     StorePlacedOrder:
       type: object
       additionalProperties: false
-      required: [number, total, deposit, readyBy, replayed, confirmationEmail]
+      required: [number, total, deposit, noDepositDue, readyBy, replayed, confirmationEmail]
       properties:
         number:
           type: string
@@ -11320,6 +12275,9 @@ components:
           $ref: "#/components/schemas/Money"
         deposit:
           $ref: "#/components/schemas/Money"
+        noDepositDue:
+          type: boolean
+          description: '"Pedido confirmado!": nothing is awaited. `deposit` is then zero (ADR 0039 section 9).'
         readyBy:
           $ref: "#/components/schemas/CivilDate"
         trackingUrl:
@@ -11330,6 +12288,7 @@ components:
           type: boolean
         pix:
           $ref: "#/components/schemas/Pix"
+          description: "The store's manual PIX key, for a sinal due. Absent when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13)."
         whatsappUrl:
           type: string
           format: uri
@@ -11439,11 +12398,17 @@ components:
           $ref: "#/components/schemas/ClientOrder"
         pix:
           $ref: "#/components/schemas/Pix"
-          description: While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
+          description: |
+            While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
+            Absent when the store's Asaas account is approved and the amount reaches the online minimum: the order is paid online then, not by this key (ADR 0039 sections 1 and 13).
         whatsappUrl:
           type: string
           format: uri
           description: '"Falar com a loja", naming the order. Never the stored customer''s name.'
+        payViaLink:
+          type: boolean
+          description: |
+            Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum: the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039).
     ClaimResult:
       type: object
       additionalProperties: false
@@ -12211,9 +13176,13 @@ components:
     Storefront:
       type: object
       additionalProperties: false
-      required: [template, colour, sections, info, published, address, version]
+      required: [template, colour, sections, info, published, onlinePaymentApproved, address, version]
       description: Página da loja as the owner and admins edit it.
       properties:
+        onlinePaymentApproved:
+          type: boolean
+          description: |
+            The store's Asaas account is approved: the page then shows the Asaas Pix and not the PIX key ("Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."). False while online payment is off on the server.
         template:
           type: object
           additionalProperties: false
@@ -12437,3 +13406,609 @@ components:
         googleLink:
           type: string
           maxLength: 128
+
+    # --- Online payments through Asaas (ADR 0039) ---
+
+    PaymentAccountState:
+      type: string
+      enum: [awaiting_documents, under_review, approved, rejected]
+      description: '"Envie os documentos", "Em análise", "Aprovada", "Recusada".'
+    InstallmentCost:
+      type: string
+      enum: [store, client]
+      description: 'Who pays the installment cost of a card: `store` ("A loja paga", parcelado sem juros) or `client` ("O cliente paga").'
+    CardRates:
+      type: object
+      additionalProperties: false
+      required: [fixed, bands]
+      description: The card rates the installment lines use, from the account or the server's table (`ownRates` says which).
+      properties:
+        fixed:
+          $ref: "#/components/schemas/Money"
+        bands:
+          type: array
+          description: In order. A band's rate applies to every installment count up to `upTo`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [upTo, basisPoints]
+            properties:
+              upTo:
+                type: integer
+                minimum: 1
+                maximum: 12
+              basisPoints:
+                type: integer
+                minimum: 1
+                maximum: 9999
+                description: Hundredths of a percent; 299 is 2,99%.
+    AnticipationCost:
+      type: object
+      additionalProperties: false
+      required: [cardOneMonthlyBasisPoints, cardInstallmentMonthlyBasisPoints]
+      description: Asaas's monthly cost of anticipating card receivables, in hundredths of a percent a month (249 is 2,49% a month).
+      properties:
+        cardOneMonthlyBasisPoints:
+          type: integer
+          minimum: 0
+          description: A card in 1x.
+        cardInstallmentMonthlyBasisPoints:
+          type: integer
+          minimum: 0
+          description: A card in installments.
+    PaymentAccount:
+      type: object
+      additionalProperties: false
+      required: [exists, approved, anticipation, anticipationAvailable, anticipationCost, ownRates, termsAccepted, termsCurrent, termsLabel, needsTerms, minimum]
+      description: |
+        The owner's Configurações › Pagamento. It never carries the account's
+        key, the webhook reference or its token. A store with no account has
+        only `exists: false` and the terms to accept.
+      properties:
+        exists:
+          type: boolean
+        id:
+          $ref: "#/components/schemas/Uuid"
+        state:
+          $ref: "#/components/schemas/PaymentAccountState"
+        reason:
+          type: string
+          description: With `rejected`, why Asaas refused the account.
+        approved:
+          type: boolean
+          description: True when the store takes online payments, and its page hides the manual PIX key.
+        anticipation:
+          type: boolean
+          description: '"Antecipação automática do cartão" is on.'
+        anticipationAvailable:
+          type: boolean
+          description: False when the account does not answer for it ("indisponível no momento").
+        anticipationCost:
+          oneOf:
+            - $ref: "#/components/schemas/AnticipationCost"
+            - type: "null"
+          description: 'What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account''s fees don''t say.'
+        installmentCost:
+          $ref: "#/components/schemas/InstallmentCost"
+        ownRates:
+          type: boolean
+          description: False when the installment lines use the server's table ("Se a loja negociou outra tarifa, ela não aparece aqui").
+        cardRates:
+          $ref: "#/components/schemas/CardRates"
+        termsAccepted:
+          type: integer
+          minimum: 0
+          description: The terms version the owner accepted; 0 before an account.
+        termsCurrent:
+          type: integer
+          minimum: 1
+        termsLabel:
+          type: string
+          example: "2026-12-02"
+          description: The date that names `termsCurrent`'s text, `docs/legal/termos-pagamento-asaas.md`.
+        needsTerms:
+          type: boolean
+          description: '"Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo."'
+        minimum:
+          $ref: "#/components/schemas/Money"
+          description: The least an online payment may be.
+    OpenPaymentAccountRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        The Asaas form. Every field is checked, and every failing one
+        answered at once. A CPF (11 digits) needs `birthDate`; a CNPJ (14
+        digits) needs `companyType`. Punctuation in `cpfCnpj` and
+        `postalCode` is accepted.
+      required: [terms, name, email, cpfCnpj, mobilePhone, incomeCents, street, number, postalCode]
+      properties:
+        terms:
+          type: integer
+          minimum: 1
+          description: The terms version accepted; must be the current one.
+        name:
+          type: string
+          maxLength: 200
+          description: Nome ou razão social.
+        email:
+          type: string
+          maxLength: 254
+          description: Asaas sends the account's access to it.
+        cpfCnpj:
+          type: string
+          maxLength: 20
+          writeOnly: true
+          description: Sent to Asaas and never stored, logged or answered.
+        birthDate:
+          oneOf:
+            - type: string
+              format: date
+              example: "1985-03-04"
+              description: "`YYYY-MM-DD`; required for a CPF."
+            - type: "null"
+        companyType:
+          oneOf:
+            - type: string
+              enum: [MEI, LIMITED, INDIVIDUAL, ASSOCIATION]
+            - type: "null"
+        phone:
+          type: string
+          maxLength: 20
+        mobilePhone:
+          type: string
+          maxLength: 20
+        incomeCents:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Renda ou faturamento mensal.
+        street:
+          type: string
+        number:
+          type: string
+        complement:
+          type: string
+        district:
+          type: string
+        postalCode:
+          type: string
+          maxLength: 10
+    PaymentInstallmentCostRequest:
+      type: object
+      additionalProperties: false
+      required: [installmentCost]
+      properties:
+        installmentCost:
+          $ref: "#/components/schemas/InstallmentCost"
+    PaymentAnticipationRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    PaymentTermsRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+    MonthFeeList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [month, payments, received, fee, feeReturned]
+            properties:
+              month:
+                $ref: "#/components/schemas/CivilDate"
+                description: The first day of the month.
+              payments:
+                type: integer
+                minimum: 0
+              received:
+                $ref: "#/components/schemas/Money"
+                description: '"Recebido pela loja": what the clients paid, card cost included, less the fee, before Asaas''s own tariffs.'
+              fee:
+                $ref: "#/components/schemas/Money"
+                description: Taxa do Encomendo.
+              feeReturned:
+                $ref: "#/components/schemas/Money"
+                description: The part of the fee given back by refunds.
+    ChargeOrigin:
+      type: string
+      enum: [store_page, staff]
+      description: Who asked for the Cobrança, the client's tap or a staff member.
+    ChargeState:
+      type: string
+      enum: [open, paid, expired, cancelled, refunded, contested, to_refund]
+      description: '"Aberta", "Paga", "Expirada", "Cancelada", "Devolvida", "Contestada", "A devolver".'
+    ChargeAttemptState:
+      type: string
+      enum: [pending, confirmed, received, cancelled, refunded, partially_refunded, contested, to_refund]
+    ChargeAttempt:
+      type: object
+      additionalProperties: false
+      required: [id, method, installments, amount, cardSurcharge, total, state, refunded, refundable, refundWholeOnly, paymentId, pixExpiresAt, createdAt]
+      description: One Pix code or card try of a Cobrança, one payment at Asaas.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        method:
+          type: string
+          enum: [pix, card]
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 12
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: What counts towards the order.
+        cardSurcharge:
+          $ref: "#/components/schemas/Money"
+          description: '"Acréscimo do cartão" the client pays on top; zero for a Pix.'
+        total:
+          $ref: "#/components/schemas/Money"
+          description: What the client pays.
+        state:
+          $ref: "#/components/schemas/ChargeAttemptState"
+        refunded:
+          $ref: "#/components/schemas/Money"
+          description: What went back towards the order.
+        refundable:
+          $ref: "#/components/schemas/Money"
+          description: 'The most `amountCents` of a refund may be now, towards the order: "Até R$ {máximo}". Zero while the payment holds no money (pending, cancelled, refunded or contested).'
+        refundWholeOnly:
+          type: boolean
+          description: 'True for a card in installments ("Cartão parcelado: só devolução total.") and for a payment "A devolver": it goes back whole.'
+        paymentId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: The order's payment this attempt produced, once paid.
+        pixExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        fee:
+          $ref: "#/components/schemas/Money"
+          description: Taxa do Encomendo of this payment. Owner only; absent for every other role.
+        feeRefunded:
+          $ref: "#/components/schemas/Money"
+          description: The fee given back by refunds. Owner only; absent for every other role.
+    OrderCharge:
+      type: object
+      additionalProperties: false
+      required: [id, orderId, kind, amount, origin, state, expiresAt, createdBy, createdAt, needsRefund, attempts, events]
+      description: A Cobrança on the order screen.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        orderId:
+          $ref: "#/components/schemas/Uuid"
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+        origin:
+          $ref: "#/components/schemas/ChargeOrigin"
+        state:
+          $ref: "#/components/schemas/ChargeState"
+          description: An open staff Cobrança past `expiresAt` reads `expired`.
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: When a staff Cobrança stops being payable (3 days); null for the store page's own.
+        createdBy:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+          description: The staff member who created it; null for the client's own.
+        createdAt:
+          type: string
+          format: date-time
+        needsRefund:
+          type: boolean
+          description: A payment arrived that no longer fits what the order owes ("A devolver").
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChargeAttempt"
+        events:
+          type: array
+          description: |
+            What happened to it, oldest first: `created` (by a staff member; a
+            Cobrança the client made has none), `cancelled` and
+            `refund_requested`. They are the order screen's lines "{quem}
+            criou uma cobrança de {valor}", "{quem} cancelou a cobrança" ("O
+            sistema cancelou a cobrança de {valor} (o pedido mudou)" when `by`
+            is null) and "{quem} pediu a devolução de {valor}".
+          items:
+            $ref: "#/components/schemas/ChargeEvent"
+    ChargeEvent:
+      type: object
+      additionalProperties: false
+      required: [kind, at, by, amount]
+      properties:
+        kind:
+          type: string
+          enum: [created, cancelled, refund_requested]
+        at:
+          type: string
+          format: date-time
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/Actor"
+            - type: "null"
+          description: The staff member; null for the system. `name` is empty for a person who left the team.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The Cobrança's amount, or the refund's (towards the order) for `refund_requested`.
+    OrderChargeList:
+      type: object
+      additionalProperties: false
+      required: [items, approved, minimum]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderCharge"
+        approved:
+          type: boolean
+          description: The store's Asaas account is approved, so "Cobrar pelo Asaas" is offered. Nothing else about the account.
+        minimum:
+          $ref: "#/components/schemas/Money"
+          description: The least an online payment may be ("Pagamentos online a partir de R$ {mínimo}.").
+    CreateChargeRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+    RefundChargeRequest:
+      type: object
+      additionalProperties: false
+      required: [attemptId]
+      properties:
+        attemptId:
+          $ref: "#/components/schemas/Uuid"
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100000000000
+          description: What goes back towards the order. Left out, everything the payment still holds.
+    PaymentAttentionKind:
+      type: string
+      enum: [to_refund, contested]
+      description: '"A devolver" or "Contestada".'
+    PaymentAttentionList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [chargeId, attemptId, orderId, number, customerName, kind, amount, since]
+            properties:
+              chargeId:
+                $ref: "#/components/schemas/Uuid"
+              attemptId:
+                $ref: "#/components/schemas/Uuid"
+              orderId:
+                $ref: "#/components/schemas/Uuid"
+              number:
+                type: string
+                example: P-0231
+              customerName:
+                type: string
+                description: The order's customer, for Hoje's line "{P-0231} {cliente} Pagamento online acima do que falta".
+              kind:
+                $ref: "#/components/schemas/PaymentAttentionKind"
+              amount:
+                $ref: "#/components/schemas/Money"
+                description: What the payment counts towards the order.
+              since:
+                type: string
+                format: date-time
+    StorePaymentDue:
+      type: object
+      additionalProperties: false
+      required: [kind, amount]
+      description: What the page asks the client to pay now.
+      properties:
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+        chargeId:
+          $ref: "#/components/schemas/Uuid"
+          description: Present for a Cobrança the store created; send it back on `pix` and `card`.
+        expiresAt:
+          type: string
+          format: date-time
+          description: With `chargeId`, when it stops being payable ("Vale até").
+    StoreInstallmentLine:
+      type: object
+      additionalProperties: false
+      required: [count, installment, first, total, cardSurcharge]
+      description: |
+        One line of "Em quantas vezes?". `installment` is each installment
+        after the first and `first` the first, which carries the cents the
+        division leaves; `total` is what the card is charged and `cardSurcharge`
+        the part of it the client pays on top (zero "sem juros").
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          maximum: 12
+        installment:
+          $ref: "#/components/schemas/Money"
+        first:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+        cardSurcharge:
+          $ref: "#/components/schemas/Money"
+    StorePix:
+      type: object
+      additionalProperties: false
+      required: [chargeId, attemptId, amount, payload, imagePng, expired]
+      properties:
+        chargeId:
+          $ref: "#/components/schemas/Uuid"
+        attemptId:
+          $ref: "#/components/schemas/Uuid"
+        amount:
+          $ref: "#/components/schemas/Money"
+        payload:
+          type: string
+          description: The "copia e cola" text.
+        imagePng:
+          type: string
+          format: byte
+          description: The QR code, base64 of a PNG, with no `data:` prefix.
+        expiresAt:
+          type: string
+          format: date-time
+          description: '"Este código vale até {hora}."'
+        expired:
+          type: boolean
+          description: '"Este código venceu.": the page offers "Gerar outro código".'
+    StoreCard:
+      type: object
+      additionalProperties: false
+      required: [chargeId, attemptId, invoiceUrl, installments, amount, cardSurcharge, total, returnDropped]
+      properties:
+        chargeId:
+          $ref: "#/components/schemas/Uuid"
+        attemptId:
+          $ref: "#/components/schemas/Uuid"
+        invoiceUrl:
+          type: string
+          format: uri
+          description: Asaas's page, where the client types the card.
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 12
+        amount:
+          $ref: "#/components/schemas/Money"
+        cardSurcharge:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+        returnDropped:
+          type: boolean
+          description: True when Asaas would not return the client to the tracking page; the page opens `invoiceUrl` in a new tab and keeps checking.
+    StorePayment:
+      type: object
+      additionalProperties: false
+      required: [enabled, number, due, minimum, belowMinimum, installments, clientPaysInterest, pix, card]
+      description: |
+        The payment block of the confirmation, tracking page and Minhas
+        encomendas. It carries only what the client needs; never the Taxa do
+        Encomendo, the account, a cost or who made a Cobrança.
+      properties:
+        enabled:
+          type: boolean
+          description: False while the account is not approved, nothing is due, or the amount is below the minimum.
+        number:
+          type: string
+          example: P-0231
+        due:
+          oneOf:
+            - $ref: "#/components/schemas/StorePaymentDue"
+            - type: "null"
+        minimum:
+          $ref: "#/components/schemas/Money"
+        belowMinimum:
+          type: boolean
+        installments:
+          type: array
+          description: 1x to 12x; empty when nothing can be paid online.
+          items:
+            $ref: "#/components/schemas/StoreInstallmentLine"
+        clientPaysInterest:
+          type: boolean
+          description: The store's setting, true when a line costs more than the amount.
+        pix:
+          oneOf:
+            - $ref: "#/components/schemas/StorePix"
+            - type: "null"
+          description: The client's own open Pix code, if one is pending.
+        card:
+          oneOf:
+            - $ref: "#/components/schemas/StoreCard"
+            - type: "null"
+          description: The client's own open card payment, if one is pending.
+    StorePayerRequest:
+      type: object
+      additionalProperties: false
+      required: [name, cpf]
+      description: |
+        "Nome de quem paga" and "CPF de quem paga". The CPF or CNPJ goes only
+        to Asaas, to generate the payment: Encomendo does not keep it, and no
+        answer, log line or error repeats it.
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        cpf:
+          type: string
+          maxLength: 20
+          writeOnly: true
+        email:
+          type: string
+          maxLength: 254
+        chargeId:
+          $ref: "#/components/schemas/Uuid"
+          description: The store's Cobrança being paid, from `due.chargeId`. Left out, the page pays what the order asks now.
+    StoreCardRequest:
+      type: object
+      additionalProperties: false
+      required: [name, cpf, installments]
+      description: '`StorePayerRequest` and the number of installments.'
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        cpf:
+          type: string
+          maxLength: 20
+          writeOnly: true
+        email:
+          type: string
+          maxLength: 254
+        chargeId:
+          $ref: "#/components/schemas/Uuid"
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 12
+    StorePaymentCheck:
+      type: object
+      additionalProperties: false
+      required: [recorded, seen, throttled]
+      properties:
+        recorded:
+          type: boolean
+        seen:
+          type: boolean
+        throttled:
+          type: boolean

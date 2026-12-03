@@ -55,7 +55,7 @@ func historyAppended(t *testing.T, h Harness) {
 	h.mustUpdate(t, s, loaded)
 	loaded = h.load(t, s, o.ID())
 	awaiting := h.status(t, workflow.PhaseAwaitingDeposit).Key
-	if err := loaded.Advance(awaiting, nil, s.principal(t), today(epoch), epoch.Add(2*time.Hour)); err != nil {
+	if _, err := loaded.Advance(awaiting, nil, s.principal(t), today(epoch), epoch.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	want = append(want, loaded.PendingHistory()...)
@@ -78,7 +78,7 @@ func historySameTime(t *testing.T, h Harness) {
 	o := h.insert(t, s)
 	loaded := h.load(t, s, o.ID())
 	awaiting := h.status(t, workflow.PhaseAwaitingDeposit).Key
-	if err := loaded.Advance(awaiting, nil, s.principal(t), today(epoch), epoch); err != nil {
+	if _, err := loaded.Advance(awaiting, nil, s.principal(t), today(epoch), epoch); err != nil {
 		t.Fatal(err)
 	}
 	h.mustUpdate(t, s, loaded)

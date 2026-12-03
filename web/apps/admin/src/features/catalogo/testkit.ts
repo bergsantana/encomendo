@@ -67,6 +67,7 @@ export function item(overrides: Partial<Item> = {}): Item {
     published: true,
     archived: false,
     version: 3,
+    asksDeposit: true,
     ...overrides,
   }
 }
@@ -82,6 +83,7 @@ export function settings(overrides: Partial<TenantSettings> = {}): TenantSetting
     stockEnabled: false,
     productionEnabled: false,
     purchaseBeforeDeposit: false,
+    asksDeposit: true,
     depositPercent: 50,
     assemblyDays: 3,
     safetyMarginDays: 2,

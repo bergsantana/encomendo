@@ -67,11 +67,12 @@ func TestEveryTenantTable_ForcesRLSThroughTheHelpers(t *testing.T) {
 var extraPolicies = []string{"memberships.own_memberships", "tenants.member_stores"}
 
 // notM7Store leaves out of a pg_policies query what milestone 7 pins in
-// m7_test.go: the store page fence (restrictive), the policies of
+// m7_test.go (and the webhook role's two policies, pinned by
+// TestWebhookFnRole): the store page fence (restrictive), the policies of
 // encomendo_store_fn, the identity tables' "everyone", and the per-command
 // policies of the split tables.
 const notM7Store = ` AND permissive = 'PERMISSIVE' AND roles <> '{encomendo_store_fn}'
-	AND policyname <> 'everyone'
+	AND roles <> '{encomendo_webhook_fn}' AND roles <> '{encomendo_online_fn}' AND policyname <> 'everyone'
 	AND tablename NOT IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts')`
 
 // TestPolicies_OnlyTheListedExtrasWidenReads: tenant_isolation checks writes
@@ -93,18 +94,19 @@ func TestPolicies_OnlyTheListedExtrasWidenReads(t *testing.T) {
 	// TestOutboxPolicies.
 	// system_or_staff and the platform role's store list narrow too;
 	// TestSystemOrStaffPolicies and TestPlatformPolicies pin them, by name
-	// and role only.
+	// and role only. The system scope's release policies (0029) are pinned
+	// whole by TestSystemReleasePolicies.
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
 		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
 		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
-		  AND tablename NOT IN ('audit_log', 'order_status_history', 'outbox_events')`+notM7Store)
+		  AND tablename NOT IN ('audit_log', 'order_status_history', 'outbox_events')`+notM7Store+notSystemRelease)
 	if !slices.Equal(got, extraPolicies) {
 		t.Errorf("extra policies = %v, want exactly the reviewed %v", got, extraPolicies)
 	}
 	loose := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd || ': ' || qual FROM pg_policies
 		WHERE schemaname = 'public' AND policyname NOT IN ('tenant_isolation', 'staff_only', 'system_or_staff')
 		  AND NOT (policyname = 'platform_list' AND roles = '{encomendo_platform}')
-		  AND tablename NOT IN ('audit_log', 'order_status_history', 'outbox_events')`+notM7Store+`
+		  AND tablename NOT IN ('audit_log', 'order_status_history', 'outbox_events')`+notM7Store+notSystemRelease+`
 		  AND (cmd <> 'SELECT' OR qual NOT LIKE '((current_tenant_id() IS NULL) AND %')`)
 	if len(loose) != 0 {
 		t.Errorf("extra policies that are not SELECT only behind current_tenant_id() IS NULL: %v", loose)

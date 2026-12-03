@@ -88,7 +88,7 @@ func (*Tenants) UpdateSettings(ctx context.Context, s *tenancy.Settings) error {
 		Where("tenant_id = ? AND version = ?", m.TenantID, s.Version()).
 		Updates(map[string]any{
 			"stock_enabled": m.StockEnabled, "production_enabled": m.ProductionEnabled,
-			"purchase_before_deposit": m.PurchaseBeforeDeposit, "deposit_percent": m.DepositPercent,
+			"purchase_before_deposit": m.PurchaseBeforeDeposit, "asks_deposit": m.AsksDeposit, "deposit_percent": m.DepositPercent,
 			"assembly_days": m.AssemblyDays, "safety_margin_days": m.SafetyMarginDays,
 			"whatsapp_phone": m.WhatsAppPhone, "time_zone": m.TimeZone, "weekly_capacity": m.WeeklyCapacity,
 			"status_workflow_id": m.StatusWorkflowID, "status_workflow_version": m.StatusWorkflowVersion,

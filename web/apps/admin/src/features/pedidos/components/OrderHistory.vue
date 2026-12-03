@@ -11,14 +11,17 @@ import { ref, useId } from 'vue'
 
 import { historyText } from '../historyText'
 
-defineProps<{
-  entries: readonly HistoryEntry[]
-  items: Order['items']
-  timeZone?: string
-  loading: boolean
-  error: string | null
-  hasMore: boolean
-}>()
+withDefaults(
+  defineProps<{
+    entries: readonly HistoryEntry[]
+    items: Order['items']
+    timeZone?: string
+    loading: boolean
+    error: string | null
+    hasMore: boolean
+  }>(),
+  { timeZone: undefined },
+)
 
 const emit = defineEmits<{
   more: []

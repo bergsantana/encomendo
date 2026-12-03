@@ -666,3 +666,102 @@ func TestHead_URLFromSlug(t *testing.T) {
 		t.Errorf("description = %q", got.Description)
 	}
 }
+
+// Once the store's Asaas account is approved the manual PIX key is not
+// shown after an order or on the tracking page while the sinal is paid
+// online (ADR 0039 sections 1 and 12). A failure to tell is a failure, never
+// a leak of the key.
+func TestPix_HiddenOnceTheAsaasAccountIsApproved(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	pay := &fake.Payments{Online: true}
+	r.svc = storefront.NewService(storefront.Deps{
+		Pages: r.pages, Catalog: r.catalog, Orders: r.orders,
+		Store:         &fake.Store{Defaults: apptenancy.StoreDefaultsView{Slug: "altarpm", StoreName: "Alta RPM"}},
+		Confirmations: r.mail, Links: fake.Links{}, Limiter: r.limiter, Payments: pay, BaseDomain: "encomendo.com.br",
+	})
+	placed, err := r.svc.Place(r.page(), placeIn("maria@example.com"))
+	if err != nil || placed.Pix != nil {
+		t.Fatalf("Place: pix %+v, %v; want no key", placed.Pix, err)
+	}
+	r.orders.Tracked = deposit(t, 6000)
+	tracked, err := r.svc.Track(r.page(), shared.Secret{})
+	if err != nil || tracked.Pix != nil {
+		t.Fatalf("Track: pix %+v, %v; want no key", tracked.Pix, err)
+	}
+
+	pay.Online = false
+	if tracked, err = r.svc.Track(r.page(), shared.Secret{}); err != nil || tracked.Pix == nil {
+		t.Errorf("Track before approval: pix %+v, %v; want the key", tracked.Pix, err)
+	}
+
+	pay.Err = errors.New("db down")
+	if _, err := r.svc.Track(r.page(), shared.Secret{}); err == nil {
+		t.Error("Track answered although the account could not be read")
+	}
+	before := r.orders.Places
+	if _, err := r.svc.Place(r.page(), placeIn("maria@example.com")); err == nil || r.orders.Places != before {
+		t.Errorf("Place with an unreadable account: %v, places %d -> %d; want a refusal before the order", err, before, r.orders.Places)
+	}
+}
+
+// Below Asaas's minimum (R$ 5,00) an approved store keeps the manual flow:
+// the PIX key stays on the confirmation and the tracking page, and the
+// email carries it instead of the link (ADR 0039 section 13).
+func TestPix_StaysBelowTheOnlineMinimumOfAnApprovedStore(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.svc = storefront.NewService(storefront.Deps{
+		Pages: r.pages, Catalog: r.catalog, Orders: r.orders,
+		Store:         &fake.Store{Defaults: apptenancy.StoreDefaultsView{Slug: "altarpm", StoreName: "Alta RPM"}},
+		Confirmations: r.mail, Links: fake.Links{}, Limiter: r.limiter, Payments: &fake.Payments{Online: true}, BaseDomain: "encomendo.com.br",
+	})
+	r.orders.PlacedView.Deposit = testkit.BRL(t, 499)
+	placed, err := r.svc.Place(r.page(), placeIn("maria@example.com"))
+	if err != nil || placed.Pix == nil {
+		t.Fatalf("Place of a R$ 4,99 sinal: pix %+v, %v; want the key", placed.Pix, err)
+	}
+	if body := r.mail.Sent()[0].Body; !strings.Contains(body, "Chave PIX") || strings.Contains(body, "Pague o sinal pelo link") {
+		t.Errorf("email = %q, want the key and no link", body)
+	}
+	r.orders.PlacedView.Deposit = testkit.BRL(t, 500)
+	if placed, err = r.svc.Place(r.page(), placeIn("ana@example.com")); err != nil || placed.Pix != nil {
+		t.Fatalf("Place of a R$ 5,00 sinal: pix %+v, %v; want none", placed.Pix, err)
+	}
+	if body := r.mail.Sent()[1].Body; strings.Contains(body, "Chave PIX") || !strings.Contains(body, "Pague o sinal pelo link do pedido: https://altarpm.encomendo.com.br/p/abc") {
+		t.Errorf("email = %q, want the link and no key", body)
+	}
+
+	r.orders.Tracked = deposit(t, 499)
+	if tracked, err := r.svc.Track(r.page(), shared.Secret{}); err != nil || tracked.Pix == nil {
+		t.Errorf("Track of a R$ 4,99 sinal: pix %+v, %v; want the key", tracked.Pix, err)
+	}
+	r.orders.Tracked = deposit(t, 500)
+	if tracked, err := r.svc.Track(r.page(), shared.Secret{}); err != nil || tracked.Pix != nil {
+		t.Errorf("Track of a R$ 5,00 sinal: pix %+v, %v; want none", tracked.Pix, err)
+	}
+}
+
+// An order with no sinal due is confirmed at once: the email says so, has no
+// sinal line, no PIX key and no link to pay it.
+func TestPlace_NoSinalDueEmailSaysItIsConfirmed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.orders.PlacedView.Deposit = testkit.BRL(t, 0)
+	r.orders.PlacedView.NoDepositDue = true
+	placed, err := r.svc.Place(r.page(), placeIn("maria@example.com"))
+	if err != nil || placed.Pix != nil {
+		t.Fatalf("Place with no sinal: pix %+v, %v; want no key", placed.Pix, err)
+	}
+	body := r.mail.Sent()[0].Body
+	for _, want := range []string{"Seu pedido está confirmado.", "Pronto até 10/12/2026.\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("email = %q, missing %q", body, want)
+		}
+	}
+	for _, bad := range []string{"Sinal", "sinal", "Chave PIX"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("email = %q, must not say %q", body, bad)
+		}
+	}
+}

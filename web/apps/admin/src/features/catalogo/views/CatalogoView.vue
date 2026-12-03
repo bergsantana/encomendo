@@ -31,6 +31,7 @@ const {
   filters,
   suppliers,
   stockEnabled,
+  asksDeposit,
   productionEnabled,
   sendsCosts,
   publishingId,
@@ -221,6 +222,7 @@ function coverPhoto(photo: Photo): void {
       :attributes="attributes"
       :stock-enabled="stockEnabled"
       :production-enabled="productionEnabled"
+      :asks-deposit="asksDeposit"
       :saving="saving"
       :form-error="formError"
       :field-errors="fieldErrors"

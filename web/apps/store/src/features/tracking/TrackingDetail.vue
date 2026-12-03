@@ -3,25 +3,53 @@
  * TrackingDetail is the order as its client sees it, for `/p/{token}` and for
  * one order of Minhas encomendas: the number, the date or "Aguardando o
  * sinal", how it is received, the steps, the items, the payment with the PIX
- * key while the sinal is due, and "Falar com a loja". It shows only what the
+ * key while the sinal is due (or, with `payViaLink`, "Pague pelo link do pedido
+ * que a loja enviou."), and "Falar com a loja". It shows only what the
  * API sends a client: never a supplier, a cost or an alert. The slot holds
  * what a screen adds under it ("Adicionar às minhas encomendas").
  */
 import type { StoreTracking } from '@encomendo/api'
 import { formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingSteps } from '@encomendo/storefront'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { copyText } from '../../clipboard'
 import StoreMark from '../../components/StoreMark.vue'
 import { useStoreSlug } from '../../siteContext'
+import PaymentPanel from '../payment/PaymentPanel.vue'
+import { usePaymentStore } from '../payment/store'
 import { logoSrc } from './storeLogo'
 
 const props = defineProps<{
   tracking: StoreTracking
+  /**
+   * paymentToken is the order's tracking token, which pays an order online
+   * (ADR 0039). A view that has none, such as one order of Minhas encomendas
+   * until step 10.10 gives it a way to pay, leaves it out and keeps the PIX key.
+   */
+  paymentToken?: string
 }>()
+
+const emit = defineEmits<{
+  /** paid says an online payment was recorded: the screen reads the order again. */
+  paid: []
+}>()
+
+const payment = usePaymentStore()
+// Read in setup, not on mount, so the first paint never shows the sinal block of the wrong flow.
+// Two sources, not one array: the order is read again after a payment, and that must not read the block again.
+watch(
+  [() => props.paymentToken, () => props.tracking.order.cancelled],
+  ([token, cancelled]) => {
+    payment.reset()
+    void payment.load(cancelled ? null : (token ?? null), { hasKey: props.tracking.pix !== undefined })
+  },
+  { immediate: true },
+)
 
 const slug = useStoreSlug()
 const order = computed(() => props.tracking.order)
+/** payViaLink is Minhas encomendas of a store that takes online payment: the client pays on the link the store sent, and the page names no PIX key. */
+const payViaLink = computed(() => props.tracking.payViaLink === true)
 const whatsapp = computed(() => safeWhatsappUrl(props.tracking.whatsappUrl))
 const logo = computed(() => logoSrc(order.value.store, slug))
 const pickupWords = computed(() => (order.value.pickupAddress ? `Retirada na loja: ${order.value.pickupAddress}` : 'Retirada na loja'))
@@ -79,10 +107,15 @@ async function copyKey(key: string): Promise<void> {
     <TrackingItems :items="order.items" />
     <PaymentBlock
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
-      :deposit="order.depositDue"
-      :pix="tracking.pix"
+      :deposit="payment.manual ? order.depositDue : null"
+      :pix="payViaLink ? undefined : tracking.pix"
+      :pay-via-link="payViaLink"
       :copied="keyCopied"
       @copy-key="copyKey"
+    />
+    <PaymentPanel
+      :token="order.cancelled ? null : (paymentToken ?? null)"
+      @paid="emit('paid')"
     />
     <p
       v-if="copyFailed"

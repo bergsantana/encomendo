@@ -148,6 +148,10 @@ type Item struct {
 	Published      bool       `gorm:"column:published"`
 	ArchivedAt     *time.Time `gorm:"column:archived_at"`
 	Version        int        `gorm:"column:version"`
+	// AsksDeposit is "Pede sinal" (0029, ADR 0039). Every write sets it
+	// from the item and every read restores it, so a row never reads as an
+	// item that asks for no sinal by default.
+	AsksDeposit bool `gorm:"column:asks_deposit"`
 }
 
 // TableName returns items.
@@ -266,7 +270,7 @@ func ItemFromDomain(it *catalog.Item) (ItemRows, error) {
 		TenantID: tenant.String(), ID: id.String(), Name: it.Name(), Description: it.Description(),
 		SourcingMode: string(it.SourcingMode()), PriceCents: PriceColumn(it.Price(), it.PriceOnRequest()),
 		PriceOnRequest: it.PriceOnRequest(), Currency: it.Price().Currency(),
-		ReadyDays: it.ReadyDays(), Published: it.Published(), Version: it.Version(),
+		ReadyDays: it.ReadyDays(), Published: it.Published(), Version: it.Version(), AsksDeposit: it.AsksDeposit(),
 	}
 	if !it.CategoryID().IsZero() {
 		c := it.CategoryID().String()
@@ -361,7 +365,7 @@ func (m Item) record() (catalog.ItemRecord, error) {
 	rec := catalog.ItemRecord{
 		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price, PriceOnRequest: m.PriceOnRequest,
 		Sourcing:  catalog.SourcingRecord{Mode: catalog.SourcingMode(m.SourcingMode)},
-		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version,
+		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version, AsksDeposit: m.AsksDeposit,
 	}
 	if m.CategoryID != nil {
 		if rec.Category, err = parseID[shared.CategoryID](*m.CategoryID); err != nil {

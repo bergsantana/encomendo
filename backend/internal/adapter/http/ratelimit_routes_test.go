@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -61,6 +63,18 @@ func specOperations(t *testing.T) []string {
 
 func passThrough(next http.Handler) http.Handler { return next }
 
+// noWebhookInbox is a webhook inbox with no store: every reference is
+// unknown, so a webhook that gets past its limits answers 401.
+type noWebhookInbox struct{}
+
+func (noWebhookInbox) TokenHash(context.Context, string) ([32]byte, bool, error) {
+	return [32]byte{}, false, nil
+}
+
+func (noWebhookInbox) Store(context.Context, appcharge.WebhookDelivery) (appcharge.WebhookOutcome, error) {
+	return appcharge.WebhookRefused, nil
+}
+
 // everyRouter mounts every handler group the router has, with the real
 // middleware over fakes and pass-through origin checks (the origin checks
 // have their own tests), counting with lim. The handlers are empty: a
@@ -91,13 +105,21 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	webhook, err := handler.NewAsaasWebhook(handler.AsaasWebhookDeps{
+		Inbox: noWebhookInbox{}, Parse: func([]byte) (appcharge.WebhookEvent, error) { return appcharge.WebhookEvent{}, errors.New("no event") },
+		Limiter: lim, ClientIP: ratelimit.NewClientIP(config.DefaultTrustedProxies()), Pseudonyms: p, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := Handlers{
-		Health: handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
+		AsaasWebhook: webhook,
+		Health:       handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
 		ClientOrders: &handler.ClientOrders{}, Store: &handler.Store{},
 		Tenancy: &handler.Tenancy{}, Catalog: &handler.Catalog{}, Suppliers: &handler.Suppliers{}, Workflows: &handler.Workflows{},
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},
 		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{}, Portal: &handler.Portal{},
-		Audit: &handler.Audit{}, Membership: &handler.Membership{},
+		Audit: &handler.Audit{}, Membership: &handler.Membership{}, Payments: &handler.Payments{}, StorePayments: &handler.StorePayments{},
 	}
 	router, table, err := buildRouter(log, h, RouterOptions{
 		AuthGuard: passThrough, ClientGuard: passThrough, ContaGuard: passThrough,

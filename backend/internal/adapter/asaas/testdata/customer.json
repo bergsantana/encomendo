@@ -1,0 +1,3 @@
+{"object":"customer","id":"cus_000005401844","dateCreated":"2024-07-12","name":"Marcelo Almeida","email":null,"phone":null,"mobilePhone":null,
+ "address":null,"addressNumber":null,"complement":null,"province":null,"city":null,"cityName":null,"state":null,"country":"Brasil","postalCode":null,
+ "cpfCnpj":"24971563792","personType":"FISICA","deleted":false,"additionalEmails":null,"externalReference":null,"notificationDisabled":false,"observations":null,"foreignCustomer":false}

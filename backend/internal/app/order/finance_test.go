@@ -92,7 +92,12 @@ func TestFinance_TotalsForThePeriod(t *testing.T) {
 		t.Errorf("received = %v", got.Received.Total)
 	}
 	assertMoney(t, "by kind", got.Received.ByKind, map[string]int64{"deposit": 260_000, "balance": 180_000})
-	assertMoney(t, "by method", got.Received.ByMethod, map[string]int64{"pix": 220_000, "dinheiro": 200_000, "transferencia": 20_000})
+	assertMethods(t, "by method", got.Received.ByMethod, []methodWant{
+		{"dinheiro", false, 200_000}, {"pix", false, 220_000}, {"transferencia", false, 20_000},
+	})
+	if got.Received.CardSurcharge.Cents() != 0 || got.Received.CardSurcharge.Currency() != "BRL" {
+		t.Errorf("card surcharge = %v, want zero in BRL with nothing paid online", got.Received.CardSurcharge)
+	}
 	if got.ToReceive.Total.Cents() != 180_000 || len(got.ToReceive.Orders) != 3 {
 		t.Errorf("to receive = %v over %d orders, want A, B and C: R$ 1.800", got.ToReceive.Total, len(got.ToReceive.Orders))
 	}
@@ -123,6 +128,79 @@ func TestFinance_TotalsForThePeriod(t *testing.T) {
 	if later.Received.Total.Cents() != 0 || len(later.Received.ByKind) != 0 || len(later.Margins) != 0 || later.ToReceive.Total.Cents() != 180_000 || len(later.ToRefund) != 1 {
 		t.Errorf("a later period = %+v: nothing received or handed over, but the debts stay", later)
 	}
+}
+
+type methodWant struct {
+	key    string
+	online bool
+	cents  int64
+}
+
+func assertMethods(t *testing.T, what string, got []apporder.MoneyByMethod, want []methodWant) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Errorf("%s = %+v, want %v", what, got, want)
+		return
+	}
+	for i, m := range got {
+		if m.Key != want[i].key || m.Online != want[i].online || m.Total.Cents() != want[i].cents {
+			t.Errorf("%s[%d] = %+v, want %+v", what, i, m, want[i])
+		}
+	}
+}
+
+// Online payments count their amount less what was refunded, are listed
+// apart from the hand-recorded forms, and their card surcharge is in no
+// total (ADR 0039).
+func TestFinance_OnlinePaymentsApartAndTheSurchargeOutOfTheTotal(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	owner := h.owner(t)
+	y := h.orderSystem(t)
+	sys := asSystem(t, h.store)
+
+	// A store page order of R$ 1.000: a R$ 500 Pix sinal.
+	v, id := h.place(h.page(), t, nil)
+	if v.Deposit.Cents() != 50_000 {
+		t.Fatalf("deposit = %v, want R$ 500", v.Deposit)
+	}
+	pix := h.online(id, order.PaymentDeposit, brl(t, 50_000))
+	got, err := y.RecordOnlinePayment(sys, pix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The balance: R$ 500 on a card in 3x, the client paying R$ 12,50 of card cost.
+	card := h.online(id, order.PaymentBalance, brl(t, 50_000))
+	card.Method, card.Installments, card.CardCost = order.MethodCreditCard, 3, brl(t, 1_250)
+	if _, err = y.RecordOnlinePayment(sys, card); err != nil {
+		t.Fatal(err)
+	}
+	// R$ 100 of the Pix goes back: it counts R$ 400.
+	if ok, err := y.RefundOnlinePayment(sys, apporder.OnlineRefundInput{Tenant: h.store, Order: id, Payment: got.Payment, Amount: brl(t, 10_000)}); err != nil || ok {
+		t.Fatalf("RefundOnlinePayment voided = %v, %v; want a partial refund", ok, err)
+	}
+	// A cash payment of another order, by hand.
+	_, other := h.place(h.page(), t, nil)
+	ov, err := h.svc.Get(owner, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.payBy(h.staff(t), t, ov, order.PaymentDeposit, 50_000, order.MethodCash)
+
+	view, err := h.svc.Finance(owner, day2(t, "2026-12-01"), day2(t, "2026-12-01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 400 (Pix less the refund) + 500 (card, without its R$ 12,50) + 500 (cash).
+	if view.Received.Total.Cents() != 140_000 {
+		t.Errorf("received = %v, want R$ 1.400 with the surcharge out", view.Received.Total)
+	}
+	if view.Received.CardSurcharge.Cents() != 1_250 {
+		t.Errorf("card surcharge = %v, want R$ 12,50", view.Received.CardSurcharge)
+	}
+	assertMethods(t, "by method", view.Received.ByMethod, []methodWant{
+		{"dinheiro", false, 50_000}, {"cartao_credito", true, 50_000}, {"pix", true, 40_000},
+	})
 }
 
 func assertMoney(t *testing.T, what string, got []apporder.MoneyByKey, want map[string]int64) {

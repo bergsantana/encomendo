@@ -24,6 +24,7 @@ type storeOrder struct {
 	status, origin, contact string
 	extra                   map[string]string // more columns of the order insert
 	itemStatus, itemExtra   string            // the item's status, and more "col = value" pairs
+	snapshot                string            // the item's snapshot, when not the default
 	number                  int               // a number other than the counter's, when not 0
 }
 
@@ -68,8 +69,12 @@ func (s storeOrder) itemSQL() string {
 		parts := strings.SplitN(s.itemExtra, "=", 2)
 		cols, vals = ", "+strings.TrimSpace(parts[0]), ", "+strings.TrimSpace(parts[1])
 	}
+	snapshot := `'{"name": "Banco de couro"}'`
+	if s.snapshot != "" {
+		snapshot = s.snapshot
+	}
 	return `INSERT INTO order_items (tenant_id, id, order_id, line_id, position, snapshot, sourcing_mode, quantity,
-		status, expected_date` + cols + `) VALUES ($1, gen_random_uuid(), $2, $3, 1, '{"name": "Banco de couro"}',
+		status, expected_date` + cols + `) VALUES ($1, gen_random_uuid(), $2, $3, 1, ` + snapshot + `,
 		'to_order', 1, ` + s.itemStatus + `, current_date + 15` + vals + `)`
 }
 
@@ -242,7 +247,7 @@ func TestStoreScope_RefusesAnyOtherOrder(t *testing.T) {
 		"cancelled":            {order(func(s *storeOrder) { s.extra["cancelled_at"], s.extra["cancel_reason"] = "now()", "'x'" }), "order"},
 		"a promise by hand":    {order(func(s *storeOrder) { s.extra["promise_changed_by_hand"] = "true" }), "order"},
 		"another number":       {order(func(s *storeOrder) { s.number = 999_999_999 }), "order"},
-		"its own deposit":      {order(func(s *storeOrder) { s.extra["deposit_percent"] = "0" }), "order"},
+		"its own deposit":      {order(func(s *storeOrder) { s.extra["deposit_percent"] = "10" }), "order"},
 		"an item sent":         {order(func(s *storeOrder) { s.itemStatus = "'sent_to_supplier'" }), "item"},
 		"an item received":     {order(func(s *storeOrder) { s.itemStatus = "'received'" }), "item"},
 		"an item with a check": {order(func(s *storeOrder) { s.itemExtra = "check_result = 'ok'" }), "item"},

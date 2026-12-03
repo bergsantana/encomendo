@@ -221,7 +221,9 @@ func TestRouter_AdminPathsListEveryRoute(t *testing.T) {
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},
 		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{}, Portal: &handler.Portal{},
 	}
-	if n := len(adminRoutes(all)); len(adminPaths) != n || n != 9+29+5+24+18+7+13+14 {
+	// With payments off their routes answer 404 behind authn and never reach a
+	// use case; TestRouter_PaymentRoutesOffStillAuthenticate covers them.
+	if n := len(adminRoutes(all)) - len(paymentsOff()); len(adminPaths) != n || n != 9+29+5+24+18+7+13+14 {
 		t.Fatalf("adminPaths lists %d routes, the router mounts %d", len(adminPaths), n)
 	}
 }

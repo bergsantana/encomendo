@@ -1,0 +1,234 @@
+package charge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
+
+// TermsVersion is the version of the payment terms an owner accepts: 1 is
+// docs/legal/termos-pagamento-asaas.md, "Versão: 2026-12-02". The repository
+// stores it as decimal text. A new version of the text raises it, and every
+// owner is asked to accept again (the user's answer 19).
+const TermsVersion = 1 // TermsLabel(1) is "2026-12-02"
+
+// termsLabels names each version of the terms by its date, as the document
+// and the database write it (payment_accounts.terms_version).
+var termsLabels = map[int]string{1: "2026-12-02"}
+
+// TermsLabel returns the text a repository stores for a terms version, such
+// as "2026-12-02", and false for a version this build does not know.
+func TermsLabel(version int) (string, bool) {
+	l, ok := termsLabels[version]
+	return l, ok
+}
+
+// TermsVersionOf is the inverse of TermsLabel.
+func TermsVersionOf(label string) (int, bool) {
+	for v, l := range termsLabels {
+		if l == label {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+const (
+	// idempotencyTTL is how long a key is remembered (ADR 0030).
+	idempotencyTTL = 24 * time.Hour
+	// feesTTL is how long a store's own card rates are kept: they change
+	// when the store negotiates, which is rare.
+	feesTTL = 10 * time.Minute
+)
+
+// Deps are the Service's ports. Every one is required but Cache and Limiter.
+type Deps struct {
+	Provider     Provider
+	Vault        KeyVault
+	Accounts     Accounts
+	Charges      Charges
+	StoreCharges StoreCharges
+	Reports      Reports
+	Orders       OrderPayments
+	Store        Store
+	Secrets      appshared.SecretGenerator
+	Idempotency  appshared.Idempotency
+	Tx           appshared.TxManager
+	Clock        appshared.Clock
+	IDs          appshared.IDGenerator
+	Events       appshared.EventPublisher
+	// Actors names the people in a Cobrança's events. Nil leaves the names
+	// out.
+	Actors Actors
+	// Cache keeps a store's own card rates for a few minutes, so the store
+	// page does not ask Asaas on every view. Nil reads them every time.
+	Cache appshared.Cache
+	// Limiter bounds the store page's read-backs. Nil allows them all (the
+	// HTTP layer still rate-limits the route).
+	Limiter CheckLimiter
+	// FallbackRates is the configured card rates table (ADR 0039, answer
+	// 21), used when Asaas does not give the store's own. The composition
+	// converts the platform configuration into it.
+	FallbackRates charge.Rates
+	// WebhookBaseURL is the public base of the webhook URLs, with no
+	// trailing slash: https://api.encomendo.com.br.
+	WebhookBaseURL string
+	// StoreOrigin returns the store page's origin for a slug, such as
+	// https://motopecas.encomendo.com.br.
+	StoreOrigin func(slug string) string
+	// FeeWalletID is Encomendo's wallet, the receiver of the Taxa do
+	// Encomendo split of every payment (ASAAS_WALLET_ID).
+	FeeWalletID string
+}
+
+// Actors names store members by id (adapter/inproc over app/tenancy).
+type Actors interface {
+	Names(ctx context.Context, tenant shared.TenantID, ids []shared.UserID) (map[shared.UserID]string, error)
+}
+
+// Service implements the staff and system use cases of online payments. The
+// store page's are on Storefront. Build it only when ASAAS_ENABLED is on.
+type Service struct{ d Deps }
+
+var _ UseCases = (*Service)(nil)
+
+// UseCases is the driving port of the admin: the Pagamento section and the
+// order's Cobranças. Owner use cases need payment:account, creating and
+// cancelling a Cobrança order:write, reading order:read and refunding
+// order:override.
+type UseCases interface {
+	OpenAccount(ctx context.Context, in OpenAccountInput) (AccountView, error)
+	Account(ctx context.Context) (AccountView, error)
+	Status(ctx context.Context) (StatusView, error)
+	RefreshAccount(ctx context.Context) (AccountView, error)
+	SetAnticipation(ctx context.Context, on bool) (AccountView, error)
+	SetInstallmentCost(ctx context.Context, cost charge.InstallmentCost) (AccountView, error)
+	AcceptTerms(ctx context.Context, version int) (AccountView, error)
+	MonthFees(ctx context.Context, months int) ([]MonthFeeView, error)
+	CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error)
+	CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error)
+	Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error)
+	ChargeToSend(ctx context.Context, order shared.OrderID, id shared.ChargeID) (OrderCharge, error)
+	Refund(ctx context.Context, in RefundRequest) (OrderCharge, error)
+	Attention(ctx context.Context) ([]AttentionView, error)
+}
+
+// NewService returns a Service over d, or an error naming the first
+// dependency that is missing.
+func NewService(d Deps) (*Service, error) {
+	for _, dep := range []struct {
+		name    string
+		missing bool
+	}{
+		{"Provider", d.Provider == nil}, {"Vault", d.Vault == nil}, {"Accounts", d.Accounts == nil},
+		{"Charges", d.Charges == nil}, {"StoreCharges", d.StoreCharges == nil}, {"Reports", d.Reports == nil},
+		{"Orders", d.Orders == nil}, {"Store", d.Store == nil}, {"Secrets", d.Secrets == nil},
+		{"Idempotency", d.Idempotency == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},
+		{"IDs", d.IDs == nil}, {"Events", d.Events == nil}, {"WebhookBaseURL", d.WebhookBaseURL == ""},
+		{"StoreOrigin", d.StoreOrigin == nil}, {"FeeWalletID", d.FeeWalletID == ""}, {"FallbackRates", len(d.FallbackRates.Bands()) == 0},
+	} {
+		if dep.missing {
+			return nil, fmt.Errorf("charge service: %s is required", dep.name)
+		}
+	}
+	return &Service{d: d}, nil
+}
+
+// openKey decrypts the account's API key. Call it right before a Provider
+// call and let the Secret go: it is never stored, logged or returned.
+func (s *Service) openKey(tenant shared.TenantID, a *charge.Account, sec AccountSecrets) (Secret, error) {
+	plain, err := s.d.Vault.Open(sec.KeyCiphertext, sec.KeyID, AccountBind(tenant, a.ID()))
+	if err != nil {
+		return Secret{}, fmt.Errorf("open the account key: %w", err)
+	}
+	return NewSecret(string(plain)), nil
+}
+
+// keyOf reads the store's account and opens its key in a short
+// transaction, so the Provider call that follows holds no connection.
+func (s *Service) keyOf(ctx context.Context, tenant shared.TenantID) (*charge.Account, Secret, error) {
+	var (
+		acc *charge.Account
+		key Secret
+	)
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		a, sec, err := s.d.Accounts.ByTenant(ctx, tenant)
+		if err != nil {
+			return err
+		}
+		k, err := s.openKey(tenant, a, sec)
+		if err != nil {
+			return err
+		}
+		acc, key = a, k
+		return nil
+	})
+	return acc, key, err
+}
+
+// providerError turns an outage into the pt-BR message text and leaves every
+// other provider error as it is: a refusal carries the reasons the owner
+// reads (RefusedError.Message), and an unauthorized key is handled by the
+// caller.
+func providerError(doing, text string, err error) error {
+	if errors.Is(err, ErrProviderUnavailable) {
+		return messageFor(text, fmt.Errorf("%s: %w", doing, err))
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
+// rates returns the card rates for the store: its own from Asaas when it
+// answers, else the configured table. own says which. It never fails: a
+// provider that cannot say falls back, and the owner's screen notes it.
+func (s *Service) rates(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, bool) {
+	rates, _, own := s.fees(ctx, tenant, key)
+	return rates, own
+}
+
+// fees is rates with the account's own fees as Asaas gave them, for the
+// anticipation cost: zero Fees when the table is the configured one.
+func (s *Service) fees(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, Fees, bool) {
+	ck, ckErr := appshared.TenantKey(tenant, "charge", "fees")
+	if s.d.Cache != nil && ckErr == nil {
+		var cached Fees
+		if ok, err := s.d.Cache.Get(ctx, ck, &cached); err == nil && ok {
+			if r, err := ratesOf(cached); err == nil {
+				return r, cached, true
+			}
+		}
+	}
+	fees, err := s.d.Provider.AccountFees(ctx, key)
+	if err != nil {
+		return s.d.FallbackRates, Fees{}, false
+	}
+	r, err := ratesOf(fees)
+	if err != nil {
+		return s.d.FallbackRates, Fees{}, false
+	}
+	if s.d.Cache != nil && ckErr == nil {
+		_ = s.d.Cache.Set(ctx, ck, fees, feesTTL) // a cache that is down only costs another read
+	}
+	return r, fees, true
+}
+
+// ratesOf builds the domain's Rates from Asaas's three bands.
+func ratesOf(f Fees) (charge.Rates, error) {
+	return charge.NewRates([]charge.RateBand{
+		{UpTo: 1, BasisPoints: f.CardOneBP},
+		{UpTo: 6, BasisPoints: f.CardUpToSixBP},
+		{UpTo: charge.MaxInstallments, BasisPoints: f.CardUpToTwelveBP},
+	}, f.CardFixedCents)
+}
+
+func money(cents int64, currency string) shared.Money {
+	m, err := shared.NewMoney(cents, currency)
+	if err != nil {
+		return shared.Money{}
+	}
+	return m
+}

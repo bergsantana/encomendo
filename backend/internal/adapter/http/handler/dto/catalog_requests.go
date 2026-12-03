@@ -150,6 +150,9 @@ type ItemRequest struct {
 	AttributeValueIDs   []string             `json:"attributeValueIds"`
 	Options             []OptionRequest      `json:"options"`
 	Published           *bool                `json:"published"`
+	// AsksDeposit is "Pede sinal" (ADR 0039 section 9). Optional: left out
+	// keeps the stored switch, true on a new item.
+	AsksDeposit *bool `json:"asksDeposit"`
 }
 
 // Input returns the use case's input, or a ValidationError naming every
@@ -169,6 +172,7 @@ func (r ItemRequest) input(f *fields) appcatalog.ItemInput {
 		MainSupplier:   r.MainSupplier.input(f, "mainSupplier"), BackupSupplier: r.BackupSupplier.input(f, "backupSupplier"),
 		AttributeValueIDs: parseIDs[shared.AttributeValueID](f, needList(f, r.AttributeValueIDs, "attributeValueIds"), "attributeValueIds"),
 		Published:         need(f, r.Published, "published"),
+		AsksDeposit:       r.AsksDeposit,
 	}
 	if r.ProductionDays != nil {
 		// 0 means "none" to the use case, so a 0 sent is refused here,

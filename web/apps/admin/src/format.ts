@@ -25,6 +25,15 @@ export function formatLongDay(day: string): string {
   return new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
 }
 
+/**
+ * formatMonth shows the month of a calendar day from the API as "dezembro de
+ * 2026", for the rows of "Taxa do Encomendo › Ver por mês". Like
+ * `formatCivilDate` it never moves the day by the viewer's zone.
+ */
+export function formatMonth(day: string): string {
+  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
+}
+
 /** formatMoney shows integer cents as currency, such as "R$ 129,90". The amount is never turned into a float for arithmetic. */
 export function formatMoney(cents: number, currency: string): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(cents / 100)
@@ -42,6 +51,12 @@ export function formatPrice(price: { cents: number; currency: string } | undefin
 export function formatMargin(margin: { cents: number; basisPoints: number }, currency: string): string {
   const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 }).format(margin.basisPoints / 10_000)
   return `${formatMoney(margin.cents, currency)} (${percent})`
+}
+
+/** formatMonthlyRate shows a monthly rate the server sent in basis points as "2,49% ao mês" (249 basis points). */
+export function formatMonthlyRate(basisPoints: number): string {
+  const percent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(basisPoints / 100)
+  return `${percent}% ao mês`
 }
 
 /** formatDays shows a number of days: "1 dia", "3 dias". */

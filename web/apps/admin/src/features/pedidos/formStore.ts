@@ -18,6 +18,7 @@ import {
   listCustomers,
   listItems,
   listKits,
+  listOrderCharges,
   newIdempotencyKey,
   type Order,
   type Quote,
@@ -99,6 +100,8 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   const session = useSessionStore()
 
   const order = shallowRef<Order | null>(null)
+  /** hasOpenCharge is true when the order being changed has an open Cobrança, which saving new values cancels (ADR 0039 section 6). */
+  const hasOpenCharge = ref(false)
   const loading = ref(false)
   const loadError = ref<string | null>(null)
   const settings = shallowRef<TenantSettings | null>(null)
@@ -399,6 +402,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     latest += 1
     controller?.abort()
     order.value = null
+    hasOpenCharge.value = false
     customer.value = null
     newCustomer.value = null
     Object.assign(draft, emptyOrderDraft())
@@ -469,17 +473,33 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     return { key: nextKey(), kind: 'kit', catalogId: line.kit.id, name: line.kit.name, quantity: '1', swaps, choices }
   }
 
+  /**
+   * readOpenCharge says whether the order has an open Cobrança, which a save
+   * that changes the values cancels. A store without online payment answers
+   * 404 and a role without the right a refusal; either way there is nothing to
+   * warn about, so a failed read only leaves the warning out.
+   */
+  async function readOpenCharge(orderId: string): Promise<boolean> {
+    try {
+      return (await listOrderCharges(api, orderId)).items.some((charge) => charge.state === 'open')
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return false
+    }
+  }
+
   /** startChange reads the order and fills the form with it ("Alterar pedido"). */
   async function startChange(orderId: string): Promise<void> {
     reset()
     loading.value = true
     try {
-      const [read] = await Promise.all([getOrder(api, orderId), readSettings()])
+      const [read, openCharge] = await Promise.all([getOrder(api, orderId), readOpenCharge(orderId), readSettings()])
       const kitIds = read.lines.flatMap((line) => (line.kit === null ? [] : [line.kit.id]))
       await Promise.all(kitIds.map(ensureKit))
       await ensureItems(read.items.map((item) => item.catalogItemId))
       const found = await getCustomer(api, read.customer.id)
       order.value = read
+      hasOpenCharge.value = openCharge
       customer.value = found
       draft.lines = read.lines.flatMap((_line, index) => lineFromOrder(read, index) ?? [])
       draft.terms = termsFromOrder(read)
@@ -640,6 +660,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     catalogSearching,
     catalogError,
     missingOptions,
+    hasOpenCharge,
     startNew,
     startChange,
     stop,

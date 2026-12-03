@@ -19,8 +19,14 @@ type ConfirmationFacts struct {
 	Total         shared.Money
 	Deposit       shared.Money
 	Pix           *PixView
-	TrackingURL   string
-	ReadyBy       shared.CivilDate
+	// PayOnline replaces the PIX key by a line sending the client to the
+	// order's link, where the sinal is paid through the store's Asaas account.
+	PayOnline bool
+	// NoDepositDue is an order that asks for no sinal (ADR 0039 section 9):
+	// the email says it is confirmed and has no sinal line.
+	NoDepositDue bool
+	TrackingURL  string
+	ReadyBy      shared.CivilDate
 }
 
 // BuildConfirmation writes the confirmation email of a store page order:
@@ -35,15 +41,27 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 	for _, l := range f.Lines {
 		writeLine(&b, l)
 	}
-	fmt.Fprintf(&b, "\nTotal %s\nSinal para confirmar %s\n", f.Total.PtBR(), f.Deposit.PtBR())
-	if f.Pix != nil {
+	fmt.Fprintf(&b, "\nTotal %s\n", f.Total.PtBR())
+	switch {
+	case f.NoDepositDue:
+		b.WriteString("\nSeu pedido está confirmado.\n")
+	case f.PayOnline:
+		fmt.Fprintf(&b, "Sinal para confirmar %s\n\nPague o sinal pelo link do pedido: %s\n", f.Deposit.PtBR(), f.TrackingURL)
+	default:
+		fmt.Fprintf(&b, "Sinal para confirmar %s\n", f.Deposit.PtBR())
+	}
+	if f.Pix != nil && !f.NoDepositDue && !f.PayOnline {
 		fmt.Fprintf(&b, "\nChave PIX (%s): %s\n", pixKindLabel(f.Pix.Kind), f.Pix.Key)
 		if f.Pix.Receiver != "" {
 			fmt.Fprintf(&b, "Nome: %s\n", oneLine(f.Pix.Receiver))
 		}
 	}
 	fmt.Fprintf(&b, "\nAcompanhe seu pedido: %s\n", f.TrackingURL)
-	if !f.ReadyBy.IsZero() {
+	switch {
+	case f.ReadyBy.IsZero():
+	case f.NoDepositDue:
+		fmt.Fprintf(&b, "\nPronto até %s.\n", formatDate(f.ReadyBy))
+	default:
 		fmt.Fprintf(&b, "\nPronto até %s, se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.\n",
 			formatDate(f.ReadyBy))
 	}

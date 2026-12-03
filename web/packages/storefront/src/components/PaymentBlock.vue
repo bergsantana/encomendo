@@ -6,6 +6,9 @@
  * payment with the store. The amounts and the key come from the API; the key
  * is shown as text and copied by the parent (`copyKey`). The store receives
  * no payment through Encomendo: the owner records the sinal on the order.
+ * With `payViaLink` (Minhas encomendas of a store that takes online payment,
+ * ADR 0039) there is no key and the block says to pay on the link the store
+ * sent: that page has the Pix and the card.
  */
 import type { Pix } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
@@ -19,6 +22,8 @@ const props = defineProps<{
   /** deposit is the sinal still due; null or zero hides the "Pague o sinal" block. */
   deposit?: MoneyValue | null
   pix?: Pix
+  /** payViaLink says the client pays on the order's link that the store sent, so the block names no key and does not say to agree the payment. */
+  payViaLink?: boolean
   /** whatsappUrl is the `wa.me` link the API sends: the receipt with a key, "Falar com a loja" without. */
   whatsappUrl?: string
   /** copied shows "Chave copiada." once the parent has copied the key. */
@@ -115,7 +120,7 @@ const titleId = useId()
           rel="noopener noreferrer"
         >Enviar o comprovante pelo WhatsApp</a>
       </template>
-      <template v-else>
+      <template v-else-if="!payViaLink">
         <p>Combine o pagamento do sinal com a loja.</p>
         <a
           v-if="whatsapp"
@@ -126,6 +131,12 @@ const titleId = useId()
         >Falar com a loja</a>
       </template>
     </div>
+    <p
+      v-if="payViaLink"
+      class="payment__via"
+    >
+      Pague pelo link do pedido que a loja enviou.
+    </p>
   </section>
 </template>
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -55,6 +56,9 @@ type ClientStore struct {
 	PickupAddress string // "Endereço para retirada"; empty when the store set none
 	Pix           portal.PixKey
 	WhatsApp      string // the store's public WhatsApp number; empty when it set none
+	// PaysOnline says the store's Asaas account is approved (ADR 0039): it
+	// is all the client views learn of the account.
+	PaysOnline bool
 }
 
 // ClientStoreView is the store of an order in a client view. The logo is
@@ -134,6 +138,11 @@ type ClientOrderView struct {
 	// them from the portal itself.
 	Pix      *ClientPix
 	WhatsApp string
+	// PayViaLink is Minhas encomendas' too: the store takes online payment
+	// and something is due that can be paid online, so the PIX key is not
+	// shown and the client pays on the order's link that the store sent.
+	// Minhas encomendas has no payment block of its own (ADR 0039).
+	PayViaLink bool
 }
 
 // TrackingStep is one status of the order's workflow by its client label:
@@ -244,6 +253,12 @@ func clientPhase(rec ClientOrderRecord, wf workflow.Workflow) (workflow.Phase, e
 // confirmed. A recorded sinal fixes the promise at once, while the team
 // moves the status on later, so the confirmation counts too.
 func awaitingSinal(rec ClientOrderRecord, p workflow.Phase) bool {
+	// An order with no sinal due (0%) awaits nothing: the page says "Pedido
+	// confirmado!" at once, although the system releases it a moment later
+	// (ADR 0039 section 9).
+	if rec.DepositPercent == 0 {
+		return false
+	}
 	return (p == workflow.PhaseDraft || p == workflow.PhaseAwaitingDeposit) && rec.DepositConfirmedCents == nil
 }
 
@@ -389,11 +404,22 @@ func (s *Service) MyOrder(ctx context.Context, id shared.OrderID) (ClientOrderVi
 }
 
 // withStoreReach adds what Minhas encomendas shows of the store besides the
-// order: the PIX key while the sinal is due (as the tracking page shows
-// it), and the WhatsApp number.
+// order: the WhatsApp number, and while something is due either the PIX key
+// (as the tracking page shows it) or, once the store's Asaas account is
+// approved and the amount reaches Asaas's minimum, PayViaLink in its place
+// (ADR 0039 sections 1 and 13). The key stays below the minimum.
 func withStoreReach(v *ClientOrderView, s ClientStore) {
 	v.WhatsApp = s.WhatsApp
-	if v.Cancelled || v.DepositDue.Cents() <= 0 || s.Pix.Zero() {
+	if v.Cancelled {
+		return
+	}
+	due := v.DepositDue
+	if due.Cents() <= 0 {
+		due = v.BalanceDue
+	}
+	online := s.PaysOnline && charge.PayableOnline(due)
+	v.PayViaLink = online && due.Cents() > 0
+	if v.DepositDue.Cents() <= 0 || s.Pix.Zero() || (s.PaysOnline && charge.PayableOnline(v.DepositDue)) {
 		return
 	}
 	v.Pix = &ClientPix{Kind: s.Pix.Kind, Value: s.Pix.Value, Receiver: s.Pix.Receiver}

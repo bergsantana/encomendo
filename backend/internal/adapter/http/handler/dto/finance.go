@@ -32,11 +32,29 @@ type MoneyByKey struct {
 	Total shared.Money `json:"total"`
 }
 
-// Received is what the store received in the period.
+// MoneyByMethod is the MoneyByMethod schema: a method's total, apart for
+// the payments made through the store's Asaas account.
+type MoneyByMethod struct {
+	Key    string       `json:"key"`
+	Online bool         `json:"online"`
+	Total  shared.Money `json:"total"`
+}
+
+// Received is what the store received in the period. CardSurcharge is
+// "Acréscimo do cartão", in no total.
 type Received struct {
-	Total    shared.Money `json:"total"`
-	ByKind   []MoneyByKey `json:"byKind"`
-	ByMethod []MoneyByKey `json:"byMethod"`
+	Total         shared.Money    `json:"total"`
+	ByKind        []MoneyByKey    `json:"byKind"`
+	ByMethod      []MoneyByMethod `json:"byMethod"`
+	CardSurcharge shared.Money    `json:"cardSurcharge"`
+}
+
+func moneyByMethod(in []apporder.MoneyByMethod) []MoneyByMethod {
+	out := make([]MoneyByMethod, 0, len(in))
+	for _, m := range in {
+		out = append(out, MoneyByMethod{Key: m.Key, Online: m.Online, Total: m.Total})
+	}
+	return out
 }
 
 // ToReceive is the balances still due on active orders: their total, how
@@ -85,9 +103,12 @@ func NewFinanceSummary(v apporder.FinanceView) FinanceSummary {
 	out := FinanceSummary{
 		Truncated: v.Truncated, From: v.From, To: v.To,
 		MarginsTotal: MarginsTotal{Total: v.MarginsTotal.Total, Cost: v.MarginsTotal.Cost},
-		Received:     Received{Total: v.Received.Total, ByKind: moneyByKey(v.Received.ByKind), ByMethod: moneyByKey(v.Received.ByMethod)},
-		ToReceive:    newToReceive(v.ToReceive),
-		ToRefund:     make([]Refund, 0, len(v.ToRefund)), Margins: make([]MarginRow, 0, len(v.Margins)),
+		Received: Received{
+			Total: v.Received.Total, ByKind: moneyByKey(v.Received.ByKind),
+			ByMethod: moneyByMethod(v.Received.ByMethod), CardSurcharge: v.Received.CardSurcharge,
+		},
+		ToReceive: newToReceive(v.ToReceive),
+		ToRefund:  make([]Refund, 0, len(v.ToRefund)), Margins: make([]MarginRow, 0, len(v.Margins)),
 	}
 	if m := v.MarginsTotal.Margin; m != nil {
 		out.MarginsTotal.Margin = &Margin{Cents: m.Cents, BasisPoints: m.BasisPoints}

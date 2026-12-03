@@ -88,7 +88,7 @@ func checkEveryMove(t *testing.T, preset string) {
 			for _, s := range guardStates {
 				name := string(from.Key) + "→" + string(to.Key) + "/" + s.name
 				o := restoreAt(t, base, from.Key, func(r *order.Record) { s.edit(t, r) })
-				err := o.Advance(to.Key, &pickup, owner(t, o), date(t, "2026-12-02"), day1)
+				_, err := o.Advance(to.Key, &pickup, owner(t, o), date(t, "2026-12-02"), day1)
 				wantGuard, wantErr := expectMove(statuses, fi, ti, s)
 				switch {
 				case wantErr == nil && err != nil:
@@ -105,7 +105,7 @@ func checkEveryMove(t *testing.T, preset string) {
 			}
 		}
 		o := restoreAt(t, base, from.Key, nil)
-		err := o.Advance(workflow.Cancelled.Key, nil, owner(t, o), date(t, "2026-12-02"), day1)
+		_, err := o.Advance(workflow.Cancelled.Key, nil, owner(t, o), date(t, "2026-12-02"), day1)
 		if !errors.Is(err, order.ErrInvalidTransition) {
 			t.Errorf("%s→cancelled through Advance: err = %v, want ErrInvalidTransition", from.Key, err)
 		}
@@ -143,7 +143,7 @@ func TestAdvance_NothingToSource_PassesSourcingAtOnce(t *testing.T) {
 		r.ReleaseDate = date(t, "2026-12-01")
 		setItems(r, order.ItemReceived)
 	})
-	if err := o.Advance("assembling", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+	if _, err := o.Advance("assembling", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
 		t.Fatalf("err = %v, want the move allowed", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestAdvance_ReadyWithoutAssembling_ChecksItems(t *testing.T) {
 				r.Payments = []order.PaymentRecord{payment(t, order.PaymentDeposit, 50_000)}
 				r.ReleaseDate = date(t, "2026-12-01")
 			})
-			err := o.Advance(ready, nil, owner(t, o), date(t, "2026-12-02"), day1)
+			_, err := o.Advance(ready, nil, owner(t, o), date(t, "2026-12-02"), day1)
 			if guardOf(err) != order.GuardItemsNotReady {
 				t.Errorf("err = %v, want items_not_ready", err)
 			}
@@ -185,12 +185,12 @@ func TestAdvance_HandedOverNeedsHowAndRecordsIt(t *testing.T) {
 		r.ReleaseDate = date(t, "2026-12-01")
 		setItems(r, order.ItemInstalled)
 	})
-	err := o.Advance("delivered", nil, owner(t, o), date(t, "2026-12-21"), day1)
+	_, err := o.Advance("delivered", nil, owner(t, o), date(t, "2026-12-21"), day1)
 	if !errors.Is(err, order.ErrHandoverRequired) || !errors.Is(err, shared.ErrInvalid) || fieldsOf(err)["handover"] == "" {
 		t.Fatalf("err = %v, want ErrHandoverRequired as a ValidationError on handover", err)
 	}
 	pickup := order.HandoverPickup
-	if err := o.Advance("delivered", &pickup, owner(t, o), date(t, "2026-12-21"), day1); err != nil {
+	if _, err := o.Advance("delivered", &pickup, owner(t, o), date(t, "2026-12-21"), day1); err != nil {
 		t.Fatal(err)
 	}
 	how, at, done := o.HandedOver()
@@ -199,17 +199,60 @@ func TestAdvance_HandedOverNeedsHowAndRecordsIt(t *testing.T) {
 	}
 }
 
-func TestAdvance_ZeroDepositReleasesOnLeaving(t *testing.T) {
+// TestAdvance_ZeroDepositReleasedBySystem replaces the milestone 4 test
+// TestAdvance_ZeroDepositReleasesOnLeaving. Before ADR 0039 a 0% order
+// waited in awaiting_deposit until someone moved it out, and was released
+// on that day. ADR 0039 section 9 changes this on purpose: nothing is
+// awaited, so the system releases it the day it reaches awaiting_deposit
+// and moves it on. A move that skips awaiting_deposit still releases it on
+// the day it leaves, now with the system's history entry.
+func TestAdvance_ZeroDepositReleasedBySystem(t *testing.T) {
 	t.Parallel()
 
-	o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
-	leave := date(t, "2026-12-04")
-	if err := o.Advance("purchasing", nil, owner(t, o), leave, day1); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := o.ReleaseDate(); !ok || got != leave {
-		t.Errorf("release = %s %v, want the day it left awaiting_deposit", got, ok)
-	}
+	t.Run("reaching awaiting_deposit", func(t *testing.T) {
+		t.Parallel()
+		o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+		if _, err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
+			t.Fatal(err)
+		}
+		wantReleasedBySystem(t, o, "2026-12-04")
+	})
+	t.Run("skipping awaiting_deposit", func(t *testing.T) {
+		t.Parallel()
+		o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+		leave := date(t, "2026-12-04")
+		if _, err := o.Advance("purchasing", nil, owner(t, o), leave, day1); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := o.ReleaseDate(); !ok || got != leave {
+			t.Errorf("release = %s %v, want the day it left the draft", got, ok)
+		}
+		if rel := systemRelease(o); len(rel) != 1 || !o.ReleasedBySystem() {
+			t.Errorf("release entries = %+v, want the system's", rel)
+		}
+	})
+	t.Run("a sinal that a change covered", func(t *testing.T) {
+		t.Parallel()
+		// Part of the sinal paid, then a lower total makes it the whole
+		// sinal: leaving releases the order as the payments do, not as an
+		// order with no sinal.
+		o := testkit.NewOrder().WithItem(testkit.ItemOpts{Price: 100_000, LeadDays: 5}).Build(t)
+		o = restoreAt(t, o, "awaiting_deposit", func(r *order.Record) {
+			r.Payments = []order.PaymentRecord{payment(t, order.PaymentDeposit, 30_000)}
+		})
+		s := changeSpec(t, o, "2026-12-02")
+		s.Terms.Discount = brl(t, 40_000)
+		s.CustomerApproved = true
+		if _, err := o.Change(s); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := o.ReleaseDate(); !ok || o.ReleasedBySystem() || len(systemRelease(o)) != 0 {
+			t.Errorf("released by system %v, entries %+v: want a plain release", o.ReleasedBySystem(), systemRelease(o))
+		}
+	})
 }
 
 func TestRelease_CountsDatesFromTodayAndOnlyOnce(t *testing.T) {
@@ -231,7 +274,7 @@ func TestRelease_CountsDatesFromTodayAndOnlyOnce(t *testing.T) {
 	if err := o.Release(by, today, day1); !errors.Is(err, order.ErrAlreadyReleased) {
 		t.Errorf("second release: err = %v, want ErrAlreadyReleased", err)
 	}
-	if err := o.Advance("purchasing", nil, by, today, day1); err != nil {
+	if _, err := o.Advance("purchasing", nil, by, today, day1); err != nil {
 		t.Errorf("leaving awaiting_deposit after a release: err = %v", err)
 	}
 	if err := o.Release(by, today, day1); !errors.Is(err, order.ErrInvalidTransition) {

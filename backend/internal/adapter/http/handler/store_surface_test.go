@@ -66,7 +66,7 @@ func newSurface(t *testing.T) *surface {
 	workflows := orderfake.NewWorkflows(testkit.Preset(t, testkit.PresetEncomendaMontagem))
 	facts := orderfake.NewStore(apporder.StoreFacts{
 		Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
-		DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
+		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	s.orders, err = apporder.NewService(apporder.Deps{
 		Stock: orderfake.NewStockReserver(), Repo: repo, Catalog: items, Customers: customers, Workflows: workflows, Store: facts,

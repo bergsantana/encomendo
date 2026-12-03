@@ -42,18 +42,21 @@ func (m Tenant) ToDomain() (*tenancy.Tenant, error) {
 // Settings maps tenant_settings. WorkflowName is read through a join and
 // never written.
 type Settings struct {
-	TenantID              string  `gorm:"column:tenant_id;primaryKey"`
-	StatusWorkflowID      string  `gorm:"column:status_workflow_id"`
-	StatusWorkflowVersion int     `gorm:"column:status_workflow_version"`
-	StockEnabled          bool    `gorm:"column:stock_enabled"`
-	ProductionEnabled     bool    `gorm:"column:production_enabled"`
-	PurchaseBeforeDeposit bool    `gorm:"column:purchase_before_deposit"`
-	DepositPercent        int     `gorm:"column:deposit_percent"`
-	AssemblyDays          int     `gorm:"column:assembly_days"`
-	SafetyMarginDays      int     `gorm:"column:safety_margin_days"`
-	Currency              string  `gorm:"column:currency"`
-	WhatsAppPhone         *string `gorm:"column:whatsapp_phone"`
-	TimeZone              string  `gorm:"column:time_zone"`
+	TenantID              string `gorm:"column:tenant_id;primaryKey"`
+	StatusWorkflowID      string `gorm:"column:status_workflow_id"`
+	StatusWorkflowVersion int    `gorm:"column:status_workflow_version"`
+	StockEnabled          bool   `gorm:"column:stock_enabled"`
+	ProductionEnabled     bool   `gorm:"column:production_enabled"`
+	PurchaseBeforeDeposit bool   `gorm:"column:purchase_before_deposit"`
+	// AsksDeposit is "Pedir sinal" (0029, ADR 0039); both directions map
+	// it, so a store never reads as asking for no sinal by default.
+	AsksDeposit      bool    `gorm:"column:asks_deposit"`
+	DepositPercent   int     `gorm:"column:deposit_percent"`
+	AssemblyDays     int     `gorm:"column:assembly_days"`
+	SafetyMarginDays int     `gorm:"column:safety_margin_days"`
+	Currency         string  `gorm:"column:currency"`
+	WhatsAppPhone    *string `gorm:"column:whatsapp_phone"`
+	TimeZone         string  `gorm:"column:time_zone"`
 	// WeeklyCapacity is NULL for no limit (the domain's 0).
 	WeeklyCapacity *int   `gorm:"column:weekly_capacity"`
 	Version        int    `gorm:"column:version"`
@@ -69,7 +72,7 @@ func SettingsFromDomain(s *tenancy.Settings) Settings {
 	m := Settings{
 		TenantID: s.TenantID().String(), StatusWorkflowID: shared.ID(s.Workflow().ID).String(),
 		StatusWorkflowVersion: s.Workflow().Version, StockEnabled: e.StockEnabled, ProductionEnabled: e.ProductionEnabled,
-		PurchaseBeforeDeposit: e.PurchaseBeforeDeposit, DepositPercent: e.DepositPercent, AssemblyDays: e.AssemblyDays,
+		PurchaseBeforeDeposit: e.PurchaseBeforeDeposit, AsksDeposit: e.AsksDeposit, DepositPercent: e.DepositPercent, AssemblyDays: e.AssemblyDays,
 		SafetyMarginDays: e.SafetyMarginDays, TimeZone: string(e.TimeZone), Currency: s.Currency(), Version: s.Version(),
 	}
 	if e.WhatsAppPhone != "" {
@@ -93,7 +96,7 @@ func (m Settings) ToDomain() (*tenancy.Settings, error) {
 	}
 	e := tenancy.Editable{
 		StockEnabled: m.StockEnabled, ProductionEnabled: m.ProductionEnabled, PurchaseBeforeDeposit: m.PurchaseBeforeDeposit,
-		DepositPercent: m.DepositPercent, AssemblyDays: m.AssemblyDays, SafetyMarginDays: m.SafetyMarginDays, TimeZone: tenancy.TimeZone(m.TimeZone),
+		AsksDeposit: m.AsksDeposit, DepositPercent: m.DepositPercent, AssemblyDays: m.AssemblyDays, SafetyMarginDays: m.SafetyMarginDays, TimeZone: tenancy.TimeZone(m.TimeZone),
 	}
 	if m.WhatsAppPhone != nil {
 		e.WhatsAppPhone = *m.WhatsAppPhone

@@ -278,6 +278,7 @@ async function confirmed(): Promise<void> {
             :words="words"
             :issues="issues"
             :busy="busy"
+            :online-payment-approved="storefront?.onlinePaymentApproved === true"
             @save="store.saveSections()"
           />
           <FooterTab
@@ -310,6 +311,7 @@ async function confirmed(): Promise<void> {
             v-model="draft.pix"
             :issues="issues"
             :busy="busy"
+            :online-payment-approved="storefront?.onlinePaymentApproved === true"
             @save="store.savePix()"
           />
         </div>

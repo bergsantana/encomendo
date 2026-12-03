@@ -49,6 +49,13 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 		{Kind: order.HistoryProductionStage, By: by, At: at, Item: item, Stage: "Corte"},
 		{Kind: order.HistoryCreated, At: at, Origin: order.OriginStore},
 		{Kind: order.HistoryAlert, At: at, Item: item, Alert: schedule.AlertAtRisk},
+		// The system's online payment, refund and void (ADR 0039): no author,
+		// the Asaas flag and a card's installments.
+		{Kind: order.HistoryPayment, At: at, Payment: pay, Amount: money, PaymentKind: order.PaymentBalance,
+			PaymentMethod: order.MethodCreditCard, Online: true, Installments: 12},
+		{Kind: order.HistoryPaymentRefunded, At: at, Payment: pay, Amount: money, Online: true},
+		{Kind: order.HistoryPaymentVoided, At: at, Payment: pay, Amount: money, Reason: order.RefundReason, Online: true},
+		{Kind: order.HistoryReleasedNoDeposit, At: at},
 	}
 	for _, e := range entries {
 		t.Run(string(e.Kind), func(t *testing.T) {

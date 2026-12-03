@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -92,13 +93,17 @@ func (r *Orders) Insert(ctx context.Context, o *order.Order) error {
 // version, then replaces its lines and items as sets and writes its new
 // payments, voids and pending history. It returns shared.ErrVersionConflict
 // for a stale version and apporder.ErrNotFound when the order is gone or not
-// the store's. Like Insert it needs a staff scope.
+// the store's. Like Insert it needs a staff scope, or the worker's system
+// scope of o's own store, which records Asaas payments and releases orders
+// (ADR 0039). The system rewrites the lines and items the order has and
+// never removes one: errSystemRemovesParts when o lacks a stored one.
 func (r *Orders) Update(ctx context.Context, o *order.Order) error {
 	db, err := conn(ctx)
 	if err != nil {
 		return err
 	}
-	if !hasStaff(ctx) {
+	system := systemScopeOf(ctx, o.TenantID())
+	if !hasStaff(ctx) && !system {
 		return errStaffScope
 	}
 	rec := o.Record()
@@ -115,13 +120,61 @@ func (r *Orders) Update(ctx context.Context, o *order.Order) error {
 	if res.RowsAffected == 0 {
 		return missingOrStale(db, "orders", o.TenantID(), rows.Order.ID, apporder.ErrNotFound)
 	}
-	if err := pruneParts(db, rows); err != nil {
+	prune := pruneParts
+	if system {
+		prune = keepParts
+	}
+	if err := prune(db, rows); err != nil {
 		return err
 	}
 	if err := saveParts(db, rows); err != nil {
 		return err
 	}
 	return r.appendHistory(db, o)
+}
+
+// errSystemRemovesParts refuses a system save that would remove a line or
+// an item: the system's writes (an Asaas payment, a release) never change
+// what was sold, and RLS gives the system scope no DELETE on them (0029).
+var errSystemRemovesParts = errors.New("postgres: the system scope never removes an order's lines or items")
+
+// systemScopeOf reports whether the transaction runs in the worker's system
+// scope of tenant (ADR 0032, ADR 0039).
+func systemScopeOf(ctx context.Context, tenant shared.TenantID) bool {
+	s := txScope(ctx)
+	return s.System && s.TenantID == tenant
+}
+
+// keepParts is pruneParts for the system scope: it removes nothing, and
+// fails when the order lacks a line or an item that is stored, so a system
+// save never leaves a stored part behind unnoticed.
+func keepParts(db *gorm.DB, rows models.OrderRows) error {
+	tenant, orderID := rows.Order.TenantID, rows.Order.ID
+	lineIDs := make([]string, 0, len(rows.Lines))
+	for _, l := range rows.Lines {
+		lineIDs = append(lineIDs, l.ID)
+	}
+	itemIDs := make([]string, 0, len(rows.Items))
+	for _, it := range rows.Items {
+		itemIDs = append(itemIDs, it.ID)
+	}
+	for _, part := range []struct {
+		model any
+		ids   []string
+	}{{&models.OrderLine{}, lineIDs}, {&models.OrderItem{}, itemIDs}} {
+		q := db.Model(part.model).Where("tenant_id = ? AND order_id = ?", tenant, orderID)
+		if len(part.ids) > 0 {
+			q = q.Where("id NOT IN ?", part.ids)
+		}
+		var stored int64
+		if err := q.Count(&stored).Error; err != nil {
+			return wrap("read the stored parts", err)
+		}
+		if stored > 0 {
+			return errSystemRemovesParts
+		}
+	}
+	return nil
 }
 
 // pruneParts deletes the lines and items the order no longer has, so lines
@@ -184,7 +237,8 @@ func saveParts(db *gorm.DB, rows models.OrderRows) error {
 // saveProgress upserts the progress of the items that have a stock state or a
 // start day, and nulls the stored progress of the items that have neither:
 // encomendo_app has no DELETE on the table (0017), so a row that is no longer
-// needed stays as a row of NULLs. The caller has checked for a staff scope.
+// needed stays as a row of NULLs. The caller has checked for a staff scope or
+// the system scope of the order's store.
 func saveProgress(db *gorm.DB, rows models.OrderRows) error {
 	if len(rows.Progress) > 0 {
 		err := db.Clauses(clause.OnConflict{
@@ -251,49 +305,64 @@ func upsertSourcing(db *gorm.DB, rows []models.OrderItemSourcing) error {
 
 // storedPayment is what savePayments reads of the payments already stored.
 type storedPayment struct {
-	ID     string `gorm:"column:id"`
-	Voided bool   `gorm:"column:voided"`
+	ID            string `gorm:"column:id"`
+	Voided        bool   `gorm:"column:voided"`
+	RefundedCents int64  `gorm:"column:refunded_cents"`
 }
 
 // savePayments inserts the payments the order has and the table lacks, and
-// records the voids the table has not seen. Payments are never deleted, and
-// a void is never undone: the domain forbids it and the update names only a
-// payment still not voided.
+// records the voids and refunds the table has not seen. Payments are never
+// deleted, and a void is never undone: the domain forbids it and the update
+// names only a payment still not voided. Only an online payment is refunded
+// (ADR 0039 section 7), and what was refunded only grows.
 func savePayments(db *gorm.DB, rows models.OrderRows) error {
 	if len(rows.Payments) == 0 {
 		return nil
 	}
 	var stored []storedPayment
-	err := db.Table("payments").Select("id, voided_at IS NOT NULL AS voided").
+	err := db.Table("payments").Select("id, voided_at IS NOT NULL AS voided, refunded_cents").
 		Where("tenant_id = ? AND order_id = ?", rows.Order.TenantID, rows.Order.ID).Scan(&stored).Error
 	if err != nil {
 		return wrap("read stored payments", err)
 	}
-	known := make(map[string]bool, len(stored))
+	known := make(map[string]storedPayment, len(stored))
 	for _, s := range stored {
-		known[s.ID] = s.Voided
+		known[s.ID] = s
 	}
 	var fresh []models.Payment
 	for _, p := range rows.Payments {
-		voided, ok := known[p.ID]
-		switch {
-		case !ok:
+		s, ok := known[p.ID]
+		if !ok {
 			fresh = append(fresh, p)
-		case !voided && p.VoidedAt != nil:
-			err := db.Model(&models.Payment{}).Where("tenant_id = ? AND id = ? AND voided_at IS NULL", p.TenantID, p.ID).
-				Updates(map[string]any{
-					"voided_at": *p.VoidedAt, "voided_by": nilableString(p.VoidedBy), "void_reason": nilableString(p.VoidReason),
-					"updated_at": gorm.Expr("now()"),
-				}).Error
-			if err != nil {
-				return wrap("void payment", err)
-			}
+			continue
+		}
+		if err := updatePayment(db, s, p); err != nil {
+			return err
 		}
 	}
 	if len(fresh) == 0 {
 		return nil
 	}
 	return wrap("insert payments", db.Create(&fresh).Error)
+}
+
+// updatePayment writes what changed on a stored payment s: its void, and
+// what went back of it through a refund. It writes nothing when neither
+// changed.
+func updatePayment(db *gorm.DB, s storedPayment, p models.Payment) error {
+	set := map[string]any{}
+	if !s.Voided && p.VoidedAt != nil {
+		set["voided_at"], set["voided_by"], set["void_reason"] = *p.VoidedAt, nilableString(p.VoidedBy), nilableString(p.VoidReason)
+	}
+	if p.RefundedCents != s.RefundedCents {
+		set["refunded_cents"] = p.RefundedCents
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	set["updated_at"] = gorm.Expr("now()")
+	err := db.Model(&models.Payment{}).Where("tenant_id = ? AND id = ? AND voided_at IS NULL", p.TenantID, p.ID).Updates(set).Error
+	return wrap("update payment", err)
 }
 
 func nilableString(s *string) any {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * ConfirmationView is "Pedido feito" at `/pedido-feito`: the number, the link
- * to follow the order, the sinal with the store's PIX key and "Pronto até".
+ * to follow the order, the sinal with the store's PIX key (or, once the store's
+ * Asaas account is approved, Pix and card, ADR 0039) and "Pronto até".
  * What it shows comes from the confirmation the cart kept in sessionStorage,
  * so a reload still shows the link. A retried order has no link in its answer
  * (the server shows it once): then the page says to ask the store for it, and
@@ -17,6 +18,8 @@ import { useStoreSlug } from '../../../siteContext'
 import { useCartStore } from '../../../stores/cart'
 import { type ClaimOutcome, useClientStore } from '../../../stores/client'
 import { usePageStore } from '../../../stores/page'
+import PaymentPanel from '../../payment/PaymentPanel.vue'
+import { usePaymentStore } from '../../payment/store'
 import { tokenOfTrackingUrl, writeClaimIntent } from '../../tracking/claimIntent'
 
 const cart = useCartStore()
@@ -25,6 +28,7 @@ const router = useRouter()
 const client = useClientStore()
 const slug = useStoreSlug()
 
+const payment = usePaymentStore()
 const confirmation = computed(() => cart.confirmation)
 const placed = computed(() => confirmation.value?.placed)
 /** link is the order's `/p/{token}` link, only in the first answer. */
@@ -36,6 +40,9 @@ const talkUrl = computed(() => safeWhatsappUrl(placed.value?.whatsappUrl ?? page
 const paymentTalks = computed(
   () => placed.value !== undefined && placed.value.pix === undefined && placed.value.deposit.cents > 0 && safeWhatsappUrl(placed.value.whatsappUrl) !== undefined,
 )
+/** token pays the order online. A replayed answer has no link and so no token: the page keeps the manual flow. */
+const token = computed(() => tokenOfTrackingUrl(link.value))
+const paid = computed(() => payment.received !== null)
 const showEmail = computed(() => placed.value?.confirmationEmail === true && (confirmation.value?.email ?? '') !== '')
 
 const linkCopied = ref(false)
@@ -64,6 +71,10 @@ onMounted(() => {
   }
   void claimAfterSignIn()
 })
+
+// Read in setup, not on mount, so the first paint never shows the sinal block of the wrong flow.
+payment.reset()
+if (placed.value !== undefined) void payment.load(token.value, { hasKey: placed.value.pix !== undefined })
 
 async function copy(text: string, what: 'link' | 'key'): Promise<void> {
   const worked = await copyText(text)
@@ -122,16 +133,32 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       Não foi possível copiar. Selecione o texto e copie.
     </p>
 
+    <PaymentPanel
+      :token="token"
+      :payer-name="confirmation?.name"
+    />
     <PaymentBlock
+      v-if="payment.manual && !placed.noDepositDue"
       :deposit="placed.deposit"
       :pix="placed.pix"
       :whatsapp-url="placed.whatsappUrl"
       :copied="keyCopied"
       @copy-key="copy($event, 'key')"
     />
+    <h2
+      v-else-if="payment.manual"
+      class="done__confirmed"
+    >
+      Pedido confirmado!
+    </h2>
 
     <p class="done__ready">
-      Pronto até {{ formatWeekdayDate(placed.readyBy) }}, se o sinal for pago hoje.
+      <template v-if="placed.noDepositDue || paid">
+        Pronto até {{ formatWeekdayDate(placed.readyBy) }}.
+      </template>
+      <template v-else>
+        Pronto até {{ formatWeekdayDate(placed.readyBy) }}, se o sinal for pago hoje.
+      </template>
     </p>
     <p v-if="showEmail">
       Enviamos a confirmação para {{ confirmation?.email }}.
@@ -171,6 +198,10 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
 .done__title {
   margin: 12px 0;
   font-size: 1.5rem;
+}
+.done__confirmed {
+  margin: 0 0 12px;
+  font-size: 18px;
 }
 .done__block {
   display: flex;

@@ -45,6 +45,12 @@ const (
 	KindPhone = "phone"
 	// KindClient is a client account (ADR 0033), never a staff user.
 	KindClient = "client"
+	// KindWebhookRef is the account reference of an Asaas webhook URL
+	// (ADR 0039).
+	KindWebhookRef = "webhook-ref"
+	// KindAttempt is one online payment attempt (ADR 0039): the store page's
+	// read-back of it asks Asaas, so it is counted per attempt.
+	KindAttempt = "attempt"
 )
 
 // The staff rules of ADR 0021. Per-IP rules run in middleware.RateLimits;
@@ -100,6 +106,17 @@ var (
 	ClientRefreshByIP     = Rule{Name: "client-refresh", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
 )
 
+// The rules of online payments on the store page (ADR 0039, step 10.7).
+// Creating a Pix code or a card payment makes calls to Asaas, so it is the
+// tightest; reading the payment block and asking for a check is polled by the
+// page every few seconds. The per-attempt rule runs in the use case's
+// limiter, once per read-back of one attempt at Asaas.
+var (
+	StorePaymentByIP     = Rule{Name: "store-payment", Kind: KindIP, Limit: 20, Window: 10 * time.Minute}
+	StorePaymentReadByIP = Rule{Name: "store-payment-read", Kind: KindIP, Limit: 300, Window: 10 * time.Minute}
+	StoreChargeCheck     = Rule{Name: "store-charge-check", Kind: KindAttempt, Limit: 10, Window: time.Minute}
+)
+
 // The ceilings of ADR 0034, which amends ADR 0021: a rule on every route
 // that had none. APIByIP runs in middleware.RateLimits.ByIPOnRefusal and
 // counts only the requests authn refuses; the per-user and per-client
@@ -126,6 +143,21 @@ var (
 	StorePhotoByIP = Rule{Name: "store-photo", Kind: KindIP, Limit: 3000, Window: 10 * time.Minute}
 )
 
+// The rules of the Asaas webhook (ADR 0039 section 5), both counted by
+// handler.AsaasWebhook: per IP on every request, before it reads the body,
+// and per account reference on refusals only (a wrong token or an unknown
+// reference), so a delivery with the store's token never meets it. They
+// are high on purpose: every store's events come from Asaas's few
+// addresses, and Asaas pauses a store's webhook queue after 15 failed
+// deliveries, a 429 included, so a limit Asaas could meet (it redelivers a
+// queue in a burst after an outage) would stop the store's events. They
+// bound a flood from elsewhere; the read-back of lost webhooks covers a
+// paused queue anyway.
+var (
+	WebhookByIP  = Rule{Name: "asaas-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
+	WebhookByRef = Rule{Name: "asaas-webhook-ref", Kind: KindWebhookRef, Limit: 600, Window: time.Minute}
+)
+
 // ReadMethod reports whether method counts against a read ceiling: GET and
 // HEAD do, every other method is a write (ADR 0034).
 func ReadMethod(method string) bool {
@@ -145,7 +177,9 @@ func Rules() []Rule {
 		StoreClaimByClient, StoreConfirmationEmailByEmail,
 		ClientEmailCodeByIP, ClientEmailCodeByEmail, ClientEmailCodeVerifyByIP, ClientEmailCodeVerifyByEmail,
 		ClientGoogleNonceByIP, ClientGoogleByIP, ClientRefreshByIP,
+		StorePaymentByIP, StorePaymentReadByIP, StoreChargeCheck,
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
+		WebhookByIP, WebhookByRef,
 	}
 }
 
@@ -210,6 +244,10 @@ func (p Pseudonyms) IP(value string) string { return p.of("ip", value) }
 // Phone returns the value for a WhatsApp number as the store page's
 // checkout validated it, so no client's number sits in Redis in clear.
 func (p Pseudonyms) Phone(phone string) string { return p.of("phone", phone) }
+
+// WebhookRef returns the value for the account reference of a webhook URL,
+// so no reference sits in Redis in clear.
+func (p Pseudonyms) WebhookRef(ref string) string { return p.of("webhook-ref", ref) }
 
 // Client returns the value for a client account. Its id is no secret, but
 // the pseudonym keeps every key the same shape.

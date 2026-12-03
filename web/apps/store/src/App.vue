@@ -188,6 +188,7 @@ watch(
       :words="page.words"
       :ready-by="cart.quote.readyBy"
       :updating="cart.quoting"
+      :no-deposit-due="cart.quote.noDepositDue"
       :class="{ 'store__bar--aside': styledHome }"
       @open="router.push('/pedido')"
     />

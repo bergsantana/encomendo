@@ -302,6 +302,45 @@ describe('Seu pedido', () => {
   })
 })
 
+describe('an order with no sinal due', () => {
+  const noSinal = () => quoteOf({ deposit: money(0), depositPercent: 0, noDepositDue: true })
+
+  it('says there is no sinal in "Seu pedido", in Finalizar and in the cart bar', async () => {
+    saveCart([mirrorEntry])
+    serveStore(server, { quote: noSinal })
+    const cart = await openStore('/pedido')
+    await waitFor(() => expect(say(cart.wrapper)).toContain('Sem sinal: o pedido é confirmado ao ser feito.'))
+
+    expect(say(cart.wrapper)).not.toContain('Sinal para confirmar')
+    expect(say(cart.wrapper)).toContain('Pronto até sáb., 12/12/2026')
+    expect(say(cart.wrapper)).toContain('Se o pedido for feito hoje.')
+    expect(say(cart.wrapper)).not.toContain('Se o sinal for pago hoje')
+
+    const checkout = await openStore('/finalizar')
+    await waitFor(() => expect(say(checkout.wrapper)).toContain('Sem sinal: o pedido é confirmado ao ser feito.'))
+    expect(say(checkout.wrapper)).not.toContain('Sinal para confirmar')
+  })
+
+  it('shows the cart bar hint "Se o pedido for feito hoje." on the store page', async () => {
+    saveCart([mirrorEntry])
+    serveStore(server, { quote: noSinal })
+    const { wrapper } = await openStore('/monte')
+
+    await waitFor(() => expect(say(wrapper)).toContain('Se o pedido for feito hoje.'))
+    expect(say(wrapper)).not.toContain('Se o sinal for pago hoje.')
+  })
+
+  it('still asks for the sinal when the server says one is due', async () => {
+    saveCart([mirrorEntry])
+    serveStore(server, { quote: priceOf })
+    const { wrapper } = await openStore('/pedido')
+
+    await waitFor(() => expect(say(wrapper)).toContain('Sinal para confirmar'))
+    expect(say(wrapper)).toContain('Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.')
+    expect(say(wrapper)).not.toContain('Sem sinal')
+  })
+})
+
 describe('Finalizar', () => {
   /** serveOrders answers the order route and records what it received. */
   function serveOrders(...answers: (() => Response)[]): Seen[] {
@@ -608,6 +647,8 @@ describe('Pedido feito', () => {
     keepConfirmation(placedOrder({ pix: undefined, confirmationEmail: false }))
     serveStore(server)
     const { wrapper } = await openStore('/pedido-feito')
+    // With no PIX key the page first asks for the online payment block; the sentence shows once that read settles.
+    await settle()
 
     expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)

@@ -14,6 +14,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
@@ -169,8 +170,25 @@ func (ptLinks) Link(phone, text string) (string, error) {
 
 func ptCall(t *testing.T, uc apportal.UseCases, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	return ptCallOnline(t, uc, nil, method, path, body)
+}
+
+// ptOnline is an OnlineStatus with a fixed answer.
+type ptOnline struct {
+	approved bool
+	err      error
+}
+
+func (o ptOnline) Status(context.Context) (appcharge.StatusView, error) {
+	return appcharge.StatusView{Approved: o.approved}, o.err
+}
+
+// ptCallOnline is ptCall for a store whose payment status is online (nil
+// while ASAAS_ENABLED is off).
+func ptCallOnline(t *testing.T, uc apportal.UseCases, online handler.OnlineStatus, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
 	h, err := handler.NewPortal(handler.PortalDeps{
-		UseCases: uc, Pages: ptReads{}, Catalog: ptReads{}, Links: ptLinks{}, Limiter: &spLimiter{},
+		UseCases: uc, Pages: ptReads{}, Catalog: ptReads{}, Links: ptLinks{}, Limiter: &spLimiter{}, Online: online,
 		Origins: dto.StoreOrigins{Template: "https://{slug}.encomendo.com.br"}, Log: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
@@ -419,5 +437,32 @@ func TestPortal_LookRefusalsNameTheirFields(t *testing.T) {
 				t.Errorf("%s: no error on %q in %s", c.name, f, rec.Body.String())
 			}
 		}
+	}
+}
+
+// The editor reads whether the store's Asaas account is approved on every
+// answer that carries the settings; a status it cannot read, and a server
+// with payments off, read false.
+func TestPortal_OnlinePaymentApprovedOnEverySettingsAnswer(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		online handler.OnlineStatus
+		want   bool
+	}{
+		"approved":     {ptOnline{approved: true}, true},
+		"not approved": {ptOnline{}, false},
+		"unreadable":   {ptOnline{approved: true, err: shared.ErrUnavailable}, false},
+		"payments off": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, path := range []string{"GET /api/v1/admin/portal", "POST /api/v1/admin/portal/publish"} {
+				method, route, _ := strings.Cut(path, " ")
+				rec := ptCallOnline(t, &portalCases{}, tc.online, method, route, `{"version":1}`)
+				if rec.Code != 200 || body(t, rec)["onlinePaymentApproved"] != tc.want {
+					t.Errorf("%s: %d %s, want onlinePaymentApproved %v", path, rec.Code, rec.Body.String(), tc.want)
+				}
+			}
+		})
 	}
 }

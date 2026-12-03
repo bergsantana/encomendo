@@ -251,6 +251,11 @@ func (u *orderCases) SendTrackingLink(_ context.Context, id shared.OrderID) (app
 	return apporder.LinkView{TrackingURL: "http://altarpm.localhost:8080/p/def", WhatsAppURL: "https://wa.me/5592981234567?text=Link"}, u.err
 }
 
+func (u *orderCases) SendChargeLink(_ context.Context, id shared.OrderID, ask apporder.ChargeAsk) (apporder.LinkView, error) {
+	u.record(ask)
+	return apporder.LinkView{TrackingURL: "http://altarpm.localhost:8080/p/def", WhatsAppURL: "https://wa.me/5592981234567?text=Cobranca"}, u.err
+}
+
 func (u *orderCases) UnlinkClient(_ context.Context, in apporder.VersionInput) (apporder.UnlinkedView, error) {
 	u.record(in)
 	return apporder.UnlinkedView{
@@ -308,7 +313,7 @@ func (u *orderCases) Finance(_ context.Context, from, to shared.CivilDate) (appo
 	cost := ctMoney(80000)
 	return apporder.FinanceView{
 		From: from, To: to,
-		Received:  apporder.ReceivedView{Total: ctMoney(63500), ByKind: []apporder.MoneyByKey{{Key: "deposit", Total: ctMoney(63500)}}, ByMethod: []apporder.MoneyByKey{{Key: "pix", Total: ctMoney(63500)}}},
+		Received:  apporder.ReceivedView{Total: ctMoney(63500), ByKind: []apporder.MoneyByKey{{Key: "deposit", Total: ctMoney(63500)}}, ByMethod: []apporder.MoneyByMethod{{Key: "pix", Total: ctMoney(60000)}, {Key: "pix", Online: true, Total: ctMoney(3500)}}, CardSurcharge: ctMoney(250)},
 		ToReceive: apporder.ToReceiveView{Total: ctMoney(63500), Orders: []apporder.SummaryView{orSummary()}},
 		ToRefund:  []apporder.RefundView{{Order: orSummary(), Amount: ctMoney(5000)}},
 		Margins: []apporder.MarginRow{

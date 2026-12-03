@@ -372,6 +372,14 @@ func TestOrders_FinanceReadsThePeriod(t *testing.T) {
 	if list, _ := totals["list"].([]any); len(list) != 1 || list[0].(map[string]any)["number"] == nil {
 		t.Errorf("toReceive.list = %v, want the order with a balance", totals["list"])
 	}
+	received := body(t, rec)["received"].(map[string]any)
+	methods, _ := received["byMethod"].([]any)
+	if len(methods) != 2 || methods[0].(map[string]any)["online"] != false || methods[1].(map[string]any)["online"] != true {
+		t.Errorf("received.byMethod = %v, want hand-recorded and online entries, each with `online`", received["byMethod"])
+	}
+	if sur, _ := received["cardSurcharge"].(map[string]any); sur["cents"] != float64(250) {
+		t.Errorf("received.cardSurcharge = %v, want R$ 2,50 apart from the totals", received["cardSurcharge"])
+	}
 }
 
 func TestOrders_MapErrorsToProblems(t *testing.T) {

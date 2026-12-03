@@ -10,6 +10,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
@@ -33,6 +34,13 @@ type PublicCatalog interface {
 	PreviewPhotoURLs(ctx context.Context, ids []shared.PhotoID) (map[shared.PhotoID]string, error)
 }
 
+// OnlineStatus says whether the store takes online payments
+// (app/charge's Status). It is nil while ASAAS_ENABLED is off, and the
+// builder then reads false.
+type OnlineStatus interface {
+	Status(ctx context.Context) (appcharge.StatusView, error)
+}
+
 // PortalDeps is what the portal handlers need.
 type PortalDeps struct {
 	UseCases apportal.UseCases
@@ -44,6 +52,10 @@ type PortalDeps struct {
 	Limiter ratelimit.Limiter
 	Origins dto.StoreOrigins
 	Log     *slog.Logger
+	// Online, when set, tells the editor whether the store's Asaas account
+	// is approved ("Com a conta do Asaas aprovada, a página da loja mostra o
+	// Pix do Asaas e não esta chave").
+	Online OnlineStatus
 }
 
 // Portal serves the page builder, /api/v1/admin/portal, and the niche
@@ -58,6 +70,7 @@ type Portal struct {
 	limiter ratelimit.Limiter
 	origins dto.StoreOrigins
 	log     *slog.Logger
+	online  OnlineStatus
 }
 
 // NewPortal returns the portal handlers, or an error when a dependency is
@@ -67,13 +80,27 @@ func NewPortal(d PortalDeps) (*Portal, error) {
 		return nil, errors.New("handler: the portal handlers need use cases, the store page reads, a link builder, a limiter, the store origins and a logger")
 	}
 	return &Portal{
-		uc: d.UseCases, pages: d.Pages, catalog: d.Catalog, links: d.Links, limiter: d.Limiter, origins: d.Origins, log: d.Log,
+		uc: d.UseCases, pages: d.Pages, catalog: d.Catalog, links: d.Links, limiter: d.Limiter, origins: d.Origins, log: d.Log, online: d.Online,
 	}, nil
 }
 
 // storefront answers a builder call with the settings, or the error.
 func (p *Portal) storefront(w http.ResponseWriter, r *http.Request, v apportal.StorefrontView, err error) {
-	reply(w, r, p.log, http.StatusOK, err, func() any { return p.origins.NewStorefront(v) })
+	reply(w, r, p.log, http.StatusOK, err, func() any {
+		out := p.origins.NewStorefront(v)
+		out.OnlinePaymentApproved = p.approved(r)
+		return out
+	})
+}
+
+// approved reports whether the store takes online payments. A status that
+// cannot be read is false: the editor then keeps the PIX key's own text.
+func (p *Portal) approved(r *http.Request) bool {
+	if p.online == nil {
+		return false
+	}
+	st, err := p.online.Status(r.Context())
+	return err == nil && st.Approved
 }
 
 // Get is GET /api/v1/admin/portal.
@@ -95,7 +122,11 @@ func (p *Portal) UseTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := p.uc.UseTemplate(r.Context(), in)
-	reply(w, r, p.log, http.StatusOK, err, func() any { return p.origins.NewTemplateApplied(v) })
+	reply(w, r, p.log, http.StatusOK, err, func() any {
+		out := p.origins.NewTemplateApplied(v)
+		out.Storefront.OnlinePaymentApproved = p.approved(r)
+		return out
+	})
 }
 
 // SaveLook is PUT /api/v1/admin/portal/look ("Cor da loja").

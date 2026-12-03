@@ -19,6 +19,11 @@ type LineSpec struct {
 	// AssemblyDays and SafetyMarginDays are the kit's own overrides, nil when
 	// it has none. The app layer uses them to resolve Terms.
 	AssemblyDays, SafetyMarginDays *int
+	// AsksDeposit says the line asks for a sinal ("Pede sinal"): a loose
+	// item's own switch, or any item of a kit after its swaps (ADR 0039
+	// section 9). The app layer passes it to DepositPercentFor for a new
+	// order; New and Change ignore it, since an order keeps its percent.
+	AsksDeposit bool
 }
 
 // ItemSpec is one item of a line spec.

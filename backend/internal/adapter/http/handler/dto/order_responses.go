@@ -356,6 +356,7 @@ type Quote struct {
 	RefundDue        shared.Money         `json:"refundDue"`
 	DepositPercent   int                  `json:"depositPercent"`
 	DepositDue       shared.Money         `json:"depositDue"`
+	NoDepositDue     bool                 `json:"noDepositDue"`
 	AssemblyDays     int                  `json:"assemblyDays"`
 	SafetyMarginDays int                  `json:"safetyMarginDays"`
 	DeliveryDate     shared.CivilDate     `json:"deliveryDate"`
@@ -389,7 +390,7 @@ func NewQuote(v apporder.QuoteView, sees bool) Quote {
 	out := Quote{
 		Lines: make([]QuoteLine, 0, len(v.Lines)), Subtotal: v.Subtotal, Freight: v.Freight, Discount: v.Discount,
 		Total: v.Total, RefundDue: v.RefundDue, DepositPercent: v.DepositPercent, DepositDue: v.DepositDue,
-		AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays, DeliveryDate: v.DeliveryDate,
+		NoDepositDue: v.NoDepositDue, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays, DeliveryDate: v.DeliveryDate,
 		DaysAfterDeposit: v.DaysAfterDeposit, ArrivalLimit: v.ArrivalLimit,
 	}
 	if sees {
@@ -478,6 +479,8 @@ type HistoryEntry struct {
 	PaymentKind      order.PaymentKind   `json:"paymentKind,omitempty"`
 	PaymentMethod    order.PaymentMethod `json:"paymentMethod,omitempty"`
 	Amount           *shared.Money       `json:"amount,omitempty"`
+	Online           bool                `json:"online,omitempty"`
+	Installments     int                 `json:"installments,omitempty"`
 	OldDate          *shared.CivilDate   `json:"oldDate,omitempty"`
 	NewDate          *shared.CivilDate   `json:"newDate,omitempty"`
 	Reason           string              `json:"reason,omitempty"`
@@ -489,7 +492,7 @@ type HistoryEntry struct {
 func NewHistoryEntry(h apporder.HistoryView) HistoryEntry {
 	out := HistoryEntry{
 		Kind: h.Kind, At: h.At.UTC(), Handover: h.Handover, ItemName: h.ItemName, ItemFrom: h.ItemFrom, ItemTo: h.ItemTo,
-		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount,
+		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount, Online: h.Online, Installments: h.Installments,
 		OldDate: datePtr(h.OldDate), NewDate: datePtr(h.NewDate), Reason: h.Reason, CustomerApproved: h.CustomerApproved,
 		Ref: h.Ref,
 	}

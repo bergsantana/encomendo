@@ -29,7 +29,7 @@ func TestStoreDefaults_AStorePageScopeReadsThem(t *testing.T) {
 
 	want := apptenancy.StoreDefaultsView{
 		Currency: "BRL", AssemblyDays: 4, SafetyMarginDays: 2, StockEnabled: true, ProductionEnabled: true,
-		DepositPercent: 30, WeeklyCapacity: 40, TimeZone: tenancy.ZoneManaus, Slug: "altarpm", StoreName: "Loja altarpm",
+		AsksDeposit: true, DepositPercent: 30, WeeklyCapacity: 40, TimeZone: tenancy.ZoneManaus, Slug: "altarpm", StoreName: "Loja altarpm",
 		WhatsAppPhone: "5592991234567", Workflow: h.preset,
 	}
 	if err != nil || got != want {

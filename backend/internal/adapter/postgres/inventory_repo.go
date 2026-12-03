@@ -40,6 +40,18 @@ func beginIn(ctx context.Context, tenant shared.TenantID) (*gorm.DB, error) {
 	return db, nil
 }
 
+// beginHold is beginIn for the hold path's reads and reservation writes,
+// which the worker's system scope of tenant makes too when it records an
+// online sinal or releases a store page order (0029, ADR 0039): RLS gives
+// that scope SELECT on stock items and movements, the lock, and the
+// reservations, and nothing else of the stock tables.
+func beginHold(ctx context.Context, tenant shared.TenantID) (*gorm.DB, error) {
+	if !systemScopeOf(ctx, tenant) {
+		return beginIn(ctx, tenant)
+	}
+	return conn(ctx)
+}
+
 // Inventory implements appinventory.Repository on stock_items,
 // stock_movements and stock_reservations (0017). The tables are staff only
 // under RLS, and the repository refuses a scope without a staff user, or
@@ -107,7 +119,7 @@ func (*Inventory) StockItem(ctx context.Context, tenant shared.TenantID, id shar
 
 // StockItemOf implements appinventory.Repository.
 func (*Inventory) StockItemOf(ctx context.Context, tenant shared.TenantID, item shared.ItemID, key inventory.ChoiceKey) (*inventory.StockItem, error) {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginHold(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +241,7 @@ func levelsOf(db *gorm.DB, tenant shared.TenantID, ids []string) (map[shared.Sto
 
 // Levels implements appinventory.Repository.
 func (*Inventory) Levels(ctx context.Context, tenant shared.TenantID, ids []shared.StockItemID) (map[shared.StockItemID]inventory.Level, error) {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginHold(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +254,7 @@ func (*Inventory) Levels(ctx context.Context, tenant shared.TenantID, ids []shar
 // sum with the snapshot it took before waiting, and miss what the holder of
 // the lock committed.
 func (*Inventory) LockLevels(ctx context.Context, tenant shared.TenantID, ids []shared.StockItemID) (map[shared.StockItemID]inventory.Level, error) {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginHold(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +394,7 @@ func activeReservations(q *gorm.DB, doing string) ([]*inventory.Reservation, err
 
 // ActiveReservationsOfOrder implements appinventory.Repository.
 func (*Inventory) ActiveReservationsOfOrder(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]*inventory.Reservation, error) {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginHold(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +404,7 @@ func (*Inventory) ActiveReservationsOfOrder(ctx context.Context, tenant shared.T
 
 // ActiveReservationsOfItems implements appinventory.Repository.
 func (*Inventory) ActiveReservationsOfItems(ctx context.Context, tenant shared.TenantID, items []shared.OrderItemID) ([]*inventory.Reservation, error) {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginHold(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +422,7 @@ func (*Inventory) ActiveReservationsOfItems(ctx context.Context, tenant shared.T
 // InsertReservation implements appinventory.Repository.
 func (*Inventory) InsertReservation(ctx context.Context, r *inventory.Reservation) error {
 	rec := r.Record()
-	db, err := beginIn(ctx, rec.Tenant)
+	db, err := beginHold(ctx, rec.Tenant)
 	if err != nil {
 		return err
 	}
@@ -428,7 +440,7 @@ func (*Inventory) InsertReservation(ctx context.Context, r *inventory.Reservatio
 // safely, and the loser reads inventory.ErrReservationClosed.
 func (*Inventory) UpdateReservation(ctx context.Context, r *inventory.Reservation) error {
 	rec := r.Record()
-	db, err := beginIn(ctx, rec.Tenant)
+	db, err := beginHold(ctx, rec.Tenant)
 	if err != nil {
 		return err
 	}

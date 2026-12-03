@@ -85,3 +85,69 @@ func (p *PlatformStores) WithPendingEvents(ctx context.Context, now time.Time) (
 	}
 	return out, nil
 }
+
+// WithDueChargeEvents returns the active stores whose Asaas webhook inbox
+// has an event neither processed nor given up on that is due by now, in id
+// order (ADR 0039 section 5). The platform role reads only the inbox's
+// tenant and state columns (0029): never an event's type or body.
+func (p *PlatformStores) WithDueChargeEvents(ctx context.Context, now time.Time) ([]shared.TenantID, error) {
+	var ids []string
+	err := p.db.gorm.WithContext(ctx).Raw(`SELECT DISTINCT e.tenant_id
+		FROM charge_events e
+		JOIN tenants t ON t.id = e.tenant_id AND t.status = 'active'
+		WHERE e.processed_at IS NULL AND e.failed_at IS NULL
+		  AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= ?)
+		ORDER BY e.tenant_id`, now).Scan(&ids).Error
+	if err != nil {
+		return nil, wrap("list the stores with webhook events due", err)
+	}
+	return tenantIDs(ids)
+}
+
+// PaymentStore is an active store with an Asaas account, as the platform
+// role reads it: whether the account is approved, and nothing else of it.
+type PaymentStore struct {
+	Tenant   shared.TenantID
+	Approved bool
+}
+
+// WithPaymentAccount returns the active stores with an Asaas account, in id
+// order: the daily refresh reads each one's state, and the read-back of
+// lost webhooks and the expiry of Cobranças run for the approved ones (ADR
+// 0039 sections 1 and 13). The platform role reads only an account's store
+// and state (0029).
+func (p *PlatformStores) WithPaymentAccount(ctx context.Context) ([]PaymentStore, error) {
+	var rows []struct {
+		ID       string `gorm:"column:tenant_id"`
+		Approved bool   `gorm:"column:approved"`
+	}
+	err := p.db.gorm.WithContext(ctx).Raw(`SELECT a.tenant_id, a.state = 'approved' AS approved
+		FROM payment_accounts a
+		JOIN tenants t ON t.id = a.tenant_id AND t.status = 'active'
+		ORDER BY a.tenant_id`).Scan(&rows).Error
+	if err != nil {
+		return nil, wrap("list the stores with a payment account", err)
+	}
+	out := make([]PaymentStore, 0, len(rows))
+	for _, r := range rows {
+		id, err := shared.ParseTenantID(r.ID)
+		if err != nil {
+			return nil, fmt.Errorf("stored store id: %w", err)
+		}
+		out = append(out, PaymentStore{Tenant: id, Approved: r.Approved})
+	}
+	return out, nil
+}
+
+// tenantIDs parses stored store ids.
+func tenantIDs(ids []string) ([]shared.TenantID, error) {
+	out := make([]shared.TenantID, 0, len(ids))
+	for _, s := range ids {
+		id, err := shared.ParseTenantID(s)
+		if err != nil {
+			return nil, fmt.Errorf("stored store id: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}

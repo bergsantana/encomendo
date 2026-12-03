@@ -145,18 +145,28 @@ const titleId = useId()
             {{ formatMoney(quote.total) }}
           </dd>
         </div>
-        <div class="summary__row">
+        <div
+          v-if="!quote.noDepositDue"
+          class="summary__row"
+        >
           <dt>Sinal para confirmar</dt>
           <dd class="enc-number">
             {{ formatMoney(quote.deposit) }} ({{ quote.depositPercent }}%)
           </dd>
         </div>
       </dl>
+      <!-- Nothing is awaited: the server says so, and the page never infers it from a zero sinal. -->
+      <p
+        v-if="quote.noDepositDue"
+        class="summary__no-deposit"
+      >
+        Sem sinal: o pedido é confirmado ao ser feito.
+      </p>
       <p class="summary__ready">
         Pronto até {{ formatWeekdayDate(quote.readyBy) }}
       </p>
       <p class="summary__hint">
-        Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.
+        {{ quote.noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.' }}
       </p>
       <template v-if="handover === 'delivery' && quote.freightToAgree">
         <p class="summary__freight">
@@ -249,6 +259,7 @@ const titleId = useId()
 .summary__totals dd {
   margin: 0;
 }
+.summary__no-deposit,
 .summary__ready {
   font-weight: 600;
 }

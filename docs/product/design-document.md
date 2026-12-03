@@ -15,7 +15,7 @@ It started as a spin-off of the Techni Sistemas repair-shop system, designed for
 
 ## How it works
 
-An order moves in six steps. By default nothing is bought before the client pays the deposit (sinal); the owner can change this.
+An order moves in six steps. By default nothing is bought before the client pays the deposit (sinal); the owner can change this. The owner can also stop asking for a sinal, for the whole store or per item; an order with no sinal is confirmed when it is made (ADR 0039).
 
 1. **Cliente escolhe:** a ready kit, or builds his own ("Monte o seu") from the catalog.
 2. **Pedido e sinal:** the system calculates the delivery date; the client pays the deposit.
@@ -976,6 +976,20 @@ Added on 2026-12-02 from the owner's review ("não há como clicar no item e ins
   - Before the first save by the team: "Fornecedor e custo são fixados no sinal." in place of the supplier and cost lines.
   - With a client account: "Na conta do cliente" and, for Dono and Admin, "Desvincular da conta do cliente" ("Desvincular? O pedido sai de Minhas encomendas do cliente, e o link do pedido muda: quem tinha o link antigo não consegue mais abrir o pedido." "Desvincular" / "Voltar"; after it: "Pedido desvinculado. Envie o link novo ao cliente." with "Enviar pelo WhatsApp", which opens through the same path as "Abrir o WhatsApp"). If the order is no longer in an account: "Este pedido não está mais na conta de um cliente. Recarregue para ver a situação atual." with "Recarregar".
   - **Histórico** gains "Pedido feito pela página da loja", "O cliente adicionou o pedido à conta dele" and "Ana desvinculou o pedido da conta do cliente".
+- **Sentences of the payment calls' problem codes, added during the build (the admin step, 10.8; none of them was specified):**
+  - `provider_unavailable`: "Não foi possível falar com o Asaas agora. Tente de novo em instantes." (the sentence of Configurações › Pagamento, now on every payment call).
+  - `account_not_approved`: "A conta no Asaas ainda não foi aprovada."
+  - `provider_key_rejected`: "O Asaas deixou de aceitar a chave de acesso da conta. Fale com o suporte do Encomendo."
+  - `online_payment_off`: "Este pedido não aceita mais pagamento online." (the order was cancelled or handed over meanwhile).
+  - `conflict`: "Esta ação ainda está sendo feita. Tente de novo em instantes."
+  - `charge_not_open`: "Esta cobrança já não está aberta. Recarregue para ver a situação." (cancelling, or "Enviar pelo WhatsApp" of, a Cobrança that is no longer open).
+  - `charge_already_paid`: "Esta cobrança acabou de ser paga. O pagamento é registrado no pedido."
+  - `nothing_to_charge`: "O pedido não tem mais nada a cobrar disso. Recarregue para ver a situação."
+  - `charge_state` (a refund of a payment holding no money): "Este pagamento não tem valor a devolver. Recarregue para ver a situação."
+  - The refund dialog's field refusals use the server's own sentence ("O valor passa do que pode ser devolvido (R$ {máximo}).") and, when none comes, "Informe um valor maior que zero.".
+  - A team member who left, on the lines of "Cobranças": "Alguém da equipe criou uma cobrança de {valor}".
+  - Página da loja › Catálogo, "Parcelamento no cartão", "Mostrar parcelas" and "Mostrar total parcelado" are off until the account is approved: "O parcelamento no cartão vale quando a conta do Asaas da loja for aprovada, em Configurações › Pagamento."; once it is, "O parcelamento vem do Asaas e aparece nos produtos que podem ser divididos em duas ou mais parcelas. O total parcelado só aparece quando o servidor o informa."
+  - Financeiro, "Acréscimo do cartão": "Pago pelos clientes no parcelamento. Não entra nos totais acima."
 - **Hoje, "Precisa de você":** "{P-0231} {cliente} Pedido da loja, aguardando o sinal." for each store page order still waiting, newest first, as the other entries name the order and the customer; from day 4 it reads "Aguardando o sinal há {n} dias." as for any order.
 
 ## Milestone 8 screens
@@ -1018,6 +1032,76 @@ Drafted by Claude on 2026-11-29 for milestone 8, for the user to review in the p
 - **Histórico** (order screen) gains "O sistema moveu para {status}" (after the sinal, or after "Liberar sem sinal") and "O cliente excluiu a conta".
 - **Staff e-mails** (Criar conta, Convidar para a equipe, Esqueci a senha) refuse letters with accents and other non-ASCII characters with "Confira o e-mail.", as client e-mails do.
 - **Store page:** after the sinal is recorded, "Acompanhar pedido" shows the order at its next step instead of "Aguardando o sinal".
+
+## Milestone 10 screens
+
+Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the user to review in the milestone's pull request. Everything here exists only while the server's `ASAAS_ENABLED` is on, except "Pedir sinal" and "Pede sinal". The money, date and error conventions of "Milestone 4 screens" apply here too. Nothing here shows a supplier, a cost or "Pode atrasar" to a client, and the Taxa do Encomendo is shown to the Dono only.
+
+### Configurações › Pagamento (Dono)
+
+- New section "Pagamento" in Configurações, after "Prazos e sinal". The Admin, Funcionário and Visualizador don't see it.
+- **Without an account:** "Receba Pix e cartão pela página da loja e por link de pagamento. O dinheiro cai na conta da loja no Asaas." with "Receber pelo Asaas".
+  - Step 1, "Termos": "O Encomendo cria uma conta no Asaas em nome da loja. Em cada pagamento online, 1% fica com o Encomendo (Taxa do Encomendo); o restante, menos as tarifas do Asaas, é da loja." with the box "Li e aceito os termos" and the link "Ler os termos" (the text of `docs/legal/termos-pagamento-asaas.md`, version {n}). When the terms change, the Dono sees "Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo." with "Ler e aceitar"; until then nothing stops, the banner stays.
+  - Step 2, "Dados da conta": "Nome ou razão social", "E-mail" (hint "O Asaas envia o acesso da conta para este e-mail."), "CPF ou CNPJ", "Data de nascimento" (CPF) or "Tipo de empresa" ("MEI", "Limitada", "Individual", "Associação"; CNPJ), "Celular", the address fields of Clientes, "Renda ou faturamento mensal". Button "Criar conta no Asaas". While it sends: "Criando a conta…".
+  - Errors: the field messages of Clientes, "Confira o CPF.", "Confira o CNPJ.", "Informe a data de nascimento.", "Informe a renda ou o faturamento mensal.", and from Asaas: "O Asaas recusou estes dados: {motivo}." Asaas down: "Não foi possível falar com o Asaas agora. Tente de novo em instantes."
+- **With an account:** "Conta no Asaas" with its state, in words and an icon:
+  - "Envie os documentos": "O Asaas enviou um e-mail para o endereço informado, com o acesso à conta. Crie a senha e envie os documentos da loja pelo app ou site do Asaas." with "Abrir o Asaas" (Asaas's login, in a new tab).
+  - "Em análise": "O Asaas está analisando a conta. Avisamos aqui quando terminar."
+  - "Aprovada": "A loja recebe pagamentos online."
+  - "Recusada": "O Asaas recusou a conta: {motivo}. Fale com o suporte do Encomendo."
+  - "Atualizar situação" reads the state again.
+- **"Juros do parcelamento"** (approved accounts): "A loja paga (parcelado sem juros)" or "O cliente paga (o valor da parcela aumenta)". Hint: "Vale para o cartão em até 12x. Pix e cartão à vista não têm acréscimo." When the store's own rates can't be read: "As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui."
+- **"Antecipação automática do cartão"** (switch; when Asaas doesn't answer for it: "Antecipação automática: indisponível no momento."): "Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão, com o custo informado pelo Asaas: {custo}." (the timing and cost come from Asaas, sandbox check 7) Saved at once: "Antecipação ligada." / "Antecipação desligada."
+- **"Taxa do Encomendo"**: "Este mês: R$ {valor} em {n} pagamentos." with "Ver por mês": a list "Mês", "Pagamentos", "Recebido pela loja", "Taxa do Encomendo", "Devolvida". Hint "1% de cada pagamento online, já descontado no Asaas."
+- "Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja." After approval, Página da loja › Chave PIX says: "Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."
+
+### Changes to Configurações › Prazos e sinal
+
+- Switch "Pedir sinal" above "Sinal (%)", on by default. Hint "Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito." Off, "Sinal (%)" is hidden.
+- Turning it off: "Desligar o sinal? Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal." with "Desligar" and "Voltar".
+
+### Changes to Catálogo
+
+- Item form, while "Pedir sinal" is on: box "Pede sinal", checked by default, hint "Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede."
+- Kit form: no box; the line "Pede sinal: sim (um item do kit pede)" or "Pede sinal: não".
+
+### Changes to Novo pedido and Pedido (the order screen)
+
+- **Resumo:** with no sinal due, "Sem sinal" in place of "Sinal ({n}%): {valor}", and "Entrega prevista: {data}" counted from today.
+- **Pagamentos** gains "Cobranças" (Dono, Admin, Funcionário; the Visualizador reads it):
+  - "Cobrar pelo Asaas" (with an approved account and something due): "O que cobrar" ("Sinal: {valor}", what is still owed of the deposit; "Saldo: {valor}") and "Criar cobrança". Hint "O link vale por 3 dias." Below the minimum: the button is disabled with "Pagamentos online a partir de R$ {mínimo}.". After it: "Cobrança criada." with "Enviar pelo WhatsApp" (`wa.me` to the customer: "Olá, {nome}! Aqui é da {loja}. Você pode pagar o {sinal | saldo} do pedido {número}, R$ {valor}, por Pix ou cartão neste link: {link de acompanhamento}"), which sends the tracking link the same way as "Enviar link".
+  - List: "Criada em", "O quê" ("Sinal", "Saldo"), "Valor", "Situação" ("Aberta", "Paga", "Expirada", "Cancelada", "Devolvida", "Contestada", "A devolver"), and for the Dono "Taxa do Encomendo".
+  - Each Cobrança lists what was done to it, as lines of the list (not of Histórico): "{quem} criou uma cobrança de {valor}", "{quem} cancelou a cobrança de {valor}", "O sistema cancelou a cobrança de {valor} (o pedido mudou)" and "{quem} pediu a devolução de {valor}". "Enviar pelo WhatsApp" makes a new link each time (the old one stops working) and the Cobrança stays payable on it.
+  - "Cancelar cobrança" on an open one: "Cancelar a cobrança de {valor}? O link para de funcionar." with "Cancelar cobrança" and "Voltar".
+  - A payment made through Asaas shows "Asaas" under "Forma" ("Pix (Asaas)", "Cartão de crédito (Asaas) 3x") and, when the client paid it, "Acréscimo do cartão: {valor}". It has no "Anular". The Dono has "Devolver pelo Asaas": the dialog "Devolver pelo Asaas" with "Valor" (filled with the "Valor a devolver" when the order has one, else the whole payment; hint "Até R$ {máximo}."), the line "Devolução total: o pagamento é anulado quando o Asaas confirmar." or "Devolução parcial: o pagamento passa a contar R$ {restante}.", and "Devolver" and "Voltar". Errors: "Informe um valor maior que zero.", "O valor passa do que pode ser devolvido (R$ {máximo})." After it: "Devolução pedida ao Asaas." A payment partly refunded shows "Devolvido R$ {valor}". A card in installments is refunded whole: "Valor" is fixed, with the hint "Cartão parcelado: só devolução total."
+  - **"Enviar pelo WhatsApp" of a Cobrança** is the admin's own route for it (one per Cobrança, also on the row of an open one, not only after "Cobrança criada."). It makes a new link each time, as above; when the Cobrança is no longer open (paid, cancelled or past its 3 days) the dialog says "Esta cobrança já não está aberta. Recarregue para ver a situação." (added during the build).
+  - Changing the order's values with an open charge: "Este pedido tem cobrança aberta. Ao salvar, ela é cancelada e o link para de funcionar."
+  - "A devolver": "Pagamento online de {valor} acima do que falta. Devolva pelo Asaas." with "Devolver pelo Asaas" (Dono).
+  - "Contestada": "O cliente contestou o pagamento de {valor} no cartão. O Asaas avisa o resultado."
+- **Cancelar pedido** with online payments: the dialog's line "Os pagamentos registrados continuam no pedido. A devolução é feita fora do Encomendo." becomes "Os pagamentos online não são devolvidos sozinhos. Depois de cancelar, use Devolver pelo Asaas em cada um."
+- A charge link that expired shows "Expirada" and "Criar outra cobrança".
+- **Histórico** gains "O sistema registrou o sinal de R$ 300,00 (Pix, Asaas)", "O sistema registrou o saldo de R$ 700,00 (Cartão de crédito, Asaas, 3x)", "Pedido sem sinal: liberado pelo sistema", "Ana criou uma cobrança de {valor}", "Ana cancelou a cobrança de {valor}", "O sistema cancelou a cobrança de {valor} (o pedido mudou)", "Ana pediu a devolução de {valor}", "O sistema registrou a devolução de {valor} (Asaas)", "O sistema anulou o pagamento de {valor}: Devolvido pelo Asaas".
+- **Hoje, "Precisa de você":** "{P-0231} {cliente} Pagamento online acima do que falta: devolva pelo Asaas." and "{P-0231} {cliente} Pagamento contestado no cartão." "Aguardando sinal" never counts an order with no sinal due.
+- **Financeiro:** "Recebido no período" counts each payment for what it counts towards its order (its amount less what was refunded; a voided payment is left out), splits "Pix (Asaas)" and "Cartão (Asaas)" from the hand-recorded forms, and adds "Acréscimo do cartão" apart: what clients paid on top for the card installments, in no total and not revenue towards any order.
+
+### Changes to the store page
+
+- **O seu pedido and Finalizar:** "Sinal para confirmar R$ {sinal} ({p}%)", or with no sinal due "Sem sinal: o pedido é confirmado ao ser feito." The cart bar's hint becomes "Se o pedido for feito hoje." when no sinal is due.
+- **Product price display (ADR 0037):** with an approved account, "Parcelamento no cartão" stops being disabled. A card shows "ou {n}x de R$ {parcela} sem juros" (the store pays) or "ou até {n}x no cartão" (the client pays). The values come from the backend: {n} is the most installments the price allows with at least R$ 5,00 each (up to 12), and a product that doesn't split in two shows no line. When the client pays the interest the line has no value, because it depends on the store's card rates. A product "sob consulta" never shows one.
+- **Pedido feito, Acompanhar pedido and Minhas encomendas**, while something is due and the account is approved:
+  - With an open Cobrança from the store: "A loja pediu o pagamento do {sinal | saldo}: R$ {valor}", "Vale até {data}.", and the Pix and card choices below for that amount.
+  - With a sinal due: "Pague o sinal para confirmar", "R$ {sinal}". With none: "Pedido confirmado!" and the option "Pagar o pedido agora", "R$ {total}", next to "Pagar depois, direto com a loja" (which only closes the block).
+  - "Pagar com Pix" and "Pagar com cartão" first ask "Nome de quem paga" (filled with the order's contact name when there is one) and "CPF de quem paga" (hint "O CPF vai só para o Asaas, para gerar o pagamento. O Encomendo não guarda."); errors "Informe o nome de quem paga.", "Confira o CPF.". Then "Pagar com Pix" shows then the QR code, "Copiar código Pix" ("Código copiado."), "Este código vale até {hora}." and "Esperando o pagamento…". After it: "Sinal recebido!" or "Pagamento recebido!", and the page shows the order's new state. An expired code: "Este código venceu." with "Gerar outro código".
+  - "Pagar com cartão": "Em quantas vezes?" with one line per option ("1x de R$ {valor}", "3x de R$ 100,00 sem juros" or "3x de R$ 100,52 (total R$ 301,56)"), then "Continuar para o pagamento" ("Você vai para a página segura do Asaas para digitar o cartão."). Back from Asaas: "Pagamento em análise. Avisamos aqui assim que for aprovado." or the paid state.
+  - Errors: "Confira o CPF.", "Não foi possível abrir o pagamento agora. Tente de novo em instantes.", "O valor do pedido mudou. Confira e tente de novo.", and too many tries (429) "Muitas tentativas. Tente de novo em {tempo}."
+  - **Added during the build (steps 10.9 and 10.10), with no spec before:**
+    - After "Continuar para o pagamento", below "Pagamento em análise. Avisamos aqui assim que for aprovado.": the link "Abrir a página de pagamento" (Asaas's page again, in a new tab, while the card is not approved) and the quiet button "Escolher outra forma de pagar" (back to "Pagar com Pix" and "Pagar com cartão").
+    - "Voltar" on the payer step ("Nome de quem paga" and "CPF de quem paga"), back to the choice of Pix or card.
+    - "Pedido confirmado!" is also the title of the block of an order with no sinal due when online payment is off: the page asks nothing and, on Pedido feito, shows no PIX key.
+    - "Pronto até {data}." with no condition, when no sinal is due or the payment was received; "Pronto até {data}, se o sinal for pago hoje." stays for an order still waiting for its sinal.
+- Without an approved account, the PIX key block of milestone 7 stays as it is. The same block shows for an amount below Asaas's minimum (R$ 5,00 until checked): after an order and on the tracking page the API keeps the PIX key for a sinal under it.
+- **Minhas encomendas** has no payment block of its own (it has no tracking link to pay by). With an approved account and an amount due that reaches the minimum, it shows no PIX key and says "Pague pelo link do pedido que a loja enviou." with "Falar com a loja"; below the minimum the PIX key shows as before.
+- **E-mail "Pedido feito"**: with an approved account and a sinal of at least the minimum, "Pague o sinal pelo link do pedido: {link}" in place of the PIX key; with no sinal due, "Seu pedido está confirmado.", no sinal line and no PIX key, and "Pronto até {data}." without the sinal's condition.
 
 ## Visual identity
 

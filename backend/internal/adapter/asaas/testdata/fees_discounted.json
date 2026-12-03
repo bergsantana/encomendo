@@ -1,0 +1,3 @@
+{"payment": {"creditCard": {"operationValue": 0.49, "oneInstallmentPercentage": 2.99, "upToSixInstallmentsPercentage": 3.49,
+  "upToTwelveInstallmentsPercentage": 3.99, "discountOneInstallmentPercentage": 1.99, "discountUpToSixInstallmentsPercentage": 2.49,
+  "discountUpToTwelveInstallmentsPercentage": 2.99, "discountExpiration": "2030-01-01 00:00:00"}}}

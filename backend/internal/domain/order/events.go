@@ -112,3 +112,51 @@ type Cancelled struct {
 
 // EventName implements appshared.Event.
 func (Cancelled) EventName() string { return "order.cancelled" }
+
+// PlacedWithoutDeposit is published when a store page order is placed
+// with no sinal due (Order.AwaitsSystemRelease). The worker releases it in
+// the store's system scope (Order.ReleaseWithoutDeposit), since the store
+// page scope can't write what a release sets off (ADR 0039 section 9,
+// decided during the build).
+type PlacedWithoutDeposit struct {
+	Order shared.OrderID `json:"order"`
+}
+
+// EventName implements appshared.Event.
+func (PlacedWithoutDeposit) EventName() string { return "order.placed_without_deposit" }
+
+// ReleasedNoDeposit is published when the system releases an order that
+// asks for no sinal (ADR 0039 section 9): by the worker for a store page
+// order, or within the staff write that brought it to awaiting_deposit or
+// set its percent to 0%. Consumers treat it as Released: purchases, stock
+// reservation and the production queue follow from it.
+type ReleasedNoDeposit struct {
+	Order       shared.OrderID   `json:"order"`
+	ReleaseDate shared.CivilDate `json:"releaseDate"`
+}
+
+// EventName implements appshared.Event.
+func (ReleasedNoDeposit) EventName() string { return "order.released_no_deposit" }
+
+// AmountDueChanged is published when a change to an order's lines, frete,
+// discount or deposit percent moves what is still to pay (the deposit owed
+// or the balance due; ChangeResult.DueChanged). The worker cancels the
+// order's open charges, which ask for the old amount (ADR 0039 section 6).
+// A payment, a void or a refund never publishes it.
+type AmountDueChanged struct {
+	Order shared.OrderID `json:"order"`
+}
+
+// EventName implements appshared.Event.
+func (AmountDueChanged) EventName() string { return "order.amount_due_changed" }
+
+// PaymentRefunded is published when the provider confirmed a partial
+// refund of an online payment (RefundPayment). A full refund voids the
+// payment and publishes PaymentVoided instead.
+type PaymentRefunded struct {
+	Order   shared.OrderID   `json:"order"`
+	Payment shared.PaymentID `json:"payment"`
+}
+
+// EventName implements appshared.Event.
+func (PaymentRefunded) EventName() string { return "order.payment_refunded" }

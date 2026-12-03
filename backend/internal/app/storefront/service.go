@@ -21,6 +21,10 @@ type Deps struct {
 	Confirmations Confirmations
 	Links         Links
 	Limiter       RecipientLimiter
+	// Payments says whether the store takes online payments, which hides
+	// its manual PIX key (ADR 0039). Nil, with ASAAS_ENABLED off, never
+	// hides it; it is the one dependency that may be nil.
+	Payments OnlinePayments
 	// BaseDomain is the domain the stores live under ("encomendo.com.br"),
 	// for the address in the head tags.
 	BaseDomain string
@@ -90,7 +94,9 @@ func (s *Service) published(ctx context.Context) (apportal.PageFacts, error) {
 
 // Catalog implements UseCases. A fits id that is the zero id filters
 // nothing; one that no item or kit serves leaves both lists empty. Products
-// on request carry their "Consultar produto" link (WithInquiries).
+// on request carry their "Consultar produto" link (WithInquiries), and
+// those with a price their card line when the store's account is approved
+// (WithCardOffers).
 func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (appcatalog.StoreCatalog, error) {
 	facts, err := s.published(ctx)
 	if err != nil {
@@ -101,6 +107,7 @@ func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (ap
 		return appcatalog.StoreCatalog{}, fmt.Errorf("read store catalog: %w", err)
 	}
 	c = WithInquiries(c, s.inquiryLink(facts.WhatsAppPhone))
+	c = WithCardOffers(c, s.cardPlan(ctx))
 	if fits.IsZero() {
 		return c, nil
 	}
@@ -115,7 +122,7 @@ func (s *Service) Catalog(ctx context.Context, fits shared.AttributeValueID) (ap
 }
 
 // Kit implements UseCases, with the kit's "Consultar produto" link when it
-// is on request (WithKitInquiry).
+// is on request (WithKitInquiry) and its card line (WithKitCard).
 func (s *Service) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit, error) {
 	facts, err := s.published(ctx)
 	if err != nil {
@@ -125,7 +132,8 @@ func (s *Service) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit
 	if err != nil {
 		return appcatalog.StoreKit{}, fmt.Errorf("read store kit %s: %w", id, err)
 	}
-	return WithKitInquiry(k, s.inquiryLink(facts.WhatsAppPhone)), nil
+	k = WithKitInquiry(k, s.inquiryLink(facts.WhatsAppPhone))
+	return WithKitCard(k, s.cardPlan(ctx)), nil
 }
 
 // Photo implements UseCases. The logo and the cover show whether the page is

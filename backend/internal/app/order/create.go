@@ -97,12 +97,21 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 		return CreatedView{}, err
 	}
 	// A new order is promised with the stock on the shelf and the wait for
-	// capacity, as its quote was (ADR 0032).
+	// capacity, as its quote was (ADR 0032). Sending it then dates a release
+	// with no sinal due from the same plan, as Advance does.
 	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
 		return CreatedView{}, err
 	}
-	if err := s.d.Repo.Insert(ctx, o); err != nil {
-		return CreatedView{}, fmt.Errorf("insert order: %w", err)
+	if in.SendToCustomer {
+		sent, err := sendToCustomer(o, w)
+		if err != nil {
+			return CreatedView{}, err
+		}
+		events = append(events, sent...)
+	}
+	o, saved, err := s.insert(ctx, o, w)
+	if err != nil {
+		return CreatedView{}, err
 	}
 	if err := s.d.Idempotency.Remember(ctx, in.Idempotency, o.ID().String(), idempotencyTTL); err != nil {
 		return CreatedView{}, fmt.Errorf("remember idempotency key: %w", err)
@@ -117,6 +126,9 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 	v, err := s.viewWith(ctx, o, c, w.read())
 	if err != nil {
 		return CreatedView{}, err
+	}
+	if saved {
+		v.Version = o.Version() + 1 // insert saved it again
 	}
 	out := CreatedView{Order: v, TrackingURL: link}
 	if in.SendToCustomer {
@@ -158,18 +170,49 @@ func (s *Service) build(ctx context.Context, in CreateInput, c CustomerFacts, w 
 		return nil, shared.Secret{}, nil, err
 	}
 	events := []appshared.Event{order.Created{Order: o.ID(), Number: o.Number(), Workflow: wf.ID(), Version: wf.Version(), Origin: o.Origin()}}
-	if in.SendToCustomer {
-		next, ok := firstOf(wf, workflow.PhaseAwaitingDeposit)
-		if !ok {
-			return nil, shared.Secret{}, nil, fmt.Errorf("workflow %s has no awaiting_deposit status: %w", wf.Key(), shared.ErrInvalid)
-		}
-		// No guard applies on the way to awaiting_deposit.
-		if err := o.Advance(next.Key, nil, by, today, now); err != nil {
-			return nil, shared.Secret{}, nil, err
-		}
-		events = append(events, order.Advanced{Order: o.ID(), From: wf.First().Key, To: next.Key, Phase: next.Phase})
-	}
 	return o, token, events, nil
+}
+
+// sendToCustomer moves a new order to its workflow's awaiting_deposit
+// status ("Enviar ao cliente") and returns the events of the move. No guard
+// applies on the way there. An order with no sinal due goes on at once,
+// released by the system (ADR 0039 section 9), so the caller runs prepare
+// first: the release dates and promises with the capacity plan and the
+// shelf, as the Advance use case's does.
+func sendToCustomer(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	wf := o.Workflow()
+	next, ok := firstOf(wf, workflow.PhaseAwaitingDeposit)
+	if !ok {
+		return nil, fmt.Errorf("workflow %s has no awaiting_deposit status: %w", wf.Key(), shared.ErrInvalid)
+	}
+	res, err := o.Advance(next.Key, nil, w.by, w.today, w.now)
+	if err != nil {
+		return nil, err
+	}
+	return advanceEvents(o, res), nil
+}
+
+// insert stores the new order o and answers it as stored. An order the
+// system released at once (no sinal due) holds its stock now, as a release
+// does on any save (stockSync; ADR 0032): the stock reservations name the
+// order's items, so they are made after the insert, on the order read back,
+// and saved with it, and saved reports that. Any other new order holds
+// nothing yet.
+func (s *Service) insert(ctx context.Context, o *order.Order, w writeCtx) (out *order.Order, saved bool, err error) {
+	if err := s.d.Repo.Insert(ctx, o); err != nil {
+		return nil, false, fmt.Errorf("insert order: %w", err)
+	}
+	if s.d.Stock == nil || !hasStockItem(o) || !o.ReleasedBySystem() {
+		return o, false, nil
+	}
+	stored, err := s.load(ctx, o.TenantID(), o.ID())
+	if err != nil {
+		return nil, false, err
+	}
+	if err := s.save(ctx, stored, w, nil); err != nil {
+		return nil, false, err
+	}
+	return stored, true, nil
 }
 
 func (s *Service) newTerms(by shared.Principal, f StoreFacts, lines []order.LineSpec, in TermsInput, c CustomerFacts) (order.Terms, error) {

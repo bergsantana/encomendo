@@ -112,6 +112,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("slugs are unique across stores", func(t *testing.T) { tenantsUniqueSlug(t, newHarness(t)) })
 	t.Run("rows cannot be written into another store", func(t *testing.T) { writesStayInScope(t, newHarness(t)) })
 	t.Run("settings updates are optimistic", func(t *testing.T) { settingsUpdate(t, newHarness(t)) })
+	t.Run("\"Pedir sinal\" reads back as saved, on by default", func(t *testing.T) { settingsAsksDeposit(t, newHarness(t)) })
 	t.Run("a team has one membership per person and one owner", func(t *testing.T) { membersKeys(t, newHarness(t)) })
 	t.Run("the team pages oldest first", func(t *testing.T) { membersPage(t, newHarness(t)) })
 	t.Run("roles change optimistically and members leave", func(t *testing.T) { membersChange(t, newHarness(t)) })
@@ -136,7 +137,8 @@ func tenantsReadBack(t *testing.T, h Harness) {
 			t.Errorf("TenantByID = %+v, %v", got, err)
 		}
 		s, err := h.Tenants.SettingsOf(ctx, tn.ID())
-		if err != nil || s.Workflow() != h.Workflow || s.Editable().DepositPercent != 50 || s.Currency() != "BRL" || s.Version() != 1 {
+		if err != nil || s.Workflow() != h.Workflow || s.Editable().DepositPercent != 50 || !s.Editable().AsksDeposit ||
+			s.Currency() != "BRL" || s.Version() != 1 {
 			t.Errorf("SettingsOf = %+v, %v; want the defaults with the workflow's name", s, err)
 		}
 		if _, err := h.Tenants.TenantByID(ctx, other.ID()); !errors.Is(err, shared.ErrNotFound) {
@@ -224,6 +226,37 @@ func settingsUpdate(t *testing.T, h Harness) {
 			t.Errorf("a stale update: %v, want ErrVersionConflict", err)
 		}
 		clearWeeklyCapacity(ctx, t, h, tn.ID(), got)
+		return nil
+	})
+}
+
+// settingsAsksDeposit: "Pedir sinal" (ADR 0039 section 9) is on for a new
+// store and reads back off and on again. A repository that dropped it
+// would make every new order of the store one with no sinal, silently.
+func settingsAsksDeposit(t *testing.T, h Harness) {
+	tn, _ := h.store(t, "Alta")
+	h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+		for version, asks := range []bool{false, true} {
+			s, err := h.Tenants.SettingsOf(ctx, tn.ID())
+			if err != nil {
+				return err
+			}
+			if s.Editable().AsksDeposit == asks {
+				t.Errorf("before switching to %v, asks = %v", asks, s.Editable().AsksDeposit)
+			}
+			next := s.Editable()
+			next.AsksDeposit = asks
+			if err := s.Change(next, version+1); err != nil {
+				return err
+			}
+			if err := h.Tenants.UpdateSettings(ctx, s); err != nil {
+				return err
+			}
+			got, err := h.Tenants.SettingsOf(ctx, tn.ID())
+			if err != nil || got.Editable().AsksDeposit != asks || got.Editable().DepositPercent != 50 {
+				t.Errorf("after switching to %v: %+v, %v; want it, with the percent kept", asks, got, err)
+			}
+		}
 		return nil
 	})
 }

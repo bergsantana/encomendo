@@ -7,6 +7,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -103,4 +104,21 @@ type RecipientLimiter interface {
 	// it when it may. A failure of the limiter is an error, and the caller
 	// then sends nothing.
 	Allow(ctx context.Context, recipient string) (bool, error)
+}
+
+// OnlinePayments tells what the store of the store page's scope takes
+// online: whether its Asaas account is approved and who pays the installment
+// cost (ADR 0039 sections 1 and 2). adapter/inproc answers it from
+// app/charge.
+type OnlinePayments interface {
+	// Settings returns the store's payment settings. A store with no account
+	// is not approved.
+	Settings(ctx context.Context) (OnlineSettings, error)
+}
+
+// OnlineSettings is all the store page learns of the store's Asaas account:
+// never a key, a rate or a fee.
+type OnlineSettings struct {
+	Approved        bool
+	InstallmentCost charge.InstallmentCost
 }

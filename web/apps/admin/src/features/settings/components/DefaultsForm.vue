@@ -6,7 +6,7 @@
  * the store sends every field with the version it read.
  */
 import type { ProductionStageList, TenantSettings } from '@encomendo/api'
-import { BaseButton, BaseInput } from '@encomendo/ui'
+import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { reactive, ref, useId } from 'vue'
 
@@ -46,6 +46,26 @@ const zoneName = useId()
 const purchaseHintId = useId()
 const sourcingHintId = useId()
 const zoneHintId = useId()
+const depositHintId = useId()
+/** askingToTurnOff shows "Desligar o sinal?" before "Pedir sinal" goes off. */
+const askingToTurnOff = ref(false)
+
+/** toggleAsksDeposit turns "Pedir sinal" on at once, and off only after the question. The box follows the draft, so "Voltar" leaves it on. */
+function toggleAsksDeposit(event: Event): void {
+  const box = event.target
+  if (!(box instanceof HTMLInputElement)) return
+  if (box.checked) {
+    draft.asksDeposit = true
+    return
+  }
+  box.checked = true
+  askingToTurnOff.value = true
+}
+
+function turnOffAsksDeposit(): void {
+  draft.asksDeposit = false
+  askingToTurnOff.value = false
+}
 </script>
 
 <template>
@@ -70,7 +90,24 @@ const zoneHintId = useId()
 
     <fieldset class="group">
       <legend>Prazos e sinal</legend>
+      <label class="enc-check">
+        <input
+          type="checkbox"
+          role="switch"
+          :checked="draft.asksDeposit"
+          :aria-describedby="depositHintId"
+          @change="toggleAsksDeposit"
+        >
+        Pedir sinal
+      </label>
+      <p
+        :id="depositHintId"
+        class="hint"
+      >
+        Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito.
+      </p>
       <BaseInput
+        v-if="draft.asksDeposit"
         v-model="draft.depositPercent"
         label="Sinal (%)"
         hint="Quanto o cliente paga para confirmar o pedido."
@@ -198,6 +235,27 @@ const zoneHintId = useId()
         Salvar
       </BaseButton>
     </div>
+
+    <BaseDialog
+      v-if="askingToTurnOff"
+      title="Desligar o sinal?"
+      @close="askingToTurnOff = false"
+    >
+      <p class="hint">
+        Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.
+      </p>
+      <div class="buttons enc-sheet-actions">
+        <BaseButton
+          variant="primary"
+          @click="turnOffAsksDeposit"
+        >
+          Desligar
+        </BaseButton>
+        <BaseButton @click="askingToTurnOff = false">
+          Voltar
+        </BaseButton>
+      </div>
+    </BaseDialog>
   </form>
 </template>
 

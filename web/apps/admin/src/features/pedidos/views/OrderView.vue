@@ -7,8 +7,10 @@
  * it; each button needs its own right (`order:write`, `order:manage` for
  * "Alterar data", cancelling, "Desvincular da conta do cliente", the backup supplier and changing a paid or
  * discounted order, `order:override` for voiding and releasing, `purchase:write`
- * and `receiving:write` for the links into Compras and Receber itens). The buttons
- * only hide what a role cannot do; the API refuses it again. Cost and margin
+ * and `receiving:write` for the links into Compras and Receber itens). "Cobranças"
+ * (online payment through Asaas) are in "Pagamentos" only while the server offers
+ * them: `order:write` creates and cancels a Cobrança, `order:override` refunds one.
+ * The buttons only hide what a role cannot do; the API refuses it again. Cost and margin
  * show only when the API sent them.
  */
 import type { Order } from '@encomendo/api'
@@ -21,6 +23,9 @@ import { usePermission } from '../../../composables/usePermission'
 import { formatMoney, storeDay } from '../../../format'
 import { isWhatsappUrl } from '../../../openLink'
 import AdvanceButtons from '../components/AdvanceButtons.vue'
+import CancelChargeDialog from '../components/CancelChargeDialog.vue'
+import ChargeDialog from '../components/ChargeDialog.vue'
+import ChargesPanel from '../components/ChargesPanel.vue'
 import DateDialog from '../components/DateDialog.vue'
 import DeadlineTimeline from '../components/DeadlineTimeline.vue'
 import DelayBanner from '../components/DelayBanner.vue'
@@ -32,18 +37,34 @@ import OrderHistory from '../components/OrderHistory.vue'
 import PaymentDialog from '../components/PaymentDialog.vue'
 import PaymentsPanel from '../components/PaymentsPanel.vue'
 import ReasonDialog from '../components/ReasonDialog.vue'
+import RefundDialog from '../components/RefundDialog.vue'
 import ReleaseDialog from '../components/ReleaseDialog.vue'
 import StockDefectDialog from '../components/StockDefectDialog.vue'
 import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
 import UnlinkDialog from '../components/UnlinkDialog.vue'
 import { offersDateFix } from '../delay'
+import type { PaymentKind } from '../../../paymentLabels'
 import type { Handover } from '../labels'
+import { useChargeStore } from '../chargeStore'
 import { useOrderStore } from '../orderStore'
 
 const store = useOrderStore()
 const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, unlinkedUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
   storeToRefs(store)
+const charges = useChargeStore()
+const {
+  available: chargesAvailable,
+  charges: chargeList,
+  online,
+  minimum,
+  approved,
+  busy: chargeBusy,
+  error: chargeError,
+  dialogError: chargeDialogError,
+  notice: chargeNotice,
+  created: createdCharge,
+} = storeToRefs(charges)
 const canWrite = usePermission('order:write')
 const canManage = usePermission('order:manage')
 const canOverride = usePermission('order:override')
@@ -53,27 +74,52 @@ const route = useRoute()
 
 const orderId = (): string => String(route.params.orderId ?? '')
 
-onMounted(() => store.open(orderId()))
+onMounted(() => {
+  void store.open(orderId())
+  void charges.open(orderId())
+})
 // Leaving the screen changes the route's params before it unmounts: no order to read then.
-watch(orderId, (id) => id !== '' && void store.open(id))
+watch(orderId, (id) => {
+  if (id === '') return
+  void store.open(id)
+  void charges.open(id)
+})
+// An order that moved on (a payment, a release) may have a Cobrança paid meanwhile: read them again.
+watch(
+  () => order.value?.version,
+  (version, before) => {
+    if (before !== undefined && order.value !== null) void charges.refresh(order.value.id)
+  },
+)
 
 // A conflict leaves the dialog's stale form behind: close it, so "Recarregar" above is the way out.
 watch(conflict, (stale) => stale && close())
 
-type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink'
+type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink' | 'charge' | 'cancel-charge' | 'refund'
 const dialog = ref<Dialog | null>(null)
 const target = ref<string | null>(null)
 
+/** refundTarget is the Cobrança and attempt "Devolver pelo Asaas" was opened for. */
+const refundTarget = ref<{ chargeId: string; attemptId: string } | null>(null)
+
 function show(which: Dialog, id: string | null = null): void {
   store.clearDialogError()
+  charges.clearDialog()
   target.value = id
   dialog.value = which
 }
 
 function close(): void {
   store.clearDialogError()
+  charges.clearDialog()
   dialog.value = null
   target.value = null
+  refundTarget.value = null
+}
+
+function showRefund(chargeId: string, attemptId: string): void {
+  show('refund')
+  refundTarget.value = { chargeId, attemptId }
 }
 
 /** isOpen is true while the order can still change: neither handed over nor cancelled. */
@@ -107,6 +153,25 @@ const canRelease = computed(() => {
   return current.status.phase === 'draft' || current.status.phase === 'awaiting_deposit'
 })
 
+/** canCharge offers "Cobrar pelo Asaas": the server has it on and the list says the account is approved, the order is open with something due, and the role writes orders. */
+const canCharge = computed(() => chargesAvailable.value === true && approved.value === true && open.value && canWrite.value && (order.value?.balanceDue.cents ?? 0) > 0)
+/** showCharges is true when the server offers online payment and there is something to show or do. */
+const showCharges = computed(() => chargesAvailable.value === true && (chargeList.value.length > 0 || canCharge.value))
+const cancelledCharge = computed(() => chargeList.value.find((candidate) => candidate.id === target.value))
+
+/** refund is what the refund dialog needs: the Cobrança and attempt, and from the attempt the most that can go back and whether only a total refund is allowed (both are the API's, the numbers the server checks). */
+const refund = computed(() => {
+  const current = order.value
+  const found = refundTarget.value
+  if (current === null || found === null) return null
+  const charge = chargeList.value.find((candidate) => candidate.id === found.chargeId)
+  const attempt = charge?.attempts.find((candidate) => candidate.id === found.attemptId)
+  if (charge === undefined || attempt === undefined) return null
+  return { charge, attempt, max: attempt.refundable, wholeOnly: attempt.refundWholeOnly }
+})
+/** hasOnlinePayments says whether a payment of the order was made through Asaas and still counts, which changes what cancelling says. */
+const hasOnlinePayments = computed(() => order.value?.payments.some((payment) => !payment.voided && online.value.has(payment.id)) === true)
+
 const voidedPayment = computed(() => order.value?.payments.find((payment) => payment.id === target.value))
 const defectItem = computed(() => order.value?.items.find((item) => item.id === target.value))
 const movingTo = computed(() => order.value?.moves.find((move) => move.key === target.value))
@@ -124,6 +189,35 @@ async function handOver(handover: Handover): Promise<void> {
 
 async function done(finished: Promise<boolean>): Promise<void> {
   if (await finished) close()
+}
+
+async function createCharge(kind: PaymentKind): Promise<void> {
+  if (order.value !== null) await charges.create(order.value.id, kind)
+}
+
+async function cancelCharge(): Promise<void> {
+  const charge = cancelledCharge.value
+  if (order.value !== null && charge !== undefined) await done(charges.cancel(order.value.id, charge.id, charge.amount))
+}
+
+/** refundCharge asks Asaas for the amount typed, or for the whole payment when the dialog sent none. */
+async function refundCharge(cents: number | null): Promise<void> {
+  const found = refund.value
+  if (order.value !== null && found !== null) await done(charges.refund(order.value.id, found.charge.id, found.attempt.id, cents ?? undefined))
+}
+
+/** sendChargeLink asks the API for a new link and the message that asks the client to pay this Cobrança, opens WhatsApp with it, and closes the dialog; a refusal stays in the dialog. */
+async function sendChargeLink(chargeId: string): Promise<void> {
+  if (order.value === null) return
+  const link = await charges.sendLink(order.value.id, chargeId)
+  if (link === null) return
+  await store.announceLink(order.value.id, link)
+  close()
+}
+
+/** sendCreatedLink is "Enviar pelo WhatsApp" after "Cobrança criada.": it sends the Cobrança just made. */
+async function sendCreatedLink(): Promise<void> {
+  if (createdCharge.value !== null) await sendChargeLink(createdCharge.value.id)
 }
 
 /** unlinkedLink is the wa.me message of the new tracking link, only when it is one (the API makes it; this only guards the link). */
@@ -289,10 +383,29 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :can-void="canOverride"
         :can-release="canRelease"
         :busy="busy"
+        :online="online"
+        :can-refund="canOverride"
         @record="show('payment')"
         @void="show('void', $event)"
         @release="show('release')"
-      />
+        @refund="showRefund"
+      >
+        <ChargesPanel
+          v-if="showCharges"
+          :charges="chargeList"
+          :time-zone="timeZone"
+          :can-charge="canCharge"
+          :can-cancel="open && canWrite"
+          :can-refund="canOverride"
+          :busy="chargeBusy || busy"
+          :notice="chargeNotice"
+          :error="chargeError"
+          @charge="show('charge')"
+          @send-link="sendChargeLink"
+          @cancel="show('cancel-charge', $event)"
+          @refund="showRefund"
+        />
+      </PaymentsPanel>
       <OrderHistory
         :entries="history"
         :items="order.items"
@@ -318,6 +431,35 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :error="dialogError"
         :busy="busy"
         @submit="(reason) => done(store.annul(voidedPayment?.id ?? '', reason))"
+        @close="close"
+      />
+      <ChargeDialog
+        v-if="dialog === 'charge'"
+        :order="order"
+        :minimum="minimum"
+        :error="chargeDialogError"
+        :busy="chargeBusy || busy"
+        :created="createdCharge !== null"
+        @submit="createCharge"
+        @whatsapp="sendCreatedLink"
+        @close="close"
+      />
+      <CancelChargeDialog
+        v-if="dialog === 'cancel-charge' && cancelledCharge"
+        :amount="money(cancelledCharge.amount)"
+        :error="chargeDialogError"
+        :busy="chargeBusy"
+        @confirm="cancelCharge"
+        @close="close"
+      />
+      <RefundDialog
+        v-if="dialog === 'refund' && refund"
+        :max="refund.max"
+        :suggested="order.refundDue"
+        :whole-only="refund.wholeOnly"
+        :error="chargeDialogError"
+        :busy="chargeBusy"
+        @submit="refundCharge"
         @close="close"
       />
       <StockDefectDialog
@@ -360,7 +502,13 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         @close="close"
       >
         <p
-          v-if="order.paid.cents > 0"
+          v-if="hasOnlinePayments"
+          class="muted"
+        >
+          Os pagamentos online não são devolvidos sozinhos. Depois de cancelar, use Devolver pelo Asaas em cada um.
+        </p>
+        <p
+          v-else-if="order.paid.cents > 0"
           class="muted"
         >
           Os pagamentos registrados continuam no pedido. A devolução é feita fora do Encomendo.

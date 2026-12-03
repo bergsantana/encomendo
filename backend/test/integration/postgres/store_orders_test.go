@@ -64,6 +64,12 @@ func (w *storeWorld) page() appshared.Scope { return appshared.Scope{TenantID: w
 // returns it with its token.
 func (w *storeWorld) place(t *testing.T) (*order.Order, shared.Secret) {
 	t.Helper()
+	return w.placeWith(t, nil)
+}
+
+// placeWith is place with the order's spec changed by change first.
+func (w *storeWorld) placeWith(t *testing.T, change func(*order.NewSpec)) (*order.Order, shared.Secret) {
+	t.Helper()
 	var tok shared.Secret
 	copy(tok[:], pgtest.RandomHash())
 	var o *order.Order
@@ -75,6 +81,9 @@ func (w *storeWorld) place(t *testing.T) (*order.Order, shared.Secret) {
 		spec := testkit.NewOrder().FromStore().WithItems(2).Spec(t)
 		spec.Tenant, spec.Customer, spec.Number, spec.Tracking = w.tenant, w.customer, n, tok.Hash()
 		spec.Workflow = defaultWorkflow(t, w.tx)
+		if change != nil {
+			change(&spec)
+		}
 		if o, err = order.New(spec); err != nil {
 			return err
 		}
@@ -280,7 +289,7 @@ var clientViewColumns = []string{
 	"id", "tenant_id", "number", "origin", "workflow_id", "workflow_version", "status_key", "cancelled",
 	"delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents", "deposit_percent",
 	"deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug", "store_logo_key",
-	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone",
+	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone", "store_pays_online",
 	"order_id", "line_id", "line_position", "kit_name", "position", "name", "quantity", "options", "client_state",
 	"kind", "amount_cents",
 }
@@ -436,5 +445,62 @@ func TestStoreResolver_FindsTheHostsStoreInNoScope(t *testing.T) {
 	}
 	if _, err := resolver.Resolve(t.Context(), nobody); !errors.Is(err, shared.ErrNotFound) {
 		t.Errorf("an unknown slug = %v, want not found", err)
+	}
+}
+
+// TestOutbox_StorePagePublishesTheReleaseOfItsOrderWithNoSinal: a store page
+// order with no sinal due goes in with order.created and
+// order.placed_without_deposit, which the worker turns into the release (ADR
+// 0039 section 9). Bug found by the step 10.11 end to end: the outbox refused
+// the second event in the store page scope, and the order failed with a 500.
+func TestOutbox_StorePagePublishesTheReleaseOfItsOrderWithNoSinal(t *testing.T) {
+	t.Parallel()
+	w := newStoreWorld(t)
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenant_settings SET asks_deposit = false WHERE tenant_id = $1`,
+		w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	outbox := postgres.NewOutbox()
+	var tok shared.Secret
+	copy(tok[:], pgtest.RandomHash())
+	var placed *order.Order
+	w.in(t, w.page(), func(ctx context.Context) error {
+		n, err := w.orders.NextNumber(ctx, w.tenant)
+		if err != nil {
+			return err
+		}
+		spec := testkit.NewOrder().FromStore().WithItems(1).Spec(t)
+		spec.Tenant, spec.Customer, spec.Number, spec.Tracking = w.tenant, w.customer, n, tok.Hash()
+		spec.Workflow, spec.Terms.DepositPercent = defaultWorkflow(t, w.tx), 0
+		if placed, err = order.New(spec); err != nil {
+			return err
+		}
+		if err := w.orders.InsertFromStore(ctx, placed); err != nil {
+			return err
+		}
+		if err := outbox.Publish(ctx, order.Created{Order: placed.ID()}); err != nil {
+			return err
+		}
+		return outbox.Publish(ctx, order.PlacedWithoutDeposit{Order: placed.ID()})
+	})
+	var names []string
+	rows, err := w.seed.DB().QueryContext(t.Context(), `SELECT name FROM outbox_events WHERE tenant_id = $1
+		AND payload ->> 'order' = $2 ORDER BY name`, w.tenant.String(), placed.ID().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(names, ",") != "order.created,order.placed_without_deposit" {
+		t.Errorf("events of the store page order = %v, want order.created and order.placed_without_deposit", names)
 	}
 }

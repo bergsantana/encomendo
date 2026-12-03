@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -110,6 +111,32 @@ func setClientStore(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID, c ap
 	}
 }
 
+// seedChargeAttempt writes, as the superuser, a store page Cobrança of the
+// order with one confirmed attempt of method ("pix" or "card") and
+// installments, and returns both ids. The charge context's own repositories
+// write these rows in the product (ADR 0039).
+func seedChargeAttempt(t *testing.T, db *sql.DB, tenant shared.TenantID, o shared.OrderID, method string, installments int) (shared.ChargeID, shared.ChargeAttemptID) {
+	t.Helper()
+	var charge, attempt string
+	err := db.QueryRowContext(t.Context(), `WITH c AS (INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency,
+			origin) VALUES ($1, gen_random_uuid(), $2, 'deposit', 100000, 'BRL', 'store_page') RETURNING id)
+		INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method, installments, amount_cents, currency,
+			fee_cents, state) SELECT $1, gen_random_uuid(), id, 'pay_' || md5(random()::text), $3, $4, 100000, 'BRL', 1000, 'confirmed'
+		FROM c RETURNING charge_id, id`, tenant.String(), o.String(), method, installments).Scan(&charge, &attempt)
+	if err != nil {
+		t.Fatalf("seed a charge attempt: %v", err)
+	}
+	c, err := shared.ParseChargeID(charge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := shared.ParseChargeAttemptID(attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, a
+}
+
 // The order port contract, the same suite the fake passes in
 // test/contract. Stores, customers and users are seeded as the superuser, so
 // the suite runs as encomendo_app against real rows, real RLS and the real
@@ -133,6 +160,9 @@ func TestOrderRepository_Contract(t *testing.T) {
 			NewClientAccount: func(*testing.T) shared.ClientAccountID { return s.ClientAccount() },
 			ClientStore:      func(t *testing.T, tenant shared.TenantID) apporder.ClientStore { return clientStoreOf(t, s, tenant) },
 			SetClientStore:   func(t *testing.T, tenant shared.TenantID, c apporder.ClientStore) { setClientStore(t, s, tenant, c) },
+			NewChargeAttempt: func(t *testing.T, tenant shared.TenantID, o shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID) {
+				return seedChargeAttempt(t, s.DB(), tenant, o, "card", installments)
+			},
 		}
 	})
 }

@@ -54,7 +54,7 @@ function kit(overrides: Partial<Kit> = {}): Kit {
     discount: brl(5000), swapDiscount: 'keep', assemblyDays: null, safetyMarginDays: null,
     days: { slowestItem: 15, assembly: 3, safetyMargin: 2, total: 20 },
     items: [{ itemId: bancoId, itemName: 'Banco de couro Scrambler', quantity: 1, swappable: false, alternativeItemIds: [], unitPrice: brl(45000), readyDays: 15, archived: false }],
-    attributeValueIds: [], photos: [], published: true, archived: false, version: 2, ...overrides,
+    attributeValueIds: [], photos: [], published: true, archived: false, version: 2, asksDeposit: true, ...overrides,
   }
 }
 

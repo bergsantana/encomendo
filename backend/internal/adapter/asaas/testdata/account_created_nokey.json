@@ -1,0 +1,34 @@
+{
+  "object": "account",
+  "id": "4f468235-cec3-482f-b3d0-348af4c7194",
+  "name": "Moto Peças do Zé",
+  "email": "ze@motopecas.com.br",
+  "loginEmail": "ze@motopecas.com.br",
+  "phone": null,
+  "mobilePhone": "11993367861",
+  "address": "Av. Rolf Wiest",
+  "addressNumber": "277",
+  "complement": "Sala 502",
+  "province": "Bom Retiro",
+  "postalCode": "89223-005",
+  "cpfCnpj": "66625514000140",
+  "birthDate": null,
+  "personType": "JURIDICA",
+  "companyType": "MEI",
+  "city": 15478,
+  "state": "SC",
+  "country": "Brasil",
+  "tradingName": null,
+  "site": "https://motopecas.encomendo.com.br",
+  "walletId": "c0c1688f-636b-42c0-b6ee-7339182276b7",
+  "accountNumber": {
+    "agency": "0001",
+    "account": "3514",
+    "accountDigit": "3"
+  },
+  "commercialInfoExpiration": {
+    "isExpired": false,
+    "scheduledDate": "2025-05-05 00:00:00"
+  },
+  "taxRegime": "MEI"
+}

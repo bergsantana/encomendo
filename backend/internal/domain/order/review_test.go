@@ -37,7 +37,7 @@ func TestChange_HigherTotalKeepsTheConfirmedDeposit(t *testing.T) {
 	if o.BalanceDue().Cents() != 150_000 {
 		t.Errorf("balance = %v, want R$ 1.500,00", o.BalanceDue())
 	}
-	if err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-02"), day1); err != nil {
+	if _, err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-02"), day1); err != nil {
 		t.Errorf("advance after the change: %v", err)
 	}
 	again, err := pay(t, o, order.PaymentDeposit, 10_000, "2026-12-03")
@@ -138,7 +138,7 @@ func TestVoidedDeposit_OwnerCanReleaseOrClientCanPayAgain(t *testing.T) {
 		if got, _ := o.ReleaseDate(); got != date(t, "2026-12-04") {
 			t.Errorf("release date = %s, want the release day", got)
 		}
-		if err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
+		if _, err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
 			t.Errorf("advance: %v", err)
 		}
 	})
@@ -217,7 +217,7 @@ func TestMoves_RefuseAZeroTodayOrPrincipal(t *testing.T) {
 	if err := o.Release(by, zero, day1); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("release without today: err = %v", err)
 	}
-	if err := o.Advance("awaiting_deposit", nil, by, zero, day1); !isBug(err) {
+	if _, err := o.Advance("awaiting_deposit", nil, by, zero, day1); !isBug(err) {
 		t.Errorf("advance without today: err = %v", err)
 	}
 	if err := o.MoveItem(o.Items()[0].ID(), order.ItemSentToSupplier, nil, zero, day1, by); !isBug(err) {

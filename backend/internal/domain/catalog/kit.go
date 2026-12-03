@@ -43,6 +43,8 @@ type ItemFacts struct {
 	Archived       bool
 	// Cost is the item's cost, owner only; nil when none is recorded.
 	Cost *shared.Money
+	// AsksDeposit is the item's "Pede sinal" (ADR 0039 section 9).
+	AsksDeposit bool
 }
 
 // ItemLookup holds the facts of every item a kit refers to, members and
@@ -636,6 +638,35 @@ func daysOf(lines []line, lookup ItemLookup, assembly, margin int) (KitDays, err
 		return KitDays{}, err
 	}
 	return KitDays{SlowestItem: slowest, Assembly: assembly, SafetyMargin: margin, Total: total}, nil
+}
+
+// AsksDeposit reports whether the kit asks for a sinal: a kit has no switch
+// of its own and asks when any of its items does (ADR 0039, choice B), since
+// it holds the items whose cost the sinal protects. It returns
+// ErrItemMissing when the lookup lacks an item.
+func (k *Kit) AsksDeposit(lookup ItemLookup) (bool, error) { return anyAsks(k.lines(), lookup) }
+
+// AsksDepositWithSwaps is AsksDeposit over the items the kit holds after
+// swaps: a swapped-in item that asks makes the kit ask. Errors are those of
+// PriceWithSwaps.
+func (k *Kit) AsksDepositWithSwaps(lookup ItemLookup, swaps []Swap) (bool, error) {
+	lines, _, _, err := k.swapped(lookup, swaps)
+	if err != nil {
+		return false, err
+	}
+	return anyAsks(lines, lookup)
+}
+
+func anyAsks(lines []line, lookup ItemLookup) (bool, error) {
+	asks := false
+	for _, l := range lines {
+		f, err := lookup.facts(l.item)
+		if err != nil {
+			return false, err
+		}
+		asks = asks || f.AsksDeposit
+	}
+	return asks, nil
 }
 
 // Cost returns what the kit costs the store: the sum of each item's cost ×

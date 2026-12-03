@@ -13,6 +13,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -207,6 +208,11 @@ func Error(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) 
 func StoreError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	p := problemFor(err)
 	p.References, p.Guard = nil, ""
+	if p.Code == CodeProviderRefused || p.Code == CodeProviderKeyRejected {
+		// Asaas's own reasons, and the state of the store's account, are the
+		// owner's: the client reads only that the payment could not open.
+		p = Problem{Status: http.StatusServiceUnavailable, Code: CodeProviderUnavailable, Title: appcharge.MsgPaymentUnavailable}
+	}
 	writeError(w, r, log, p, err)
 }
 
@@ -235,7 +241,7 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Prob
 	switch p.Code {
 	case CodeUnauthenticated, CodeInvalidCredentials:
 		w.Header().Set("WWW-Authenticate", "Bearer")
-	case CodeNotReady:
+	case CodeNotReady, CodeProviderUnavailable:
 		setRetryAfter(w, RetryAfterUnavailable)
 	case CodeRateLimited:
 		// Every 429 carries Retry-After, at least 1 (ADR 0013).
@@ -248,20 +254,36 @@ func writeError(w http.ResponseWriter, r *http.Request, log *slog.Logger, p Prob
 // trackingPrefix starts the paths that carry a tracking token.
 const trackingPrefix = "/api/v1/store/track/"
 
+// webhookPrefix starts the paths that carry a store's Asaas webhook
+// reference (ADR 0039).
+const webhookPrefix = "/api/v1/webhooks/asaas/"
+
 // instanceOf is the problem's instance: the request path, except on the
-// tracking routes, where the path holds the order's secret token and the
-// instance names the route instead, so no error report that records
-// problem bodies ever stores a token (ADR 0033).
+// tracking routes, where the path holds the order's secret token, and on
+// the Asaas webhook, where it holds the store's account reference: there
+// the instance names the route instead, so no error report that records
+// problem bodies ever stores a token or a reference (ADRs 0033 and 0039).
 func instanceOf(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, webhookPrefix) {
+		return webhookPrefix + "{accountRef}"
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, trackingPrefix)
 	if !ok {
 		return r.URL.Path
 	}
-	if strings.HasSuffix(rest, "/claim") {
-		return trackingPrefix + "{token}/claim"
+	// Only the route's own tail is kept, so the token and anything else in
+	// the path never reach an error report.
+	for _, tail := range trackingTails {
+		if strings.HasSuffix(rest, "/"+tail) {
+			return trackingPrefix + "{token}/" + tail
+		}
 	}
 	return trackingPrefix + "{token}"
 }
+
+// trackingTails are the operations under a tracking token, longest first:
+// the claim and the online payment's (ADR 0039).
+var trackingTails = []string{"payment/check", "payment/card", "payment/pix", "payment", "claim"}
 
 // RateLimited answers 429 rate_limited after a limit refused the request.
 // Retry-After is wait in whole seconds, rounded up and at least 1, because
@@ -318,6 +340,11 @@ func logProblem(ctx context.Context, log *slog.Logger, p Problem, err error) {
 // (ADR 0013). A cancellation the client did not cause is the server's own
 // doing: a 500.
 func problemFor(err error) Problem {
+	if !errors.Is(err, context.Canceled) {
+		if p, ok := chargeProblemFor(err); ok {
+			return p
+		}
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
 		return Problem{Status: http.StatusInternalServerError, Code: CodeInternal, Title: "Erro interno"}

@@ -68,7 +68,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 	}
 	h.facts = fake.NewStore(apporder.StoreFacts{
 		Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
-		DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
+		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	svc, err := apporder.NewService(apporder.Deps{
 		Stock: h.stock, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
@@ -320,6 +320,24 @@ func TestCreate_SendToCustomerMovesOnAndStoresNoLink(t *testing.T) {
 	}
 	if got := h.events.Names(); !slices.Equal(got, []string{"order.created", "order.advanced"}) {
 		t.Errorf("events = %v", got)
+	}
+}
+
+func TestCreate_SendToCustomerWithNoSinalIsReleasedBySystem(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	zero := 0
+	v := h.create(h.admin(t), t, func(in *apporder.CreateInput) {
+		in.SendToCustomer, in.Terms.DepositPercent = true, &zero
+	})
+	// ADR 0039 section 9: nothing is awaited, so the system releases it and
+	// moves it on in the same write.
+	if v.Order.Status.Key != "purchasing" {
+		t.Fatalf("status %s, want purchasing", v.Order.Status.Key)
+	}
+	want := []string{"order.created", "order.advanced", "order.released_no_deposit", "order.advanced"}
+	if got := h.events.Names(); !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
 	}
 }
 
@@ -582,6 +600,37 @@ func TestSendTrackingLink_RotatesTheTokenAndStoresNoLink(t *testing.T) {
 		t.Errorf("link %q, stored %+v", got.WhatsAppURL, msgs)
 	}
 	if _, err := h.svc.SendTrackingLink(h.viewer(t), created.Order.ID); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("viewer: err = %v", err)
+	}
+}
+
+// "Enviar pelo WhatsApp" of a Cobrança: a new link, and the message of the
+// Cobrança with that link, stored as the tracking message is (no token).
+func TestSendChargeLink_AsksForTheCobrancaAndStoresNoLink(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	created := h.create(h.staff(t), t, nil)
+	before, _ := h.repo.Stored(h.store, created.Order.ID)
+	ask := apporder.ChargeAsk{Kind: order.PaymentDeposit, Amount: brl(t, 50_000)}
+	got, err := h.svc.SendChargeLink(h.staff(t), created.Order.ID, ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := h.repo.Stored(h.store, created.Order.ID)
+	if after.Tracking == before.Tracking {
+		t.Error("the link did not change")
+	}
+	token := got.TrackingURL[strings.LastIndex(got.TrackingURL, "/")+1:]
+	msgs := h.repo.Messages()
+	if len(msgs) != 1 || !strings.Contains(got.WhatsAppURL, token) || strings.Contains(msgs[0].Text+msgs[0].URL, token) {
+		t.Fatalf("link %q, stored %+v", got.WhatsAppURL, msgs)
+	}
+	for _, want := range []string{"Você pode pagar o sinal do pedido " + created.Order.Number + ", R$ 500,00, por Pix ou cartão neste link: " + "[link de acompanhamento]"} {
+		if !strings.Contains(msgs[0].Text, want) {
+			t.Errorf("stored text %q misses %q", msgs[0].Text, want)
+		}
+	}
+	if _, err := h.svc.SendChargeLink(h.viewer(t), created.Order.ID, ask); !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("viewer: err = %v", err)
 	}
 }

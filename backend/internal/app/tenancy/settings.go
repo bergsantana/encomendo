@@ -33,7 +33,9 @@ func (s *Service) Settings(ctx context.Context) (SettingsView, error) {
 
 // UpdateSettings replaces the editable settings (owner only:
 // settings:write). An empty in.Settings.TimeZone keeps the stored zone, so
-// an older client that does not send it never moves the store's clock. It
+// an older client that does not send it never moves the store's clock; a
+// nil in.AsksDeposit keeps "Pedir sinal" the same way (ADR 0039: the switch
+// is settings:write, like the percent). It
 // returns a ValidationError for a value out of range and
 // shared.ErrVersionConflict when in.Version is not the stored version.
 func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (SettingsView, error) {
@@ -63,6 +65,10 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (S
 		}
 		if in.KeepWeeklyCapacity {
 			next.WeeklyCapacity = st.Editable().WeeklyCapacity
+		}
+		next.AsksDeposit = st.Editable().AsksDeposit
+		if in.AsksDeposit != nil {
+			next.AsksDeposit = *in.AsksDeposit
 		}
 		if err := st.Change(next, in.Version); err != nil {
 			return err

@@ -27,6 +27,15 @@ type ChangeResult struct {
 	OldPromise, NewPromise shared.CivilDate
 	RefundDue              shared.Money
 	Added, Removed         []shared.OrderItemID
+	// DueChanged says the change moved what is still to pay: the deposit
+	// owed or the balance due. Open charges ask for the old amount, so the
+	// app publishes AmountDueChanged and the worker cancels them (ADR 0039
+	// section 6).
+	DueChanged bool
+	// ReleasedBySystem says the change left an order waiting for its sinal
+	// with none due, so the system released it and moved it on (ADR 0039
+	// section 9).
+	ReleasedBySystem bool
 }
 
 // Change replaces the order's lines and terms, then reprices and redates
@@ -85,6 +94,12 @@ func (o *Order) Change(s ChangeSpec) (ChangeResult, error) {
 		Kind: HistoryChanged, By: s.By.UserID(), At: s.Now, CustomerApproved: s.CustomerApproved,
 		OldDate: before.promise, NewDate: o.promise, Amount: res.NewTotal,
 	})
+	// An order still waiting whose sinal an owner or admin set to 0% has
+	// nothing left to wait for (ADR 0039 section 9).
+	res.ReleasedBySystem = o.releaseIfNothingDue(s.Today, s.Now)
+	if res.ReleasedBySystem {
+		res.NewPromise = o.promise
+	}
 	return res, nil
 }
 
@@ -119,9 +134,11 @@ func (o *Order) repromise(today shared.CivilDate) {
 }
 
 type beforeChange struct {
-	items   map[shared.OrderItemID]Item
-	total   shared.Money
-	promise shared.CivilDate
+	items       map[shared.OrderItemID]Item
+	total       shared.Money
+	promise     shared.CivilDate
+	depositOwed shared.Money
+	balanceDue  shared.Money
 }
 
 func (o *Order) snapshotForChange() beforeChange {
@@ -129,13 +146,17 @@ func (o *Order) snapshotForChange() beforeChange {
 	for _, i := range o.Items() {
 		items[i.id] = i
 	}
-	return beforeChange{items: items, total: o.total(), promise: o.promise}
+	return beforeChange{
+		items: items, total: o.total(), promise: o.promise,
+		depositOwed: o.DepositOwed(), balanceDue: o.BalanceDue(),
+	}
 }
 
 func (o *Order) changeResult(b beforeChange, paid bool) ChangeResult {
 	res := ChangeResult{
 		Paid: paid, OldTotal: b.total, NewTotal: o.total(),
 		OldPromise: b.promise, NewPromise: o.promise, RefundDue: o.RefundDue(),
+		DueChanged: b.depositOwed != o.DepositOwed() || b.balanceDue != o.BalanceDue(),
 	}
 	now := map[shared.OrderItemID]bool{}
 	for _, i := range o.Items() {

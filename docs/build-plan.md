@@ -29,7 +29,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
 | 8 | Hardening | 7 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
-|   | **All milestones** | **115** | **133** | **about 86%** (86.5%) |
+| 10 | Online payments | 11 | 12 | Built and checked on the real stack against the fake Asaas at desktop and phone size (`docs/plans/m10-online-payments.md`, ADR 0039), behind `ASAAS_ENABLED`; only the sandbox step (10.12) remains, waiting for the user's Asaas sandbox key |
+|   | **All milestones** | **126** | **145** | **about 87%** (86.9%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -355,6 +356,33 @@ Plan: `docs/plans/m8-hardening.md` (steps 8.1–8.25), code design `docs/plans/m
 
 **Also in M8, ticking earlier boxes:** step 8.24 walks M3.5 to M8 through the Android shell on the user's phone, and step 8.17 opens `feat/m7-deploy-ci` for the user's approval.
 
+## Milestone 10 — Online payments
+
+Goal: each store opens its own Asaas account from Encomendo; the client pays the sinal (or the whole order, when no sinal is due) by Pix on the store page or by card on Asaas's page in up to 12x; staff send a charge for any amount due by WhatsApp; the payment is recorded on the order by the system; Encomendo keeps 1% of each payment (Taxa do Encomendo); and the owner may stop asking for a sinal, for the store or per item.
+
+Plan: `docs/plans/m10-online-payments.md` (steps 10.0–10.12). Decisions: ADR 0039 (reverses ADR 0023's "no provider"; amends ADR 0030, 0033 and 0037). Needs, from the user: Encomendo's Asaas account with subaccounts and split, a sandbox key, legal review, an accountant for the fee's NFS-e, the privacy notice.
+
+### Backend
+
+- [x] Optional sinal: "Pedir sinal" (store) and "Pede sinal" (item), all or nothing, an order with no sinal released by the system at awaiting_deposit (step 10.2)
+- [x] `charge` context: account, charge, Taxa do Encomendo, card cost; `order.Payment` linked to its charge, with a card cost part and no hand void (step 10.3)
+- [x] Asaas adapter (hand-written, recorded contract tests) and `adapter/secretbox` for the account key (step 10.4)
+- [x] Use cases: open and refresh the account, installment cost, anticipation, quote, pay sinal or order, staff charges, cancel, refund, monthly fees (step 10.5)
+- [x] Webhook with an inbox, worker read-back and recording as the system, cancelling charges when the amount due changes, "A devolver" and "Contestada" (step 10.6)
+- [x] Migration with RLS for `payment_accounts`, `charges`, `charge_events`, the new columns and the webhook lookup function (step 10.1)
+- [x] Endpoints and `openapi.yaml`; store page answers carry no fee, account data or CPF (step 10.7)
+
+### Web: admin and store app, desktop and phone
+
+- [x] Configurações › Pagamento, "Pedir sinal", "Pede sinal" in Catálogo, Cobranças on the order, Hoje's needs (step 10.8)
+- [x] Store page: "Pagar com Pix", "Pagar com cartão", "Pagar o pedido agora", "Sem sinal", installments in the price display, tracking and Minhas encomendas (step 10.9)
+- [x] Audit lines, reports with the card cost apart, the owner's Taxa do Encomendo report (step 10.10)
+
+### Tests and delivery
+
+- [x] The whole flow on the real stack against the dev fake Asaas at desktop and phone size (`web/e2e/payments.spec.ts`, `phone-payments.spec.ts`): account, Pix, card in 3x with the client paying, the store-pays price line, a staff Cobrança, partial and full refunds, an order changed after a charge and a late payment "A devolver", orders with no sinal; the switch off is covered by the router tests (step 10.11)
+- [ ] The sandbox checks and the same flow against the Asaas sandbox, with the user's key (step 10.12)
+
 ---
 
 ## Cross-cutting tracks
@@ -387,7 +415,7 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 
 | Question | Answer |
 | --- | --- |
-| Payments: record manually first, or PIX from milestone 4? | Recorded by hand; no PIX in v1 |
+| Payments: record manually first, or PIX from milestone 4? | Recorded by hand; no PIX in v1. Revisited on 2026-12-02: online payments through Asaas in milestone 10 (ADR 0039) |
 | Store page SEO: is a Vite SPA enough? | Vite SPA, with the store's title, description and Open Graph tags set by the server |
 | Custom domains per tenant in v1? | No; `{slug}.encomendo.com.br` only |
 | Status workflows: presets only, or can stores rename or build their own? Confirm the preset wording with real shops. | Presets only; the wording is still to be checked with real shops |
@@ -435,3 +463,4 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-27 | The user's decision: the Android management app becomes a Capacitor shell that opens the hosted web admin (`web/apps/android`, app id `br.com.encomendo.app`, private signed APKs first, then the Play Store); the native `mobile/` app is frozen; rule 6 now means every admin screen works at desktop and phone sizes; offline use is dropped for v1; milestone 3.5 builds it | ADR 0029 |
 | 2026-11-27 | Milestone 4 order model: staff create orders in the admin; kit lines; staff-only `order_item_sourcing`; promise vs forecast dates in a per-store time zone (the user's choice); items moved by hand until M5 and stock items at lead time until M6 (the user's choice); payments by hand with voids; a new tracking link on every send (the user's choice); `Idempotency-Key` in Postgres in the write's transaction; the user's choices on roles (`order:manage`, `order:override`, `customer:write`), extras (Frete, Desconto, Sinal per order) and changes to paid orders (seller-confirmed approval, before Montagem, "Valor a devolver") | ADR 0030 |
 | 2026-11-28 | Milestone 5: online only; Compras is the only path for bought items; pending purchases are read from the order context, so orders never call purchasing; supplier orders numbered C-0001 with a summed message and no client data; defects re-bought; price paid owner-only | ADR 0031 |
+| 2026-12-02 | Milestone 10 online payments: Asaas standard subaccounts created by Encomendo; Pix inside Encomendo and cards on Asaas's page up to 12x, the owner choosing who pays the installment cost; staff charges by WhatsApp; payments recorded by the system after a read-back; the 1% Taxa do Encomendo as a fixed split, owner only; the manual PIX key hidden once approved; CPF passed through, never stored; the optional sinal (store and item switches, all or nothing, released by the system when none is due); owner-only account settings | ADR 0039 |
