@@ -390,6 +390,40 @@ describe('the summary', () => {
     expect(wrapper.findAll('[aria-labelledby=received-title] tr').map(line)).toEqual(['Sinal R$ 8.000,00', 'Saldo R$ 4.345,00', 'boleto R$ 10,00'])
   })
 
+  it('splits "Pix (Asaas)" and "Cartão (Asaas)" from the forms recorded by hand, in the order the server sent, with "Acréscimo do cartão" in no total', async () => {
+    serve((url) => ({
+      ...november,
+      from: url.searchParams.get('from') ?? '',
+      received: {
+        ...november.received,
+        byMethod: [
+          { key: 'pix', online: false, total: brl(900000) },
+          { key: 'cartao_credito', online: false, total: brl(150000) },
+          { key: 'pix', online: true, total: brl(120000) },
+          { key: 'cartao_credito', online: true, total: brl(70000) },
+        ],
+        cardSurcharge: brl(1560),
+      },
+    }))
+
+    const { wrapper } = await openFinanceiro()
+
+    const methods = wrapper.findAll('[aria-labelledby=received-title] table')[1]?.findAll('tr').map(line)
+    expect(methods).toEqual(['Pix R$ 9.000,00', 'Cartão de crédito R$ 1.500,00', 'Pix (Asaas) R$ 1.200,00', 'Cartão (Asaas) R$ 700,00'])
+    const received = plain(wrapper.get('[aria-labelledby=received-title]').text())
+    expect(received).toContain('Acréscimo do cartão R$ 15,60')
+    // The server's total is shown as it is: the surcharge is in no total and the screen adds nothing.
+    expect(received).toContain('R$ 12.345,00')
+  })
+
+  it('shows no "Acréscimo do cartão" when clients paid none', async () => {
+    serve()
+
+    const { wrapper } = await openFinanceiro()
+
+    expect(wrapper.get('[aria-labelledby=received-title]').text()).not.toContain('Acréscimo do cartão')
+  })
+
   it('shows "A receber" with the server total and the number of orders', async () => {
     serve()
 
