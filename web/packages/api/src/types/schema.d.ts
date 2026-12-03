@@ -6928,7 +6928,7 @@ export interface components {
             refunded: components["schemas"]["Money"];
             /** @description The most `amountCents` of a refund may be now, towards the order: "Até R$ {máximo}". Zero while the payment holds no money (pending, cancelled, refunded or contested). */
             refundable: components["schemas"]["Money"];
-            /** @description True for a card in installments, which goes back whole ("Cartão parcelado: só devolução total."). */
+            /** @description True for a card in installments ("Cartão parcelado: só devolução total.") and for a payment "A devolver": it goes back whole. */
             refundWholeOnly: boolean;
             /** @description The order's payment this attempt produced, once paid. */
             paymentId: components["schemas"]["Uuid"] | null;
@@ -7638,8 +7638,9 @@ export interface components {
          *     - `account_not_approved`: the call needs an approved account.
          *     - `anticipation_unavailable`: the account does not answer for
          *       automatic anticipation.
-         *     - `provider_key_rejected`: Asaas no longer accepts the account's key;
-         *       only support can fix it.
+         *     - `provider_key_rejected`: Asaas no longer accepts the account's key.
+         *       The worker reads the account again every day, so a key Asaas accepts
+         *       again brings it back; a key Asaas disabled needs support.
          *     - `online_payment_off`: the order takes no online payment now (it was
          *       cancelled or handed over).
          *     - `nothing_to_charge`: the order owes nothing of that kind.

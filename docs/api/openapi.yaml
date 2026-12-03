@@ -7123,8 +7123,9 @@ components:
         - `account_not_approved`: the call needs an approved account.
         - `anticipation_unavailable`: the account does not answer for
           automatic anticipation.
-        - `provider_key_rejected`: Asaas no longer accepts the account's key;
-          only support can fix it.
+        - `provider_key_rejected`: Asaas no longer accepts the account's key.
+          The worker reads the account again every day, so a key Asaas accepts
+          again brings it back; a key Asaas disabled needs support.
         - `online_payment_off`: the order takes no online payment now (it was
           cancelled or handed over).
         - `nothing_to_charge`: the order owes nothing of that kind.
