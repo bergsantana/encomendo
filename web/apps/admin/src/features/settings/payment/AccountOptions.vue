@@ -1,0 +1,144 @@
+<script setup lang="ts">
+/**
+ * AccountOptions are the two settings of an approved account, each saved at
+ * once: "Juros do parcelamento" (who pays the card installment cost) and
+ * "Antecipação automática do cartão". When the account's own card rates can't
+ * be read, a note says the installments use Asaas's standard table. When
+ * Asaas doesn't answer for anticipation, the switch gives way to "Antecipação
+ * automática: indisponível no momento." The words come from the design
+ * document; the rates and the cost are the API's.
+ */
+import type { InstallmentCost, PaymentAccount } from '@encomendo/api'
+import { useId } from 'vue'
+
+const props = defineProps<{
+  account: PaymentAccount
+  busy: boolean
+}>()
+
+const emit = defineEmits<{
+  installmentCost: [cost: InstallmentCost]
+  anticipation: [enabled: boolean]
+}>()
+
+const costName = useId()
+const costHint = useId()
+const anticipationHint = useId()
+
+function toggled(event: Event): void {
+  const box = event.target
+  if (!(box instanceof HTMLInputElement)) return
+  const next = box.checked
+  // The box moves only when the saved account says so; a refused change leaves it as it was.
+  box.checked = props.account.anticipation
+  emit('anticipation', next)
+}
+</script>
+
+<template>
+  <div class="options">
+    <fieldset>
+      <legend>Juros do parcelamento</legend>
+      <label class="enc-check">
+        <input
+          type="radio"
+          :name="costName"
+          value="store"
+          :checked="account.installmentCost === 'store'"
+          :disabled="busy"
+          :aria-describedby="costHint"
+          @change="emit('installmentCost', 'store')"
+        >
+        A loja paga (parcelado sem juros)
+      </label>
+      <label class="enc-check">
+        <input
+          type="radio"
+          :name="costName"
+          value="client"
+          :checked="account.installmentCost === 'client'"
+          :disabled="busy"
+          :aria-describedby="costHint"
+          @change="emit('installmentCost', 'client')"
+        >
+        O cliente paga (o valor da parcela aumenta)
+      </label>
+      <p
+        :id="costHint"
+        class="hint"
+      >
+        Vale para o cartão em até 12x. Pix e cartão à vista não têm acréscimo.
+      </p>
+      <p
+        v-if="!account.ownRates"
+        class="hint"
+      >
+        As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui.
+      </p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Antecipação automática do cartão</legend>
+      <p
+        v-if="!account.anticipationAvailable"
+        class="hint"
+      >
+        Antecipação automática: indisponível no momento.
+      </p>
+      <label
+        v-else
+        class="enc-check"
+      >
+        <input
+          type="checkbox"
+          role="switch"
+          :checked="account.anticipation"
+          :aria-disabled="busy"
+          :disabled="busy"
+          :aria-describedby="anticipationHint"
+          @change="toggled"
+        >
+        Antecipar o cartão automaticamente
+      </label>
+      <p
+        :id="anticipationHint"
+        class="hint"
+      >
+        Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão, com o custo informado pelo Asaas.
+      </p>
+    </fieldset>
+  </div>
+</template>
+
+<style scoped>
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  max-width: 560px;
+}
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--enc-space-3) var(--enc-space-4) var(--enc-space-4);
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+}
+legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.hint {
+  margin: 0;
+  color: var(--enc-ink-secondary);
+}
+
+@media (max-width: 640px) {
+  .options {
+    max-width: none;
+  }
+}
+</style>

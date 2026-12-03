@@ -308,6 +308,7 @@ describe('the store defaults', () => {
       productionEnabled: false,
       weeklyCapacity: null,
       purchaseBeforeDeposit: true,
+      asksDeposit: true,
       depositPercent: 30,
       assemblyDays: 4,
       safetyMarginDays: 1,
@@ -431,6 +432,70 @@ describe('loading the screen', () => {
     open()
     await waitFor(() => expect(wrapper.text()).toContain('Lista de status'))
     expect(wrapper.text()).not.toContain('Carregando as configurações…')
+  })
+})
+
+describe('Pedir sinal', () => {
+  it('is on by default, above "Sinal (%)", with its hint', async () => {
+    const { wrapper } = await openSettings()
+
+    const labels = wrapper.findAll('fieldset')[0]?.findAll('label').map((label) => label.text()) ?? []
+    expect(labels.slice(0, 2)).toEqual(['Pedir sinal', 'Sinal (%)'])
+    expect((field(wrapper, 'Pedir sinal').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.text()).toContain('Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito.')
+  })
+
+  it('asks "Desligar o sinal?" before turning it off, and "Voltar" leaves it on', async () => {
+    const { wrapper } = await openSettings()
+
+    await field(wrapper, 'Pedir sinal').setValue(false)
+
+    const dialog = wrapper.get('[role=dialog]')
+    expect(dialog.get('h2').text()).toBe('Desligar o sinal?')
+    expect(dialog.text()).toContain('Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.')
+    await button(dialog, 'Voltar').trigger('click')
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect((field(wrapper, 'Pedir sinal').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.text()).toContain('Sinal (%)')
+  })
+
+  it('hides "Sinal (%)" once it is off, and the save sends asksDeposit false', async () => {
+    let body: Record<string, unknown> = {}
+    server.use(
+      http.put('*/api/v1/admin/settings', async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(settingsUsing(encomendaMontagem, { version: 8, asksDeposit: false }))
+      }),
+    )
+    const { wrapper } = await openSettings()
+
+    await field(wrapper, 'Pedir sinal').setValue(false)
+    await button(wrapper.get('[role=dialog]'), 'Desligar').trigger('click')
+
+    expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Sinal (%)')
+    await button(wrapper, 'Salvar').trigger('submit')
+    await flushPromises()
+    expect(body.asksDeposit).toBe(false)
+    expect(wrapper.get('[role=status]').text()).toBe('Configurações salvas.')
+  })
+
+  it('shows it off when the store turned it off, with no "Sinal (%)"', async () => {
+    serve(settingsUsing(encomendaMontagem, { asksDeposit: false }))
+
+    const { wrapper } = await openSettings()
+
+    expect((field(wrapper, 'Pedir sinal').element as HTMLInputElement).checked).toBe(false)
+    expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Sinal (%)')
+  })
+
+  it('turns it back on at once, without a question', async () => {
+    serve(settingsUsing(encomendaMontagem, { asksDeposit: false }))
+    const { wrapper } = await openSettings()
+
+    await field(wrapper, 'Pedir sinal').setValue(true)
+
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Sinal (%)')
   })
 })
 

@@ -61,6 +61,7 @@ export function settingsUsing(workflow: StatusWorkflow, overrides: Partial<Tenan
     stockEnabled: false,
     productionEnabled: false,
     purchaseBeforeDeposit: false,
+    asksDeposit: true,
     depositPercent: 50,
     assemblyDays: 3,
     safetyMarginDays: 2,

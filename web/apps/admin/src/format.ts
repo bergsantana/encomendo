@@ -25,6 +25,15 @@ export function formatLongDay(day: string): string {
   return new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
 }
 
+/**
+ * formatMonth shows the month of a calendar day from the API as "dezembro de
+ * 2026", for the rows of "Taxa do Encomendo › Ver por mês". Like
+ * `formatCivilDate` it never moves the day by the viewer's zone.
+ */
+export function formatMonth(day: string): string {
+  return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`))
+}
+
 /** formatMoney shows integer cents as currency, such as "R$ 129,90". The amount is never turned into a float for arithmetic. */
 export function formatMoney(cents: number, currency: string): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(cents / 100)
