@@ -14,7 +14,13 @@
 //     every 15 minutes the read-back of lost webhooks and the expiry of
 //     staff Cobranças, and once a day each account's refresh and the
 //     read-back of the payments a refund or a chargeback may still change.
-//     With it off none of these run.
+//     With it off none of these run;
+//   - with MELHOR_ENVIO_ENABLED on (ADR 0038), on a loop of its own: every
+//     OUTBOX_INTERVAL the tracking events the webhook stored are confirmed
+//     with Melhor Envio and applied, every 6 hours the open labels are
+//     polled, and once a day the connections about to expire are renewed.
+//     The relay's hand-over of an order the carrier posted
+//     (shipping.shipment_posted) runs whatever the switch says.
 package main
 
 import (
@@ -95,7 +101,7 @@ func run() error {
 		return err
 	}
 	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String(),
-		"asaas", cfg.Payments.Enabled)
+		"asaas", cfg.Payments.Enabled, "melhor_envio", cfg.Shipping.Enabled)
 	return w.loop(ctx, cfg.Interval, cfg.OutboxInterval)
 }
 
@@ -135,6 +141,13 @@ func buildWorker(d workerDeps) (worker, error) {
 		}
 		charges = svc
 		w.payments = &paymentJobs{stores: stores, inbox: inbox, charges: svc, clock: ports.clock, log: d.log}
+	}
+	if d.cfg.Shipping.Enabled {
+		svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
+		if err != nil {
+			return worker{}, err
+		}
+		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
 	}
 	relays, err := relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, handlers(notices, orders, charges))
 	if err != nil {
@@ -243,6 +256,8 @@ type worker struct {
 	purgers map[string]purger
 	// payments is the Asaas side; nil while ASAAS_ENABLED is off.
 	payments *paymentJobs
+	// shipping is the Melhor Envio side; nil while MELHOR_ENVIO_ENABLED is off.
+	shipping *shippingJobs
 	clock    interface{ Now() time.Time }
 	log      *slog.Logger
 }
@@ -256,6 +271,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	g.Go(func() error { return w.storesLoop(ctx, daily, relayEvery) })
 	if w.payments != nil {
 		g.Go(func() error { return w.payments.loop(ctx, relayEvery) })
+	}
+	if w.shipping != nil {
+		g.Go(func() error { return w.shipping.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

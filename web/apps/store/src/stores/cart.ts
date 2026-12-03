@@ -10,11 +10,12 @@ import {
   type StoreQuote,
 } from '@encomendo/api'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 import { api, callOptions, clientSession } from '../api'
 import { storeErrorMessage, waitFor } from '../errors'
 import { createTabStorage, type TabStorage } from '../storage'
+import { optionGoneWords, useShippingStore } from './shipping'
 
 /** quoteDelayMs is how long the cart waits after a change before it asks for a new quote. */
 export const quoteDelayMs = 300
@@ -40,6 +41,8 @@ export interface Confirmation {
   signedIn: boolean
   /** name is the contact name typed on Finalizar, to prefill "Nome de quem paga". Never the CPF: that is never kept. */
   name?: string
+  /** handover is how the order was to be received; absent in a confirmation kept before the frete existed. */
+  handover?: Handover
 }
 
 /** PlaceInput is what the Finalizar form adds to the cart: who the client is and where to deliver. */
@@ -84,6 +87,7 @@ const somethingChanged = 'Algo mudou no seu pedido. Confira o resumo e envie de 
  * sessionStorage per store, never in localStorage (docs/plans/m7-code-design.md, 6.3).
  */
 export const useCartStore = defineStore('cart', () => {
+  const shipping = useShippingStore()
   const entries = ref<CartEntry[]>([])
   const handover = ref<Handover>('pickup')
   const quote = shallowRef<StoreQuote | null>(null)
@@ -107,6 +111,8 @@ export const useCartStore = defineStore('cart', () => {
   let attemptBody = ''
 
   const lines = computed<LineRequest[]>(() => entries.value.map((entry) => entry.line))
+  /** shippingPick is the frete option the client chose, sent so the quote's total carries it; only a delivery has one. */
+  const shippingPick = computed(() => (handover.value === 'delivery' ? shipping.pick : null))
   const empty = computed(() => entries.value.length === 0)
   const unavailableNames = computed(() => unavailable.value.flatMap((index) => entries.value[index]?.name ?? []))
   /** count is how many items the cart holds, as the bar says it. */
@@ -161,8 +167,9 @@ export const useCartStore = defineStore('cart', () => {
     quoting.value = true
     quoteError.value = null
     try {
-      const next = await quoteStoreOrder(api, { lines: lines.value, handover: handover.value }, callOptions())
+      const next = await quoteStoreOrder(api, { lines: lines.value, handover: handover.value, ...(shippingPick.value === null ? {} : { shipping: shippingPick.value }) }, callOptions())
       if (mine !== generation) return
+      if (next.shippingGone === true) shipping.dropChoice(optionGoneWords)
       if (reopened && seen !== null && (seen.totalCents !== next.total.cents || seen.readyBy !== next.readyBy)) changed.value = true
       seen = { totalCents: next.total.cents, readyBy: next.readyBy }
       quote.value = next
@@ -266,6 +273,14 @@ export const useCartStore = defineStore('cart', () => {
     touch()
   }
 
+  // A new choice, or none, changes the total: the quote follows it.
+  watch(
+    () => JSON.stringify(shippingPick.value),
+    () => {
+      if (entries.value.length > 0) touch()
+    },
+  )
+
   /** setHandover changes "Retirar na loja" or "Entrega"; the quote follows because a delivery says the frete is to agree. */
   function setHandover(next: Handover): void {
     if (handover.value === next) return
@@ -324,6 +339,8 @@ export const useCartStore = defineStore('cart', () => {
       handover: handover.value,
       contact: input.contact,
       expected: { totalCents: current.total.cents, readyBy: current.readyBy },
+      // The option's id, never a price: the server prices the frete again (ADR 0038). It must be for the CEP the address names.
+      ...(shippingPick.value === null || input.address?.cep !== shippingPick.value.cep ? {} : { shippingOptionId: shippingPick.value.optionId }),
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.website === undefined || input.website === '' ? {} : { website: input.website }),
     }
@@ -347,10 +364,16 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   function confirmationOf(placed: StorePlacedOrder, email: string, name: string): Confirmation {
-    return { placed, email, signedIn: clientSession.current() !== null, name }
+    return { placed, email, signedIn: clientSession.current() !== null, name, handover: handover.value }
+  }
+
+  /** refreshShippingOptions asks the options again after the server refused a frete: the list on screen may carry old prices. */
+  function refreshShippingOptions(hadChoice: boolean): void {
+    if (hadChoice) void shipping.calculate('cart', lines.value)
   }
 
   function refuse(failure: ApiError): void {
+    const hadPick = shippingPick.value !== null
     if (failure.code === 'store_quote_changed') {
       forgetAttempt()
       if (failure.quote !== undefined) {
@@ -360,6 +383,13 @@ export const useCartStore = defineStore('cart', () => {
       }
       changed.value = true
       placeError.value = somethingChanged
+      if (failure.quote?.shippingGone === true) shipping.dropChoice(optionGoneWords)
+      refreshShippingOptions(hadPick)
+    } else if (failure.code === 'shipping_option_gone') {
+      forgetAttempt()
+      shipping.dropChoice(optionGoneWords)
+      placeError.value = optionGoneWords
+      refreshShippingOptions(hadPick)
     } else if (failure.code === 'not_on_store') {
       unavailable.value = lineIndexes(failure)
       placeError.value = somethingChanged

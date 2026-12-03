@@ -11,6 +11,7 @@ import { todayHandler } from '../../testing/today'
 import { problem } from '../catalogo/testkit'
 import { acabamento, corte } from '../producao/testkit'
 import { waitFor } from '../../testing/waits'
+import { shippingHandler } from './shipping/testkit'
 
 const server = setupServer()
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -35,6 +36,7 @@ function serve(overrides: Partial<ReturnType<typeof settingsUsing>> = {}, ...ext
   server.use(
     http.post('*/auth/refresh', () => HttpResponse.json(authSession({ role: 'owner', permissions: ownerPermissions }))),
     todayHandler(),
+    shippingHandler(),
     ...extra,
     http.get('*/api/v1/admin/settings', () => HttpResponse.json(current)),
     http.get('*/api/v1/admin/status-workflows', () => HttpResponse.json({ items: workflows })),

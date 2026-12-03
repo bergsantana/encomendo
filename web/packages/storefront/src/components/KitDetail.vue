@@ -8,7 +8,8 @@
  * price block follows the owner's "Exibição de preços" (`display`); a kit on
  * request shows "Preço sob consulta" and "Consultar produto" and has no
  * "Adicionar ao pedido", "Trocar" or option choices: nothing there can be
- * ordered.
+ * ordered. With `shipping` it offers "Calcular frete" for the kit as chosen
+ * (the server's options, ADR 0038).
  */
 import type { CatalogDisplay, StoreKit, StoreWords } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
@@ -17,8 +18,10 @@ import { computed, ref } from 'vue'
 import { formatMoney, safeUrl } from '../format'
 import { missingOptions, type OptionPick } from '../options'
 import { priceLines } from '../priceDisplay'
+import type { ShippingView } from '../shipping'
 import OptionChoices from './OptionChoices.vue'
 import ProductPrice from './ProductPrice.vue'
+import ShippingCalculator from './ShippingCalculator.vue'
 
 const props = defineProps<{
   kit: StoreKit
@@ -32,6 +35,8 @@ const props = defineProps<{
   added?: boolean
   /** display is "Exibição de preços"; left out, the price shows as it always did. */
   display?: CatalogDisplay
+  /** shipping is "Calcular frete" for this kit; left out, the block is not drawn. */
+  shipping?: ShippingView
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +44,8 @@ const emit = defineEmits<{
   choose: [pick: OptionPick]
   add: []
   viewOrder: []
+  shippingCep: [cep: string]
+  calculateShipping: []
 }>()
 
 const attempted = ref(false)
@@ -149,6 +156,12 @@ function add(): void {
         Ver pedido
       </BaseButton>
     </div>
+    <ShippingCalculator
+      v-if="shipping && !kit.priceOnRequest"
+      :view="shipping"
+      @update:cep="emit('shippingCep', $event)"
+      @calculate="emit('calculateShipping')"
+    />
   </article>
 </template>
 

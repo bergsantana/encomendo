@@ -442,10 +442,15 @@ type StoreQuoteLine struct {
 // StoreQuote is the StoreQuote schema: the cart's total, sinal and
 // ready-by date. It never shows the assembly days or the margin.
 type StoreQuote struct {
-	Lines          []StoreQuoteLine `json:"lines"`
-	Total          shared.Money     `json:"total"`
-	Deposit        shared.Money     `json:"deposit"`
-	DepositPercent int              `json:"depositPercent"`
+	// Freight, Shipping and ShippingGone are the frete the client chose
+	// (ADR 0038): in the client's words, never a cost or an account.
+	Freight        *shared.Money        `json:"freight,omitempty"`
+	Shipping       *StoreShippingChoice `json:"shipping,omitempty"`
+	ShippingGone   bool                 `json:"shippingGone,omitempty"`
+	Lines          []StoreQuoteLine     `json:"lines"`
+	Total          shared.Money         `json:"total"`
+	Deposit        shared.Money         `json:"deposit"`
+	DepositPercent int                  `json:"depositPercent"`
 	// NoDepositDue is "Sem sinal": the order is confirmed when it is made
 	// (ADR 0039 section 9).
 	NoDepositDue   bool             `json:"noDepositDue"`
@@ -473,10 +478,15 @@ func newStoreQuoteLines(in []apporder.StoreQuoteLine) []StoreQuoteLine {
 
 // NewStoreQuote maps a quote.
 func NewStoreQuote(q apporder.StoreQuoteView) StoreQuote {
-	return StoreQuote{
+	out := StoreQuote{
 		Lines: newStoreQuoteLines(q.Lines), Total: q.Total, Deposit: q.Deposit, DepositPercent: q.DepositPercent,
 		NoDepositDue: q.NoDepositDue, ReadyBy: q.ReadyBy, FreightToAgree: q.FreightToAgree,
+		Shipping: newStoreShippingChoice(q.Shipping), ShippingGone: q.ShippingGone,
 	}
+	if q.Shipping != nil {
+		out.Freight = moneyOrNil(q.Freight)
+	}
+	return out
 }
 
 // Pix is the Pix schema: the store's key, which anyone who places an order
@@ -496,9 +506,13 @@ func newPix(p *storefront.PixView) *Pix {
 
 // StorePlacedOrder is the StorePlacedOrder schema.
 type StorePlacedOrder struct {
-	Number  string       `json:"number"`
-	Total   shared.Money `json:"total"`
-	Deposit shared.Money `json:"deposit"`
+	// Freight and Shipping are the frete in Total (ADR 0038); both are left
+	// out when the frete is "a combinar".
+	Freight  *shared.Money        `json:"freight,omitempty"`
+	Shipping *StoreShippingChoice `json:"shipping,omitempty"`
+	Number   string               `json:"number"`
+	Total    shared.Money         `json:"total"`
+	Deposit  shared.Money         `json:"deposit"`
 	// NoDepositDue is "Pedido confirmado!": nothing is awaited (ADR 0039).
 	NoDepositDue      bool             `json:"noDepositDue"`
 	ReadyBy           shared.CivilDate `json:"readyBy"`
@@ -512,10 +526,15 @@ type StorePlacedOrder struct {
 // NewStorePlacedOrder maps a placed order. The email address typed, the
 // lines and the contact stay out of it.
 func NewStorePlacedOrder(v storefront.PlacedView) StorePlacedOrder {
-	return StorePlacedOrder{
+	out := StorePlacedOrder{
 		Number: v.Number, Total: v.Total, Deposit: v.Deposit, NoDepositDue: v.NoDepositDue, ReadyBy: v.ReadyBy, TrackingURL: v.TrackingURL,
 		Replayed: v.Replayed, Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, ConfirmationEmail: v.ConfirmationEmail,
+		Shipping: newStoreShippingChoice(v.Shipping),
 	}
+	if v.Shipping != nil || (!v.Freight.IsZero() && v.Freight.Currency() != "") {
+		out.Freight = moneyOrNil(v.Freight)
+	}
+	return out
 }
 
 // ClientStore is the ClientStore schema.
@@ -586,6 +605,12 @@ type ClientOrder struct {
 	BalanceDue      shared.Money      `json:"balanceDue"`
 	DepositDue      shared.Money      `json:"depositDue"`
 	Linked          bool              `json:"linked"`
+	// Freight, Shipping and Shipments are the frete and the packages on
+	// their way (ADR 0038), in the client's words: no label cost, no id of
+	// Melhor Envio, no supplier's code, no document of the store.
+	Freight   *shared.Money        `json:"freight,omitempty"`
+	Shipping  *StoreShippingChoice `json:"shipping,omitempty"`
+	Shipments []ClientShipment     `json:"shipments,omitempty"`
 }
 
 // NewClientOrder maps the client's view of an order.
@@ -598,6 +623,10 @@ func (u StoreOrigins) NewClientOrder(v apporder.ClientOrderView) ClientOrder {
 	}
 	if !v.ID.IsZero() {
 		out.ID = &v.ID
+	}
+	out.Freight, out.Shipping = moneyOrNil(v.Freight), newStoreShippingChoice(v.Shipping)
+	if v.Handover == order.HandoverDelivery {
+		out.Shipments = newClientShipments(v.Shipments)
 	}
 	for _, s := range v.Steps {
 		out.Steps = append(out.Steps, ClientStep{Label: s.Label, State: s.State})

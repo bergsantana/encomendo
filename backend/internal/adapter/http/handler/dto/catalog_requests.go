@@ -153,6 +153,8 @@ type ItemRequest struct {
 	// AsksDeposit is "Pede sinal" (ADR 0039 section 9). Optional: left out
 	// keeps the stored switch, true on a new item.
 	AsksDeposit *bool `json:"asksDeposit"`
+	// Package is "Peso e medidas" (ADR 0038): null or absent for none.
+	Package *PackageRequest `json:"package"`
 }
 
 // Input returns the use case's input, or a ValidationError naming every
@@ -172,7 +174,7 @@ func (r ItemRequest) input(f *fields) appcatalog.ItemInput {
 		MainSupplier:   r.MainSupplier.input(f, "mainSupplier"), BackupSupplier: r.BackupSupplier.input(f, "backupSupplier"),
 		AttributeValueIDs: parseIDs[shared.AttributeValueID](f, needList(f, r.AttributeValueIDs, "attributeValueIds"), "attributeValueIds"),
 		Published:         need(f, r.Published, "published"),
-		AsksDeposit:       r.AsksDeposit,
+		AsksDeposit:       r.AsksDeposit, Package: r.Package.input(),
 	}
 	if r.ProductionDays != nil {
 		// 0 means "none" to the use case, so a 0 sent is refused here,
@@ -269,6 +271,9 @@ type KitRequest struct {
 	Items             []KitItemRequest `json:"items"`
 	AttributeValueIDs []string         `json:"attributeValueIds"`
 	Published         *bool            `json:"published"`
+	// Package is the kit's own box (ADR 0038): null or absent to ship it as
+	// its items.
+	Package *PackageRequest `json:"package"`
 }
 
 // Input returns the use case's input, or a ValidationError.
@@ -285,6 +290,7 @@ func (r KitRequest) input(f *fields) appcatalog.KitInput {
 		SwapDiscount:      catalog.SwapMode(need(f, r.SwapDiscount, "swapDiscount")),
 		AttributeValueIDs: parseIDs[shared.AttributeValueID](f, needList(f, r.AttributeValueIDs, "attributeValueIds"), "attributeValueIds"),
 		Published:         need(f, r.Published, "published"),
+		Package:           r.Package.input(),
 	}
 	needKey(f, r.AssemblyDays, "assemblyDays")
 	needKey(f, r.SafetyMarginDays, "safetyMarginDays")

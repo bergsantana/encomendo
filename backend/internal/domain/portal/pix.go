@@ -112,11 +112,11 @@ func pixMessage(k PixKind) string {
 func normalizePix(k PixKind, value string) (string, bool) {
 	switch k {
 	case PixCPF:
-		d, ok := documentDigits(value, 11, false)
-		return d, ok && validCPF(d)
+		d, ok := shared.TaxIDChars(value, 11, false)
+		return d, ok && shared.ValidCPF(d)
 	case PixCNPJ:
-		d, ok := documentDigits(value, 14, true)
-		return d, ok && validCNPJ(d)
+		d, ok := shared.TaxIDChars(value, 14, true)
+		return d, ok && shared.ValidCNPJ(d)
 	case PixEmail:
 		return normalizeEmail(value)
 	case PixPhone:
@@ -126,65 +126,6 @@ func normalizePix(k PixKind, value string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-// documentDigits drops the punctuation of a CPF or CNPJ and returns its
-// characters, true only when there are exactly n and nothing else was in
-// value. With letters, the first n-2 may also be letters, upper-cased: the
-// alphanumeric CNPJ the Receita Federal issues from July 2026 (IN RFB
-// 2229/2024), which PIX takes as a key; its two check digits stay digits.
-func documentDigits(value string, n int, letters bool) (string, bool) {
-	var b strings.Builder
-	for _, r := range strings.ToUpper(value) {
-		switch {
-		case r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case letters && r >= 'A' && r <= 'Z' && b.Len() < n-2:
-			b.WriteRune(r)
-		case r == '.' || r == '-' || r == '/' || r == ' ':
-		default:
-			return "", false
-		}
-	}
-	return b.String(), b.Len() == n
-}
-
-// allSame reports whether every digit of d is the first one.
-func allSame(d string) bool {
-	return strings.Count(d, d[:1]) == len(d)
-}
-
-// checkDigit returns the check digit for the first len(weights) characters
-// of d: the weighted sum mod 11, where a remainder under 2 gives 0. Each
-// character counts as its code less '0', so a digit is itself and a letter
-// of an alphanumeric CNPJ is 17 for A up to 42 for Z (IN RFB 2229/2024).
-func checkDigit(d string, weights []int) int {
-	sum := 0
-	for i, w := range weights {
-		sum += int(d[i]-'0') * w
-	}
-	if r := sum % 11; r >= 2 {
-		return 11 - r
-	}
-	return 0
-}
-
-func validCPF(d string) bool {
-	if allSame(d) {
-		return false
-	}
-	w1 := []int{10, 9, 8, 7, 6, 5, 4, 3, 2}
-	w2 := []int{11, 10, 9, 8, 7, 6, 5, 4, 3, 2}
-	return int(d[9]-'0') == checkDigit(d, w1) && int(d[10]-'0') == checkDigit(d, w2)
-}
-
-func validCNPJ(d string) bool {
-	if allSame(d) {
-		return false
-	}
-	w1 := []int{5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2}
-	w2 := []int{6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2}
-	return int(d[12]-'0') == checkDigit(d, w1) && int(d[13]-'0') == checkDigit(d, w2)
 }
 
 func normalizeEmail(value string) (string, bool) {

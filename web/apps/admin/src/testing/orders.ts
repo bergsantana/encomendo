@@ -1,4 +1,4 @@
-import type { Customer, CustomerSummary, Order, OrderStatus, OrderSummary, StatusWorkflow, TenantSettings } from '@encomendo/api'
+import type { Customer, CustomerSummary, Order, OrderShipments, OrderShippingChoice, OrderStatus, OrderSummary, Shipment, StatusWorkflow, TenantSettings, TrackingRef } from '@encomendo/api'
 import { HttpResponse } from 'msw'
 
 /**
@@ -225,4 +225,40 @@ export function orderProblem(code: ProblemCode, extra: Record<string, unknown> =
     status,
     headers: { 'Content-Type': 'application/problem+json' },
   })
+}
+
+// ---- Shipping (ADR 0038) ----
+
+/** correiosRef is the carrier's code as the API sends it for a Correios shipment: the site takes no code in its address. */
+export const correiosRef: TrackingRef = {
+  carrier: 'correios',
+  carrierName: 'Correios',
+  trackingCode: 'AA123456789BR',
+  site: 'https://rastreamento.correios.com.br/',
+  siteHasCode: false,
+}
+
+/** sedexChoice is the frete option an order took from Melhor Envio: Correios SEDEX at R$ 35,00, quoted when it was made. */
+export function sedexChoice(overrides: Partial<OrderShippingChoice> = {}): OrderShippingChoice {
+  return { source: 'melhor_envio', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', price: brl(3500), days: 2, postalCode: '69050000', quotedAt: '2026-12-03T12:00:00Z', stale: false, ...overrides }
+}
+
+/** shipmentOf is one package of an order: by default a label already bought and ready to print, as the Admin reads it (no cost). */
+export function shipmentOf(overrides: Partial<Shipment> = {}): Shipment {
+  return {
+    id: id(901),
+    kind: 'label',
+    state: 'generated',
+    carrier: 'correios',
+    carrierName: 'Correios',
+    serviceName: 'SEDEX',
+    events: [],
+    createdAt: '2026-12-03T13:00:00Z',
+    ...overrides,
+  }
+}
+
+/** shipmentsOf is the order's Envio block answer. */
+export function shipmentsOf(shipments: Shipment[] = [], overrides: Partial<OrderShipments> = {}): OrderShipments {
+  return { shipments, connection: 'connected', melhorEnvioEnabled: true, ...overrides }
 }

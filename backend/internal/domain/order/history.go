@@ -5,6 +5,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -43,6 +44,10 @@ const (
 	// writes them.
 	HistoryReleasedNoDeposit HistoryKind = "released_no_deposit" // "Pedido sem sinal: liberado pelo sistema"
 	HistoryPaymentRefunded   HistoryKind = "payment_refunded"    // part of an online payment went back through the provider
+
+	// The milestone 11 kinds (ADR 0038).
+	HistoryTrackingCode  HistoryKind = "tracking_code"  // staff typed a carrier and code ("Informar código de rastreio"); by the user
+	HistoryCarrierPosted HistoryKind = "carrier_posted" // the carrier posted an order staff had not handed over; no user
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the
@@ -85,6 +90,13 @@ type HistoryEntry struct {
 	// Stage is the production stage's name of a board move; empty
 	// otherwise.
 	Stage string
+	// Carrier, CarrierName and TrackingCode are the carrier and code of a
+	// "tracking_code" or "carrier_posted" entry, and of the status entry
+	// HandOverByCarrier makes; empty otherwise. A client's tracking code is
+	// shown on the order, never taken from the history.
+	Carrier      shipping.Carrier
+	CarrierName  string
+	TrackingCode string
 	// Alert is the alert an "alert" entry notes. "Pode atrasar" is staff
 	// data, like the whole history.
 	Alert schedule.Alert

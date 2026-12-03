@@ -20,6 +20,16 @@ import java.util.Set;
  * ({@code *.encomendo.com.br}) and every other web page open outside the app (ADR 0029), and only when
  * the user tapped a link (or a tapped link redirected). Pure Java, with no Android types, so the JVM
  * unit tests cover every decision.
+ *
+ * <p>One exception to the admin-only rule (A21 of docs/plans/m11-code-design.md): the store connects
+ * Melhor Envio by OAuth, and the redirect back to the admin needs the binding cookie the connect call
+ * set in this WebView's cookie jar. So a main-frame https navigation (port 443) to Melhor Envio's exact
+ * host ({@code melhorenvio.com.br}, plus {@code sandbox.melhorenvio.com.br} in a debuggable build) is
+ * {@link Decision#STAY_EXTERNAL} when its path is under {@code /oauth/}, or while the connection is
+ * under way (the login pages the authorize page sends the owner to). Any other Melhor Envio link (the
+ * "adicionar saldo" page, say) opens outside like every other site. Melhor Envio is never in
+ * {@code server.allowNavigation}: Capacitor would make it an allowed origin of its native bridge.
+ * Frames of Melhor Envio are refused like any other frame.
  */
 final class NavigationPolicy {
 
@@ -27,6 +37,11 @@ final class NavigationPolicy {
     enum Decision {
         /** STAY loads the URL in the app; only the admin origin gets it. */
         STAY,
+        /**
+         * STAY_EXTERNAL loads a Melhor Envio connection page in the WebView, outside Capacitor's
+         * navigation logic, which would hand it to the browser; the page gets no bridge.
+         */
+        STAY_EXTERNAL,
         /** OPEN_OUTSIDE hands the URL to WhatsApp, the browser or the dialer, never the WebView. */
         OPEN_OUTSIDE,
         /** RETRY is the offline page's "Tentar de novo": load the admin URL again. */
@@ -55,19 +70,48 @@ final class NavigationPolicy {
     // Sec-Fetch-Dest values of a page or frame load; a fetch, an image or a script is none of them.
     private static final Set<String> DOCUMENT_DESTINATIONS = Set.of("document", "iframe", "frame", "embed", "object");
 
+    /** MELHOR_ENVIO_HOST is Melhor Envio's production host, the only one a release build lets in. */
+    static final String MELHOR_ENVIO_HOST = "melhorenvio.com.br";
+
+    /** MELHOR_ENVIO_SANDBOX_HOST is Melhor Envio's sandbox, which only a debuggable build lets in. */
+    static final String MELHOR_ENVIO_SANDBOX_HOST = "sandbox.melhorenvio.com.br";
+
+    // The authorize page and whatever else Melhor Envio serves for OAuth start the connection.
+    private static final String MELHOR_ENVIO_OAUTH_PATH = "/oauth/";
+
     private final Origin admin;
     private final Origin local;
+    private final Set<String> melhorEnvioHosts;
 
     /**
      * @param adminUrl the build's {@code server.url}, the only origin allowed in the app
      * @param localUrl the origin Capacitor serves the bundled offline page from ({@code https://localhost})
+     * @param debuggable whether the APK is debuggable; only then may Melhor Envio's sandbox load
      */
-    NavigationPolicy(String adminUrl, String localUrl) {
+    NavigationPolicy(String adminUrl, String localUrl, boolean debuggable) {
         this.admin = Origin.parse(adminUrl);
         this.local = Origin.parse(localUrl);
         if (admin == null || local == null) {
             throw new IllegalArgumentException("NavigationPolicy needs absolute http(s) URLs");
         }
+        this.melhorEnvioHosts = debuggable ? Set.of(MELHOR_ENVIO_HOST, MELHOR_ENVIO_SANDBOX_HOST) : Set.of(MELHOR_ENVIO_HOST);
+    }
+
+    /** melhorEnvioHosts are the exact Melhor Envio hosts this build lets load in the WebView. */
+    Set<String> melhorEnvioHosts() {
+        return melhorEnvioHosts;
+    }
+
+    /** isAdmin is true for a URL on the admin origin (scheme, host and port). */
+    boolean isAdmin(String url) {
+        URI uri = parse(url);
+        return uri != null && admin.equals(Origin.of(uri));
+    }
+
+    /** isMelhorEnvio is true for an https URL, on port 443, of one of this build's exact Melhor Envio hosts. */
+    boolean isMelhorEnvio(String url) {
+        URI uri = parse(url);
+        return uri != null && isMelhorEnvio(Origin.of(uri));
     }
 
     /**
@@ -77,6 +121,16 @@ final class NavigationPolicy {
      *     open WhatsApp or the browser on its own
      */
     Decision decide(String url, boolean mainFrame, boolean userInitiated) {
+        return decide(url, mainFrame, userInitiated, false);
+    }
+
+    /**
+     * decide is {@link #decide(String, boolean, boolean)} during a Melhor Envio connection.
+     *
+     * @param connecting whether the WebView entered Melhor Envio's {@code /oauth/} pages and has not
+     *     returned to the admin since; then any page of the same exact hosts stays, for the login
+     */
+    Decision decide(String url, boolean mainFrame, boolean userInitiated, boolean connecting) {
         URI uri = parse(url);
         if (uri == null || uri.getScheme() == null) {
             return Decision.BLOCK;
@@ -93,11 +147,25 @@ final class NavigationPolicy {
         if (local.equals(target)) {
             return mainFrame && RETRY_PATH.equals(uri.getPath()) ? Decision.RETRY : Decision.BLOCK;
         }
+        if (mainFrame && isMelhorEnvio(target) && (connecting || isOAuthPath(uri))) {
+            return Decision.STAY_EXTERNAL;
+        }
         // A frame never launches another app; only a tap on a link in the page itself does.
         if (!mainFrame || !userInitiated || !OUTSIDE_SCHEMES.contains(scheme)) {
             return Decision.BLOCK;
         }
         return Decision.OPEN_OUTSIDE;
+    }
+
+    // Exact hosts, https and the default port only: no subdomain, no lookalike, no other service.
+    private boolean isMelhorEnvio(Origin target) {
+        return target != null && target.scheme().equals("https") && target.port() == 443 && melhorEnvioHosts.contains(target.host());
+    }
+
+    // Read as the WebView will load it: "/oauth/../painel" (or "%2e%2e") is not an OAuth page.
+    private static boolean isOAuthPath(URI uri) {
+        String path = uri.normalize().getPath();
+        return path != null && path.startsWith(MELHOR_ENVIO_OAUTH_PATH) && !path.contains("/..");
     }
 
     /**

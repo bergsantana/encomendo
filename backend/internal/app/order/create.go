@@ -150,7 +150,7 @@ func (s *Service) build(ctx context.Context, in CreateInput, c CustomerFacts, w 
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}
-	terms, err := s.newTerms(by, w.facts, lines, in.Terms, c)
+	terms, err := s.newTerms(ctx, w, lines, in.Terms, c)
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}
@@ -215,12 +215,18 @@ func (s *Service) insert(ctx context.Context, o *order.Order, w writeCtx) (out *
 	return stored, true, nil
 }
 
-func (s *Service) newTerms(by shared.Principal, f StoreFacts, lines []order.LineSpec, in TermsInput, c CustomerFacts) (order.Terms, error) {
-	base, err := newBaseline(f, lines)
+// newTerms resolves a new order's terms: the baseline of the store and the
+// lines, what the request sets, and the frete option (resolveShipping).
+func (s *Service) newTerms(ctx context.Context, w writeCtx, lines []order.LineSpec, in TermsInput, c CustomerFacts) (order.Terms, error) {
+	base, err := newBaseline(w.facts, lines)
 	if err != nil {
 		return order.Terms{}, err
 	}
-	return resolveTerms(by, base, in, c)
+	t, err := resolveTerms(w.by, base, in, c)
+	if err != nil {
+		return order.Terms{}, err
+	}
+	return s.resolveShipping(ctx, w, lines, in, t, nil)
 }
 
 // firstOf returns wf's first status in phase p. Rules hang on phases, never

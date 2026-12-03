@@ -28,6 +28,7 @@ import { useSectionNavigation } from './sectionNavigation'
 import { siteKey } from './siteContext'
 import { useCartStore } from './stores/cart'
 import { usePageStore } from './stores/page'
+import { useShippingStore } from './stores/shipping'
 import StoreMenu from './views/StoreMenu.vue'
 
 const props = defineProps<{ site: Site }>()
@@ -36,6 +37,7 @@ provide(siteKey, props.site)
 
 const page = usePageStore()
 const cart = useCartStore()
+const shipping = useShippingStore()
 const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)
@@ -43,6 +45,7 @@ const sections = useSectionNavigation()
 
 if (props.site.kind === 'store') {
   void page.load(props.site.slug)
+  shipping.open(props.site.slug)
   void cart.open(props.site.slug)
 }
 

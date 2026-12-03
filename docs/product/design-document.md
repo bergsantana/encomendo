@@ -477,7 +477,7 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 - **Entrega:** a choice of "Retirada na loja" and "Entrega". "Entrega" shows "Endereço" (the customer's, or "Novo endereço") and "Frete". "Escolha o endereço de entrega." "Novo endereço" shows the address fields of Clientes; the address is saved on the customer with the order (anyone who can make orders; ADR 0030, Amendments).
 - **Valores** (Dono and Admin only change these): "Desconto", "Sinal (%)" with the hint "Padrão da loja: {n}%", "Dias de {Montagem}" and "Margem de segurança (dias)", each "Padrão da loja: {n} dias".
   - "O desconto não pode passar do valor dos itens." "Use um sinal de 0 a 100%." "Use de 0 a 60 dias." "Confira o valor." (a discount or freight that is not an amount).
-- **Resumo**, always from the API ("Calculando…" while it waits; "Os valores aparecem quando o pedido tiver itens." before that): "Itens: {valor}", "Frete: {valor}", "Desconto: −{valor}", "Total: {valor}", "Sinal ({n}%): {valor}", "Entrega prevista: {data}" ("{n} dias depois do sinal"), and for the Dono "Custo: {valor}" and "Margem: {valor} ({n}%)" ("—" when the order has no cost to give). The other roles never see the last two.
+- **Resumo**, always from the API ("Calculando…" while it waits; "Os valores aparecem quando o pedido tiver itens." before that): "Itens: {valor}", "Frete: {valor}", "Desconto: −{valor}", "Total: {valor}", "Sinal ({n}%): {valor}" (since milestone 11 the sinal is a percent of the items less the discount: the frete never enters it, ADR 0038), "Entrega prevista: {data}" ("{n} dias depois do sinal"), and for the Dono "Custo: {valor}" and "Margem: {valor} ({n}%)" ("—" when the order has no cost to give). The other roles never see the last two.
 - Buttons: "Salvar rascunho", "Salvar e enviar ao cliente" (moves the order to the next status and opens WhatsApp with the tracking link), "Cancelar". When changing: "Salvar alterações".
 - **Changing a paid order** (Dono and Admin, before {Montagem}):
   - a notice "Este pedido já tem pagamento. Combine a mudança com o cliente antes de salvar.";
@@ -845,7 +845,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
   - "Total R$ {total}";
   - "Sinal para confirmar R$ {sinal} ({p}%)";
   - "Pronto até {dia da semana}, {data}" with the hint "Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal." (shown under every page style, from the quote; nothing is shown while the quote has no date);
-  - with Entrega chosen: "Frete a combinar com a loja", and the hint "O frete não entra no sinal.".
+  - with Entrega chosen: the frete the client picked (milestone 11, "Calcular frete"), or "Frete a combinar com a loja" when the store has no way to quote it; and the hint "O frete não entra no sinal.".
   - While it recalculates: "Atualizando o total…". If the price or the date changed since the item was added: "O preço ou o prazo mudou. Confira antes de continuar."
   - An item no longer offered: "{peça} não está mais disponível. Remova para continuar."
   - Button "Continuar". Empty: "Seu pedido está vazio." with "Ver kits" / "Monte o seu".
@@ -854,7 +854,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 
 - "Seus dados": "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567. A loja fala com você por ele."), "E-mail" (hint "Opcional. Enviamos a confirmação e o link do pedido.").
   - Logged in: the e-mail is the account's, shown as "Confirmação para {email}"; the name is filled from the account's name ("Seu nome"), editable. The WhatsApp is always typed.
-- "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF", whose list starts with "Escolha") with "Frete a combinar com a loja".
+- "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF", whose list starts with "Escolha") with the frete options of milestone 11, or "Frete a combinar com a loja" when the store has none.
 - "Observação para a loja" (optional, up to 500 characters).
 - The summary again (total, sinal, "Pronto até").
 - Button "Fazer pedido". While it sends: "Enviando seu pedido…".
@@ -1102,6 +1102,92 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 - Without an approved account, the PIX key block of milestone 7 stays as it is. The same block shows for an amount below Asaas's minimum (R$ 5,00 until checked): after an order and on the tracking page the API keeps the PIX key for a sinal under it.
 - **Minhas encomendas** has no payment block of its own (it has no tracking link to pay by). With an approved account and an amount due that reaches the minimum, it shows no PIX key and says "Pague pelo link do pedido que a loja enviou." with "Falar com a loja"; below the minimum the PIX key shows as before.
 - **E-mail "Pedido feito"**: with an approved account and a sinal of at least the minimum, "Pague o sinal pelo link do pedido: {link}" in place of the PIX key; with no sinal due, "Seu pedido está confirmado.", no sinal line and no PIX key, and "Pronto até {data}." without the sinal's condition.
+
+## Milestone 11 screens
+
+Drafted by Claude on 2026-12-03 for milestone 11 (ADR 0038, accepted), for the user to review in the milestone's pull request. The money, date and error conventions of "Milestone 4 screens" apply here too, and the store page conventions of "Milestone 7 screens". Melhor Envio exists only while the server's `MELHOR_ENVIO_ENABLED` is on; the "Tabela de frete", "Peso e medidas" and the typed "Código de rastreio" work either way. A client never sees the label's cost, the store's Melhor Envio account or balance, a supplier's tracking code or the store's CPF or CNPJ (rule 7). "Código de rastreio" is the carrier's code; "link de acompanhamento" stays the order's own link.
+
+**The sinal and the frete.** On every order, admin and store page, the sinal is a percent of the items less the discount; the frete is never in it. The total, "Falta pagar" and the Taxa do Encomendo still count the frete. A sinal already paid stays what it was.
+
+### Configurações › Envio (Dono)
+
+- New section "Envio" in Configurações, after "Pagamento". The Admin, Funcionário and Visualizador don't see it. While it loads: "Carregando o envio…". When it can't be read: the connection or server sentence with "Tentar de novo". "Outra pessoa alterou o envio. Recarregue para ver a versão atual." with "Recarregar".
+- **Melhor Envio** (with the server switch on):
+  - Not connected: "Calcule o frete dos Correios e de outras transportadoras e compre etiquetas pela conta da loja no Melhor Envio. Você paga só as etiquetas que comprar, com o saldo da conta." Button "Conectar Melhor Envio", hint "Você entra na sua conta do Melhor Envio e autoriza o Encomendo. Ainda não tem conta? Crie uma no site do Melhor Envio; é grátis." While it opens: "Abrindo o Melhor Envio…".
+  - Connected: "Conectado à conta {e-mail}" (and "{nome}" under it when the account has one), "Conectado por {nome} em {data}.", "Saldo no Melhor Envio: R$ {valor}" (when it can't be read: "Saldo indisponível no momento."), the link "Abrir o Melhor Envio" (new tab; to add balance), the quiet "Reconectar" and "Desconectar".
+  - Needs reconnecting (icon and words, never colour alone): "Reconecte o Melhor Envio para calcular fretes." and under it "A autorização da conta venceu ou foi retirada. Até reconectar, o cálculo usa só a Tabela de frete e não dá para comprar etiquetas." Button "Reconectar Melhor Envio".
+  - "Desconectar": "Desconectar o Melhor Envio? O Encomendo deixa de calcular fretes e comprar etiquetas por esta conta. As etiquetas já compradas continuam valendo no Melhor Envio." with "Desconectar" and "Voltar". After it: "Melhor Envio desconectado."
+  - Back from Melhor Envio, one message at the top of the section: "Melhor Envio conectado." · "Você não autorizou o Encomendo no Melhor Envio. Nada foi conectado." · "A conexão demorou demais ou foi aberta em outro navegador. Tente de novo." · "Só o Dono da loja conecta o Melhor Envio." · "Não foi possível conectar o Melhor Envio agora. Tente de novo em instantes."
+  - With the server switch off: "O cálculo por transportadora ainda não está disponível. Use a Tabela de frete." and no button.
+- **Endereço de envio** (hint "Sai na etiqueta como remetente. O CEP é o ponto de partida do frete."): "Nome de quem envia", "CPF ou CNPJ" (hint "Só o Dono vê. O cliente nunca vê."), "Telefone", "E-mail", then the address fields of Clientes ("CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF"). Box **"Declarar o valor dos produtos"**, on by default, hint "Ligado: cada produto vai com o valor que o cliente pagou, e a transportadora cobre esse valor se o pacote se perder. O frete fica um pouco mais caro." Button "Salvar"; after it: "Endereço de envio salvo."
+  - Errors: "Informe o nome de quem envia.", "Use um nome de até 100 caracteres.", "Confira o CPF ou CNPJ.", "Confira o telefone: use DDD e 8 ou 9 dígitos.", "Confira o e-mail.", "Confira o CEP: use 8 dígitos.", "Informe a rua.", "Informe o número (ou S/N).", "Informe o bairro.", "Informe a cidade.", "Escolha a UF.", and the length messages of Clientes.
+- **Tabela de frete** (hint "Para a entrega da própria loja ou preços fixos por região. Aparece junto com as transportadoras, ou sozinha quando o Melhor Envio não está conectado."):
+  - Empty: "Nenhuma regra ainda. Sem regras e sem o Melhor Envio, o cliente vê Frete a combinar com a loja." with "Adicionar regra".
+  - Each rule: "Nome da regra" (hint "Como Entrega local ou Sudeste. O cliente vê este nome."), "Região" ("Todo o Brasil", "Estados (UF)", "Faixas de CEP"), the UFs as chips to mark, or the ranges ("De", "Até", "Adicionar faixa", "Remover faixa"), "Frete" (R$), "Prazo (dias úteis)", "Grátis acima de" (optional, hint "Deixe em branco para cobrar sempre."), and "Subir", "Descer", "Remover regra". "Adicionar regra" at the end.
+  - Under the list: "Quando várias regras servem para um CEP, valem as mais específicas: faixa de CEP antes de estado, estado antes de Todo o Brasil. Regras do mesmo nível aparecem todas como opções."
+  - Button "Salvar tabela"; after it: "Tabela de frete salva."
+  - Errors: "Informe o nome da regra.", "Use um nome de até 40 caracteres.", "Escolha a região.", "Escolha ao menos uma UF.", "Escolha UFs da lista.", "Esta UF já está na regra.", "Informe ao menos uma faixa de CEP.", "Use até 20 faixas de CEP.", "Confira o CEP: use 8 dígitos.", "O CEP inicial vem antes do final.", "Use um frete de R$ 0,00 a R$ 10.000,00.", "Use de 0 a 60 dias úteis.", "Use um valor maior que zero.", "Use até 30 regras."
+- On the phone each rule is a card; the section's buttons sit in the sticky footer of their form.
+
+### Changes to Catálogo
+
+- Item form, group **"Peso e medidas"** (optional): "Peso (g)", "Altura (cm)", "Largura (cm)", "Comprimento (cm)". Hint "Com a embalagem. Sem peso e medidas, o item não entra no cálculo por transportadora."
+- Kit form, the same group with the hint "Deixe em branco para usar os itens do kit." and under it "Preencha só se o kit vai numa caixa só."
+- Errors: "Preencha peso, altura, largura e comprimento, ou deixe todos em branco.", "Use um peso de 1 g a 100 kg.", "Use de 1 a 200 cm."
+
+### Changes to Novo pedido and Alterar pedido
+
+- **Entrega**, under "Endereço": the button **"Calcular frete"** (needs items and an address: "Escolha o endereço de entrega para calcular o frete."). While it asks: "Calculando o frete…".
+  - The options, cheapest first, each with its name ("{Transportadora} {serviço}", such as "Correios SEDEX", or the rule's name), "R$ {valor}" or "Grátis", and the line **"Chega em até {n} dias úteis depois de enviado"** ("Chega em até 1 dia útil depois de enviado"; with 0, "Chega no dia em que é enviado"). Choosing one fills "Frete" and shows "Frete por {opção}". "Frete" stays editable; a value other than the option's shows "Frete ajustado: a cotação era R$ {valor}." The promise ("Entrega prevista") never moves with the carrier's days.
+  - Next to the options, one line when Melhor Envio gave none: "Não foi possível calcular o frete por transportadora agora." (it failed) · for the Dono "Conecte o Melhor Envio em Configurações › Envio para ver as transportadoras." (not connected; nothing for the others) · "Reconecte o Melhor Envio para calcular fretes." (Dono) or "O Melhor Envio da loja precisa ser reconectado pelo Dono." (the others) · "Preencha o Endereço de envio em Configurações › Envio para calcular por transportadora." · "Sem peso e medidas: {itens}. Preencha em Catálogo para calcular por transportadora."
+  - No option at all: "Nenhuma opção de frete para este CEP. Digite o frete."
+- **"Os itens mudaram. Recalcular frete?"** shows when the order's items or address changed after the frete was quoted, with "Recalcular frete" and "Manter R$ {valor}". The frete stays until someone recalculates.
+- Saving refused: "O frete mudou. Confira o novo valor e salve de novo." (the options come back with the new prices) · "Esta opção de frete não está mais disponível. Escolha outra."
+- **Resumo:** "Frete: R$ {valor} ({opção})"; under "Sinal ({n}%): {valor}" the hint "O frete não entra no sinal."
+
+### Changes to Pedido (the order screen)
+
+- **Envio** (delivery orders), under Entrega:
+  - The chosen frete: "Frete: {opção}, R$ {valor}" and "Chega em até {n} dias úteis depois de enviado". With the lines changed: "Os itens mudaram. Recalcular frete?" with "Alterar pedido".
+  - Each shipment: the transportadora, **"Código de rastreio: {código}"** (mono) with **"Copiar código"** ("Código copiado."; when the browser refuses: "Não foi possível copiar. Selecione o código e copie.") and **"Abrir site da transportadora"** (new tab; not shown for "Outra"). A label bought here shows its state: "Etiqueta no carrinho", "Etiqueta paga", "Etiqueta pronta para imprimir", "Postado", "Saiu para entrega", "Entregue", "Não entregue", "Cancelada", and its events with date and time ("Postado em {data} às {hora}"). Before the carrier gives the code: "O código de rastreio aparece até 1 dia útil depois da postagem." For the Dono only: "Custo da etiqueta: R$ {valor}".
+  - Buttons: **"Comprar etiqueta"** (Dono and Admin), "Imprimir etiqueta", "Cancelar etiqueta" (Dono and Admin), "Informar código de rastreio", "Enviar código pelo WhatsApp", and "Remover código" on a typed one. With three or more they sit behind "Mais ações".
+  - "Comprar etiqueta" unavailable, with the reason beside it: "A etiqueta pode ser comprada quando o pedido estiver pronto." · "Este pedido não tem frete por transportadora. Calcule o frete em Alterar pedido." · "Conecte o Melhor Envio em Configurações › Envio." · "Reconecte o Melhor Envio para calcular fretes."
+- **Comprar etiqueta** (dialog): "{Transportadora} {serviço} para {cidade}/{UF}", "Para: {nome}, {endereço}". "CPF de quem recebe", only when the carrier needs it, hint "Esta transportadora pede o CPF de quem recebe. Ele vai só para o Melhor Envio; o Encomendo não guarda." **"Chave da nota fiscal"** (optional), hint "Sem nota, a etiqueta sai com declaração de conteúdo." The line "O valor sai do saldo da loja no Melhor Envio." Buttons "Comprar etiqueta" and "Voltar". While it buys: "Comprando a etiqueta…". After it: "Etiqueta comprada. Imprima e cole no pacote." with "Imprimir etiqueta" (several volumes: "{n} etiquetas compradas, uma por volume.").
+  - Errors: **"Saldo insuficiente no Melhor Envio. Adicione saldo e tente de novo."** with "Abrir o Melhor Envio" · "Informe o CPF de quem recebe. Esta transportadora pede." · "Confira o CPF de quem recebe." · "A chave da nota fiscal tem 44 números." · "Preencha o Endereço de envio em Configurações › Envio." · "Este pedido não pode ter etiqueta agora." · "O Melhor Envio recusou: {motivo}." · "Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes." · "Esta ação ainda está sendo feita. Tente de novo em instantes."
+- **Cancelar etiqueta:** "Cancelar a etiqueta? O valor volta para o saldo da loja no Melhor Envio." with "Cancelar etiqueta" and "Voltar". After it: "Etiqueta cancelada." Once posted: "A etiqueta já foi postada e não pode ser cancelada."
+- **Imprimir etiqueta** opens the label in a new tab; when it can't: "Não foi possível abrir a etiqueta agora. Tente de novo em instantes."
+- **Informar código de rastreio** (dialog): "Transportadora" ("Correios", "Jadlog", "Loggi", "J&T Express", "Total Express", "Outra"), "Nome da transportadora" (with "Outra"), "Código de rastreio". "Salvar" and "Cancelar". After it: "Código de rastreio salvo." with "Enviar código pelo WhatsApp". "Remover código": "Remover o código {código}?" with "Remover" and "Voltar".
+  - Errors: "Escolha a transportadora.", "Informe o nome da transportadora.", "Informe o código de rastreio.", "Use só letras, números e hífen, até 40 caracteres.", "Confira o código: os dos Correios são como AA123456789BR.", "O código de rastreio é só para pedidos com entrega."
+- **"Como o pedido foi entregue?"** (moving to the handover status): with "Entrega", the optional "Transportadora" and "Código de rastreio", hint "Opcional. Com o código, o cliente acompanha a entrega pelo link do pedido." After it, with a code: "Pedido entregue." and "Enviar código pelo WhatsApp".
+- **Histórico** gains "Ana informou o código de rastreio {código} ({Transportadora})", "O sistema moveu para {status}: postado pela transportadora ({Transportadora} {código})" and "Postado pela transportadora ({Transportadora} {código}), mas o pedido ainda está em {status}".
+
+### Changes to Hoje
+
+- **"Precisa de você":** ADR 0038's "Pedido P-0231 postado, mas ainda em {status}", laid out as every Hoje entry, the number and customer first: "{P-0231} {cliente} Postado, mas ainda em {status}.", action "Abrir pedido". It leaves the list once someone moves the order.
+- For the Dono: "Reconecte o Melhor Envio para calcular fretes." with "Reconectar", which opens Configurações › Envio.
+
+### Changes to Compras and Receber itens
+
+- **"Marcar como em trânsito"** becomes a dialog: "Marcar o pedido de compra C-0012 como em trânsito?", the optional "Transportadora" and "Código de rastreio", hint "Opcional. Se o fornecedor mandou o código, guarde aqui para acompanhar. O prazo continua sendo o que o fornecedor informou." Buttons "Marcar como em trânsito" and "Voltar".
+- **Pedido de compra:** "Código de rastreio: {código} ({Transportadora})" with "Copiar código" and "Abrir site da transportadora"; "Informar código" when there is none, "Alterar código" and "Remover código" when there is (the dialog "Código de rastreio do fornecedor", the fields above, "Salvar"). After it: "Código salvo." / "Código removido." Once every line is received: "O pedido de compra já foi recebido."
+- **Enviadas** and **Receber itens:** under each pedido de compra, "{Transportadora}: {código}" with "Copiar código" and "Abrir site da transportadora".
+- A supplier's code never fills "Previsto"; "Informar prazo" stays the only source.
+
+### Changes to the store page
+
+- **Item and kit detail:** a block **"Calcular frete"**: "CEP" (hint "Só números, como 69050000.") and "Calcular", and the link "Não sei meu CEP" (the Correios search, new tab). With a required option not chosen yet: "Escolha {opção} para calcular o frete."
+- **The options** (detail, cart and checkout): one per line, "{Transportadora} {serviço}" or the store's rule name, "R$ {valor}" or "Grátis", and **"Chega em até {n} dias úteis depois de enviado"**; under the list, "O prazo da transportadora começa quando o pedido sai da loja." "Retirar na loja" stays its own choice, free.
+  - While it asks: "Calculando o frete…". A CEP that is not 8 digits: "Confira o CEP: use 8 dígitos." When carriers failed or are busy, with the store's rules still shown: **"Não foi possível calcular o frete por transportadora agora."** With no option at all: **"Frete a combinar com a loja"** and "A loja combina o frete com você pelo WhatsApp." When the quote itself fails: "Não foi possível calcular o frete agora. Tente de novo." Too many tries (429): "Muitas consultas de frete. Tente de novo em {tempo}."
+- **Seu pedido:** a "Frete" block with the CEP and the options; the chosen one shows "Frete ({opção}): R$ {valor}" and "Trocar". "Total R$ {total}" includes the frete; "Sinal para confirmar R$ {sinal} ({p}%)" keeps the hint "O frete não entra no sinal." An option that is gone: "Esta opção de frete não está mais disponível. Escolha outra."
+- **Finalizar, Entrega:** "CEP" first (filled from Seu pedido), then **"Frete"** with the options; "Escolha uma opção de frete." when one is missing; with none, "Frete a combinar com a loja". Changing the CEP asks again: "O CEP mudou. Escolha o frete de novo." The store page never asks for a CPF.
+- **Pedido feito:** "Frete R$ {valor} ({opção}), chega em até {n} dias úteis depois de enviado" (or "Frete a combinar com a loja"), and the sinal block as before, without the frete.
+- **Acompanhar pedido and Minhas encomendas:** a block **"Envio"**: the transportadora, "Código de rastreio: {código}", "Copiar código" ("Código copiado."), "Abrir site da transportadora", and the events "Postado", "Saiu para entrega", "Entregue", "Não entregue" with date and time. A label not yet posted: "A loja já preparou o envio. O código de rastreio aparece aqui quando o pacote for postado." Pagamento gains "Frete R$ {valor} ({opção})".
+- Every page style (Padrão, Custom, Clássica, Esportiva) shows the same blocks through the shared composition.
+
+### E-mails and WhatsApp
+
+- **E-mail "Pedido feito":** after the items, "Frete R$ {valor} ({opção}, chega em até {n} dias úteis depois de enviado)" or, on a delivery with none, "Frete a combinar com a loja". "Sinal para confirmar" is without the frete.
+- **"Enviar código pelo WhatsApp"** (`wa.me` to the customer): "Olá, {nome}! Aqui é da {loja}. Seu pedido {número} foi enviado pela {Transportadora}. Código de rastreio: {código}." and, when the carrier's site takes the code, " Acompanhe em: {site}". It never carries the order's link, a cost or a supplier.
 
 ## Visual identity
 

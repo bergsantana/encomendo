@@ -39,6 +39,7 @@ func RunItemsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("\"Preço sob consulta\" reads back with no price", func(t *testing.T) { itemOnRequest(t, newHarness(t)) })
 	t.Run("KitsHolding counts archived kits too", func(t *testing.T) { itemAnyKits(t, newHarness(t)) })
 	t.Run("\"Pede sinal\" reads back as saved, on by default", func(t *testing.T) { itemAsksDeposit(t, newHarness(t)) })
+	t.Run("\"Peso e medidas\" reads back, changes and clears", func(t *testing.T) { itemPackage(t, newHarness(t)) })
 }
 
 func sameMoney(a, b *shared.Money) bool {
@@ -71,6 +72,11 @@ func sameItem(got, want *catalog.Item, version int) string {
 		return "values or options"
 	case got.Published() != want.Published() || got.Archived() != want.Archived():
 		return "published or archived"
+	}
+	gp, gok := got.Package()
+	wp, wok := want.Package()
+	if gok != wok || gp != wp {
+		return "package"
 	}
 	go1, wo := got.Options(), want.Options()
 	for i := range go1 {

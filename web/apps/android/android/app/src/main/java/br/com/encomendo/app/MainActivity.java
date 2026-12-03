@@ -26,7 +26,8 @@ import java.util.List;
  *   otherwise the phone is asked to update its WebView;
  * - the page cannot reach Capacitor's native HTTP, cookie or server-path plugins (NativeBridgeLockdown),
  *   and the app closes before the admin runs if any stub failed to take a core plugin's place;
- * - navigation and frames stay on the admin origin, and tapped links open outside the app
+ * - navigation and frames stay on the admin origin, and tapped links open outside the app; Melhor
+ *   Envio's connection pages load without the bridge, and their cookies go when the admin is back
  *   (LockedWebViewClient);
  * - photo inputs offer "Da galeria" or "Tirar foto" (PhotoChooser);
  * - the WebView reads no file: or content: URL, refuses mixed content, and can be debugged only in a
@@ -55,7 +56,8 @@ public class MainActivity extends BridgeActivity {
         WebView.setWebContentsDebuggingEnabled(isDebuggable());
 
         // The offline page is served on Capacitor's local origin (https://localhost), not the admin's.
-        NavigationPolicy policy = new NavigationPolicy(bridge.getAppUrl(), bridge.getScheme() + "://" + bridge.getHost());
+        // Only a debuggable build may load Melhor Envio's sandbox (A21 of docs/plans/m11-code-design.md).
+        NavigationPolicy policy = new NavigationPolicy(bridge.getAppUrl(), bridge.getScheme() + "://" + bridge.getHost(), isDebuggable());
         bridge.setWebViewClient(new LockedWebViewClient(bridge, policy));
         webView.setWebChromeClient(new PhotoChooser(bridge));
         PhotoChooser.clearPhotos(this);

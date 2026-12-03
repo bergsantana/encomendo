@@ -5,6 +5,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -45,6 +46,20 @@ type TermsInput struct {
 	DepositPercent   *int
 	AssemblyDays     *int
 	SafetyMarginDays *int
+
+	// ShippingOption takes a freshly quoted option for the frete (ADR 0038):
+	// the server reads it from the quote cache, or quotes again, and the
+	// price is the server's, never the client's. ShippingPriceCents is the
+	// price the staff member saw and is required with an option: a moved
+	// price is *ShippingQuoteChangedError and nothing is saved. With an
+	// option, FreightCents (when sent) is the adjusted frete, else the
+	// option's price. RemoveShipping drops the order's choice and keeps the
+	// frete as sent or as it was. Both set is a validation error on
+	// terms.shippingOptionId. With neither, a change keeps the order's
+	// choice and a new order has none. A pickup never has one.
+	ShippingOption     shipping.OptionID
+	ShippingPriceCents *int64
+	RemoveShipping     bool
 }
 
 // NewCustomer is a customer made inside "Novo pedido": the store's customer
@@ -78,6 +93,42 @@ type ChangeInput struct {
 	Version          int
 }
 
+// ShippingQuoteInput is the frete calculator: the lines as the order would be
+// saved, and the delivery address's CEP. With Order set it prices a change to
+// that order, so lines sent back unchanged keep their price and the quote
+// matches what Change would save.
+type ShippingQuoteInput struct {
+	Lines      []LineRequest
+	PostalCode string
+	Order      shared.OrderID
+}
+
+// TrackingInput is a carrier and a code staff typed. Field errors name
+// "carrier", "carrierName" and "trackingCode" under the prefix of the
+// request that carried it ("shipment", "tracking").
+type TrackingInput struct {
+	Carrier, CarrierName, Code string
+}
+
+// TrackingCodeInput is "Informar código de rastreio" on a delivery order.
+type TrackingCodeInput struct {
+	Order    shared.OrderID
+	Tracking TrackingInput
+	Version  int
+}
+
+// LabelInput is "Comprar etiqueta". RecipientDocument is the CPF the
+// carrier needs, typed in the dialog: it goes to Melhor Envio and is never
+// stored or logged. InvoiceKey is "Chave da nota fiscal", 44 digits; without
+// it the label carries a declaração de conteúdo. Idempotency is required: a
+// replay resumes the purchase and answers the same shipments.
+type LabelInput struct {
+	Order             shared.OrderID
+	RecipientDocument string
+	InvoiceKey        string
+	Idempotency       appshared.IdempotencyKey
+}
+
 // PaymentInput records a payment received by hand.
 type PaymentInput struct {
 	Order       shared.OrderID
@@ -103,10 +154,16 @@ type VersionInput struct {
 }
 
 // AdvanceInput moves an order to another status of its workflow.
+//
+// Shipment is the optional carrier and code of "Como o pedido foi entregue?"
+// (ADR 0038): with Entrega it makes a typed shipment in the same
+// transaction; with a pickup, or with no handover, it is a validation error
+// on "shipment".
 type AdvanceInput struct {
 	Order    shared.OrderID
 	To       workflow.StatusKey
 	Handover *order.Handover
+	Shipment *TrackingInput
 	Version  int
 }
 

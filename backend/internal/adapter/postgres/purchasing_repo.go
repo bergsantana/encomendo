@@ -31,7 +31,8 @@ const (
 		LEFT JOIN supplier_orders so ON so.tenant_id = pl.tenant_id AND so.id = pl.supplier_order_id`
 	lineReadColumns = purchaseLineCols + `, c.currency AS cost_currency, c.cost_cents, c.paid_cost_cents,
 		so.number AS order_number, so.supplier_name AS order_supplier_name, so.supplier_phone AS order_supplier_phone,
-		so.sent_at AS order_sent_at, so.promised_date AS order_promised_date`
+		so.sent_at AS order_sent_at, so.promised_date AS order_promised_date,
+		so.carrier AS order_carrier, so.carrier_name AS order_carrier_name, so.tracking_code AS order_tracking_code`
 )
 
 // Purchasing implements apppurchasing.Repository on supplier_orders,
@@ -296,7 +297,7 @@ func storedOf(rows []models.LineRead) ([]apppurchasing.StoredLine, error) {
 		name, phone := r.SupplierFacts()
 		out[i] = apppurchasing.StoredLine{
 			LineRecord: recs[i], Number: r.Number(), SupplierName: name, SupplierPhone: phone,
-			SentAt: r.SentAt(), OrderPromised: r.Promised(),
+			SentAt: r.SentAt(), OrderPromised: r.Promised(), Tracking: r.Tracking(),
 		}
 	}
 	return out, nil

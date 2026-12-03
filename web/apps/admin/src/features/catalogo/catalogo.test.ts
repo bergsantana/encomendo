@@ -384,6 +384,7 @@ describe('the item form', () => {
         description: '',
         categoryId: bancos.id,
         sourcingMode: 'to_order',
+        package: null,
         priceCents: 123450,
         priceOnRequest: false,
         productionDays: null,

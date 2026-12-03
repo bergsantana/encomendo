@@ -91,8 +91,11 @@ func TestSupplierOrderWrites_VersionAndNotFound(t *testing.T) {
 	stale := apppurchasing.VersionInput{ID: s.view.ID, Version: 7}
 	missing := apppurchasing.VersionInput{ID: shared.SupplierOrderID(w.ids.NewID()), Version: 1}
 	for name, call := range map[string]func(apppurchasing.VersionInput) error{
-		"undo":       func(in apppurchasing.VersionInput) error { _, err := w.svc.Undo(ctx, in); return err },
-		"in transit": func(in apppurchasing.VersionInput) error { _, err := w.svc.MarkInTransit(ctx, in); return err },
+		"undo": func(in apppurchasing.VersionInput) error { _, err := w.svc.Undo(ctx, in); return err },
+		"in transit": func(in apppurchasing.VersionInput) error {
+			_, err := w.svc.MarkInTransit(ctx, apppurchasing.InTransitInput{ID: in.ID, Version: in.Version})
+			return err
+		},
 	} {
 		if err := call(stale); !errors.Is(err, shared.ErrVersionConflict) {
 			t.Errorf("%s with a stale version: %v", name, err)
@@ -111,7 +114,7 @@ func TestMarkInTransit_MovesSentItems(t *testing.T) {
 	s := sendTwo(w, w.owner)
 	w.items.Cancel(s.order2)
 
-	v, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.VersionInput{ID: s.view.ID, Version: s.view.Version})
+	v, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.InTransitInput{ID: s.view.ID, Version: s.view.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +127,7 @@ func TestMarkInTransit_MovesSentItems(t *testing.T) {
 	if got := w.itemStatus(s.order2, s.items2[0]); got != order.ItemSentToSupplier {
 		t.Fatalf("item of the cancelled order = %s, want it left alone", got)
 	}
-	if _, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.VersionInput{ID: s.view.ID, Version: v.Version}); !errors.Is(err, purchasing.ErrNothingOpen) {
+	if _, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.InTransitInput{ID: s.view.ID, Version: v.Version}); !errors.Is(err, purchasing.ErrNothingOpen) {
 		t.Fatalf("second mark: %v, want ErrNothingOpen", err)
 	}
 }
@@ -298,7 +301,7 @@ func TestViews_NoCostForNonOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.VersionInput{ID: sent.SupplierOrder.ID, Version: read.Version})
+	moved, err := w.svc.MarkInTransit(w.ctx(w.admin), apppurchasing.InTransitInput{ID: sent.SupplierOrder.ID, Version: read.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +335,7 @@ func TestSupplierOrder_ViewOfLineWithRemovedItem(t *testing.T) {
 		t.Fatalf("line = %+v", l)
 	}
 	// Moves skip the removed item; the other still moves.
-	if _, err := w.svc.MarkInTransit(w.ctx(w.owner), apppurchasing.VersionInput{ID: v.ID, Version: v.Version}); err != nil {
+	if _, err := w.svc.MarkInTransit(w.ctx(w.owner), apppurchasing.InTransitInput{ID: v.ID, Version: v.Version}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.itemStatus(s.order2, s.items2[0]); got != order.ItemInTransit {

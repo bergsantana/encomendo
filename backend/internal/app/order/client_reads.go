@@ -40,8 +40,16 @@ type ClientOrderRecord struct {
 	DepositPercent              int
 	DepositConfirmedCents       *int64 // the deposit due when it was confirmed; nil before
 	DepositPaid, BalancePaid    shared.Money
-	Linked                      bool // in a client account (never whose)
-	CreatedAt                   time.Time
+	// ShippingCarrierName and ShippingServiceName name the quoted option the
+	// frete came from ("Correios", "SEDEX"; a table rule has only its name),
+	// and ShippingDays is its "chega em até {n} dias úteis depois de
+	// enviado". All empty and nil for an order with no quoted option. They
+	// are the three client_orders columns of ADR 0038; no label cost or
+	// account is among them.
+	ShippingCarrierName, ShippingServiceName string
+	ShippingDays                             *int
+	Linked                                   bool // in a client account (never whose)
+	CreatedAt                                time.Time
 }
 
 // ClientStore is the store an order belongs to, as the client views join
@@ -132,6 +140,15 @@ type ClientOrderView struct {
 	BalanceDue      shared.Money
 	DepositDue      shared.Money // what is still due of the sinal; zero once paid
 	Linked          bool
+	// Freight is the frete in Total, and Shipping the option it came from in
+	// the client's words, nil for none ("Frete R$ {valor} ({opção})"). Never
+	// the quoted price, which staff may have adjusted, a cost or an account.
+	Freight  shared.Money
+	Shipping *StoreShippingChoice
+	// Shipments are the packages on their way, with the carrier, the code
+	// and the events a client may see (ADR 0038): never a label's cost, a
+	// supplier's code, the store's document or Melhor Envio's ids.
+	Shipments []ClientShipmentView
 	// Pix and WhatsApp are Minhas encomendas' own (MyOrder): the store's
 	// PIX key while the sinal is due, and its WhatsApp number for "Falar
 	// com a loja". The tracking page leaves both out: the store page reads
@@ -202,7 +219,7 @@ func NewClientOrderView(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrde
 		ID: rec.ID, Store: storeView(rec), Number: rec.Number.String(), Steps: clientSteps(rec, wf),
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		Handover: rec.Handover, Items: clientItems(rec), Total: a.total, Paid: a.paid, BalanceDue: a.balanceDue,
-		DepositDue: a.depositOwed, Linked: rec.Linked,
+		DepositDue: a.depositOwed, Linked: rec.Linked, Freight: rec.Freight, Shipping: recordChoice(rec),
 	}
 	if rec.Handover == order.HandoverPickup {
 		v.PickupAddress = rec.Store.PickupAddress
@@ -230,6 +247,15 @@ func newClientSummary(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrderS
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		BalanceDue: a.balanceDue,
 	}, nil
+}
+
+// recordChoice is the option rec's frete came from in the client's words, nil
+// for an order with none.
+func recordChoice(rec ClientOrderRecord) *StoreShippingChoice {
+	if rec.ShippingDays == nil {
+		return nil
+	}
+	return &StoreShippingChoice{Name: optionName(rec.ShippingCarrierName, rec.ShippingServiceName), Days: *rec.ShippingDays}
 }
 
 // clientPhase is the phase of rec's status in wf, or cancelled.
@@ -316,15 +342,16 @@ type clientAmounts struct {
 // clientAmountsOf computes rec's amounts from its parts, as the aggregate
 // does (domain/order pricing.go; TestClientAmounts_MatchTheDomain keeps the
 // two equal): total = subtotal + freight − discount; the deposit is the
-// total times the percent, rounded half up, or, once confirmed, the amount
-// confirmed, never above the total; what is still due never goes below
-// zero.
+// deposit base, subtotal − discount, times the percent, rounded half up, or,
+// once confirmed, the amount confirmed, never above that base (the frete
+// leaves the sinal, ADR 0038); what is still due never goes below zero.
 func clientAmountsOf(rec ClientOrderRecord) (clientAmounts, error) {
 	currency := rec.Subtotal.Currency()
 	total := rec.Subtotal.Cents() + rec.Freight.Cents() - rec.Discount.Cents()
-	deposit := (total*int64(rec.DepositPercent) + 50) / 100
+	base := max(rec.Subtotal.Cents()-rec.Discount.Cents(), 0)
+	deposit := (base*int64(rec.DepositPercent) + 50) / 100
 	if rec.DepositConfirmedCents != nil {
-		deposit = min(*rec.DepositConfirmedCents, max(total, 0))
+		deposit = min(*rec.DepositConfirmedCents, base)
 	}
 	paid := rec.DepositPaid.Cents() + rec.BalancePaid.Cents()
 	cents := []int64{total, paid, max(total-paid, 0), deposit, max(deposit-rec.DepositPaid.Cents(), 0)}
@@ -425,13 +452,24 @@ func withStoreReach(v *ClientOrderView, s ClientStore) {
 	v.Pix = &ClientPix{Kind: s.Pix.Kind, Value: s.Pix.Value, Receiver: s.Pix.Receiver}
 }
 
-// clientView builds rec's client view with its own workflow version.
+// clientView builds rec's client view with its own workflow version and its
+// shipments.
 func (s *Service) clientView(ctx context.Context, rec ClientOrderRecord) (ClientOrderView, error) {
 	wf, err := s.d.Workflows.Get(ctx, rec.WorkflowID, rec.WorkflowVersion)
 	if err != nil {
 		return ClientOrderView{}, fmt.Errorf("workflow of order %s: %w", rec.ID, err)
 	}
-	return NewClientOrderView(rec, wf)
+	v, err := NewClientOrderView(rec, wf)
+	if err != nil || s.d.Shipping == nil {
+		return v, err
+	}
+	// The record's id is known here and never reaches the tracking page.
+	list, err := s.d.Shipping.ClientShipments(ctx, rec.ID)
+	if err != nil {
+		return ClientOrderView{}, fmt.Errorf("shipments of order %s: %w", rec.ID, err)
+	}
+	v.Shipments = clientShipments(list)
+	return v, nil
 }
 
 // workflowCache reads each workflow version once per call.

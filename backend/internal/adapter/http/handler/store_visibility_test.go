@@ -30,6 +30,7 @@ var allowedClientNames = map[string]bool{"StoreWords.assembly": true, "Template.
 var clientResponseTypes = []any{
 	dto.StorePage{}, dto.StoreCatalog{}, dto.StoreKit{}, dto.StoreQuote{}, dto.StorePlacedOrder{}, dto.StoreTracking{},
 	dto.StorePayment{}, dto.StorePix{}, dto.StoreCard{}, dto.StorePaymentCheck{},
+	dto.StoreShippingQuote{},
 	dto.ClaimResult{}, dto.Page[dto.ClientOrderSummary]{}, dto.ClientOrder{}, dto.ClientProfile{}, dto.ClientSession{},
 }
 
@@ -56,6 +57,33 @@ func TestStoreDTOs_NoInternalFields(t *testing.T) {
 	}
 	if fields < 100 {
 		t.Errorf("walked %d fields, want every store, tracking and client area type", fields)
+	}
+}
+
+// clientRefusedShipping are the words no field of a client's answer may be
+// named with since milestone 11 (ADR 0038): a label's cost, Melhor Envio's
+// ids and protocol, the store's document and origin, the packages, the
+// account, the supplier's code and what only Hoje shows. "tracking" is the
+// client's own code, so only a supplier's is refused, by "supplier" above.
+var clientRefusedShipping = []string{
+	"labelcost", "providerorder", "protocol", "document", "origin", "package", "packed", "weight", "accountemail", "accountname", "carrierposted", "missing",
+	"melhorenvio", "serviceref", "lease", "invoicekey",
+}
+
+// No client type reaches a field named with a refused word of shipping.
+func TestStoreDTOs_NoShippingInternals(t *testing.T) {
+	t.Parallel()
+
+	for _, root := range clientResponseTypes {
+		seen := map[reflect.Type]bool{}
+		walkType(reflect.TypeOf(root), seen, func(owner reflect.Type, f reflect.StructField) {
+			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			for _, word := range clientRefusedShipping {
+				if strings.Contains(strings.ToLower(f.Name), word) || strings.Contains(strings.ToLower(name), word) {
+					t.Errorf("%T reaches %s.%s (json %q), which names %q", root, owner.Name(), f.Name, name, word)
+				}
+			}
+		})
 	}
 }
 

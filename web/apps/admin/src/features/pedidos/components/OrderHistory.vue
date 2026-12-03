@@ -19,8 +19,10 @@ withDefaults(
     loading: boolean
     error: string | null
     hasMore: boolean
+    /** statusLabel is the order's current status, for a post the order did not follow. */
+    statusLabel?: string
   }>(),
-  { timeZone: undefined },
+  { timeZone: undefined, statusLabel: '' },
 )
 
 const emit = defineEmits<{
@@ -68,7 +70,7 @@ function when(instant: string, timeZone: string | undefined): string {
           v-for="(entry, index) in entries"
           :key="`${entry.at}-${index}`"
         >
-          <span>{{ historyText(entry, items) }}</span>
+          <span>{{ historyText(entry, items, statusLabel) }}</span>
           <time
             class="muted"
             :datetime="entry.at"

@@ -44,9 +44,23 @@ func beginIn(ctx context.Context, tenant shared.TenantID) (*gorm.DB, error) {
 // which the worker's system scope of tenant makes too when it records an
 // online sinal or releases a store page order (0029, ADR 0039): RLS gives
 // that scope SELECT on stock items and movements, the lock, and the
-// reservations, and nothing else of the stock tables.
+// reservations, and nothing else of the stock tables but the consumption
+// beginMovements admits.
 func beginHold(ctx context.Context, tenant shared.TenantID) (*gorm.DB, error) {
 	if !systemScopeOf(ctx, tenant) {
+		return beginIn(ctx, tenant)
+	}
+	return conn(ctx)
+}
+
+// beginMovements is beginIn for InsertMovements, which also admits the
+// worker's system scope of tenant when every movement is a consumption: an
+// order the carrier's post hands over consumes the stock it holds (0030,
+// ADR 0038 answer 13). RLS takes from that scope a consumption written by no
+// one and the version raise, and no other movement.
+func beginMovements(ctx context.Context, tenant shared.TenantID, ms []inventory.Movement) (*gorm.DB, error) {
+	other := func(m inventory.Movement) bool { return m.Kind() != inventory.MoveConsumption }
+	if !systemScopeOf(ctx, tenant) || slices.ContainsFunc(ms, other) {
 		return beginIn(ctx, tenant)
 	}
 	return conn(ctx)
@@ -275,7 +289,7 @@ func (*Inventory) LockLevels(ctx context.Context, tenant shared.TenantID, ids []
 // checked before anything is written, so a refused call writes nothing even
 // in a transaction that goes on; the versions rise after the rows are in.
 func (*Inventory) InsertMovements(ctx context.Context, tenant shared.TenantID, ms []inventory.Movement) error {
-	db, err := beginIn(ctx, tenant)
+	db, err := beginMovements(ctx, tenant, ms)
 	if err != nil {
 		return err
 	}

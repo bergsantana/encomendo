@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 
 import { useCartStore } from '../../stores/cart'
 import { usePageStore } from '../../stores/page'
+import { chooseWords, useDetailShipping } from '../shipping/useDetailShipping'
 
 /**
  * useItemPicker puts catalog items in the cart from "Adicionar" and the
@@ -12,6 +13,8 @@ import { usePageStore } from '../../stores/page'
  * (`/monte`) and the home page use it, so the item, its sheet and its detail
  * behave the same wherever an item card shows. The quantities and
  * "Pronta entrega" it returns are the cart's and the quote's, by item id.
+ * `detailShipping` is "Calcular frete" for the item whose detail is open: one
+ * of it, with no options, since the detail cannot choose them (the cart does).
  */
 export function useItemPicker() {
   const page = usePageStore()
@@ -27,6 +30,13 @@ export function useItemPicker() {
 
   /** detailItem is the item whose detail is open; it stays after "Adicionar" so the stepper shows. */
   const detailItem = ref<StoreItem | null>(null)
+
+  const shipping = useDetailShipping(() => {
+    const item = detailItem.value
+    if (item === null) return { line: null, blocked: null }
+    const required = item.options.filter((option) => option.required).map((option) => option.name)
+    return { line: required.length === 0 ? { itemId: item.id, quantity: 1 } : null, blocked: chooseWords(required) }
+  })
 
   function openDetail(item: StoreItem): void {
     detailItem.value = item
@@ -70,5 +80,5 @@ export function useItemPicker() {
     sheetItem.value = null
   }
 
-  return { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail }
+  return { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail, detailShipping: shipping }
 }

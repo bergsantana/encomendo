@@ -1,0 +1,128 @@
+import { expect, test } from '@playwright/test'
+
+import { mockPedidosEnvio, orderUrl } from './pedidos-envio-mock'
+
+// "Envio" on the order screen and "Calcular frete" in Novo pedido at desktop
+// size, against `vite preview` with the API mocked (e2e/pedidos-envio-mock.ts,
+// written from docs/api/openapi.yaml), so this spec runs in CI with no stack.
+// The phone sizes are in phone-pedidos-envio.mock.spec.ts and the real server
+// in milestone 11's stack flow (step 11.14).
+const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
+
+test.describe('Envio on the order screen with the API mocked', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('an Admin buys the label: the CPF is asked only when the carrier needs it, then the label opens in a new tab', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { needsDocument: true })
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByText('Frete: Correios SEDEX')).toBeVisible()
+    await envio.getByRole('button', { name: 'Comprar etiqueta' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Comprar etiqueta' })
+    await expect(dialog.getByText('O valor sai do saldo da loja no Melhor Envio.')).toBeVisible()
+    await expect(dialog.getByLabel('CPF de quem recebe')).toBeHidden()
+
+    await dialog.getByRole('button', { name: 'Comprar etiqueta' }).click()
+    await expect(dialog.getByLabel('CPF de quem recebe')).toBeVisible()
+    await expect(dialog.getByText('Ele vai só para o Melhor Envio; o Encomendo não guarda.')).toBeVisible()
+    await dialog.getByLabel('CPF de quem recebe').fill('529.982.247-25')
+    await dialog.getByRole('button', { name: 'Comprar etiqueta' }).click()
+
+    await expect(dialog.getByText('Etiqueta comprada. Imprima e cole no pacote.')).toBeVisible()
+    expect(mock.labels.at(-1)).toEqual({ recipientDocument: '52998224725' })
+    const popup = page.waitForEvent('popup')
+    await dialog.getByRole('button', { name: 'Imprimir etiqueta' }).click()
+    expect((await popup).url()).toContain('sandbox.melhorenvio.test')
+    await dialog.getByRole('button', { name: 'Fechar' }).click()
+    await expect(envio.getByText('Etiqueta pronta para imprimir')).toBeVisible()
+    await expect(envio.getByRole('button', { name: 'Comprar etiqueta' })).toHaveCount(0)
+  })
+
+  test('only the Dono sees the label\'s cost', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'owner', shipments: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state: 'generated', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', events: [], createdAt: '2026-12-03T13:00:00Z', labelCost: { cents: 2890, currency: 'BRL' } }] })
+    await page.goto(orderUrl)
+    await expect(page.getByRole('region', { name: 'Envio' }).getByText('Custo da etiqueta: R$ 28,90')).toBeVisible()
+
+    const admin = await page.context().newPage()
+    await mockPedidosEnvio(admin, { role: 'admin', shipments: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state: 'generated', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', events: [], createdAt: '2026-12-03T13:00:00Z' }] })
+    await admin.goto(orderUrl)
+    await expect(admin.getByRole('region', { name: 'Envio' }).getByText('Etiqueta pronta para imprimir')).toBeVisible()
+    await expect(admin.getByText('Custo da etiqueta')).toHaveCount(0)
+  })
+
+  test('Informar código de rastreio saves the code, which can be copied and opened on the carrier\'s site', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const mock = await mockPedidosEnvio(page, { role: 'staff', carrierFreight: false })
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByRole('button', { name: 'Comprar etiqueta' })).toHaveCount(0)
+    await envio.getByRole('button', { name: 'Informar código de rastreio' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Informar código de rastreio' })
+    await dialog.getByLabel('Transportadora').selectOption('correios')
+    await dialog.getByLabel('Código de rastreio').fill('aa123456789br')
+    await dialog.getByRole('button', { name: 'Salvar' }).click()
+
+    await expect(envio.getByText('Código de rastreio salvo.')).toBeVisible()
+    expect(mock.codes.at(-1)).toEqual({ tracking: { carrier: 'correios', trackingCode: 'aa123456789br' }, version: 1 })
+    await expect(envio.getByText('AA123456789BR')).toBeVisible()
+    await envio.getByRole('button', { name: 'Copiar código' }).click()
+    await expect(envio.getByText('Código copiado.')).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('AA123456789BR')
+    await expect(envio.getByRole('link', { name: 'Abrir site da transportadora' })).toHaveAttribute('href', 'https://rastreamento.correios.com.br/')
+    await expect(envio.getByRole('button', { name: 'Enviar código pelo WhatsApp' })).toBeVisible()
+  })
+
+  test('"Marcar como entregue" takes the optional carrier and code, and offers the code on WhatsApp', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page)
+    await page.goto(orderUrl)
+
+    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Como o pedido foi entregue?' })
+    await expect(dialog.getByText('Opcional. Com o código, o cliente acompanha a entrega pelo link do pedido.')).toBeVisible()
+    await dialog.getByLabel('Transportadora').selectOption('correios')
+    await dialog.getByLabel('Código de rastreio').fill('AA123456789BR')
+    await dialog.getByRole('button', { name: 'Mover para Entregue' }).click()
+
+    await expect(page.getByText('Pedido entregue.')).toBeVisible()
+    expect(mock.advances.at(-1)).toMatchObject({ to: 'entregue', handover: 'delivery', shipment: { carrier: 'correios', trackingCode: 'AA123456789BR' } })
+    await expect(page.getByRole('region', { name: 'Envio' }).getByRole('button', { name: 'Enviar código pelo WhatsApp' })).toBeVisible()
+  })
+})
+
+test.describe('"Calcular frete" in Novo pedido with the API mocked', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('the options come cheapest first, one fills "Frete", and the order is saved with it', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { role: 'admin' })
+    await page.goto('/pedidos/novo')
+
+    await page.getByLabel('Buscar cliente').fill('Joã')
+    await page.getByRole('button', { name: /João Pereira/ }).click()
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Farol LED/ }).click()
+    await page.getByLabel('Entrega', { exact: true }).check()
+    await page.getByLabel('Endereço').selectOption({ label: 'Casa: Rua das Palmeiras, 120' })
+
+    await page.getByRole('button', { name: 'Calcular frete' }).click()
+    const options = page.getByRole('group', { name: 'Calcular frete' }).locator('label.option')
+    await expect(options).toHaveCount(3)
+    await expect(options.nth(0)).toContainText('Entrega local')
+    await expect(options.nth(0)).toContainText('Grátis')
+    await expect(options.nth(0)).toContainText('Chega no dia em que é enviado')
+    await expect(options.nth(2)).toContainText('Chega em até 2 dias úteis depois de enviado')
+    expect(mock.shippingQuotes.at(-1)).toMatchObject({ cep: '69057000', state: 'AM' })
+
+    await options.nth(2).getByRole('radio').check()
+    await expect(page.getByLabel('Frete', { exact: true })).toHaveValue('35,00')
+    await expect(page.getByText('Frete por Correios SEDEX')).toBeVisible()
+    await expect(page.getByText('O frete não entra no sinal.')).toBeVisible()
+
+    await page.getByLabel('Frete', { exact: true }).fill('30,00')
+    await expect(page.getByText('Frete ajustado: a cotação era R$ 35,00.')).toBeVisible()
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await expect(page.getByText('Pedido P-0231 criado.')).toBeVisible()
+    expect(mock.creates.at(-1)?.terms).toMatchObject({ freightCents: 3000, shippingOptionId: 'me:sedex', shippingPriceCents: 3500 })
+  })
+})

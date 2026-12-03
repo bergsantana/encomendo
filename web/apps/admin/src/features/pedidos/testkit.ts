@@ -1,4 +1,4 @@
-import type { HistoryEntry, Item, ItemSummary, Kit, KitSummary, Order, OrderPurchase, ProductionJobState, Quote } from '@encomendo/api'
+import type { HistoryEntry, Item, ItemSummary, Kit, KitSummary, Order, OrderPurchase, OrderShipments, ProductionJobState, Quote } from '@encomendo/api'
 import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
 
@@ -173,7 +173,9 @@ export interface OrderState {
   production: boolean
   /** jobs are what `getOrderProductionJobs` answers. */
   jobs: ProductionJobState[]
-  /** answers override what a write answers, by name: advance, release, move, defect, backup, payment, void, date, tracking, cancel, change. */
+  /** shipments is what the order's Envio block reads; a store with no shipment and no Melhor Envio by default. */
+  shipments: OrderShipments
+  /** answers override what a write answers, by name: advance, release, move, defect, backup, payment, void, date, tracking, cancel, change, and for Envio code, removeCode, label, print, cancelLabel, whatsapp. */
   answers: Partial<Record<string, () => Response | Promise<Response>>>
   calls: Record<string, Call[]>
   /** timeZone is the store's. */
@@ -182,7 +184,7 @@ export interface OrderState {
 
 /** newOrderState starts the handlers of one order. */
 export function newOrderState(order: Order): OrderState {
-  return { order, history: [], purchases: [], production: false, jobs: [], answers: {}, calls: {}, timeZone: 'America/Sao_Paulo' }
+  return { order, history: [], purchases: [], production: false, jobs: [], shipments: { shipments: [], connection: 'none', melhorEnvioEnabled: true }, answers: {}, calls: {}, timeZone: 'America/Sao_Paulo' }
 }
 
 /**
@@ -216,5 +218,12 @@ export function serveOrder(server: SetupServer, state: OrderState): void {
     http.put('*/api/v1/admin/orders/:id/delivery-date', ({ request }) => write('date', request, () => HttpResponse.json({ order: state.order, whatsappUrl: 'https://wa.me/5592991234567?text=data' }))),
     http.post('*/api/v1/admin/orders/:id/tracking-link', ({ request }) => write('tracking', request, () => HttpResponse.json({ trackingUrl: 'https://altarpm.encomendo.com.br/p/novo', whatsappUrl: 'https://wa.me/5592991234567?text=link' }))),
     http.post('*/api/v1/admin/orders/:id/cancel', ({ request }) => write('cancel', request, current)),
+    http.get('*/api/v1/admin/orders/:id/shipments', () => HttpResponse.json(state.shipments)),
+    http.post('*/api/v1/admin/orders/:id/shipments/label', ({ request }) => write('label', request, () => HttpResponse.json({ shipments: state.shipments.shipments }, { status: 201 }))),
+    http.post('*/api/v1/admin/orders/:id/shipments', ({ request }) => write('code', request, () => HttpResponse.json({ order: state.order, shipment: state.shipments.shipments[0] }, { status: 201 }))),
+    http.delete('*/api/v1/admin/orders/:id/shipments/:shipmentId', ({ request }) => write('removeCode', request, () => new HttpResponse(null, { status: 204 }))),
+    http.post('*/api/v1/admin/orders/:id/shipments/:shipmentId/print', ({ request }) => write('print', request, () => HttpResponse.json({ url: 'https://melhorenvio.com.br/imprimir/1' }))),
+    http.post('*/api/v1/admin/orders/:id/shipments/:shipmentId/cancel', ({ request }) => write('cancelLabel', request, () => HttpResponse.json(state.shipments.shipments[0]))),
+    http.post('*/api/v1/admin/orders/:id/shipments/:shipmentId/whatsapp', ({ request }) => write('whatsapp', request, () => HttpResponse.json({ whatsappUrl: 'https://wa.me/5592991234567?text=codigo' }))),
   )
 }

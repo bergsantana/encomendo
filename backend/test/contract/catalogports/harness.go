@@ -9,6 +9,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // Harness is the catalog repositories with what the suite needs to use
@@ -93,6 +94,8 @@ type itemSpec struct {
 	splitsStock bool
 	// onRequest marks the item "Preço sob consulta", with no price.
 	onRequest bool
+	// pkg is the item's "Peso e medidas" (ADR 0038); nil for none.
+	pkg *shipping.Package
 }
 
 // buildItem returns a valid item of tn: to_order from a new supplier at 7
@@ -124,7 +127,7 @@ func (h Harness) buildItem(t *testing.T, tn tenant, spec itemSpec) *catalog.Item
 	it, err := catalog.NewItem(tn.id, shared.ItemID(h.NewID()), catalog.ItemInput{
 		ItemDetails: catalog.ItemDetails{
 			Name: spec.name, Description: "Couro legítimo", Category: spec.category, Price: price,
-			PriceOnRequest: spec.onRequest, AttributeValues: spec.values,
+			PriceOnRequest: spec.onRequest, AttributeValues: spec.values, Package: spec.pkg,
 			Options: []catalog.OptionInput{{ID: shared.OptionID(h.NewID()), Name: "Cor da costura", Required: true, SplitsStock: spec.splitsStock, Choices: []catalog.ChoiceInput{choice}}},
 		},
 		Sourcing: src,
@@ -166,6 +169,8 @@ type kitSpec struct {
 	archived  bool
 	// onRequest marks the kit "Preço sob consulta", with no price.
 	onRequest bool
+	// pkg is the kit's own "Peso e medidas" (ADR 0038); nil for none.
+	pkg *shipping.Package
 }
 
 func (h Harness) buildKit(t *testing.T, tn tenant, spec kitSpec) *catalog.Kit {
@@ -183,7 +188,7 @@ func (h Harness) buildKit(t *testing.T, tn tenant, spec kitSpec) *catalog.Kit {
 	}
 	k, err := catalog.NewKit(tn.id, shared.KitID(h.NewID()), catalog.KitInput{
 		Name: spec.name, Price: price, PriceOnRequest: spec.onRequest, SwapMode: catalog.SwapLoseDiscount, AssemblyDays: &assembly,
-		Items: spec.items, AttributeValues: spec.values,
+		Items: spec.items, AttributeValues: spec.values, Package: spec.pkg,
 	}, lookup)
 	if err != nil {
 		t.Fatal(err)

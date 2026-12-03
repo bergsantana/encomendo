@@ -32,6 +32,19 @@ type UseCases interface {
 	History(ctx context.Context, id shared.OrderID, p shared.PageRequest) (shared.Page[HistoryView], error)
 	Today(ctx context.Context) (TodayView, error)
 	Finance(ctx context.Context, from, to shared.CivilDate) (FinanceView, error)
+
+	// The shipping side of an order (milestone 11, ADR 0038).
+
+	// ShippingQuote is the frete calculator: the options for the lines and the
+	// CEP (order:write).
+	ShippingQuote(ctx context.Context, in ShippingQuoteInput) (ShippingQuoteView, error)
+	// AddTrackingCode is "Informar código de rastreio" on a delivery order
+	// (order:write).
+	AddTrackingCode(ctx context.Context, in TrackingCodeInput) (TrackingCodeView, error)
+	// BuyLabel is "Comprar etiqueta" (shipping:buy).
+	BuyLabel(ctx context.Context, in LabelInput) (LabelView, error)
+	// SendShipmentMessage is "Enviar código pelo WhatsApp" (order:write).
+	SendShipmentMessage(ctx context.Context, order shared.OrderID, shipment shared.ShipmentID) (ShipmentLinkView, error)
 }
 
 // Repository stores orders. Every method runs in the caller's transaction.
@@ -213,6 +226,9 @@ const (
 	MessageCreated      MessageKind = "created"
 	MessageDateChanged  MessageKind = "date_changed"
 	MessageChanged      MessageKind = "changed"
+	// MessageShipped is "Enviar código pelo WhatsApp": the carrier and the
+	// tracking code of a shipment, never the order's link (ADR 0038).
+	MessageShipped MessageKind = "shipped"
 )
 
 // Catalog resolves requested lines against the store's catalog: prices,
@@ -236,6 +252,13 @@ type Catalog interface {
 	// every writing role holds, and nothing stricter. An item with neither
 	// supplier nor cost may be absent.
 	Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]order.Sourcing, error)
+	// Packages returns the current "Peso e medidas" of the items and kits
+	// that have one, for a quote or a label (order:write). A product with
+	// none is absent.
+	Packages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (Packages, error)
+	// StorePackages is Packages in a store page scope, for the published
+	// products only; the packages never reach the client.
+	StorePackages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (Packages, error)
 }
 
 // Customers reads and makes the store's customers for orders.

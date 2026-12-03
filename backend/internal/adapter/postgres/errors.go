@@ -8,7 +8,12 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
+
+// liveLabelIndex is the partial unique index of 0030 that allows one live
+// label per order and volume.
+const liveLabelIndex = "shipments_one_live_label_idx"
 
 // mapError turns a GORM or Postgres error into the domain sentinel the API
 // maps to a problem code, keeping the original in the chain so callers can
@@ -16,7 +21,9 @@ import (
 //
 //   - no row: shared.ErrNotFound;
 //   - unique violation, serialization failure, deadlock: shared.ErrConflict
-//     (the last two are worth retrying);
+//     (the last two are worth retrying); a second live label of one order
+//     and volume (shipments_one_live_label_idx) is shipping.ErrShipmentBusy,
+//     which matches shared.ErrConflict too;
 //   - foreign key violation: shared.ErrInvalid (an invalid reference).
 //
 // Everything else passes through and becomes a logged 500:
@@ -41,6 +48,9 @@ func mapError(err error) error {
 	}
 	switch pgErr.Code {
 	case "23505":
+		if pgErr.ConstraintName == liveLabelIndex {
+			return fmt.Errorf("%w: %w", shipping.ErrShipmentBusy, err)
+		}
 		return fmt.Errorf("%w: %w", shared.ErrConflict, err)
 	case "40001", "40P01":
 		return fmt.Errorf("retryable %w: %w", shared.ErrConflict, err)

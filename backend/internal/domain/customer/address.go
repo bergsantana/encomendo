@@ -18,15 +18,7 @@ const (
 	maxComplementLength = 100
 	maxDistrictLength   = 100
 	maxCityLength       = 100
-	cepLength           = 8
 )
-
-// ufs holds the 27 Brazilian state codes the API accepts (docs/api/openapi.yaml, UF).
-var ufs = map[string]struct{}{
-	"AC": {}, "AL": {}, "AP": {}, "AM": {}, "BA": {}, "CE": {}, "DF": {}, "ES": {}, "GO": {}, "MA": {},
-	"MT": {}, "MS": {}, "MG": {}, "PA": {}, "PB": {}, "PR": {}, "PE": {}, "PI": {}, "RJ": {}, "RN": {},
-	"RS": {}, "RO": {}, "RR": {}, "SC": {}, "SP": {}, "SE": {}, "TO": {},
-}
 
 // Address is one place a customer takes orders to. Fields are trimmed, and
 // the ones a customer cannot leave empty always hold text; Number,
@@ -139,13 +131,8 @@ func checkText(r textRule) error {
 // checkCEP reports a ValidationError on "cep" unless cep is exactly 8 ASCII
 // digits, without a hyphen: the contract sends digits only.
 func checkCEP(cep string) error {
-	if len(cep) != cepLength {
+	if n, ok := shared.NormalizeCEP(cep); !ok || n != cep {
 		return fieldError(fieldCEP, msgCEPInvalid)
-	}
-	for i := range len(cep) {
-		if cep[i] < '0' || cep[i] > '9' {
-			return fieldError(fieldCEP, msgCEPInvalid)
-		}
 	}
 	return nil
 }
@@ -153,7 +140,7 @@ func checkCEP(cep string) error {
 // checkState reports a ValidationError on "state" unless state is one of the
 // 27 UF codes, in capitals.
 func checkState(state string) error {
-	if _, ok := ufs[state]; !ok {
+	if !shared.ValidUF(state) {
 		return fieldError(fieldState, msgStateInvalid)
 	}
 	return nil

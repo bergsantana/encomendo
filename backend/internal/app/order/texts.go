@@ -6,6 +6,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // storeOrderFacts is everything the staff email about a store page order
@@ -33,6 +34,19 @@ func staffNoticeText(f storeOrderFacts) (subject, body string) {
 		"Você recebe este aviso porque ligou Avisos por e-mail em Minha conta. Para desligar: " + f.AccountURL,
 	}, "\n\n") + "\n"
 	return subject, body
+}
+
+// shippedText is the text of "Enviar código pelo WhatsApp" (docs/product/
+// design-document.md, E-mails and WhatsApp): the carrier and the code, and,
+// when the carrier's site takes the code, where to follow it. It never
+// carries the order's link, a cost or a supplier.
+func shippedText(f order.MessageFacts, ref shipping.TrackingRef) string {
+	text := fmt.Sprintf("Olá, %s! Aqui é da %s. Seu pedido %s foi enviado pela %s. Código de rastreio: %s.",
+		f.CustomerFirstName, f.Store, f.Number, ref.CarrierName(), ref.Code())
+	if site, withCode := ref.Site(); withCode {
+		text += " Acompanhe em: " + site
+	}
+	return text
 }
 
 // itemsText counts items the way the email says them: "1 item", "3 itens".

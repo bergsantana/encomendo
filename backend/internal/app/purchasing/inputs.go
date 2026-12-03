@@ -34,6 +34,30 @@ type VersionInput struct {
 	Version int
 }
 
+// TrackingInput is the carrier and code a supplier gave ("Transportadora",
+// "Código de rastreio"). Field errors name "carrier", "carrierName" and
+// "trackingCode" under "tracking". A supplier's code is shown to staff only
+// and never fills a date (ADR 0038).
+type TrackingInput struct {
+	Carrier, CarrierName, Code string
+}
+
+// InTransitInput is "Marcar como em trânsito" at the version read, with the
+// supplier's optional carrier and code.
+type InTransitInput struct {
+	ID       shared.SupplierOrderID
+	Version  int
+	Tracking *TrackingInput
+}
+
+// SetTrackingInput is "Informar código" or "Alterar código" on an open
+// pedido de compra. A nil Tracking is "Remover código".
+type SetTrackingInput struct {
+	ID       shared.SupplierOrderID
+	Version  int
+	Tracking *TrackingInput
+}
+
 // LineDate is a promised date for one line.
 type LineDate struct {
 	Line shared.PurchaseLineID

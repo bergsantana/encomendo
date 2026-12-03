@@ -25,6 +25,7 @@ var purchasingAdminPaths = []struct{ method, path string }{
 	{"GET", "/api/v1/admin/purchasing/supplier-orders/" + sampleID},
 	{"PUT", "/api/v1/admin/purchasing/supplier-orders/" + sampleID + "/promised-date"},
 	{"POST", "/api/v1/admin/purchasing/supplier-orders/" + sampleID + "/in-transit"},
+	{"PUT", "/api/v1/admin/purchasing/supplier-orders/" + sampleID + "/tracking"},
 	{"POST", "/api/v1/admin/purchasing/supplier-orders/" + sampleID + "/undo"},
 	{"PUT", "/api/v1/admin/purchasing/supplier-orders/" + sampleID + "/paid-prices"},
 	{"GET", "/api/v1/admin/purchasing/to-receive"},
@@ -44,6 +45,8 @@ func newPurchasingBody(method, path string) string {
 		return fmt.Sprintf(`{"supplierId":%q,"orderItemIds":[%q]}`, sampleID, sampleID)
 	case strings.HasSuffix(path, "/promised-date"):
 		return `{"version":1,"date":"2026-12-28"}`
+	case strings.HasSuffix(path, "/tracking"):
+		return `{"version":1}`
 	case strings.HasSuffix(path, "/in-transit"), strings.HasSuffix(path, "/undo"):
 		return `{"version":1}`
 	case strings.HasSuffix(path, "/paid-prices"):
@@ -90,7 +93,11 @@ func (u purchasingReached) RecordPromisedDate(context.Context, apppurchasing.Pro
 	return apppurchasing.SupplierOrderView{}, u.hit()
 }
 
-func (u purchasingReached) MarkInTransit(context.Context, apppurchasing.VersionInput) (apppurchasing.SupplierOrderView, error) {
+func (u purchasingReached) MarkInTransit(context.Context, apppurchasing.InTransitInput) (apppurchasing.SupplierOrderView, error) {
+	return apppurchasing.SupplierOrderView{}, u.hit()
+}
+
+func (u purchasingReached) SetTracking(context.Context, apppurchasing.SetTrackingInput) (apppurchasing.SupplierOrderView, error) {
 	return apppurchasing.SupplierOrderView{}, u.hit()
 }
 

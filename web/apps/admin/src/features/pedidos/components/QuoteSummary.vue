@@ -3,7 +3,8 @@
  * QuoteSummary is "Resumo": Itens, Frete, Desconto, Total, Sinal ("Sem sinal"
  * when none is due) and "Entrega prevista" (with its days after the deposit,
  * or just the date when no sinal is due, since it counts from today), then "Custo" and "Margem" when the API
- * sent them (the owner only; "—" when it has no cost to give), exactly as `POST /orders/quote` answered. It adds
+ * sent them (the owner only; "—" when it has no cost to give), exactly as `POST /orders/quote` answered. The frete names its option
+ * and the sinal says it leaves the frete out (ADR 0038). It adds
  * nothing up and shows "Calculando…" while the next answer is awaited. A
  * refusal of the quote (an invalid field, an archived item) shows its message
  * in place of the figures.
@@ -11,6 +12,7 @@
 import type { Quote } from '@encomendo/api'
 
 import { formatCivilDate, formatDays, formatMargin, formatMoney } from '../../../format'
+import { optionName } from '../../../shippingLabels'
 
 defineProps<{
   quote: Quote | null
@@ -50,7 +52,7 @@ defineProps<{
       <div>
         <dt>Frete</dt>
         <dd class="enc-number">
-          {{ formatMoney(quote.freight.cents, quote.freight.currency) }}
+          {{ formatMoney(quote.freight.cents, quote.freight.currency) }}{{ quote.shipping ? ` (${optionName(quote.shipping)})` : '' }}
         </dd>
       </div>
       <div>
@@ -65,16 +67,16 @@ defineProps<{
           {{ formatMoney(quote.total.cents, quote.total.currency) }}
         </dd>
       </div>
-      <div v-if="quote.noDepositDue">
-        <dt>Sem sinal</dt>
+      <div>
+        <dt>{{ quote.noDepositDue ? 'Sem sinal' : `Sinal (${quote.depositPercent}%)` }}</dt>
         <dd class="enc-number">
           {{ formatMoney(quote.depositDue.cents, quote.depositDue.currency) }}
         </dd>
-      </div>
-      <div v-else>
-        <dt>Sinal ({{ quote.depositPercent }}%)</dt>
-        <dd class="enc-number">
-          {{ formatMoney(quote.depositDue.cents, quote.depositDue.currency) }}
+        <dd
+          v-if="quote.freight.cents > 0"
+          class="muted hint"
+        >
+          O frete não entra no sinal.
         </dd>
       </div>
       <div>
@@ -141,6 +143,7 @@ dl {
 }
 dl div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
 }
@@ -156,6 +159,9 @@ dd {
 }
 .muted {
   color: var(--enc-ink-secondary);
+}
+.hint {
+  flex-basis: 100%;
 }
 .error {
   color: var(--enc-status-alert-text);

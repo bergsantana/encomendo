@@ -85,5 +85,7 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
   await admin.goto('/pedidos')
   await admin.getByRole('link', { name: order.number }).first().click()
   await expect(admin.getByRole('heading', { name: `Pedido ${order.number}` })).toBeVisible()
+  // Histórico starts closed on the order screen.
+  await admin.getByRole('button', { name: 'Histórico', exact: true }).click()
   await expect(admin.getByText('O cliente excluiu a conta')).toBeVisible()
 }

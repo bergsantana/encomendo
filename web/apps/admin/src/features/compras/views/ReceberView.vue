@@ -13,11 +13,13 @@
  * pedido de compra's id, from its own screen) narrows the list to that one
  * pedido de compra, with "Mostrar todos" to see the rest.
  */
+import type { TrackingRef } from '@encomendo/api'
 import { BaseButton, BaseInput, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
+import TrackingCode from '../../../components/TrackingCode.vue'
 import PhotoPicker from '../components/PhotoPicker.vue'
 import ReceiptLine from '../components/ReceiptLine.vue'
 import { backToBuyMessage, completedOrderMessage, receiptStockMessages } from '../labels'
@@ -51,6 +53,8 @@ const canSave = computed(() => checkedCount.value > 0 && !saving.value && !uploa
 interface Section {
   key: string
   title: string
+  /** tracking is the supplier's code of the group's pedido de compra, when staff saved one (ADR 0038). */
+  tracking?: TrackingRef
   lines: ReturnType<typeof receivableLines>
 }
 
@@ -66,6 +70,7 @@ const sections = computed<Section[]>(() => {
   const found: Section[] = groups.map((group) => ({
     key: group.supplierOrderId,
     title: `${group.number} · ${group.supplierName}`,
+    ...(group.tracking === undefined ? {} : { tracking: group.tracking }),
     lines: matchingLines([...group.lines, ...(group.restockLines ?? [])], matches(group.number, group.supplierName)),
   }))
   if (only.value === null) found.push({ key: 'counter', title: 'Comprados sem pedido de compra', lines: matchingLines([...answer.toBuy, ...(answer.restockToBuy ?? [])], false) })
@@ -177,6 +182,11 @@ const sections = computed<Section[]>(() => {
           class="group"
         >
           <h2>{{ section.title }}</h2>
+          <TrackingCode
+            v-if="section.tracking"
+            :tracking="section.tracking"
+            layout="carrier-first"
+          />
           <ul class="lines">
             <ReceiptLine
               v-for="line in section.lines"

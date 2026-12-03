@@ -20,7 +20,7 @@ import UpcomingList from '../components/UpcomingList.vue'
 import { useHojeStore } from '../store'
 
 const store = useHojeStore()
-const { today, purchasing, production, lowStock, payments, loading, loadError } = storeToRefs(store)
+const { today, purchasing, production, lowStock, payments, reconnect, loading, loadError } = storeToRefs(store)
 
 onMounted(() => store.open())
 </script>
@@ -71,6 +71,7 @@ onMounted(() => store.open())
         :needs="today.needsYou"
         :purchasing="purchasing?.needs ?? []"
         :payments="payments"
+        :reconnect="reconnect"
         :low-stock="lowStock"
       />
       <UpcomingList :orders="today.upcoming" />

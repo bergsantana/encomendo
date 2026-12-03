@@ -3,6 +3,8 @@ package customer
 import (
 	"strings"
 	"testing"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
 // addressSpecWith returns a valid customer spec whose only address has been
@@ -104,14 +106,14 @@ func TestNew_CEP(t *testing.T) {
 func TestNew_State(t *testing.T) {
 	t.Parallel()
 
-	for uf := range ufs {
+	for _, uf := range shared.UFs() {
 		_, err := New(tenantID, customerID, addressSpecWith(func(a *AddressSpec) { a.State = uf }))
 		if err != nil {
 			t.Errorf("UF %s refused: %v", uf, err)
 		}
 	}
-	if len(ufs) != 27 {
-		t.Errorf("%d UF codes, want 27", len(ufs))
+	if n := len(shared.UFs()); n != 27 {
+		t.Errorf("%d UF codes, want 27", n)
 	}
 	for _, bad := range []string{"", "am", "XX", "AMA", "A", "Amazonas"} {
 		_, err := New(tenantID, customerID, addressSpecWith(func(a *AddressSpec) { a.State = bad }))

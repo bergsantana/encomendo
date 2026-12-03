@@ -146,6 +146,12 @@ type View struct {
 	// ClientLinked is "Na conta do cliente": the order is in a client
 	// account (never whose).
 	ClientLinked bool
+	// Shipping is the frete option the order took, nil for a frete typed by
+	// staff or none (ADR 0038).
+	Shipping *ShippingChoiceView
+	// CarrierPostedAt is when the carrier posted an order staff had not yet
+	// handed over: Hoje shows it until someone moves the order.
+	CarrierPostedAt *time.Time
 	// SourcingPending is "Fornecedor e custo são fixados no sinal": a store
 	// page order no one on the team has saved yet, whose items carry no
 	// supplier or cost until then (ADR 0033).
@@ -195,6 +201,10 @@ func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, r r
 		ArrivalLimit: o.ArrivalLimit(), Editable: o.Editable(), CreatedAt: o.CreatedAt(), Version: o.Version(),
 		Origin: o.Origin(), Contact: contactView(o, c), ClientLinked: !o.ClientAccount().IsZero(),
 		SourcingPending: o.HasPendingSourcing(),
+	}
+	v.Shipping = shippingChoiceView(o)
+	if at, ok := o.CarrierPostedAt(); ok {
+		v.CarrierPostedAt = &at
 	}
 	_, v.Released = o.Released()
 	if d, ok := o.ReleaseDate(); ok {

@@ -248,7 +248,9 @@ func (s *Service) receiveGroups(ctx context.Context, open []StoredLine, f orderF
 		if !ok {
 			i = len(groups)
 			at[l.SupplierOrder] = i
-			groups = append(groups, ToReceiveGroupView{SupplierOrder: l.SupplierOrder, Number: l.Number, SupplierName: l.SupplierName})
+			groups = append(groups, ToReceiveGroupView{
+				SupplierOrder: l.SupplierOrder, Number: l.Number, SupplierName: l.SupplierName, Tracking: trackingView(l.Tracking),
+			})
 		}
 		if l.Item.Restock() {
 			groups[i].RestockLines = append(groups[i].RestockLines, receiveRestockLine(l.LineRecord))

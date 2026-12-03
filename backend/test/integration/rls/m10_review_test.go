@@ -219,7 +219,7 @@ func TestWebhookFnRole(t *testing.T) {
 	}{
 		"owned": {`SELECT p.proname || ' ' || p.prosecdef FROM pg_proc p WHERE p.proowner = 'encomendo_webhook_fn'::regrole
 			UNION ALL SELECT c.relname FROM pg_class c WHERE c.relowner = 'encomendo_webhook_fn'::regrole`,
-			[]string{"asaas_webhook_account true", "asaas_webhook_event true"}},
+			[]string{"asaas_webhook_account true", "asaas_webhook_event true", "melhor_envio_webhook_event true"}},
 		"table grants": {`SELECT table_name || ' ' || privilege_type FROM information_schema.role_table_grants
 			WHERE grantee = 'encomendo_webhook_fn'`, nil},
 		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
@@ -228,11 +228,17 @@ func TestWebhookFnRole(t *testing.T) {
 			"charge_events.provider_event_id INSERT", "charge_events.tenant_id INSERT",
 			"payment_accounts.account_ref SELECT", "payment_accounts.tenant_id SELECT",
 			"payment_accounts.webhook_token_hash SELECT",
+			"shipment_events.id INSERT", "shipment_events.kind INSERT", "shipment_events.occurred_at INSERT",
+			"shipment_events.shipment_id INSERT", "shipment_events.source INSERT", "shipment_events.tenant_id INSERT",
+			"shipment_events.tracking_code INSERT",
+			"shipments.id SELECT", "shipments.kind SELECT", "shipments.provider_order_id SELECT", "shipments.tenant_id SELECT",
 		}},
 		"policies": {`SELECT tablename || '.' || policyname || ' ' || cmd || ' ' || coalesce(qual, with_check) FROM pg_policies
 			WHERE 'encomendo_webhook_fn' = ANY(roles)`, []string{
 			"charge_events.webhook_fn_insert INSERT " + emptyScopeQual,
 			"payment_accounts.webhook_fn_read SELECT " + emptyScopeQual,
+			"shipment_events.webhook_fn_insert INSERT " + emptyScopeQual,
+			"shipments.webhook_fn_read SELECT " + emptyScopeQual,
 		}},
 		"store_fn's webhook columns": {`SELECT c FROM unnest(ARRAY['account_ref', 'webhook_token_hash']) AS c
 			WHERE has_column_privilege('encomendo_store_fn', 'payment_accounts', c, 'SELECT')`, nil},

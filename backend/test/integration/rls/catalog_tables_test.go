@@ -330,7 +330,7 @@ func TestStaffOnlyPolicies(t *testing.T) {
 		t.Errorf("staff_only policies not FOR ALL with USING = WITH CHECK = %s: %v", staffOnlyQual, loose)
 	}
 	others := tableNames(t, db, `SELECT tablename || '.' || policyname FROM pg_policies
-		WHERE schemaname = 'public' AND policyname <> 'staff_only' AND tablename = ANY($1)`+notM7Store+notSystemRelease,
+		WHERE schemaname = 'public' AND policyname <> 'staff_only' AND tablename = ANY($1)`+notM7Store+notSystemRelease+notSystemConsume,
 		staffOnlyTables())
 	if len(others) != 0 {
 		t.Errorf("internal tables with another policy: %v", others)

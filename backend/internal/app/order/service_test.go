@@ -38,6 +38,7 @@ type harness struct {
 	store     shared.TenantID
 	facts     *fake.Store
 	stock     *fake.StockReserver
+	shipping  *fake.Shipping
 	// banco is a to_order item (R$ 1.000,00, 15 days, cost R$ 400,00) with a
 	// backup supplier; joao is a customer with an address.
 	banco  shared.ItemID
@@ -60,7 +61,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 		repo: fake.NewOrders(), catalog: fake.NewCatalog(), customers: fake.NewCustomers(ids.NewID),
 		workflows: fake.NewWorkflows(testkit.Preset(t, testkit.PresetEncomendaMontagem)),
 		events:    sharedfake.NewEvents(), tx: sharedfake.NewTxManager(), clock: clock, ids: ids,
-		store: shared.TenantID(ids.NewID()), stock: fake.NewStockReserver(),
+		store: shared.TenantID(ids.NewID()), stock: fake.NewStockReserver(), shipping: fake.NewShipping(ids.NewID),
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
@@ -71,7 +72,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	svc, err := apporder.NewService(apporder.Deps{
-		Stock: h.stock, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
+		Stock: h.stock, Shipping: h.shipping, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
 		Store:    h.facts,
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{},
 		Idempotency: sharedfake.NewIdempotency(clock), Secrets: sharedfake.NewSecrets(),
@@ -280,8 +281,9 @@ func TestCreate_AdminSetsTermsAndDelivery(t *testing.T) {
 			FreightCents: ptr[int64](3_000), DiscountCents: ptr[int64](10_000), DepositPercent: ptr(30), AssemblyDays: ptr(5)}
 	})
 	o := v.Order
-	// 1.000 + 30 − 100 = 930; 30% = 279.
-	if o.Total.Cents() != 93_000 || o.DepositDue.Cents() != 27_900 || o.Terms.Address == nil || o.Terms.Address.City != "Manaus" {
+	// 1.000 + 30 − 100 = 930; the sinal leaves the frete out (ADR 0038):
+	// 30% of 1.000 − 100 = 270.
+	if o.Total.Cents() != 93_000 || o.DepositDue.Cents() != 27_000 || o.Terms.Address == nil || o.Terms.Address.City != "Manaus" {
 		t.Errorf("order = total %v deposit %v address %+v", o.Total, o.DepositDue, o.Terms.Address)
 	}
 	if o.DeliveryDate != testkit.Date(t, "2026-12-23") {
@@ -727,6 +729,7 @@ func TestClientOrderView_HasNoInternalField(t *testing.T) {
 		reflect.TypeFor[apporder.ClientOrderView](), reflect.TypeFor[apporder.ClientOrderSummary](),
 		reflect.TypeFor[apporder.StoreQuoteView](),
 		reflect.TypeFor[apporder.StorePlacedView](), reflect.TypeFor[apporder.ClaimResult](),
+		reflect.TypeFor[apporder.StoreShippingView](), reflect.TypeFor[apporder.ClientShipmentView](),
 	} {
 		walkFields(t, typ, typ.Name())
 	}
@@ -752,6 +755,10 @@ var clientRefused = []string{
 	"cost", "margin", "supplier", "lead", "atrisk", "alert", "expected", "recordedby", "history", "token", "phone", "reason",
 	"by", "actor", "user", "staff", "sourcing", "check", "defective", "safety", "assembly", "contact", "customer",
 	"note", "email", "tracking", "stock", "job", "stage", "progress", "key", "tenant",
+	// Shipping (ADR 0038): never the label's cost, Melhor Envio's ids or
+	// packing, a package, a product without one, the store's document or its
+	// sender, or the provider's state.
+	"labelcost", "provider", "protocol", "package", "packed", "missing", "document", "origin", "account",
 }
 
 // clientAllowed are the client fields that hold a refused word on purpose:

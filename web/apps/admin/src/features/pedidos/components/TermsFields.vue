@@ -6,7 +6,8 @@
  * order) and
  * "Frete". "Valores" (discount, deposit percent, days) is only for roles with
  * `order:manage`; the store's defaults are the hints, and an empty field
- * means "use the default".
+ * means "use the default". The `shipping` slot, under "Endereço", is where
+ * "Calcular frete" goes (ADR 0038).
  */
 import type { Address } from '@encomendo/api'
 import { BaseInput, BaseSelect } from '@encomendo/ui'
@@ -98,6 +99,7 @@ function hintDays(days: number | undefined): string | null {
             @remove="set('addressId', '')"
           />
         </div>
+        <slot name="shipping" />
         <BaseInput
           :model-value="terms.freight"
           label="Frete"

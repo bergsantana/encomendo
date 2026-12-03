@@ -9,6 +9,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // OrderItems is purchasing's view of the order context
@@ -266,8 +267,12 @@ type UseCases interface {
 	SupplierOrder(ctx context.Context, id shared.SupplierOrderID) (SupplierOrderView, error)
 	// RecordPromisedDate records the supplier's promised dates (purchase:write).
 	RecordPromisedDate(ctx context.Context, in PromisedDateInput) (SupplierOrderView, error)
-	// MarkInTransit marks every sent line in transit (purchase:write).
-	MarkInTransit(ctx context.Context, in VersionInput) (SupplierOrderView, error)
+	// MarkInTransit marks every sent line in transit (purchase:write), with
+	// the supplier's carrier and code when given.
+	MarkInTransit(ctx context.Context, in InTransitInput) (SupplierOrderView, error)
+	// SetTracking sets, changes or removes the supplier's code while the
+	// pedido de compra is open (purchase:write).
+	SetTracking(ctx context.Context, in SetTrackingInput) (SupplierOrderView, error)
 	// Undo is "Desfazer envio" (purchase:write).
 	Undo(ctx context.Context, in VersionInput) (SupplierOrderView, error)
 	// RecordPaidPrices records the unit prices paid (the owner only).
@@ -414,6 +419,9 @@ type StoredLine struct {
 	SupplierPhone string // as sent
 	SentAt        time.Time
 	OrderPromised shared.CivilDate // the supplier order's promised date
+	// Tracking is the supplier order's carrier and code as the repository
+	// joined them; zero for none (ADR 0038).
+	Tracking shipping.TrackingRef
 }
 
 // EffectivePromised returns the day the supplier promised the line: its

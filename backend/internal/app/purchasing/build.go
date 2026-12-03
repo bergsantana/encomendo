@@ -61,6 +61,9 @@ func summaryOf(so *purchasing.SupplierOrder) SupplierOrderSummary {
 		ID: so.ID(), Number: so.Number(), Supplier: so.Supplier(), SupplierName: so.SupplierName(),
 		SentAt: so.SentAt(), Promised: so.Promised(), State: so.State(),
 	}
+	if ref, ok := so.Tracking(); ok {
+		sum.Tracking = trackingView(ref)
+	}
 	for _, l := range so.Lines() {
 		switch l.Status() {
 		case purchasing.LineReceived, purchasing.LineDefective:

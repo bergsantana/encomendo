@@ -18,6 +18,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -309,6 +310,8 @@ type CatalogItem struct {
 	// NoDeposit is "Pede sinal" off (ADR 0039): the zero item asks, as a
 	// new catalog item does.
 	NoDeposit bool
+	// Package is "Peso e medidas", nil for none (ADR 0038).
+	Package *shipping.Package
 }
 
 // CatalogKit is a kit the fake catalog sells at a fixed price; swaps are not
@@ -324,6 +327,8 @@ type CatalogKit struct {
 	Published bool
 	// PriceOnRequest is "Preço sob consulta": no line sells it (ADR 0037).
 	PriceOnRequest bool
+	// Package is the kit's own "Peso e medidas", nil to ship its items.
+	Package *shipping.Package
 }
 
 // Catalog is an apporder.Catalog over fixtures.
@@ -376,6 +381,17 @@ func (c *Catalog) SetCost(id shared.ItemID, cost shared.Money) {
 	defer c.mu.Unlock()
 	if it, ok := c.items[id]; ok {
 		it.Sourcing.Cost = &cost
+		c.items[id] = it
+	}
+}
+
+// SetPackage gives item id its "Peso e medidas", or none with nil; an
+// unknown id is ignored.
+func (c *Catalog) SetPackage(id shared.ItemID, p *shipping.Package) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if it, ok := c.items[id]; ok {
+		it.Package = p
 		c.items[id] = it
 	}
 }

@@ -15,6 +15,7 @@ import {
   payStoreOrderWithPix,
   placeStoreOrder,
   quoteStoreOrder,
+  quoteStoreShipping,
 } from './store'
 import type { StoreOrderRequest, StoreQuote } from './store'
 
@@ -197,6 +198,39 @@ describe('quoteStoreOrder', () => {
   })
 })
 
+describe('quoteStoreShipping', () => {
+  const answer = {
+    options: [{ id: 'me-1', name: 'Correios SEDEX', price: money(3590), days: 2, free: false }],
+    carrierFailed: false,
+    toAgree: false,
+  }
+
+  it('posts the lines and the CEP as digits, anonymously, and returns the options', async () => {
+    const seen = record('post', '/shipping/quote', answer)
+
+    await expect(quoteStoreShipping(client, { lines: orderBody.lines, cep: '69050000' })).resolves.toEqual(answer)
+
+    expect(first(seen).body).toEqual({ lines: orderBody.lines, cep: '69050000' })
+    expect(first(seen).authorization).toBeNull()
+  })
+
+  it('reads Retry-After of a 429', async () => {
+    server.use(
+      http.post(`${store}/shipping/quote`, () =>
+        HttpResponse.json({ status: 429, code: 'rate_limited', title: 'Muitas consultas' }, { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '120' } }),
+      ),
+    )
+
+    await expect(quoteStoreShipping(client, { lines: orderBody.lines, cep: '69050000' })).rejects.toMatchObject({ status: 429, code: 'rate_limited', retryAfterSeconds: 120 })
+  })
+
+  it('maps a CEP the server refuses to its field issue', async () => {
+    server.use(http.post(`${store}/shipping/quote`, () => problem(400, 'invalid', { errors: [{ field: 'cep', message: 'Confira o CEP: use 8 dígitos.' }] })))
+
+    await expect(quoteStoreShipping(client, { lines: orderBody.lines, cep: '123' })).rejects.toMatchObject({ code: 'invalid', fieldIssues: [{ field: 'cep' }] })
+  })
+})
+
 describe('placeStoreOrder', () => {
   const placed = { number: 'P-0231', total: money(90000), deposit: money(45000), readyBy: '2026-12-12', replayed: false, confirmationEmail: false }
 
@@ -230,8 +264,18 @@ describe('placeStoreOrder', () => {
     expect(error).toMatchObject({ status: 409, code: 'store_quote_changed', quote })
   })
 
+  it('sends the frete option id and never a price', async () => {
+    const seen = record('post', '/orders', placed, 201)
+
+    await placeStoreOrder(client, { ...orderBody, handover: 'delivery', shippingOptionId: 'me-1' }, 'key-6')
+
+    expect(first(seen).body).toMatchObject({ shippingOptionId: 'me-1' })
+    expect(JSON.stringify(first(seen).body)).not.toContain('freight')
+  })
+
   it.each([
     [400, 'invalid'],
+    [409, 'shipping_option_gone'],
     [422, 'idempotency_key_reused'],
     [429, 'rate_limited'],
   ])('maps %i %s', async (status, code) => {

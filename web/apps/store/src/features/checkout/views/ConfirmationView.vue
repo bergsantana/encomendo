@@ -2,13 +2,15 @@
 /**
  * ConfirmationView is "Pedido feito" at `/pedido-feito`: the number, the link
  * to follow the order, the sinal with the store's PIX key (or, once the store's
- * Asaas account is approved, Pix and card, ADR 0039) and "Pronto até".
+ * Asaas account is approved, Pix and card, ADR 0039), the frete the client
+ * chose with the carrier's days (or "Frete a combinar com a loja", ADR 0038)
+ * and "Pronto até".
  * What it shows comes from the confirmation the cart kept in sessionStorage,
  * so a reload still shows the link. A retried order has no link in its answer
  * (the server shows it once): then the page says to ask the store for it, and
  * still shows the sinal and the PIX key.
  */
-import { formatWeekdayDate, PaymentBlock, safeUrl, safeWhatsappUrl } from '@encomendo/storefront'
+import { daysLine, formatMoney, formatWeekdayDate, PaymentBlock, safeUrl, safeWhatsappUrl } from '@encomendo/storefront'
 import { BaseButton } from '@encomendo/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -133,6 +135,19 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       Não foi possível copiar. Selecione o texto e copie.
     </p>
 
+    <p
+      v-if="placed.shipping && placed.freight"
+      class="done__freight"
+    >
+      Frete <span class="enc-number">{{ formatMoney(placed.freight) }}</span> ({{ placed.shipping.name }}), {{ daysLine(placed.shipping.days).toLowerCase() }}
+    </p>
+    <p
+      v-else-if="confirmation?.handover === 'delivery'"
+      class="done__freight"
+    >
+      Frete a combinar com a loja
+    </p>
+
     <PaymentPanel
       :token="token"
       :payer-name="confirmation?.name"
@@ -202,6 +217,10 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
 .done__confirmed {
   margin: 0 0 12px;
   font-size: 18px;
+}
+.done__freight {
+  margin: 0 0 12px;
+  font-weight: 600;
 }
 .done__block {
   display: flex;

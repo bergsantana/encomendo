@@ -50,7 +50,10 @@ export function shellBuild(env: Record<string, string | undefined>): ShellBuild 
  *   API and the refresh cookie and `/auth` origin checks work as in a
  *   browser (ADR 0010);
  * - no other host is allowed to navigate inside the app (`allowNavigation`
- *   is empty, and MainActivity's NavigationPolicy enforces the same lock);
+ *   is empty, and MainActivity's NavigationPolicy enforces the same lock).
+ *   Capacitor makes every `allowNavigation` host an allowed origin of its
+ *   native bridge, so Melhor Envio's connection pages (A21) are kept in the
+ *   WebView by LockedWebViewClient alone, never by this list;
  * - mixed content is refused, and WebView debugging is on only in debug;
  * - the WebView is recent enough, and the legacy bridge (a JavaScript
  *   interface open to every frame) is never set.

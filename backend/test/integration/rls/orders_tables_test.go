@@ -505,12 +505,14 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	// It must match domain/audit's catalogue (TestCatalogue_NamesAreUniqueAndKnown).
 	// 0029 adds the Asaas account (never its key or token: audit_row drops
 	// *_ciphertext and *_hash) and the charges, not their attempts (the fee
-	// is the owner's) nor the webhook inbox (ADR 0039).
+	// is the owner's) nor the webhook inbox (ADR 0039). 0030 adds the
+	// shipping settings, connection (never its tokens or their key id),
+	// rules and shipments, not the tracking events (ADR 0038).
 	want := []string{
 		"attributes", "categories", "charges", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits",
 		"memberships", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
-		"purchase_line_costs", "purchase_lines", "stock_items", "stock_movements", "storefronts", "supplier_items",
-		"supplier_orders", "suppliers", "tenant_settings",
+		"purchase_line_costs", "purchase_lines", "shipments", "shipping_connections", "shipping_rules", "shipping_settings",
+		"stock_items", "stock_movements", "storefronts", "supplier_items", "supplier_orders", "suppliers", "tenant_settings",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("audited tables = %v, want %v", got, want)

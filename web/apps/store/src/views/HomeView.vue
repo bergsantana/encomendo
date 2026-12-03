@@ -20,7 +20,7 @@ const cart = useCartStore()
 const route = useRoute()
 const router = useRouter()
 const { go } = useSectionNavigation()
-const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail } = useItemPicker()
+const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail, detailShipping } = useItemPicker()
 
 const targets: Record<HomeTarget, RouteLocationRaw> = {
   kits: { name: 'home', query: { secao: 'kits' } },
@@ -83,6 +83,9 @@ function openTracking(token: string): void {
       :quantity="quantities[detailItem.id] ?? 0"
       :ready-now="readyNow[detailItem.id] === true"
       :display="page.page?.catalogDisplay"
+      :shipping="detailShipping.view.value"
+      @shipping-cep="detailShipping.setCep"
+      @calculate-shipping="detailShipping.calculate"
       @add="add(detailItem)"
       @change="change(detailItem, $event)"
       @close="closeDetail"

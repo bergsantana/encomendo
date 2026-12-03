@@ -14,6 +14,9 @@
 # Fake Asaas (online payments, ADR 0039): http://localhost:${FAKEASAAS_PORT:-8082}/dev
 #         Always started here; the api and worker use it when ASAAS_ENABLED=true
 #         (off by default). Its settings are in docker-compose.yml.
+# Fake Melhor Envio (shipping, ADR 0038): http://localhost:${FAKEME_PORT:-8084}/dev
+#         Started with the profile "shipping" (COMPOSE_PROFILES=shipping); the
+#         api and worker use it when MELHOR_ENVIO_ENABLED=true (off by default).
 
 x-web-dev: &web-dev
   build:
@@ -43,6 +46,9 @@ services:
       ADMIN_ORIGIN: http://localhost:${ADMIN_PORT:-5173}
       # The Vite store app is its own origin here.
       STORE_ORIGIN_TEMPLATE: http://{slug}.localhost:${STORE_PORT:-5174}
+      # The Melhor Envio callback is on the admin's origin, which Vite proxies
+      # to the api (the redirect URL must be ADMIN_ORIGIN plus its path).
+      MELHOR_ENVIO_REDIRECT_URL: http://localhost:${ADMIN_PORT:-5173}/api/v1/shipping/melhor-envio/callback
     develop:
       watch:
         - action: rebuild
@@ -66,6 +72,19 @@ services:
             - testdata/
         - action: rebuild
           path: ../backend/cmd/fakeasaas
+
+  # Fake Melhor Envio (docker-compose.yml): started with the "shipping"
+  # profile, and rebuilt when the fake changes.
+  fakemelhorenvio:
+    develop:
+      watch:
+        - action: rebuild
+          path: ../backend/internal/adapter/melhorenvio
+          ignore:
+            - "**/*_test.go"
+            - testdata/
+        - action: rebuild
+          path: ../backend/cmd/fakemelhorenvio
 
   web:
     profiles: [static]

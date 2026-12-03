@@ -19,12 +19,14 @@ import (
 
 var _ apporder.Workflows = (*OrderWorkflows)(nil)
 
-// CatalogOrderLines is what OrderCatalog needs of app/catalog: the three
-// order reads of *appcatalog.Service.
+// CatalogOrderLines is what OrderCatalog needs of app/catalog: the order
+// reads of *appcatalog.Service, and its packages for a frete (ADR 0038).
 type CatalogOrderLines interface {
 	OrderLines(ctx context.Context, reqs []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error)
 	StoreLines(ctx context.Context, reqs []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error)
 	Sourcing(ctx context.Context, ids []shared.ItemID) (map[shared.ItemID]appcatalog.SupplierSnapshot, error)
+	Packages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (appcatalog.Packages, error)
+	StorePackages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (appcatalog.Packages, error)
 }
 
 // OrderCatalog implements apporder.Catalog over app/catalog.
@@ -61,6 +63,26 @@ func (c *OrderCatalog) Sourcing(ctx context.Context, ids []shared.ItemID) (map[s
 		out[id] = sourcingOf(s.MainSupplier, s.BackupSupplier, s.Cost)
 	}
 	return out, nil
+}
+
+// Packages returns the current "Peso e medidas" of the items and kits that
+// have one, through the catalog (order:write there), for a quote or a label.
+func (c *OrderCatalog) Packages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (apporder.Packages, error) {
+	p, err := c.catalog.Packages(ctx, items, kits)
+	if err != nil {
+		return apporder.Packages{}, err
+	}
+	return apporder.Packages(p), nil
+}
+
+// StorePackages is Packages for the store page's scope, through the
+// published catalog only; the packages never reach the client.
+func (c *OrderCatalog) StorePackages(ctx context.Context, items []shared.ItemID, kits []shared.KitID) (apporder.Packages, error) {
+	p, err := c.catalog.StorePackages(ctx, items, kits)
+	if err != nil {
+		return apporder.Packages{}, err
+	}
+	return apporder.Packages(p), nil
 }
 
 // lineSpecs maps reqs to the catalog's request type, resolves them with

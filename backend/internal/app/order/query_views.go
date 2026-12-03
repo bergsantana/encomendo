@@ -6,6 +6,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // CustomerBrief is a customer as a list line shows it: no phone.
@@ -96,6 +97,13 @@ type HistoryView struct {
 	// Ref is the pedido de compra ("C-0012") of a purchasing move or a
 	// promised date; staff data, never in a client view (ADR 0031).
 	Ref string
+
+	// Carrier, CarrierName and TrackingCode are set on a tracking_code entry
+	// and on a hand-over the system made when the carrier posted the label
+	// (ADR 0038). CarrierName is "Outra"'s typed name too.
+	Carrier      shipping.Carrier
+	CarrierName  string
+	TrackingCode string
 }
 
 // toHistoryView maps a stored history row; itemName is the name of the
@@ -107,6 +115,7 @@ func toHistoryView(row HistoryRow, itemName string) HistoryView {
 		Item: e.Item, ItemName: itemName, ItemFrom: e.ItemFrom, ItemTo: e.ItemTo, Check: e.Check,
 		Payment: e.Payment, PaymentKind: e.PaymentKind, PaymentMethod: e.PaymentMethod, Online: e.Online, Installments: e.Installments,
 		OldDate: e.OldDate, NewDate: e.NewDate, Reason: e.Reason, CustomerApproved: e.CustomerApproved, Ref: e.Ref,
+		Carrier: e.Carrier, CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
 	}
 	if !e.By.IsZero() {
 		v.By = &ActorView{ID: e.By, Name: row.ByName}

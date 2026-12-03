@@ -34,8 +34,10 @@ type QuoteView struct {
 	AssemblyDays, SafetyMarginDays int
 	DeliveryDate, ArrivalLimit     shared.CivilDate
 	DaysAfterDeposit               int
-	Cost                           *shared.Money   // owner only
-	Margin                         *catalog.Margin // owner only
+	// Shipping is the frete option the quoted order would take, nil for none.
+	Shipping *ShippingChoiceView
+	Cost     *shared.Money   // owner only
+	Margin   *catalog.Margin // owner only
 }
 
 // QuoteLine is one line of a quote.
@@ -108,7 +110,7 @@ func (s *Service) quoteNew(ctx context.Context, in QuoteInput, w writeCtx) (*ord
 	if err != nil {
 		return nil, err
 	}
-	terms, err := s.newTerms(w.by, w.facts, lines, in.Terms, c)
+	terms, err := s.newTerms(ctx, w, lines, in.Terms, c)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +140,7 @@ func quoteView(o *order.Order, w writeCtx) QuoteView {
 		Subtotal: o.Subtotal(), Freight: t.Freight, Discount: t.Discount, Total: total(o), DepositDue: o.DepositDue(),
 		RefundDue: o.RefundDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), AssemblyDays: o.AssemblyDaysCounted(),
 		SafetyMarginDays: t.SafetyMarginDays, DeliveryDate: o.Promise(), ArrivalLimit: o.ArrivalLimit(),
+		Shipping: shippingChoiceView(o),
 	}
 	from := w.today
 	if released, ok := o.ReleaseDate(); ok {

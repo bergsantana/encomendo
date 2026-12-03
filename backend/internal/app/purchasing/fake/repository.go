@@ -823,7 +823,7 @@ func (r *Repository) Receipts() int {
 func storedLine(rec purchasing.Record, l purchasing.LineRecord) apppurchasing.StoredLine {
 	return apppurchasing.StoredLine{
 		LineRecord: cloneLine(l), Number: rec.Number, SupplierName: rec.SupplierName,
-		SupplierPhone: rec.SupplierPhone, SentAt: rec.SentAt, OrderPromised: rec.Promised,
+		SupplierPhone: rec.SupplierPhone, SentAt: rec.SentAt, OrderPromised: rec.Promised, Tracking: rec.Tracking,
 	}
 }
 

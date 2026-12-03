@@ -7,6 +7,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -99,6 +100,12 @@ func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.deposit
 // with no sinal due (ReleasedNoDeposit), and where the order ended (To),
 // past awaiting_deposit when the system then moved it on.
 func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time) (AdvanceResult, error) {
+	return o.advance(to, handover, by, today, now, shipping.TrackingRef{})
+}
+
+// advance is Advance; ref, when not zero, is the carrier and code a
+// hand-over by the carrier writes in its status entry (HandOverByCarrier).
+func (o *Order) advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time, ref shipping.TrackingRef) (AdvanceResult, error) {
 	if today.IsZero() {
 		return AdvanceResult{}, errMissingToday
 	}
@@ -122,7 +129,10 @@ func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Pri
 	if target.Phase == workflow.PhaseHandedOver {
 		o.handedOverAs, o.handedOverAt = *handover, now
 	}
-	o.addHistory(HistoryEntry{Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, Handover: o.handedOverAs})
+	o.addHistory(HistoryEntry{
+		Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, Handover: o.handedOverAs,
+		Carrier: ref.Carrier(), CarrierName: refName(ref), TrackingCode: ref.Code(),
+	})
 	released = o.releaseIfNothingDue(today, now) || released
 	return AdvanceResult{From: from, Moved: target, To: o.status, ReleasedBySystem: released}, nil
 }

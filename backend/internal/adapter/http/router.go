@@ -56,13 +56,23 @@ type Handlers struct {
 	// AsaasWebhook is Asaas's webhook, POST /api/v1/webhooks/asaas/{accountRef}
 	// (ADR 0039 section 5); nil unless ASAAS_ENABLED is on.
 	AsaasWebhook *handler.AsaasWebhook
+	// Shipping is Configurações › Envio and the order's shipments, under
+	// /api/v1/admin (ADR 0038). It is always set: with MELHOR_ENVIO_ENABLED
+	// off, the Tabela de frete and typed codes still work, and the routes that
+	// need Melhor Envio answer 404 by their use cases.
+	Shipping *handler.Shipping
+	// MelhorEnvioCallback is the OAuth callback and MelhorEnvioWebhook the
+	// tracking events' webhook (ADR 0038). Both are nil unless
+	// MELHOR_ENVIO_ENABLED is on, so their routes answer 404.
+	MelhorEnvioCallback *handler.MelhorEnvioCallback
+	MelhorEnvioWebhook  *handler.MelhorEnvioWebhook
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
-		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil
+		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -186,6 +196,12 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 	if h.AsaasWebhook != nil {
 		mountWebhook(routes, h.AsaasWebhook)
 	}
+	if h.MelhorEnvioWebhook != nil {
+		mountMelhorEnvioWebhook(routes, h.MelhorEnvioWebhook)
+	}
+	if h.MelhorEnvioCallback != nil {
+		mountMelhorEnvioCallback(routes, h.MelhorEnvioCallback, opts)
+	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
 		middleware.RequestID,
@@ -207,6 +223,28 @@ const webhookDeadline = 10 * time.Second
 func mountWebhook(routes *routeTable, h *handler.AsaasWebhook) {
 	routes.handle("POST /api/v1/webhooks/asaas/{accountRef}", []ratelimit.Rule{ratelimit.WebhookByIP, ratelimit.WebhookByRef}, h,
 		middleware.Deadline(webhookDeadline))
+}
+
+// callbackDeadline bounds the Melhor Envio OAuth callback, which exchanges the
+// code and reads the account: two calls to Melhor Envio, each with its own
+// timeout, and one transaction that checks the user again.
+const callbackDeadline = 30 * time.Second
+
+// mountMelhorEnvioWebhook mounts Melhor Envio's webhook (ADR 0038). It is
+// public, with no session and no store host. Its per-IP limit is counted by
+// the handler itself before it reads the body (ratelimit.ShippingWebhookByIP),
+// so only the deadline is in front of it.
+func mountMelhorEnvioWebhook(routes *routeTable, h *handler.MelhorEnvioWebhook) {
+	routes.handle("POST /api/v1/webhooks/melhor-envio", []ratelimit.Rule{ratelimit.ShippingWebhookByIP}, h,
+		middleware.Deadline(webhookDeadline))
+}
+
+// mountMelhorEnvioCallback mounts the OAuth callback (ADR 0038, amendment A6):
+// a public navigation on the admin's origin, trusting only its state and its
+// cookie, limited per IP before anything is read.
+func mountMelhorEnvioCallback(routes *routeTable, h *handler.MelhorEnvioCallback, opts RouterOptions) {
+	routes.handle("GET /api/v1/shipping/melhor-envio/callback", []ratelimit.Rule{ratelimit.ShippingCallbackByIP}, h,
+		middleware.Deadline(callbackDeadline), opts.RateLimits.ByIP(ratelimit.ShippingCallbackByIP))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -382,12 +420,37 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 		routes["GET /api/v1/admin/membership"] = h.Membership.Get
 		routes["PUT /api/v1/admin/membership/notifications"] = h.Membership.SetNotifications
 	}
+	if h.Shipping != nil {
+		maps.Copy(routes, shippingRoutes(h.Shipping))
+	}
 	if h.Payments != nil {
 		maps.Copy(routes, paymentRoutes(h.Payments))
 	} else {
 		maps.Copy(routes, paymentsOff())
 	}
 	return routes
+}
+
+// shippingRoutes are the shipping operations of the contract that the
+// shipping handlers serve (ADR 0038): Configurações › Envio, the Melhor Envio
+// connection and the order's shipments. The frete calculator, the typed code,
+// the label purchase and the shipment's message are the order handlers', and
+// the supplier's code the purchasing handlers'.
+func shippingRoutes(s *handler.Shipping) map[string]http.HandlerFunc {
+	const base = "/api/v1/admin/shipping"
+	const shipments = "/api/v1/admin/orders/{orderId}/shipments"
+	return map[string]http.HandlerFunc{
+		"GET " + base + "/settings":                   s.GetSettings,
+		"PUT " + base + "/settings":                   s.SaveSettings,
+		"PUT " + base + "/rules":                      s.SaveRules,
+		"GET " + base + "/connection":                 s.GetConnection,
+		"POST " + base + "/melhor-envio/connect":      s.StartConnection,
+		"DELETE " + base + "/melhor-envio/connection": s.Disconnect,
+		"GET " + shipments:                            s.ListShipments,
+		"DELETE " + shipments + "/{shipmentId}":       s.RemoveShipment,
+		"POST " + shipments + "/{shipmentId}/print":   s.PrintLabel,
+		"POST " + shipments + "/{shipmentId}/cancel":  s.CancelLabel,
+	}
 }
 
 // paymentsOff mounts every admin payment route of the contract with the
@@ -510,7 +573,7 @@ func supplierRoutes(s *handler.Suppliers) map[string]http.HandlerFunc {
 	}
 }
 
-// purchasingRoutes are the eighteen purchasing operations of the contract.
+// purchasingRoutes are the nineteen purchasing operations of the contract.
 // POST /supplier-orders/preview is its own path: the mux prefers the
 // literal word to /supplier-orders/{supplierOrderId}, and an id is never a
 // word, as with /orders/quote.
@@ -526,6 +589,7 @@ func purchasingRoutes(p *handler.Purchasing) map[string]http.HandlerFunc {
 		"GET " + base + "/supplier-orders/{supplierOrderId}":               p.GetSupplierOrder,
 		"PUT " + base + "/supplier-orders/{supplierOrderId}/promised-date": p.RecordPromisedDate,
 		"POST " + base + "/supplier-orders/{supplierOrderId}/in-transit":   p.MarkInTransit,
+		"PUT " + base + "/supplier-orders/{supplierOrderId}/tracking":      p.SetSupplierOrderTracking,
 		"POST " + base + "/supplier-orders/{supplierOrderId}/undo":         p.UndoSupplierOrder,
 		"PUT " + base + "/supplier-orders/{supplierOrderId}/paid-prices":   p.RecordPaidPrices,
 		"GET " + base + "/to-receive":                                      p.ToReceive,
@@ -582,13 +646,19 @@ func customerRoutes(c *handler.Customers) map[string]http.HandlerFunc {
 	}
 }
 
-// orderRoutes are the seventeen order operations of the contract. POST
-// /orders/quote is its own path: the mux prefers the literal word to
-// /orders/{orderId}, and an order id is never a word.
+// orderRoutes are the twenty-one order operations of the contract. POST
+// /orders/quote and /orders/shipping-quote are their own paths: the mux
+// prefers the literal word to /orders/{orderId}, and an order id is never a
+// word. The four of milestone 11 (ADR 0038) are the frete calculator, a typed
+// tracking code, "Comprar etiqueta" and the shipment's wa.me message.
 func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
 	const base = "/api/v1/admin/orders"
 	return map[string]http.HandlerFunc{
-		"POST " + base + "/quote":                                        o.Quote,
+		"POST " + base + "/quote":                                     o.Quote,
+		"POST " + base + "/shipping-quote":                            o.ShippingQuote,
+		"POST " + base + "/{orderId}/shipments":                       o.AddTrackingCode,
+		"POST " + base + "/{orderId}/shipments/label":                 o.BuyLabel,
+		"POST " + base + "/{orderId}/shipments/{shipmentId}/whatsapp": o.SendShipmentMessage,
 		"GET " + base:                                                    o.List,
 		"POST " + base:                                                   o.Create,
 		"GET " + base + "/{orderId}":                                     o.Get,

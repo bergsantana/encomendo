@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // RowData is one row's columns as audit_row() stored them (to_jsonb of the
@@ -64,15 +65,15 @@ type Table struct {
 	Fields         []Field
 }
 
-// Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020, 0023
-// and 0029). A migration test compares it with the tables that have an audit
+// Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020, 0023,
+// 0029 and 0030). A migration test compares it with the tables that have an audit
 // trigger, and every column whose name holds "cost", "paid" or "margin"
 // with the fields flagged Cost.
 func Catalogue() []Table {
 	var out []Table
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
-		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()},
+		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
 	} {
 		out = append(out, group...)
 	}
@@ -169,6 +170,10 @@ func catalogTables() []Table {
 			{Column: "asks_deposit", Label: "Pede sinal", Kind: KindBool}, // ADR 0039
 			{Column: "published", Label: "No portal", Kind: KindBool},
 			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
+			{Column: "package_weight_g", Label: "Peso (g)", Kind: KindNumber}, // "Peso e medidas", ADR 0038
+			{Column: "package_height_cm", Label: "Altura (cm)", Kind: KindNumber},
+			{Column: "package_width_cm", Label: "Largura (cm)", Kind: KindNumber},
+			{Column: "package_length_cm", Label: "Comprimento (cm)", Kind: KindNumber},
 		}},
 		{Name: "item_costs", Area: AreaCatalog, Subject: SubjectItem, Parents: []Parent{{"item_id", SubjectItem}},
 			Part: fixed("Custo de produção"), CurrencyColumn: "currency", Fields: []Field{
@@ -184,6 +189,10 @@ func catalogTables() []Table {
 			{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
 			{Column: "published", Label: "No portal", Kind: KindBool},
 			{Column: "archived_at", Label: "Arquivado em", Kind: KindDateTime},
+			{Column: "package_weight_g", Label: "Peso (g)", Kind: KindNumber}, // the kit's own box, ADR 0038
+			{Column: "package_height_cm", Label: "Altura (cm)", Kind: KindNumber},
+			{Column: "package_width_cm", Label: "Largura (cm)", Kind: KindNumber},
+			{Column: "package_length_cm", Label: "Comprimento (cm)", Kind: KindNumber},
 		}},
 	}
 }
@@ -254,6 +263,11 @@ func orderTables() []Table {
 			{Column: "handed_over_at", Label: "Entregue em", Kind: KindDateTime},
 			{Column: "cancelled_at", Label: "Cancelado em", Kind: KindDateTime},
 			{Column: "cancel_reason", Label: "Motivo do cancelamento", Kind: KindText},
+			// The frete's quoted option (ADR 0038). The carrier's service
+			// name and price are not a cost: the client pays them.
+			{Column: "shipping_service_name", Label: "Frete por", Kind: KindText},
+			{Column: "shipping_price_cents", Label: "Frete cotado", Kind: KindMoney},
+			{Column: "carrier_posted_at", Label: "Postado pela transportadora", Kind: KindDateTime},
 		}},
 		{Name: "order_lines", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
 			Part: lineName, Fields: []Field{
@@ -310,6 +324,10 @@ func purchasingTables() []Table {
 			{Column: "sent_at", Label: "Enviado em", Kind: KindDateTime},
 			{Column: "in_transit_at", Label: "A caminho desde", Kind: KindDateTime},
 			{Column: "undone_at", Label: "Desfeito em", Kind: KindDateTime},
+			// What the supplier gave, typed by staff (ADR 0038); it moves no date.
+			{Column: "carrier", Label: "Transportadora", Kind: KindText, Values: carrierNames()},
+			{Column: "carrier_name", Label: "Nome da transportadora", Kind: KindText},
+			{Column: "tracking_code", Label: "Código de rastreio", Kind: KindText},
 		}},
 		{Name: "purchase_lines", Area: AreaPurchasing, Subject: SubjectPurchaseLine, IDColumn: "id", Label: text("name"),
 			Parents: []Parent{{"supplier_order_id", SubjectSupplierOrder}, {"order_id", SubjectOrder}},
@@ -390,6 +408,87 @@ func storefrontTable() Table {
 		{Column: "footer", Label: "Rodapé", Kind: KindText, Null: "Sem rodapé", Opaque: &Opaque{Set: "Personalizado", Changed: "Alterado"}},
 		{Column: "footer_key", Label: "Foto do rodapé", Kind: KindText, Null: "Sem foto", Opaque: &Opaque{Set: "Enviada", Changed: "Trocada"}},
 	}}
+}
+
+// carrierNames maps each carrier key of domain/shipping to its name, so that
+// package stays the one list (ADR 0038).
+func carrierNames() map[string]string {
+	names := map[string]string{}
+	for _, c := range shipping.Carriers() {
+		names[string(c)] = c.Name()
+	}
+	return names
+}
+
+// shipmentName is "Envio Correios": the typed name for "Outra", else the
+// carrier's. The tracking code is a field, not part of the name.
+func shipmentName(row RowData) string {
+	name := stringOf(row, "carrier_name")
+	if name == "" {
+		name = carrierNames()[stringOf(row, "carrier")]
+	}
+	return strings.TrimSpace("Envio " + name)
+}
+
+// shippingTables are the tables of milestone 11 (migration 0030, ADR 0038).
+// Not listed, by design: shipment_events (the raw tracking feed, like
+// charge_events), every *_ciphertext column and *_key_id column (audit_row
+// drops them, so no token reaches the log), and a rule's states and CEP
+// ranges (arrays, which an entry cannot show; the rule's region says which
+// kind it is). A shipment's lease and Melhor Envio ids mean nothing to a
+// reader and are not listed.
+func shippingTables() []Table {
+	return []Table{
+		{Name: "shipping_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+			{Column: "origin_name", Label: "Nome de quem envia", Kind: KindText},
+			// A CPF or CNPJ is the sender's data: the entry says it changed.
+			{Column: "origin_document", Label: "CPF ou CNPJ de quem envia", Kind: KindText, Opaque: &Opaque{Set: "informado", Changed: "alterado"}},
+			{Column: "origin_phone", Label: "Telefone de quem envia", Kind: KindText},
+			{Column: "origin_email", Label: "E-mail de quem envia", Kind: KindText},
+			{Column: "origin_postal_code", Label: "CEP de quem envia", Kind: KindText},
+			{Column: "origin_street", Label: "Rua de quem envia", Kind: KindText},
+			{Column: "origin_number", Label: "Número de quem envia", Kind: KindText},
+			{Column: "origin_complement", Label: "Complemento de quem envia", Kind: KindText},
+			{Column: "origin_district", Label: "Bairro de quem envia", Kind: KindText},
+			{Column: "origin_city", Label: "Cidade de quem envia", Kind: KindText},
+			{Column: "origin_state", Label: "UF de quem envia", Kind: KindText},
+			{Column: "declare_value", Label: "Declarar o valor dos produtos", Kind: KindBool},
+		}},
+		// The connection lets Encomendo spend the store's balance: the owner's
+		// only. The account's email is owner-only data, flagged like a cost
+		// (code design section 11, M5); who connected it is the entry's actor.
+		{Name: "shipping_connections", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+			{Column: "state", Label: "Melhor Envio", Kind: KindText, Values: map[string]string{
+				"connected": "Conectado", "needs_reconnect": "Precisa reconectar",
+			}},
+			{Column: "account_email", Label: "Conta do Melhor Envio", Kind: KindText, Cost: true},
+		}},
+		{Name: "shipping_rules", Area: AreaSettings, Subject: SubjectSettings, Part: prefixed("Regra", "label"), Fields: []Field{
+			{Column: "label", Label: "Nome da regra", Kind: KindText},
+			{Column: "region", Label: "Região", Kind: KindText, Values: map[string]string{
+				"all": "Todo o Brasil", "states": "Estados (UF)", "cep_ranges": "Faixas de CEP",
+			}},
+			{Column: "price_cents", Label: "Frete", Kind: KindMoney},
+			{Column: "days", Label: "Dias úteis", Kind: KindNumber},
+			{Column: "free_above_cents", Label: "Grátis acima de", Kind: KindMoney},
+		}, CurrencyColumn: "currency"},
+		// A package of an order on its way. The label's cost is the owner's.
+		{Name: "shipments", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+			Part: shipmentName, CurrencyColumn: "currency", Fields: []Field{
+				{Column: "kind", Label: "Origem do código", Kind: KindText, Values: map[string]string{"typed": "Código digitado", "label": "Etiqueta"}},
+				{Column: "state", Label: "Situação", Kind: KindText, Values: shipmentStates},
+				{Column: "carrier", Label: "Transportadora", Kind: KindText, Values: carrierNames()},
+				{Column: "carrier_name", Label: "Nome da transportadora", Kind: KindText},
+				{Column: "tracking_code", Label: "Código de rastreio", Kind: KindText},
+				{Column: "service_name", Label: "Serviço", Kind: KindText},
+				{Column: "label_cost_cents", Label: "Custo da etiqueta", Kind: KindMoney, Cost: true},
+			}},
+	}
+}
+
+var shipmentStates = map[string]string{
+	"draft": "Rascunho", "cart": "No carrinho", "paid": "Paga", "generated": "Etiqueta gerada", "posted": "Postado",
+	"delivered": "Entregue", "undelivered": "Não entregue", "cancelled": "Cancelada",
 }
 
 // presentationNames maps each style key of the portal registry to its name,

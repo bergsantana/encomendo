@@ -21,6 +21,7 @@ Follow this document as the source of truth for architecture. Product behaviour 
 | Web | Vue 3 + TypeScript + Vite + Pinia + Vue Router, pnpm workspace (admin app + store page app with the client area) |
 | Mobile | **Kotlin Multiplatform** with Compose Multiplatform UI, **Android only in v1** (iOS postponed) — management (backoffice) only |
 | UI | Brazilian Portuguese (pt-BR); design tokens from the Repair Shop design system |
+| Shipping | Melhor Envio (quotes, labels, tracking; OAuth per store) behind a port, plain `net/http`, no SDK (ADR 0038) |
 | CI | GitHub Actions |
 | Local dev | Docker Compose |
 
@@ -81,7 +82,9 @@ backend/
 ├── cmd/
 │   ├── api/main.go            composition root: config → db/redis → adapters → services → http
 │   ├── migrate/main.go        runs embedded SQL migrations as encomendo_owner
-│   └── worker/main.go         outbox relay + daily deadline check (Pode atrasar / Atrasada)
+│   ├── worker/main.go         outbox relay + daily deadline check (Pode atrasar / Atrasada); payment jobs (ADR 0039);
+│   │                          shipping jobs: daily token refresh, 6-hourly tracking poll, applying webhook events (ADR 0038)
+│   └── fakemelhorenvio/       dev and e2e stand-in for Melhor Envio (compose profile `shipping`); never in a production image
 ├── internal/
 │   ├── domain/                entities, value objects, rules (stdlib only)
 │   ├── app/                   use cases + the ports they need
@@ -121,6 +124,9 @@ internal/domain/
 ├── schedule/              deadline.go, readiness.go, alerts.go
 ├── production/            job.go, stage.go, capacity.go, assignment.go
 ├── charge/                account.go, charge.go, fee.go, card_cost.go (online payments through Asaas; ADR 0039)
+├── shipping/              package.go, carrier.go, origin.go, settings.go, table.go (Tabela de frete), option.go, cart.go,
+│                          choice.go, connection.go, shipment.go, event.go, label.go (quotes, labels, tracking codes;
+│                          imports no other context, and catalog and order import its value types; ADR 0038)
 └── portal/                storefront.go, template.go, palette.go, sections.go, info.go, pix.go, photo_key.go,
                            presentation.go, hero.go
                            (the slug and its reserved words stay in tenancy/slug.go; ADR 0033)
@@ -150,6 +156,8 @@ Each context also has `errors.go` for its sentinel errors and a `_test.go` per f
 | Cliente pode trocar, pode trocar por | swappable `catalog.KitItem` and its alternatives (ADR 0025) |
 | Manter o desconto / cobrar a soma avulsa | kit swap mode `keep` / `lose` (ADR 0023) |
 | Arquivar / Restaurar | `Archive` / `Restore` on items and kits; nothing in the catalog is deleted (ADR 0025) |
+| Calcular frete, Tabela de frete, Endereço de envio | `shipping.Quoter`, `shipping.Table`, `shipping.Origin`; the order keeps a `shipping.Choice` (ADR 0038) |
+| Etiqueta, Código de rastreio, Transportadora | a Melhor Envio label behind a `shipping.Shipment`, its tracking code and `shipping.Carrier` (ADR 0038) |
 
 **Domain rules to encode:**
 
@@ -193,6 +201,8 @@ Each context also has `errors.go` for its sentinel errors and a `_test.go` per f
 - **Purchasing:** by default purchase lines are generated only after the deposit; tenant setting `purchase_before_deposit` lets the owner change this. Every purchase line points to one order item (so one order and one client) or to a stock restock. Lines are grouped by supplier into supplier orders. `supplier_message.go` builds the supplier text and must never include the client's name or phone.
 - **Receiving:** a receipt records the checklist result per line, a photo of the item and a photo of the invoice; the order knows when it is complete.
 - **Payments:** deposit and balance are recorded against the order; the balance is due at delivery or pickup.
+- **The sinal's base is the total less the frete**, on every order: `DepositDue = (total − frete) × percent`, and a frozen sinal stays frozen (ADR 0038, amending ADR 0030; the base ADR 0039 section 9 anticipated). The Taxa do Encomendo still counts the frete, as it counts everything the client pays.
+- **Shipping (ADR 0038):** a delivery order keeps the `shipping.Choice` it took from a quote (source `melhor_envio` or `table`, carrier, service, price, carrier days, CEP, time, and `order.LinesKey` of the quoted lines). The backend prices everything: a quote is cached for 10 minutes and Place reads the chosen option from it, and the client never sends a price. If the lines change, the frete stays and `Order.ShippingStale` makes the screen offer "Os itens mudaram. Recalcular frete?". A carrier's days are their own line and never move "Entrega prevista". A label posted by the carrier hands the order over as "O sistema" when a staff member could make that move then (`HandOverByCarrier`, `workflow.PhaseHandedOver`); otherwise Hoje shows it.
 - **Changing the date:** when the owner changes the delivery date, the order records the change and returns a `wa.me` link to warn the client. The client is never notified automatically.
 - An order item stores a snapshot of item name, price, sourcing mode and chosen options at order time; later catalog edits never change past orders.
 - `identity.Permission` constants (`order:read`, `order:write`, `purchase:write`, `receiving:write`, `catalog:write`, `inventory:adjust`, `production:write`, `finance:read`, `members:manage`, `portal:write`, `settings:write` …) and the role → permission map live in code, are reviewed and tested like any rule.
@@ -250,6 +260,9 @@ internal/app/
 │                         queries.go (Hoje, lists), ports.go, inputs.go
 ├── schedule/             service.go (Recalculate one order; CheckAll for the worker), ports.go
 ├── production/           service.go (StartJob, CompleteStage, Assign, SetWeeklyCapacity), ports.go
+├── shipping/             service.go (settings and Tabela de frete, Connect / Disconnect Melhor Envio, quotes, labels,
+│                         shipments, tracking events: webhook inbox, poll, refresh), ports.go (Provider, Vault,
+│                         OAuthStates, WebhookInbox, ProviderBudget), fake/ (ADR 0038)
 ├── portal/               service.go (ApplyTemplate, UpdateBranding, ToggleSections, Publish), queries.go, ports.go
 ├── storefront/           service.go (public, login optional: Catalog, Kits, Preview price/deposit/date
 │                         for Monte o seu, PlaceOrder, Track by token), ports.go
@@ -257,6 +270,8 @@ internal/app/
 ```
 
 Every package has `service_test.go` using hand-written in-memory fakes from `internal/app/<ctx>/fake/`.
+
+**Dependency directions of `shipping` (ADR 0038, amendment A1):** `app/order → app/shipping` only, through `adapter/inproc` (the order asks for quotes and buys labels through `order.BuyLabel`, which owns the order facts). No port runs from shipping to order: a label posted by the carrier reaches the order as the outbox event `shipping.shipment_posted`, which the worker turns into `apporder.System.HandOverByCarrier`. `storefront`, `clientarea`, `catalog` and `purchasing` read shipping's value types and views, never its tables.
 
 Ports example:
 
@@ -321,7 +336,8 @@ internal/adapter/
 │   │   └── problem.go         domain errors → RFC 9457 problem+json + status code
 │   └── handler/
 │       ├── auth.go, tenancy.go, workflow.go, catalog.go, supplier.go, purchasing.go, customer.go,
-│       │   inventory.go, order.go, production.go, portal.go, storefront.go, health.go
+│       │   inventory.go, order.go, production.go, portal.go, shipping.go, storefront.go, health.go
+│       │   (shipping.go also holds the Melhor Envio OAuth callback and webhook handlers)
 │       └── dto/               request/response structs + mappers
 ├── postgres/
 │   ├── db.go                  gorm.Open with the pgx driver: app role, pool size, statement timeout,
@@ -332,7 +348,7 @@ internal/adapter/
 │   ├── models/                GORM structs with tags, one file per context, + toDomain/fromDomain mappers
 │   ├── identity_repo.go, tenancy_repo.go, workflow_repo.go, catalog_repo.go, supplier_repo.go,
 │   │   purchasing_repo.go, customer_repo.go, inventory_repo.go, order_repo.go, production_repo.go,
-│   │   portal_repo.go, outbox_repo.go,
+│   │   portal_repo.go, shipping_repo.go, outbox_repo.go,
 │   │   idempotency_repo.go    Idempotency-Key storage: a row in the same transaction as the write (ADR 0030)
 │   └── migrations/
 │       ├── embed.go           //go:embed *.sql
@@ -340,7 +356,11 @@ internal/adapter/
 ├── redis/
 │   ├── client.go
 │   ├── cache.go               implements app/shared.Cache, JSON values, tenant-prefixed keys
-│   └── ratelimiter.go         sliding window (Lua script in a .lua file)
+│   ├── ratelimiter.go         sliding window (Lua script in a .lua file)
+│   └── shipping_oauth.go, shipping_budget.go   Melhor Envio OAuth states (global key, single use) and the per-store quote budget (ADR 0038)
+├── melhorenvio/               app/shipping.Provider over the Melhor Envio API: OAuth, calculate, cart, checkout, generate, print,
+│                              tracking, cancel, and webhook signature check (HMAC-SHA256); `net/http` only; `mefake/` is the in-memory fake (ADR 0038)
+├── secretbox/                 AES-256-GCM with a key ring: the stores' Asaas keys (`PAYMENT_ACCOUNT_KEYS`) and Melhor Envio tokens (`SHIPPING_TOKEN_KEYS`), each its own ring
 ├── auth/
 │   ├── keys.go                Ed25519 key set, kid = RFC 7638 thumbprint, keys print as their kid (ADR 0019)
 │   ├── jwt.go                 issue/verify access tokens (EdDSA, kid rotation)
@@ -377,6 +397,15 @@ internal/adapter/
 - Cache only hot, safe-to-be-slightly-stale reads: store page catalog and kits, portal config/template, item detail, status workflow presets. TTL 5–10 min plus explicit invalidation after writes.
 - Never cache order, tracking or customer data, or anything that depends on the caller's permissions.
 - A Redis outage degrades to Postgres reads; it never fails a request.
+
+**Melhor Envio, the external dependency of shipping (ADR 0038).** `app/shipping.Provider` is the port and `adapter/melhorenvio` the only implementation (plain `net/http`, a 10 s client timeout, a 3 s budget for a quote, a `User-Agent` carrying `MELHOR_ENVIO_CONTACT`; no SDK, no new dependency). Each store connects its own account by OAuth2 (owner only); one Encomendo app serves every store, and its client secret is also the HMAC key of the webhook. Rules for the integration:
+
+- **Off switch:** `MELHOR_ENVIO_ENABLED` false (the default) means nothing of Melhor Envio is read or run: the connect routes and the webhook answer `404`, and the Tabela de frete and typed tracking codes keep working.
+- **Quotes** merge the store's table with Melhor Envio's options, sorted by price, and are cached in Redis for 10 minutes under the tenant prefix (store, destination CEP and a fingerprint of the cart, whose value is always part of it). A store's Melhor Envio quotes are budgeted (600 per 10 minutes); when it is spent, or Melhor Envio fails, the store page gets the table and "Retirar na loja".
+- **Tokens** are sealed with `SHIPPING_TOKEN_KEYS` / `SHIPPING_TOKEN_KEY_ID`, a key ring separate from the payment keys, so one leaked key opens one kind of secret.
+- **Webhook:** `POST /api/v1/webhooks/melhor-envio` checks `X-ME-Signature` before reading the body, stores the event through `melhor_envio_webhook_event()` and answers `200` without a body; the worker applies it, confirming with Melhor Envio first (`Provider.OrderStatus`) before it hands an order over, as `charge.payment_seen` does for payments.
+- **Worker jobs** (`cmd/worker/shipping.go`, only with the switch on): apply confirmed events every relay tick, poll `shipment/tracking` for labels without a final event every 6 hours (a lost webhook), and refresh every token that expires within 7 days once a day (a refused refresh sets `needs_reconnect`, and Hoje asks the owner to reconnect). The relay handler `shipping.shipment_posted` is registered whatever the switch says, so a label bought before a switch-off still hands its order over.
+- **Dev and CI** use `cmd/fakemelhorenvio` through the compose profile `shipping`, as `cmd/fakeasaas` stands in for Asaas.
 
 **Composition root:** `cmd/api/main.go` reads config, opens GORM and Redis, builds each adapter, injects them into service constructors, hands services to handlers, starts the server. Plain and explicit; the only file importing every package.
 
@@ -436,8 +465,9 @@ Business users (owners, admins, staff) always log in. Clients may log in, but ne
 4. No tenant set → zero rows (fail closed). The TxManager sets every setting on every transaction, to `''` when unset, and policies read them through the `0005_rls_helpers` functions that turn `''` into NULL: on a pooled connection, `current_setting(…, true)` returns `''` rather than NULL once any earlier transaction set it (ADR 0009).
 5. Store page routes resolve the tenant from the Host subdomain, then set the same variable; public reads expose only published data.
 6. Cross-tenant platform jobs (the deadline check) use a separate `encomendo_platform` role from `cmd/worker`, never from the API.
-7. Client area requests set `app.client_account_id` instead of `app.tenant_id`. The tables a client reads (`orders`, `order_items`, `payments`, `tenants` name only, and the global `status_workflows` / `workflow_statuses` for step names) get a second, `SELECT`-only policy: `current_tenant_id() IS NULL AND client_account_id = current_client_account_id()` (the global workflow tables need no tenant policy). The tenant guard keeps it off in every store scope, like the store picker policies (ADR 0010), and the RLS suite lists every policy besides `tenant_isolation`. No write policy uses it, and supplier, cost and purchasing tables have no client policy at all. Since milestone 7 (ADR 0033), clients and the store page read orders only through three column-restricted views owned by `encomendo_store_fn` (`client_orders`, `client_order_items`, `client_order_payments`), the 0013 `client_read` policies on the order tables are dropped, and a store page scope is marked by `app.store` and refused every table outside an allow-list.
+7. Client area requests set `app.client_account_id` instead of `app.tenant_id`. The tables a client reads (`orders`, `order_items`, `payments`, `tenants` name only, and the global `status_workflows` / `workflow_statuses` for step names) get a second, `SELECT`-only policy: `current_tenant_id() IS NULL AND client_account_id = current_client_account_id()` (the global workflow tables need no tenant policy). The tenant guard keeps it off in every store scope, like the store picker policies (ADR 0010), and the RLS suite lists every policy besides `tenant_isolation`. No write policy uses it, and supplier, cost and purchasing tables have no client policy at all. Since milestone 7 (ADR 0033), clients and the store page read orders only through three column-restricted views owned by `encomendo_store_fn` (`client_orders`, `client_order_items`, `client_order_payments`), the 0013 `client_read` policies on the order tables are dropped, and a store page scope is marked by `app.store` and refused every table outside an allow-list. Milestone 11 adds a fourth, `client_order_shipments` (carrier, code, service, state, dates and the events a client may see; never the label cost, Melhor Envio's ids or a label still unpaid or cancelled; ADR 0038).
 8. **Staff-only tier (ADR 0024).** Internal tables (`item_costs`, `suppliers`, `supplier_items`, `order_item_sourcing`, `order_messages`, and later the purchasing tables) use a `staff_only` policy: a row is visible only with a tenant **and** a staff user set. A store page scope (tenant, no user) reads zero rows from them whatever its query, so a wrong query cannot leak a supplier or a cost. `audit_log` reads are staff-only too, while its inserts keep the tenant check (`0010`). Tables the store page reads (`items`, `kits`, `photos`) keep `tenant_isolation`, and the queries select published rows only. The worker's tables (0017, 0019) and the payment tables of ADR 0039 (`payment_accounts`, `charges`, `charge_attempts`, `charge_events`) use `system_or_staff` instead: a staff user or the worker's system scope, never the store page, which reaches its own order's charges only through token-keyed store functions. The system scope also has narrow per-command policies on the order, sourcing, catalog-sourcing and stock tables for the releases it makes (0029, ADR 0039 "Decided during the build").
+9. **Shipping tables (ADR 0038, migration 0030).** `shipping_settings`, `shipping_connections`, `shipments` and `shipment_events` use `system_or_staff` and are fenced off from the store page scope entirely. `shipping_rules` is the only new allow-list entry: the store page reads it (read only, writes refused), because the store's Tabela de frete is public in effect. The rest the store page reaches through definer functions owned by `encomendo_store_fn`, which take no tenant argument (they use the scope's own store): `store_shipping_source()` returns the origin CEP, "Declarar o valor dos produtos", the connection's state and the sealed access token (never the refresh token, the account or the document), and `store_shipping_choice_ok()` is the RLS helper that checks a table choice against the store's own rule (UF derived from the CEP, never typed). Only the server holds `SHIPPING_TOKEN_KEYS` to open the token. The public Melhor Envio webhook calls `melhor_envio_webhook_event()`, owned by `encomendo_webhook_fn` (as `asaas_webhook_event`), which finds the store from the label's Melhor Envio order id and inserts the event in an empty scope only. `encomendo_platform` gets column grants only: which stores have a connection to refresh, labels to poll or events to apply, never a token, a code or a Melhor Envio id. No new role. Tokens never reach an API response, a log line or the audit log (`audit_row` drops `*_ciphertext` and `*_key_id` columns). The OAuth callback trusts only a single-use `state` plus a `__Host-` binding cookie on the admin's origin, re-reads the user's role in that store, and sets its own scope (ADR 0038, amendments A5 and A6; added to ADR 0009's list).
 
 ```sql
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
@@ -496,6 +526,10 @@ internal/adapter/postgres/migrations/
 ├── 0029_online_payments.sql        payment_accounts, charges, charge_attempts, charge_events (system_or_staff);
 │                                   payments.charge_attempt_id, card_cost_cents, refunded_cents; asks_deposit on
 │                                   tenant_settings and items; the webhook and store page payment functions (ADR 0039)
+├── 0030_shipping.sql               shipping_settings, shipping_connections, shipping_rules, shipments, shipment_events;
+│                                   package columns on items and kits, shipping columns on orders, tracking columns on
+│                                   supplier_orders; store_shipping_source, store_shipping_choice_ok, cep_uf,
+│                                   melhor_envio_webhook_event; the client_order_shipments view (ADR 0038)
 └── planned, in the order they are expected to land; each takes the next free number and
     carries its own RLS policies (ADR 0014):
     purchasing       supplier_orders, purchase_lines, receipts, receipt_photos
@@ -521,7 +555,7 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `tenant_settings` | Yes | `status_workflow_id` + `status_workflow_version`, `stock_enabled`, `production_enabled`, `purchase_before_deposit`, `weekly_capacity` (units per week, null = no limit, ADR 0032), `deposit_percent` (50), `assembly_days` (3), `safety_margin_days` (2), `time_zone` (one of four Brazilian zones, default `America/Sao_Paulo`; it decides which day "today" is, 0015), currency, WhatsApp phone |
 | `categories` | Yes | Store-made, name unique ignoring case; deleting one in use is refused (`category_in_use`); audited (ADR 0024) |
 | `attributes`, `attribute_values`, `item_attribute_values`, `kit_attribute_values` | Yes | Template-style fields such as "Serve em" as ordered value lists; values keep their ids across edits; items and kits point at values |
-| `items` | Yes | `sourcing_mode`, `price_cents`, `currency`, `production_days`, `ready_days` (the main supplier's lead time or `production_days`, kept by the catalog repository so the store page never reads supplier tables), `published` ("No portal"), `archived_at` (items are archived, never deleted), `version`. No cost here (ADR 0025) |
+| `items` | Yes | `sourcing_mode`, the optional package (`package_weight_g` and height, width and length in cm, all or none; also on `kits`; ADR 0038), `price_cents`, `currency`, `production_days`, `ready_days` (the main supplier's lead time or `production_days`, kept by the catalog repository so the store page never reads supplier tables), `published` ("No portal"), `archived_at` (items are archived, never deleted), `version`. No cost here (ADR 0025) |
 | `customization_options` | Yes | Per-item client options as choices with extra price and extra days (`jsonb`, ADR 0024) |
 | `item_costs` | Yes, staff-only | The own cost of an in-house item, the owner's only; not audited (ADR 0025) |
 | `kits`, `kit_items`, `kit_item_alternatives` | Yes | Fixed kit price; `swap_discount` (`keep` / `lose`, per kit, ADR 0023); nullable `assembly_days` and `safety_margin_days` overrides; `swappable` per kit item with its owner-picked alternatives |
@@ -531,18 +565,22 @@ Each file has `-- +goose Up` and `-- +goose Down`; CI runs up → down → up. V
 | `customers`, `customer_addresses` | Yes | A customer belongs to one store (the same person in two stores is two rows). Name, `whatsapp_phone` (`55` + DDD + number, unique per tenant), optional email, notes, optional `client_account_id` (M7), `version`. Up to 10 addresses, replaced as a set when the customer is saved. Never deleted: orders point at them. `tenant_isolation`, audited, no client policy (0012) |
 | `stock_items`, `stock_movements`, `stock_reservations` | Yes | Movements append-only; on-hand quantity derived from them; minimum quantity per item |
 | `order_counters` | Yes | One counter per store; the order's insert transaction takes the next number (`order.Number`, shown as P-0231), so two orders never share one. `tenant_isolation` |
-| `orders` | Yes | `number` unique per tenant; `customer_id`; `workflow_id` + `workflow_version` (kept for life, ADR 0004) and `status_key`; `delivery_date` (the promise) with `promise_changed_by_hand`; `release_date` and `released_by` (a release without the deposit) and `deposit_confirmed_cents` (the deposit due, frozen when the deposit was confirmed; null before); `assembly_days`, `safety_margin_days`, `deposit_percent`; `subtotal_cents`, `freight_cents`, `discount_cents`; `handover` with the order's own copy of the delivery address (`delivery_address_id` and `delivery_address` as `jsonb`, no foreign key); `handed_over_as`, `handed_over_at`; `cancelled_at` and `cancel_reason` (cancelled is never a status row); `tracking_token_hash` (SHA-256, never the token); `client_account_id` (M7: `encomendo_app` may not insert or update it yet); `created_by` (null for a store page order, M7); `version`. `tenant_isolation` plus the client `SELECT` policy `client_read` (0013) |
+| `orders` | Yes | `number` unique per tenant; `customer_id`; `workflow_id` + `workflow_version` (kept for life, ADR 0004) and `status_key`; `delivery_date` (the promise) with `promise_changed_by_hand`; `release_date` and `released_by` (a release without the deposit) and `deposit_confirmed_cents` (the deposit due, frozen when the deposit was confirmed; null before); `assembly_days`, `safety_margin_days`, `deposit_percent`; `subtotal_cents`, `freight_cents`, `discount_cents`; the shipping choice (`shipping_source`, `shipping_service`, `shipping_carrier`, carrier and service names, `shipping_price_cents`, `shipping_days`, `shipping_postal_code`, `shipping_quoted_at`, `shipping_lines_key`, all or none, delivery only; ADR 0038) and `carrier_posted_at`; `handover` with the order's own copy of the delivery address (`delivery_address_id` and `delivery_address` as `jsonb`, no foreign key); `handed_over_as`, `handed_over_at`; `cancelled_at` and `cancel_reason` (cancelled is never a status row); `tracking_token_hash` (SHA-256, never the token); `client_account_id` (M7: `encomendo_app` may not insert or update it yet); `created_by` (null for a store page order, M7); `version`. `tenant_isolation` plus the client `SELECT` policy `client_read` (0013) |
 | `order_lines` | Yes | One line per kit or loose item sold: `position`, `kit_id` and a `kit` snapshot (name, swaps; null for a loose item), `price_cents`, the kit's own day overrides. `tenant_isolation` plus `client_read` |
 | `order_items` | Yes | One row per item of a line (a kit line holds one per kit item): `snapshot` (`jsonb`: name, unit price, quantity, options, lead days), `sourcing_mode`, `status` along its lifecycle, `check_result` (`ok` / `defective`), `expected_date` (the forecast), `arrived_on`. No supplier and no cost, so the client policy can never reach them. `tenant_isolation` plus `client_read` |
 | `order_item_sourcing` | Yes, staff-only | The item's supplier, its backup and the cost at order time (per unit, null when unknown). No foreign key to `suppliers`: the snapshot outlives a renamed or removed supplier. Not audited (costs are the owner's). `staff_only`, no client policy |
-| `order_status_history` | Yes | Append-only: who did what (`kind`: created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled), when, and a `jsonb` detail. Holds staff ids and free-text reasons, so it uses the 0010 pair: `history_write` (any scope of the store may insert; the store page writes its own "created" entry in M7, and must not use `RETURNING`) and `staff_read` (a tenant and a user). No client policy |
+| `order_status_history` | Yes | Append-only: who did what (`kind`: created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, tracking_code, carrier_posted), when, and a `jsonb` detail. Holds staff ids and free-text reasons, so it uses the 0010 pair: `history_write` (any scope of the store may insert; the store page writes its own "created" entry in M7, and must not use `RETURNING`) and `staff_read` (a tenant and a user). No client policy |
 | `payments` | Yes | `kind` (`deposit` / `balance`), `amount_cents`, `method` (`pix`, `dinheiro`, `cartao_credito`, `cartao_debito`, `transferencia`, `outro`), `recorded_by`, `recorded_at`. Recorded by hand and never deleted: a wrong one is voided (`voided_at`, `voided_by`, `void_reason`), and a voided payment does not count. An Asaas payment (0029) carries `charge_attempt_id`, its `card_cost_cents` (never counted towards the order) and `refunded_cents`, and is recorded by the system (`recorded_by` null). `tenant_isolation` plus `client_read` |
-| `order_messages` | Yes, staff-only | Every `wa.me` link made for the order: `kind` (tracking_link, created, date_changed, changed), the customer's phone, the text, the `https://wa.me/` url, who and when. The text never holds a tracking link (ADR 0030, Amendments). Not audited. `staff_only`, no client policy |
-| `supplier_orders`, `purchase_lines` | Yes | A line points to one order item, or to a restock (`order_item_id` null); expected and promised dates; status |
+| `order_messages` | Yes, staff-only | Every `wa.me` link made for the order: `kind` (tracking_link, created, date_changed, changed, shipped), the customer's phone, the text, the `https://wa.me/` url, who and when. The text never holds a tracking link (ADR 0030, Amendments). Not audited. `staff_only`, no client policy |
+| `supplier_orders`, `purchase_lines` | Yes | A line points to one order item, or to a restock (`order_item_id` null); expected and promised dates; status. A pedido de compra may carry a `carrier` and `tracking_code` typed by staff (staff-only; it never fills the forecast and never reaches a client; ADR 0038) |
 | `receipts`, `receipt_photos` | Yes | `ok` / `defective` per line; item photo and invoice photo |
 | `production_jobs`, `production_stages` | Yes | One job per in-house item, written on its first write (the queue is read from orders); the store's ordered stage list. The weekly capacity is `tenant_settings.weekly_capacity`, in units, because orders read it and never depend on production (ADR 0032) |
 | `templates` | No | Global niche presets: categories, attributes, default sourcing per category, sample kits, wording, suggested status workflow; read-only to tenants |
 | `storefronts` | Yes | One row per store: palette colour, logo and cover photo keys, sections on/off in `jsonb` (Kits prontos, Monte o seu, Acompanhar pedido), the "Filtro da página" field, store information in `jsonb`, the PIX key and receiver, the page style `presentation_key` (null = Padrão, no SQL allow-list) and the hero (`hero_title`, `hero_text`, `hero_cta`, `cover_focal_x`/`cover_focal_y`, all nullable; ADR 0036), `published_at`, `version`; the template is `tenants.niche`. Read by the store page; written by staff; `client_read` for Minhas encomendas (ADR 0033, which drops `storefront_sections`) |
+| `shipping_settings` | Yes, system_or_staff | One row per store, made on the first save: the Endereço de envio (`origin_*`, all or nothing, the document owner-visible only) and `declare_value`. Fenced from the store page; it gets the CEP and the switch through `store_shipping_source()` (ADR 0038) |
+| `shipping_connections` | Yes, system_or_staff | The Melhor Envio link, one per store, deleted on disconnect: `state` (`connected` / `needs_reconnect`), the access and refresh tokens as `*_ciphertext` + `token_key_id` (AES-256-GCM, `adapter/secretbox`), their expiry, account name and email (owner only), who connected and when. Owner only in the app layer. Audited without tokens or key id (ADR 0038) |
+| `shipping_rules` | Yes | The Tabela de frete: label, `region` (`all` / `states` / `cep_ranges`), price, days, optional "Grátis acima de"; replaced whole on save. Readable from the store page scope, writable by staff only |
+| `shipments`, `shipment_events` | Yes, system_or_staff | A package of an order on its way (`kind` `typed` or `label`, carrier, tracking code, Melhor Envio order id (unique across stores), `label_cost_cents` (owner only), one live label per order and volume) and its tracking events (unique per shipment, kind and time; from the webhook or the poll; applied by the worker). Clients read them only through `client_order_shipments` (ADR 0038) |
 | `idempotency_keys` | Yes | `(tenant_id, key)` primary key, a SHA-256 of the user id, method, path and body, the `resource_id` the first call created, `expires_at` (24 hours). Written in the same transaction as the write it guards (ADR 0030); a replay answers the resource as it is now. `tenant_isolation`, not audited |
 | `payment_accounts` | Yes, system_or_staff | One per store: the Asaas account and wallet ids, the key as `api_key_ciphertext` + `api_key_key_id` (AES-256-GCM, `adapter/secretbox`), `webhook_token_hash` (SHA-256), `account_ref` (the opaque webhook reference, unique across stores), `state`, `anticipation`, `installment_cost`, the terms accepted. Owner only in the app layer. Audited without the key or the hash (ADR 0039) |
 | `charges`, `charge_attempts` | Yes, system_or_staff | A Cobrança of an order (`kind`, `amount_cents`, `origin`, `expires_at`, `state`) and each Asaas payment made for it (Asaas ids, `method`, `installments`, `card_cost_cents`, `fee_cents` (the Taxa do Encomendo, owner only), the Pix code or invoice URL, `state`, refunds, the `payment_id` it produced). The store page reaches them only through the store functions, by tracking token. Charges audited, attempts not (ADR 0039) |

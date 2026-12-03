@@ -18,6 +18,7 @@ import {
   recordStockDefect,
   releaseOrder,
   sendTrackingLink,
+  type TrackingInput,
   type TrackingLink,
   unlinkOrderClient,
   useBackupSupplier,
@@ -27,11 +28,12 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
 import { api } from '../../api'
-import { errorMessage } from '../../errorMessage'
+import { errorMessage, issuesByField } from '../../errorMessage'
 import { formatCivilDate, formatMoney } from '../../format'
 import type { PaymentKind, PaymentMethod } from '../../paymentLabels'
 import { type Handover, type ItemCheck, type ItemStatus, defectNoteMessage, itemStatusLabel, stockDefectReserved, stockDefectToBuy } from './labels'
 import { openWhatsapp } from '../../openLink'
+import { trackingField } from '../../trackingForm'
 
 const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'
 /** movedByPurchasingMessage is the refusal of a manual move of a bought item (`item_moved_by_purchasing`, ADR 0031). */
@@ -86,6 +88,8 @@ export const useOrderStore = defineStore('order', () => {
   /** guardMessage is why "Mover para …" was refused, under the buttons. */
   const guardMessage = ref<string | null>(null)
   const conflict = ref(false)
+  /** shipmentErrors are the API's messages for the carrier and code typed with "Marcar como entregue", by field (`carrier`, `carrierName`, `code`). */
+  const shipmentErrors = ref<Record<string, string>>({})
 
   /** purchases is what purchasing knows of the bought items, by order item; items made in house have none. */
   const purchases = shallowRef<Readonly<Record<string, OrderPurchase>>>({})
@@ -165,6 +169,7 @@ export const useOrderStore = defineStore('order', () => {
     dialogError.value = null
     guardMessage.value = null
     conflict.value = false
+    shipmentErrors.value = {}
     history.value = []
     historyCursor.value = undefined
     historyError.value = null
@@ -258,9 +263,11 @@ export const useOrderStore = defineStore('order', () => {
   /**
    * advance moves the order to a status of its workflow. A guard that does
    * not hold shows its own message under the buttons; the handover status
-   * also sends how the order was handed over.
+   * also sends how the order was handed over and, for a delivery, the
+   * optional carrier and code of "Marcar como entregue" (ADR 0038), whose
+   * refusal by field is kept in `shipmentErrors` for the dialog.
    */
-  async function advance(to: string, handover?: Handover): Promise<boolean> {
+  async function advance(to: string, handover?: Handover, shipment?: TrackingInput): Promise<boolean> {
     const current = currentOrder()
     notice.value = null
     const status = current.moves.find((move) => move.key === to)
@@ -270,20 +277,38 @@ export const useOrderStore = defineStore('order', () => {
     dialogError.value = null
     guardMessage.value = null
     conflict.value = false
+    shipmentErrors.value = {}
     try {
-      order.value = await advanceOrder(api, current.id, { to, version: current.version, ...(handover === undefined ? {} : { handover }) })
+      order.value = await advanceOrder(api, current.id, {
+        to,
+        version: current.version,
+        ...(handover === undefined ? {} : { handover }),
+        ...(shipment === undefined ? {} : { shipment }),
+      })
       void readHistory(undefined)
+      if (shipment !== undefined) notice.value = 'Pedido entregue.'
       return true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
       conflict.value = failure.code === 'version_conflict'
+      shipmentErrors.value = Object.fromEntries(Object.entries(issuesByField(failure)).filter(([field]) => field.startsWith('shipment.')).map(([field, message]) => [trackingField(field), message]))
       if (failure.code === 'guard_failed') guardMessage.value = guardText(failure.guard, current) ?? errorMessage(failure)
       else if (failure.code === 'invalid_transition') guardMessage.value = `Este pedido não pode ir para ${status?.label ?? 'este status'}.`
+      else if (Object.keys(shipmentErrors.value).length > 0) error.value = 'Confira os campos destacados.'
       else error.value = errorMessage(failure, { version_conflict: conflictMessage })
       return false
     } finally {
       busy.value = false
     }
+  }
+
+  /**
+   * adopt takes an order another call answered (a typed code makes the order
+   * move on) as the open one, and reads the history again.
+   */
+  function adopt(next: Order): void {
+    order.value = next
+    void readHistory(undefined)
   }
 
   /**
@@ -532,6 +557,7 @@ export const useOrderStore = defineStore('order', () => {
     dialogError,
     guardMessage,
     conflict,
+    shipmentErrors,
     history,
     hasMoreHistory: computed(() => historyCursor.value !== undefined),
     historyLoading,
@@ -543,6 +569,7 @@ export const useOrderStore = defineStore('order', () => {
     reload,
     loadMoreHistory,
     advance,
+    adopt,
     moveItem,
     recordDefect,
     switchSupplier,

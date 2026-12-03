@@ -48,6 +48,7 @@ func storeRoutes(s *handler.Store, payments *handler.StorePayments) []storeRoute
 		{pattern: "GET " + base + "/catalog", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Catalog},
 		{pattern: "GET " + base + "/kits/{kitId}", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Kit},
 		{pattern: "POST " + base + "/quote", rule: ratelimit.StoreQuoteByIP, bearer: true, handle: s.Quote},
+		{pattern: "POST " + base + "/shipping/quote", rule: ratelimit.StoreFreightByIP, bearer: true, handle: s.ShippingQuote},
 		{pattern: "POST " + base + "/orders", rule: ratelimit.StoreOrderByIP, bearer: true, handle: s.Place},
 		{pattern: "GET " + base + "/track/{token}", rule: ratelimit.StoreTrackingByIP, suspended: true, bearer: true, handle: s.Track},
 		{

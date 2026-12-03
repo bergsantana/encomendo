@@ -1,6 +1,7 @@
 import type { HttpClient } from './http'
 import { idempotencyHeaders } from './idempotency'
 import { type PageRequest, queryString } from './query'
+import type { TrackingInput } from './shipping'
 import type { components } from './types/schema'
 
 type Schemas = components['schemas']
@@ -33,6 +34,10 @@ export type PurchaseLine = Schemas['PurchaseLine']
 export type PurchaseRestockLine = Schemas['PurchaseRestockLine']
 /** PurchaseLineStatus is where a line is: sent, in transit, received, defective or cancelled. */
 export type PurchaseLineStatus = Schemas['PurchaseLineStatus']
+/** InTransitRequest is the body of "Marcar como em trânsito": the version read and, optionally, the supplier's "Transportadora" and "Código de rastreio". */
+export type InTransitRequest = Schemas['InTransitRequest']
+/** SupplierOrderTrackingRequest is the body of "Informar código" and "Remover código" on a pedido de compra. */
+export type SupplierOrderTrackingRequest = Schemas['SupplierOrderTrackingRequest']
 /** PromisedDateRequest is the supplier's promised date, with per-line overrides, and the version read. */
 export type PromisedDateRequest = Schemas['PromisedDateRequest']
 /** PaidPricesRequest is the unit price paid per line (the owner's), and the version read. */
@@ -117,9 +122,26 @@ export function recordPromisedDate(client: HttpClient, supplierOrderId: string, 
   return client.put<SupplierOrder>(orderPath(supplierOrderId, '/promised-date'), body)
 }
 
-/** markInTransit calls POST …/in-transit ("Marcar como em trânsito"). */
-export function markInTransit(client: HttpClient, supplierOrderId: string, body: SupplierOrderVersionRequest): Promise<SupplierOrder> {
+/**
+ * markSupplierOrderInTransit calls POST …/in-transit ("Marcar como em
+ * trânsito"). `tracking` is the supplier's optional "Transportadora" and
+ * "Código de rastreio" (ADR 0038): it is never the forecast, and a client
+ * never sees it. Field errors name `tracking.<field>`.
+ */
+export function markSupplierOrderInTransit(client: HttpClient, supplierOrderId: string, version: number, tracking?: TrackingInput): Promise<SupplierOrder> {
+  const body: InTransitRequest = tracking === undefined ? { version } : { version, tracking }
   return client.post<SupplierOrder>(orderPath(supplierOrderId, '/in-transit'), body)
+}
+
+/**
+ * setSupplierOrderTracking calls PUT …/tracking: set, change or remove the
+ * supplier's code while the pedido de compra is open. Left without `tracking`
+ * the code is removed. Once every line is received or cancelled it throws
+ * `line_closed`.
+ */
+export function setSupplierOrderTracking(client: HttpClient, supplierOrderId: string, version: number, tracking?: TrackingInput): Promise<SupplierOrder> {
+  const body: SupplierOrderTrackingRequest = tracking === undefined ? { version } : { version, tracking }
+  return client.put<SupplierOrder>(orderPath(supplierOrderId, '/tracking'), body)
 }
 
 /** undoSupplierOrder calls POST …/undo ("Desfazer envio"); once something was received it throws `supplier_order_received`. */

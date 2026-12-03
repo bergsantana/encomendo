@@ -6,6 +6,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // These are staff views. Costs and prices paid are set only for the owner
@@ -83,6 +84,29 @@ type SupplierOrderSummary struct {
 	Received     int              // lines received or found defective
 	Total        int              // lines not cancelled
 	State        purchasing.State
+	// Tracking is the code the supplier gave, nil for none.
+	Tracking *TrackingView
+}
+
+// TrackingView is a supplier's carrier and code, with the carrier's page:
+// "Copiar código" and "Abrir site da transportadora". Site is empty for
+// "Outra"; SiteWithCode says the page takes the code in its address. Staff
+// only: a supplier's code never reaches a client (ADR 0038).
+type TrackingView struct {
+	Carrier      shipping.Carrier
+	CarrierName  string
+	Code         string
+	Site         string
+	SiteWithCode bool
+}
+
+// trackingView maps a stored ref, nil for none.
+func trackingView(ref shipping.TrackingRef) *TrackingView {
+	if ref.IsZero() {
+		return nil
+	}
+	site, withCode := ref.Site()
+	return &TrackingView{Carrier: ref.Carrier(), CarrierName: ref.CarrierName(), Code: ref.Code(), Site: site, SiteWithCode: withCode}
 }
 
 // ActorView is the staff member who did something.
@@ -176,8 +200,10 @@ type ToReceiveGroupView struct {
 	SupplierOrder shared.SupplierOrderID
 	Number        purchasing.Number
 	SupplierName  string
-	Lines         []ToReceiveLineView
-	RestockLines  []ToReceiveRestockLineView
+	// Tracking is the code the supplier gave, nil for none.
+	Tracking     *TrackingView
+	Lines        []ToReceiveLineView
+	RestockLines []ToReceiveRestockLineView
 }
 
 // ToReceiveView is what Receber itens lists. It carries no cost.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
 )
 
@@ -128,6 +129,8 @@ type ItemView struct {
 	Costs             *ItemCosts
 	// AsksDeposit is "Pede sinal" (ADR 0039 section 9).
 	AsksDeposit bool
+	// Package is "Peso e medidas" (ADR 0038), nil when the item has none.
+	Package *shipping.Package
 }
 
 // ItemSummaryView is a row of the Itens table (the ItemSummary schema).
@@ -190,6 +193,9 @@ type KitView struct {
 	// AsksDeposit is "Pede sinal: sim (um item do kit pede)": a kit has no
 	// switch and asks when any of its items does (ADR 0039, choice B).
 	AsksDeposit bool
+	// Package is the kit's own "Peso e medidas" (ADR 0038), nil when it ships
+	// as its items.
+	Package *shipping.Package
 }
 
 // KitSummaryView is a row of the Kits table (the KitSummary schema). Price
@@ -289,6 +295,9 @@ func itemView(it *catalog.Item, version int, names map[shared.SupplierID]string,
 		MainSupplier: supplierView(main, hasMain, names), BackupSupplier: supplierView(backup, hasBackup, names),
 		AttributeValueIDs: it.AttributeValueIDs(), Options: optionViews(it.Options()), Photos: photos,
 		Published: it.Published(), Archived: it.Archived(), Version: version, AsksDeposit: it.AsksDeposit(),
+	}
+	if p, ok := it.Package(); ok {
+		v.Package = &p
 	}
 	if seesCosts {
 		v.Costs = itemCosts(it)
@@ -423,6 +432,9 @@ func kitView(k *catalog.Kit, version int, facts map[shared.ItemID]ItemFacts, d D
 	}
 	if days, ok := k.SafetyMarginDays(); ok {
 		v.SafetyMarginDays = &days
+	}
+	if p, ok := k.Package(); ok {
+		v.Package = &p
 	}
 	return v, nil
 }

@@ -64,7 +64,10 @@ func useCasesOf(w *world, svc apppurchasing.UseCases, sent apppurchasing.Supplie
 			_, err := svc.RecordPromisedDate(ctx, apppurchasing.PromisedDateInput{ID: so, Version: sent.Version, Date: w.today})
 			return err
 		}},
-		{"MarkInTransit", purchase, func(ctx context.Context) error { _, err := svc.MarkInTransit(ctx, ver); return err }},
+		{"MarkInTransit", purchase, func(ctx context.Context) error {
+			_, err := svc.MarkInTransit(ctx, apppurchasing.InTransitInput{ID: ver.ID, Version: ver.Version})
+			return err
+		}},
 		{"Undo", purchase, func(ctx context.Context) error { _, err := svc.Undo(ctx, ver); return err }},
 		{"RecordPaidPrices", ownerOnly, func(ctx context.Context) error {
 			_, err := svc.RecordPaidPrices(ctx, apppurchasing.PaidPricesInput{ID: so, Version: sent.Version, Prices: []apppurchasing.LinePrice{{Line: line, Cents: 1}}})

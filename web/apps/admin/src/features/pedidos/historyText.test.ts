@@ -91,3 +91,17 @@ describe('the milestone 10 history entries (ADR 0039)', () => {
     expect(historyText(value, []).replaceAll('\u00a0', ' ')).toBe(text)
   })
 })
+
+describe('the milestone 11 history entries (ADR 0038)', () => {
+  const status = (label: string, phase: 'handed_over') => ({ key: 'x', label, clientLabel: label, phase })
+  it.each<[string, HistoryEntry, string]>([
+    ['a typed code', { kind: 'tracking_code', at, by: ana, carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'Ana informou o código de rastreio AA123456789BR (Correios)'],
+    ['a typed code of another carrier', { kind: 'tracking_code', at, by: ana, carrier: 'other', carrierName: 'Transportadora Sul', trackingCode: 'TS-77' }, 'Ana informou o código de rastreio TS-77 (Transportadora Sul)'],
+    ['the move the system made on a post', { kind: 'status', at, by: null, to: status('Entregue', 'handed_over'), carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'O sistema moveu para Entregue: postado pela transportadora (Correios AA123456789BR)'],
+    ['the same move in another workflow', { kind: 'status', at, by: null, to: status('Retirado', 'handed_over'), carrier: 'jadlog', carrierName: 'Jadlog', trackingCode: 'JD1' }, 'O sistema moveu para Retirado: postado pela transportadora (Jadlog JD1)'],
+    ['a post the order could not follow', { kind: 'carrier_posted', at, by: null, carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'Postado pela transportadora (Correios AA123456789BR), mas o pedido ainda está em Em montagem'],
+    ['a plain move by a person', { kind: 'status', at, by: ana, to: status('Entregue', 'handed_over') }, 'Ana moveu para Entregue'],
+  ])('words %s', (_, entry, text) => {
+    expect(historyText(entry, [], 'Em montagem')).toBe(text)
+  })
+})

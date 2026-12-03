@@ -11,6 +11,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // SupplierOrder maps supplier_orders (0016): a pedido de compra with the
@@ -32,6 +33,11 @@ type SupplierOrder struct {
 	MessageText   string     `gorm:"column:message_text"`
 	MessageURL    string     `gorm:"column:message_url"`
 	Version       int        `gorm:"column:version"`
+	// The carrier and code the supplier gave (0030): both set or both null,
+	// and the carrier's name for "other" only.
+	Carrier      *string `gorm:"column:carrier"`
+	CarrierName  *string `gorm:"column:carrier_name"`
+	TrackingCode *string `gorm:"column:tracking_code"`
 }
 
 // TableName returns supplier_orders.
@@ -40,12 +46,29 @@ func (SupplierOrder) TableName() string { return "supplier_orders" }
 // SupplierOrderFromRecord returns the row of r with the message it was sent
 // with.
 func SupplierOrderFromRecord(r purchasing.Record, text, url string) SupplierOrder {
-	return SupplierOrder{
+	m := SupplierOrder{
 		TenantID: r.Tenant.String(), ID: r.ID.String(), Number: int(r.Number), SupplierID: r.Supplier.String(),
 		SupplierName: r.SupplierName, SupplierPhone: r.SupplierPhone, SentAt: r.SentAt.UTC(), SentBy: r.SentBy.String(),
 		PromisedDate: dateOrNil(r.Promised), InTransitAt: timeOrNil(r.InTransitAt), UndoneAt: timeOrNil(r.UndoneAt),
 		UndoneBy: optID(r.UndoneBy), MessageText: text, MessageURL: url, Version: r.Version,
 	}
+	m.Carrier, m.CarrierName, m.TrackingCode = trackingColumns(r.Tracking)
+	return m
+}
+
+// trackingColumns returns the carrier, the typed carrier name and the code of
+// a supplier's tracking ref, all nil for none. Only "other" keeps a name,
+// as shipping.NewTrackingRef does.
+func trackingColumns(t shipping.TrackingRef) (carrier, name, code *string) {
+	if t.IsZero() {
+		return nil, nil, nil
+	}
+	c, k := string(t.Carrier()), t.Code()
+	if t.Carrier() == shipping.CarrierOther {
+		n := t.CarrierName()
+		return &c, &n, &k
+	}
+	return &c, nil, &k
 }
 
 // SupplierOrderUpdate returns the columns of supplier_orders an update may
@@ -53,9 +76,11 @@ func SupplierOrderFromRecord(r purchasing.Record, text, url string) SupplierOrde
 // number, the sent facts and the message stay as they were sent. version is
 // the new one.
 func SupplierOrderUpdate(r purchasing.Record, version int) map[string]any {
+	carrier, name, code := trackingColumns(r.Tracking)
 	return map[string]any{
 		"promised_date": nilable(dateOrNil(r.Promised)), "in_transit_at": nilable(timeOrNil(r.InTransitAt)),
 		"undone_at": nilable(timeOrNil(r.UndoneAt)), "undone_by": nilable(optID(r.UndoneBy)),
+		"carrier": nilable(carrier), "carrier_name": nilable(name), "tracking_code": nilable(code),
 		"version": version, "updated_at": gorm.Expr("now()"),
 	}
 }
@@ -67,6 +92,9 @@ func (m SupplierOrder) ToRecord(lines []purchasing.LineRecord) (purchasing.Recor
 		Number: purchasing.Number(m.Number), SupplierName: m.SupplierName, SupplierPhone: m.SupplierPhone,
 		SentAt: m.SentAt.UTC(), Promised: dateOf(m.PromisedDate), InTransitAt: zeroTime(m.InTransitAt),
 		UndoneAt: zeroTime(m.UndoneAt), Lines: lines, Version: m.Version,
+	}
+	if m.Carrier != nil && m.TrackingCode != nil {
+		r.Tracking = shipping.RestoreTrackingRef(shipping.Carrier(*m.Carrier), deref(m.CarrierName), *m.TrackingCode)
 	}
 	var err error
 	if r.Tenant, err = parseID[shared.TenantID](m.TenantID); err != nil {
@@ -215,6 +243,10 @@ type LineRead struct {
 	OrderPhone    *string    `gorm:"column:order_supplier_phone"`
 	OrderSentAt   *time.Time `gorm:"column:order_sent_at"`
 	OrderPromised *time.Time `gorm:"column:order_promised_date;type:date"`
+	// The carrier and code the supplier order holds (0030), all null for none.
+	OrderCarrier      *string `gorm:"column:order_carrier"`
+	OrderCarrierName  *string `gorm:"column:order_carrier_name"`
+	OrderTrackingCode *string `gorm:"column:order_tracking_code"`
 }
 
 // ToRecord rebuilds the line's record.
@@ -260,6 +292,15 @@ func (m LineRead) ToRecord() (purchasing.LineRecord, error) {
 
 // SentAt returns when the line's supplier order was sent, or the zero time.
 func (m LineRead) SentAt() time.Time { return zeroTime(m.OrderSentAt) }
+
+// Tracking returns the carrier and code of the line's supplier order, the
+// zero ref for none (a counter line has no supplier order).
+func (m LineRead) Tracking() shipping.TrackingRef {
+	if m.OrderCarrier == nil || m.OrderTrackingCode == nil {
+		return shipping.TrackingRef{}
+	}
+	return shipping.RestoreTrackingRef(shipping.Carrier(*m.OrderCarrier), deref(m.OrderCarrierName), *m.OrderTrackingCode)
+}
 
 // Promised returns the supplier order's promised date, or the zero date.
 func (m LineRead) Promised() shared.CivilDate { return dateOf(m.OrderPromised) }

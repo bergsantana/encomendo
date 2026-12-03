@@ -167,6 +167,8 @@ func TestTypedIDs_ParseFormatAndZero(t *testing.T) {
 	t.Run("PaymentAccountID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParsePaymentAccountID) })
 	t.Run("ChargeID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseChargeID) })
 	t.Run("ChargeAttemptID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseChargeAttemptID) })
+	t.Run("ShippingRuleID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseShippingRuleID) })
+	t.Run("ShipmentID", func(t *testing.T) { t.Parallel(); checkTypedID(t, ParseShipmentID) })
 }
 
 func TestTypedIDs_RoundTripThroughJSON(t *testing.T) {
@@ -238,6 +240,8 @@ func TestTypedIDs_UnmarshalRejectsMalformed(t *testing.T) {
 		"PaymentAccountID": new(PaymentAccountID),
 		"ChargeID":         new(ChargeID),
 		"ChargeAttemptID":  new(ChargeAttemptID),
+		"ShippingRuleID":   new(ShippingRuleID),
+		"ShipmentID":       new(ShipmentID),
 	}
 	for name, dst := range targets {
 		if err := json.Unmarshal([]byte(`"not-an-id"`), dst); !errors.Is(err, ErrInvalidID) {

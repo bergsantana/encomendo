@@ -11,6 +11,7 @@ import (
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 var supplierOrderCases = []repoCase{
@@ -233,7 +234,7 @@ func updateStoresChanges(t *testing.T, h RepositoryHarness) {
 	so := h.restore(t, w.s, sent.ID())
 	ids := []shared.PurchaseLineID{so.Lines()[0].ID(), so.Lines()[1].ID()}
 	later := epoch.Add(2 * time.Hour)
-	if _, err := so.MarkInTransit(later); err != nil {
+	if _, err := so.MarkInTransit(later, shipping.TrackingRef{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := so.RecordPromisedDate(today().AddDays(10), map[shared.PurchaseLineID]shared.CivilDate{ids[1]: today().AddDays(12)}, today()); err != nil {
@@ -282,11 +283,11 @@ func updateVersionAndNotFound(t *testing.T, h RepositoryHarness) {
 	sent := h.send(t, w.s, w.supplier, epoch, h.item(t, w))
 	stale := h.restore(t, w.s, sent.ID())
 	fresh := h.restore(t, w.s, sent.ID())
-	if _, err := fresh.MarkInTransit(epoch); err != nil {
+	if _, err := fresh.MarkInTransit(epoch, shipping.TrackingRef{}); err != nil {
 		t.Fatal(err)
 	}
 	h.mustUpdate(t, w.s, fresh)
-	if _, err := stale.MarkInTransit(epoch); err != nil {
+	if _, err := stale.MarkInTransit(epoch, shipping.TrackingRef{}); err != nil {
 		t.Fatal(err)
 	}
 	err := h.update(w.s, stale)

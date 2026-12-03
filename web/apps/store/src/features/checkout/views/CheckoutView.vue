@@ -2,25 +2,29 @@
 /**
  * CheckoutView is Finalizar at `/finalizar`: who the client is, how they
  * receive the order, a note for the store, the summary again and "Fazer
- * pedido". No login is needed. The page sends the total and the date the
- * client saw; when the server says they moved, the summary shows the new
- * ones and the client sends again.
+ * pedido". A delivery asks the CEP first and shows its frete options to
+ * choose from (ADR 0038); the page never asks for a CPF. No login is needed.
+ * The page sends the total and the date the client saw; when the server says
+ * they moved, the summary shows the new ones and the client sends again.
  */
-import { OrderSummary } from '@encomendo/storefront'
+import { OrderSummary, ShippingCalculator } from '@encomendo/storefront'
 import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
-import { computed, nextTick, onMounted, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import BackLink from '../../../components/BackLink.vue'
 import { useCartStore } from '../../../stores/cart'
 import { usePageStore } from '../../../stores/page'
 import { isUF, ufs } from '../checkoutForm'
+import { useCartShipping } from '../../shipping/useCartShipping'
 import { useCheckoutStore } from '../store'
 
 const cart = useCartStore()
 const page = usePageStore()
 const checkout = useCheckoutStore()
 const router = useRouter()
+// The CEP of Entrega is the one "Calcular frete" asked for: typing it here asks the options again (ADR 0038).
+const shipping = useCartShipping({ auto: true })
 const form = useTemplateRef<HTMLFormElement>('form')
 const noteId = useId()
 const noteErrorId = `${noteId}-error`
@@ -29,10 +33,24 @@ const draft = computed(() => checkout.draft)
 const errors = computed(() => checkout.errors)
 const pickupAddress = computed(() => page.page?.info?.pickupAddress)
 const ufOptions = [{ value: '', label: 'Escolha' }, ...ufs.map((uf) => ({ value: uf, label: uf }))]
-const blocked = computed(() => cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0)
+const blocked = computed(() => cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0 || shipping.view.value.loading)
+
+const shippingShown = computed(() => {
+  const view = shipping.view.value
+  return view.result !== null || view.loading || view.error !== null || view.notice !== null
+})
+const shippingError = computed(() => errors.value.shipping ?? errors.value.shippingOptionId)
+
+watch(
+  () => checkout.draft.cep,
+  (typed) => {
+    if (cart.handover === 'delivery') shipping.setCep(typed)
+  },
+)
 
 onMounted(() => {
   checkout.prefill()
+  if (checkout.draft.cep === '' && shipping.view.value.cep !== '') checkout.draft.cep = shipping.view.value.cep
   // Finalizar of an empty order has nothing to send: the summary says so.
   if (cart.empty) void router.replace('/pedido')
 })
@@ -131,8 +149,27 @@ async function send(): Promise<void> {
             label="CEP"
             autocomplete="postal-code"
             inputmode="numeric"
-            :error="errors['address.cep']"
+            :error="errors['address.cep'] ?? shipping.view.value.cepError"
           />
+          <div
+            v-if="shippingShown || shippingError"
+            class="checkout__shipping"
+          >
+            <ShippingCalculator
+              :view="shipping.view.value"
+              heading="Frete"
+              selectable
+              :form="false"
+              @choose="shipping.choose"
+            />
+            <p
+              v-if="shippingError"
+              class="checkout__error"
+              role="alert"
+            >
+              {{ shippingError }}
+            </p>
+          </div>
           <BaseInput
             v-model="draft.street"
             label="Rua"
@@ -168,9 +205,6 @@ async function send(): Promise<void> {
             :error="errors['address.state']"
             @update:model-value="setState"
           />
-          <p class="checkout__freight">
-            Frete a combinar com a loja
-          </p>
         </template>
       </fieldset>
 
@@ -210,6 +244,7 @@ async function send(): Promise<void> {
         :changed="cart.changed"
         :unavailable="cart.unavailableNames"
         :editable="false"
+        :shipping="shipping.view.value"
       />
 
       <p
@@ -285,9 +320,13 @@ async function send(): Promise<void> {
   height: 24px;
 }
 .checkout__pickup,
-.checkout__account,
-.checkout__freight {
+.checkout__account {
   margin: 0;
+}
+.checkout__shipping {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 .checkout__note {
   display: flex;

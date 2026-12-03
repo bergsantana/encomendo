@@ -58,10 +58,10 @@ test.describe('Página da loja at phone size, against the real stack', () => {
     await page.getByRole('tab', { name: 'Pagamento' }).click()
     await expectThumbSized(48, page.getByLabel('Tipo'), page.getByLabel('Chave', { exact: true }), page.getByLabel('Nome de quem recebe'), page.getByRole('button', { name: 'Salvar' }))
 
-    // The preview is a full-screen sheet with the kit and the typed description.
+    // The preview is a full-screen sheet with the "Kits prontos" choice (the Padrão home lists the kits only after it is chosen) and the typed description.
     await page.getByRole('button', { name: 'Ver prévia' }).click()
     const sheet = await expectSheetFits(page, 'Prévia da página', ['Fechar'])
-    await expect(sheet.getByText(catalog.kit)).toBeVisible()
+    await expect(sheet.getByText('Kits prontos')).toBeVisible()
     await expect(sheet.getByText(description)).toBeVisible()
     await sheet.getByRole('button', { name: 'Fechar' }).click()
     await expect(sheet).toBeHidden()

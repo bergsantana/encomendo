@@ -12,7 +12,7 @@ import { usePageStore } from '../../../stores/page'
 import { useItemPicker } from '../useItemPicker'
 
 const page = usePageStore()
-const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail } = useItemPicker()
+const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail, detailShipping } = useItemPicker()
 
 const catalog = computed(() => page.catalog)
 </script>
@@ -53,6 +53,9 @@ const catalog = computed(() => page.catalog)
       :quantity="quantities[detailItem.id] ?? 0"
       :ready-now="readyNow[detailItem.id] === true"
       :display="page.page?.catalogDisplay"
+      :shipping="detailShipping.view.value"
+      @shipping-cep="detailShipping.setCep"
+      @calculate-shipping="detailShipping.calculate"
       @add="add(detailItem)"
       @change="change(detailItem, $event)"
       @close="closeDetail"

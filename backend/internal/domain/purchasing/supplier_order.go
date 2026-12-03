@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // State is where a supplier order stands. The values are the contract's
@@ -40,8 +41,13 @@ type SupplierOrder struct {
 	inTransitAt                 time.Time
 	undoneAt                    time.Time
 	undoneBy                    shared.UserID
-	lines                       []Line
-	version                     int
+	// tracking is the carrier and code the supplier gave, typed by staff; the
+	// zero ref for none. It is information for the screens only: it never
+	// fills the forecast ("Informar prazo" stays the only source, ADR 0031,
+	// ADR 0038).
+	tracking shipping.TrackingRef
+	lines    []Line
+	version  int
 }
 
 // SendSpec is what Send needs.
@@ -308,9 +314,11 @@ func (o *SupplierOrder) Undo(by shared.Principal, now time.Time) ([]shared.Order
 }
 
 // MarkInTransit moves every sent line to in_transit and returns their
-// order items (one removed from its order is left out). It returns
+// order items (one removed from its order is left out). A non-zero ref, the
+// carrier and code the supplier gave ("Marcar como em trânsito"), is kept on
+// the order; a zero ref leaves any earlier one as it is. It returns
 // ErrUndone for an undone order and ErrNothingOpen when no line is sent.
-func (o *SupplierOrder) MarkInTransit(now time.Time) ([]shared.OrderItemID, error) {
+func (o *SupplierOrder) MarkInTransit(now time.Time, ref shipping.TrackingRef) ([]shared.OrderItemID, error) {
 	if o.undone() {
 		return nil, ErrUndone
 	}
@@ -333,7 +341,33 @@ func (o *SupplierOrder) MarkInTransit(now time.Time) ([]shared.OrderItemID, erro
 		return nil, ErrNothingOpen
 	}
 	o.inTransitAt = now
+	if !ref.IsZero() {
+		o.tracking = ref
+	}
 	return items, nil
+}
+
+// SetTracking sets, or with the zero ref clears, the carrier and code of the
+// supplier order while it is open: a code often arrives after the order was
+// marked in transit (ADR 0038, amendment A11). It returns ErrUndone for an
+// undone order and ErrTrackingClosed once every line is received or
+// cancelled. The code never moves a date.
+func (o *SupplierOrder) SetTracking(ref shipping.TrackingRef) error {
+	switch o.State() {
+	case StateUndone:
+		return ErrUndone
+	case StateReceived:
+		return ErrTrackingClosed
+	}
+	o.tracking = ref
+	return nil
+}
+
+// Tracking returns the carrier and code the supplier gave, and false when
+// none was typed. Only staff see it: a supplier's code never reaches a
+// client (ADR 0038).
+func (o *SupplierOrder) Tracking() (shipping.TrackingRef, bool) {
+	return o.tracking, !o.tracking.IsZero()
 }
 
 // RecordPromisedDate sets the date the supplier promised the order, and the
@@ -509,8 +543,10 @@ type Record struct {
 	InTransitAt                 time.Time
 	UndoneAt                    time.Time
 	UndoneBy                    shared.UserID
-	Lines                       []LineRecord
-	Version                     int
+	// Tracking is the carrier and code the supplier gave; the zero ref for none.
+	Tracking shipping.TrackingRef
+	Lines    []LineRecord
+	Version  int
 }
 
 // Record returns every field of the supplier order, for the repository to
@@ -525,7 +561,7 @@ func (o *SupplierOrder) Record() Record {
 		SupplierName: o.supplierName, SupplierPhone: o.supplierPhone,
 		SentAt: o.sentAt, SentBy: o.sentBy, Promised: o.promised,
 		InTransitAt: o.inTransitAt, UndoneAt: o.undoneAt, UndoneBy: o.undoneBy,
-		Lines: lines, Version: o.version,
+		Tracking: o.tracking, Lines: lines, Version: o.version,
 	}
 }
 
@@ -557,6 +593,6 @@ func Restore(r Record) (*SupplierOrder, error) {
 		supplierName: r.SupplierName, supplierPhone: r.SupplierPhone,
 		sentAt: r.SentAt, sentBy: r.SentBy, promised: r.Promised,
 		inTransitAt: r.InTransitAt, undoneAt: r.UndoneAt, undoneBy: r.UndoneBy,
-		lines: lines, version: r.Version,
+		tracking: r.Tracking, lines: lines, version: r.Version,
 	}, nil
 }

@@ -6,7 +6,7 @@ import { ApiError, createHttpClient } from './http'
 import { newIdempotencyKey } from './idempotency'
 import {
   addRestockLine,
-  markInTransit,
+  markSupplierOrderInTransit,
   notices,
   orderPurchases,
   previewSupplierOrder,
@@ -15,6 +15,7 @@ import {
   recordPromisedDate,
   removeRestockLine,
   resolveNotice,
+  setSupplierOrderTracking,
   sendSupplierOrder,
   supplierOrder,
   supplierOrders,
@@ -188,11 +189,29 @@ describe('recordPromisedDate', () => {
   })
 })
 
-describe('markInTransit and undoSupplierOrder', () => {
-  it('posts the version to /in-transit', async () => {
+describe('markSupplierOrderInTransit and undoSupplierOrder', () => {
+  it('posts the version to /in-transit, with no tracking key when none is given', async () => {
     const seen = record('post', `/purchasing/supplier-orders/${supplierOrderId}/in-transit`, { id: supplierOrderId, version: 3 })
-    await expect(markInTransit(client, supplierOrderId, { version: 2 })).resolves.toMatchObject({ version: 3 })
+    await expect(markSupplierOrderInTransit(client, supplierOrderId, 2)).resolves.toMatchObject({ version: 3 })
     expect(at(seen).body).toEqual({ version: 2 })
+  })
+
+  it('sends the supplier\'s carrier and code with it', async () => {
+    const seen = record('post', `/purchasing/supplier-orders/${supplierOrderId}/in-transit`, { id: supplierOrderId, version: 3 })
+    await markSupplierOrderInTransit(client, supplierOrderId, 2, { carrier: 'other', carrierName: 'Transportadora Sul', trackingCode: 'ABC-123' })
+    expect(at(seen).body).toEqual({ version: 2, tracking: { carrier: 'other', carrierName: 'Transportadora Sul', trackingCode: 'ABC-123' } })
+  })
+
+  it('sets and removes the supplier\'s code on PUT /tracking', async () => {
+    const seen = record('put', `/purchasing/supplier-orders/${supplierOrderId}/tracking`, { id: supplierOrderId, version: 4 })
+    await setSupplierOrderTracking(client, supplierOrderId, 3, { carrier: 'correios', trackingCode: 'AA123456789BR' })
+    await setSupplierOrderTracking(client, supplierOrderId, 4)
+    expect(seen.map((call) => call.body)).toEqual([{ version: 3, tracking: { carrier: 'correios', trackingCode: 'AA123456789BR' } }, { version: 4 }])
+  })
+
+  it('throws line_closed once the pedido de compra is closed', async () => {
+    server.use(http.put(`${admin}/purchasing/supplier-orders/${supplierOrderId}/tracking`, () => problem(409, 'line_closed')))
+    await expect(setSupplierOrderTracking(client, supplierOrderId, 3)).rejects.toMatchObject({ status: 409, code: 'line_closed' })
   })
 
   it('posts the version to /undo', async () => {

@@ -172,7 +172,7 @@ func (r *reader) payments(env Environment) Payments {
 	p.WebhookBaseURL = strings.TrimRight(r.required("ASAAS_WEBHOOK_BASE_URL"), "/")
 	r.checkURL("ASAAS_BASE_URL", p.BaseURL, env)
 	r.checkURL("ASAAS_WEBHOOK_BASE_URL", p.WebhookBaseURL, env)
-	p.AccountKeys = r.keyRing(env)
+	p.AccountKeys = r.keyRing(env, paymentKeyVars)
 	p.CardRates = DefaultCardRates
 	if spec := r.str("ASAAS_CARD_RATES", ""); spec != "" {
 		rates, err := ParseCardRates(spec)
@@ -196,31 +196,45 @@ func (r *reader) checkURL(key, raw string, env Environment) {
 	r.check(!ok || env.IsLocal() || u.Scheme == "https", "%s must be https outside development, got %q", key, raw)
 }
 
-// keyRing reads PAYMENT_ACCOUNT_KEYS ("id:base64,id:base64", 32 bytes each)
-// and PAYMENT_ACCOUNT_KEY_ID, the id that seals; the id may be left out when
-// there is one key. The development key is refused outside development.
-func (r *reader) keyRing(env Environment) KeyRing {
+// keyVars names the variables of one key ring: the stores' Asaas keys and the
+// stores' Melhor Envio tokens each have their own, so one leaked key opens
+// one kind of secret.
+type keyVars struct{ keys, currentID string }
+
+var (
+	paymentKeyVars  = keyVars{keys: "PAYMENT_ACCOUNT_KEYS", currentID: "PAYMENT_ACCOUNT_KEY_ID"}
+	shippingKeyVars = keyVars{keys: "SHIPPING_TOKEN_KEYS", currentID: "SHIPPING_TOKEN_KEY_ID"}
+)
+
+// developmentKeys are the keys the repository publishes for local stacks.
+// Every ring refuses all of them outside development and test, so a
+// development key of one ring never seals another's secrets in production.
+var developmentKeys = []string{DevPaymentAccountKey, DevShippingTokenKey}
+
+// keyRing reads a key ring ("id:base64,id:base64", 32 bytes each) and the
+// id that seals; the id may be left out when there is one key. The
+// development key is refused outside development.
+func (r *reader) keyRing(env Environment, v keyVars) KeyRing {
 	ring := KeyRing{keys: map[string]Secret{}}
-	spec := r.required("PAYMENT_ACCOUNT_KEYS")
-	dev := devKey()
+	spec := r.required(v.keys)
 	for _, entry := range r.listOf(spec) {
 		id, text, ok := strings.Cut(entry, ":")
 		key, err := base64.StdEncoding.Strict().DecodeString(text)
 		valid := ok && keyIDPattern.MatchString(id) && err == nil && len(key) == 32
-		r.check(valid, "PAYMENT_ACCOUNT_KEYS entry %q must be id:base64 of 32 bytes (openssl rand -base64 32), with an id of 1 to 32 letters, digits, '.', '_' or '-'", idOf(entry))
+		r.check(valid, "%s entry %q must be id:base64 of 32 bytes (openssl rand -base64 32), with an id of 1 to 32 letters, digits, '.', '_' or '-'", v.keys, idOf(entry))
 		if !valid {
 			continue
 		}
-		r.check(ring.keys[id].value == "", "PAYMENT_ACCOUNT_KEYS lists the id %q twice", id)
-		r.check(env.IsLocal() || !bytes.Equal(key, dev), "PAYMENT_ACCOUNT_KEYS holds the development key %q; set one of your own", id)
+		r.check(ring.keys[id].value == "", "%s lists the id %q twice", v.keys, id)
+		r.check(env.IsLocal() || !isDevelopmentKey(key), "%s holds the development key %q; set one of your own", v.keys, id)
 		ring.keys[id] = Secret{value: text}
 	}
-	ring.current = r.str("PAYMENT_ACCOUNT_KEY_ID", "")
+	ring.current = r.str(v.currentID, "")
 	if ring.current == "" && len(ring.keys) == 1 {
 		ring.current = ring.IDs()[0]
 	}
 	if spec != "" {
-		r.check(ring.keys[ring.current].value != "", "PAYMENT_ACCOUNT_KEY_ID %q must name one of PAYMENT_ACCOUNT_KEYS (%v)", ring.current, ring.IDs())
+		r.check(ring.keys[ring.current].value != "", "%s %q must name one of %s (%v)", v.currentID, ring.current, v.keys, ring.IDs())
 	}
 	return ring
 }
@@ -236,10 +250,17 @@ func idOf(entry string) string {
 	return id
 }
 
-func devKey() []byte {
-	_, text, _ := strings.Cut(DevPaymentAccountKey, ":")
-	key, _ := base64.StdEncoding.DecodeString(text)
-	return key
+// isDevelopmentKey compares by the key's bytes, not its text: base64 has
+// other spellings of the same bytes.
+func isDevelopmentKey(key []byte) bool {
+	for _, spec := range developmentKeys {
+		_, text, _ := strings.Cut(spec, ":")
+		dev, _ := base64.StdEncoding.DecodeString(text) // a constant of this package
+		if bytes.Equal(key, dev) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *reader) listOf(spec string) []string {

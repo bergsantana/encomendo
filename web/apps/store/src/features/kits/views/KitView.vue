@@ -9,12 +9,14 @@ import { useRoute, useRouter } from 'vue-router'
 
 import BackLink from '../../../components/BackLink.vue'
 import { usePageStore } from '../../../stores/page'
+import { chooseWords, useDetailShipping } from '../../shipping/useDetailShipping'
 import { useKitStore } from '../store'
 
 const route = useRoute()
 const router = useRouter()
 const page = usePageStore()
 const kits = useKitStore()
+const shipping = useDetailShipping(() => ({ line: kits.line, blocked: chooseWords(kits.missingNames) }))
 
 watch(
   () => route.params.id,
@@ -56,6 +58,9 @@ function swapped(itemId: string): string | null {
         :price="kits.price"
         :display="page.page?.catalogDisplay"
         :added="kits.added"
+        :shipping="shipping.view.value"
+        @shipping-cep="shipping.setCep"
+        @calculate-shipping="shipping.calculate"
         @swap="kits.swapping = $event"
         @choose="kits.choose"
         @add="kits.addToOrder"

@@ -569,7 +569,12 @@ func TestQuote_StorePlansWithoutTheQueue(t *testing.T) {
 
 func TestQuote_NoAssemblyOrMarginInView(t *testing.T) {
 	t.Parallel()
-	refused := []string{"assembly", "margin", "safety", "cost", "supplier", "expected", "lead", "alert", "days", "sourcing", "arrival"}
+	refused := []string{"assembly", "margin", "safety", "cost", "supplier", "expected", "lead", "alert", "days", "sourcing", "arrival",
+		"labelcost", "provider", "protocol", "package", "packed", "missing", "document", "origin"}
+	// The carrier's days are the one kind of days a client sees: "chega em
+	// até {n} dias úteis depois de enviado" (ADR 0038 answer 8), unlike the
+	// assembly days that stay internal.
+	allowed := map[string]bool{"StoreQuoteView.Shipping.Days": true, "StorePlacedView.Shipping.Days": true}
 	var walk func(reflect.Type, string)
 	walk = func(rt reflect.Type, path string) {
 		switch rt.Kind() {
@@ -582,7 +587,7 @@ func TestQuote_NoAssemblyOrMarginInView(t *testing.T) {
 			for i := range rt.NumField() {
 				f := rt.Field(i)
 				for _, r := range refused {
-					if strings.Contains(strings.ToLower(f.Name), r) {
+					if strings.Contains(strings.ToLower(f.Name), r) && !allowed[path+"."+f.Name] {
 						t.Errorf("%s.%s is internal (%s)", path, f.Name, r)
 					}
 				}

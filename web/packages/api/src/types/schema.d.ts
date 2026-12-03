@@ -1652,7 +1652,7 @@ export interface paths {
         put?: never;
         /**
          * Mark every sent line as in transit ("Marcar como em trânsito").
-         * @description Needs `purchase:write`. Lines already in transit, received or cancelled stay as they are.
+         * @description Needs `purchase:write`. Lines already in transit, received or cancelled stay as they are. From milestone 11 the request may carry the supplier's "Transportadora" and "Código de rastreio" (`tracking`, optional; ADR 0038), which never fill "Previsto".
          */
         post: operations["markSupplierOrderInTransit"];
         delete?: never;
@@ -3561,6 +3561,442 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/shipping/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configurações › Envio: the origin, "Declarar o valor dos produtos", the Tabela de frete and the Melhor Envio state.
+         * @description Needs `settings:write` (Dono). A store that never saved answers no
+         *     origin, `declareValue: true` and no rules. `connection.state` is the
+         *     Melhor Envio link's (`none`, `connected`, `needs_reconnect`); the
+         *     account and the balance are `getShippingConnection`'s. Hoje reads it
+         *     for the Dono's "Reconecte o Melhor Envio para calcular fretes."
+         */
+        get: operations["getShippingSettings"];
+        /**
+         * "Endereço de envio" and "Declarar o valor dos produtos".
+         * @description Needs `settings:write` (Dono). `origin: null` clears the origin
+         *     (quotes by Melhor Envio and labels then stop). `version` is the
+         *     settings', from `getShippingSettings`; a stale one is `409
+         *     version_conflict`. A field error names `origin.<field>`. The quote
+         *     cache of the store is cleared.
+         */
+        put: operations["saveShippingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/shipping/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Tabela de frete": replaces every rule at once, in order.
+         * @description Needs `settings:write` (Dono). At most 30 rules. A rule sent with its
+         *     `id` keeps it; one without gets a new id; a rule left out is
+         *     removed. Field errors name `rules[i].<field>` (`rules[i].cepRanges[j].from`).
+         *     `version` as in `saveShippingSettings`. The quote cache of the store
+         *     is cleared.
+         */
+        put: operations["saveShippingRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/shipping/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The store's Melhor Envio account: state, account, who connected it, balance.
+         * @description Needs `shipping:connect` (Dono): the account and the balance are
+         *     internal (ADR 0038). `balance` is read from Melhor Envio on each call
+         *     and is null when it does not answer. The tokens never appear in an
+         *     answer. `404` when the server's `MELHOR_ENVIO_ENABLED` is off.
+         */
+        get: operations["getShippingConnection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/shipping/melhor-envio/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Conectar Melhor Envio": starts the OAuth authorization.
+         * @description Needs `shipping:connect` (Dono). Answers the Melhor Envio address to
+         *     send the browser to, whose `state` is held 10 minutes and bound to
+         *     this store, this user and this browser: the answer sets the
+         *     httpOnly cookie `__Host-encomendo_me_oauth` (`Secure; SameSite=Lax;
+         *     Path=/; Max-Age=600`; `encomendo_me_oauth` without `Secure` on a
+         *     plain-HTTP development stack), which the callback must receive
+         *     (ADR 0038, Amendment A6). Reconnecting is the same call. `404` when
+         *     `MELHOR_ENVIO_ENABLED` is off.
+         */
+        post: operations["startMelhorEnvioConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/shipping/melhor-envio/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * "Desconectar": forgets the store's Melhor Envio tokens.
+         * @description Needs `shipping:connect` (Dono). Labels already bought stay valid at
+         *     Melhor Envio. The quote cache of the store is cleared. A store with no
+         *     connection answers `204` too. `404` when `MELHOR_ENVIO_ENABLED` is off.
+         */
+        delete: operations["disconnectMelhorEnvio"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shipping/melhor-envio/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Melhor Envio sends the browser back here after the owner authorizes.
+         * @description Public: a top-level browser navigation, with no bearer. It is served
+         *     on the admin's origin (`MELHOR_ENVIO_REDIRECT_URL` is `ADMIN_ORIGIN`
+         *     + this path), so the binding cookie of `startMelhorEnvioConnection`
+         *     comes with it. It trusts only the `state` and that cookie, never a
+         *     store in the address; it checks again that the user may still
+         *     connect the store, exchanges the code and stores the tokens
+         *     encrypted. Every outcome is a `303` to
+         *     `{ADMIN_ORIGIN}/configuracoes?melhorEnvio={conectado|recusado|expirado|sem-permissao|falhou}#envio`,
+         *     which names no store and never echoes the code; the cookie is
+         *     cleared. Rate-limited per IP (`shipping-callback`, 30 per 10
+         *     minutes). `404` when `MELHOR_ENVIO_ENABLED` is off.
+         */
+        get: operations["completeMelhorEnvioConnection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/melhor-envio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Melhor Envio posts the tracking events of the labels Encomendo bought.
+         * @description Public: Melhor Envio calls it, with no session and on no store host
+         *     (ADR 0038). `X-ME-Signature` is the HMAC-SHA256 of the raw body under
+         *     Encomendo's app secret, in base64 (the encoding is confirmed against
+         *     the sandbox in step 11.14); it is checked in constant time before the
+         *     body is read for anything else. The store is found from the label's
+         *     Melhor Envio order id, never from the body's other fields. Events are
+         *     stored once per shipment, kind and time, and applied by the worker:
+         *     `order.posted`, `order.delivered`, `order.undelivered` and
+         *     `order.cancelled`; every other event is answered `200` and dropped.
+         *     An id that is no label of ours is answered `200` too.
+         *
+         *     No answer carries a body. Limits are per address (`shipping-webhook`,
+         *     3000 a minute), counted before the body is read. `404` when
+         *     `MELHOR_ENVIO_ENABLED` is off.
+         */
+        post: operations["receiveMelhorEnvioWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/shipping-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Calcular frete" in Novo pedido and Alterar pedido.
+         * @description Needs `order:write`. Quotes the lines to `cep`: the store's Tabela de
+         *     frete and, when the store is connected, has an origin and every
+         *     product has "Peso e medidas", Melhor Envio (3 s at most; a failure
+         *     still answers the table's options). The two lists are merged and
+         *     sorted by price. Nothing is saved; the answer is cached 10 minutes
+         *     for the store, the CEP and the cart, so saving the order with
+         *     `terms.shippingOptionId` reads the same option.
+         */
+        post: operations["quoteOrderShipping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pedido › Envio: the order's shipments, codes and events.
+         * @description Needs `order:read`. The label's cost (`labelCost`, `labelCostTotal`)
+         *     is in the Dono's answer only; every other role's leaves the keys out.
+         *     `connection` says whether "Comprar etiqueta" can work (the order's
+         *     phase, hand-over and frete choice are on the order).
+         */
+        get: operations["listOrderShipments"];
+        put?: never;
+        /**
+         * "Informar código de rastreio" on a delivery order.
+         * @description Needs `order:write`. Records a typed shipment and a `tracking_code`
+         *     history entry. Typed codes get no events (ADR 0038). Refused on a
+         *     pickup ("O código de rastreio é só para pedidos com entrega.") and on
+         *     a cancelled order. `version` is the order's. Answers the order, the
+         *     shipment and the `wa.me` link of "Enviar código pelo WhatsApp".
+         */
+        post: operations["addOrderTrackingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments/label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Comprar etiqueta": buys the Melhor Envio label of the order's chosen service.
+         * @description Needs `shipping:buy` (Dono, Admin). Requires `Idempotency-Key`. The
+         *     order must be a delivery order in its ready phase with a Melhor Envio
+         *     frete choice, and the store connected with an origin (`409
+         *     label_state`, `shipping_not_connected`, `shipping_reconnect`,
+         *     `shipping_no_origin`). The flow is cart, checkout from the store's
+         *     Melhor Envio balance, generate; each step is idempotent per shipment,
+         *     so a retry never pays twice. Correios, J&T and Loggi take one volume
+         *     per label, so a cart Melhor Envio packed in two boxes makes two
+         *     shipments.
+         *
+         *     - `recipientDocument`: the recipient's CPF, only when the carrier
+         *       needs it (`400` on `recipientDocument`: "Informe o CPF de quem
+         *       recebe. Esta transportadora pede."). It goes to Melhor Envio and is
+         *       never stored, logged or answered.
+         *     - `invoiceKey`: "Chave da nota fiscal" (44 digits); without it the
+         *       label carries a declaração de conteúdo.
+         *     - `409 shipping_balance`: "Saldo insuficiente no Melhor Envio.
+         *       Adicione saldo e tente de novo." The shipments wait in the cart; the
+         *       same call resumes them.
+         *     - `409 conflict`: another purchase of this order is running.
+         *     - `422 provider_refused`, `503 provider_unavailable`.
+         *
+         *     A replay (the same key and body) answers `201` with the same
+         *     shipments. `404` when `MELHOR_ENVIO_ENABLED` is off.
+         */
+        post: operations["buyShippingLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments/{shipmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * "Remover código": removes a typed code (a typo).
+         * @description Needs `order:write`. Only a typed shipment; a label is cancelled with
+         *     `cancelShippingLabel` (`409 shipment_state`).
+         */
+        delete: operations["removeOrderTrackingCode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments/{shipmentId}/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Imprimir etiqueta": a link to the label's printable page.
+         * @description Needs `order:write`. A label generated and not cancelled (`409
+         *     shipment_state`). The link is Melhor Envio's public print page; it is
+         *     never stored. `404` when `MELHOR_ENVIO_ENABLED` is off.
+         */
+        post: operations["printShippingLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments/{shipmentId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Cancelar etiqueta": the money goes back to the store's Melhor Envio balance.
+         * @description Needs `shipping:buy` (Dono, Admin). A label still in the cart is
+         *     removed from it; a paid or generated one is cancelled at Melhor Envio.
+         *     Once posted: `409 shipment_state` ("A etiqueta já foi postada e não
+         *     pode ser cancelada."). `409 conflict` while another step of it runs.
+         *     `404` when `MELHOR_ENVIO_ENABLED` is off.
+         */
+        post: operations["cancelShippingLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/shipments/{shipmentId}/whatsapp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Enviar código pelo WhatsApp": a wa.me link with the carrier and the code.
+         * @description Needs `order:write`. A shipment with a code (`409 shipment_state`
+         *     otherwise). The text names the order, the carrier, the code and, when
+         *     the carrier's site takes it, that site; never the order's tracking
+         *     link, a cost or a supplier. Nothing is sent: the app opens the link.
+         */
+        post: operations["sendShipmentMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/purchasing/supplier-orders/{supplierOrderId}/tracking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The supplier's "Código de rastreio" on a pedido de compra: set, change or remove.
+         * @description Needs `purchase:write`. While the pedido de compra is open (a line
+         *     sent or in transit); once every line is received or cancelled, `409
+         *     line_closed`. `tracking` left out removes the code. The code never
+         *     fills "Previsto" ("Informar prazo" stays the only source, ADR 0031)
+         *     and never reaches a client.
+         */
+        put: operations["setSupplierOrderTracking"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/shipping/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Calcular frete" on the store page: item and kit detail, the cart and the checkout.
+         * @description Public; saves nothing. The cart's lines (as `quoteStoreOrder` takes
+         *     them; on a detail page, the one line being looked at) to `cep`. The
+         *     options are the store's Tabela de frete and Melhor Envio's, merged and
+         *     sorted by price; Melhor Envio answers within 3 s or is left out with
+         *     `carrierFailed`. With no option at all, `toAgree` ("Frete a combinar
+         *     com a loja"). The answer is cached 10 minutes per store, CEP and cart,
+         *     so placing the order with `shippingOptionId` reads the same option.
+         *
+         *     It never says why Melhor Envio gave nothing (not connected, missing
+         *     packages), nor any package, account or cost. Rate-limited per IP
+         *     (`store-freight`, 60 per 10 minutes), and each store has a budget of
+         *     Melhor Envio quotes, after which only its table answers.
+         */
+        post: operations["quoteStoreShipping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3583,7 +4019,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -3604,6 +4040,8 @@ export interface components {
             attemptsLeft?: number;
             /** @description With `store_quote_changed`, the new quote. */
             quote?: components["schemas"]["StoreQuote"];
+            /** @description With `shipping_quote_changed`, the options as they are now. */
+            shippingQuote?: components["schemas"]["ShippingQuote"];
             /** @description With `google_needs_email_code`, where the code went. */
             email?: components["schemas"]["Email"];
             /** @description With `google_needs_email_code`, the opaque token to send with the code (see `ClientVerifyCodeRequest`). */
@@ -3654,10 +4092,10 @@ export interface components {
          */
         InvitableRole: "admin" | "staff" | "viewer";
         /**
-         * @description New permissions are added as features land; existing ones never change.
+         * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038).
          * @enum {string}
          */
-        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write";
+        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie
@@ -4096,6 +4534,8 @@ export interface components {
          */
         ReadyDays: number;
         Item: {
+            /** @description "Peso e medidas"; absent for none. */
+            package?: components["schemas"]["Package"];
             id: components["schemas"]["Uuid"];
             /** @example Banco de couro Scrambler */
             name: string;
@@ -4136,6 +4576,8 @@ export interface components {
         };
         /** @description Unknown fields are refused (`400 invalid`). */
         ItemInput: {
+            /** @description "Peso e medidas": all four fields, or null or absent for none. Errors name `package` ("Preencha peso, altura, largura e comprimento, ou deixe todos em branco.") and `package.<field>`. */
+            package?: components["schemas"]["Package"] | null;
             name: components["schemas"]["CatalogName"];
             description: string;
             categoryId: components["schemas"]["Uuid"] | null;
@@ -4230,6 +4672,8 @@ export interface components {
             nextCursor?: string;
         };
         Kit: {
+            /** @description The kit's own box; absent to ship it as its items. */
+            package?: components["schemas"]["Package"];
             id: components["schemas"]["Uuid"];
             /** @example Kit Scrambler CB 500X */
             name: string;
@@ -4263,6 +4707,8 @@ export interface components {
         };
         /** @description Unknown fields are refused (`400 invalid`). */
         KitInput: {
+            /** @description "Peso e medidas" of the kit as one box; null or absent to ship it as its items ("Deixe em branco para usar os itens do kit."). */
+            package?: components["schemas"]["Package"] | null;
             name: components["schemas"]["CatalogName"];
             description: string;
             /**
@@ -4664,6 +5110,21 @@ export interface components {
          *       can never put them back to the default.
          */
         TermsInput: {
+            /**
+             * @description A frete option from `quoteOrderShipping` for this order's lines
+             *     and delivery address (ADR 0038). The server reads it from the
+             *     quote cache or quotes again; `409 shipping_option_gone` when it
+             *     is no longer offered, `409 shipping_quote_changed` when its price
+             *     is not `shippingPriceCents`. The frete becomes the option's price
+             *     unless `freightCents` is sent too (staff adjust it; after a
+             *     payment only through a paid change). Delivery only. Left out on a
+             *     change, the order keeps its choice.
+             */
+            shippingOptionId?: string;
+            /** @description The option's price as the screen showed it; required with `shippingOptionId`. */
+            shippingPriceCents?: components["schemas"]["Cents"];
+            /** @description Drop the order's frete option (the frete stays as typed). Not with `shippingOptionId`. */
+            removeShipping?: boolean;
             handover: components["schemas"]["Handover"];
             /** @description One of the customer's addresses. A delivery needs this or `newAddress`, never both. */
             addressId?: components["schemas"]["Uuid"];
@@ -4726,6 +5187,8 @@ export interface components {
          *     item's cost is unknown.
          */
         Quote: {
+            /** @description The frete option the quoted order would take; absent without one. */
+            shipping?: components["schemas"]["OrderShippingChoice"] | null;
             lines: components["schemas"]["QuoteLine"][];
             subtotal: components["schemas"]["Money"];
             freight: components["schemas"]["Money"];
@@ -4812,6 +5275,8 @@ export interface components {
             whatsappUrl?: string;
         };
         AdvanceRequest: {
+            /** @description With `handover: delivery` into handed over, the optional "Transportadora" and "Código de rastreio" of "Marcar como entregue". Errors name `shipment.<field>`; with a pickup, `400` on `shipment`. */
+            shipment?: components["schemas"]["TrackingInput"];
             to: components["schemas"]["StatusKey"];
             /** @description Required to enter handed over. */
             handover?: components["schemas"]["Handover"];
@@ -4957,6 +5422,13 @@ export interface components {
         Editability: "free" | "approval" | "closed";
         /** @description An order as staff see it. The client's view is `ClientOrder`, a separate shape. */
         Order: {
+            /** @description The frete option the order took (ADR 0038); null without one. */
+            shipping?: components["schemas"]["OrderShippingChoice"] | null;
+            /**
+             * Format: date-time
+             * @description The carrier posted the label but the order could not be handed over then: Hoje shows "Pedido P-0231 postado, mas ainda em {status}". Absent otherwise.
+             */
+            carrierPostedAt?: string;
             id: components["schemas"]["Uuid"];
             /** @example P-0231 */
             number: string;
@@ -4989,7 +5461,7 @@ export interface components {
             /** @description subtotal + freight − discount. */
             total: components["schemas"]["Money"];
             depositPercent: number;
-            /** @description The full deposit (Sinal), whatever was already paid. */
+            /** @description The full deposit (Sinal), whatever was already paid. From milestone 11 it is a percent of the total less the frete (ADR 0038); a sinal already confirmed stays as it was. */
             depositDue: components["schemas"]["Money"];
             /**
              * @description The deposit still to pay: `depositDue` less the deposit payments
@@ -5061,7 +5533,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded" | "tracking_code" | "carrier_posted";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -5116,8 +5588,26 @@ export interface components {
          *
          *     What was done to a Cobrança (made, cancelled, a refund asked) is not
          *     in this list: `listOrderCharges` carries it as `events`.
+         *
+         *     Milestone 11 (ADR 0038):
+         *
+         *     - `tracking_code`: staff typed a code ("Ana informou o código de
+         *       rastreio {código} ({Transportadora})"), with `carrier`,
+         *       `carrierName` and `trackingCode`.
+         *     - a `status` entry with no `by` and `carrier` set: the carrier posted
+         *       the label and the system handed the order over ("O sistema moveu
+         *       para {status}: postado pela transportadora").
+         *     - `carrier_posted` (no `by`, no `from` or `to`: the order did not
+         *       move): the carrier posted the label, but the order could not be
+         *       handed over then; Hoje lists it.
+         *     - What happened to a label (bought, cancelled, its tracking events)
+         *       is `listOrderShipments`'s, not this list's.
          */
         HistoryEntry: {
+            /** @description With `tracking_code`, `carrier_posted` and a `status` entry the system made when the carrier posted the order. */
+            carrier?: components["schemas"]["Carrier"];
+            carrierName?: string;
+            trackingCode?: components["schemas"]["TrackingCode"];
             kind: components["schemas"]["HistoryKind"];
             /** Format: date-time */
             at: string;
@@ -5163,10 +5653,13 @@ export interface components {
          *     item at risk, awaiting the deposit for more than 3 days, ready and
          *     not handed over for more than 2 days, money to give back. From step
          *     7.13, `store_order`: a store page order awaiting the sinal for 3 days
-         *     or less (after that it is `awaiting_deposit`).
+         *     or less (after that it is `awaiting_deposit`). From milestone 11,
+         *     `carrier_posted`: the carrier posted the order's label but the order
+         *     is not handed over ("Pedido P-0231 postado, mas ainda em {status}"),
+         *     with `days` since then.
          * @enum {string}
          */
-        NeedKind: "late" | "at_risk" | "awaiting_deposit" | "ready_not_handed_over" | "refund_due" | "store_order";
+        NeedKind: "late" | "at_risk" | "awaiting_deposit" | "ready_not_handed_over" | "refund_due" | "store_order" | "carrier_posted";
         Need: {
             kind: components["schemas"]["NeedKind"];
             order: components["schemas"]["OrderSummary"];
@@ -5350,6 +5843,8 @@ export interface components {
          */
         SupplierOrderState: "sent" | "in_transit" | "received" | "undone";
         SupplierOrderSummary: {
+            /** @description The supplier's "Código de rastreio"; absent for none. Staff only; it never fills "Previsto". */
+            tracking?: components["schemas"]["TrackingRef"];
             id: components["schemas"]["Uuid"];
             number: components["schemas"]["SupplierOrderNumber"];
             supplierId: components["schemas"]["Uuid"];
@@ -5423,6 +5918,8 @@ export interface components {
             choices: components["schemas"]["PurchaseChoice"][];
         };
         ToReceiveGroup: {
+            /** @description The supplier's code of this pedido de compra, when staff saved one. */
+            tracking?: components["schemas"]["TrackingRef"];
             supplierOrderId: components["schemas"]["Uuid"];
             number: components["schemas"]["SupplierOrderNumber"];
             supplierName: string;
@@ -6122,10 +6619,17 @@ export interface components {
             catalog: components["schemas"]["StoreCatalog"];
         };
         StoreQuoteRequest: {
+            /** @description The frete the client chose from `quoteStoreShipping`, so `total` includes it. Delivery only. */
+            shipping?: components["schemas"]["StoreShippingPick"];
             lines: components["schemas"]["LineRequest"][];
             handover: components["schemas"]["Handover"];
         };
         StoreQuote: {
+            /** @description The chosen frete; absent without one. */
+            freight?: components["schemas"]["Money"];
+            shipping?: components["schemas"]["StoreShippingChoice"];
+            /** @description The chosen option is not offered any more ("Esta opção de frete não está mais disponível. Escolha outra."); `total` then has no frete. */
+            shippingGone?: boolean;
             lines: {
                 kit?: {
                     id: components["schemas"]["Uuid"];
@@ -6142,7 +6646,7 @@ export interface components {
                     readyNow: boolean;
                 }[];
             }[];
-            /** @description The lines' total. No frete. */
+            /** @description The lines' total, plus the frete when `shipping` was sent and is still offered (ADR 0038). The sinal never counts the frete. */
             total: components["schemas"]["Money"];
             /** @description "Sinal para confirmar". */
             deposit: components["schemas"]["Money"];
@@ -6165,6 +6669,14 @@ export interface components {
             state: components["schemas"]["UF"];
         };
         StoreOrderRequest: {
+            /**
+             * @description The frete option from `quoteStoreShipping` for these lines and the
+             *     address's CEP (ADR 0038). Required on a delivery when the store
+             *     offers any option (`400` on `shippingOptionId`: "Escolha uma
+             *     opção de frete."); absent only when there is none ("Frete a
+             *     combinar com a loja"). The client never sends a price.
+             */
+            shippingOptionId?: string;
             lines: components["schemas"]["LineRequest"][];
             handover: components["schemas"]["Handover"];
             /** @description Required for a delivery, refused for a pickup. */
@@ -6176,7 +6688,7 @@ export interface components {
                 /** @description "Observação para a loja". Staff see it; it is never in an email. */
                 note?: string;
             };
-            /** @description The `total` and `readyBy` of the quote the client saw. */
+            /** @description The `total` (the frete included, ADR 0038) and `readyBy` of the quote the client saw. */
             expected: {
                 totalCents: components["schemas"]["Cents"];
                 readyBy: components["schemas"]["CivilDate"];
@@ -6185,6 +6697,9 @@ export interface components {
             website?: string;
         };
         StorePlacedOrder: {
+            /** @description The frete in `total`; absent when it is "a combinar". */
+            freight?: components["schemas"]["Money"];
+            shipping?: components["schemas"]["StoreShippingChoice"];
             /** @example P-0231 */
             number: string;
             total: components["schemas"]["Money"];
@@ -6227,6 +6742,12 @@ export interface components {
          *     added that could (docs/architecture.md section 2, rule 7).
          */
         ClientOrder: {
+            /** @description The frete in `total`; zero when "a combinar". */
+            freight?: components["schemas"]["Money"];
+            /** @description The frete option the order took; absent without one. */
+            shipping?: components["schemas"]["StoreShippingChoice"];
+            /** @description The packages on their way ("Envio"), oldest first. Absent for a pickup. */
+            shipments?: components["schemas"]["ClientShipment"][];
             /** @description In Minhas encomendas only. */
             id?: components["schemas"]["Uuid"];
             store: components["schemas"]["ClientStore"];
@@ -7127,6 +7648,365 @@ export interface components {
             seen: boolean;
             throttled: boolean;
         };
+        /**
+         * @description "Correios", "Jadlog", "Loggi", "J&T Express", "Total Express", "Outra" (the name is typed).
+         * @enum {string}
+         */
+        Carrier: "correios" | "jadlog" | "loggi" | "jet" | "total" | "other";
+        /**
+         * @description A carrier's "Código de rastreio". The server upper-cases it; a Correios code looks like AA123456789BR.
+         * @example AA123456789BR
+         */
+        TrackingCode: string;
+        /** @description A carrier and a code typed by staff. Field errors name `carrier`, `carrierName` and `trackingCode`, under the request's own prefix. */
+        TrackingInput: {
+            carrier: components["schemas"]["Carrier"];
+            /** @description Required with `other`; ignored otherwise. */
+            carrierName?: string;
+            trackingCode: components["schemas"]["TrackingCode"];
+        };
+        /** @description A code as the screens show it, with "Copiar código" and "Abrir site da transportadora". */
+        TrackingRef: {
+            carrier: components["schemas"]["Carrier"];
+            /** @description The carrier's name, or the typed one for `other`. */
+            carrierName: string;
+            trackingCode: components["schemas"]["TrackingCode"];
+            /**
+             * Format: uri
+             * @description The carrier's public tracking page; absent for `other`. With `siteHasCode` false (Correios), the page has no code in its address, so the screens offer "Copiar código" first.
+             */
+            site?: string;
+            siteHasCode?: boolean;
+        };
+        /** @description "Peso e medidas": with the box. A product without one is not quoted by Melhor Envio. */
+        Package: {
+            weightGrams: number;
+            heightCm: number;
+            widthCm: number;
+            lengthCm: number;
+        };
+        /** @description "Endereço de envio", the label's sender. Dono only; never shown to a client. */
+        ShippingOrigin: {
+            name: string;
+            /** @description CPF or CNPJ, digits only. */
+            document: string;
+            phone: string;
+            email: components["schemas"]["Email"];
+            postalCode: string;
+            street: string;
+            number: string;
+            complement?: string;
+            district: string;
+            city: string;
+            state: components["schemas"]["UF"];
+        };
+        /** @description As `ShippingOrigin`; the document and phone may carry punctuation, which the server drops. Errors name `origin.<field>`. */
+        ShippingOriginInput: {
+            name: string;
+            document: string;
+            phone: string;
+            email: string;
+            postalCode: string;
+            street: string;
+            number: string;
+            complement?: string;
+            district: string;
+            city: string;
+            state: string;
+        };
+        /**
+         * @description "Todo o Brasil", "Estados (UF)", "Faixas de CEP". When several rules match a CEP, the most specific level wins (CEP range, then UF, then all of Brazil); rules of that level are all offered.
+         * @enum {string}
+         */
+        ShippingRegion: "all" | "states" | "cep_ranges";
+        CepRange: {
+            from: string;
+            to: string;
+        };
+        ShippingRule: {
+            id: components["schemas"]["Uuid"];
+            /** @description What the client sees, such as "Entrega local". */
+            label: string;
+            region: components["schemas"]["ShippingRegion"];
+            states: components["schemas"]["UF"][];
+            cepRanges: components["schemas"]["CepRange"][];
+            price: components["schemas"]["Money"];
+            /** @description Business days after it is sent. */
+            days: number;
+            /** @description "Grátis acima de": absent for none. The items' total at or above it makes the frete zero. */
+            freeAbove?: components["schemas"]["Money"];
+        };
+        /** @description A field of another region kind is ignored. Errors name `rules[i].<field>`. */
+        ShippingRuleInput: {
+            /** @description An existing rule's id, to keep it; absent for a new rule. */
+            id?: components["schemas"]["Uuid"];
+            label: string;
+            region: components["schemas"]["ShippingRegion"];
+            states?: string[];
+            cepRanges?: components["schemas"]["CepRange"][];
+            priceCents: components["schemas"]["Cents"];
+            days: number;
+            freeAboveCents?: components["schemas"]["Cents"];
+        };
+        /**
+         * @description `needs_reconnect`: "Reconecte o Melhor Envio para calcular fretes."
+         * @enum {string}
+         */
+        ShippingConnectionState: "none" | "connected" | "needs_reconnect";
+        ShippingSettings: {
+            /** @description Null until the Dono fills "Endereço de envio". */
+            origin?: components["schemas"]["ShippingOrigin"] | null;
+            /** @description "Declarar o valor dos produtos"; on by default. */
+            declareValue: boolean;
+            rules: components["schemas"]["ShippingRule"][];
+            version: number;
+            /** @description The server's `MELHOR_ENVIO_ENABLED`. Off, there is no "Conectar Melhor Envio". */
+            melhorEnvioEnabled: boolean;
+            connection: {
+                state: components["schemas"]["ShippingConnectionState"];
+            };
+        };
+        SaveShippingSettingsRequest: {
+            origin: components["schemas"]["ShippingOriginInput"] | null;
+            declareValue: boolean;
+            version: number;
+        };
+        SaveShippingRulesRequest: {
+            rules: components["schemas"]["ShippingRuleInput"][];
+            version: number;
+        };
+        /** @description Dono only. Never a token. */
+        ShippingConnection: {
+            state: components["schemas"]["ShippingConnectionState"];
+            accountName?: string;
+            accountEmail?: string;
+            connectedBy?: components["schemas"]["Actor"];
+            /** Format: date-time */
+            connectedAt?: string;
+            /**
+             * Format: date-time
+             * @description The worker renews it a week before.
+             */
+            accessExpiresAt?: string;
+            /** @description "Saldo no Melhor Envio", read now; null when Melhor Envio did not answer. */
+            balance?: components["schemas"]["Money"] | null;
+        };
+        MelhorEnvioAuthorization: {
+            /**
+             * Format: uri
+             * @description Melhor Envio's authorization page; send the browser there in the same tab.
+             */
+            authorizeUrl: string;
+        };
+        /**
+         * @description Why Melhor Envio options are, or are not, in a quote: `off` (the
+         *     server's switch), `not_connected`, `reconnect`, `no_origin`,
+         *     `missing_packages` (see `missing`), `unavailable` ("Não foi possível
+         *     calcular o frete por transportadora agora."), `busy` (the store
+         *     page's budget; never in the admin).
+         * @enum {string}
+         */
+        ShippingProviderState: "ok" | "off" | "not_connected" | "reconnect" | "no_origin" | "missing_packages" | "unavailable" | "busy";
+        ShippingOption: {
+            /** @description Send it back as `shippingOptionId`. */
+            id: string;
+            /** @enum {string} */
+            source: "melhor_envio" | "table";
+            /** @description Absent for a table rule (the store's own delivery). */
+            carrier?: components["schemas"]["Carrier"];
+            /** @description Melhor Envio's company name ("Correios"); absent for a table rule. */
+            carrierName?: string;
+            /** @description "PAC", "SEDEX", or the rule's name. */
+            serviceName: string;
+            price: components["schemas"]["Money"];
+            /** @description "Chega em até {n} dias úteis depois de enviado". The order's promise never moves with it. */
+            days: number;
+            /** @description "Grátis": a rule's "Grátis acima de" applied. */
+            free: boolean;
+            /** @description Admin only. The carrier asks for the recipient's CPF on its label ("Comprar etiqueta"). */
+            needsRecipientDocument?: boolean;
+        };
+        ShippingQuote: {
+            options: components["schemas"]["ShippingOption"][];
+            melhorEnvio: components["schemas"]["ShippingProviderState"];
+            /** @description With `missing_packages`, the products without "Peso e medidas", by name. */
+            missing?: string[];
+            /** @description The store has a Tabela de frete (matching this CEP or not). */
+            hasTable: boolean;
+        };
+        OrderShippingQuoteRequest: {
+            lines: components["schemas"]["LineRequest"][];
+            /** @description The delivery address's CEP. */
+            cep: string;
+            /** @description The address's UF, when known. */
+            state?: components["schemas"]["UF"];
+            /** @description Quote a change to this order. */
+            orderId?: components["schemas"]["Uuid"];
+        };
+        /** @description The frete option the order took, as it was quoted. The order's `freight` may differ (staff adjusted it). */
+        OrderShippingChoice: {
+            /** @enum {string} */
+            source: "melhor_envio" | "table";
+            carrier?: components["schemas"]["Carrier"];
+            carrierName?: string;
+            serviceName: string;
+            /** @description The quoted price. */
+            price: components["schemas"]["Money"];
+            days: number;
+            postalCode: string;
+            /** Format: date-time */
+            quotedAt: string;
+            /** @description "Os itens mudaram. Recalcular frete?": the lines or the address changed since the quote. The frete stays until someone recalculates. */
+            stale: boolean;
+            /** @description Admin only. The chosen carrier asks for the recipient's CPF on its label, so "Comprar etiqueta" asks for it up front. Absent for a table choice. */
+            needsRecipientDocument?: boolean;
+        };
+        /**
+         * @description A code staff typed, or a Melhor Envio label bought in Encomendo.
+         * @enum {string}
+         */
+        ShipmentKind: "typed" | "label";
+        /**
+         * @description A typed code is `posted`. A label: "Etiqueta no carrinho", "Etiqueta
+         *     paga", "Etiqueta pronta para imprimir", "Postado", "Entregue", "Não
+         *     entregue", "Cancelada". (`draft`, a purchase not yet at Melhor Envio,
+         *     is never answered.)
+         * @enum {string}
+         */
+        ShipmentState: "cart" | "paid" | "generated" | "posted" | "delivered" | "undelivered" | "cancelled";
+        /**
+         * @description "Postado", "Saiu para entrega", "Entregue", "Não entregue".
+         * @enum {string}
+         */
+        ShipmentEventKind: "posted" | "out_for_delivery" | "delivered" | "undelivered";
+        ShipmentEvent: {
+            kind: components["schemas"]["ShipmentEventKind"];
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description One package on its way, as staff see it. `labelCost` is the Dono's only; every other role's answer leaves it out. */
+        Shipment: {
+            id: components["schemas"]["Uuid"];
+            kind: components["schemas"]["ShipmentKind"];
+            state: components["schemas"]["ShipmentState"];
+            carrier: components["schemas"]["Carrier"];
+            carrierName: string;
+            /** @description A label's service, such as "SEDEX". */
+            serviceName?: string;
+            /** @description Absent until the carrier gives a code ("O código de rastreio aparece até 1 dia útil depois da postagem."). */
+            tracking?: components["schemas"]["TrackingRef"];
+            /** @description A label's place in its purchase (one per volume for Correios, J&T and Loggi). */
+            volume?: number;
+            /** @description Dono only. */
+            labelCost?: components["schemas"]["Money"];
+            events: components["schemas"]["ShipmentEvent"][];
+            /** Format: date-time */
+            postedAt?: string;
+            /** Format: date-time */
+            deliveredAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy?: components["schemas"]["Actor"];
+        };
+        OrderShipments: {
+            shipments: components["schemas"]["Shipment"][];
+            /** @description The store's Melhor Envio state, for "Comprar etiqueta". */
+            connection: components["schemas"]["ShippingConnectionState"];
+            /** @description The server's `MELHOR_ENVIO_ENABLED`. Off, "Comprar etiqueta" is not offered at all, whatever `connection` says. */
+            melhorEnvioEnabled: boolean;
+            /** @description Dono only; the labels not cancelled. */
+            labelCostTotal?: components["schemas"]["Money"];
+        };
+        TrackingCodeRequest: {
+            tracking: components["schemas"]["TrackingInput"];
+            /** @description The order's. */
+            version: number;
+        };
+        TrackingCodeAdded: {
+            order: components["schemas"]["Order"];
+            shipment: components["schemas"]["Shipment"];
+            /**
+             * Format: uri
+             * @description "Enviar código pelo WhatsApp"; absent without the customer's number.
+             */
+            whatsappUrl?: string;
+        };
+        BuyLabelRequest: {
+            /** @description The recipient's CPF, when the carrier needs it. Sent to Melhor Envio only; never stored, logged or answered. */
+            recipientDocument?: string;
+            /** @description "Chave da nota fiscal", 44 digits. Without it, a declaração de conteúdo. */
+            invoiceKey?: string;
+        };
+        LabelPurchase: {
+            shipments: components["schemas"]["Shipment"][];
+            /** @description Dono only. */
+            labelCostTotal?: components["schemas"]["Money"];
+        };
+        LabelPrint: {
+            /**
+             * Format: uri
+             * @description Melhor Envio's printable page; open it in a new tab.
+             */
+            url: string;
+        };
+        ShipmentMessage: {
+            /** Format: uri */
+            whatsappUrl: string;
+        };
+        InTransitRequest: {
+            version: number;
+            /** @description The supplier's code, optional. Errors name `tracking.<field>`. */
+            tracking?: components["schemas"]["TrackingInput"];
+        };
+        SupplierOrderTrackingRequest: {
+            version: number;
+            /** @description Left out, the code is removed. */
+            tracking?: components["schemas"]["TrackingInput"];
+        };
+        StoreShippingQuoteRequest: {
+            lines: components["schemas"]["LineRequest"][];
+            cep: string;
+        };
+        StoreShippingOption: {
+            id: string;
+            /** @description "{Transportadora} {serviço}" ("Correios SEDEX") or the store's rule name. */
+            name: string;
+            price: components["schemas"]["Money"];
+            /** @description "Chega em até {n} dias úteis depois de enviado". */
+            days: number;
+            free: boolean;
+        };
+        StoreShippingQuote: {
+            options: components["schemas"]["StoreShippingOption"][];
+            /** @description "Não foi possível calcular o frete por transportadora agora." The store's own options still show. */
+            carrierFailed: boolean;
+            /** @description "Frete a combinar com a loja": no option at all. */
+            toAgree: boolean;
+        };
+        StoreShippingPick: {
+            cep: string;
+            optionId: string;
+        };
+        /** @description The frete the client chose, in the client's words. Never a cost or an account. */
+        StoreShippingChoice: {
+            /** @description "Correios SEDEX", or the store's rule name. */
+            name: string;
+            days: number;
+        };
+        /** @description A shipment as its client sees it. Never the label's cost, Melhor Envio's ids, a supplier's code or the store's document. */
+        ClientShipment: {
+            carrier?: components["schemas"]["Carrier"];
+            carrierName: string;
+            serviceName?: string;
+            /** @description Absent until there is a code ("O código de rastreio aparece aqui quando o pacote for postado."). */
+            tracking?: components["schemas"]["TrackingRef"];
+            /**
+             * @description `prepared`: a label bought and not yet posted.
+             * @enum {string}
+             */
+            state: "prepared" | "posted" | "delivered" | "undelivered";
+            events: components["schemas"]["ShipmentEvent"][];
+        };
     };
     responses: {
         /** @description A new session. */
@@ -7327,6 +8207,24 @@ export interface components {
          *     - `item_moved_by_production`: with Produção on, an in-house item
          *       moves on the production board; on the order only `ready →
          *       installed` (ADR 0032).
+         *
+         *     The shipping codes (ADR 0038):
+         *
+         *     - `shipping_quote_changed`: the chosen frete option's price is not the
+         *       one sent in `shippingPriceCents`; `shippingQuote` has the new
+         *       options, and nothing was saved ("O frete mudou. Confira o novo
+         *       valor e salve de novo.").
+         *     - `shipping_option_gone`: a fresh quote has no option with that id
+         *       ("Esta opção de frete não está mais disponível. Escolha outra.").
+         *     - `label_state`: the order cannot get a label now (not a delivery,
+         *       not ready, no Melhor Envio frete, cancelled).
+         *     - `shipping_not_connected`, `shipping_reconnect`, `shipping_no_origin`:
+         *       the store's Melhor Envio link or origin is missing.
+         *     - `shipping_balance`: "Saldo insuficiente no Melhor Envio. Adicione
+         *       saldo e tente de novo."
+         *     - `shipment_state`: the shipment cannot do that now (a posted label
+         *       cancelled, a label printed before it is generated, a typed code
+         *       removed as a label, a message without a code).
          */
         OrderConflict: {
             headers: {
@@ -7445,9 +8343,12 @@ export interface components {
             };
         };
         /**
-         * @description `store_quote_changed`: the total or the date changed since the
-         *     client saw them; `quote` has the new ones, and nothing was saved.
-         *     `conflict`: a retry while the first call is still running.
+         * @description `store_quote_changed`: the total (the frete included) or the date
+         *     changed since the client saw them; `quote` has the new ones, and
+         *     nothing was saved. `shipping_option_gone`: the chosen frete option is
+         *     not offered any more ("Esta opção de frete não está mais disponível.
+         *     Escolha outra."). `conflict`: a retry while the first call is still
+         *     running.
          */
         StoreOrderConflict: {
             headers: {
@@ -7704,6 +8605,25 @@ export interface components {
                 "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
+        /** @description `provider_refused`: Melhor Envio understood the request and said no. `title` is "O Melhor Envio recusou: {motivo}."; the reasons never carry a CPF or a token. */
+        ShippingRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_unavailable`: Melhor Envio did not answer. `title` is "Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes." Wait `Retry-After` seconds. */
+        ShippingUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
@@ -7767,6 +8687,8 @@ export interface components {
         TrackingToken: string;
         /** @description A Cobrança of the order (ADR 0039). */
         ChargeId: components["schemas"]["Uuid"];
+        /** @description A shipment of the order (ADR 0038). */
+        ShipmentId: components["schemas"]["Uuid"];
         /** @description Only kits and items with this "Serve em" value (the page filter). */
         FitsFilter: components["schemas"]["Uuid"];
         PortalPhotoSlot: components["schemas"]["PortalPhotoSlot"];
@@ -10563,7 +11485,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["VersionRequest"];
+                "application/json": components["schemas"]["InTransitRequest"];
             };
         };
         responses: {
@@ -13074,6 +13996,607 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getShippingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    saveShippingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShippingSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The settings as saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingSettings"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    saveShippingRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShippingRulesRequest"];
+            };
+        };
+        responses: {
+            /** @description The settings as saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingSettings"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getShippingConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingConnection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    startMelhorEnvioConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send the browser. */
+            200: {
+                headers: {
+                    /** @description The browser binding of the OAuth state. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MelhorEnvioAuthorization"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    disconnectMelhorEnvio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    completeMelhorEnvioConnection: {
+        parameters: {
+            query?: {
+                state?: string;
+                code?: string;
+                /** @description Melhor Envio's refusal, such as `access_denied`. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-encomendo_me_oauth"?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to Configurações › Envio with the outcome. No body. */
+            303: {
+                headers: {
+                    Location?: string;
+                    /** @description Clears the binding cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Melhor Envio is off on this server. No body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    receiveMelhorEnvioWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The body's HMAC-SHA256 under the app secret. A missing or wrong one is `401`. */
+                "X-ME-Signature"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Melhor Envio's event, at most 64 KB. Only `event` and `data` (`id`, `tracking`, the step times) are read. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example order.posted */
+                    event: string;
+                    data: {
+                        id: string;
+                        tracking?: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored, a repeat, an event nobody acts on, or no label of ours. No body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is no Melhor Envio event. No body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The signature is missing or wrong. No body. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Melhor Envio is off on this server. No body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 64 KB. No body. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description The event could not be stored; Melhor Envio delivers it again. No body. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    quoteOrderShipping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderShippingQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingQuote"];
+                };
+            };
+            400: components["responses"]["OrderInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listOrderShipments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shipments, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderShipments"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    addOrderTrackingCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackingCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description The code is saved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingCodeAdded"];
+                };
+            };
+            400: components["responses"]["OrderInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    buyShippingLabel: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuyLabelRequest"];
+            };
+        };
+        responses: {
+            /** @description The label's shipments, printable. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPurchase"];
+                };
+            };
+            400: components["responses"]["OrderInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            422: components["responses"]["ShippingRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ShippingUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    removeOrderTrackingCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A shipment of the order (ADR 0038). */
+                shipmentId: components["parameters"]["ShipmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    printShippingLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A shipment of the order (ADR 0038). */
+                shipmentId: components["parameters"]["ShipmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The print link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelPrint"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ShippingUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    cancelShippingLabel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A shipment of the order (ADR 0038). */
+                shipmentId: components["parameters"]["ShipmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The shipment, cancelled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shipment"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            422: components["responses"]["ShippingRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["ShippingUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    sendShipmentMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A shipment of the order (ADR 0038). */
+                shipmentId: components["parameters"]["ShipmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentMessage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setSupplierOrderTracking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A pedido de compra. */
+                supplierOrderId: components["parameters"]["SupplierOrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierOrderTrackingRequest"];
+            };
+        };
+        responses: {
+            /** @description The pedido de compra. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierOrder"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PurchaseConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    quoteStoreShipping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreShippingQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreShippingQuote"];
+                };
+            };
+            400: components["responses"]["ClientInvalid"];
+            401: components["responses"]["StoreUnauthenticated"];
+            404: components["responses"]["StoreNotFound"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
 }

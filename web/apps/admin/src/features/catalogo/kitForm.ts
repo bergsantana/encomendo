@@ -2,6 +2,7 @@ import type { Kit, KitInput } from '@encomendo/api'
 
 import { centsToText, parseCents } from '../../format'
 import { type FormCheck, priceFields, wholeNumber } from './itemForm'
+import { emptyPackage, packageChecks, type PackageDraft, packageDraft, packageField, toPackageInput } from './packageForm'
 
 /** SwapDiscount is what a client's swap does to the kit price: "Manter o desconto do kit" (keep) or "Cobrar a soma dos itens avulsos" (lose). */
 export type SwapDiscount = Kit['swapDiscount']
@@ -37,6 +38,8 @@ export interface KitDraft {
   safetyMarginDays: string
   items: KitItemDraft[]
   attributeValueIds: string[]
+  /** package is "Peso e medidas" of a kit that ships in one box; blank, the kit is quoted as its items (ADR 0038). */
+  package: PackageDraft
   published: boolean
 }
 
@@ -52,6 +55,7 @@ export function emptyKitDraft(): KitDraft {
     safetyMarginDays: '',
     items: [],
     attributeValueIds: [],
+    package: emptyPackage(),
     published: false,
   }
 }
@@ -79,6 +83,7 @@ export function draftFromKit(kit: Kit): KitDraft {
       archived: row.archived,
     })),
     attributeValueIds: [...kit.attributeValueIds],
+    package: packageDraft(kit.package),
     published: kit.published,
   }
 }
@@ -108,6 +113,7 @@ export function toKitInput(draft: KitDraft): KitInput {
       alternativeItemIds: row.swappable ? row.alternativeItemIds : [],
     })),
     attributeValueIds: draft.attributeValueIds,
+    package: toPackageInput(draft.package),
     published: draft.published,
   }
 }
@@ -137,6 +143,7 @@ export function kitChecks(draft: KitDraft): FormCheck[] {
     { field: 'assemblyDays', message: 'Use de 0 a 60 dias.', ok: isOverrideDays(draft.assemblyDays) },
     { field: 'safetyMarginDays', message: 'Use de 0 a 60 dias.', ok: isOverrideDays(draft.safetyMarginDays) },
   ]
+  checks.push(...packageChecks(draft.package))
   draft.items.forEach((row, index) => {
     checks.push({ field: `items.${index}.quantity`, message: 'Use uma quantidade de 1 a 99.', ok: isQuantity(row.quantity) })
     checks.push({ field: `items.${index}.alternatives`, message: 'Escolha ao menos um item para a troca.', ok: !row.swappable || row.alternativeItemIds.length > 0 })
@@ -151,6 +158,8 @@ export function kitChecks(draft: KitDraft): FormCheck[] {
  */
 export function kitField(apiField: string): string {
   const path = apiField.replace(/\[(\d+)\]/g, '.$1')
+  const box = packageField(path)
+  if (box !== null) return box
   if (path === 'priceCents') return 'price'
   // A kit item on request is refused on items[i].itemId (ADR 0037); the row shows it with its quantity.
   return path.replace(/\.alternativeItemIds(\.\d+)?$/, '.alternatives').replace(/^(items\.\d+)\.itemId$/, '$1.item')

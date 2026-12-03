@@ -3,6 +3,7 @@ package catalog
 import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // CostField is one cost field of a write as the client sent it, in the three
@@ -138,6 +139,10 @@ type ItemInput struct {
 	// keeps the item's switch, or turns it on for a new item, so a client
 	// that does not send it never stops an item asking for a sinal.
 	AsksDeposit *bool
+	// Package is "Peso e medidas" (ADR 0038): nil, or all four fields nil,
+	// means the item has none. Some fields and not others, or a value out of
+	// range, is a validation error named "package.<field>".
+	Package *shipping.PackageInput
 }
 
 // sendsCosts reports whether any cost field was sent, even as null.
@@ -188,6 +193,9 @@ type KitInput struct {
 	Items             []catalog.KitItem
 	AttributeValueIDs []shared.AttributeValueID
 	Published         bool
+	// Package is the kit's own "Peso e medidas" (ADR 0038): fill it only when
+	// the kit ships in one box; left out, the kit is quoted as its items.
+	Package *shipping.PackageInput
 }
 
 // ReplaceKitInput replaces a kit at the version read (PUT

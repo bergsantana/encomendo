@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 func TestMapError_TurnsPostgresCodesIntoSentinels(t *testing.T) {
@@ -63,5 +64,18 @@ func TestMapError_KeepsThePostgresDetail(t *testing.T) {
 	var pgErr *pgconn.PgError
 	if !errors.As(mapError(in), &pgErr) || pgErr.ConstraintName != "users_email_key" {
 		t.Error("the mapped error lost the *pgconn.PgError, which repositories read to tell constraints apart")
+	}
+}
+
+// A second live label of one order and volume is shipping.ErrShipmentBusy,
+// which is still a conflict; any other unique violation stays a plain one.
+func TestMapError_TheLiveLabelIndexIsShipmentBusy(t *testing.T) {
+	live := mapError(&pgconn.PgError{Code: "23505", ConstraintName: "shipments_one_live_label_idx"})
+	if !errors.Is(live, shipping.ErrShipmentBusy) || !errors.Is(live, shared.ErrConflict) {
+		t.Errorf("live label index = %v, want ErrShipmentBusy and ErrConflict", live)
+	}
+	other := mapError(&pgconn.PgError{Code: "23505", ConstraintName: "shipments_provider_order_id_key"})
+	if errors.Is(other, shipping.ErrShipmentBusy) || !errors.Is(other, shared.ErrConflict) {
+		t.Errorf("another unique index = %v, want a plain conflict", other)
 	}
 }

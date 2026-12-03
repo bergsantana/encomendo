@@ -2,11 +2,18 @@
 /**
  * HandoverDialog asks "Como o pedido foi entregue?" before the move to the
  * status that hands the order over: "Entrega" or "Retirada na loja". It
- * starts on how the order was planned.
+ * starts on how the order was planned. With "Entrega" it also takes the
+ * optional "Transportadora" and "Código de rastreio" (ADR 0038): with a code
+ * the client follows the delivery from the order's link. Left blank, nothing
+ * is sent; typed, both are needed.
  */
+import type { TrackingInput } from '@encomendo/api'
 import { BaseButton, BaseDialog } from '@encomendo/ui'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
+import TrackingFields from '../../../components/TrackingFields.vue'
+import { useForm } from '../../../composables/useForm'
+import { emptyTracking, toTrackingInput, trackingChecks, type TrackingDraft } from '../../../trackingForm'
 import type { Handover } from '../labels'
 
 const props = defineProps<{
@@ -16,14 +23,30 @@ const props = defineProps<{
   busy: boolean
   /** error is why the move was refused (a guard, a conflict), shown here because the sheet covers the page. */
   error: string | null
+  /** fieldErrors are the API's messages for the carrier and code, by field. */
+  fieldErrors: Readonly<Record<string, string>>
 }>()
 
 const emit = defineEmits<{
-  confirm: [handover: Handover]
+  confirm: [handover: Handover, shipment: TrackingInput | undefined]
   close: []
 }>()
 
 const chosen = ref<Handover>(props.planned)
+const tracking = ref<TrackingDraft>(emptyTracking())
+const local = useForm()
+
+const errors = computed(() => ({ ...props.fieldErrors, ...local.fieldErrors.value }))
+const message = computed(() => local.error.value ?? props.error)
+
+async function confirm(): Promise<void> {
+  // A pickup has no carrier: whatever was typed before switching is left behind.
+  if (chosen.value === 'pickup') {
+    emit('confirm', 'pickup', undefined)
+    return
+  }
+  await local.attempt(trackingChecks(tracking.value, true), {}, async () => emit('confirm', 'delivery', toTrackingInput(tracking.value)))
+}
 </script>
 
 <template>
@@ -33,14 +56,15 @@ const chosen = ref<Handover>(props.planned)
   >
     <form
       class="form"
-      @submit.prevent="emit('confirm', chosen)"
+      novalidate
+      @submit.prevent="confirm"
     >
       <p
-        v-if="error"
+        v-if="message"
         role="alert"
         class="error"
       >
-        {{ error }}
+        {{ message }}
       </p>
       <fieldset>
         <legend class="enc-visually-hidden">
@@ -65,6 +89,12 @@ const chosen = ref<Handover>(props.planned)
           Retirada na loja
         </label>
       </fieldset>
+      <TrackingFields
+        v-if="chosen === 'delivery'"
+        v-model="tracking"
+        :errors="errors"
+        hint="Opcional. Com o código, o cliente acompanha a entrega pelo link do pedido."
+      />
       <div class="buttons enc-sheet-actions">
         <BaseButton
           variant="primary"

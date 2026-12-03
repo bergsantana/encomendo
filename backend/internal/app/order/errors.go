@@ -39,3 +39,35 @@ func (e *QuoteChangedError) Error() string { return ErrQuoteChanged.Error() }
 
 // Unwrap makes the error match ErrQuoteChanged and shared.ErrConflict.
 func (e *QuoteChangedError) Unwrap() error { return ErrQuoteChanged }
+
+// Errors of the shipping side of an order (ADR 0038).
+var (
+	// ErrShippingOptionGone means the freight option the caller chose is no
+	// longer offered by a fresh quote. It matches shared.ErrConflict; the API
+	// answers 409 shipping_option_gone. adapter/inproc turns the shipping
+	// context's own error into this one, so the order never imports it.
+	ErrShippingOptionGone = fmt.Errorf("order: the chosen freight option is no longer offered: %w", shared.ErrConflict)
+	// ErrShippingQuoteChanged means the price of the option the staff member
+	// chose moved since the quote they saw. It matches shared.ErrConflict;
+	// Create, Change and Quote return it inside a *ShippingQuoteChangedError
+	// with the new options, and the API answers 409 shipping_quote_changed.
+	ErrShippingQuoteChanged = fmt.Errorf("order: the freight quote changed: %w", shared.ErrConflict)
+	// ErrLabelNotAllowed means the order cannot have a label now: it is not a
+	// delivery order, is not ready, is cancelled, or has no Melhor Envio
+	// option. It matches shared.ErrConflict; the API answers 409 label_state,
+	// "Este pedido não pode ter etiqueta agora.".
+	ErrLabelNotAllowed = fmt.Errorf("order: the order cannot have a label now: %w", shared.ErrConflict)
+)
+
+// ShippingQuoteChangedError is the refusal of a save whose chosen freight
+// option now costs something else: nothing was saved, and Quote holds the
+// options as they are now.
+type ShippingQuoteChangedError struct {
+	Quote ShippingQuoteView
+}
+
+// Error implements error.
+func (e *ShippingQuoteChangedError) Error() string { return ErrShippingQuoteChanged.Error() }
+
+// Unwrap makes the error match ErrShippingQuoteChanged and shared.ErrConflict.
+func (e *ShippingQuoteChangedError) Unwrap() error { return ErrShippingQuoteChanged }

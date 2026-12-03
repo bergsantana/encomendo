@@ -31,6 +31,16 @@
 //     No client output uses the stored customer: the customer is matched by
 //     phone only and answers only its id.
 //
+// Shipping (milestone 11, ADR 0038): an order may take a quoted frete option,
+// read from the quote cache or quoted again and checked against the price the
+// screen saw (*ShippingQuoteChangedError); the sinal is a percent of the
+// order without its frete (order.DepositBase). Staff type a tracking code on
+// the hand-over or later, buy a Melhor Envio label with shipping:buy, and the
+// worker hands an order over when the carrier posts it (System.HandOverByCarrier).
+// The store page quotes and places with an option id only: the server prices
+// it. Everything here reaches the shipping context through the Shipping port
+// (adapter/inproc), never its service.
+//
 // Hand-offs: milestone 5 cancels purchases from order.cancelled, and must
 // generate purchases idempotently per order item, since
 // order.deposit_confirmed fires again after a voided deposit is paid again.

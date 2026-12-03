@@ -299,6 +299,7 @@ describe('"Marcar como em trânsito"', () => {
     const sent = answerWrites(() => supplierOrderAnswer(false, { state: 'in_transit', version: 2, lines: [purchaseLine(1, { status: 'in_transit' }), purchaseLine(2, { status: 'in_transit' })] }))
 
     await button(wrapper, 'Marcar como em trânsito').trigger('click')
+    await button(wrapper.get('[role=dialog]'), 'Marcar como em trânsito').trigger('click')
     await flushPromises()
 
     expect(sent).toEqual([{ url: '/in-transit', body: { version: 1 } }])

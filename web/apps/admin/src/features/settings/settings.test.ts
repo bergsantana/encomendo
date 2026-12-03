@@ -10,6 +10,7 @@ import { authSession } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { encomendaMontagem, orderProblem, prontaEntrega, settingsUsing, workflows } from '../../testing/orders'
 import { waitFor } from '../../testing/waits'
+import { shippingHandler } from './shipping/testkit'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -32,6 +33,7 @@ const signedInAs = (role: 'owner' | 'admin' | 'staff' | 'viewer', permissions: P
 function serve(current: TenantSettings = settingsUsing(encomendaMontagem)) {
   server.use(
     todayHandler(),
+    shippingHandler(),
     http.get('*/api/v1/admin/settings', () => HttpResponse.json(current)),
     http.get('*/api/v1/admin/status-workflows', () => HttpResponse.json({ items: workflows })),
     http.get('*/api/v1/admin/production/stages', () => HttpResponse.json({ stages: [{ id: '0190f3c4-5e1a-7b2c-8d3e-0000000000c1', name: 'Em produção' }], version: 0 })),

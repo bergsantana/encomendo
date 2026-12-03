@@ -5,6 +5,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 func TestNoticeOf_EachReason(t *testing.T) {
@@ -32,7 +33,7 @@ func TestNoticeOf_EachReason(t *testing.T) {
 		for _, status := range []string{"sent", "in_transit"} {
 			o := sent(t, it)
 			if status == "in_transit" {
-				if _, err := o.MarkInTransit(day1); err != nil {
+				if _, err := o.MarkInTransit(day1, shipping.TrackingRef{}); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -9,6 +9,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -73,6 +74,55 @@ type OrderBuilder struct {
 	lines   []order.LineSpec
 	termsFn func(*order.Terms)
 	store   bool
+	// freight is a typed frete (WithFreight); quoted a quoted one (WithShipping).
+	freight *int64
+	quoted  *int64
+}
+
+// SaoPauloCEP is a CEP of the state SaoPauloUF, the default delivery address.
+const (
+	SaoPauloCEP = "01310100"
+	SaoPauloUF  = "SP"
+)
+
+// Address returns a delivery address in cep and state with a fresh id. The
+// state must be the CEP's UF, as Terms checks it (shipping.StateOfCEP).
+func Address(cep, state string) *order.DeliveryAddress {
+	return &order.DeliveryAddress{
+		ID: shared.AddressID(NextID()), Label: "Casa", CEP: cep, Street: "Rua A", Number: "10",
+		District: "Centro", City: "Cidade", State: state,
+	}
+}
+
+// WithFreight makes the order a delivery to the default address with a frete
+// typed by staff, in cents (ADR 0030).
+func (b *OrderBuilder) WithFreight(cents int64) *OrderBuilder {
+	b.freight = &cents
+	return b
+}
+
+// WithShipping makes the order a delivery to the default address whose frete
+// is a quoted table option of priceCents, snapshotted for the order's final
+// lines (ADR 0038). A store page order takes it too: its frete is the price.
+func (b *OrderBuilder) WithShipping(priceCents int64) *OrderBuilder {
+	b.quoted = &priceCents
+	return b
+}
+
+// ShippingChoice returns the choice of a table option priced priceCents,
+// quoted for cep at 2026-12-01 for the lines whose key is linesKey.
+func ShippingChoice(t testing.TB, priceCents int64, cep, linesKey string) shipping.Choice {
+	t.Helper()
+	id := shared.ShippingRuleID(NextID())
+	opt := shipping.Option{
+		ID: shipping.RuleOptionID(id), Source: shipping.SourceTable, Service: id.String(),
+		ServiceName: "Entrega local", Price: BRL(t, priceCents), Days: 2,
+	}
+	c, err := shipping.NewChoice(opt, cep, time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), linesKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // FromStore makes the order a store page order (ADR 0033): no staff
@@ -163,10 +213,32 @@ func (b *OrderBuilder) Spec(t testing.TB) order.NewSpec {
 	for _, o := range items {
 		s.Lines = append(s.Lines, LooseLine(t, o))
 	}
+	b.applyFreight(t, &s)
 	if b.store {
 		storeSpec(t, &s)
 	}
 	return s
+}
+
+// applyFreight sets the delivery terms WithFreight and WithShipping ask for,
+// after the lines are known, because a quote is keyed by them. It runs
+// after WithTerms, so a test may still override.
+func (b *OrderBuilder) applyFreight(t testing.TB, s *order.NewSpec) {
+	t.Helper()
+	if b.freight == nil && b.quoted == nil {
+		return
+	}
+	s.Terms.Handover = order.HandoverDelivery
+	if s.Terms.Address == nil {
+		s.Terms.Address = Address(SaoPauloCEP, SaoPauloUF)
+	}
+	if b.freight != nil {
+		s.Terms.Freight = BRL(t, *b.freight)
+	}
+	if b.quoted != nil {
+		c := ShippingChoice(t, *b.quoted, s.Terms.Address.CEP, order.LinesKey(s.Lines))
+		s.Terms.Shipping, s.Terms.Freight = &c, c.Option.Price
+	}
 }
 
 // storeSpec turns s into a store page order's spec: what the store page

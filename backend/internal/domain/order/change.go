@@ -80,7 +80,7 @@ func (o *Order) Change(s ChangeSpec) (ChangeResult, error) {
 	}
 	next := *o
 	next.lines, next.terms = lines, cloneTerms(s.Terms)
-	if err := next.terms.check(next.Subtotal()); err != nil {
+	if err := next.terms.check(next.Subtotal(), stateCheckedOnChange(o.terms, next.terms)); err != nil {
 		return ChangeResult{}, err
 	}
 	if _, err := next.Total(); err != nil {

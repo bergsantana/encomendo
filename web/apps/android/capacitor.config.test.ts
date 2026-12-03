@@ -25,6 +25,7 @@ describe('the Capacitor config', () => {
   })
 
   it.each(['debug', 'release'] as const)('lets no other host navigate inside the %s app', (build) => {
+    // Capacitor would make any host here an allowed origin of its native bridge, Melhor Envio included (A21).
     expect(shellConfig(build).server?.allowNavigation).toEqual([])
   })
 

@@ -19,7 +19,9 @@ import (
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	appshipping "github.com/bergsantana/encomendo/backend/internal/app/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
@@ -75,6 +77,20 @@ func (noWebhookInbox) Store(context.Context, appcharge.WebhookDelivery) (appchar
 	return appcharge.WebhookRefused, nil
 }
 
+// noMelhorEnvioInbox stores nothing: no label is ours.
+type noMelhorEnvioInbox struct{}
+
+func (noMelhorEnvioInbox) Store(context.Context, shipping.WebhookEvent) (appshipping.WebhookOutcome, error) {
+	return appshipping.WebhookUnknown, nil
+}
+
+// noCompleter ends every callback as an expired connection.
+type noCompleter struct{}
+
+func (noCompleter) CompleteConnect(context.Context, appshipping.CallbackInput) (appshipping.CallbackOutcome, error) {
+	return appshipping.OutcomeExpired, nil
+}
+
 // everyRouter mounts every handler group the router has, with the real
 // middleware over fakes and pass-through origin checks (the origin checks
 // have their own tests), counting with lim. The handlers are empty: a
@@ -112,9 +128,27 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	meWebhook, err := handler.NewMelhorEnvioWebhook(handler.MelhorEnvioWebhookDeps{
+		Inbox:  noMelhorEnvioInbox{},
+		Verify: func([]byte, string) bool { return false },
+		Parse: func([]byte) (shipping.WebhookEvent, error) {
+			return shipping.WebhookEvent{}, errors.New("no event")
+		},
+		Ignored: func(error) bool { return false },
+		Limiter: lim, ClientIP: ratelimit.NewClientIP(config.DefaultTrustedProxies()), Pseudonyms: p, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meCallback, err := handler.NewMelhorEnvioCallback(handler.MelhorEnvioCallbackDeps{
+		UseCases: noCompleter{}, Cookie: handler.NewOAuthCookie(false), AdminOrigin: "https://admin.encomendo.com.br", Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := Handlers{
-		AsaasWebhook: webhook,
-		Health:       handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
+		AsaasWebhook: webhook, MelhorEnvioWebhook: meWebhook, MelhorEnvioCallback: meCallback, Shipping: &handler.Shipping{},
+		Health: handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
 		ClientOrders: &handler.ClientOrders{}, Store: &handler.Store{},
 		Tenancy: &handler.Tenancy{}, Catalog: &handler.Catalog{}, Suppliers: &handler.Suppliers{}, Workflows: &handler.Workflows{},
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},

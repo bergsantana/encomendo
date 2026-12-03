@@ -10,6 +10,7 @@ import (
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 var lineCases = []repoCase{
@@ -66,7 +67,7 @@ func openLinesOrder(t *testing.T, h RepositoryHarness) {
 	}
 	h.mustUpdate(t, w.s, so)
 	moving := h.restore(t, w.s, later.ID())
-	if _, err := moving.MarkInTransit(epoch.Add(2 * time.Hour)); err != nil { // c and d in transit
+	if _, err := moving.MarkInTransit(epoch.Add(2*time.Hour), shipping.TrackingRef{}); err != nil { // c and d in transit
 		t.Fatal(err)
 	}
 	h.mustUpdate(t, w.s, moving)

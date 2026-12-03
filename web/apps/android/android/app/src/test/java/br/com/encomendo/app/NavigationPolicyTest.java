@@ -4,18 +4,20 @@ import static br.com.encomendo.app.NavigationPolicy.Decision.BLOCK;
 import static br.com.encomendo.app.NavigationPolicy.Decision.OPEN_OUTSIDE;
 import static br.com.encomendo.app.NavigationPolicy.Decision.RETRY;
 import static br.com.encomendo.app.NavigationPolicy.Decision.STAY;
+import static br.com.encomendo.app.NavigationPolicy.Decision.STAY_EXTERNAL;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Map;
+import java.util.Set;
 import org.junit.Test;
 
 public class NavigationPolicyTest {
 
-    private final NavigationPolicy release = new NavigationPolicy("https://admin.encomendo.com.br", "https://localhost");
-    private final NavigationPolicy debug = new NavigationPolicy("http://admin.localhost:8080", "https://localhost");
+    private final NavigationPolicy release = new NavigationPolicy("https://admin.encomendo.com.br", "https://localhost", false);
+    private final NavigationPolicy debug = new NavigationPolicy("http://admin.localhost:8080", "https://localhost", true);
 
     private static final Map<String, String> FRAME = Map.of("Upgrade-Insecure-Requests", "1", "Accept", "text/html");
     private static final Map<String, String> FETCH = Map.of("Accept", "application/json");
@@ -50,6 +52,70 @@ public class NavigationPolicyTest {
         assertEquals(OPEN_OUTSIDE, tap(release, "https://conta.encomendo.com.br/"));
         assertEquals(OPEN_OUTSIDE, tap(release, "https://encomendo.com.br/"));
         assertEquals(OPEN_OUTSIDE, tap(debug, "http://altarpm.localhost:8080/"));
+    }
+
+    @Test
+    public void melhorEnviosOAuthPagesLoadWithoutTheBridge() {
+        // A21: kept in the WebView by LockedWebViewClient itself, never through Capacitor (no bridge).
+        assertEquals(STAY_EXTERNAL, tap(release, "https://melhorenvio.com.br/oauth/authorize?client_id=1&state=abc"));
+        assertEquals(STAY_EXTERNAL, tap(release, "https://MELHORENVIO.com.br:443/oauth/authorize"));
+        // The admin sends the WebView there after an await, so the gesture may be gone.
+        assertEquals(STAY_EXTERNAL, release.decide("https://melhorenvio.com.br/oauth/authorize", true, false));
+        assertEquals(STAY_EXTERNAL, tap(debug, "https://sandbox.melhorenvio.com.br/oauth/authorize"));
+        assertEquals(STAY_EXTERNAL, tap(debug, "https://melhorenvio.com.br/oauth/authorize"));
+    }
+
+    @Test
+    public void theSandboxLoadsOnlyInADebuggableBuild() {
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://sandbox.melhorenvio.com.br/oauth/authorize"));
+        assertEquals(Set.of("melhorenvio.com.br"), release.melhorEnvioHosts());
+        assertEquals(Set.of("melhorenvio.com.br", "sandbox.melhorenvio.com.br"), debug.melhorEnvioHosts());
+    }
+
+    @Test
+    public void otherMelhorEnvioPagesOpenOutsideUnlessTheConnectionIsUnderWay() {
+        // "Abrir o Melhor Envio", a label, the balance page: the browser, where the owner is logged in.
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br/imprimir/1"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br/oauth"));
+        assertEquals(BLOCK, release.decide("https://melhorenvio.com.br/login", true, false));
+        // A dot segment is read as the WebView loads it: it leaves /oauth/.
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br/oauth/../painel"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br/oauth/%2e%2e/painel"));
+        // During the connection, the login pages the authorize page leads to stay, redirects included.
+        assertEquals(STAY_EXTERNAL, release.decide("https://melhorenvio.com.br/login", true, false, true));
+        assertEquals(STAY_EXTERNAL, release.decide("https://melhorenvio.com.br/cadastre-se", true, true, true));
+        // The admin is still the admin, and another site still opens outside.
+        assertEquals(STAY, release.decide("https://admin.encomendo.com.br/api/v1/shipping/melhor-envio/callback?code=x", true, true, true));
+        assertEquals(OPEN_OUTSIDE, release.decide("https://accounts.google.com/", true, true, true));
+    }
+
+    @Test
+    public void onlyExactMelhorEnvioHostsOnHttpsAndTheDefaultPortLoad() {
+        assertEquals(OPEN_OUTSIDE, tap(release, "http://melhorenvio.com.br/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br:8443/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, release.decide("https://melhorenvio.com.br:444/login", true, true, true));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://www.melhorenvio.com.br/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://app.melhorenvio.com.br/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(debug, "https://evil.sandbox.melhorenvio.com.br/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br.evil.example/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://evilmelhorenvio.com.br/oauth/authorize"));
+        assertEquals(OPEN_OUTSIDE, tap(release, "https://melhorenvio.com.br@evil.example/oauth/authorize"));
+        assertEquals(BLOCK, release.decide("https://melhorenvio.com.br/oauth/authorize", false, true, true));
+        assertTrue(release.refuseRequest("https://melhorenvio.com.br/oauth/authorize", false, FRAME));
+        assertFalse(release.refuseRequest("https://melhorenvio.com.br/oauth/authorize", true, FRAME));
+    }
+
+    @Test
+    public void theAdminAndMelhorEnvioAreToldApart() {
+        assertTrue(release.isAdmin("https://admin.encomendo.com.br/api/v1/shipping/melhor-envio/callback"));
+        assertFalse(release.isAdmin("https://melhorenvio.com.br/"));
+        assertFalse(release.isAdmin("http://admin.encomendo.com.br/"));
+        assertTrue(release.isMelhorEnvio("https://melhorenvio.com.br/login"));
+        assertFalse(release.isMelhorEnvio("https://melhorenvio.com.br:8443/login"));
+        assertFalse(release.isMelhorEnvio("https://sandbox.melhorenvio.com.br/login"));
+        assertTrue(debug.isMelhorEnvio("https://sandbox.melhorenvio.com.br/login"));
+        assertFalse(release.isMelhorEnvio(null));
     }
 
     @Test
@@ -113,8 +179,8 @@ public class NavigationPolicyTest {
 
     @Test
     public void thePolicyNeedsAbsoluteWebOrigins() {
-        assertThrows(IllegalArgumentException.class, () -> new NavigationPolicy("admin.encomendo.com.br", "https://localhost"));
-        assertThrows(IllegalArgumentException.class, () -> new NavigationPolicy("https://admin.encomendo.com.br", "file:///android_asset"));
+        assertThrows(IllegalArgumentException.class, () -> new NavigationPolicy("admin.encomendo.com.br", "https://localhost", false));
+        assertThrows(IllegalArgumentException.class, () -> new NavigationPolicy("https://admin.encomendo.com.br", "file:///android_asset", false));
     }
 
     @Test

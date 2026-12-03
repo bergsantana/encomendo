@@ -16,6 +16,7 @@ var isolationCases = []repoCase{
 	{"a scope naming another store's tenant is refused on every method", otherTenantNamedRefused},
 	{"a scope with no staff user is refused on every method", storePageScopeRefused},
 	{"the store's system scope holds stock and does nothing else", systemScopeHolds},
+	{"the store's system scope consumes a reservation and writes no other movement", systemScopeConsumes},
 	{"every method needs a transaction", needsATransaction},
 	{"StaffNames gives the names of the store's members only", staffNamesOfTheStore},
 }

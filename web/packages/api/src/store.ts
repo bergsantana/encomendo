@@ -83,6 +83,18 @@ export type StoreChoice = Schemas['StoreChoice']
 export type StoreQuoteRequest = Schemas['StoreQuoteRequest']
 /** StoreQuote is the total, sinal and "Pronto até" the server computed for the cart. */
 export type StoreQuote = Schemas['StoreQuote']
+/** StoreShippingQuoteRequest is the body of POST /store/shipping/quote: the cart's lines and the destination CEP as 8 digits. */
+export type StoreShippingQuoteRequest = Schemas['StoreShippingQuoteRequest']
+/** StoreShippingQuote is "Calcular frete": the options, whether carriers failed, and whether the frete is "a combinar" (ADR 0038). */
+export type StoreShippingQuote = Schemas['StoreShippingQuote']
+/** StoreShippingOption is one way to ship: its id, name, price, carrier days and whether it is free. It never carries a cost or an account. */
+export type StoreShippingOption = Schemas['StoreShippingOption']
+/** StoreShippingPick is the option the client chose and its CEP, sent with the cart's quote. */
+export type StoreShippingPick = Schemas['StoreShippingPick']
+/** StoreShippingChoice is the frete an order took, in the client's words. */
+export type StoreShippingChoice = Schemas['StoreShippingChoice']
+/** ClientShipment is a package of an order on its way, as the client sees it. */
+export type ClientShipment = Schemas['ClientShipment']
 /** StoreOrderRequest is the body of POST /store/orders, with the quote the client saw in `expected`. */
 export type StoreOrderRequest = Schemas['StoreOrderRequest']
 /** StoreAddressInput is where to deliver; it stays on the order only. */
@@ -169,6 +181,16 @@ export function getStoreKit(client: HttpClient, kitId: string, options: StoreCal
  */
 export function quoteStoreOrder(client: HttpClient, body: StoreQuoteRequest, options: StoreCallOptions = {}): Promise<StoreQuote> {
   return client.post<StoreQuote>(`${store}/quote`, body, callOptions(options))
+}
+
+/**
+ * quoteStoreShipping calls POST /api/v1/store/shipping/quote: "Calcular frete"
+ * for the cart's lines (or the one line of a detail page) to a CEP. Nothing is
+ * saved. The answer never says why Melhor Envio gave nothing. Too many tries
+ * throw `rate_limited` with `retryAfterSeconds`.
+ */
+export function quoteStoreShipping(client: HttpClient, body: StoreShippingQuoteRequest, options: StoreCallOptions = {}): Promise<StoreShippingQuote> {
+  return client.post<StoreShippingQuote>(`${store}/shipping/quote`, body, callOptions(options))
 }
 
 /**

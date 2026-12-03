@@ -7,6 +7,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 const (
@@ -45,6 +46,9 @@ type ItemFacts struct {
 	Cost *shared.Money
 	// AsksDeposit is the item's "Pede sinal" (ADR 0039 section 9).
 	AsksDeposit bool
+	// Package is the item's "Peso e medidas", nil when it has none (ADR
+	// 0038): a kit without a package of its own is quoted as its items.
+	Package *shipping.Package
 }
 
 // ItemLookup holds the facts of every item a kit refers to, members and
@@ -75,6 +79,10 @@ type KitInput struct {
 	SafetyMarginDays *int
 	Items            []KitItem
 	AttributeValues  []shared.AttributeValueID
+	// Package is the kit's own "Peso e medidas": the kit ships as that one
+	// box. Nil ships it as its items (ADR 0038). It never comes from the
+	// items ("Deixe em branco para usar os itens do kit.").
+	Package *shipping.Package
 }
 
 // kitDetails is the validated form of KitInput.
@@ -88,6 +96,7 @@ type kitDetails struct {
 	margin      *int
 	items       []KitItem
 	attributes  []shared.AttributeValueID
+	pkg         *shipping.Package
 }
 
 // Kit is a bundle of catalog items sold at one price, usually below the sum
@@ -161,7 +170,7 @@ func buildKit(in KitInput, lookup ItemLookup) (kitDetails, error) {
 	return kitDetails{
 		name: name, description: description, price: in.Price, onRequest: in.PriceOnRequest, swapMode: mode,
 		assembly: cloneInt(in.AssemblyDays), margin: cloneInt(in.SafetyMarginDays),
-		items: items, attributes: cloneSlice(in.AttributeValues),
+		items: items, attributes: cloneSlice(in.AttributeValues), pkg: clonePackage(in.Package),
 	}, nil
 }
 
@@ -302,6 +311,8 @@ type KitRecord struct {
 	Published        bool
 	Archived         bool
 	Version          int
+	// Package is the kit's own "Peso e medidas"; nil when it has none.
+	Package *shipping.Package
 }
 
 // RestoreKit rebuilds a stored kit. The lookup is checked for unknown items
@@ -323,7 +334,7 @@ func RestoreKit(r KitRecord, lookup ItemLookup) (*Kit, error) {
 	in := KitInput{
 		Name: r.Name, Description: r.Description, Price: r.Price, PriceOnRequest: r.PriceOnRequest, SwapMode: r.SwapMode,
 		AssemblyDays: r.AssemblyDays, SafetyMarginDays: r.SafetyMarginDays, Items: r.Items,
-		AttributeValues: r.Attributes,
+		AttributeValues: r.Attributes, Package: r.Package,
 	}
 	k, err := NewKit(r.Tenant, r.ID, in, asStored(lookup))
 	if err != nil {
@@ -363,6 +374,16 @@ func (k *Kit) Name() string { return k.name }
 // Description returns the kit's description, trimmed; empty when there is
 // none.
 func (k *Kit) Description() string { return k.description }
+
+// Package returns the kit's own "Peso e medidas" and whether it has one. With
+// one the kit ships as that single box; without, as its items (ADR 0038). It
+// is never read from the items.
+func (k *Kit) Package() (shipping.Package, bool) {
+	if k.pkg == nil {
+		return shipping.Package{}, false
+	}
+	return *k.pkg, true
+}
 
 // Price returns the kit's price, above zero; the zero amount of the store's
 // currency for a kit on request.

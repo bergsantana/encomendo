@@ -83,7 +83,16 @@ func TestOrderCustomers_AddAddressNeedsOnlyOrderWriteAndGivesItsOwnID(t *testing
 type stubLines struct {
 	lines, store []appcatalog.OrderLine
 	snaps        map[shared.ItemID]appcatalog.SupplierSnapshot
+	pkgs, spkgs  appcatalog.Packages // what Packages and StorePackages answer
 	err          error
+}
+
+func (s stubLines) Packages(context.Context, []shared.ItemID, []shared.KitID) (appcatalog.Packages, error) {
+	return s.pkgs, s.err
+}
+
+func (s stubLines) StorePackages(context.Context, []shared.ItemID, []shared.KitID) (appcatalog.Packages, error) {
+	return s.spkgs, s.err
 }
 
 func (s stubLines) OrderLines(context.Context, []appcatalog.OrderLineRequest) ([]appcatalog.OrderLine, error) {

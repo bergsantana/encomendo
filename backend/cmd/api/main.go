@@ -38,6 +38,7 @@ import (
 	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
 	apppurchasing "github.com/bergsantana/encomendo/backend/internal/app/purchasing"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	appshipping "github.com/bergsantana/encomendo/backend/internal/app/shipping"
 	appstorefront "github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	appsupplier "github.com/bergsantana/encomendo/backend/internal/app/supplier"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
@@ -128,7 +129,11 @@ type services struct {
 	audit      *appaudit.Service
 	// charge is online payments through Asaas (ADR 0039); nil unless
 	// ASAAS_ENABLED is on, and then no payment route is registered.
-	charge     *appcharge.Service
+	charge *appcharge.Service
+	// shipping is the shipping context (ADR 0038), built before the order
+	// service that asks it; names gives staff names to its handlers.
+	shipping   *appshipping.Service
+	names      handler.ActorNames
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -151,6 +156,9 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 		return nil, err
 	}
 	if h.AsaasWebhook, err = buildWebhookIf(cfg, log, w.db, svc); err != nil {
+		return nil, err
+	}
+	if h.MelhorEnvioCallback, h.MelhorEnvioWebhook, err = buildMelhorEnvioIf(cfg, log, w.db, svc); err != nil {
 		return nil, err
 	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
@@ -231,6 +239,9 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	}
 	orderH, err := buildOrderHandlers(log, svc)
 	if err != nil {
+		return apihttp.Handlers{}, err
+	}
+	if orderH.Shipping, err = buildShippingHandler(cfg, log, shippingSide{service: svc.shipping, names: svc.names}); err != nil {
 		return apihttp.Handlers{}, err
 	}
 	orderH.Auth, orderH.Tenancy, orderH.Catalog, orderH.Suppliers = authH, tenancyH, catalogH, suppliersH
@@ -334,7 +345,7 @@ func buildOrderHandlers(log *slog.Logger, svc services) (apihttp.Handlers, error
 	if h.Customers, err = handler.NewCustomers(handler.CustomersDeps{UseCases: svc.customers, Log: log}); err != nil {
 		return h, err
 	}
-	if h.Orders, err = handler.NewOrders(handler.OrdersDeps{UseCases: svc.orders, Log: log}); err != nil {
+	if h.Orders, err = handler.NewOrders(handler.OrdersDeps{UseCases: svc.orders, Names: svc.names, Log: log}); err != nil {
 		return h, err
 	}
 	if h.Today, err = handler.NewToday(handler.TodayDeps{UseCases: svc.orders, Log: log}); err != nil {
@@ -390,7 +401,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	}
 	suppliers, catalog := buildCatalog(photos, base, tenancySvc)
 	customers := appcustomer.NewService(postgres.NewCustomers(), tx, ids)
-	side, err := buildOrderSide(cfg.Origins.StoreTemplate, base, orderContexts{
+	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, orderContexts{
 		tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows,
 	})
 	if err != nil {
@@ -419,8 +430,21 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
-		charge: store.charge,
+		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names,
 	}, nil
+}
+
+// buildShippingAndOrders builds the shipping context first and the order side
+// over it: app/order depends on app/shipping through inproc.OrderShipping and
+// never the reverse (ADR 0038).
+func buildShippingAndOrders(cfg config.Config, log *slog.Logger, base basePorts, w wiring, l limits, users *postgres.Users, c orderContexts) (shippingSide, orderSide, error) {
+	ship, err := buildShipping(cfg.Shipping, log, base, w, shippingDeps{limiter: l.limiter, users: users})
+	if err != nil {
+		return shippingSide{}, orderSide{}, err
+	}
+	c.shipping = inproc.NewOrderShipping(ship.service)
+	side, err := buildOrderSide(cfg.Origins.StoreTemplate, base, c)
+	return ship, side, err
 }
 
 // storeContexts are the services the store page stands on, through inproc
@@ -543,6 +567,9 @@ type orderContexts struct {
 	// stock is what the order holds stock through: app/inventory is built
 	// first, so the order service always has its reserver (ADR 0032).
 	stock appinventory.ForOrders
+	// shipping is the order's port to the shipping context, built first
+	// (ADR 0038).
+	shipping apporder.Shipping
 }
 
 // buildOrders wires the order context. Tracking links are made from the
@@ -556,7 +583,7 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 	return apporder.NewService(apporder.Deps{
 		Repo: postgres.NewOrders(base.ids), Catalog: inproc.NewOrderCatalog(c.catalog),
 		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers()), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
-		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
+		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids,
 	})

@@ -18,7 +18,9 @@ import (
 // OrdersDeps is what the order handlers need.
 type OrdersDeps struct {
 	UseCases apporder.UseCases
-	Log      *slog.Logger
+	// Names gives the name of the staff member behind a shipment; optional.
+	Names ActorNames
+	Log   *slog.Logger
 }
 
 // Orders serves /api/v1/admin/orders. The router puts authn and the
@@ -27,8 +29,9 @@ type OrdersDeps struct {
 // decodes, calls one use case, maps and answers. Nothing here sends a
 // message: a wa.me link is only passed on for the user to open.
 type Orders struct {
-	uc  apporder.UseCases
-	log *slog.Logger
+	uc    apporder.UseCases
+	names ActorNames
+	log   *slog.Logger
 }
 
 // NewOrders returns the order handlers, or an error when a dependency is
@@ -37,7 +40,7 @@ func NewOrders(d OrdersDeps) (*Orders, error) {
 	if d.UseCases == nil || d.Log == nil {
 		return nil, errors.New("handler: the order handlers need use cases and a logger")
 	}
-	return &Orders{uc: d.UseCases, log: d.Log}, nil
+	return &Orders{uc: d.UseCases, names: d.Names, log: d.Log}, nil
 }
 
 // answer writes err, or status with body() when err is nil. An archived item

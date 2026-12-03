@@ -30,13 +30,14 @@ func TestCatalogue_NamesAreUniqueAndKnown(t *testing.T) {
 			}
 		}
 	}
-	// The tables audited before milestone 8, those 0023 adds (ADR 0034) and
-	// those 0029 adds (ADR 0039).
+	// The tables audited before milestone 8, those 0023 adds (ADR 0034), those
+	// 0029 adds (ADR 0039) and those 0030 adds (ADR 0038).
 	// The migration test of step 8.5 compares this list with the triggers.
 	for _, name := range strings.Fields(`memberships invitations tenant_settings categories attributes items item_costs
 		kits suppliers supplier_items customers customer_addresses orders order_lines order_items payments
 		supplier_orders purchase_lines purchase_line_costs stock_items stock_movements production_jobs
-		production_stages storefronts payment_accounts charges`) {
+		production_stages storefronts payment_accounts charges shipping_settings shipping_connections shipping_rules
+		shipments`) {
 		if !seen[name] {
 			t.Errorf("%s has an audit trigger but no catalogue entry", name)
 		}
@@ -63,12 +64,18 @@ func TestCatalogue_FlagsEveryCostColumn(t *testing.T) {
 	// this pins the names the catalogue lists today.
 	for _, tab := range Catalogue() {
 		for _, f := range tab.Fields {
-			if looksLikeCost(f.Column) != f.Cost {
+			if (looksLikeCost(f.Column) || ownerOnly[tab.Name+"."+f.Column]) != f.Cost {
 				t.Errorf("%s.%s: cost flag %v, want %v", tab.Name, f.Column, f.Cost, looksLikeCost(f.Column))
 			}
 		}
 	}
 }
+
+// ownerOnly lists the columns flagged Cost though their names do not say
+// cost, paid or margin: data only the owner sees. The account's email of the
+// Melhor Envio link belongs to the owner's connection (code design section
+// 11, M5). Step 11.4's schema test applies the same exception.
+var ownerOnly = map[string]bool{"shipping_connections.account_email": true}
 
 // looksLikeCost is the rule step 8.5's schema test applies to every column
 // of an audited table: a cost, a price paid or a profit margin. "Margem de

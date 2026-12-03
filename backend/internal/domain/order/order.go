@@ -33,11 +33,15 @@ type Order struct {
 	promise       shared.CivilDate // delivery_date, the promise to the client
 	promiseByHand bool             // changed with ChangeDeliveryDate: deposits no longer reset it
 
-	handedOverAs  Handover
-	handedOverAt  time.Time
-	cancelledAt   time.Time
-	cancelReason  string
-	cancelledFrom workflow.Status // the status a cancelled order left
+	handedOverAs Handover
+	handedOverAt time.Time
+	// carrierPostedAt is when Melhor Envio reported the label posted while
+	// staff could not yet hand the order over; Hoje shows it until they do
+	// (ADR 0038 answer 13). Zero when it did not.
+	carrierPostedAt time.Time
+	cancelledAt     time.Time
+	cancelReason    string
+	cancelledFrom   workflow.Status // the status a cancelled order left
 
 	tracking  shared.SecretHash
 	createdAt time.Time
@@ -111,7 +115,7 @@ func New(s NewSpec) (*Order, error) {
 	if o.origin == OriginStore {
 		o.markSourcingPending()
 	}
-	if err := o.terms.check(o.Subtotal()); err != nil {
+	if err := o.terms.check(o.Subtotal(), true); err != nil {
 		return nil, err
 	}
 	if _, err := o.Total(); err != nil {
@@ -291,5 +295,6 @@ func (o *Order) PendingHistory() []HistoryEntry { return slices.Clone(o.pending)
 
 func cloneTerms(t Terms) Terms {
 	t.Address = clonePtr(t.Address)
+	t.Shipping = clonePtr(t.Shipping)
 	return t
 }

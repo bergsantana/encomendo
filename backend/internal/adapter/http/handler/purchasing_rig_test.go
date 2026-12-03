@@ -14,6 +14,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // Fixture ids of the purchasing handlers.
@@ -90,6 +91,9 @@ func puSupplierOrderView(costs bool) apppurchasing.SupplierOrderView {
 		SupplierOrderSummary: apppurchasing.SupplierOrderSummary{
 			ID: puSupplierOrder, Number: 12, Supplier: puSupplier, SupplierName: "Couros Paulista", SentAt: ctWhen,
 			Promised: orDate(18), Received: 1, Total: 2, State: purchasing.StateSent,
+			Tracking: &apppurchasing.TrackingView{
+				Carrier: shipping.CarrierJadlog, CarrierName: "Jadlog", Code: "10002345678", Site: "https://www.jadlog.com.br/", SiteWithCode: true,
+			},
 		},
 		SentBy: apppurchasing.ActorView{ID: orUser, Name: "Ana Souza"}, WhatsAppURL: "https://wa.me/5511987654321",
 		Lines: puLines(costs), RestockLines: []apppurchasing.PurchaseRestockLineView{puPurchaseRestock(costs)}, CanUndo: false, Version: 3,
@@ -169,7 +173,12 @@ func (u *purchasingCases) RecordPromisedDate(_ context.Context, in apppurchasing
 	return puSupplierOrderView(u.costs), u.err
 }
 
-func (u *purchasingCases) MarkInTransit(_ context.Context, in apppurchasing.VersionInput) (apppurchasing.SupplierOrderView, error) {
+func (u *purchasingCases) MarkInTransit(_ context.Context, in apppurchasing.InTransitInput) (apppurchasing.SupplierOrderView, error) {
+	u.record(in)
+	return puSupplierOrderView(u.costs), u.err
+}
+
+func (u *purchasingCases) SetTracking(_ context.Context, in apppurchasing.SetTrackingInput) (apppurchasing.SupplierOrderView, error) {
 	u.record(in)
 	return puSupplierOrderView(u.costs), u.err
 }
@@ -203,7 +212,9 @@ func (u *purchasingCases) ToReceive(context.Context) (apppurchasing.ToReceiveVie
 	u.record(nil)
 	return apppurchasing.ToReceiveView{
 		Groups: []apppurchasing.ToReceiveGroupView{{
-			SupplierOrder: puSupplierOrder, Number: 12, SupplierName: "Couros Paulista", Lines: []apppurchasing.ToReceiveLineView{puToReceiveLine(puLine)},
+			SupplierOrder: puSupplierOrder, Number: 12, SupplierName: "Couros Paulista",
+			Tracking:     &apppurchasing.TrackingView{Carrier: shipping.CarrierCorreios, CarrierName: "Correios", Code: "AA123456789BR", Site: "https://rastreamento.correios.com.br/"},
+			Lines:        []apppurchasing.ToReceiveLineView{puToReceiveLine(puLine)},
 			RestockLines: []apppurchasing.ToReceiveRestockLineView{puToReceiveRestock()},
 		}},
 		ToBuy:        []apppurchasing.ToReceiveLineView{puToReceiveLine(shared.PurchaseLineID{})},
@@ -299,6 +310,7 @@ func puRoutes(p *handler.Purchasing) map[string]http.HandlerFunc {
 		"GET " + base + "/supplier-orders/{supplierOrderId}":               p.GetSupplierOrder,
 		"PUT " + base + "/supplier-orders/{supplierOrderId}/promised-date": p.RecordPromisedDate,
 		"POST " + base + "/supplier-orders/{supplierOrderId}/in-transit":   p.MarkInTransit,
+		"PUT " + base + "/supplier-orders/{supplierOrderId}/tracking":      p.SetSupplierOrderTracking,
 		"POST " + base + "/supplier-orders/{supplierOrderId}/undo":         p.UndoSupplierOrder,
 		"PUT " + base + "/supplier-orders/{supplierOrderId}/paid-prices":   p.RecordPaidPrices,
 		"GET " + base + "/to-receive":                                      p.ToReceive,

@@ -365,9 +365,11 @@ func (r *Repository) LockLevels(ctx context.Context, tenant shared.TenantID, ids
 	return r.levelsLocked(tenant, ids), nil
 }
 
-// InsertMovements implements appinventory.Repository.
+// InsertMovements implements appinventory.Repository. The store's own
+// system scope may store consumptions written by no one, and nothing else
+// (0030: the carrier's hand-over consumes the stock it holds).
 func (r *Repository) InsertMovements(ctx context.Context, tenant shared.TenantID, ms []inventory.Movement) error {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterAs(ctx, tenant, systemConsumptions(ms)); err != nil {
 		return err
 	}
 	defer r.mu.Unlock()
@@ -388,6 +390,14 @@ func (r *Repository) InsertMovements(ctx context.Context, tenant shared.TenantID
 		r.items[id] = row
 	}
 	return nil
+}
+
+// systemConsumptions reports whether every movement of ms is a consumption
+// with no staff author, the only movement the system scope may store.
+func systemConsumptions(ms []inventory.Movement) bool {
+	return !slices.ContainsFunc(ms, func(m inventory.Movement) bool {
+		return m.Kind() != inventory.MoveConsumption || !m.Record().By.IsZero()
+	})
 }
 
 // checkMovement refuses a movement of another store, of an unknown stock

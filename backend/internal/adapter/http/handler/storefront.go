@@ -112,6 +112,26 @@ func (s *Store) Quote(w http.ResponseWriter, r *http.Request) {
 	s.storeReply(w, r, http.StatusOK, err, func() any { return dto.NewStoreQuote(v) })
 }
 
+// ShippingQuote is POST /api/v1/store/shipping/quote: the frete options of a
+// cart for a CEP, in the client's words (ADR 0038). Nothing is saved, and the
+// answer never says why Melhor Envio gave nothing, nor carries a package, an
+// account or a cost. The per-IP limit ran in front; each store also has a
+// budget of Melhor Envio quotes, after which only its table answers.
+func (s *Store) ShippingQuote(w http.ResponseWriter, r *http.Request) {
+	var req dto.StoreShippingQuoteRequest
+	if err := respond.Decode(w, r, &req, respond.DefaultMaxBodyBytes); err != nil {
+		respond.StoreError(w, r, s.log, err)
+		return
+	}
+	in, err := req.Input()
+	if err != nil {
+		respond.StoreError(w, r, s.log, err)
+		return
+	}
+	v, err := s.uc.ShippingQuote(r.Context(), in)
+	s.storeReply(w, r, http.StatusOK, err, func() any { return dto.NewStoreShippingQuote(v) })
+}
+
 // Place is POST /api/v1/store/orders ("Fazer pedido"): 201, also for a
 // replay of the same Idempotency-Key and body, which has no tracking link.
 // The per-IP limit ran in front; the per-phone one runs here, once the

@@ -1,0 +1,1 @@
+{"message":"The given data was invalid.","errors":{"to.document":["O CPF do destinatário é obrigatório.","O CPF 123.456.789-09 é inválido."],"volumes.0.weight":"O peso é obrigatório."}}
