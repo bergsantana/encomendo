@@ -54,6 +54,8 @@ export interface ItemDraft {
   attributeValueIds: string[]
   options: OptionDraft[]
   published: boolean
+  /** asksDeposit is "Pede sinal": when no item of an order asks, the order asks for no sinal (ADR 0039). */
+  asksDeposit: boolean
   /**
    * stored remembers the costs the item had when it was read, text by
    * supplier (and for production), so only a cost the owner changed is sent.
@@ -82,6 +84,7 @@ export function emptyDraft(): ItemDraft {
     attributeValueIds: [],
     options: [],
     published: false,
+    asksDeposit: true,
     stored: { productionCost: '', supplierCosts: {} },
   }
 }
@@ -126,6 +129,7 @@ export function draftFromItem(item: Item): ItemDraft {
       })),
     })),
     published: item.published,
+    asksDeposit: item.asksDeposit,
     stored: { productionCost: costText(item.productionCost), supplierCosts },
   }
 }
@@ -194,6 +198,8 @@ export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
       })),
     })),
     published: draft.published,
+    // Always sent, hidden or not: the stored switch is the draft's start, so a store with "Pedir sinal" off never changes an item's own.
+    asksDeposit: draft.asksDeposit,
   }
   if (inHouse && sendsCosts) {
     const production = costField(draft.productionCost, draft.stored.productionCost)

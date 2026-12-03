@@ -29,6 +29,7 @@ const {
   attributes,
   defaultAssemblyDays,
   defaultSafetyMarginDays,
+  asksDeposit,
   publishingKitId: publishingId,
   kitNotice: notice,
   kitError: error,
@@ -166,6 +167,7 @@ function coverPhoto(photo: Photo): void {
       :attributes="attributes"
       :default-assembly-days="defaultAssemblyDays"
       :default-safety-margin-days="defaultSafetyMarginDays"
+      :asks-deposit="asksDeposit"
       :saving="saving"
       :form-error="formError"
       :field-errors="fieldErrors"

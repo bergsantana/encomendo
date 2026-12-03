@@ -330,6 +330,7 @@ export const useCatalogStore = defineStore('catalog', () => {
     stockEnabled: settings.stockEnabled,
     productionEnabled: settings.productionEnabled,
     currency: settings.currency,
+    asksDeposit: settings.asksDeposit,
     sendsCosts,
     publishingId,
     notice,
