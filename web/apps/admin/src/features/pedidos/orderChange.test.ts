@@ -8,6 +8,7 @@ import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, orderAsAdmin, orderProblem } from '../../testing/orders'
+import { charge } from '../../testing/payments'
 import { bancoId, corOption, guidaoAltoId, guidaoId, kit, kitId, newOrderState, type OrderState, quoteFor, serveCatalog, serveOrder } from './testkit'
 import { waitFor } from '../../testing/waits'
 
@@ -217,6 +218,39 @@ describe('"Alterar pedido"', () => {
 
     expect(wrapper.text()).not.toContain('O cliente aprovou a mudança')
     expect(wrapper.text()).not.toContain('Este pedido já tem pagamento.')
+  })
+})
+
+describe('an open Cobrança', () => {
+  const openCharge = () => charge({ orderId: looseOrder().id })
+
+  it('warns that saving cancels it, and that its link stops working', async () => {
+    server.use(http.get('*/api/v1/admin/orders/:orderId/charges', () => HttpResponse.json({ items: [openCharge()] })))
+
+    const { wrapper } = await openChange(newOrderState(looseOrder()))
+    await waitFor(() => expect(wrapper.find('.line').exists()).toBe(true))
+
+    expect(wrapper.get('.open-charge').text()).toBe('Este pedido tem cobrança aberta. Ao salvar, ela é cancelada e o link para de funcionar.')
+  })
+
+  it.each([
+    ['paid', 'paid'],
+    ['cancelled', 'cancelled'],
+    ['expired', 'expired'],
+  ] as const)('says nothing when its only Cobrança is %s', async (_name, state) => {
+    server.use(http.get('*/api/v1/admin/orders/:orderId/charges', () => HttpResponse.json({ items: [charge({ state })] })))
+
+    const { wrapper } = await openChange(newOrderState(looseOrder()))
+    await waitFor(() => expect(wrapper.find('.line').exists()).toBe(true))
+
+    expect(wrapper.find('.open-charge').exists()).toBe(false)
+  })
+
+  it('says nothing for a store without online payment, where the charges answer 404', async () => {
+    const { wrapper } = await openChange(newOrderState(looseOrder()))
+    await waitFor(() => expect(wrapper.find('.line').exists()).toBe(true))
+
+    expect(wrapper.find('.open-charge').exists()).toBe(false)
   })
 })
 

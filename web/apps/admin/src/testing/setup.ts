@@ -13,9 +13,20 @@ import { vi } from 'vitest'
  * answer, Genérico's words. It is one of the server's initial handlers, so
  * `resetHandlers()` keeps it, and a test that cares puts its own handler first
  * with `server.use`.
+ *
+ * The same goes for online payment (ADR 0039): with the server's Asaas switch
+ * off every payment route answers 404, and the default here is that, so a
+ * screen that asks for the payment account, Hoje's attention list or an
+ * order's charges meets a store without the feature unless a test turns it on.
  */
 vi.mock('msw/node', async (importOriginal) => {
   const original = await importOriginal<typeof MswNode>()
   const storeWords = http.get('*/api/v1/admin/store-words', () => HttpResponse.json({ item: 'item', items: 'Itens', assembly: 'Montagem', fits: null, fitsQuestion: null }))
-  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...handlers) }
+  const off = () => HttpResponse.json({ type: 'about:blank', title: 'Não encontrado', status: 404, code: 'not_found' }, { status: 404, headers: { 'Content-Type': 'application/problem+json' } })
+  const paymentsOff = [
+    http.get('*/api/v1/admin/payments/account', off),
+    http.get('*/api/v1/admin/payments/attention', off),
+    http.get('*/api/v1/admin/orders/:orderId/charges', off),
+  ]
+  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, ...handlers) }
 })

@@ -282,6 +282,35 @@ export type {
   TrackingLink,
   VoidPaymentRequest,
 } from './orders'
+export {
+  acceptPaymentTerms,
+  cancelOrderCharge,
+  createOrderCharge,
+  getPaymentAccount,
+  listOrderCharges,
+  listPaymentAttention,
+  listPaymentFees,
+  openPaymentAccount,
+  refreshPaymentAccount,
+  refundOrderCharge,
+  setPaymentAnticipation,
+  setPaymentInstallmentCost,
+} from './payments'
+export type {
+  ChargeAttempt,
+  ChargeState,
+  CreateChargeRequest,
+  InstallmentCost,
+  MonthFeeList,
+  OpenPaymentAccountRequest,
+  OrderCharge,
+  OrderChargeList,
+  PaymentAccount,
+  PaymentAccountState,
+  PaymentAttentionKind,
+  PaymentAttentionList,
+  RefundChargeRequest,
+} from './payments'
 export { getReadiness } from './health'
 export type { Status } from './health'
 export {

@@ -73,3 +73,28 @@ describe('the board and stock moves of an item (ADR 0032)', () => {
     expect(historyText(entry, items)).toBe('Ana marcou Banco como instalada')
   })
 })
+
+describe('the milestone 10 history entries (ADR 0039)', () => {
+  const money = (cents: number) => ({ cents, currency: 'BRL' })
+  const pixAttempt = { id: 'a1', method: 'pix', installments: 1 } as const
+  const cardAttempt = { id: 'a2', method: 'card', installments: 3 } as const
+  const online = new Map([
+    ['p1', { charge: {}, attempt: pixAttempt }],
+    ['p2', { charge: {}, attempt: cardAttempt }],
+    ['p3', { charge: {}, attempt: { ...cardAttempt, installments: 1 } }],
+  ]) as unknown as Parameters<typeof historyText>[2]
+  // The generated HistoryKind does not list the new kinds yet; the API sends them.
+  const entry = (partial: Record<string, unknown>) => ({ at, by: null, ...partial }) as unknown as HistoryEntry
+
+  it.each<[string, HistoryEntry, string]>([
+    ['an order released with no sinal due', entry({ kind: 'released_no_deposit' }), 'Pedido sem sinal: liberado pelo sistema'],
+    ['a refund Asaas confirmed', entry({ kind: 'payment_refunded', amount: money(5000) }), 'O sistema registrou a devolução de R$ 50,00 (Asaas)'],
+    ['a Pix paid through Asaas', entry({ kind: 'payment', paymentId: 'p1', paymentKind: 'deposit', paymentMethod: 'pix', amount: money(30000) }), 'O sistema registrou o sinal de R$ 300,00 (Pix, Asaas)'],
+    ['a card in installments', entry({ kind: 'payment', paymentId: 'p2', paymentKind: 'balance', paymentMethod: 'cartao_credito', amount: money(70000) }), 'O sistema registrou o saldo de R$ 700,00 (Cartão de crédito, Asaas, 3x)'],
+    ['a card in one payment', entry({ kind: 'payment', paymentId: 'p3', paymentKind: 'balance', paymentMethod: 'cartao_credito', amount: money(70000) }), 'O sistema registrou o saldo de R$ 700,00 (Cartão de crédito, Asaas)'],
+    ['a payment recorded by hand', entry({ kind: 'payment', by: ana, paymentId: 'p9', paymentKind: 'deposit', paymentMethod: 'pix', amount: money(30000) }), 'Ana registrou o sinal de R$ 300,00 (Pix)'],
+    ['a payment voided by the refund', entry({ kind: 'payment_voided', amount: money(30000), reason: 'Devolvido pelo Asaas' }), 'O sistema anulou o pagamento de R$ 300,00: Devolvido pelo Asaas'],
+  ])('words %s', (_, value, text) => {
+    expect(historyText(value, [], online).replaceAll(' ', ' ')).toBe(text)
+  })
+})

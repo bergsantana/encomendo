@@ -9,6 +9,8 @@ import { formatWhatsapp, isWhatsappNumber, whatsappDigits } from '../../phone'
  * numbers as text, the WhatsApp number as typed.
  */
 export interface DefaultsDraft {
+  /** asksDeposit is "Pedir sinal": off, no new order asks for a sinal (ADR 0039 section 9). */
+  asksDeposit: boolean
   depositPercent: string
   assemblyDays: string
   safetyMarginDays: string
@@ -32,6 +34,8 @@ export const timeZoneChoices: { value: TimeZone; label: string }[] = [
 /** draftFromSettings fills the form from the settings the API sent. */
 export function draftFromSettings(settings: TenantSettings): DefaultsDraft {
   return {
+    // The server always sends it; a missing one reads as the default, on.
+    asksDeposit: settings.asksDeposit !== false,
     depositPercent: String(settings.depositPercent),
     assemblyDays: String(settings.assemblyDays),
     safetyMarginDays: String(settings.safetyMarginDays),
@@ -71,7 +75,8 @@ function within(max: number): (text: string) => boolean {
 export function defaultsChecks(draft: DefaultsDraft): FieldCheck[] {
   const days = 'Use de 0 a 365 dias.'
   return [
-    ['depositPercent', draft.depositPercent, 'Use um sinal de 0 a 100%.', within(100)],
+    // With "Pedir sinal" off the percent is hidden and keeps what it was: nothing to check.
+    ['depositPercent', draft.depositPercent, 'Use um sinal de 0 a 100%.', (text) => !draft.asksDeposit || within(100)(text)],
     ['assemblyDays', draft.assemblyDays, days, within(365)],
     ['safetyMarginDays', draft.safetyMarginDays, days, within(365)],
     ['weeklyCapacity', draft.weeklyCapacity, 'Use de 1 a 100000 unidades.', isCapacity],
@@ -89,6 +94,7 @@ export function toUpdateRequest(draft: DefaultsDraft, version: number): UpdateSe
     productionEnabled: draft.productionEnabled,
     weeklyCapacity: draft.weeklyCapacity.trim() === '' ? null : Number(draft.weeklyCapacity.trim()),
     purchaseBeforeDeposit: draft.purchaseBeforeDeposit,
+    asksDeposit: draft.asksDeposit,
     depositPercent: Number(draft.depositPercent.trim()),
     assemblyDays: Number(draft.assemblyDays.trim()),
     safetyMarginDays: Number(draft.safetyMarginDays.trim()),

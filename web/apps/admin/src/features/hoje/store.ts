@@ -1,4 +1,4 @@
-import { ApiError, getToday, inventoryToday, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
+import { ApiError, getToday, inventoryToday, listPaymentAttention, type PaymentAttentionList, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef, watch } from 'vue'
 
@@ -17,7 +17,9 @@ import { useStoreFeaturesStore } from '../../stores/storeFeatures'
  * Produção on, every role also sees "Produção desta semana"; with Estoque on,
  * the Dono and Admin (`inventory:adjust`) see the items below their minimum in
  * "Precisa de você". Both are the server's answer, read only for a store that
- * uses them.
+ * uses them. The roles that write orders (`order:write`) also read the online
+ * payments that need the store ("A devolver", "Contestada"); a server with
+ * Asaas off answers 404 and the list is then empty.
  */
 export const useHojeStore = defineStore('hoje', () => {
   const session = useSessionStore()
@@ -29,6 +31,8 @@ export const useHojeStore = defineStore('hoje', () => {
   const production = shallowRef<ProductionToday | null>(null)
   /** lowStock are the items de estoque below their minimum ("Estoque baixo"), for the roles that change the stock. */
   const lowStock = shallowRef<StockItem[]>([])
+  /** payments are the online payments "A devolver" and "Contestada", for the roles that write orders; empty when the server has Asaas off. */
+  const payments = shallowRef<PaymentAttentionList['items']>([])
   const loading = ref(false)
   /** loadError is why the last read failed; the screen then offers "Tentar de novo". */
   const loadError = ref<string | null>(null)
@@ -70,6 +74,17 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
+  /** readPayments reads the online payments that need the store; Hoje works without them, so a 404 (Asaas off) or any failed read leaves them out. */
+  async function readPayments(): Promise<PaymentAttentionList['items']> {
+    if (!session.can('order:write')) return []
+    try {
+      return (await listPaymentAttention(api)).items
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return []
+    }
+  }
+
   /**
    * refreshExtras reads Produção's and Estoque's parts again. The screen calls
    * it when the store's settings arrive after Hoje opened, so the cards do not
@@ -90,10 +105,11 @@ export const useHojeStore = defineStore('hoje', () => {
     loading.value = true
     loadError.value = null
     try {
-      const [answer, purchases] = await Promise.all([getToday(api), readPurchasing()])
+      const [answer, purchases, attention] = await Promise.all([getToday(api), readPurchasing(), readPayments()])
       if (mine === read) {
         today.value = answer
         purchasing.value = purchases
+        payments.value = attention
       }
       // After the day itself, so the store's settings have had their chance to arrive first.
       await refreshExtras()
@@ -111,5 +127,5 @@ export const useHojeStore = defineStore('hoje', () => {
     () => void refreshExtras(),
   )
 
-  return { today, purchasing, production, lowStock, loading, loadError, open }
+  return { today, purchasing, production, lowStock, payments, loading, loadError, open }
 })

@@ -30,6 +30,8 @@ const props = defineProps<{
   attributes: readonly Attribute[]
   stockEnabled: boolean
   productionEnabled: boolean
+  /** asksDeposit is the store's "Pedir sinal"; "Pede sinal" shows only while it is on. */
+  asksDeposit: boolean
   saving: boolean
   /** formError is the message above the form; `fieldErrors` the ones next to the fields. */
   formError: string | null
@@ -62,6 +64,7 @@ const draft = reactive<ItemDraft>(props.item === null ? emptyDraft() : draftFrom
 const newSupplierFor = ref<'main' | 'backup' | null>(null)
 const descriptionId = useId()
 const publishedId = useId()
+const asksDepositHintId = useId()
 /** initial is the form as it opened, to tell whether anything was typed since. */
 const initial = JSON.stringify(draft)
 /** pending is the way out waiting for "Descartar as alterações?": closing, or archiving or restoring with edits not saved. */
@@ -206,6 +209,26 @@ defineExpose({
           inputmode="decimal"
           :error="fieldErrors.price ?? null"
         />
+        <div
+          v-if="asksDeposit"
+          class="asks-deposit"
+        >
+          <label class="enc-check">
+            <input
+              v-model="draft.asksDeposit"
+              type="checkbox"
+              :disabled="!canWrite"
+              :aria-describedby="asksDepositHintId"
+            >
+            Pede sinal
+          </label>
+          <p
+            :id="asksDepositHintId"
+            class="hint"
+          >
+            Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede.
+          </p>
+        </div>
 
         <template v-if="inHouse">
           <BaseInput
@@ -346,6 +369,15 @@ defineExpose({
 </template>
 
 <style scoped>
+.asks-deposit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.asks-deposit p {
+  margin: 0;
+  color: var(--enc-ink-secondary);
+}
 .form,
 .fields {
   display: flex;

@@ -4,28 +4,50 @@
  * devolver" as the API computed them (and "Custo" and "Margem" only when it
  * sent them, which is for the owner), the payments with "Anulado" on a voided
  * one, and the buttons: "Registrar pagamento", "Anular" (owner) and "Liberar
- * sem sinal" (owner, while the deposit is awaited).
+ * sem sinal" (owner, while the deposit is awaited). A payment Asaas made
+ * (`online`, found through its Cobrança) says "(Asaas)" and its installments
+ * under "Forma", the "Acréscimo do cartão" the client paid and "Devolvido" for a
+ * part given back; it has no "Anular" (real money goes back through
+ * "Devolver pelo Asaas", the owner's). The slot holds "Cobranças".
  */
 import type { Order } from '@encomendo/api'
 import { BaseButton, PageSection } from '@encomendo/ui'
+import { computed } from 'vue'
 
 import { formatDate, formatMargin, formatMoney } from '../../../format'
 import { paymentKindLabel, paymentMethodLabel } from '../../../paymentLabels'
+import { holdsMoney, onlineForm, type OnlinePayment } from '../charges'
 
-defineProps<{
-  order: Order
-  timeZone?: string
-  canRecord: boolean
-  canVoid: boolean
-  canRelease: boolean
-  busy: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    order: Order
+    timeZone?: string
+    canRecord: boolean
+    canVoid: boolean
+    canRelease: boolean
+    busy: boolean
+    /** online maps an order payment to the Asaas attempt that made it; empty where there is no online payment. */
+    online?: ReadonlyMap<string, OnlinePayment>
+    /** canRefund offers "Devolver pelo Asaas" on an online payment (the Dono). */
+    canRefund?: boolean
+  }>(),
+  { timeZone: undefined, online: () => new Map(), canRefund: false },
+)
 
 const emit = defineEmits<{
   record: []
   void: [paymentId: string]
   release: []
+  refund: [chargeId: string, attemptId: string]
 }>()
+
+/** rows are the payments, each with the Asaas attempt that made it (undefined for one recorded by hand) and its Cobrança. */
+const rows = computed(() =>
+  props.order.payments.map((payment) => {
+    const found = props.online.get(payment.id)
+    return { payment, attempt: found?.attempt, chargeId: found?.charge.id }
+  }),
+)
 
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 </script>
@@ -115,7 +137,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       </thead>
       <tbody>
         <tr
-          v-for="payment in order.payments"
+          v-for="{ payment, attempt, chargeId } in rows"
           :key="payment.id"
           :data-voided="payment.voided ? 'true' : 'false'"
         >
@@ -142,7 +164,20 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             class="enc-cards__meta"
             data-label="Forma"
           >
-            {{ paymentMethodLabel(payment.method) }}
+            <template v-if="attempt">
+              {{ onlineForm(attempt) }}
+              <span
+                v-if="attempt.cardSurcharge.cents > 0"
+                class="extra"
+              >Acréscimo do cartão: {{ money(attempt.cardSurcharge) }}</span>
+              <span
+                v-if="attempt.refunded.cents > 0"
+                class="extra"
+              >Devolvido {{ money(attempt.refunded) }}</span>
+            </template>
+            <template v-else>
+              {{ paymentMethodLabel(payment.method) }}
+            </template>
           </td>
           <td
             class="number enc-number enc-cards__aside"
@@ -154,16 +189,24 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             class="enc-cards__meta"
             data-label="Registrado por"
           >
-            {{ payment.recordedBy.name }}
+            {{ attempt ? 'O sistema' : payment.recordedBy.name }}
           </td>
           <td class="enc-cards__actions">
             <BaseButton
-              v-if="canVoid && !payment.voided"
+              v-if="canVoid && !payment.voided && !attempt"
               :disabled="busy"
               :aria-label="`Anular o pagamento de ${money(payment.amount)}`"
               @click="emit('void', payment.id)"
             >
               Anular
+            </BaseButton>
+            <BaseButton
+              v-else-if="canRefund && !payment.voided && attempt && chargeId && holdsMoney(attempt)"
+              :disabled="busy"
+              :aria-label="`Devolver pelo Asaas o pagamento de ${money(payment.amount)}`"
+              @click="emit('refund', chargeId ?? '', attempt?.id ?? '')"
+            >
+              Devolver pelo Asaas
             </BaseButton>
           </td>
         </tr>
@@ -186,6 +229,8 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         Liberar sem sinal
       </BaseButton>
     </div>
+
+    <slot />
   </PageSection>
 </template>
 
@@ -242,6 +287,10 @@ tr[data-voided='true'] .number {
 }
 .reason {
   font-weight: 400;
+}
+.extra {
+  display: block;
+  color: var(--enc-ink-secondary);
 }
 .buttons {
   display: flex;

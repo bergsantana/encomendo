@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
  * SettingsView is Configurações, the owner's screen (`settings:write`): the
- * status list the store uses for new orders, and the store defaults. It only
- * composes the store's state; the API checks the permission on every call.
+ * status list the store uses for new orders, the store defaults and, while
+ * the server offers online payment, "Pagamento". It only composes the store's
+ * state; the API checks the permission on every call.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted } from 'vue'
 
 import DefaultsForm from '../components/DefaultsForm.vue'
+import PaymentSection from '../payment/PaymentSection.vue'
 import WorkflowChoice from '../components/WorkflowChoice.vue'
 import { useSettingsStore } from '../store'
 
@@ -95,6 +97,8 @@ onMounted(() => store.open())
         @save="(draft, rows) => store.saveDefaults(draft, rows)"
         @reload="store.reload()"
       />
+
+      <PaymentSection />
     </template>
   </section>
 </template>

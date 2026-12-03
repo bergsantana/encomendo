@@ -828,6 +828,19 @@ describe('"Resumo" extras', () => {
     await waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('Entrega prevista20/12/2026 (1 dia depois do sinal)'))
   })
 
+  it('says "Sem sinal" in place of the sinal, and the date counts from today, when no sinal is due', async () => {
+    serve({ quoteAnswer: () => HttpResponse.json(quoteFor({ noDepositDue: true, depositPercent: 0, depositDue: brl(0), daysAfterDeposit: 8 })) })
+    const { wrapper } = await openForm()
+    await addItem(wrapper)
+
+    await waitFor(() => expect(plain(wrapper.get('.summary').text())).toContain('Entrega prevista20/12/2026'))
+
+    const summary = plain(wrapper.get('.summary').text())
+    expect(summary).toContain('Sem sinalR$ 0,00')
+    expect(summary).not.toMatch(/Sinal \(/)
+    expect(summary).not.toContain('depois do sinal')
+  })
+
   it('shows cost and margin when the API sent them (the owner), as the API sent them', async () => {
     serve({ quoteAnswer: () => HttpResponse.json(quoteFor({ cost: brl(80000), margin: { cents: 43400, basisPoints: 3517 } })) })
     const { wrapper } = await openForm()

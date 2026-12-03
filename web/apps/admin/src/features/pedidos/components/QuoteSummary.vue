@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * QuoteSummary is "Resumo": Itens, Frete, Desconto, Total, Sinal and
- * "Entrega prevista" (with its days after the deposit), then "Custo" and "Margem" when the API
+ * QuoteSummary is "Resumo": Itens, Frete, Desconto, Total, Sinal ("Sem sinal"
+ * when none is due) and "Entrega prevista" (with its days after the deposit,
+ * or just the date when no sinal is due, since it counts from today), then "Custo" and "Margem" when the API
  * sent them (the owner only; "—" when it has no cost to give), exactly as `POST /orders/quote` answered. It adds
  * nothing up and shows "Calculando…" while the next answer is awaited. A
  * refusal of the quote (an invalid field, an archived item) shows its message
@@ -64,7 +65,13 @@ defineProps<{
           {{ formatMoney(quote.total.cents, quote.total.currency) }}
         </dd>
       </div>
-      <div>
+      <div v-if="quote.noDepositDue">
+        <dt>Sem sinal</dt>
+        <dd class="enc-number">
+          {{ formatMoney(quote.depositDue.cents, quote.depositDue.currency) }}
+        </dd>
+      </div>
+      <div v-else>
         <dt>Sinal ({{ quote.depositPercent }}%)</dt>
         <dd class="enc-number">
           {{ formatMoney(quote.depositDue.cents, quote.depositDue.currency) }}
@@ -72,7 +79,17 @@ defineProps<{
       </div>
       <div>
         <dt>Entrega prevista</dt>
-        <dd class="enc-number">
+        <!-- With no sinal due the order is confirmed when it is made, so the date counts from today and has no "depois do sinal". -->
+        <dd
+          v-if="quote.noDepositDue"
+          class="enc-number"
+        >
+          {{ formatCivilDate(quote.deliveryDate) }}
+        </dd>
+        <dd
+          v-else
+          class="enc-number"
+        >
           {{ formatCivilDate(quote.deliveryDate) }} ({{ formatDays(quote.daysAfterDeposit) }} depois do sinal)
         </dd>
       </div>
