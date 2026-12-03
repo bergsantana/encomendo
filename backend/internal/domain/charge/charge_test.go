@@ -472,3 +472,100 @@ func TestCharge_RecordRoundTrip(t *testing.T) {
 		t.Errorf("below the minimum: %v", err)
 	}
 }
+
+// paidPixPair is a staff charge with two Pix codes, A paid and recorded,
+// which cancels B, whose QR code the client still holds.
+func paidPixPair(t *testing.T) (c *Charge, a, b Attempt) {
+	t.Helper()
+	c = staffCharge(t, 30_000)
+	a = addAttempt(t, c, pixSpec(nextAttemptID()))
+	b = addAttempt(t, c, pixSpec(nextAttemptID()))
+	if err := c.MarkPaid(PaidSpec{Attempt: a.ID(), Received: true, Payment: shared.PaymentID(newID(60))}); err != nil {
+		t.Fatal(err)
+	}
+	if attemptOf(t, c, b.ID()).State() != AttemptCancelled {
+		t.Fatal("paying A left B pending")
+	}
+	return c, a, b
+}
+
+// wantLateToRefund fails t unless the late payment of b is "A devolver":
+// never lost (ADR 0039 section 6), never recorded twice.
+func wantLateToRefund(t *testing.T, c *Charge, b Attempt, state State) {
+	t.Helper()
+	if err := c.MarkPaid(PaidSpec{Attempt: b.ID(), Received: true, Payment: shared.PaymentID(newID(61))}); !errors.Is(err, ErrAlreadyPaid) {
+		t.Errorf("MarkPaid(B) = %v, want ErrAlreadyPaid", err)
+	}
+	if err := c.MarkToRefund(b.ID()); err != nil {
+		t.Fatalf("MarkToRefund(B) = %v; the late payment is lost", err)
+	}
+	if got := attemptOf(t, c, b.ID()).State(); got != AttemptToRefund || !c.NeedsRefund() || c.State() != state {
+		t.Errorf("B %s, charge %s needs refund %v; want to_refund and the charge %s", got, c.State(), c.NeedsRefund(), state)
+	}
+	if _, err := c.Refund(b.ID(), brl(t, 30_000)); err != nil || c.State() != StateRefunded {
+		t.Errorf("refund of B: %v, charge %s", err, c.State())
+	}
+}
+
+func TestLatePayment_AfterAFullRefund(t *testing.T) {
+	t.Parallel()
+
+	c, a, b := paidPixPair(t)
+	if _, err := c.Refund(a.ID(), brl(t, 30_000)); err != nil || c.State() != StateRefunded {
+		t.Fatalf("refund of A: %v, charge %s", err, c.State())
+	}
+	wantLateToRefund(t, c, b, StateToRefund)
+}
+
+func TestLatePayment_AfterALostContest(t *testing.T) {
+	t.Parallel()
+
+	c, a, b := paidPixPair(t)
+	if err := c.Contest(a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ResolveContest(ContestResult{Attempt: a.ID()}); err != nil || c.State() != StateRefunded {
+		t.Fatalf("lost: %v, charge %s", err, c.State())
+	}
+	wantLateToRefund(t, c, b, StateToRefund)
+}
+
+func TestLatePayment_WhilePaid(t *testing.T) {
+	t.Parallel()
+
+	// A still counts on the order: the charge stays paid, B is "A devolver".
+	c, _, b := paidPixPair(t)
+	if err := c.MarkToRefund(b.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if c.State() != StatePaid || !c.NeedsRefund() {
+		t.Errorf("charge %s needs refund %v", c.State(), c.NeedsRefund())
+	}
+}
+
+func TestResolveContest_LostKeepsAnotherAttemptToRefund(t *testing.T) {
+	t.Parallel()
+
+	// B arrived late while A was disputed: losing A must not hide B.
+	c, a, b := paidPixPair(t)
+	if err := c.MarkToRefund(b.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Contest(a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ResolveContest(ContestResult{Attempt: a.ID()}); err != nil {
+		t.Fatal(err)
+	}
+	if c.State() != StateToRefund || !c.NeedsRefund() {
+		t.Errorf("charge %s, want to_refund while B waits for its refund", c.State())
+	}
+	// A refund of A while B waits leaves the charge "A devolver" too.
+	c2, a2, b2 := paidPixPair(t)
+	if err := c2.MarkToRefund(b2.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c2.Refund(a2.ID(), brl(t, 30_000)); err != nil || c2.State() != StateToRefund {
+		t.Errorf("refund of A: %v, charge %s; want to_refund while B waits", err, c2.State())
+	}
+}

@@ -57,23 +57,24 @@ func (c *Charge) paidBy(id shared.ChargeAttemptID) bool {
 // MarkToRefund records an attempt the provider confirmed but the order
 // refused, because it no longer fits what is owed (order.ErrPaymentExceedsDue,
 // or a closed order): it is "A devolver", never lost (ADR 0039 section 6).
-// The charge becomes "A devolver" too, unless another attempt was paid
-// first, and every other pending attempt is cancelled. It returns
-// ErrAttemptNotFound and ErrInvalidMove.
+// That holds whatever the charge went through before: open, expired or
+// cancelled, paid by another attempt, refunded, or lost in a chargeback.
+// The charge becomes "A devolver" too, unless another attempt still counts
+// on the order or is disputed (it stays paid or contested, and NeedsRefund
+// says so), and every other pending attempt is cancelled. It returns
+// ErrAttemptNotFound and ErrInvalidMove for an attempt that was not
+// pending or cancelled.
 func (c *Charge) MarkToRefund(id shared.ChargeAttemptID) error {
 	a, err := c.attempt(id)
 	if err != nil {
 		return err
 	}
-	chargeMoves := c.state != StatePaid && c.state != StateContested && c.state != StateToRefund
-	if !CanMoveAttempt(a.state, AttemptToRefund) || (chargeMoves && !CanMoveCharge(c.state, StateToRefund)) {
-		return fmt.Errorf("%w: attempt %s, charge %s, to to_refund", ErrInvalidMove, a.state, c.state)
+	if a.state != AttemptPending && a.state != AttemptCancelled {
+		return fmt.Errorf("%w: attempt %s to to_refund", ErrInvalidMove, a.state)
 	}
 	a.state = AttemptToRefund
-	if chargeMoves {
-		c.state = StateToRefund
-	}
 	c.cancelPending(id)
+	c.settle()
 	return nil
 }
 
@@ -128,18 +129,25 @@ func (c *Charge) Expire(now time.Time) bool {
 	return true
 }
 
-// holdsMoney reports whether an attempt's money is still with the store, or
-// in dispute.
-func (a Attempt) holdsMoney() bool {
-	return a.state.paid() || a.state == AttemptToRefund || a.state == AttemptContested
-}
-
-// settleIfEmpty moves the charge to refunded once no attempt holds money.
-func (c *Charge) settleIfEmpty() {
-	if slices.ContainsFunc(c.attempts, Attempt.holdsMoney) {
+// settle derives the charge's state from its attempts after money moved: a
+// chargeback open on any attempt keeps it contested; else paid while an
+// attempt still counts on the order, "A devolver" while one waits for its
+// refund (ADR 0039 section 6), and refunded once nothing is left. A charge
+// that never held money keeps its state.
+func (c *Charge) settle() {
+	has := func(keep func(Attempt) bool) bool { return slices.ContainsFunc(c.attempts, keep) }
+	to := StateRefunded
+	switch {
+	case has(func(a Attempt) bool { return a.state == AttemptContested }):
+		to = StateContested
+	case has(func(a Attempt) bool { return a.state.paid() }):
+		to = StatePaid
+	case has(func(a Attempt) bool { return a.state == AttemptToRefund }):
+		to = StateToRefund
+	case !has(func(a Attempt) bool { return a.state == AttemptRefunded }):
 		return
 	}
-	if CanMoveCharge(c.state, StateRefunded) {
-		c.state = StateRefunded
+	if to == c.state || CanMoveCharge(c.state, to) {
+		c.state = to
 	}
 }

@@ -40,7 +40,7 @@ func (c *Charge) Refund(id shared.ChargeAttemptID, amount shared.Money) (shared.
 	a.state = to
 	a.refunded = money(a.refunded.Cents()+amount.Cents(), amount.Currency())
 	a.feeRefunded = money(a.feeRefunded.Cents()+fee.Cents(), fee.Currency())
-	c.settleIfEmpty()
+	c.settle()
 	return fee, nil
 }
 
@@ -71,7 +71,9 @@ type ContestResult struct {
 // the order never recorded it. Lost, everything left goes back: the attempt
 // and the charge are refunded, and when the attempt produced an order
 // payment the app voids it as the system (order.RefundPayment); the store
-// is liable, not Encomendo (ADR 0039 section 7). It reports whether the
+// is liable, not Encomendo (ADR 0039 section 7). Either way the charge
+// follows all its attempts, so a late payment "A devolver" stays visible.
+// It reports whether the
 // order payment must be voided. It returns ErrAttemptNotFound and
 // ErrInvalidMove for an attempt that is not contested.
 func (c *Charge) ResolveContest(r ContestResult) (voidPayment bool, err error) {
@@ -83,17 +85,19 @@ func (c *Charge) ResolveContest(r ContestResult) (voidPayment bool, err error) {
 		return false, fmt.Errorf("%w: attempt %s is not contested", ErrInvalidMove, a.state)
 	}
 	_, recorded := a.OrderPayment()
-	if r.Won {
-		a.state, c.state = AttemptToRefund, StateToRefund
-		if recorded {
-			a.state, c.state = AttemptReceived, StatePaid
-		}
-		return false, nil
+	switch {
+	case r.Won && recorded:
+		a.state = AttemptReceived
+	case r.Won:
+		a.state = AttemptToRefund
+	default:
+		feeLeft := a.price.Fee.Cents() - a.feeRefunded.Cents()
+		back := clamp(r.FeeBack.Cents(), 0, feeLeft)
+		a.state, a.refunded = AttemptRefunded, a.price.Amount
+		a.feeRefunded = money(a.feeRefunded.Cents()+back, a.price.Fee.Currency())
 	}
-	feeLeft := a.price.Fee.Cents() - a.feeRefunded.Cents()
-	back := clamp(r.FeeBack.Cents(), 0, feeLeft)
-	a.state, a.refunded = AttemptRefunded, a.price.Amount
-	a.feeRefunded = money(a.feeRefunded.Cents()+back, a.price.Fee.Currency())
-	c.state = StateRefunded
-	return recorded, nil
+	// Another attempt may still count or wait for its refund: the charge
+	// follows its attempts, never forced to refunded.
+	c.settle()
+	return !r.Won && recorded, nil
 }
