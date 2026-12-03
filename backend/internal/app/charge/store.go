@@ -586,6 +586,28 @@ func (s *Service) addAttempt(ctx context.Context, p *prepared, refs charge.Provi
 	if err != nil {
 		return messageFor(MsgPaymentUnavailable, fmt.Errorf("record the attempt: %w", err))
 	}
+	return s.whyRefused(ctx, p)
+}
+
+// whyRefused tells apart why the store function refused an attempt it was
+// ready for: when the order still takes an online payment, but not of the
+// amount the Cobrança asked, the order changed while the client paid
+// (ErrAmountChanged, "O valor do pedido mudou."); otherwise it takes no
+// online payment now (ErrOnlinePaymentOff). Found by the step 10.11 end to
+// end, where the page could not word the refusal.
+func (s *Service) whyRefused(ctx context.Context, p *prepared) error {
+	var (
+		now   target
+		found bool
+	)
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		now, found, err = s.target(ctx, p.tenant, p.token, shared.ChargeID{})
+		return err
+	})
+	if err == nil && found && now.amount != p.amount {
+		return messageFor(MsgAmountChanged, ErrAmountChanged)
+	}
 	return ErrOnlinePaymentOff
 }
 

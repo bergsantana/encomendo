@@ -675,8 +675,10 @@ func (s storeCharges) AddAttempt(ctx context.Context, token shared.Secret, a app
 	s.l.mu.Lock()
 	defer s.l.mu.Unlock()
 	rec, ok := s.l.charges[a.Charge]
+	// As store_add_charge_attempt: an open, unexpired Cobrança of the order
+	// that asks no more than the order still owes.
 	if !ok || rec.Tenant != o.tenant || rec.Order != o.id || rec.State != charge.StateOpen || o.closed ||
-		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) {
+		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) || rec.Amount.Cents() > o.owed {
 		return false, nil
 	}
 	next := rec

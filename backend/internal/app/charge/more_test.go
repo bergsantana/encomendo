@@ -154,6 +154,34 @@ func TestPayPix_ClosedWhileTheCodeWasBeingMade(t *testing.T) {
 	}
 }
 
+// TestPayPix_TheOrderShrankWhileTheCodeWasBeingMade: the store function
+// refuses the attempt when its Cobrança asks more than the order still owes;
+// the page then hears that the amount changed, not that payments are off,
+// and the Asaas payment nobody can match is cancelled. Found by the step
+// 10.11 end to end: the page re-showed the form with no word.
+func TestPayPix_TheOrderShrankWhileTheCodeWasBeingMade(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.approvedAccount()
+	o := w.newOrder(100000, 40000)
+	w.provider.OnCreatePayment = func() {
+		w.ledger.SetOrder(o.ID, 30000, false)
+		w.orders.SetDue(appcharge.OrderDue{
+			Order: o.ID, Number: "P-0231", CustomerName: "Maria Souza", Currency: "BRL", DepositOwed: brl(12000), BalanceDue: brl(30000),
+			Total: brl(30000), AwaitingDeposit: true,
+		})
+	}
+	_, err := w.svc.Storefront().PayPix(w.page(), w.pix(o))
+	errIs(t, err, appcharge.ErrAmountChanged)
+	var msg *appcharge.MessageError
+	if !errors.As(err, &msg) || msg.Message() != appcharge.MsgAmountChanged {
+		t.Errorf("message = %v, want %q", err, appcharge.MsgAmountChanged)
+	}
+	if w.provider.Count("CancelPayment") != 1 {
+		t.Error("the payment nobody can match was left alive")
+	}
+}
+
 func TestPayPix_RefusesWhatCannotBePaid(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
