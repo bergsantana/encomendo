@@ -422,6 +422,9 @@ type StoreQuote struct {
 	Total          shared.Money     `json:"total"`
 	Deposit        shared.Money     `json:"deposit"`
 	DepositPercent int              `json:"depositPercent"`
+	// NoDepositDue is "Sem sinal": the order is confirmed when it is made
+	// (ADR 0039 section 9).
+	NoDepositDue   bool             `json:"noDepositDue"`
 	ReadyBy        shared.CivilDate `json:"readyBy"`
 	FreightToAgree bool             `json:"freightToAgree"`
 }
@@ -448,7 +451,7 @@ func newStoreQuoteLines(in []apporder.StoreQuoteLine) []StoreQuoteLine {
 func NewStoreQuote(q apporder.StoreQuoteView) StoreQuote {
 	return StoreQuote{
 		Lines: newStoreQuoteLines(q.Lines), Total: q.Total, Deposit: q.Deposit, DepositPercent: q.DepositPercent,
-		ReadyBy: q.ReadyBy, FreightToAgree: q.FreightToAgree,
+		NoDepositDue: q.NoDepositDue, ReadyBy: q.ReadyBy, FreightToAgree: q.FreightToAgree,
 	}
 }
 
@@ -469,9 +472,11 @@ func newPix(p *storefront.PixView) *Pix {
 
 // StorePlacedOrder is the StorePlacedOrder schema.
 type StorePlacedOrder struct {
-	Number            string           `json:"number"`
-	Total             shared.Money     `json:"total"`
-	Deposit           shared.Money     `json:"deposit"`
+	Number  string       `json:"number"`
+	Total   shared.Money `json:"total"`
+	Deposit shared.Money `json:"deposit"`
+	// NoDepositDue is "Pedido confirmado!": nothing is awaited (ADR 0039).
+	NoDepositDue      bool             `json:"noDepositDue"`
 	ReadyBy           shared.CivilDate `json:"readyBy"`
 	TrackingURL       string           `json:"trackingUrl,omitempty"`
 	Replayed          bool             `json:"replayed"`
@@ -484,7 +489,7 @@ type StorePlacedOrder struct {
 // lines and the contact stay out of it.
 func NewStorePlacedOrder(v storefront.PlacedView) StorePlacedOrder {
 	return StorePlacedOrder{
-		Number: v.Number, Total: v.Total, Deposit: v.Deposit, ReadyBy: v.ReadyBy, TrackingURL: v.TrackingURL,
+		Number: v.Number, Total: v.Total, Deposit: v.Deposit, NoDepositDue: v.NoDepositDue, ReadyBy: v.ReadyBy, TrackingURL: v.TrackingURL,
 		Replayed: v.Replayed, Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, ConfirmationEmail: v.ConfirmationEmail,
 	}
 }

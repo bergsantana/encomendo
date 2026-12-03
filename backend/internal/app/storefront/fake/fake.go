@@ -279,3 +279,15 @@ func (l *Limiter) Allow(_ context.Context, recipient string) (bool, error) {
 	l.count[recipient]++
 	return true, nil
 }
+
+// Payments is a fake storefront.OnlinePayments.
+type Payments struct {
+	// Online is the answer; Err, when set, is returned instead.
+	Online bool
+	Err    error
+}
+
+// Approved implements storefront.OnlinePayments.
+func (p *Payments) Approved(context.Context) (bool, error) { return p.Online, p.Err }
+
+var _ storefront.OnlinePayments = (*Payments)(nil)

@@ -83,3 +83,24 @@ func TestOrderLines_AsksDeposit(t *testing.T) {
 		}
 	}
 }
+
+// A kit's view says whether it asks for a sinal: it does when any item it
+// holds does, and has no switch of its own (ADR 0039, choice B).
+func TestKitView_AsksDepositIsDerivedFromItsItems(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	noSinal, sinal, kit := h.depositFixture(t)
+	if kit.AsksDeposit {
+		t.Error("a kit of one item that asks for no sinal asks for one")
+	}
+	both := kitOf("Kit dois bancos", 20_000,
+		catalog.KitItem{Item: noSinal.ID, Quantity: 1}, catalog.KitItem{Item: sinal.ID, Quantity: 1})
+	created := h.createKit(t, both)
+	if !created.AsksDeposit {
+		t.Error("a kit with one item that asks does not ask")
+	}
+	got, err := h.svc.GetKit(h.viewer(t), created.ID)
+	if err != nil || !got.AsksDeposit {
+		t.Errorf("GetKit = %+v, %v; want a kit that asks", got.AsksDeposit, err)
+	}
+}

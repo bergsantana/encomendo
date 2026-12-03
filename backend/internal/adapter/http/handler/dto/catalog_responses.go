@@ -193,6 +193,7 @@ type Item struct {
 	Published         bool                      `json:"published"`
 	Archived          bool                      `json:"archived"`
 	Version           int                       `json:"version"`
+	AsksDeposit       bool                      `json:"asksDeposit"`
 	ProductionCost    *Owned[shared.Money]      `json:"productionCost,omitempty"`
 	Cost              *Owned[shared.Money]      `json:"cost,omitempty"`
 	Margin            *Owned[Margin]            `json:"margin,omitempty"`
@@ -205,7 +206,7 @@ func NewItem(v appcatalog.ItemView) Item {
 		SourcingMode: string(v.SourcingMode), Price: priceUnless(v.Price, v.PriceOnRequest), PriceOnRequest: v.PriceOnRequest,
 		ReadyDays: v.ReadyDays, MainSupplier: newSupplierItem(v.MainSupplier, nil), BackupSupplier: newSupplierItem(v.BackupSupplier, nil),
 		AttributeValueIDs: nonNil(v.AttributeValueIDs), Options: newOptions(v.Options), Photos: newPhotos(v.Photos),
-		Published: v.Published, Archived: v.Archived, Version: v.Version,
+		Published: v.Published, Archived: v.Archived, Version: v.Version, AsksDeposit: v.AsksDeposit,
 	}
 	if v.ProductionDays > 0 {
 		days := v.ProductionDays
@@ -328,8 +329,10 @@ type Kit struct {
 	Published         bool                      `json:"published"`
 	Archived          bool                      `json:"archived"`
 	Version           int                       `json:"version"`
-	Cost              *Owned[shared.Money]      `json:"cost,omitempty"`
-	Margin            *Owned[Margin]            `json:"margin,omitempty"`
+	// AsksDeposit is derived: the kit asks when any item it holds does.
+	AsksDeposit bool                 `json:"asksDeposit"`
+	Cost        *Owned[shared.Money] `json:"cost,omitempty"`
+	Margin      *Owned[Margin]       `json:"margin,omitempty"`
 }
 
 // NewKit maps a kit view.
@@ -340,7 +343,7 @@ func NewKit(v appcatalog.KitView) Kit {
 		Discount: priceUnless(v.Discount, v.PriceOnRequest), SwapDiscount: string(v.SwapDiscount), AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
 		Days:  KitDays{SlowestItem: v.Days.SlowestItem, Assembly: v.Days.Assembly, SafetyMargin: v.Days.SafetyMargin, Total: v.Days.Total},
 		Items: make([]KitItem, 0, len(v.Items)), AttributeValueIDs: nonNil(v.AttributeValueIDs), Photos: newPhotos(v.Photos),
-		Published: v.Published, Archived: v.Archived, Version: v.Version,
+		Published: v.Published, Archived: v.Archived, Version: v.Version, AsksDeposit: v.AsksDeposit,
 	}
 	for _, it := range v.Items {
 		out.Items = append(out.Items, KitItem{

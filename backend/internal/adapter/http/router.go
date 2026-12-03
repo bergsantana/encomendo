@@ -46,13 +46,19 @@ type Handlers struct {
 	// membership, both under /api/v1/admin (ADR 0034).
 	Audit      *handler.Audit
 	Membership *handler.Membership
+	// Payments is the owner's Pagamento section and the order's Cobranças,
+	// under /api/v1/admin (ADR 0039), and StorePayments the store page's
+	// online payment, under /api/v1/store/track/{token}/payment. Both are nil
+	// unless ASAAS_ENABLED is on, so their routes answer 404.
+	Payments      *handler.Payments
+	StorePayments *handler.StorePayments
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
-		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil
+		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -168,7 +174,7 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		mountMe(routes, h.Me, h.ClientOrders, opts)
 	}
 	if h.Store != nil {
-		mountStore(routes, h.Store, opts)
+		mountStore(routes, h.Store, h.StorePayments, opts)
 	}
 	if h.hasAdmin() {
 		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
@@ -355,7 +361,32 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 		routes["GET /api/v1/admin/membership"] = h.Membership.Get
 		routes["PUT /api/v1/admin/membership/notifications"] = h.Membership.SetNotifications
 	}
+	if h.Payments != nil {
+		maps.Copy(routes, paymentRoutes(h.Payments))
+	}
 	return routes
+}
+
+// paymentRoutes are the online payment operations of the contract, served
+// only with ASAAS_ENABLED on (ADR 0039 section 12): the owner's Pagamento
+// section and the order's Cobranças.
+func paymentRoutes(p *handler.Payments) map[string]http.HandlerFunc {
+	const account = "/api/v1/admin/payments/account"
+	const charges = "/api/v1/admin/orders/{orderId}/charges"
+	return map[string]http.HandlerFunc{
+		"GET " + account:                         p.GetAccount,
+		"POST " + account:                        p.OpenAccount,
+		"POST " + account + "/refresh":           p.RefreshAccount,
+		"PUT " + account + "/anticipation":       p.SetAnticipation,
+		"PUT " + account + "/installment-cost":   p.SetInstallmentCost,
+		"POST " + account + "/terms":             p.AcceptTerms,
+		"GET /api/v1/admin/payments/fees":        p.Fees,
+		"GET /api/v1/admin/payments/attention":   p.Attention,
+		"GET " + charges:                         p.ListCharges,
+		"POST " + charges:                        p.CreateCharge,
+		"POST " + charges + "/{chargeId}/cancel": p.CancelCharge,
+		"POST " + charges + "/{chargeId}/refund": p.RefundCharge,
+	}
 }
 
 // portalRoutes are the thirteen page builder operations of the contract and

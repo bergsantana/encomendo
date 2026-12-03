@@ -67,6 +67,7 @@ export function item(overrides: Partial<Item> = {}): Item {
     published: true,
     archived: false,
     version: 3,
+    asksDeposit: true,
     ...overrides,
   }
 }

@@ -3122,6 +3122,383 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payments/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configurações › Pagamento: the store's Asaas account and its settings.
+         * @description Needs `payment:account` (owner). A store with no account answers
+         *     `exists: false`. An approved account also says whether automatic
+         *     anticipation is available and whether the card rates in `cardRates`
+         *     are the account's own (`ownRates`) or the server's fallback table.
+         *     The key, the webhook reference and its token are never in an answer.
+         */
+        get: operations["getPaymentAccount"];
+        put?: never;
+        /**
+         * "Criar conta no Asaas": opens the store's subaccount.
+         * @description Needs `payment:account` (owner). Sends the form to Asaas, which
+         *     creates the subaccount and its webhook; Asaas emails the owner to set
+         *     a password and send the documents. The CPF or CNPJ only passes to
+         *     Asaas: it is never stored, logged or answered. `terms` is the version
+         *     of the terms the owner accepted (`termsCurrent` of the account view,
+         *     1 now).
+         *
+         *     - `400 invalid`: `errors` lists every field ("Confira o CPF.",
+         *       "Informe a data de nascimento.", ...). A CPF needs `birthDate`, a
+         *       CNPJ needs `companyType`.
+         *     - `409 account_exists`: one account per store.
+         *     - `422 provider_refused`: Asaas refused the data; `title` is "O Asaas
+         *       recusou estes dados: {motivo}."
+         *     - `503 provider_unavailable`: "Não foi possível falar com o Asaas
+         *       agora. Tente de novo em instantes."
+         */
+        post: operations["openPaymentAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Atualizar situação": reads the account's state from Asaas.
+         * @description Needs `payment:account` (owner). Using the key also keeps it alive.
+         *     An account whose key Asaas no longer accepts is marked rejected and
+         *     answers `409 provider_key_rejected` once.
+         */
+        post: operations["refreshPaymentAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/account/anticipation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Antecipação automática do cartão": turns it on or off at Asaas.
+         * @description Needs `payment:account` (owner), and an approved account
+         *     (`409 account_not_approved`). An account that does not answer for it is
+         *     `409 anticipation_unavailable` ("Antecipação automática: indisponível
+         *     no momento."). The answer keeps the state Asaas reports.
+         */
+        put: operations["setPaymentAnticipation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/account/installment-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Juros do parcelamento": who pays the card installment cost.
+         * @description Needs `payment:account` (owner). `store` is "A loja paga (parcelado
+         *     sem juros)", `client` is "O cliente paga (o valor da parcela
+         *     aumenta)". An account that is not approved is
+         *     `409 account_not_approved`.
+         */
+        put: operations["setPaymentInstallmentCost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/account/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Ler e aceitar": the owner accepts the current terms again.
+         * @description Needs `payment:account` (owner). `version` must be `termsCurrent`
+         *     (`400 invalid` on `version` otherwise). Until the owner accepts, the
+         *     account keeps working and `needsTerms` stays true.
+         */
+        post: operations["acceptPaymentTerms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Taxa do Encomendo › Ver por mês": the fee per month.
+         * @description Needs `payment:account` (owner): the Taxa do Encomendo is the owner's
+         *     alone. One row per month with an online payment, newest first, in the
+         *     store's time zone; `months` (1 to 36, default 12) is how many months
+         *     back to read, this one included.
+         */
+        get: operations["listPaymentFees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/payments/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hoje, "Precisa de você": online payments "A devolver" and "Contestada".
+         * @description Needs `order:write` (owner, admin and staff; the viewer sees no Hoje
+         *     needs). Oldest first. It carries no fee. Refunding is the owner's
+         *     (`refundCharge`).
+         */
+        get: operations["listPaymentAttention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pagamentos › Cobranças: the order's online charges, newest first.
+         * @description Needs `order:read`. The Taxa do Encomendo (`fee`, `feeRefunded` on an
+         *     attempt) is in the owner's answer only; every other role's leaves the
+         *     keys out.
+         */
+        get: operations["listOrderCharges"];
+        put?: never;
+        /**
+         * "Criar cobrança": asks the client to pay the sinal or the saldo online.
+         * @description Needs `order:write`. Requires `Idempotency-Key`. The amount is never
+         *     sent: it is what the order still owes of `kind`. The Cobrança is
+         *     payable for 3 days on the order's tracking page, by Pix or card; the
+         *     team sends the tracking link with `sendTrackingLink`.
+         *
+         *     - `400 below_minimum`: "Pagamentos online a partir de R$ 5,00."
+         *     - `409 account_not_approved`, `nothing_to_charge`,
+         *       `online_payment_off` (a closed order).
+         *
+         *     A retry with the same key and body answers `201` with the same
+         *     Cobrança.
+         */
+        post: operations["createOrderCharge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/charges/{chargeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Cancelar cobrança": the link stops working.
+         * @description Needs `order:write`. The pending Pix codes and card payments are
+         *     cancelled at Asaas first. `409 charge_not_open` for one that is no
+         *     longer open; `409 charge_already_paid` when Asaas says an attempt was
+         *     paid meanwhile (the payment is then recorded as any other).
+         *     `503 provider_unavailable` when Asaas does not answer.
+         */
+        post: operations["cancelOrderCharge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/charges/{chargeId}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Devolver pelo Asaas": asks Asaas to give back all or part of one payment.
+         * @description Needs `order:override` (owner). Requires `Idempotency-Key`. The money
+         *     goes back, and the order's payment changes, when Asaas confirms: the
+         *     answer is the Cobrança with the request recorded. `amountCents` is
+         *     what goes back towards the order; left out, everything the payment
+         *     still holds. The Taxa do Encomendo is returned in proportion.
+         *
+         *     - `400 invalid` on `amountCents`: "O valor passa do que pode ser
+         *       devolvido (R$ {máximo})." and "Informe um valor maior que zero.";
+         *       on a card in installments, "Cartão parcelado: só devolução total."
+         *     - `409 charge_state`: the attempt holds no money.
+         *     - `503 provider_unavailable`.
+         */
+        post: operations["refundOrderCharge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/track/{token}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The payment block of "Pedido feito" and "Acompanhar pedido": what is due and how to pay it.
+         * @description Public, by the order's tracking token; works for a suspended store.
+         *     `enabled` is false while the store's Asaas account is not approved,
+         *     when nothing is due, or below the online minimum
+         *     (`belowMinimum`): the page then keeps the manual flow. `due` is what
+         *     the page asks now: the store's open Cobrança (`chargeId` and
+         *     `expiresAt`, "A loja pediu o pagamento..."), else the sinal, else the
+         *     whole order. `installments` are the lines of "Em quantas vezes?",
+         *     priced by the store's setting, and `pix` and `card` the client's own
+         *     open payment, if any. Never the Taxa do Encomendo, the account or
+         *     anything staff-only.
+         */
+        get: operations["getStorePayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/track/{token}/payment/pix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Pagar com Pix": a Pix code for what is due.
+         * @description Public, by the tracking token. Tapping again for the same amount
+         *     answers the code that is still open. The CPF or CNPJ goes only to
+         *     Asaas: it is never stored, logged or answered. Rate-limited per IP.
+         *
+         *     - `400 invalid`: "Informe o nome de quem paga.", "Confira o CPF."
+         *       (also when Asaas refuses the document).
+         *     - `400 below_minimum`: "Pagamentos online a partir de R$ 5,00."
+         *     - `409 online_payment_off`: the account is not approved, or nothing
+         *       is due. `409 amount_changed`: "O valor do pedido mudou. Confira e
+         *       tente de novo."
+         *     - `503 provider_unavailable`: "Não foi possível abrir o pagamento
+         *       agora. Tente de novo em instantes."
+         */
+        post: operations["payStoreOrderWithPix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/track/{token}/payment/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Pagar com cartão": the Asaas page where the client types the card.
+         * @description Public, by the tracking token. The card number is typed on Asaas's
+         *     page, never here. `installments` is 1 to 12; the card cost the client
+         *     pays, if the store passes it on, is computed by the server from the
+         *     store's rates and answered as `cardSurcharge`. The errors are those of
+         *     `payStoreOrderWithPix`, plus `400 invalid` on `installments`
+         *     ("Escolha de 1 a 12 parcelas.").
+         */
+        post: operations["payStoreOrderWithCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/track/{token}/payment/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The page asks whether its pending payment was seen.
+         * @description Public, by the tracking token; works for a suspended store. Asaas is
+         *     read back for the client's own pending attempts (at most 3, each at
+         *     most 10 times a minute), so a lost webhook only delays the payment.
+         *     `recorded` says a Cobrança of the order is paid; `seen` that Asaas
+         *     says the client's payment was paid and the order will show it in
+         *     seconds; `throttled` that the read was skipped for asking too often.
+         */
+        post: operations["checkStorePayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3144,7 +3521,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -3366,6 +3743,16 @@ export interface components {
             productionEnabled: boolean;
             /** @description Generate purchases before the deposit ("Sinal") is paid. Off by default. */
             purchaseBeforeDeposit: boolean;
+            /**
+             * @description "Pedir sinal" (ADR 0039 section 9). Off, no new order asks for a
+             *     sinal: it is confirmed when it is made, and purchases and
+             *     production start at once; open orders keep their sinal. On (true)
+             *     by default, and always present in what the server answers. On
+             *     update, leaving it out keeps the stored value, so a client that
+             *     does not know it never stops a store asking for a sinal. It needs
+             *     no Asaas account.
+             */
+            asksDeposit?: boolean;
             /** @example 50 */
             depositPercent: number;
             /** @example 3 */
@@ -3672,6 +4059,8 @@ export interface components {
             published: boolean;
             archived: boolean;
             version: number;
+            /** @description "Pede sinal" (ADR 0039 section 9): when false, and no other item of the order asks, the order asks for no sinal. */
+            asksDeposit: boolean;
             /** @description Owner only, `in_house` only; absent otherwise. Null when no cost is recorded. */
             productionCost?: components["schemas"]["Money"] | null;
             /**
@@ -3714,6 +4103,8 @@ export interface components {
             attributeValueIds: components["schemas"]["Uuid"][];
             options: components["schemas"]["CustomizationOptionInput"][];
             published: boolean;
+            /** @description "Pede sinal", true on a new item (ADR 0039 section 9). Left out on a replace keeps the stored value. */
+            asksDeposit?: boolean;
         };
         ReplaceItemRequest: components["schemas"]["ItemInput"] & {
             version: number;
@@ -3801,6 +4192,8 @@ export interface components {
             published: boolean;
             archived: boolean;
             version: number;
+            /** @description Derived, never sent: "Pede sinal: sim (um item do kit pede)". A kit asks for a sinal when any item it holds does (ADR 0039, choice B). */
+            asksDeposit: boolean;
             /** @description Owner only; absent for every other role. The sum of the items' costs times their quantities; null when one has none. */
             cost?: components["schemas"]["Money"] | null;
             /** @description Owner only; absent for every other role. Kit price minus cost; null without a cost. */
@@ -4285,6 +4678,8 @@ export interface components {
             depositPercent: number;
             /** @description The full deposit (Sinal) of the quoted order. */
             depositDue: components["schemas"]["Money"];
+            /** @description "Sem sinal": the deposit due is zero, because the store does not ask for one or no line asks. The order is released when it leaves its draft (ADR 0039 section 9). */
+            noDepositDue: boolean;
             /** @description The days counted in the deadline; 0 when the workflow has no assembling. */
             assemblyDays: number;
             safetyMarginDays: number;
@@ -5642,6 +6037,8 @@ export interface components {
             /** @description "Sinal para confirmar". */
             deposit: components["schemas"]["Money"];
             depositPercent: number;
+            /** @description "Sem sinal: o pedido é confirmado ao ser feito." The store does not ask for a sinal, or no item of the cart does (ADR 0039 section 9). */
+            noDepositDue: boolean;
             /** @description "Pronto até", if the sinal were paid today. */
             readyBy: components["schemas"]["CivilDate"];
             /** @description "Frete a combinar com a loja", on a delivery. */
@@ -5682,6 +6079,8 @@ export interface components {
             number: string;
             total: components["schemas"]["Money"];
             deposit: components["schemas"]["Money"];
+            /** @description "Pedido confirmado!": nothing is awaited. `deposit` is then zero (ADR 0039 section 9). */
+            noDepositDue: boolean;
             readyBy: components["schemas"]["CivilDate"];
             /**
              * Format: uri
@@ -5689,6 +6088,7 @@ export interface components {
              */
             trackingUrl?: string;
             replayed: boolean;
+            /** @description The store's manual PIX key. Absent once the store's Asaas account is approved (ADR 0039): the page then reads the payment block (`getStorePayment`). */
             pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
@@ -6267,6 +6667,311 @@ export interface components {
             email?: components["schemas"]["Email"];
             googleLink?: string;
         };
+        /**
+         * @description "Envie os documentos", "Em análise", "Aprovada", "Recusada".
+         * @enum {string}
+         */
+        PaymentAccountState: "awaiting_documents" | "under_review" | "approved" | "rejected";
+        /**
+         * @description Who pays the installment cost of a card: `store` ("A loja paga", parcelado sem juros) or `client` ("O cliente paga").
+         * @enum {string}
+         */
+        InstallmentCost: "store" | "client";
+        /** @description The card rates the installment lines use, from the account or the server's table (`ownRates` says which). */
+        CardRates: {
+            fixed: components["schemas"]["Money"];
+            /** @description In order. A band's rate applies to every installment count up to `upTo`. */
+            bands: {
+                upTo: number;
+                /** @description Hundredths of a percent; 299 is 2,99%. */
+                basisPoints: number;
+            }[];
+        };
+        /**
+         * @description The owner's Configurações › Pagamento. It never carries the account's
+         *     key, the webhook reference or its token. A store with no account has
+         *     only `exists: false` and the terms to accept.
+         */
+        PaymentAccount: {
+            exists: boolean;
+            id?: components["schemas"]["Uuid"];
+            state?: components["schemas"]["PaymentAccountState"];
+            /** @description With `rejected`, why Asaas refused the account. */
+            reason?: string;
+            /** @description True when the store takes online payments, and its page hides the manual PIX key. */
+            approved: boolean;
+            /** @description "Antecipação automática do cartão" is on. */
+            anticipation: boolean;
+            /** @description False when the account does not answer for it ("indisponível no momento"). */
+            anticipationAvailable: boolean;
+            installmentCost?: components["schemas"]["InstallmentCost"];
+            /** @description False when the installment lines use the server's table ("Se a loja negociou outra tarifa, ela não aparece aqui"). */
+            ownRates: boolean;
+            cardRates?: components["schemas"]["CardRates"];
+            /** @description The terms version the owner accepted; 0 before an account. */
+            termsAccepted: number;
+            termsCurrent: number;
+            /**
+             * @description The date that names `termsCurrent`'s text, `docs/legal/termos-pagamento-asaas.md`.
+             * @example 2026-12-02
+             */
+            termsLabel: string;
+            /** @description "Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo." */
+            needsTerms: boolean;
+            /** @description The least an online payment may be. */
+            minimum: components["schemas"]["Money"];
+        };
+        /**
+         * @description The Asaas form. Every field is checked, and every failing one
+         *     answered at once. A CPF (11 digits) needs `birthDate`; a CNPJ (14
+         *     digits) needs `companyType`. Punctuation in `cpfCnpj` and
+         *     `postalCode` is accepted.
+         */
+        OpenPaymentAccountRequest: {
+            /** @description The terms version accepted; must be the current one. */
+            terms: number;
+            /** @description Nome ou razão social. */
+            name: string;
+            /** @description Asaas sends the account's access to it. */
+            email: string;
+            /** @description Sent to Asaas and never stored, logged or answered. */
+            cpfCnpj: string;
+            birthDate?: string | null;
+            companyType?: ("MEI" | "LIMITED" | "INDIVIDUAL" | "ASSOCIATION") | null;
+            phone?: string;
+            mobilePhone: string;
+            /**
+             * Format: int64
+             * @description Renda ou faturamento mensal.
+             */
+            incomeCents: number;
+            street: string;
+            number: string;
+            complement?: string;
+            district?: string;
+            postalCode: string;
+        };
+        PaymentInstallmentCostRequest: {
+            installmentCost: components["schemas"]["InstallmentCost"];
+        };
+        PaymentAnticipationRequest: {
+            enabled: boolean;
+        };
+        PaymentTermsRequest: {
+            version: number;
+        };
+        MonthFeeList: {
+            items: {
+                /** @description The first day of the month. */
+                month: components["schemas"]["CivilDate"];
+                payments: number;
+                /** @description "Recebido pela loja": what the clients paid, card cost included, less the fee, before Asaas's own tariffs. */
+                received: components["schemas"]["Money"];
+                /** @description Taxa do Encomendo. */
+                fee: components["schemas"]["Money"];
+                /** @description The part of the fee given back by refunds. */
+                feeReturned: components["schemas"]["Money"];
+            }[];
+        };
+        /**
+         * @description Who asked for the Cobrança, the client's tap or a staff member.
+         * @enum {string}
+         */
+        ChargeOrigin: "store_page" | "staff";
+        /**
+         * @description "Aberta", "Paga", "Expirada", "Cancelada", "Devolvida", "Contestada", "A devolver".
+         * @enum {string}
+         */
+        ChargeState: "open" | "paid" | "expired" | "cancelled" | "refunded" | "contested" | "to_refund";
+        /** @enum {string} */
+        ChargeAttemptState: "pending" | "confirmed" | "received" | "cancelled" | "refunded" | "partially_refunded" | "contested" | "to_refund";
+        /** @description One Pix code or card try of a Cobrança, one payment at Asaas. */
+        ChargeAttempt: {
+            id: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            method: "pix" | "card";
+            installments: number;
+            /** @description What counts towards the order. */
+            amount: components["schemas"]["Money"];
+            /** @description "Acréscimo do cartão" the client pays on top; zero for a Pix. */
+            cardSurcharge: components["schemas"]["Money"];
+            /** @description What the client pays. */
+            total: components["schemas"]["Money"];
+            state: components["schemas"]["ChargeAttemptState"];
+            /** @description What went back towards the order. */
+            refunded: components["schemas"]["Money"];
+            /** @description The order's payment this attempt produced, once paid. */
+            paymentId: components["schemas"]["Uuid"] | null;
+            /** Format: date-time */
+            pixExpiresAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Taxa do Encomendo of this payment. Owner only; absent for every other role. */
+            fee?: components["schemas"]["Money"];
+            /** @description The fee given back by refunds. Owner only; absent for every other role. */
+            feeRefunded?: components["schemas"]["Money"];
+        };
+        /** @description A Cobrança on the order screen. */
+        OrderCharge: {
+            id: components["schemas"]["Uuid"];
+            orderId: components["schemas"]["Uuid"];
+            kind: components["schemas"]["PaymentKind"];
+            amount: components["schemas"]["Money"];
+            origin: components["schemas"]["ChargeOrigin"];
+            /** @description An open staff Cobrança past `expiresAt` reads `expired`. */
+            state: components["schemas"]["ChargeState"];
+            /**
+             * Format: date-time
+             * @description When a staff Cobrança stops being payable (3 days); null for the store page's own.
+             */
+            expiresAt: string | null;
+            /** @description The staff member who created it; null for the client's own. */
+            createdBy: components["schemas"]["Uuid"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description A payment arrived that no longer fits what the order owes ("A devolver"). */
+            needsRefund: boolean;
+            attempts: components["schemas"]["ChargeAttempt"][];
+        };
+        OrderChargeList: {
+            items: components["schemas"]["OrderCharge"][];
+        };
+        CreateChargeRequest: {
+            kind: components["schemas"]["PaymentKind"];
+        };
+        RefundChargeRequest: {
+            attemptId: components["schemas"]["Uuid"];
+            /**
+             * Format: int64
+             * @description What goes back towards the order. Left out, everything the payment still holds.
+             */
+            amountCents?: number;
+        };
+        /**
+         * @description "A devolver" or "Contestada".
+         * @enum {string}
+         */
+        PaymentAttentionKind: "to_refund" | "contested";
+        PaymentAttentionList: {
+            items: {
+                chargeId: components["schemas"]["Uuid"];
+                attemptId: components["schemas"]["Uuid"];
+                orderId: components["schemas"]["Uuid"];
+                /** @example P-0231 */
+                number: string;
+                kind: components["schemas"]["PaymentAttentionKind"];
+                /** @description What the payment counts towards the order. */
+                amount: components["schemas"]["Money"];
+                /** Format: date-time */
+                since: string;
+            }[];
+        };
+        /** @description What the page asks the client to pay now. */
+        StorePaymentDue: {
+            kind: components["schemas"]["PaymentKind"];
+            amount: components["schemas"]["Money"];
+            /** @description Present for a Cobrança the store created; send it back on `pix` and `card`. */
+            chargeId?: components["schemas"]["Uuid"];
+            /**
+             * Format: date-time
+             * @description With `chargeId`, when it stops being payable ("Vale até").
+             */
+            expiresAt?: string;
+        };
+        /**
+         * @description One line of "Em quantas vezes?". `installment` is each installment
+         *     after the first and `first` the first, which carries the cents the
+         *     division leaves; `total` is what the card is charged and `cardSurcharge`
+         *     the part of it the client pays on top (zero "sem juros").
+         */
+        StoreInstallmentLine: {
+            count: number;
+            installment: components["schemas"]["Money"];
+            first: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+            cardSurcharge: components["schemas"]["Money"];
+        };
+        StorePix: {
+            chargeId: components["schemas"]["Uuid"];
+            attemptId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["Money"];
+            /** @description The "copia e cola" text. */
+            payload: string;
+            /**
+             * Format: byte
+             * @description The QR code, base64 of a PNG, with no `data:` prefix.
+             */
+            imagePng: string;
+            /**
+             * Format: date-time
+             * @description "Este código vale até {hora}."
+             */
+            expiresAt?: string;
+            /** @description "Este código venceu.": the page offers "Gerar outro código". */
+            expired: boolean;
+        };
+        StoreCard: {
+            chargeId: components["schemas"]["Uuid"];
+            attemptId: components["schemas"]["Uuid"];
+            /**
+             * Format: uri
+             * @description Asaas's page, where the client types the card.
+             */
+            invoiceUrl: string;
+            installments: number;
+            amount: components["schemas"]["Money"];
+            cardSurcharge: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+            /** @description True when Asaas would not return the client to the tracking page; the page opens `invoiceUrl` in a new tab and keeps checking. */
+            returnDropped: boolean;
+        };
+        /**
+         * @description The payment block of the confirmation, tracking page and Minhas
+         *     encomendas. It carries only what the client needs; never the Taxa do
+         *     Encomendo, the account, a cost or who made a Cobrança.
+         */
+        StorePayment: {
+            /** @description False while the account is not approved, nothing is due, or the amount is below the minimum. */
+            enabled: boolean;
+            /** @example P-0231 */
+            number: string;
+            due: components["schemas"]["StorePaymentDue"] | null;
+            minimum: components["schemas"]["Money"];
+            belowMinimum: boolean;
+            /** @description 1x to 12x; empty when nothing can be paid online. */
+            installments: components["schemas"]["StoreInstallmentLine"][];
+            /** @description The store's setting, true when a line costs more than the amount. */
+            clientPaysInterest: boolean;
+            /** @description The client's own open Pix code, if one is pending. */
+            pix: components["schemas"]["StorePix"] | null;
+            /** @description The client's own open card payment, if one is pending. */
+            card: components["schemas"]["StoreCard"] | null;
+        };
+        /**
+         * @description "Nome de quem paga" and "CPF de quem paga". The CPF or CNPJ goes only
+         *     to Asaas, to generate the payment: Encomendo does not keep it, and no
+         *     answer, log line or error repeats it.
+         */
+        StorePayerRequest: {
+            name: string;
+            cpf: string;
+            email?: string;
+            /** @description The store's Cobrança being paid, from `due.chargeId`. Left out, the page pays what the order asks now. */
+            chargeId?: components["schemas"]["Uuid"];
+        };
+        /** @description `StorePayerRequest` and the number of installments. */
+        StoreCardRequest: {
+            name: string;
+            cpf: string;
+            email?: string;
+            chargeId?: components["schemas"]["Uuid"];
+            installments: number;
+        };
+        StorePaymentCheck: {
+            recorded: boolean;
+            seen: boolean;
+            throttled: boolean;
+        };
     };
     responses: {
         /** @description A new session. */
@@ -6755,6 +7460,94 @@ export interface components {
                 "application/problem+json": components["schemas"]["StoreProblem"];
             };
         };
+        /**
+         * @description `invalid`: the input breaks a rule; `errors` lists the fields.
+         *     `below_minimum`: the amount is under the online minimum ("Pagamentos
+         *     online a partir de R$ 5,00."). `idempotency_key_required`: the
+         *     `Idempotency-Key` header is missing.
+         */
+        PaymentInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description The state of the account, the order or the Cobrança refuses the call:
+         *
+         *     - `conflict`: the same `Idempotency-Key` is still being handled; try
+         *       again.
+         *     - `account_exists`: the store already has an Asaas account.
+         *     - `account_not_approved`: the call needs an approved account.
+         *     - `anticipation_unavailable`: the account does not answer for
+         *       automatic anticipation.
+         *     - `provider_key_rejected`: Asaas no longer accepts the account's key;
+         *       only support can fix it.
+         *     - `online_payment_off`: the order takes no online payment now (it was
+         *       cancelled or handed over).
+         *     - `nothing_to_charge`: the order owes nothing of that kind.
+         *     - `charge_not_open`: the Cobrança is no longer open.
+         *     - `charge_already_paid`: another attempt of it was paid first.
+         *     - `charge_state`: the payment holds no money to give back.
+         */
+        PaymentConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_refused`: Asaas understood the data and said no. `title` is "O Asaas recusou estes dados: {motivo}."; the provider's reasons never carry a CPF. */
+        PaymentRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_unavailable`: Asaas did not answer. `title` is "Não foi possível falar com o Asaas agora. Tente de novo em instantes." Wait `Retry-After` seconds. `not_ready`: another dependency is down. */
+        PaymentUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description `online_payment_off`: the store's account is not approved, or nothing
+         *     is due; the page keeps the manual flow. `amount_changed`: the amount
+         *     due is no longer the one shown ("O valor do pedido mudou. Confira e
+         *     tente de novo."). `conflict`: a retry while the first call is still
+         *     running. A closed problem (`StoreProblem`).
+         */
+        StorePaymentConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
+        /**
+         * @description `provider_unavailable`: Asaas did not answer, "Não foi possível abrir o
+         *     pagamento agora. Tente de novo em instantes." Wait `Retry-After`
+         *     seconds. A closed problem (`StoreProblem`).
+         */
+        StorePaymentUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StoreProblem"];
+            };
+        };
     };
     parameters: {
         /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
@@ -6816,6 +7609,8 @@ export interface components {
         PeriodTo: components["schemas"]["CivilDate"];
         /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
         TrackingToken: string;
+        /** @description A Cobrança of the order (ADR 0039). */
+        ChargeId: components["schemas"]["Uuid"];
         /** @description Only kits and items with this "Serve em" value (the page filter). */
         FitsFilter: components["schemas"]["Uuid"];
         PortalPhotoSlot: components["schemas"]["PortalPhotoSlot"];
@@ -11519,6 +12314,510 @@ export interface operations {
             409: components["responses"]["OrderConflict"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getPaymentAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    openPaymentAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenPaymentAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, awaiting its documents. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["PaymentInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["PaymentConflict"];
+            422: components["responses"]["PaymentRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    refreshPaymentAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The account as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setPaymentAnticipation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentAnticipationRequest"];
+            };
+        };
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setPaymentInstallmentCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentInstallmentCostRequest"];
+            };
+        };
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    acceptPaymentTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentTermsRequest"];
+            };
+        };
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listPaymentFees: {
+        parameters: {
+            query?: {
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthFeeList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listPaymentAttention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payments that need the store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAttentionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listOrderCharges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Cobranças. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderChargeList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    createOrderCharge: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateChargeRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cobrança. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCharge"];
+                };
+            };
+            400: components["responses"]["PaymentInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    cancelOrderCharge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A Cobrança of the order (ADR 0039). */
+                chargeId: components["parameters"]["ChargeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cobrança, cancelled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCharge"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    refundOrderCharge: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A Cobrança of the order (ADR 0039). */
+                chargeId: components["parameters"]["ChargeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundChargeRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cobrança. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCharge"];
+                };
+            };
+            400: components["responses"]["PaymentInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getStorePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
+                token: components["parameters"]["TrackingToken"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment block. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorePayment"];
+                };
+            };
+            404: components["responses"]["StoreNotFound"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    payStoreOrderWithPix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
+                token: components["parameters"]["TrackingToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorePayerRequest"];
+            };
+        };
+        responses: {
+            /** @description The Pix code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorePix"];
+                };
+            };
+            400: components["responses"]["ClientInvalid"];
+            404: components["responses"]["StoreNotFound"];
+            409: components["responses"]["StorePaymentConflict"];
+            429: components["responses"]["ClientRateLimited"];
+            503: components["responses"]["StorePaymentUnavailable"];
+            "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    payStoreOrderWithCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
+                token: components["parameters"]["TrackingToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send the client. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreCard"];
+                };
+            };
+            400: components["responses"]["ClientInvalid"];
+            404: components["responses"]["StoreNotFound"];
+            409: components["responses"]["StorePaymentConflict"];
+            429: components["responses"]["ClientRateLimited"];
+            503: components["responses"]["StorePaymentUnavailable"];
+            "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    checkStorePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's tracking token, from its `/p/{token}` link. A secret. A token of any shape that finds no order is `404 tracking_not_found`, never `400`. */
+                token: components["parameters"]["TrackingToken"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description What the check found. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorePaymentCheck"];
+                };
+            };
+            400: components["responses"]["ClientInvalid"];
+            404: components["responses"]["StoreNotFound"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
         };
     };
 }

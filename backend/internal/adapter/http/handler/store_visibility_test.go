@@ -29,6 +29,7 @@ var allowedClientNames = map[string]bool{"StoreWords.assembly": true, "Template.
 // client area answer, plus the account's own.
 var clientResponseTypes = []any{
 	dto.StorePage{}, dto.StoreCatalog{}, dto.StoreKit{}, dto.StoreQuote{}, dto.StorePlacedOrder{}, dto.StoreTracking{},
+	dto.StorePayment{}, dto.StorePix{}, dto.StoreCard{}, dto.StorePaymentCheck{},
 	dto.ClaimResult{}, dto.Page[dto.ClientOrderSummary]{}, dto.ClientOrder{}, dto.ClientProfile{}, dto.ClientSession{},
 }
 

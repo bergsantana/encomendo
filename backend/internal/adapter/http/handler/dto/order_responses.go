@@ -356,6 +356,7 @@ type Quote struct {
 	RefundDue        shared.Money         `json:"refundDue"`
 	DepositPercent   int                  `json:"depositPercent"`
 	DepositDue       shared.Money         `json:"depositDue"`
+	NoDepositDue     bool                 `json:"noDepositDue"`
 	AssemblyDays     int                  `json:"assemblyDays"`
 	SafetyMarginDays int                  `json:"safetyMarginDays"`
 	DeliveryDate     shared.CivilDate     `json:"deliveryDate"`
@@ -389,7 +390,7 @@ func NewQuote(v apporder.QuoteView, sees bool) Quote {
 	out := Quote{
 		Lines: make([]QuoteLine, 0, len(v.Lines)), Subtotal: v.Subtotal, Freight: v.Freight, Discount: v.Discount,
 		Total: v.Total, RefundDue: v.RefundDue, DepositPercent: v.DepositPercent, DepositDue: v.DepositDue,
-		AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays, DeliveryDate: v.DeliveryDate,
+		NoDepositDue: v.NoDepositDue, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays, DeliveryDate: v.DeliveryDate,
 		DaysAfterDeposit: v.DaysAfterDeposit, ArrivalLimit: v.ArrivalLimit,
 	}
 	if sees {

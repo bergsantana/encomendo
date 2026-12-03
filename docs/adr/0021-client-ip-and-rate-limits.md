@@ -78,6 +78,9 @@ Brazilian mobile carriers put many customers behind one address (CGNAT), so per-
 | `client-google-nonce` | IP | 60 | 10 minutes |
 | `client-google` | IP | 60 | 10 minutes |
 | `client-refresh` | IP | 300 | 10 minutes |
+| `store-payment` (a Pix code or a card payment) | IP | 20 | 10 minutes |
+| `store-payment-read` (the payment block, and "Verificar") | IP | 300 | 10 minutes |
+| `store-charge-check` (one read-back of one attempt at Asaas) | payment attempt | 10 | 1 minute |
 
 - Sign-up is limited per email as well as per IP, as ADR 0010 says; `openapi.yaml` gets that line in step 2.3.
 - A per-email login limit lets someone keep a known address out of login for as long as they keep sending about one attempt a minute, because the window slides. Only new logins are blocked: a signed-in user stays signed in, since refresh is not limited per email. That is accepted. The alternative, per-IP limits alone, lets a CGNAT pool try passwords freely.
@@ -92,6 +95,7 @@ Brazilian mobile carriers put many customers behind one address (CGNAT), so per-
   - `store-claim` is keyed on the client account, under a kind of its own (`client`), so a staff user's and a client account's counts never share a key.
   - The per-IP client rules run after `CrossOriginSelf`, for the reason the staff ones run after the cross-origin check. Client logout and `/api/v1/me` have no limit.
   - The store page rules are defined now and applied in step 7.13, which serves those routes.
+- *Amended in step 10.7 (ADR 0039):* the store page's online payment routes have their own rules, since a Pix or card payment makes calls to Asaas and the page polls the others. `store-charge-check` is counted by the charge use case through its limiter port, per attempt (kind `attempt`), and fails closed: a count that cannot be made reads as "asked too often", never as a read of Asaas.
 - `switchTenant` and logout have no limit. Switching rotates a refresh token the caller already holds, and logout must always work.
 
 ### Where limits run

@@ -244,6 +244,12 @@ func clientPhase(rec ClientOrderRecord, wf workflow.Workflow) (workflow.Phase, e
 // confirmed. A recorded sinal fixes the promise at once, while the team
 // moves the status on later, so the confirmation counts too.
 func awaitingSinal(rec ClientOrderRecord, p workflow.Phase) bool {
+	// An order with no sinal due (0%) awaits nothing: the page says "Pedido
+	// confirmado!" at once, although the system releases it a moment later
+	// (ADR 0039 section 9).
+	if rec.DepositPercent == 0 {
+		return false
+	}
 	return (p == workflow.PhaseDraft || p == workflow.PhaseAwaitingDeposit) && rec.DepositConfirmedCents == nil
 }
 

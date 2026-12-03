@@ -21,6 +21,10 @@ type Deps struct {
 	Confirmations Confirmations
 	Links         Links
 	Limiter       RecipientLimiter
+	// Payments says whether the store takes online payments, which hides
+	// its manual PIX key (ADR 0039). Nil, with ASAAS_ENABLED off, never
+	// hides it; it is the one dependency that may be nil.
+	Payments OnlinePayments
 	// BaseDomain is the domain the stores live under ("encomendo.com.br"),
 	// for the address in the head tags.
 	BaseDomain string

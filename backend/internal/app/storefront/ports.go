@@ -104,3 +104,12 @@ type RecipientLimiter interface {
 	// then sends nothing.
 	Allow(ctx context.Context, recipient string) (bool, error)
 }
+
+// OnlinePayments says whether the store of the store page's scope takes
+// online payments: its Asaas account is approved (ADR 0039 section 1).
+// adapter/inproc answers it from app/charge.
+type OnlinePayments interface {
+	// Approved reports whether the store's account is approved. A store with
+	// no account is not.
+	Approved(ctx context.Context) (bool, error)
+}

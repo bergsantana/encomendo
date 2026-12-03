@@ -38,10 +38,12 @@ type storeRoute struct {
 
 // storeRoutes are the /api/v1/store operations of the contract. The photo
 // and head routes read no bearer: a photo is public, and a bad token must
-// never turn the head fragment into an error.
-func storeRoutes(s *handler.Store) []storeRoute {
+// never turn the head fragment into an error. payments is nil unless
+// ASAAS_ENABLED is on, and its routes are then not registered (ADR 0039
+// section 12).
+func storeRoutes(s *handler.Store, payments *handler.StorePayments) []storeRoute {
 	const base = "/api/v1/store"
-	return []storeRoute{
+	routes := []storeRoute{
 		{pattern: "GET " + base + "/page", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Page},
 		{pattern: "GET " + base + "/catalog", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Catalog},
 		{pattern: "GET " + base + "/kits/{kitId}", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Kit},
@@ -54,6 +56,27 @@ func storeRoutes(s *handler.Store) []storeRoute {
 		},
 		{pattern: "GET " + base + "/photos/{photoId}", rule: ratelimit.StorePhotoByIP, handle: s.Photo},
 	}
+	if payments == nil {
+		return routes
+	}
+	return append(routes, storePaymentRoutes(payments)...)
+}
+
+// storePaymentRoutes are the online payment operations of the store page,
+// by tracking token (ADR 0039 section 2). Reading the block and checking a
+// payment already made work for a suspended store, like tracking; opening a
+// new Pix code or card payment does not. The three writes check their origin
+// like a client write, so another site cannot spend a visitor's budget or
+// open a payment for them. No route reads a bearer: paying needs no
+// account, and the store page never reads a staff token.
+func storePaymentRoutes(p *handler.StorePayments) []storeRoute {
+	const base = "/api/v1/store/track/{token}/payment"
+	return []storeRoute{
+		{pattern: "GET " + base, rule: ratelimit.StorePaymentReadByIP, suspended: true, handle: p.Get},
+		{pattern: "POST " + base + "/pix", rule: ratelimit.StorePaymentByIP, origin: true, handle: p.Pix},
+		{pattern: "POST " + base + "/card", rule: ratelimit.StorePaymentByIP, origin: true, handle: p.Card},
+		{pattern: "POST " + base + "/check", rule: ratelimit.StorePaymentReadByIP, suspended: true, origin: true, handle: p.Check},
+	}
 }
 
 // mountStore mounts the store page routes. The order in front of each one
@@ -61,8 +84,8 @@ func storeRoutes(s *handler.Store) []storeRoute {
 // spend a visitor's budget; the per-IP limit before anything is read; then
 // the Host's store, which sets the store page scope and must run before the
 // client bearer is read, which leaves that scope as it is (ADR 0033).
-func mountStore(routes *routeTable, s *handler.Store, opts RouterOptions) {
-	for _, rt := range storeRoutes(s) {
+func mountStore(routes *routeTable, s *handler.Store, payments *handler.StorePayments, opts RouterOptions) {
+	for _, rt := range storeRoutes(s, payments) {
 		var mws []middleware.Middleware
 		if rt.origin {
 			mws = append(mws, opts.ClientGuard)

@@ -212,7 +212,7 @@ func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.
 	if _, err := s.d.Provider.Anticipation(ctx, key); err == nil {
 		v.AnticipationAvailable = true
 	}
-	_, v.OwnRates = s.rates(ctx, tenant, key)
+	v.Rates, v.OwnRates = s.rates(ctx, tenant, key)
 	return v
 }
 
