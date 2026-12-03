@@ -62,8 +62,9 @@ type PaymentSeen struct {
 func (PaymentSeen) EventName() string { return "charge.payment_seen" }
 
 // KeyRejected is published when Asaas refused a store's key during a store
-// page call, which can't change the account itself; the worker marks it
-// (MarkKeyRejected).
+// page call, which can't change the account itself. The worker reads the
+// account back from Asaas (RefreshStore), which marks it only when Asaas
+// refuses the key again.
 type KeyRejected struct {
 	Account shared.PaymentAccountID `json:"account"`
 }

@@ -31,8 +31,6 @@ type ForSystem interface {
 	CancelOpenCharges(ctx context.Context, tenant shared.TenantID, order shared.OrderID) (int, error)
 	// RefreshStore reads the account's state and anticipation from Asaas.
 	RefreshStore(ctx context.Context, tenant shared.TenantID) error
-	// MarkKeyRejected marks an account whose key Asaas rejected.
-	MarkKeyRejected(ctx context.Context, tenant shared.TenantID) error
 	// Unsettled lists the provider payments of attempts still pending since
 	// before olderThan, for the read-back of lost webhooks.
 	Unsettled(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]string, error)

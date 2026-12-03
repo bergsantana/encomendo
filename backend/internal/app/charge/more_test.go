@@ -55,8 +55,8 @@ func TestRefresh_AnOutageIsTheOwnersPtBRMessage(t *testing.T) {
 	if v, _ := w.svc.Account(w.as(w.owner)); !v.Approved {
 		t.Error("an outage must not reject the account")
 	}
-	if err := w.svc.MarkKeyRejected(w.as(w.system), shared.TenantID{1}); err == nil {
-		t.Error("marked another store")
+	if err := w.svc.RefreshStore(w.as(w.system), shared.TenantID{1}); err == nil {
+		t.Error("refreshed another store")
 	}
 }
 
