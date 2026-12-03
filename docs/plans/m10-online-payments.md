@@ -1,6 +1,6 @@
 # Milestone 10 — Online payments with Asaas, and the optional sinal: build plan
 
-Status: **ready to build.** ADR 0039 was accepted on 2026-12-02 with two rounds of answers. Step 10.0 is done, except the sandbox checks: they wait for a sandbox key, and the build uses the fallbacks in ADR 0039 section 13. The session runbook below lets one session build the milestone without stopping to ask.
+Status: **built (steps 10.0–10.11) on feat/m10-online-payments; step 10.12 waits for the sandbox key.** ADR 0039 was accepted on 2026-12-02 with two rounds of answers. Step 10.0 is done, except the sandbox checks: they wait for a sandbox key, and the build uses the fallbacks in ADR 0039 section 13. The session runbook below lets one session build the milestone without stopping to ask.
 
 Milestone 10 is built **before** milestone 9 (shipping, ADR 0038). The sinal base stays the full total, and this milestone builds `adapter/secretbox`, which shipping reuses.
 

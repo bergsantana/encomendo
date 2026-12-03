@@ -29,8 +29,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 6 | Inventory and production | 7 | 9 | Almost done: built, served and merged (#99 to #111), checked on the real stack at desktop and phone size; the two boxes left wait for the Android shell walkthrough (`docs/plans/m6-inventory-production.md`, ADR 0032) |
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
 | 8 | Hardening | 7 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
-| 10 | Online payments | 0 | 12 | Ready to build: `docs/plans/m10-online-payments.md` (steps 10.0–10.12, ADR 0039 accepted); built before milestone 9, behind `ASAAS_ENABLED`; the sandbox step waits for the user's key |
-|   | **All milestones** | **115** | **145** | **about 79%** (79.3%) |
+| 10 | Online payments | 11 | 12 | Built and checked on the real stack against the fake Asaas at desktop and phone size (`docs/plans/m10-online-payments.md`, ADR 0039), behind `ASAAS_ENABLED`; only the sandbox step (10.12) remains, waiting for the user's Asaas sandbox key |
+|   | **All milestones** | **126** | **145** | **about 87%** (86.9%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -364,23 +364,23 @@ Plan: `docs/plans/m10-online-payments.md` (steps 10.0–10.12). Decisions: ADR 0
 
 ### Backend
 
-- [ ] Optional sinal: "Pedir sinal" (store) and "Pede sinal" (item), all or nothing, an order with no sinal released by the system at awaiting_deposit (step 10.2)
-- [ ] `charge` context: account, charge, Taxa do Encomendo, card cost; `order.Payment` linked to its charge, with a card cost part and no hand void (step 10.3)
-- [ ] Asaas adapter (hand-written, recorded contract tests) and `adapter/secretbox` for the account key (step 10.4)
-- [ ] Use cases: open and refresh the account, installment cost, anticipation, quote, pay sinal or order, staff charges, cancel, refund, monthly fees (step 10.5)
-- [ ] Webhook with an inbox, worker read-back and recording as the system, cancelling charges when the amount due changes, "A devolver" and "Contestada" (step 10.6)
-- [ ] Migration with RLS for `payment_accounts`, `charges`, `charge_events`, the new columns and the webhook lookup function (step 10.1)
-- [ ] Endpoints and `openapi.yaml`; store page answers carry no fee, account data or CPF (step 10.7)
+- [x] Optional sinal: "Pedir sinal" (store) and "Pede sinal" (item), all or nothing, an order with no sinal released by the system at awaiting_deposit (step 10.2)
+- [x] `charge` context: account, charge, Taxa do Encomendo, card cost; `order.Payment` linked to its charge, with a card cost part and no hand void (step 10.3)
+- [x] Asaas adapter (hand-written, recorded contract tests) and `adapter/secretbox` for the account key (step 10.4)
+- [x] Use cases: open and refresh the account, installment cost, anticipation, quote, pay sinal or order, staff charges, cancel, refund, monthly fees (step 10.5)
+- [x] Webhook with an inbox, worker read-back and recording as the system, cancelling charges when the amount due changes, "A devolver" and "Contestada" (step 10.6)
+- [x] Migration with RLS for `payment_accounts`, `charges`, `charge_events`, the new columns and the webhook lookup function (step 10.1)
+- [x] Endpoints and `openapi.yaml`; store page answers carry no fee, account data or CPF (step 10.7)
 
 ### Web: admin and store app, desktop and phone
 
-- [ ] Configurações › Pagamento, "Pedir sinal", "Pede sinal" in Catálogo, Cobranças on the order, Hoje's needs (step 10.8)
-- [ ] Store page: "Pagar com Pix", "Pagar com cartão", "Pagar o pedido agora", "Sem sinal", installments in the price display, tracking and Minhas encomendas (step 10.9)
-- [ ] Audit lines, reports with the card cost apart, the owner's Taxa do Encomendo report (step 10.10)
+- [x] Configurações › Pagamento, "Pedir sinal", "Pede sinal" in Catálogo, Cobranças on the order, Hoje's needs (step 10.8)
+- [x] Store page: "Pagar com Pix", "Pagar com cartão", "Pagar o pedido agora", "Sem sinal", installments in the price display, tracking and Minhas encomendas (step 10.9)
+- [x] Audit lines, reports with the card cost apart, the owner's Taxa do Encomendo report (step 10.10)
 
 ### Tests and delivery
 
-- [ ] The whole flow on the real stack against the dev fake Asaas at desktop and phone size: account, Pix, card 1x and 12x under both installment settings, partial and full refunds, an order changed after a charge, an order with no sinal, the switch off (step 10.11)
+- [x] The whole flow on the real stack against the dev fake Asaas at desktop and phone size (`web/e2e/payments.spec.ts`, `phone-payments.spec.ts`): account, Pix, card in 3x with the client paying, the store-pays price line, a staff Cobrança, partial and full refunds, an order changed after a charge and a late payment "A devolver", orders with no sinal; the switch off is covered by the router tests (step 10.11)
 - [ ] The sandbox checks and the same flow against the Asaas sandbox, with the user's key (step 10.12)
 
 ---
