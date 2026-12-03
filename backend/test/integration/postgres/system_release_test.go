@@ -128,6 +128,12 @@ func TestOrders_SystemRecordsAnOnlineSinal(t *testing.T) {
 func TestOrders_SystemReleasesAStoreOrder(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
+	// The suite's items are not in the catalog, so they count as asking
+	// (0029's deposit check): the store asks for no sinal instead.
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenant_settings SET asks_deposit = false WHERE tenant_id = $1`,
+		w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
 	placed, _ := w.placeWith(t, func(s *order.NewSpec) { s.Terms.DepositPercent = 0 })
 	if !placed.AwaitsSystemRelease() {
 		t.Fatal("a store page order at 0% does not wait for the system's release")

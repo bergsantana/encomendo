@@ -126,7 +126,10 @@ type ForPurchasing interface {
 // TxManager.WithinTx (else appshared.ErrNoTransaction), in the scope of
 // tenant: a tenant other than the scope's is refused, as RLS would. Every
 // stock table is staff only, so a scope without a staff user sees nothing
-// and writes nothing.
+// and writes nothing, but for the store's own system scope (0029, ADR
+// 0039): the worker holds a released order's stock, so StockItemOf, Levels,
+// LockLevels, the active reservations and InsertReservation and
+// UpdateReservation answer it too; everything else refuses it.
 //
 // Quantities are never stored: a level is the sum of a stock item's
 // movements and of its active reservations. A stock item's version rises

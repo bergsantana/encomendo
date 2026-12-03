@@ -98,6 +98,16 @@ func (r *Repository) WhileLockWaits(fn func(ctx context.Context)) {
 
 // enter checks the call and returns with r.mu held on success.
 func (r *Repository) enter(ctx context.Context, tenant shared.TenantID) error {
+	return r.enterAs(ctx, tenant, false)
+}
+
+// enterHold is enter for the hold path's reads and reservation writes,
+// which the store's own system scope may make too (0029, ADR 0039).
+func (r *Repository) enterHold(ctx context.Context, tenant shared.TenantID) error {
+	return r.enterAs(ctx, tenant, true)
+}
+
+func (r *Repository) enterAs(ctx context.Context, tenant shared.TenantID, system bool) error {
 	if !sharedfake.InTx(ctx) {
 		return appshared.ErrNoTransaction
 	}
@@ -106,7 +116,8 @@ func (r *Repository) enter(ctx context.Context, tenant shared.TenantID) error {
 		r.mu.Unlock()
 		return r.fail
 	}
-	if appshared.ScopeFrom(ctx).TenantID != tenant || appshared.ScopeFrom(ctx).UserID.IsZero() {
+	scope := appshared.ScopeFrom(ctx)
+	if scope.TenantID != tenant || (scope.UserID.IsZero() && (!system || !scope.System)) {
 		r.mu.Unlock()
 		return errors.New("fake: new row violates row-level security policy")
 	}
@@ -147,7 +158,7 @@ func (r *Repository) StockItem(ctx context.Context, tenant shared.TenantID, id s
 
 // StockItemOf implements appinventory.Repository.
 func (r *Repository) StockItemOf(ctx context.Context, tenant shared.TenantID, item shared.ItemID, key inventory.ChoiceKey) (*inventory.StockItem, error) {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterHold(ctx, tenant); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -329,7 +340,7 @@ func (r *Repository) HideFromStore(item shared.ItemID) {
 
 // Levels implements appinventory.Repository.
 func (r *Repository) Levels(ctx context.Context, tenant shared.TenantID, ids []shared.StockItemID) (map[shared.StockItemID]inventory.Level, error) {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterHold(ctx, tenant); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -346,7 +357,7 @@ func (r *Repository) LockLevels(ctx context.Context, tenant shared.TenantID, ids
 	if wait != nil {
 		wait(ctx)
 	}
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterHold(ctx, tenant); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -508,7 +519,7 @@ func (r *Repository) reservationsWhere(tenant shared.TenantID, keep func(invento
 
 // ActiveReservationsOfOrder implements appinventory.Repository.
 func (r *Repository) ActiveReservationsOfOrder(ctx context.Context, tenant shared.TenantID, order shared.OrderID) ([]*inventory.Reservation, error) {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterHold(ctx, tenant); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -517,7 +528,7 @@ func (r *Repository) ActiveReservationsOfOrder(ctx context.Context, tenant share
 
 // ActiveReservationsOfItems implements appinventory.Repository.
 func (r *Repository) ActiveReservationsOfItems(ctx context.Context, tenant shared.TenantID, items []shared.OrderItemID) ([]*inventory.Reservation, error) {
-	if err := r.enter(ctx, tenant); err != nil {
+	if err := r.enterHold(ctx, tenant); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
@@ -527,7 +538,7 @@ func (r *Repository) ActiveReservationsOfItems(ctx context.Context, tenant share
 // InsertReservation implements appinventory.Repository.
 func (r *Repository) InsertReservation(ctx context.Context, res *inventory.Reservation) error {
 	rec := res.Record()
-	if err := r.enter(ctx, rec.Tenant); err != nil {
+	if err := r.enterHold(ctx, rec.Tenant); err != nil {
 		return err
 	}
 	defer r.mu.Unlock()
@@ -552,7 +563,7 @@ func (r *Repository) InsertReservation(ctx context.Context, res *inventory.Reser
 // UpdateReservation implements appinventory.Repository.
 func (r *Repository) UpdateReservation(ctx context.Context, res *inventory.Reservation) error {
 	rec := res.Record()
-	if err := r.enter(ctx, rec.Tenant); err != nil {
+	if err := r.enterHold(ctx, rec.Tenant); err != nil {
 		return err
 	}
 	defer r.mu.Unlock()

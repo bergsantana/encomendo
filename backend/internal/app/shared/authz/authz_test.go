@@ -303,6 +303,45 @@ func TestStaffUseCases_RefuseTheSystemPrincipal(t *testing.T) {
 	}
 }
 
+// TestGrantSystem: Require lets the system principal through for exactly
+// the permissions GrantSystem granted, in its own store's system scope, and
+// only there (ADR 0039, decided during the build).
+func TestGrantSystem(t *testing.T) {
+	t.Parallel()
+	ctx, err := GrantSystem(WithPrincipal(context.Background(), system(t, tenant)), identity.PermOrderWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Require(ctx, identity.PermOrderWrite); err != nil || got.TenantID() != tenant || got.Audience() != shared.AudienceSystem {
+		t.Errorf("a granted permission: %+v, %v; want the system principal", got, err)
+	}
+	if _, err := Require(ctx, identity.PermOrderOverride); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a permission not granted: %v, want forbidden", err)
+	}
+	other := shared.TenantID(shared.NewV7(9, [10]byte{9}))
+	moved := appshared.WithScope(ctx, appshared.Scope{TenantID: other, System: true})
+	if _, err := Require(moved, identity.PermOrderWrite); !errors.Is(err, ErrScopeMismatch) {
+		t.Errorf("the grant in another store's scope: %v, want ErrScopeMismatch", err)
+	}
+	// The grant is the system's: a staff caller keeps its own role's rights,
+	// and another store's system principal finds no grant for its store.
+	staffCtx := WithPrincipal(ctx, staff(t, shared.RoleViewer))
+	if _, err := Require(staffCtx, identity.PermOrderWrite); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a Visualizador under the grant: %v, want forbidden", err)
+	}
+	otherSystem := WithPrincipal(ctx, system(t, other))
+	if _, err := Require(otherSystem, identity.PermOrderWrite); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("another store's system principal under the grant: %v, want forbidden", err)
+	}
+	for name, c := range map[string]context.Context{
+		"no caller": context.Background(), "a staff caller": WithPrincipal(context.Background(), staff(t, shared.RoleOwner)),
+	} {
+		if _, err := GrantSystem(c, identity.PermOrderWrite); err == nil {
+			t.Errorf("GrantSystem for %s: no error, want RequireSystem's", name)
+		}
+	}
+}
+
 // storePage is the scope the store page middleware sets (ADR 0033).
 func storePage() context.Context {
 	return appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true})
