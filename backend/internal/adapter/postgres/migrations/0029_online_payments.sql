@@ -551,16 +551,6 @@ CREATE POLICY store_fn_read ON charge_attempts FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
 CREATE POLICY store_fn_insert ON charge_attempts FOR INSERT TO encomendo_store_fn
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_store());
--- client_orders says whether the order's store takes online payment, so
--- Minhas encomendas can drop the manual PIX key. The view is the store
--- functions' owner's, so it reads payment_accounts under its own policy, as
--- 0022 does for tenant_settings: only the account of a store where this
--- client account has an order, and only its state, never a key.
-CREATE POLICY store_fn_client_read ON payment_accounts FOR SELECT TO encomendo_store_fn
-    USING (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL AND EXISTS (
-        SELECT 1 FROM orders o WHERE o.tenant_id = payment_accounts.tenant_id
-          AND o.client_account_id = current_client_account_id()));
-
 -- What encomendo_webhook_fn, the webhook functions' own NOLOGIN role, reads
 -- and writes: an account's reference and token hash, and the inbox, in an
 -- empty scope only, as store_tenant reads tenants (0021). It never sees an
@@ -575,6 +565,20 @@ GRANT INSERT (tenant_id, id, provider_event_id, event_type, body) ON charge_even
 CREATE POLICY webhook_fn_read ON payment_accounts FOR SELECT TO encomendo_webhook_fn
     USING (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
         AND NOT current_is_store() AND NOT current_is_system());
+-- What encomendo_online_fn, the NOLOGIN role of store_takes_online, reads:
+-- an account's state, nothing else, and only in a client account's scope (the
+-- orders of Minhas encomendas) or the store page's own store. It never sees
+-- a key, a reference or a token hash, and no function but that one runs as
+-- it. Created outside migrations, as the other two (deploy/postgres/init.sql;
+-- deploy/README.md for an existing database).
+GRANT USAGE ON SCHEMA public TO encomendo_online_fn;
+GRANT EXECUTE ON FUNCTION current_tenant_id(), current_user_id(), current_client_account_id(), current_is_system(),
+    current_is_store() TO encomendo_online_fn;
+GRANT SELECT (tenant_id, state) ON payment_accounts TO encomendo_online_fn;
+CREATE POLICY online_fn_read ON payment_accounts FOR SELECT TO encomendo_online_fn
+    USING ((current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL)
+        OR (current_is_store() AND tenant_id = current_tenant_id()));
+
 CREATE POLICY webhook_fn_insert ON charge_events FOR INSERT TO encomendo_webhook_fn
     WITH CHECK (current_tenant_id() IS NULL AND current_user_id() IS NULL AND current_client_account_id() IS NULL
         AND NOT current_is_store() AND NOT current_is_system());
@@ -912,6 +916,20 @@ CREATE CONSTRAINT TRIGGER order_items_store_deposit AFTER INSERT ON order_items
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
     EXECUTE FUNCTION store_order_deposit_check();
 
+-- store_takes_online says whether a store has an approved Asaas account: the
+-- one fact about the account that Minhas encomendas (and the store page) may
+-- read. It is public, since the store page shows the Asaas Pix or not, so it
+-- takes any tenant; what it reads is the state column alone, through its own
+-- role, so no policy opens the account's row to encomendo_store_fn.
+-- +goose StatementBegin
+CREATE FUNCTION store_takes_online(p_tenant uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+    SELECT EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = p_tenant AND a.state = 'approved')
+$$;
+-- +goose StatementEnd
+
 -- Grants first: once encomendo_store_fn and encomendo_webhook_fn own them,
 -- encomendo_owner, which inherits neither, can no longer grant on them
 -- (0021). The two helpers and the trigger function are run only by their
@@ -920,8 +938,11 @@ REVOKE ALL ON FUNCTION asaas_webhook_account(text), asaas_webhook_event(text, te
     order_amount_open(uuid, uuid), store_order_payable(text), store_payment_settings(), store_payment_key(text),
     store_order_charges(text), store_open_charge(text, uuid, text, bigint),
     store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text, text, text),
-    store_order_deposit_check()
+    store_order_deposit_check(), store_takes_online(uuid)
     FROM PUBLIC;
+-- A view's function is checked against whoever reads the view, so the API's
+-- role holds it too; it answers only in a client's or the store page's scope.
+GRANT EXECUTE ON FUNCTION store_takes_online(uuid) TO encomendo_store_fn, encomendo_app;
 GRANT EXECUTE ON FUNCTION asaas_webhook_account(text), asaas_webhook_event(text, text, text, text, jsonb),
     store_payment_settings(), store_payment_key(text), store_order_charges(text),
     store_open_charge(text, uuid, text, bigint),
@@ -935,6 +956,9 @@ GRANT CREATE ON SCHEMA public TO encomendo_webhook_fn;
 ALTER FUNCTION asaas_webhook_account(text) OWNER TO encomendo_webhook_fn;
 ALTER FUNCTION asaas_webhook_event(text, text, text, text, jsonb) OWNER TO encomendo_webhook_fn;
 REVOKE CREATE ON SCHEMA public FROM encomendo_webhook_fn;
+GRANT CREATE ON SCHEMA public TO encomendo_online_fn;
+ALTER FUNCTION store_takes_online(uuid) OWNER TO encomendo_online_fn;
+REVOKE CREATE ON SCHEMA public FROM encomendo_online_fn;
 GRANT CREATE ON SCHEMA public TO encomendo_store_fn;
 ALTER FUNCTION order_amount_open(uuid, uuid) OWNER TO encomendo_store_fn;
 ALTER FUNCTION store_order_payable(text) OWNER TO encomendo_store_fn;
@@ -968,8 +992,7 @@ SELECT o.id, o.tenant_id, o.number, o.origin, o.workflow_id, o.workflow_version,
        s.info ->> 'pickupAddress' AS store_pickup_address,
        s.pix_kind AS store_pix_kind, s.pix_value AS store_pix_value, s.pix_receiver AS store_pix_receiver,
        ts.whatsapp_phone AS store_whatsapp_phone,
-       EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = o.tenant_id AND a.state = 'approved')
-           AS store_pays_online
+       store_takes_online(o.tenant_id) AS store_pays_online
 FROM orders o
 JOIN tenants t ON t.id = o.tenant_id
 LEFT JOIN storefronts s ON s.tenant_id = o.tenant_id
@@ -1062,6 +1085,9 @@ DROP FUNCTION store_order_payable(text);
 DROP FUNCTION order_amount_open(uuid, uuid);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
+SET LOCAL ROLE encomendo_online_fn;
+DROP FUNCTION store_takes_online(uuid);
+RESET ROLE;
 SET LOCAL ROLE encomendo_webhook_fn;
 DROP FUNCTION asaas_webhook_event(text, text, text, text, jsonb);
 DROP FUNCTION asaas_webhook_account(text);
@@ -1071,6 +1097,9 @@ REVOKE SELECT (asks_deposit) ON items FROM encomendo_store_fn;
 REVOKE EXECUTE ON FUNCTION current_tenant_id(), current_user_id(), current_client_account_id(), current_is_system(),
     current_is_store() FROM encomendo_webhook_fn;
 REVOKE USAGE ON SCHEMA public FROM encomendo_webhook_fn;
+REVOKE EXECUTE ON FUNCTION current_tenant_id(), current_user_id(), current_client_account_id(), current_is_system(),
+    current_is_store() FROM encomendo_online_fn;
+REVOKE USAGE ON SCHEMA public FROM encomendo_online_fn;
 
 ALTER TABLE order_status_history NO FORCE ROW LEVEL SECURITY;
 DELETE FROM order_status_history WHERE kind IN ('released_no_deposit', 'payment_refunded');

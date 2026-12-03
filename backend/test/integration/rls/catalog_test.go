@@ -72,7 +72,7 @@ var extraPolicies = []string{"memberships.own_memberships", "tenants.member_stor
 // encomendo_store_fn, the identity tables' "everyone", and the per-command
 // policies of the split tables.
 const notM7Store = ` AND permissive = 'PERMISSIVE' AND roles <> '{encomendo_store_fn}'
-	AND roles <> '{encomendo_webhook_fn}' AND policyname <> 'everyone'
+	AND roles <> '{encomendo_webhook_fn}' AND roles <> '{encomendo_online_fn}' AND policyname <> 'everyone'
 	AND tablename NOT IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts')`
 
 // TestPolicies_OnlyTheListedExtrasWidenReads: tenant_isolation checks writes

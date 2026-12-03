@@ -63,10 +63,12 @@ docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exe
   psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
 CREATE ROLE encomendo_webhook_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT encomendo_webhook_fn TO encomendo_owner WITH INHERIT FALSE;
+CREATE ROLE encomendo_online_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_online_fn TO encomendo_owner WITH INHERIT FALSE;
 SQL
 ```
 
-It has no password. If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
+`encomendo_online_fn` is the same kind of role: it owns `store_takes_online`, which tells Minhas encomendas whether a store has an approved account, and reads only an account's `state` (no key, reference or token hash), so no policy opens an account row to the store page functions' role. Neither has a password. If `CREATE ROLE` says a role already exists, run only its `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
 
 ### Store pages
 

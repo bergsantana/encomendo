@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -861,6 +862,101 @@ func TestClientOrders_StorePaysOnlineIsTheOnlyThingTheyLearnOfTheAccount(t *test
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// TestPaymentAccounts_NoPolicyOpensTheKeyToTheStoreFunctionsInAClientScope:
+// the flag Minhas encomendas reads comes through encomendo_online_fn, which
+// sees an account's state and nothing else. encomendo_store_fn, which holds
+// the key's column grant for the store page functions, reads no row of
+// payment_accounts in a client account's scope, and encomendo_online_fn
+// cannot read the key, the reference or the token hash at all.
+func TestPaymentAccounts_NoPolicyOpensTheKeyToTheStoreFunctionsInAClientScope(t *testing.T) {
+	t.Parallel()
+	c := seedClients(t)
+	newAsaasAccount(t, c.w.a, "approved")
+	db := env.Seeder(t).DB()
+	run := func(role, query string) (int, error) {
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }() // read-only
+		if _, err := tx.ExecContext(t.Context(), setScopeSQL, "", "", c.first.String(), "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(t.Context(), `SET LOCAL ROLE `+role); err != nil {
+			t.Fatal(err)
+		}
+		return count(t.Context(), tx, query)
+	}
+	if n, err := run("encomendo_store_fn", `SELECT count(*) FROM payment_accounts`); err != nil || n != 0 {
+		t.Errorf("encomendo_store_fn in a client scope reads %d accounts (err %v), want 0", n, err)
+	}
+	if n, err := run("encomendo_online_fn", `SELECT count(*) FROM payment_accounts WHERE state = 'approved' AND tenant_id = '`+c.w.a.String()+`'`); err != nil || n != 1 {
+		t.Errorf("encomendo_online_fn reads %d of store A's approved account (err %v), want 1", n, err)
+	}
+	for _, column := range []string{"api_key_ciphertext", "account_ref", "webhook_token_hash", "installment_cost"} {
+		if _, err := run("encomendo_online_fn", `SELECT count(`+column+`) FROM payment_accounts`); !refused(err) {
+			t.Errorf("encomendo_online_fn reads %s: err = %v, want a refusal", column, err)
+		}
+	}
+	// A tenant with no user, client or store page (an invitation's scope):
+	// nothing. The staff scope's own read of the table is the table's, not
+	// this role's.
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }() // read-only
+	if _, err := tx.ExecContext(t.Context(), setScopeSQL, c.w.a.String(), "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), `SET LOCAL ROLE encomendo_online_fn`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := count(t.Context(), tx, `SELECT count(*) FROM payment_accounts`); err != nil || n != 0 {
+		t.Errorf("encomendo_online_fn in a tenant-only scope reads %d accounts (err %v), want 0", n, err)
+	}
+}
+
+// TestOnlineFnRole: encomendo_online_fn logs in as nobody, bypasses nothing,
+// inherits nothing, is held by encomendo_owner without its grants, owns
+// store_takes_online alone, and reads an account's tenant and state only,
+// through one policy.
+func TestOnlineFnRole(t *testing.T) {
+	t.Parallel()
+	db := env.Seeder(t).DB()
+	var login, super, bypass, inherit, ownerInherits bool
+	if err := db.QueryRowContext(t.Context(), `SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolinherit,
+		m.inherit_option FROM pg_roles r
+		JOIN pg_auth_members m ON m.roleid = r.oid AND m.member = 'encomendo_owner'::regrole
+		WHERE r.rolname = 'encomendo_online_fn'`).Scan(&login, &super, &bypass, &inherit, &ownerInherits); err != nil {
+		t.Fatal(err)
+	}
+	if login || super || bypass || inherit || ownerInherits {
+		t.Errorf("encomendo_online_fn login %v super %v bypassrls %v inherit %v, owner inherits it %v; want all false",
+			login, super, bypass, inherit, ownerInherits)
+	}
+	for name, c := range map[string]struct {
+		query string
+		want  []string
+	}{
+		"owned": {`SELECT p.proname || ' ' || p.prosecdef FROM pg_proc p WHERE p.proowner = 'encomendo_online_fn'::regrole
+			UNION ALL SELECT c.relname FROM pg_class c WHERE c.relowner = 'encomendo_online_fn'::regrole`,
+			[]string{"store_takes_online true"}},
+		"table grants": {`SELECT table_name || ' ' || privilege_type FROM information_schema.role_table_grants
+			WHERE grantee = 'encomendo_online_fn'`, nil},
+		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
+			WHERE grantee = 'encomendo_online_fn'`, []string{"payment_accounts.state SELECT", "payment_accounts.tenant_id SELECT"}},
+		"policies": {`SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
+			WHERE 'encomendo_online_fn' = ANY(roles)`, []string{"payment_accounts.online_fn_read SELECT"}},
+		"store_fn's policies on accounts": {`SELECT policyname FROM pg_policies WHERE tablename = 'payment_accounts'
+			AND 'encomendo_store_fn' = ANY(roles)`, []string{"store_fn_read"}},
+	} {
+		if got := tableNames(t, db, c.query); !slices.Equal(got, c.want) {
+			t.Errorf("%s = %v, want %v", name, got, c.want)
 		}
 	}
 }

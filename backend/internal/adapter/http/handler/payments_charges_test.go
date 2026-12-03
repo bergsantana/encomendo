@@ -1,12 +1,17 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -385,5 +390,46 @@ func TestPayments_SendChargeLink(t *testing.T) {
 	}
 	if len(f.links.asks) != 1 {
 		t.Errorf("a refused Cobrança still made a message: %+v", f.links.asks)
+	}
+}
+
+// statusDown is the charge use cases with a status that cannot be read.
+type statusDown struct{ appcharge.UseCases }
+
+func (statusDown) Status(context.Context) (appcharge.StatusView, error) {
+	return appcharge.StatusView{}, shared.ErrUnavailable
+}
+
+// A status that cannot be read does not fail the list: the Cobranças are
+// answered with approved false and the minimum, and the failure is logged.
+func TestPayments_ListChargesSurvivesAnUnreadableStatus(t *testing.T) {
+	t.Parallel()
+	f := newPayFixture(t)
+	f.approvedStore()
+	o := f.order(100_000, 40_000)
+	f.asOwner("POST", o.chargesPath(), `{"kind":"deposit"}`, keyHeader, "k-1")
+
+	var logs strings.Builder
+	h, err := handler.NewPayments(handler.PaymentsDeps{
+		UseCases: statusDown{f.svc}, Links: f.links, Log: slog.New(slog.NewJSONHandler(&logs, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", o.chargesPath(), nil)
+	r.SetPathValue("orderId", o.ID.String())
+	r = r.WithContext(authz.WithPrincipal(r.Context(), staffIn(t, shared.RoleOwner)))
+	rec := httptest.NewRecorder()
+	h.ListCharges(rec, r)
+	checkContract(t, r, rec)
+
+	got := body(t, rec)
+	minimum, _ := got["minimum"].(map[string]any)
+	items, _ := got["items"].([]any)
+	if rec.Code != 200 || got["approved"] != false || minimum["cents"] != float64(500) || len(items) != 1 {
+		t.Fatalf("answer = %d %s, want the list with approved false and the minimum", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(logs.String(), "online payment status unreadable") {
+		t.Errorf("the failure was not logged: %q", logs.String())
 	}
 }

@@ -154,8 +154,21 @@ func (h *Payments) ListCharges(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, r, h.log, err)
 		return
 	}
+	reply(w, r, h.log, http.StatusOK, nil, func() any { return dto.NewOrderChargeList(v, h.status(r)) })
+}
+
+// status is the store's online payment status for the order screen. One
+// that cannot be read is logged and answered as not approved, with the
+// minimum: the list of Cobranças is still the answer, and the screen then
+// offers no new one (the same choice as Portal.approved).
+func (h *Payments) status(r *http.Request) appcharge.StatusView {
 	st, err := h.uc.Status(r.Context())
-	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewOrderChargeList(v, st) })
+	if err == nil {
+		return st
+	}
+	h.log.WarnContext(r.Context(), "online payment status unreadable", "error", err.Error())
+	minimum, _ := shared.NewMoney(charge.MinOnlineCents, appcharge.Currency)
+	return appcharge.StatusView{Minimum: minimum}
 }
 
 // CreateCharge is POST /api/v1/admin/orders/{orderId}/charges ("Criar
