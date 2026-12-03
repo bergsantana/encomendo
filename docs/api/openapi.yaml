@@ -10184,6 +10184,18 @@ components:
           description: A `PaymentKind` or a `PaymentMethod`.
         total:
           $ref: "#/components/schemas/Money"
+    MoneyByMethod:
+      type: object
+      required: [key, online, total]
+      properties:
+        key:
+          type: string
+          description: A `PaymentMethod`.
+        online:
+          type: boolean
+          description: True for payments made through the store's Asaas account ("Pix (Asaas)", "Cartão (Asaas)").
+        total:
+          $ref: "#/components/schemas/Money"
     FinanceSummary:
       type: object
       required: [from, to, received, toReceive, toRefund, margins, marginsTotal, truncated]
@@ -10211,8 +10223,11 @@ components:
           $ref: "#/components/schemas/CivilDate"
         received:
           type: object
-          required: [total, byKind, byMethod]
-          description: Payments recorded in the period, voids excluded.
+          required: [total, byKind, byMethod, cardSurcharge]
+          description: |
+            Payments recorded in the period, voids excluded. A payment counts what it counts
+            towards its order: its amount less what was refunded (ADR 0039). Payments made
+            through the store's Asaas account are listed apart in `byMethod` (`online`).
           properties:
             total:
               $ref: "#/components/schemas/Money"
@@ -10222,8 +10237,12 @@ components:
                 $ref: "#/components/schemas/MoneyByKey"
             byMethod:
               type: array
+              description: By method, the hand-recorded forms first, then the online ones ("Pix (Asaas)", "Cartão (Asaas)").
               items:
-                $ref: "#/components/schemas/MoneyByKey"
+                $ref: "#/components/schemas/MoneyByMethod"
+            cardSurcharge:
+              $ref: "#/components/schemas/Money"
+              description: '"Acréscimo do cartão": what clients paid on top for the card installments. It is in no total above and is not revenue towards any order.'
         toReceive:
           type: object
           required: [total, orders, list]

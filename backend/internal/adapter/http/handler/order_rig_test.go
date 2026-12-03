@@ -308,7 +308,7 @@ func (u *orderCases) Finance(_ context.Context, from, to shared.CivilDate) (appo
 	cost := ctMoney(80000)
 	return apporder.FinanceView{
 		From: from, To: to,
-		Received:  apporder.ReceivedView{Total: ctMoney(63500), ByKind: []apporder.MoneyByKey{{Key: "deposit", Total: ctMoney(63500)}}, ByMethod: []apporder.MoneyByKey{{Key: "pix", Total: ctMoney(63500)}}},
+		Received:  apporder.ReceivedView{Total: ctMoney(63500), ByKind: []apporder.MoneyByKey{{Key: "deposit", Total: ctMoney(63500)}}, ByMethod: []apporder.MoneyByMethod{{Key: "pix", Total: ctMoney(60000)}, {Key: "pix", Online: true, Total: ctMoney(3500)}}, CardSurcharge: ctMoney(250)},
 		ToReceive: apporder.ToReceiveView{Total: ctMoney(63500), Orders: []apporder.SummaryView{orSummary()}},
 		ToRefund:  []apporder.RefundView{{Order: orSummary(), Amount: ctMoney(5000)}},
 		Margins: []apporder.MarginRow{

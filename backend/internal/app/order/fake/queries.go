@@ -247,6 +247,7 @@ func (r *Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to 
 			}
 			out = append(out, apporder.PaymentRow{
 				Order: rec.ID, Kind: p.Kind, Method: p.Method, Amount: p.Amount, At: p.At, Voided: !p.VoidedAt.IsZero(),
+				Online: !p.Attempt.IsZero(), Refunded: p.Refunded, CardCost: p.CardCost,
 			})
 		}
 	}

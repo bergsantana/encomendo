@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
@@ -243,5 +244,43 @@ func TestSystem_ReleasesAStorePageOrderWithNoSinal(t *testing.T) {
 	want := []string{"order.released_no_deposit", "order.advanced"}
 	if names := outboxOf(t, w, placed.ID()); !slices.Equal(names, want) {
 		t.Errorf("outbox = %v, want %v", names, want)
+	}
+}
+
+// TestOrdersPayments_FinanceReadsWhatOnlinePaymentsCount: the Financeiro
+// read gives an online payment's attempt flag, what was refunded of it and
+// its card cost, and a payment by hand has none of the three.
+func TestOrdersPayments_FinanceReadsWhatOnlinePaymentsCount(t *testing.T) {
+	t.Parallel()
+	w := newStoreWorld(t)
+	placed := placeCatalogOrder(t, w, true)
+	y, ctx := systemOrders(t, w), systemContext(t, w.tenant)
+	due, err := y.DueFor(ctx, w.tenant, placed.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	charge, attempt := seedChargeAttempt(t, w.seed.DB(), w.tenant, placed.ID(), "card", 3)
+	got, err := y.RecordOnlinePayment(ctx, apporder.OnlinePaymentInput{
+		Tenant: w.tenant, Order: placed.ID(), Kind: order.PaymentDeposit, Amount: due.DepositOwed, CardCost: testkit.BRL(t, 1_250),
+		Method: order.MethodCreditCard, Installments: 3, Charge: charge, Attempt: attempt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := y.RefundOnlinePayment(ctx, apporder.OnlineRefundInput{Tenant: w.tenant, Order: placed.ID(), Payment: got.Payment, Amount: testkit.BRL(t, 1_000)}); err != nil {
+		t.Fatal(err)
+	}
+	var rows []apporder.PaymentRow
+	w.in(t, w.staff(), func(ctx context.Context) error {
+		var err error
+		rows, err = w.orders.Payments(ctx, w.tenant, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+		return err
+	})
+	if len(rows) != 1 {
+		t.Fatalf("payments = %+v, want the one online payment", rows)
+	}
+	r := rows[0]
+	if !r.Online || r.Voided || r.Amount != due.DepositOwed || r.Refunded.Cents() != 1_000 || r.CardCost.Cents() != 1_250 || r.Method != order.MethodCreditCard {
+		t.Errorf("row = %+v, want online, not voided, refunded R$ 10,00, card cost R$ 12,50", r)
 	}
 }
