@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,6 +210,7 @@ func (s *session) newStore(t *testing.T, name string) string {
 func (s *session) switchTo(t *testing.T, store string) {
 	t.Helper()
 	s.take(must(t, call(t, "POST", "/auth/switch-tenant", map[string]any{"tenantId": store, "refreshToken": s.refresh}, ""), 200, "switch"))
+	s.store = store
 }
 
 var linkToken = regexp.MustCompile(`/convite#token=([A-Za-z0-9_-]+)`)
@@ -216,10 +219,21 @@ var linkToken = regexp.MustCompile(`/convite#token=([A-Za-z0-9_-]+)`)
 // returns the token in its link.
 func invitationLink(t *testing.T, to string) string {
 	t.Helper()
+	return waitForMatch(t, to, linkToken, "invitation email")
+}
+
+// waitForMatch polls Mailpit for up to 15 seconds until an email to the
+// address holds a match of re, and returns the match's first group. It is
+// the one way the suite reads codes and links out of mail. A match listed
+// in skip is an earlier code the caller already used.
+func waitForMatch(t *testing.T, to string, re *regexp.Regexp, what string, skip ...string) string {
+	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		if token := findInvitation(t, to); token != "" {
-			return token
+		for _, m := range mailsTo(t, to) {
+			if match := re.FindStringSubmatch(m.Text); match != nil && !slices.Contains(skip, match[1]) {
+				return match[1]
+			}
 		}
 		select {
 		case <-t.Context().Done():
@@ -227,23 +241,7 @@ func invitationLink(t *testing.T, to string) string {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	t.Fatalf("no invitation email for %s in Mailpit", to)
-	return ""
-}
-
-func findInvitation(t *testing.T, to string) string {
-	t.Helper()
-	var list struct {
-		Messages []struct{ ID string } `json:"messages"`
-	}
-	getJSON(t, mailpitURL+"/api/v1/search?query="+strings.ReplaceAll("to:"+to, "@", "%40"), &list)
-	for _, m := range list.Messages {
-		var msg struct{ Text string }
-		getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &msg)
-		if match := linkToken.FindStringSubmatch(msg.Text); match != nil {
-			return match[1]
-		}
-	}
+	t.Fatalf("no %s for %s in Mailpit", what, to)
 	return ""
 }
 
@@ -279,4 +277,152 @@ func suspend(t *testing.T, store string) {
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		t.Fatalf("suspending %s changed %d rows (%v), want 1", store, n, err)
 	}
+}
+
+// mailMessage is one email in Mailpit.
+type mailMessage struct {
+	ID, Subject, Text string
+}
+
+// mailsTo returns every email Mailpit holds for the address to, newest first.
+func mailsTo(t *testing.T, to string) []mailMessage {
+	t.Helper()
+	var list struct {
+		Messages []mailMessage `json:"messages"`
+	}
+	getJSON(t, mailpitURL+"/api/v1/search?query="+url.QueryEscape("to:"+to), &list)
+	out := make([]mailMessage, 0, len(list.Messages))
+	for _, m := range list.Messages {
+		var full mailMessage
+		getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &full)
+		full.ID = m.ID
+		out = append(out, full)
+	}
+	return out
+}
+
+// waitForMail polls Mailpit until an email to the address has exactly this
+// subject, for at most 30 seconds: the staff notice goes out by the
+// worker's outbox relay, which polls every few seconds (ADR 0034).
+func waitForMail(t *testing.T, to, subject string) mailMessage {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, m := range mailsTo(t, to) {
+			if m.Subject == subject {
+				return m
+			}
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	t.Fatalf("no email %q to %s in Mailpit after 30s: is the worker running?", subject, to)
+	return mailMessage{}
+}
+
+// waitOutboxRelayed polls until the store has no outbox event left for the
+// relay, so an email that has not arrived by then never will: the proof
+// behind "this member got no email". It reads as the database superuser
+// because outbox_events is under row level security that only the relay's
+// system scope passes, and the API gives no way to read it.
+func waitOutboxRelayed(t *testing.T, store string) {
+	t.Helper()
+	db, err := sql.Open("pgx", platformDBURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		var pending int
+		err := db.QueryRowContext(t.Context(),
+			`SELECT count(*) FROM outbox_events WHERE tenant_id = $1 AND published_at IS NULL AND failed_at IS NULL`, store).Scan(&pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pending == 0 {
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	t.Fatalf("store %s still has outbox events for the relay after 30s: is the worker running?", store)
+}
+
+// internalWords are the words no key of a store page, tracking or client
+// area answer may contain, in any case: suppliers, costs, margins and
+// "Pode atrasar" (CLAUDE.md rule 7), and the staff-only dates and notes
+// next to them. Every schema those routes use was checked against them: no
+// client key holds one (the keys are in internal/adapter/http/handler/dto,
+// store_responses.go and client.go, and the schemas in openapi.yaml).
+var internalWords = []string{
+	"cost", "supplier", "margin", "alert", "risk", "arrival", "forecast", "customer", "tenant",
+	"lead", "expected", "stage", "checknote",
+}
+
+// internalValues are alert kinds, banned as whole string values: a
+// substring test would trip over "template" and the like.
+var internalValues = []string{"at_risk", "late"}
+
+// internalPhrases are what the client never reads, anywhere in the text.
+var internalPhrases = []string{"Pode atrasar", "Atrasada"}
+
+// assertNoInternal decodes the raw answer of what and fails t when any key
+// at any depth holds an internal word, when a string value is an alert
+// kind, when a phrase of "Pode atrasar" appears, or when the raw answer
+// holds one of the extra words (an id or a name only staff know).
+func assertNoInternal(t *testing.T, what string, raw []byte, extra ...string) {
+	t.Helper()
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Errorf("%s is not JSON: %v: %s", what, err, raw)
+		return
+	}
+	walkInternal(t, what, "$", doc)
+	for _, secret := range append(append([]string{}, internalPhrases...), extra...) {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("%s holds %q: %s", what, secret, raw)
+		}
+	}
+}
+
+func walkInternal(t *testing.T, what, path string, node any) {
+	t.Helper()
+	switch n := node.(type) {
+	case map[string]any:
+		for key, child := range n {
+			for _, word := range internalWords {
+				if strings.Contains(strings.ToLower(key), word) {
+					t.Errorf("%s has the key %s.%s, which holds %q", what, path, key, word)
+				}
+			}
+			walkInternal(t, what, path+"."+key, child)
+		}
+	case []any:
+		for i, child := range n {
+			walkInternal(t, what, fmt.Sprintf("%s[%d]", path, i), child)
+		}
+	case string:
+		for _, value := range internalValues {
+			if n == value {
+				t.Errorf("%s has the value %q at %s", what, n, path)
+			}
+		}
+	}
+}
+
+// rawOf encodes an answer's body again, to check it as bytes.
+func rawOf(t *testing.T, a answer) []byte {
+	t.Helper()
+	raw, err := json.Marshal(a.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

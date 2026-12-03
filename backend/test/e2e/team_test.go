@@ -5,7 +5,6 @@ package e2e_test
 import (
 	"regexp"
 	"testing"
-	"time"
 )
 
 // Sign-up, a store, login, and the whole team flow against the real stack:
@@ -106,25 +105,5 @@ func TestPasswordReset(t *testing.T) {
 
 func waitForCode(t *testing.T, to string) string {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		var list struct {
-			Messages []struct{ ID string } `json:"messages"`
-		}
-		getJSON(t, mailpitURL+"/api/v1/search?query=to%3A"+to, &list)
-		for _, m := range list.Messages {
-			var msg struct{ Text string }
-			getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &msg)
-			if match := resetCode.FindStringSubmatch(msg.Text); match != nil {
-				return match[1]
-			}
-		}
-		select {
-		case <-t.Context().Done():
-			t.Fatal(t.Context().Err())
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	t.Fatalf("no reset code for %s in Mailpit", to)
-	return ""
+	return waitForMatch(t, to, resetCode, "reset code")
 }

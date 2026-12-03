@@ -73,29 +73,10 @@ func clientCall(t *testing.T, method, path string, body any, token string, cooki
 // loginCode is the six digits of the "Seu código Encomendo" email.
 var loginCode = regexp.MustCompile(`Use o código (\d{6}) para entrar`)
 
-func waitForLoginCode(t *testing.T, to string) string {
+// waitForLoginCode waits for a sign-in code to to, not one of skip.
+func waitForLoginCode(t *testing.T, to string, skip ...string) string {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		var list struct {
-			Messages []struct{ ID string } `json:"messages"`
-		}
-		getJSON(t, mailpitURL+"/api/v1/search?query="+strings.ReplaceAll("to:"+to, "@", "%40"), &list)
-		for _, m := range list.Messages {
-			var msg struct{ Text string }
-			getJSON(t, mailpitURL+"/api/v1/message/"+m.ID, &msg)
-			if match := loginCode.FindStringSubmatch(msg.Text); match != nil {
-				return match[1]
-			}
-		}
-		select {
-		case <-t.Context().Done():
-			t.Fatal(t.Context().Err())
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	t.Fatalf("no sign-in code for %s in Mailpit", to)
-	return ""
+	return waitForMatch(t, to, loginCode, "sign-in code", skip...)
 }
 
 // Entrar with an emailed code: the account is made on the first sign-in,
