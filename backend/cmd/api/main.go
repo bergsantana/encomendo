@@ -150,6 +150,9 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
+	if h.AsaasWebhook, err = buildWebhookIf(cfg, log, w.db, svc); err != nil {
+		return nil, err
+	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
 		handler.Check{Name: "postgres", Run: w.db.Ping},
 		handler.Check{Name: "redis", Run: w.cache.Ping},

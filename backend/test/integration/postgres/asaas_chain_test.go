@@ -249,8 +249,8 @@ func TestPlatformStores_AsaasLists(t *testing.T) {
 
 // chainOrders is the charge context's port onto the order context for the
 // chain test: the order side's writes go to the real apporder.System, and
-// what the order owes, which the store page reads through a bridge of
-// m10/endpoints, is the order's own sums.
+// what the order owes, which cmd/api reads through apporder.Storefront in
+// the store page's scope, is the order's own sums.
 type chainOrders struct {
 	system *apporder.System
 	due    appcharge.OrderDue

@@ -376,3 +376,16 @@ func TestCardRates_TheConfiguredTable(t *testing.T) {
 		t.Error("a negative rate was accepted")
 	}
 }
+
+// TestSystemOnly_RefusesEveryRead: the worker's order reads outside the
+// system scope are a wiring bug and answer forbidden, never a panic.
+func TestSystemOnly_RefusesEveryRead(t *testing.T) {
+	t.Parallel()
+	id := shared.OrderID(shared.NewV7(9, [10]byte{9}))
+	if _, err := (systemOnly{}).Get(context.Background(), id); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("Get: %v", err)
+	}
+	if _, err := (systemOnly{}).DueFor(context.Background(), id); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("DueFor: %v", err)
+	}
+}

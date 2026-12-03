@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/asaas"
@@ -19,6 +21,7 @@ import (
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	appworkflow "github.com/bergsantana/encomendo/backend/internal/app/workflow"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
 )
 
@@ -87,8 +90,8 @@ func buildCharges(cfg config.Payments, p workerPorts, orders *apporder.System, l
 	}
 	svc, err := appcharge.NewService(appcharge.Deps{
 		Provider: provider, Vault: vault, Accounts: postgres.NewPaymentAccounts(), Charges: postgres.NewCharges(),
-		StoreCharges: postgres.NewStoreCharges(), Reports: postgres.NewChargeReports(), Orders: chargeOrders(orders),
-		Store: chargeStore(p.defaults), Secrets: auth.NewSecrets(), Idempotency: postgres.NewIdempotency(),
+		StoreCharges: postgres.NewStoreCharges(), Reports: postgres.NewChargeReports(),
+		Orders: inproc.NewChargeOrders(orders, systemOnly{}, systemOnly{}), Store: inproc.NewChargeStore(p.defaults), Secrets: auth.NewSecrets(), Idempotency: postgres.NewIdempotency(),
 		Tx: p.tx, Clock: p.clock, IDs: p.ids, Events: postgres.NewOutbox(), Cache: p.cache, FallbackRates: rates,
 		WebhookBaseURL: cfg.WebhookBaseURL, FeeWalletID: cfg.WalletID,
 		// The worker opens no account and makes no card payment, the two
@@ -106,6 +109,20 @@ func buildCharges(cfg config.Payments, p workerPorts, orders *apporder.System, l
 		return nil, nil, err
 	}
 	return svc, inbox, nil
+}
+
+// systemOnly stands for the staff and store page reads of an order, which
+// the worker never makes: it runs in a store's system scope alone, where
+// inproc.ChargeOrders reads through apporder.System. A call in another scope
+// would be a wiring bug, so it is refused rather than answered.
+type systemOnly struct{}
+
+func (systemOnly) Get(context.Context, shared.OrderID) (apporder.View, error) {
+	return apporder.View{}, fmt.Errorf("worker: an order read outside the system scope: %w", shared.ErrForbidden)
+}
+
+func (systemOnly) DueFor(context.Context, shared.OrderID) (apporder.OrderDue, error) {
+	return apporder.OrderDue{}, fmt.Errorf("worker: an order read outside the system scope: %w", shared.ErrForbidden)
 }
 
 // cardRates converts the configured fallback card rates (ASAAS_CARD_RATES)

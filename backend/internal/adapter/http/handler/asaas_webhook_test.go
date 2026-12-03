@@ -270,7 +270,7 @@ func TestAsaasWebhook_RateLimitsPerIPAndPerReference(t *testing.T) {
 	t.Parallel()
 	for name, refuse := range map[string]string{
 		"per IP":        "asaas-webhook:ip",
-		"per reference": "asaas-webhook:webhook-ref",
+		"per reference": "asaas-webhook-ref",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

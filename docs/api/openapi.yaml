@@ -6297,6 +6297,72 @@ paths:
         "5XX":
           $ref: "#/components/responses/ClientServerFailure"
 
+  /api/v1/webhooks/asaas/{accountRef}:
+    post:
+      tags: [payments]
+      operationId: receiveAsaasWebhook
+      summary: Asaas posts a store's payment and account events.
+      description: |
+        Public: Asaas calls it, with no session and on no store host (ADR 0039
+        section 5). The path's `accountRef` names one store's Asaas account
+        and the `asaas-access-token` header carries the token Encomendo chose
+        for that store when it registered the webhook; only its SHA-256 is
+        stored. An event is stored once per store, keyed by its `id`; the
+        worker reads the payment back from Asaas and never trusts the body
+        for money. Every event is stored, a type nobody acts on included.
+        Served only with `ASAAS_ENABLED` on; off, it answers 404.
+
+        No answer carries a body or a detail, so a caller learns nothing it
+        did not send. Limits are per address (3000 a minute) and per
+        reference (600 a minute), counted before the body is read.
+      security: []
+      parameters:
+        - name: accountRef
+          in: path
+          required: true
+          description: The store's opaque webhook reference, never its id or slug. A reference of another shape is `401`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{22,64}$'
+        - name: asaas-access-token
+          in: header
+          required: false
+          description: The store's webhook token. A secret; a missing or wrong one is `401`.
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        description: Asaas's event, at most 64 KB. Only `id` and `event` are read here.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, event]
+              properties:
+                id:
+                  type: string
+                  maxLength: 200
+                  description: Asaas's event id, opaque; it contains `&`.
+                event:
+                  type: string
+                  maxLength: 100
+                  example: PAYMENT_RECEIVED
+              additionalProperties: true
+      responses:
+        "200":
+          description: The event is stored, or the store already had it. No body.
+        "400":
+          description: The body is no Asaas event. No body.
+        "401":
+          description: No store has this reference, or the token is not its token. No body.
+        "413":
+          description: The body is over 64 KB. No body.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: The event could not be stored; Asaas delivers it again. No body.
+
 components:
   securitySchemes:
     bearerAuth:

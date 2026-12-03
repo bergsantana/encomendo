@@ -151,7 +151,7 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"me-read client 300 1m0s", "me-write client 30 1m0s",
 		"store-photo ip 3000 10m0s",
 		// The Asaas webhook (ADR 0039, step 10.6).
-		"asaas-webhook ip 3000 1m0s", "asaas-webhook webhook-ref 600 1m0s",
+		"asaas-webhook ip 3000 1m0s", "asaas-webhook-ref webhook-ref 600 1m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {

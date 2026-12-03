@@ -153,7 +153,7 @@ var (
 // paused queue anyway.
 var (
 	WebhookByIP  = Rule{Name: "asaas-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
-	WebhookByRef = Rule{Name: "asaas-webhook", Kind: KindWebhookRef, Limit: 600, Window: time.Minute}
+	WebhookByRef = Rule{Name: "asaas-webhook-ref", Kind: KindWebhookRef, Limit: 600, Window: time.Minute}
 )
 
 // ReadMethod reports whether method counts against a read ceiling: GET and

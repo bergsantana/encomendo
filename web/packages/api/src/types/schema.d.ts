@@ -3499,6 +3499,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/asaas/{accountRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asaas posts a store's payment and account events.
+         * @description Public: Asaas calls it, with no session and on no store host (ADR 0039
+         *     section 5). The path's `accountRef` names one store's Asaas account
+         *     and the `asaas-access-token` header carries the token Encomendo chose
+         *     for that store when it registered the webhook; only its SHA-256 is
+         *     stored. An event is stored once per store, keyed by its `id`; the
+         *     worker reads the payment back from Asaas and never trusts the body
+         *     for money. Every event is stored, a type nobody acts on included.
+         *     Served only with `ASAAS_ENABLED` on; off, it answers 404.
+         *
+         *     No answer carries a body or a detail, so a caller learns nothing it
+         *     did not send. Limits are per address (3000 a minute) and per
+         *     reference (600 a minute), counted before the body is read.
+         */
+        post: operations["receiveAsaasWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -12818,6 +12849,71 @@ export interface operations {
             404: components["responses"]["StoreNotFound"];
             429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    receiveAsaasWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The store's webhook token. A secret; a missing or wrong one is `401`. */
+                "asaas-access-token"?: string;
+            };
+            path: {
+                /** @description The store's opaque webhook reference, never its id or slug. A reference of another shape is `401`. */
+                accountRef: string;
+            };
+            cookie?: never;
+        };
+        /** @description Asaas's event, at most 64 KB. Only `id` and `event` are read here. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Asaas's event id, opaque; it contains `&`. */
+                    id: string;
+                    /** @example PAYMENT_RECEIVED */
+                    event: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description The event is stored, or the store already had it. No body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is no Asaas event. No body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No store has this reference, or the token is not its token. No body. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 64 KB. No body. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description The event could not be stored; Asaas delivers it again. No body. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }
