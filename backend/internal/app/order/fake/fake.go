@@ -306,6 +306,9 @@ type CatalogItem struct {
 	Published bool
 	// PriceOnRequest is "Preço sob consulta": no line sells it (ADR 0037).
 	PriceOnRequest bool
+	// NoDeposit is "Pede sinal" off (ADR 0039): the zero item asks, as a
+	// new catalog item does.
+	NoDeposit bool
 }
 
 // CatalogKit is a kit the fake catalog sells at a fixed price; swaps are not
@@ -351,6 +354,17 @@ func (c *Catalog) PublishItem(id shared.ItemID) {
 	defer c.mu.Unlock()
 	if it, ok := c.items[id]; ok {
 		it.Published = true
+		c.items[id] = it
+	}
+}
+
+// SetAsksDeposit turns the item's "Pede sinal" on or off (ADR 0039); an
+// unknown id is ignored.
+func (c *Catalog) SetAsksDeposit(id shared.ItemID, asks bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if it, ok := c.items[id]; ok {
+		it.NoDeposit = !asks
 		c.items[id] = it
 	}
 }
@@ -414,7 +428,7 @@ func (c *Catalog) line(r apporder.LineRequest) (order.LineSpec, error) {
 			return order.LineSpec{}, err
 		}
 		price, err := catalog.PriceWithOptions(it.Snapshot.UnitPrice, extras(it.Snapshot.Options), r.Quantity)
-		return order.LineSpec{Price: price, Items: []order.ItemSpec{it}}, err
+		return order.LineSpec{Price: price, Items: []order.ItemSpec{it}, AsksDeposit: !c.items[r.Item].NoDeposit}, err
 	}
 	k, ok := c.kits[r.Kit]
 	if !ok {
@@ -430,6 +444,8 @@ func (c *Catalog) line(r apporder.LineRequest) (order.LineSpec, error) {
 			return order.LineSpec{}, err
 		}
 		l.Items = append(l.Items, it)
+		// A kit asks when any of its items does (ADR 0039, choice B).
+		l.AsksDeposit = l.AsksDeposit || !c.items[id].NoDeposit
 	}
 	return l, nil
 }

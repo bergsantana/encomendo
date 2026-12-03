@@ -256,7 +256,10 @@ func TestUpdateSettings(t *testing.T) {
 	h := newHarness(t)
 	store, owner := h.newStore(t, "altarpm")
 	ctx := as(t, owner, store, shared.RoleOwner)
-	next := tenancy.Editable{StockEnabled: true, DepositPercent: 30, AssemblyDays: 5, SafetyMarginDays: 1, WhatsAppPhone: "5592991234567", TimeZone: tenancy.ZoneManaus}
+	next := tenancy.Editable{
+		StockEnabled: true, AsksDeposit: true, DepositPercent: 30, AssemblyDays: 5, SafetyMarginDays: 1,
+		WhatsAppPhone: "5592991234567", TimeZone: tenancy.ZoneManaus,
+	}
 
 	saved, err := h.svc.UpdateSettings(ctx, apptenancy.UpdateSettingsInput{Settings: next, Version: 1})
 	if err != nil {
@@ -290,6 +293,44 @@ func equalSettings(a, b apptenancy.SettingsView) bool {
 	return a.Editable == b.Editable && a.Currency == b.Currency && a.Version == b.Version &&
 		a.Workflow.Ref == b.Workflow.Ref && slices.Equal(a.Workflow.Statuses, b.Workflow.Statuses)
 }
+
+// "Pedir sinal" (ADR 0039 section 9) changes only when the input says so:
+// a client that leaves it out keeps the stored switch, whatever its
+// Settings.AsksDeposit holds; the percent is kept while it is off. Only
+// settings:write changes it.
+func TestUpdateSettings_AsksDeposit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	store, owner := h.newStore(t, "altarpm")
+	ctx := as(t, owner, store, shared.RoleOwner)
+	next := tenancy.Editable{DepositPercent: 40, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: tenancy.ZoneManaus}
+	steps := []struct {
+		name string
+		set  *bool
+		want bool
+	}{
+		{"left out keeps it on", nil, true},
+		{"turned off", ptrBool(false), false},
+		{"left out keeps it off", nil, false},
+		{"turned on", ptrBool(true), true},
+	}
+	for i, step := range steps {
+		next.AsksDeposit = !step.want // ignored: the pointer decides
+		saved, err := h.svc.UpdateSettings(ctx, apptenancy.UpdateSettingsInput{Settings: next, AsksDeposit: step.set, Version: i + 1})
+		if err != nil || saved.Editable.AsksDeposit != step.want || saved.Editable.DepositPercent != 40 {
+			t.Errorf("%s: %+v, %v; want asks %v with the percent kept", step.name, saved.Editable, err, step.want)
+		}
+	}
+	admin := h.user(t, "Ad", "ad@ex.com")
+	h.join(t, store, admin, shared.RoleAdmin)
+	_, err := h.svc.UpdateSettings(as(t, admin, store, shared.RoleAdmin),
+		apptenancy.UpdateSettingsInput{Settings: next, AsksDeposit: ptrBool(false), Version: len(steps) + 1})
+	if !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("an admin turning it off: %v, want ErrForbidden", err)
+	}
+}
+
+func ptrBool(b bool) *bool { return &b }
 
 // An older client leaves timeZone out of the PUT: the stored zone stays, it
 // never falls back to São Paulo (docs/api/openapi.yaml, TimeZone).

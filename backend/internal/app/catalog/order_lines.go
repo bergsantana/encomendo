@@ -83,11 +83,15 @@ type OrderSwap struct {
 }
 
 // OrderLine is a resolved line: its price, options included, and its items.
+// AsksDeposit is "Pede sinal" of the line: the loose item's, or, for a
+// kit, whether any item it holds after the swaps asks (Kit.AsksDepositWithSwaps;
+// ADR 0039, choice B). Orders decide a new order's sinal from it.
 type OrderLine struct {
 	Kit                            *OrderKit
 	Price                          shared.Money
 	Items                          []OrderItem
 	AssemblyDays, SafetyMarginDays *int // the kit's own overrides
+	AsksDeposit                    bool
 }
 
 const maxLineQuantity = 99
@@ -146,7 +150,7 @@ func (s *Service) looseLine(ctx context.Context, tenant shared.TenantID, path st
 	if r.Quantity < 1 || r.Quantity > maxLineQuantity {
 		return OrderLine{}, fieldErr(path+".quantity", msgLineQuantity)
 	}
-	item, err := s.orderItem(ctx, tenant, path, r.Item, r.Quantity, r.Options)
+	item, asks, err := s.looseItem(ctx, tenant, path, r)
 	if err != nil {
 		return OrderLine{}, err
 	}
@@ -157,7 +161,18 @@ func (s *Service) looseLine(ctx context.Context, tenant shared.TenantID, path st
 	if err != nil {
 		return OrderLine{}, err
 	}
-	return OrderLine{Price: price, Items: []OrderItem{item}}, nil
+	return OrderLine{Price: price, Items: []OrderItem{item}, AsksDeposit: asks}, nil
+}
+
+// looseItem loads a loose line's item, as orderItem does, and reports its
+// "Pede sinal".
+func (s *Service) looseItem(ctx context.Context, tenant shared.TenantID, path string, r OrderLineRequest) (OrderItem, bool, error) {
+	it, err := s.items.ByID(ctx, tenant, r.Item)
+	if err != nil {
+		return OrderItem{}, false, fmt.Errorf("item %s: %w", r.Item, err)
+	}
+	item, err := s.itemOf(ctx, it, path, r.Quantity, r.Options)
+	return item, it.AsksDeposit(), err
 }
 
 func (s *Service) kitLine(ctx context.Context, tenant shared.TenantID, path string, r OrderLineRequest) (OrderLine, error) {
@@ -175,11 +190,16 @@ func (s *Service) kitLine(ctx context.Context, tenant shared.TenantID, path stri
 	if err != nil {
 		return OrderLine{}, err
 	}
-	price, err := k.PriceWithSwaps(domainLookup(facts), r.Swaps)
+	lookup := domainLookup(facts)
+	price, err := k.PriceWithSwaps(lookup, r.Swaps)
 	if err != nil {
 		return OrderLine{}, onRequestLine(path, err)
 	}
-	line := OrderLine{Kit: &OrderKit{ID: k.ID(), Name: k.Name()}}
+	asks, err := k.AsksDepositWithSwaps(lookup, r.Swaps)
+	if err != nil {
+		return OrderLine{}, err
+	}
+	line := OrderLine{Kit: &OrderKit{ID: k.ID(), Name: k.Name()}, AsksDeposit: asks}
 	if d, ok := k.AssemblyDays(); ok {
 		line.AssemblyDays = &d
 	}
@@ -216,6 +236,12 @@ func (s *Service) orderItem(ctx context.Context, tenant shared.TenantID, path st
 	if err != nil {
 		return OrderItem{}, fmt.Errorf("item %s: %w", id, err)
 	}
+	return s.itemOf(ctx, it, path, qty, choices)
+}
+
+// itemOf is orderItem for an item already loaded.
+func (s *Service) itemOf(ctx context.Context, it *catalog.Item, path string, qty int, choices []OptionChoice) (OrderItem, error) {
+	id := it.ID()
 	if it.Archived() {
 		return OrderItem{}, &catalog.ArchivedItemsError{Items: []shared.ItemID{id}}
 	}

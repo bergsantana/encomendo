@@ -55,6 +55,10 @@ type StoreQuoteView struct {
 	Total          shared.Money // the lines' total; no frete
 	Deposit        shared.Money // "Sinal para confirmar"
 	DepositPercent int
+	// NoDepositDue is "Sem sinal": no line asks for one, or the store's
+	// "Pedir sinal" is off (ADR 0039 section 9). The order is then
+	// confirmed as soon as it is placed.
+	NoDepositDue   bool
 	ReadyBy        shared.CivilDate // "Pronto até", if the sinal were paid today
 	FreightToAgree bool             // "Frete a combinar com a loja", on a delivery
 }
@@ -264,7 +268,7 @@ func (q storeQueue) StartedUnits(ctx context.Context, _ shared.TenantID, from, t
 func storeQuoteView(o *order.Order, onShelf map[shared.OrderItemID]bool) StoreQuoteView {
 	t := o.Terms()
 	v := StoreQuoteView{
-		Total: total(o), Deposit: o.DepositDue(), DepositPercent: t.DepositPercent, ReadyBy: o.Promise(),
+		Total: total(o), Deposit: o.DepositDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
 		FreightToAgree: t.Handover == order.HandoverDelivery,
 	}
 	for _, l := range o.Lines() {

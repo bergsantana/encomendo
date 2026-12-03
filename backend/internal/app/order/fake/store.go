@@ -134,7 +134,10 @@ func (r *Orders) checkStoreTerms(ctx context.Context, rec order.Record) error {
 		return err
 	}
 	t := rec.Terms
-	if t.DepositPercent != f.DepositPercent || !dayBound(t.AssemblyDays) || !dayBound(t.SafetyMarginDays) ||
+	// 0029: the store's percent while "Pedir sinal" is on, or 0% (no sinal
+	// due, ADR 0039 section 9).
+	percentOK := t.DepositPercent == 0 || (f.AsksDeposit && t.DepositPercent == f.DepositPercent)
+	if !percentOK || !dayBound(t.AssemblyDays) || !dayBound(t.SafetyMarginDays) ||
 		rec.WorkflowID != wf.ID() || rec.WorkflowVersion != wf.Version() || rec.Number != r.numbers[rec.Tenant] {
 		return errStoreInsert
 	}

@@ -68,7 +68,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 	}
 	h.facts = fake.NewStore(apporder.StoreFacts{
 		Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
-		DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
+		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	svc, err := apporder.NewService(apporder.Deps{
 		Stock: h.stock, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,

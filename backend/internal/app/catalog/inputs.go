@@ -134,6 +134,10 @@ type ItemInput struct {
 	AttributeValueIDs []shared.AttributeValueID
 	Options           []OptionInput
 	Published         bool
+	// AsksDeposit is "Pede sinal" (ADR 0039 section 9, catalog:write): nil
+	// keeps the item's switch, or turns it on for a new item, so a client
+	// that does not send it never stops an item asking for a sinal.
+	AsksDeposit *bool
 }
 
 // sendsCosts reports whether any cost field was sent, even as null.

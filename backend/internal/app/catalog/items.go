@@ -140,6 +140,7 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput) (ItemView, error
 		if err := setItemPublished(created, in.Published); err != nil {
 			return err
 		}
+		setAsksDeposit(created, in.AsksDeposit)
 		if err := s.items.Insert(ctx, created); err != nil {
 			return fmt.Errorf("insert item: %w", err)
 		}
@@ -200,6 +201,7 @@ func (s *Service) ReplaceItem(ctx context.Context, in ReplaceItemInput) (ItemVie
 		if err := setItemPublished(loaded, in.Item.Published); err != nil {
 			return err
 		}
+		setAsksDeposit(loaded, in.Item.AsksDeposit)
 		it = loaded
 		return s.saveItem(ctx, loaded)
 	})
@@ -208,6 +210,14 @@ func (s *Service) ReplaceItem(ctx context.Context, in ReplaceItemInput) (ItemVie
 	}
 	s.invalidate(ctx, by.TenantID())
 	return s.itemResult(ctx, by, it, it.Version()+1, names) // the repository stored the next version
+}
+
+// setAsksDeposit sets "Pede sinal" when the caller sent it; nil leaves the
+// item's switch, on for a new item.
+func setAsksDeposit(it *catalog.Item, asks *bool) {
+	if asks != nil {
+		it.SetAsksDeposit(*asks)
+	}
 }
 
 // SetItemPublished shows or hides an item on the store page, at the version

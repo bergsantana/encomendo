@@ -7,6 +7,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
 // ChangedView is a changed order, what the change did, and, when the order
@@ -58,6 +59,7 @@ func (s *Service) Change(ctx context.Context, in ChangeInput) (ChangedView, erro
 
 func (s *Service) change(ctx context.Context, o *order.Order, in ChangeInput, w writeCtx) (ChangedView, error) {
 	w.stockBefore = hasStockItem(o)
+	from := o.Status()
 	res, err := s.applyChange(ctx, o, in, w)
 	if err != nil {
 		return ChangedView{}, err
@@ -67,7 +69,7 @@ func (s *Service) change(ctx context.Context, o *order.Order, in ChangeInput, w 
 	if err := s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
 		return ChangedView{}, err
 	}
-	err = s.save(ctx, o, w, []appshared.Event{order.Changed{Order: o.ID(), Added: res.Added, Removed: res.Removed}})
+	err = s.save(ctx, o, w, changeEvents(o, from, res))
 	if err != nil {
 		return ChangedView{}, err
 	}
@@ -88,6 +90,23 @@ func (s *Service) change(ctx context.Context, o *order.Order, in ChangeInput, w 
 		}
 	}
 	return out, nil
+}
+
+// changeEvents are the events of a change: order.changed; then
+// order.amount_due_changed when what is still to pay moved, so the worker
+// cancels the order's open charges, which ask for the old amount (ADR 0039
+// section 6); then, when the change left an order waiting for its sinal
+// with none due, the system's release and its move on (section 9).
+func changeEvents(o *order.Order, from workflow.Status, res order.ChangeResult) []appshared.Event {
+	events := []appshared.Event{order.Changed{Order: o.ID(), Added: res.Added, Removed: res.Removed}}
+	if res.DueChanged {
+		events = append(events, order.AmountDueChanged{Order: o.ID()})
+	}
+	if res.ReleasedBySystem {
+		release, _ := o.ReleaseDate() // the system just set it
+		events = append(events, order.ReleasedNoDeposit{Order: o.ID(), ReleaseDate: release})
+	}
+	return append(events, systemMove(o, from)...)
 }
 
 // applyChange checks who may change o, resolves the lines and terms and
