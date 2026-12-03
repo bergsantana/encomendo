@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
@@ -92,13 +93,17 @@ func (r *Orders) Insert(ctx context.Context, o *order.Order) error {
 // version, then replaces its lines and items as sets and writes its new
 // payments, voids and pending history. It returns shared.ErrVersionConflict
 // for a stale version and apporder.ErrNotFound when the order is gone or not
-// the store's. Like Insert it needs a staff scope.
+// the store's. Like Insert it needs a staff scope, or the worker's system
+// scope of o's own store, which records Asaas payments and releases orders
+// (ADR 0039). The system rewrites the lines and items the order has and
+// never removes one: errSystemRemovesParts when o lacks a stored one.
 func (r *Orders) Update(ctx context.Context, o *order.Order) error {
 	db, err := conn(ctx)
 	if err != nil {
 		return err
 	}
-	if !hasStaff(ctx) {
+	system := systemScopeOf(ctx, o.TenantID())
+	if !hasStaff(ctx) && !system {
 		return errStaffScope
 	}
 	rec := o.Record()
@@ -115,13 +120,61 @@ func (r *Orders) Update(ctx context.Context, o *order.Order) error {
 	if res.RowsAffected == 0 {
 		return missingOrStale(db, "orders", o.TenantID(), rows.Order.ID, apporder.ErrNotFound)
 	}
-	if err := pruneParts(db, rows); err != nil {
+	prune := pruneParts
+	if system {
+		prune = keepParts
+	}
+	if err := prune(db, rows); err != nil {
 		return err
 	}
 	if err := saveParts(db, rows); err != nil {
 		return err
 	}
 	return r.appendHistory(db, o)
+}
+
+// errSystemRemovesParts refuses a system save that would remove a line or
+// an item: the system's writes (an Asaas payment, a release) never change
+// what was sold, and RLS gives the system scope no DELETE on them (0029).
+var errSystemRemovesParts = errors.New("postgres: the system scope never removes an order's lines or items")
+
+// systemScopeOf reports whether the transaction runs in the worker's system
+// scope of tenant (ADR 0032, ADR 0039).
+func systemScopeOf(ctx context.Context, tenant shared.TenantID) bool {
+	s := txScope(ctx)
+	return s.System && s.TenantID == tenant
+}
+
+// keepParts is pruneParts for the system scope: it removes nothing, and
+// fails when the order lacks a line or an item that is stored, so a system
+// save never leaves a stored part behind unnoticed.
+func keepParts(db *gorm.DB, rows models.OrderRows) error {
+	tenant, orderID := rows.Order.TenantID, rows.Order.ID
+	lineIDs := make([]string, 0, len(rows.Lines))
+	for _, l := range rows.Lines {
+		lineIDs = append(lineIDs, l.ID)
+	}
+	itemIDs := make([]string, 0, len(rows.Items))
+	for _, it := range rows.Items {
+		itemIDs = append(itemIDs, it.ID)
+	}
+	for _, part := range []struct {
+		model any
+		ids   []string
+	}{{&models.OrderLine{}, lineIDs}, {&models.OrderItem{}, itemIDs}} {
+		q := db.Model(part.model).Where("tenant_id = ? AND order_id = ?", tenant, orderID)
+		if len(part.ids) > 0 {
+			q = q.Where("id NOT IN ?", part.ids)
+		}
+		var stored int64
+		if err := q.Count(&stored).Error; err != nil {
+			return wrap("read the stored parts", err)
+		}
+		if stored > 0 {
+			return errSystemRemovesParts
+		}
+	}
+	return nil
 }
 
 // pruneParts deletes the lines and items the order no longer has, so lines
@@ -184,7 +237,8 @@ func saveParts(db *gorm.DB, rows models.OrderRows) error {
 // saveProgress upserts the progress of the items that have a stock state or a
 // start day, and nulls the stored progress of the items that have neither:
 // encomendo_app has no DELETE on the table (0017), so a row that is no longer
-// needed stays as a row of NULLs. The caller has checked for a staff scope.
+// needed stays as a row of NULLs. The caller has checked for a staff scope or
+// the system scope of the order's store.
 func saveProgress(db *gorm.DB, rows models.OrderRows) error {
 	if len(rows.Progress) > 0 {
 		err := db.Clauses(clause.OnConflict{

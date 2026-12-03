@@ -503,9 +503,12 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	// 0023 adds the internal tables: Atividade is read by the Dono and the
 	// Admin only, and the app drops cost columns for the Admin (ADR 0034).
 	// It must match domain/audit's catalogue (TestCatalogue_NamesAreUniqueAndKnown).
+	// 0029 adds the Asaas account (never its key or token: audit_row drops
+	// *_ciphertext and *_hash) and the charges, not their attempts (the fee
+	// is the owner's) nor the webhook inbox (ADR 0039).
 	want := []string{
-		"attributes", "categories", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits",
-		"memberships", "order_items", "order_lines", "orders", "payments", "production_jobs", "production_stages",
+		"attributes", "categories", "charges", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits",
+		"memberships", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
 		"purchase_line_costs", "purchase_lines", "stock_items", "stock_movements", "storefronts", "supplier_items",
 		"supplier_orders", "suppliers", "tenant_settings",
 	}

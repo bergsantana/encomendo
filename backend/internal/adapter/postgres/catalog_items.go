@@ -133,13 +133,15 @@ func writeItemChildren(db *gorm.DB, rows models.ItemRows) error {
 }
 
 // ByID returns the whole item, or catalog.ErrItemNotFound. In a scope with
-// no user it finds nothing.
+// no user it finds nothing, but in the worker's system scope of tenant: a
+// store page order the system releases takes its sourcing from the catalog
+// (ADR 0039), as the team's first save does (ADR 0033).
 func (*Items) ByID(ctx context.Context, tenant shared.TenantID, id shared.ItemID) (*catalog.Item, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !hasStaff(ctx) {
+	if !hasStaff(ctx) && !systemScopeOf(ctx, tenant) {
 		return nil, catalog.ErrItemNotFound
 	}
 	var m models.Item
@@ -158,7 +160,8 @@ func (*Items) ByID(ctx context.Context, tenant shared.TenantID, id shared.ItemID
 }
 
 // loadItems rebuilds the items of rows, in their order, with a query per
-// child table for the whole page. Call it in a staff scope only.
+// child table for the whole page. Call it in a staff scope, or in the
+// system scope of the items' store (ByID), only.
 func loadItems(db *gorm.DB, tenant shared.TenantID, rows []models.Item) ([]*catalog.Item, error) {
 	if len(rows) == 0 {
 		return []*catalog.Item{}, nil

@@ -345,10 +345,13 @@ func TestStoreFnRole(t *testing.T) {
 		UNION ALL SELECT c.relname || ' ' || c.relkind::text || ' ' || array_to_string(c.reloptions, ',') FROM pg_class c
 		WHERE c.relowner = 'encomendo_store_fn'::regrole`)
 	want := []string{
+		"asaas_webhook_account true", "asaas_webhook_event true",
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
-		"client_orders v security_barrier=true", "client_unlink_own_orders true", "staff_unlink_client true", "store_claim_order true",
-		"store_customer true", "store_first_deposit_status true", "store_order_by_token true",
-		"store_order_claimed_now true", "store_order_is_new true", "store_started_units true", "store_stock_available true", "store_tenant true",
+		"client_orders v security_barrier=true", "client_unlink_own_orders true", "staff_unlink_client true",
+		"store_add_charge_attempt true", "store_claim_order true",
+		"store_customer true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
+		"store_order_charges true", "store_order_claimed_now true", "store_order_is_new true", "store_payment_account true",
+		"store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned by encomendo_store_fn = %v, want %v", owned, want)
@@ -377,20 +380,30 @@ func TestSplitPolicies(t *testing.T) {
 		  AND (tablename IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts')
 		    OR roles = '{encomendo_store_fn}')`)
 	want := []string{
+		"charge_attempts.store_fn_insert INSERT encomendo_store_fn", "charge_attempts.store_fn_read SELECT encomendo_store_fn",
+		"charge_events.store_fn_webhook INSERT encomendo_store_fn",
+		"charges.store_fn_insert INSERT encomendo_store_fn", "charges.store_fn_read SELECT encomendo_store_fn",
 		"customers.store_fn_insert INSERT encomendo_store_fn", "customers.store_fn_read SELECT encomendo_store_fn",
 		"items.store_fn_read SELECT encomendo_store_fn",
 		"order_item_progress.store_fn_read SELECT encomendo_store_fn",
 		"order_items.staff_delete DELETE public", "order_items.staff_update UPDATE public",
-		"order_items.store_fn_read SELECT encomendo_store_fn", "order_items.tenant_insert INSERT public",
+		"order_items.store_fn_read SELECT encomendo_store_fn", "order_items.system_update UPDATE public",
+		"order_items.system_upsert INSERT public",
+		"order_items.tenant_insert INSERT public",
 		"order_items.tenant_read SELECT public",
 		"order_lines.staff_delete DELETE public", "order_lines.staff_update UPDATE public",
-		"order_lines.store_fn_read SELECT encomendo_store_fn", "order_lines.tenant_insert INSERT public",
+		"order_lines.store_fn_read SELECT encomendo_store_fn", "order_lines.system_update UPDATE public",
+		"order_lines.system_upsert INSERT public",
+		"order_lines.tenant_insert INSERT public",
 		"order_lines.tenant_read SELECT public",
 		"orders.staff_delete DELETE public", "orders.staff_update UPDATE public",
 		"orders.store_fn_link UPDATE encomendo_store_fn", "orders.store_fn_read SELECT encomendo_store_fn",
+		"orders.system_update UPDATE public",
 		"orders.tenant_insert INSERT public", "orders.tenant_read SELECT public",
+		"payment_accounts.store_fn_read SELECT encomendo_store_fn", "payment_accounts.store_fn_webhook SELECT encomendo_store_fn",
 		"payments.staff_delete DELETE public", "payments.staff_insert INSERT public",
 		"payments.staff_update UPDATE public", "payments.store_fn_read SELECT encomendo_store_fn",
+		"payments.system_insert INSERT public", "payments.system_update UPDATE public",
 		"payments.tenant_read SELECT public",
 		"stock_items.store_fn_read SELECT encomendo_store_fn", "stock_movements.store_fn_read SELECT encomendo_store_fn",
 		"stock_reservations.store_fn_read SELECT encomendo_store_fn",

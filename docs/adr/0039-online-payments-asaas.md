@@ -318,3 +318,28 @@ The documentation review is in `docs/plans/m10-asaas-api-notes.md`.
 | Antecipação automática do cartão | anticipation on `charge.Account`, set on Asaas by the owner (ADR 0039) |
 | A devolver, Devolver pelo Asaas, Contestada | a charge paid after its amount stopped fitting the balance; the refund (`order:override`); a chargeback (ADR 0039) |
 | Pedir sinal (loja) / Pede sinal (item), Pedido sem sinal | `tenancy` setting `AsksDeposit` / `catalog.Item.AsksDeposit`; an order whose deposit due is zero, released by the system when it reaches awaiting_deposit (ADR 0039) |
+
+### Decided during the build
+
+- **Step 10.1, the store page's access to its charges (migration 0029).** The store page reaches charges only through `SECURITY DEFINER` store functions keyed by the plain tracking token, never through policies:
+  - `store_order_charges(token)` reads the order's open or paid Cobranças and their attempts that are not cancelled (QR code, Pix code, expiry, invoice URL, amount, state), never the fee or the author;
+  - `store_open_charge(token, id, kind, amount)` makes a store page Cobrança, bounded by what the order still owes;
+  - `store_add_charge_attempt(token, charge, …)` records the Asaas payment made for an open, unexpired Cobrança of that order;
+  - `store_payment_account()` hands the app the approved account's encrypted key and installment setting, or nothing.
+
+  Why: a policy can't see the token, so a store page policy could only be bounded by the store, and any store page request (anyone on the internet, for any store) would then read every charge of that store. Each function hashes the token itself, as `store_claim_order` does, so knowing an order id is not enough. The payment tables stay off the store page's fence allow-list.
+- **Step 10.1, the webhook writes without a tenant scope.** `asaas_webhook_account(ref)` gives the handler the store and its token hash for the constant-time check, and `asaas_webhook_event(ref, token, event id, type, body)` stores the event only when the token's hash matches again. Both run in an empty scope. Why: the alternative was a system scope opened by the API for an unauthenticated request, which would also open the worker's tables to it. The handler never holds a tenant scope.
+- **Step 10.1, the worker's tier.** The four tables use `system_or_staff`, not `staff_only`: the worker processes the inbox, reads the key and refreshes accounts in a store's system scope. A store page scope still reads none of them. The system scope may also insert and update a `payments` row, but only one that carries a `charge_attempt_id`, and only with no author.
+- **Step 10.1, audit.** `payment_accounts` and `charges` get the audit trigger, `charge_attempts` and `charge_events` don't. `audit_row` now drops `*_ciphertext` columns as it drops `*_hash`, so neither the key nor the token hash reaches the log. An update that changes only `last_refreshed_at`, `version` and `updated_at` (the worker's daily refresh) writes no entry.
+- **Releases by the system run in the worker (main session, step 10.1 follow-up).** Every release the system makes runs in `cmd/worker`, in the store's system scope:
+  - it records an online payment from a confirmed Asaas attempt, which may release the order and move it on (`moveOnFromDeposit`), and voids or partly refunds it;
+  - it releases a store page order placed with no sinal due. The store page only inserts that order at awaiting_deposit, at 0%, with its outbox event, and the worker releases it seconds later.
+
+  The store page scope gets no new write rights for what a release writes, and releases by staff stay as they are. Migration 0029 gives the system scope, for its own store only, the commands that path needs and nothing more:
+  - UPDATE on `orders`, `order_lines` and `order_items`. On lines and items, the INSERT side of the repository's upsert passes only for a row already stored with the same order or line (`order_line_stored`, `order_item_stored`). No DELETE: the system never adds, moves or removes a line or an item, and the repository refuses a system save that would.
+  - SELECT, INSERT and UPDATE on `order_item_sourcing`. The repository now reads the sourcing in the system scope too, so a system save writes it back as stored.
+  - SELECT on `item_costs`, `supplier_items` and `suppliers`, where a store page order's sourcing comes from.
+  - On the stock tables: SELECT on `stock_items` and `stock_movements`; on `stock_items`, a lock-only UPDATE policy whose WITH CHECK is false; SELECT, INSERT and UPDATE on `stock_reservations`.
+  - INSERT and UPDATE on `payments`, only for a row with a `charge_attempt_id`.
+
+  History gains `released_no_deposit` and `payment_refunded`, both without an author (a CHECK). The entry's online flag and installments live in its `detail` jsonb, so no column is added. `payments` gets no `installments` or `charge_id` column: they are read through `charge_attempt_id`.
