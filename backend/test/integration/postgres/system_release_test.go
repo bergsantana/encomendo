@@ -51,39 +51,17 @@ func systemLoad(ctx context.Context, t *testing.T, w *storeWorld, id shared.Orde
 	return o
 }
 
-// onlineAttempt writes, as the superuser, a Cobrança of amount on the
-// order with one confirmed Pix attempt, and returns the attempt's id.
-func onlineAttempt(t *testing.T, w *storeWorld, id shared.OrderID, amount int64) string {
-	t.Helper()
-	var attempt string
-	err := w.seed.DB().QueryRowContext(t.Context(), `WITH c AS (INSERT INTO charges (tenant_id, id, order_id, kind,
-			amount_cents, currency, origin) VALUES ($1, gen_random_uuid(), $2, 'deposit', $3, 'BRL', 'store_page') RETURNING id)
-		INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method, amount_cents, currency, fee_cents,
-			state) SELECT $1, gen_random_uuid(), id, 'pay_' || md5(random()::text), 'pix', $3, 'BRL', $3 / 100, 'received' FROM c
-		RETURNING id`, w.tenant.String(), id.String(), amount).Scan(&attempt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return attempt
-}
-
 // TestOrders_SystemRecordsAnOnlineSinal runs the worker's write of a paid
 // Asaas sinal through the repository on Postgres, in the store's system
-// scope: the store page order's sourcing is filled, the payment confirms
-// the deposit, the order is released and moves on, and every row is the
-// system's.
-//
-// The payment row carries its charge_attempt_id. Until the domain's
-// Payment carries the attempt (step 10.3), the repository cannot map it,
-// so the test commits the row, with the payment's id, just before the
-// save: savePayments then finds it stored, as it will find the one it
-// writes itself.
+// scope: the store page order's sourcing is filled, the payment, which
+// names its attempt, confirms the deposit, the order is released and moves
+// on, and every row is the system's.
 func TestOrders_SystemRecordsAnOnlineSinal(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
 	placed, _ := w.place(t)
 	deposit := placed.DepositDue()
-	attempt := onlineAttempt(t, w, placed.ID(), deposit.Cents())
+	charge, attempt := seedChargeAttempt(t, w.seed.DB(), w.tenant, placed.ID(), "pix", 1)
 	sys, err := shared.NewSystemPrincipal(w.tenant)
 	if err != nil {
 		t.Fatal(err)
@@ -92,17 +70,13 @@ func TestOrders_SystemRecordsAnOnlineSinal(t *testing.T) {
 	payment := shared.PaymentID(shared.NewV7(now.UnixMilli(), [10]byte{9}))
 	w.in(t, w.system(), func(ctx context.Context) error {
 		o := systemLoad(ctx, t, w, placed.ID())
-		confirmed, err := o.RecordPayment(order.PaymentSpec{
-			ID: payment, Kind: order.PaymentDeposit, Amount: deposit, Method: order.MethodPix, By: sys, At: now,
-			Today: shared.DateOf(now, nil),
+		confirmed, err := o.RecordOnlinePayment(order.OnlinePaymentSpec{
+			PaymentSpec: order.PaymentSpec{ID: payment, Kind: order.PaymentDeposit, Amount: deposit, Method: order.MethodPix,
+				By: sys, At: now, Today: shared.DateOf(now, nil)},
+			Charge: charge, Attempt: attempt,
 		})
 		if err != nil || !confirmed {
 			t.Fatalf("record the Asaas sinal: confirmed %v, err %v", confirmed, err)
-		}
-		if _, err := w.seed.DB().ExecContext(t.Context(), `INSERT INTO payments (tenant_id, id, order_id, kind,
-			amount_cents, currency, method, recorded_at, charge_attempt_id) VALUES ($1, $2, $3, 'deposit', $4, 'BRL', 'pix',
-			$5, $6)`, w.tenant.String(), payment.String(), placed.ID().String(), deposit.Cents(), now, attempt); err != nil {
-			t.Fatal(err)
 		}
 		return w.orders.Update(ctx, o)
 	})
@@ -121,35 +95,47 @@ func TestOrders_SystemRecordsAnOnlineSinal(t *testing.T) {
 		t.Errorf("sourcing rows = %d, want 2", got)
 	}
 	var authored, systemAudit int
+	var storedAttempt string
 	if err := w.seed.DB().QueryRowContext(t.Context(), `SELECT
 		(SELECT count(*) FROM order_status_history WHERE order_id = $1 AND kind <> 'created' AND by_user IS NOT NULL),
 		(SELECT count(*) FROM audit_log WHERE tenant_id = $2 AND table_name = 'orders' AND action = 'update'
-			AND new_row ->> 'id' = $1::text AND actor_kind = 'system')`, placed.ID().String(), w.tenant.String()).
-		Scan(&authored, &systemAudit); err != nil {
+			AND new_row ->> 'id' = $1::text AND actor_kind = 'system'),
+		(SELECT charge_attempt_id::text FROM payments WHERE order_id = $1 AND recorded_by IS NULL)`,
+		placed.ID().String(), w.tenant.String()).Scan(&authored, &systemAudit, &storedAttempt); err != nil {
 		t.Fatal(err)
 	}
-	if authored != 0 || systemAudit != 1 {
-		t.Errorf("history entries with an author = %d, system audit rows of the order = %d; want 0 and 1", authored, systemAudit)
+	if authored != 0 || systemAudit != 1 || storedAttempt != attempt.String() {
+		t.Errorf("history entries with an author = %d, system audit rows of the order = %d, payment attempt %s; want 0, 1 and %s",
+			authored, systemAudit, storedAttempt, attempt)
 	}
+	w.in(t, w.staff(), func(ctx context.Context) error {
+		rec, err := w.orders.ByID(ctx, w.tenant, placed.ID())
+		if err != nil {
+			return err
+		}
+		if len(rec.Payments) != 1 || rec.Payments[0].Charge != charge || rec.Payments[0].Installments != 0 {
+			t.Errorf("staff read the payments %+v, want the Pix with its charge and no installments", rec.Payments)
+		}
+		return nil
+	})
 }
 
-// TestOrders_SystemReleasesAStoreOrder saves a release of a store page
-// order in the system scope: the sourcing is filled, the order is dated
-// and moves on. The domain's ReleaseWithoutDeposit (step 10.2) makes the
-// system's release; until it lands, the release is made in memory with the
-// owner's Release, which writes the same rows but released_by.
+// TestOrders_SystemReleasesAStoreOrder saves the system's release of a
+// store page order placed with no sinal due ("Pedido sem sinal: liberado
+// pelo sistema"; ADR 0039 section 9): the sourcing is filled, the order is
+// dated with no one releasing it, moves on, and its history entry has no
+// author.
 func TestOrders_SystemReleasesAStoreOrder(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
-	placed, _ := w.place(t)
-	owner, err := shared.NewBackofficePrincipal(w.user, w.tenant, shared.RoleOwner)
-	if err != nil {
-		t.Fatal(err)
+	placed, _ := w.placeWith(t, func(s *order.NewSpec) { s.Terms.DepositPercent = 0 })
+	if !placed.AwaitsSystemRelease() {
+		t.Fatal("a store page order at 0% does not wait for the system's release")
 	}
 	now := epochNow()
 	w.in(t, w.system(), func(ctx context.Context) error {
 		o := systemLoad(ctx, t, w, placed.ID())
-		if err := o.Release(owner, shared.DateOf(now, nil), now); err != nil {
+		if err := o.ReleaseWithoutDeposit(shared.DateOf(now, nil), now); err != nil {
 			t.Fatalf("release: %v", err)
 		}
 		if o.Phase() == workflow.PhaseAwaitingDeposit {
@@ -157,10 +143,15 @@ func TestOrders_SystemReleasesAStoreOrder(t *testing.T) {
 		}
 		return w.orders.Update(ctx, o)
 	})
-	var released bool
-	if err := w.seed.DB().QueryRowContext(t.Context(), `SELECT release_date IS NOT NULL FROM orders WHERE id = $1`,
-		placed.ID().String()).Scan(&released); err != nil || !released {
-		t.Errorf("released = %v (err %v), want true", released, err)
+	var released, byNobody bool
+	var entries int
+	if err := w.seed.DB().QueryRowContext(t.Context(), `SELECT release_date IS NOT NULL, released_by IS NULL,
+		(SELECT count(*) FROM order_status_history WHERE order_id = $1 AND kind = 'released_no_deposit' AND by_user IS NULL)
+		FROM orders WHERE id = $1`, placed.ID().String()).Scan(&released, &byNobody, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if !released || !byNobody || entries != 1 {
+		t.Errorf("released %v, by nobody %v, system entries %d; want true, true, 1", released, byNobody, entries)
 	}
 	if got := w.rowsOf(t, "order_item_sourcing", placed.ID().String()); got != 2 {
 		t.Errorf("sourcing rows = %d, want 2", got)

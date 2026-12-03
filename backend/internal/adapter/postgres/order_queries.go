@@ -93,7 +93,12 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, position").Find(&items).Error; err != nil {
 		return nil, wrap("read order items", err)
 	}
-	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, recorded_at, id").Find(&payments).Error; err != nil {
+	// An online payment's charge and installments live on its attempt
+	// (0029); a staff or system scope reads both tables.
+	err := db.Table("payments AS p").Select("p.*, a.charge_id, a.installments").
+		Joins("LEFT JOIN charge_attempts a ON a.tenant_id = p.tenant_id AND a.id = p.charge_attempt_id").
+		Where("p.tenant_id = ? AND p.order_id IN ?", t, ids).Order("p.order_id, p.recorded_at, p.id").Find(&payments).Error
+	if err != nil {
 		return nil, wrap("read payments", err)
 	}
 	readSourcing := hasStaff(ctx) || txScope(ctx).System

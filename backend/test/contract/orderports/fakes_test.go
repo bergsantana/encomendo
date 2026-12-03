@@ -52,6 +52,9 @@ func fakeHarness(t *testing.T) Harness {
 			stores[tenant] = c
 			orders.SetStore(tenant, c)
 		},
+		NewChargeAttempt: func(*testing.T, shared.TenantID, shared.OrderID, int) (shared.ChargeID, shared.ChargeAttemptID) {
+			return shared.ChargeID(ids.NewID()), shared.ChargeAttemptID(ids.NewID())
+		},
 	}
 }
 

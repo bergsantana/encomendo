@@ -44,6 +44,12 @@ type Harness struct {
 	// and slug are ignored). Postgres writes storefronts and tenant_settings
 	// as the superuser.
 	SetClientStore func(t *testing.T, tenant shared.TenantID, c apporder.ClientStore)
+	// NewChargeAttempt returns a Cobrança of the order and one card attempt
+	// of it with that many installments, which an online payment names
+	// (ADR 0039). Postgres seeds charges and charge_attempts as the
+	// superuser, since the payment's attempt is a foreign key and its
+	// installments are read from it; the fake needs only the ids.
+	NewChargeAttempt func(t *testing.T, tenant shared.TenantID, order shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID)
 }
 
 // store is one store of the suite with the staff user that acts in it.
