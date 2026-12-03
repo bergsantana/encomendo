@@ -126,12 +126,17 @@ func TestSystemOrStaffTables(t *testing.T) {
 }
 
 // TestSystemScope_ReadsNoStaffOnlyTable: the worker's scope is no staff
-// user, so the internal tables stay shut to it (ADR 0024).
+// user, so the internal tables stay shut to it (ADR 0024), but for those
+// 0029 opens to its releases (systemReleaseTables, pinned by
+// TestSystemReleasePolicies).
 func TestSystemScope_ReadsNoStaffOnlyTable(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
 	app := env.Open(t, pgtest.App)
 	for _, name := range staffOnlyTables() {
+		if slices.Contains(systemReleaseTables, name) {
+			continue
+		}
 		err := inScope(t, app, systemScope(w), func(ctx context.Context, tx *sql.Tx) error {
 			n, err := count(ctx, tx, "SELECT count(*) FROM "+name)
 			if err == nil && n != 0 {

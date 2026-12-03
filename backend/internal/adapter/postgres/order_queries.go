@@ -70,7 +70,9 @@ func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.O
 
 // loadRecords reads the lines, items, sourcing and payments of heads, all of
 // one store, with one query per table, and joins them into records in the
-// order of heads. The sourcing is read only in a staff scope.
+// order of heads. The sourcing is read only in a staff scope or the
+// worker's system scope (ADR 0039: the system records Asaas payments and
+// releases orders, and its save must write the sourcing back as stored).
 func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads []models.Order) ([]order.Record, error) {
 	if len(heads) == 0 {
 		return nil, nil
@@ -94,7 +96,8 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	if err := db.Where("tenant_id = ? AND order_id IN ?", t, ids).Order("order_id, recorded_at, id").Find(&payments).Error; err != nil {
 		return nil, wrap("read payments", err)
 	}
-	if hasStaff(ctx) {
+	readSourcing := hasStaff(ctx) || txScope(ctx).System
+	if readSourcing {
 		err := db.Where("tenant_id = ? AND order_item_id IN (SELECT id FROM order_items WHERE tenant_id = ? AND order_id IN ?)",
 			t, t, ids).Find(&sourcing).Error
 		if err != nil {
@@ -116,7 +119,7 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
 	for _, r := range rows {
-		r.SourcingRead = hasStaff(ctx)
+		r.SourcingRead = readSourcing
 		rec, err := r.ToRecord()
 		if err != nil {
 			// %s, not %w: a broken stored row is a bug (500), and the decode

@@ -267,6 +267,117 @@ CREATE POLICY system_update ON payments FOR UPDATE
     USING (tenant_id = current_tenant_id() AND current_is_system() AND charge_attempt_id IS NOT NULL)
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_system() AND charge_attempt_id IS NOT NULL);
 
+-- The history of the system's own moves (ADR 0039): "Pedido sem sinal:
+-- liberado pelo sistema" and a refund through Asaas, both with no author.
+-- An Asaas payment reuses the payment kind with no author (by_user is
+-- nullable since 0013); its online flag and installments live in detail,
+-- the entry's jsonb, like every other field of an entry.
+ALTER TABLE order_status_history DROP CONSTRAINT order_status_history_kind_check;
+ALTER TABLE order_status_history ADD CONSTRAINT order_status_history_kind_check
+    CHECK (kind IN ('created', 'status', 'item', 'backup_supplier', 'payment', 'payment_voided', 'released',
+        'date', 'changed', 'tracking_link', 'cancelled', 'promised_date', 'stock_reserved', 'out_of_stock',
+        'stock_defect', 'production_stage', 'alert', 'client_linked', 'client_unlinked', 'client_deleted',
+        'released_no_deposit', 'payment_refunded'));
+ALTER TABLE order_status_history ADD CONSTRAINT order_status_history_system_kinds
+    CHECK (kind NOT IN ('released_no_deposit', 'payment_refunded') OR by_user IS NULL);
+
+-- Releases by the system (ADR 0039, Decided during the build): the worker,
+-- in a store's system scope, records an Asaas payment (which may release
+-- the order and move it on) and releases a store page order placed with no
+-- sinal due. Both run app/order's save: the order, its lines and items
+-- (upserted in place), the items' sourcing (filled from the catalog for a
+-- store page order), progress (already system_or_staff), payments, history,
+-- the outbox and the stock holds. Each policy below is one command the path
+-- needs, for the system scope of the row's own store, and nothing more:
+--
+--   - orders: UPDATE. order_lines, order_items: UPDATE, and an INSERT
+--     that only passes for a row already stored with the same order or line
+--     (order_line_stored, order_item_stored): the repository upserts them, and Postgres checks
+--     an upsert's row against the INSERT policy even when it conflicts. No
+--     DELETE: the system never adds, moves or removes a line or an item.
+--   - order_item_sourcing: SELECT, so the system's record is the stored one
+--     (without it a save would overwrite the sourcing with empty rows), and
+--     INSERT and UPDATE for the fill and the upsert.
+--   - item_costs, supplier_items, suppliers: SELECT, the catalog's sourcing
+--     a store page order is filled from.
+--   - stock_items: SELECT, and an UPDATE policy whose WITH CHECK is false,
+--     only so the hold can lock the row (SELECT … FOR UPDATE checks UPDATE's
+--     USING); any real update is refused. stock_movements: SELECT (the
+--     levels). stock_reservations: SELECT, INSERT and UPDATE (hold, and
+--     release a stale hold).
+--
+-- The store page scope and the invitation's scope match none of them
+-- (current_is_system() is off), and the 0021 fence still applies.
+-- order_line_stored and order_item_stored say whether the row is already
+-- stored, with the same order (a line) or line (an item). plpgsql, so the
+-- planner never inlines them into the policy of the table they read, and
+-- run as the caller, under its RLS.
+-- +goose StatementBegin
+CREATE FUNCTION order_line_stored(p_tenant uuid, p_id uuid, p_order uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+    RETURN EXISTS (SELECT 1 FROM order_lines l WHERE l.tenant_id = p_tenant AND l.id = p_id AND l.order_id = p_order);
+END
+$$;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE FUNCTION order_item_stored(p_tenant uuid, p_id uuid, p_line uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+    RETURN EXISTS (SELECT 1 FROM order_items i WHERE i.tenant_id = p_tenant AND i.id = p_id AND i.line_id = p_line);
+END
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION order_line_stored(uuid, uuid, uuid), order_item_stored(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION order_line_stored(uuid, uuid, uuid), order_item_stored(uuid, uuid, uuid) TO encomendo_app;
+
+CREATE POLICY system_upsert ON order_lines FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system()
+        AND order_line_stored(tenant_id, id, order_id));
+CREATE POLICY system_upsert ON order_items FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system()
+        AND order_item_stored(tenant_id, id, line_id));
+CREATE POLICY system_update ON orders FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_update ON order_lines FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_update ON order_items FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON order_item_sourcing FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_insert ON order_item_sourcing FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_update ON order_item_sourcing FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON item_costs FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON supplier_items FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON suppliers FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON stock_items FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_lock ON stock_items FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (false);
+CREATE POLICY system_read ON stock_movements FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_read ON stock_reservations FOR SELECT
+    USING (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_insert ON stock_reservations FOR INSERT
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+CREATE POLICY system_update ON stock_reservations FOR UPDATE
+    USING (tenant_id = current_tenant_id() AND current_is_system())
+    WITH CHECK (tenant_id = current_tenant_id() AND current_is_system());
+
 -- Row level security: system_or_staff on all four, as 0019's tables.
 -- +goose StatementBegin
 DO $$
@@ -658,6 +769,36 @@ DROP FUNCTION asaas_webhook_event(text, text, text, text, jsonb);
 DROP FUNCTION asaas_webhook_account(text);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
+
+ALTER TABLE order_status_history NO FORCE ROW LEVEL SECURITY;
+DELETE FROM order_status_history WHERE kind IN ('released_no_deposit', 'payment_refunded');
+ALTER TABLE order_status_history FORCE ROW LEVEL SECURITY;
+ALTER TABLE order_status_history DROP CONSTRAINT order_status_history_system_kinds;
+ALTER TABLE order_status_history DROP CONSTRAINT order_status_history_kind_check;
+ALTER TABLE order_status_history ADD CONSTRAINT order_status_history_kind_check
+    CHECK (kind IN ('created', 'status', 'item', 'backup_supplier', 'payment', 'payment_voided', 'released',
+        'date', 'changed', 'tracking_link', 'cancelled', 'promised_date', 'stock_reserved', 'out_of_stock',
+        'stock_defect', 'production_stage', 'alert', 'client_linked', 'client_unlinked', 'client_deleted'));
+
+DROP POLICY system_update ON stock_reservations;
+DROP POLICY system_insert ON stock_reservations;
+DROP POLICY system_read ON stock_reservations;
+DROP POLICY system_read ON stock_movements;
+DROP POLICY system_lock ON stock_items;
+DROP POLICY system_read ON stock_items;
+DROP POLICY system_read ON suppliers;
+DROP POLICY system_read ON supplier_items;
+DROP POLICY system_read ON item_costs;
+DROP POLICY system_update ON order_item_sourcing;
+DROP POLICY system_insert ON order_item_sourcing;
+DROP POLICY system_read ON order_item_sourcing;
+DROP POLICY system_update ON order_items;
+DROP POLICY system_update ON order_lines;
+DROP POLICY system_update ON orders;
+DROP POLICY system_upsert ON order_items;
+DROP POLICY system_upsert ON order_lines;
+DROP FUNCTION order_item_stored(uuid, uuid, uuid);
+DROP FUNCTION order_line_stored(uuid, uuid, uuid);
 
 REVOKE SELECT (refunded_cents) ON payments FROM encomendo_store_fn;
 DROP POLICY system_update ON payments;
