@@ -22,7 +22,8 @@ func TestDefaultSettings(t *testing.T) {
 	}
 	// docs/architecture.md 4.2: deposit 50%, assembly 3 days, safety margin
 	// 2 days; stock and production off; purchases only after the deposit.
-	want := Editable{DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: ZoneSaoPaulo}
+	// "Pedir sinal" is on (ADR 0039 section 9).
+	want := Editable{AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: ZoneSaoPaulo}
 	if s.Editable() != want {
 		t.Errorf("defaults = %+v, want %+v", s.Editable(), want)
 	}
@@ -46,6 +47,9 @@ func TestEditable_Validate(t *testing.T) {
 		{DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, WhatsAppPhone: "551133334444", TimeZone: ZoneManaus},
 		{TimeZone: ZoneManaus, WeeklyCapacity: 1},
 		{TimeZone: ZoneManaus, WeeklyCapacity: 100000},
+		// "Pedir sinal" off keeps the store's percent for when it is back on.
+		{AsksDeposit: false, DepositPercent: 50, TimeZone: ZoneManaus},
+		{AsksDeposit: true, DepositPercent: 0, TimeZone: ZoneManaus},
 	}
 	for _, e := range ok {
 		if err := e.Validate(); err != nil {
@@ -107,7 +111,7 @@ func TestSettings_Change(t *testing.T) {
 		Tenant: tenantID, Workflow: defaultWorkflow, Currency: "BRL", Version: 4,
 		Editable: Editable{DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, TimeZone: ZoneSaoPaulo},
 	})
-	next := Editable{StockEnabled: true, DepositPercent: 30, AssemblyDays: 5, SafetyMarginDays: 1, WhatsAppPhone: "5592991234567", TimeZone: ZoneManaus}
+	next := Editable{StockEnabled: true, AsksDeposit: true, DepositPercent: 30, AssemblyDays: 5, SafetyMarginDays: 1, WhatsAppPhone: "5592991234567", TimeZone: ZoneManaus}
 
 	if err := s.Change(next, 3); !errors.Is(err, shared.ErrVersionConflict) {
 		t.Errorf("stale version: %v, want ErrVersionConflict", err)
@@ -200,5 +204,26 @@ func TestEditable_ValidateNegativeCapacity(t *testing.T) {
 	var ve *shared.ValidationError
 	if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Field != "weeklyCapacity" {
 		t.Fatalf("Validate = %v, want weeklyCapacity only", err)
+	}
+}
+
+func TestSettings_ChangeAsksDeposit(t *testing.T) {
+	t.Parallel()
+
+	s, err := DefaultSettings(tenantID, defaultWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := s.Editable()
+	off.AsksDeposit = false
+	if err := s.Change(off, 1); err != nil {
+		t.Fatal(err)
+	}
+	if s.Editable().AsksDeposit || s.Editable().DepositPercent != 50 {
+		t.Errorf("after turning \"Pedir sinal\" off = %+v, want it off with the percent kept", s.Editable())
+	}
+	off.DepositPercent = 101
+	if err := s.Change(off, 1); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("a percent out of range with the switch off: err = %v, want ErrInvalid", err)
 	}
 }

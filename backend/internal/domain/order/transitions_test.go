@@ -199,17 +199,60 @@ func TestAdvance_HandedOverNeedsHowAndRecordsIt(t *testing.T) {
 	}
 }
 
-func TestAdvance_ZeroDepositReleasesOnLeaving(t *testing.T) {
+// TestAdvance_ZeroDepositReleasedBySystem replaces the milestone 4 test
+// TestAdvance_ZeroDepositReleasesOnLeaving. Before ADR 0039 a 0% order
+// waited in awaiting_deposit until someone moved it out, and was released
+// on that day. ADR 0039 section 9 changes this on purpose: nothing is
+// awaited, so the system releases it the day it reaches awaiting_deposit
+// and moves it on. A move that skips awaiting_deposit still releases it on
+// the day it leaves, now with the system's history entry.
+func TestAdvance_ZeroDepositReleasedBySystem(t *testing.T) {
 	t.Parallel()
 
-	o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
-	leave := date(t, "2026-12-04")
-	if err := o.Advance("purchasing", nil, owner(t, o), leave, day1); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := o.ReleaseDate(); !ok || got != leave {
-		t.Errorf("release = %s %v, want the day it left awaiting_deposit", got, ok)
-	}
+	t.Run("reaching awaiting_deposit", func(t *testing.T) {
+		t.Parallel()
+		o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+		if err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
+			t.Fatal(err)
+		}
+		wantReleasedBySystem(t, o, "2026-12-04")
+	})
+	t.Run("skipping awaiting_deposit", func(t *testing.T) {
+		t.Parallel()
+		o := testkit.NewOrder().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+		leave := date(t, "2026-12-04")
+		if err := o.Advance("purchasing", nil, owner(t, o), leave, day1); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := o.ReleaseDate(); !ok || got != leave {
+			t.Errorf("release = %s %v, want the day it left the draft", got, ok)
+		}
+		if rel := systemRelease(o); len(rel) != 1 || !o.ReleasedBySystem() {
+			t.Errorf("release entries = %+v, want the system's", rel)
+		}
+	})
+	t.Run("a sinal that a change covered", func(t *testing.T) {
+		t.Parallel()
+		// Part of the sinal paid, then a lower total makes it the whole
+		// sinal: leaving releases the order as the payments do, not as an
+		// order with no sinal.
+		o := testkit.NewOrder().WithItem(testkit.ItemOpts{Price: 100_000, LeadDays: 5}).Build(t)
+		o = restoreAt(t, o, "awaiting_deposit", func(r *order.Record) {
+			r.Payments = []order.PaymentRecord{payment(t, order.PaymentDeposit, 30_000)}
+		})
+		s := changeSpec(t, o, "2026-12-02")
+		s.Terms.Discount = brl(t, 40_000)
+		s.CustomerApproved = true
+		if _, err := o.Change(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-04"), day1); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := o.ReleaseDate(); !ok || o.ReleasedBySystem() || len(systemRelease(o)) != 0 {
+			t.Errorf("released by system %v, entries %+v: want a plain release", o.ReleasedBySystem(), systemRelease(o))
+		}
+	})
 }
 
 func TestRelease_CountsDatesFromTodayAndOnlyOnce(t *testing.T) {

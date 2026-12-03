@@ -16,7 +16,8 @@ import (
 // checks; the domain records who did it. It returns ErrOrderClosed after
 // handover or cancel, ErrInvalidTransition past awaiting_deposit,
 // ErrAlreadyReleased when the deposit is paid or the owner already released
-// it, and shared.ErrInvalid without a user or today. A deposit that was
+// it or the system released it with no sinal due, and shared.ErrInvalid
+// without a user or today. A deposit that was
 // voided can be replaced by a release: the release date becomes today. An
 // order waiting for its deposit then moves on, as the system (see
 // moveOnFromDeposit).
@@ -30,7 +31,7 @@ func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Ti
 	if o.Phase().Rank() > workflow.PhaseAwaitingDeposit.Rank() {
 		return ErrInvalidTransition
 	}
-	if !o.releasedBy.IsZero() || o.hasDeposit() {
+	if !o.releasedBy.IsZero() || o.hasDeposit() || o.ReleasedBySystem() {
 		return refuse(ErrAlreadyReleased, "release", msgAlreadyReleased)
 	}
 	if o.HasPendingSourcing() {
@@ -78,7 +79,10 @@ func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.Deposit
 //
 //   - leaving awaiting_deposit: the deposit is paid or the owner released
 //     the order, else GuardDepositUnpaid. An order whose deposit due is zero
-//     is released on the day it leaves;
+//     is released by the system on the day it leaves, if it skips
+//     awaiting_deposit, or on the day it enters it (ADR 0039 section 9:
+//     nothing is awaited, so the system moves it on at once; before ADR
+//     0039 it waited there for someone to move it);
 //   - entering assembling, or ready in a workflow without assembling: every
 //     item arrived and was checked, else GuardItemsNotReady;
 //   - entering handed_over: handover says how (ErrHandoverRequired) and
@@ -104,14 +108,28 @@ func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Pri
 	}
 	target, _ := o.workflow.Status(to)
 	if leavesAwaitingDeposit(from.Phase, entered) && o.releaseDate.IsZero() {
-		o.release(today)
+		o.releaseOnLeaving(today, now)
 	}
 	o.status = target
 	if target.Phase == workflow.PhaseHandedOver {
 		o.handedOverAs, o.handedOverAt = *handover, now
 	}
 	o.addHistory(HistoryEntry{Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, Handover: o.handedOverAs})
+	o.releaseIfNothingDue(today, now)
 	return nil
+}
+
+// releaseOnLeaving releases an order that leaves awaiting_deposit without
+// a release date: the guard passed, so its deposit payments reach the
+// deposit due. With no sinal due the system records the release (ADR 0039
+// section 9); otherwise the deposit was paid before a change lowered it to
+// what was paid, and the payments release it as RecordPayment would.
+func (o *Order) releaseOnLeaving(today shared.CivilDate, now time.Time) {
+	if o.NoDepositDue() {
+		o.releaseNothingDue(today, now)
+		return
+	}
+	o.release(today)
 }
 
 func (o *Order) checkGuards(from workflow.Phase, entered []workflow.Phase, handover *Handover) error {

@@ -59,6 +59,25 @@ var (
 	// ErrAlreadyReleased means the order's release date is already set,
 	// by a paid deposit or an earlier release. It matches shared.ErrInvalid.
 	ErrAlreadyReleased = fmt.Errorf("order: already released: %w", shared.ErrInvalid)
+	// ErrOnlinePaymentNotVoidable means someone tried to void by hand a
+	// payment that came through the provider: it goes back only through a
+	// refund (ADR 0039 section 3). The error is also a
+	// *shared.ValidationError on "paymentId", so it matches
+	// shared.ErrInvalid.
+	ErrOnlinePaymentNotVoidable = errors.New("order: an online payment is refunded, never voided by hand")
+	// ErrDepositDue means the system was asked to release an order with no
+	// sinal due, but a sinal is due: staff changed the percent since it was
+	// placed. Nothing changes; the order waits for its sinal. It matches
+	// shared.ErrConflict.
+	ErrDepositDue = fmt.Errorf("order: a sinal is due: %w", shared.ErrConflict)
+	// ErrNotOnlinePayment means a refund named a payment recorded by hand,
+	// which never went through the provider. It matches shared.ErrInvalid.
+	ErrNotOnlinePayment = fmt.Errorf("order: payment was not made online: %w", shared.ErrInvalid)
+	// ErrRefundExceedsPayment means a refund is not above zero or is above
+	// what the payment still counts. The error is also a
+	// *shared.ValidationError on "amountCents", so it matches
+	// shared.ErrInvalid.
+	ErrRefundExceedsPayment = errors.New("order: refund above what the payment counts")
 )
 
 // Guard names a phase guard of Advance. The values are part of the API
@@ -135,6 +154,12 @@ const (
 	msgSourcingMode    = "Escolha a origem do item."
 	msgAmountTooHigh   = "Use um valor de até R$ 1.000.000.000,00."
 	msgAlreadyReleased = "Este pedido já foi liberado ou o sinal já foi pago."
+	// msgOnlinePaymentVoid and msgRefundAmount are milestone 10's
+	// (docs/product/design-document.md, Milestone 10 screens; ADR 0039).
+	msgOnlinePaymentVoid = "Pagamento online: devolva pelo Asaas."
+	msgRefundAmount      = "O valor passa do que pode ser devolvido (%s)."
+	msgInstallments      = "Use de 1 a 12 parcelas no cartão."
+	msgCardCost          = "Use um acréscimo do cartão de zero ou mais, só no cartão."
 	// msgDefectNote is Receber itens' "O que houve?" refusal, with the
 	// item's name (docs/product/design-document.md, Milestone 6 screens).
 	msgDefectNote = "Conte o que houve com %s."

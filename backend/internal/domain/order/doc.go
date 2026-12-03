@@ -22,6 +22,15 @@
 //     and are never statuses.
 //   - Money is integer cents of one currency. The deposit due is the total
 //     times the deposit percent, rounded half up to the cent.
+//   - An order with no sinal due (a 0% deposit) is released by the system
+//     once it reaches awaiting_deposit: inline in a staff write, or by the
+//     worker for a store page order (ReleaseWithoutDeposit; ADR 0039
+//     section 9). DepositPercentFor decides a new order's percent, all or
+//     nothing over its lines.
+//   - A payment made online is recorded by the system, never voided by
+//     hand, and goes back only through a refund; its card cost never counts
+//     towards the order, and a partial refund lowers what it counts (ADR
+//     0039 sections 3 and 7).
 //   - Events and history entries carry ids, statuses and amounts of the
 //     order, never a customer's name or phone.
 //
