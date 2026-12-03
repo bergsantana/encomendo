@@ -42,7 +42,14 @@ const emit = defineEmits<{
 }>()
 
 const attempted = ref(false)
-const product = computed(() => ({ price: props.price ?? props.kit.price, priceOnRequest: props.kit.priceOnRequest, inquiryUrl: props.kit.inquiryUrl }))
+// The kit's card line is for its listed price: a swap that changes the price drops it, never recomputes it.
+const listedPrice = computed(() => props.price === undefined || props.price.cents === props.kit.price?.cents)
+const product = computed(() => ({
+  price: props.price ?? props.kit.price,
+  priceOnRequest: props.kit.priceOnRequest,
+  inquiryUrl: props.kit.inquiryUrl,
+  cardInstallments: listedPrice.value ? props.kit.cardInstallments : undefined,
+}))
 const view = computed(() => priceLines(product.value, props.display))
 const photos = computed(() => props.kit.photos.map((photo) => safeUrl(photo.url)).filter((url): url is string => url !== undefined))
 // With a swap the sum of the singles is not the one the server sent.

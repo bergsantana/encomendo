@@ -153,13 +153,13 @@ const canRelease = computed(() => {
   return current.status.phase === 'draft' || current.status.phase === 'awaiting_deposit'
 })
 
-/** canCharge offers "Cobrar pelo Asaas": the server has it on, the order is open with something due, the role writes orders, and the account is not known to be unapproved (only the Dono can read that). */
-const canCharge = computed(() => chargesAvailable.value === true && open.value && canWrite.value && approved.value !== false && (order.value?.balanceDue.cents ?? 0) > 0)
+/** canCharge offers "Cobrar pelo Asaas": the server has it on and the list says the account is approved, the order is open with something due, and the role writes orders. */
+const canCharge = computed(() => chargesAvailable.value === true && approved.value === true && open.value && canWrite.value && (order.value?.balanceDue.cents ?? 0) > 0)
 /** showCharges is true when the server offers online payment and there is something to show or do. */
 const showCharges = computed(() => chargesAvailable.value === true && (chargeList.value.length > 0 || canCharge.value))
 const cancelledCharge = computed(() => chargeList.value.find((candidate) => candidate.id === target.value))
 
-/** refund is what the refund dialog needs: the most that can go back, whether only a total refund is allowed, and the order's own "Valor a devolver". */
+/** refund is what the refund dialog needs: the Cobrança and attempt, and from the attempt the most that can go back and whether only a total refund is allowed (both are the API's, the numbers the server checks). */
 const refund = computed(() => {
   const current = order.value
   const found = refundTarget.value
@@ -167,9 +167,7 @@ const refund = computed(() => {
   const charge = chargeList.value.find((candidate) => candidate.id === found.chargeId)
   const attempt = charge?.attempts.find((candidate) => candidate.id === found.attemptId)
   if (charge === undefined || attempt === undefined) return null
-  // What the payment counts now; an attempt with no payment ("A devolver") holds what it was asked for.
-  const payment = current.payments.find((candidate) => candidate.id === attempt.paymentId && !candidate.voided)
-  return { charge, attempt, max: payment?.amount ?? attempt.amount, wholeOnly: attempt.method === 'card' && attempt.installments > 1 }
+  return { charge, attempt, max: attempt.refundable, wholeOnly: attempt.refundWholeOnly }
 })
 /** hasOnlinePayments says whether a payment of the order was made through Asaas and still counts, which changes what cancelling says. */
 const hasOnlinePayments = computed(() => order.value?.payments.some((payment) => !payment.voided && online.value.has(payment.id)) === true)
@@ -208,10 +206,18 @@ async function refundCharge(cents: number | null): Promise<void> {
   if (order.value !== null && found !== null) await done(charges.refund(order.value.id, found.charge.id, found.attempt.id, cents ?? undefined))
 }
 
-/** sendChargeLink sends the client the order's tracking link, where the Cobrança is paid, the way "Enviar link de acompanhamento" does. */
-async function sendChargeLink(): Promise<void> {
-  await store.sendTracking()
+/** sendChargeLink asks the API for a new link and the message that asks the client to pay this Cobrança, opens WhatsApp with it, and closes the dialog; a refusal stays in the dialog. */
+async function sendChargeLink(chargeId: string): Promise<void> {
+  if (order.value === null) return
+  const link = await charges.sendLink(order.value.id, chargeId)
+  if (link === null) return
+  await store.announceLink(order.value.id, link)
   close()
+}
+
+/** sendCreatedLink is "Enviar pelo WhatsApp" after "Cobrança criada.": it sends the Cobrança just made. */
+async function sendCreatedLink(): Promise<void> {
+  if (createdCharge.value !== null) await sendChargeLink(createdCharge.value.id)
 }
 
 /** unlinkedLink is the wa.me message of the new tracking link, only when it is one (the API makes it; this only guards the link). */
@@ -395,13 +401,13 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           :notice="chargeNotice"
           :error="chargeError"
           @charge="show('charge')"
+          @send-link="sendChargeLink"
           @cancel="show('cancel-charge', $event)"
           @refund="showRefund"
         />
       </PaymentsPanel>
       <OrderHistory
         :entries="history"
-        :online="online"
         :items="order.items"
         :time-zone="timeZone"
         :loading="historyLoading"
@@ -435,7 +441,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :busy="chargeBusy || busy"
         :created="createdCharge !== null"
         @submit="createCharge"
-        @whatsapp="sendChargeLink"
+        @whatsapp="sendCreatedLink"
         @close="close"
       />
       <CancelChargeDialog

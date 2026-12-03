@@ -18,6 +18,7 @@ import {
   recordStockDefect,
   releaseOrder,
   sendTrackingLink,
+  type TrackingLink,
   unlinkOrderClient,
   useBackupSupplier,
   voidPayment,
@@ -421,6 +422,22 @@ export const useOrderStore = defineStore('order', () => {
     }
   }
 
+  /**
+   * announceLink opens WhatsApp with a new tracking link the API made (for the
+   * order's link or for a Cobrança's, which rotate the same token) and shows
+   * "Link de acompanhamento criado.". Making the link rotates the order's
+   * token, a write that moves its version on, and the answer does not carry
+   * the order: read it again, or the next write would send the old version
+   * and be refused as a conflict.
+   */
+  async function announceLink(orderId: string, link: TrackingLink): Promise<void> {
+    openWhatsapp(link.whatsappUrl)
+    whatsappUrl.value = link.whatsappUrl
+    notice.value = 'Link de acompanhamento criado.'
+    await refreshOrder(orderId)
+    void readHistory(undefined)
+  }
+
   /** sendTracking issues a new tracking link and opens WhatsApp with it; the previous link stops working. */
   async function sendTracking(): Promise<boolean> {
     const current = currentOrder()
@@ -429,15 +446,7 @@ export const useOrderStore = defineStore('order', () => {
     error.value = null
     whatsappUrl.value = null
     try {
-      const link = await sendTrackingLink(api, current.id)
-      openWhatsapp(link.whatsappUrl)
-      whatsappUrl.value = link.whatsappUrl
-      notice.value = 'Link de acompanhamento criado.'
-      // Making the link rotates the order's token, a write that moves its
-      // version on, and the answer does not carry the order: read it again, or
-      // the next write would send the old version and be refused as a conflict.
-      await refreshOrder(current.id)
-      void readHistory(undefined)
+      await announceLink(current.id, await sendTrackingLink(api, current.id))
       return true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
@@ -542,6 +551,7 @@ export const useOrderStore = defineStore('order', () => {
     release,
     changeDate,
     sendTracking,
+    announceLink,
     unlink,
     cancel,
     openWhatsappLink,

@@ -395,6 +395,30 @@ describe('Catálogo', () => {
   })
 })
 
+describe('the installment choices and the Asaas account', () => {
+  it('keeps the installment choices off while the account is not approved', async () => {
+    use({ page: page({ onlinePaymentApproved: false }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Catálogo')
+
+    expect((field(wrapper, 'Mostrar parcelas').element as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it('turns them on when the page says the account is approved, and saves the choice with the page', async () => {
+    const { seen } = use({ page: page({ onlinePaymentApproved: true }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Catálogo')
+
+    expect((field(wrapper, 'Mostrar parcelas').element as HTMLInputElement).disabled).toBe(false)
+    await field(wrapper, 'Mostrar parcelas').setValue(false)
+    await button(wrapper, 'Salvar').trigger('click')
+    await flushPromises()
+
+    expect(seen.writes[0]?.name).toBe('sections')
+    expect(JSON.stringify(seen.writes[0]?.body)).toContain('"showInstallments":false')
+  })
+})
+
 describe('Informações', () => {
   it('shows the store WhatsApp as people write it, with the way to change it in Configurações', async () => {
     use()
@@ -522,6 +546,20 @@ describe('Pagamento', () => {
     expect(wrapper.text()).toContain('Quem fizer um pedido vê esta chave e o nome de quem recebe. Prefira uma chave aleatória ou o CNPJ.')
     const kinds = Array.from((field(wrapper, 'Tipo').element as HTMLSelectElement).options).map((option) => option.text)
     expect(kinds).toEqual(['CPF', 'CNPJ', 'E-mail', 'Telefone', 'Chave aleatória'])
+  })
+
+  it('says the page shows the Asaas Pix and not this key once the account is approved, and only then', async () => {
+    const note = 'Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave.'
+    use({ page: page({ onlinePaymentApproved: true }) })
+    const approved = await openPortal()
+    await tab(approved.wrapper, 'Pagamento')
+    expect(approved.wrapper.text()).toContain(note)
+    approved.wrapper.unmount()
+
+    use({ page: page({ onlinePaymentApproved: false }) })
+    const notYet = await openPortal()
+    await tab(notYet.wrapper, 'Pagamento')
+    expect(notYet.wrapper.text()).not.toContain(note)
   })
 
   it('saves the key with its type and the receiver', async () => {

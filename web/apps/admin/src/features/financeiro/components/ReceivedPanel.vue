@@ -2,13 +2,16 @@
 /**
  * ReceivedPanel is "Recebido no período": the total the server counted, then
  * the same money by type ("Sinal", "Saldo") and by form ("Pix", "Dinheiro"…),
- * each line as the server sent it. Voided payments are not in it. A period
- * with nothing says "Nenhum pagamento neste período."
+ * each line as the server sent it: the forms recorded by hand first, then
+ * the ones made through Asaas ("Pix (Asaas)", "Cartão (Asaas)"). Voided
+ * payments are not in it. "Acréscimo do cartão", what clients paid on top for
+ * the card installments, is a line of its own, in no total. A period with
+ * nothing says "Nenhum pagamento neste período."
  */
 import type { FinanceSummary } from '@encomendo/api'
 
 import { formatMoney } from '../../../format'
-import { paymentKindLabel, paymentMethodLabel } from '../../../paymentLabels'
+import { paymentKindLabel, receivedMethodLabel } from '../../../paymentLabels'
 
 const props = defineProps<{
   received: FinanceSummary['received']
@@ -61,10 +64,10 @@ const empty = (): boolean => props.received.byKind.length === 0 && props.receive
           <tbody>
             <tr
               v-for="entry in received.byMethod"
-              :key="entry.key"
+              :key="`${entry.key}-${entry.online}`"
             >
               <th scope="row">
-                {{ paymentMethodLabel(entry.key) }}
+                {{ receivedMethodLabel(entry.key, entry.online) }}
               </th>
               <td class="enc-number">
                 {{ formatMoney(entry.total.cents, entry.total.currency) }}
@@ -73,6 +76,14 @@ const empty = (): boolean => props.received.byKind.length === 0 && props.receive
           </tbody>
         </table>
       </div>
+      <p
+        v-if="received.cardSurcharge.cents > 0"
+        class="surcharge"
+      >
+        <span>Acréscimo do cartão</span>{{ ' ' }}
+        <strong class="enc-number">{{ formatMoney(received.cardSurcharge.cents, received.cardSurcharge.currency) }}</strong>{{ ' ' }}
+        <span class="muted">Pago pelos clientes no parcelamento. Não entra nos totais acima.</span>
+      </p>
     </template>
   </section>
 </template>
@@ -96,6 +107,12 @@ h2 {
 .total {
   font-size: 28px;
   line-height: 32px;
+}
+.surcharge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
 }
 .groups {
   display: flex;

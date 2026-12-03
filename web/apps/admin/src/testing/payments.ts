@@ -24,6 +24,7 @@ export const noAccount: PaymentAccount = {
   termsLabel: '2026-12-02',
   needsTerms: false,
   minimum: brl(500),
+  anticipationCost: null,
 }
 
 /** accountIn is an account in the given state; an approved one has its settings. */
@@ -55,6 +56,8 @@ export function attempt(overrides: Partial<ChargeAttempt> = {}): ChargeAttempt {
     total: brl(30000),
     state: 'confirmed',
     refunded: brl(0),
+    refundable: brl(30000),
+    refundWholeOnly: false,
     paymentId: id(5001),
     pixExpiresAt: null,
     createdAt: '2026-12-02T15:00:00Z',
@@ -76,6 +79,7 @@ export function charge(overrides: Partial<OrderCharge> = {}): OrderCharge {
     createdAt: '2026-12-02T15:00:00Z',
     needsRefund: false,
     attempts: [],
+    events: [],
     ...overrides,
   }
 }

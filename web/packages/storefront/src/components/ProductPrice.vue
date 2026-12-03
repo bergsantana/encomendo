@@ -7,6 +7,8 @@
  * contatos desta página."; "Preço na revisão do pedido" when the owner hides
  * prices; "Preço indisponível" for a product with none. It never shows
  * "R$ 0,00" and never adds up anything: the amount is the server's.
+ * The card line is the server's too: "ou 3x de R$ 100,00 sem juros" when the
+ * store pays the interest, "ou até 12x no cartão" when the client does.
  * `prefix` is a word before the price ("Kit:").
  */
 import type { CatalogDisplay } from '@encomendo/api'
@@ -31,16 +33,31 @@ const view = computed(() => priceLines(props.product, props.display))
 <template>
   <div class="product-price">
     <template v-if="view.state === 'price'">
-      <p
+      <template
         v-for="line in view.lines"
         :key="line.kind"
-        class="product-price__line enc-number"
       >
-        <template v-if="prefix">
-          {{ prefix }}
-        </template>
-        {{ formatMoney(line.money) }}
-      </p>
+        <p
+          v-if="line.kind === 'cash'"
+          class="product-price__line enc-number"
+        >
+          <template v-if="prefix">
+            {{ prefix }}
+          </template>
+          {{ formatMoney(line.money) }}
+        </p>
+        <p
+          v-else
+          class="product-price__card enc-number"
+        >
+          <template v-if="line.installment">
+            ou {{ line.count }}x de {{ formatMoney(line.installment) }} sem juros
+          </template>
+          <template v-else>
+            ou até {{ line.count }}x no cartão
+          </template>
+        </p>
+      </template>
     </template>
     <template v-else-if="view.state === 'on_request'">
       <p class="product-price__words">
@@ -94,6 +111,11 @@ const view = computed(() => priceLines(props.product, props.display))
 .product-price__words {
   font-size: var(--enc-body-size, 16px);
   font-weight: 600;
+}
+.product-price__card {
+  font-weight: 400;
+  color: var(--enc-ink-secondary);
+  font-size: 14px;
 }
 .product-price__hint {
   color: var(--enc-ink-secondary);

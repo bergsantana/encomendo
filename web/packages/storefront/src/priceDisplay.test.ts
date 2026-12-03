@@ -11,17 +11,77 @@ describe('priceLines', () => {
     expect(priceLines({ price: brl(8000) })).toEqual({ state: 'price', lines: [{ kind: 'cash', money: brl(8000) }], canBuy: true })
   })
 
-  it('falls back to the price when the owner puts installments first, because there is no installment data', () => {
+  it('falls back to the price when the owner puts installments first and the product has no installment offer', () => {
     const view = priceLines({ price: brl(8000) }, display({ priority: 'installments' }))
 
     expect(view.state).toBe('price')
     expect(view.lines).toEqual([{ kind: 'cash', money: brl(8000) }])
   })
 
-  it('shows no installment line whatever the installment switches say', () => {
+  it('shows no installment line without an offer from the server, whatever the installment switches say', () => {
     const view = priceLines({ price: brl(8000) }, display({ showInstallments: true, showInstallmentTotal: true, priority: 'installments' }))
 
     expect(view.lines.every((line) => line.kind === 'cash')).toBe(true)
+  })
+
+  describe('the server\'s card installments (ADR 0039)', () => {
+    const storePays = { count: 3, noInterest: true, installment: brl(2666) }
+    const clientPays = { count: 12, noInterest: false }
+
+    it('adds the installment with its value after the price when the store pays the interest', () => {
+      const view = priceLines({ price: brl(8000), cardInstallments: storePays })
+
+      expect(view.lines).toEqual([
+        { kind: 'cash', money: brl(8000) },
+        { kind: 'installments', count: 3, installment: brl(2666) },
+      ])
+    })
+
+    it('adds only the count when the client pays the interest, since the value needs rates the page never shows', () => {
+      const view = priceLines({ price: brl(8000), cardInstallments: clientPays })
+
+      expect(view.lines).toEqual([
+        { kind: 'cash', money: brl(8000) },
+        { kind: 'installments', count: 12 },
+      ])
+    })
+
+    it('never shows a value the server did not send for a no-interest offer', () => {
+      const view = priceLines({ price: brl(8000), cardInstallments: { count: 3, noInterest: true } })
+
+      expect(view.lines[1]).toEqual({ kind: 'installments', count: 3 })
+    })
+
+    it('puts the installments first when the owner\'s "Destaque" is the card', () => {
+      const view = priceLines({ price: brl(8000), cardInstallments: storePays }, display({ priority: 'installments' }))
+
+      expect(view.lines.map((line) => line.kind)).toEqual(['installments', 'cash'])
+    })
+
+    it('leaves the line out when "Mostrar parcelas" is off', () => {
+      const view = priceLines({ price: brl(8000), cardInstallments: storePays }, display({ showInstallments: false }))
+
+      expect(view.lines).toEqual([{ kind: 'cash', money: brl(8000) }])
+    })
+
+    it('shows only the installments when the cash price is hidden, and nothing when both are off', () => {
+      expect(priceLines({ price: brl(8000), cardInstallments: storePays }, display({ showCash: false })).lines).toEqual([{ kind: 'installments', count: 3, installment: brl(2666) }])
+      expect(priceLines({ price: brl(8000), cardInstallments: storePays }, display({ showCash: false, showInstallments: false }))).toEqual({ state: 'hidden', lines: [], canBuy: true })
+    })
+
+    it('never adds a total, with "Mostrar total parcelado" on or off, because the server sends none', () => {
+      const on = priceLines({ price: brl(8000), cardInstallments: storePays }, display({ showInstallmentTotal: true }))
+      const off = priceLines({ price: brl(8000), cardInstallments: storePays }, display({ showInstallmentTotal: false }))
+
+      expect(on).toEqual(off)
+      expect(on.lines).toHaveLength(2)
+    })
+
+    it('shows no installment line for a product on request', () => {
+      const view = priceLines({ priceOnRequest: true, cardInstallments: storePays })
+
+      expect(view).toEqual({ state: 'on_request', lines: [], inquiryUrl: undefined, canBuy: false })
+    })
   })
 
   it('hides the price but leaves the product for sale when "Mostrar preço à vista" is off', () => {

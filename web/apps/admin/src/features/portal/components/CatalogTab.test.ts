@@ -8,7 +8,7 @@ import CatalogTab from './CatalogTab.vue'
 
 const sections: SectionsDraft = { kits: true, build: true, tracking: true, filterAttributeId: '' }
 
-function catalog(display: CatalogDisplay = defaultCatalogDisplay) {
+function catalog(display: CatalogDisplay = defaultCatalogDisplay, onlinePaymentApproved = false) {
   const wrapper: ReturnType<typeof mount> = mount(CatalogTab, {
     props: {
       modelValue: sections,
@@ -17,6 +17,7 @@ function catalog(display: CatalogDisplay = defaultCatalogDisplay) {
       words: motoWords,
       issues: {},
       busy: false,
+      onlinePaymentApproved,
       'onUpdate:modelValue': (value: SectionsDraft) => void wrapper.setProps({ modelValue: value }),
       'onUpdate:display': (value: CatalogDisplay) => void wrapper.setProps({ display: value }),
     },
@@ -49,9 +50,9 @@ describe('CatalogTab', () => {
     expect(wrapper.text()).toContain('Preço na revisão do pedido')
   })
 
-  it('shows the installment choices disabled, with the reason tied to each', () => {
+  it('shows the installment choices disabled, with the reason tied to each, until the Asaas account is approved', () => {
     const wrapper = catalog()
-    const reason = 'O Encomendo ainda não calcula parcelas. Estas opções passam a valer quando a loja tiver parcelamento configurado.'
+    const reason = 'O parcelamento no cartão vale quando a conta do Asaas da loja for aprovada, em Configurações › Pagamento.'
 
     expect(wrapper.text()).toContain(reason)
     for (const label of ['Parcelamento no cartão', 'Mostrar parcelas', 'Mostrar total parcelado']) {
@@ -60,6 +61,21 @@ describe('CatalogTab', () => {
       expect(wrapper.get(`#${input.attributes('aria-describedby')}`).text()).toBe(reason)
     }
     expect(box(wrapper, 'Mostrar preço à vista / Pix').element.disabled).toBe(false)
+  })
+
+  it('turns the installment choices on, with no reason to give, once the Asaas account is approved', async () => {
+    const wrapper = catalog(defaultCatalogDisplay, true)
+
+    expect(wrapper.text()).not.toContain('vale quando a conta do Asaas da loja for aprovada')
+    expect(wrapper.text()).toContain('O parcelamento vem do Asaas')
+    for (const label of ['Parcelamento no cartão', 'Mostrar parcelas', 'Mostrar total parcelado']) expect(box(wrapper, label).element.disabled).toBe(false)
+
+    await box(wrapper, 'Parcelamento no cartão').setValue(true)
+    expect(propOf<CatalogDisplay>(wrapper, 'display')).toEqual({ ...defaultCatalogDisplay, priority: 'installments' })
+    await box(wrapper, 'Mostrar parcelas').setValue(false)
+    expect(propOf<CatalogDisplay>(wrapper, 'display')).toEqual({ ...defaultCatalogDisplay, priority: 'installments', showInstallments: false })
+    await box(wrapper, 'Mostrar total parcelado').setValue(false)
+    expect(propOf<CatalogDisplay>(wrapper, 'display')).toEqual({ ...defaultCatalogDisplay, priority: 'installments', showInstallments: false, showInstallmentTotal: false })
   })
 
   it('says products on request show Consultar produto whatever the settings', () => {

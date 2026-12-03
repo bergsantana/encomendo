@@ -430,6 +430,22 @@ describe('Pagamento of an approved account', () => {
     expect(section(fallback.wrapper).text()).toContain('As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui.')
   })
 
+  it.each([
+    ['one rate when the card in 1x and in installments cost the same', { cardOneMonthlyBasisPoints: 249, cardInstallmentMonthlyBasisPoints: 249 }, 'com o custo informado pelo Asaas: 2,49% ao mês.'],
+    ['both rates when they differ', { cardOneMonthlyBasisPoints: 249, cardInstallmentMonthlyBasisPoints: 299 }, 'com o custo informado pelo Asaas: 2,49% ao mês à vista e 2,99% ao mês parcelado.'],
+  ])('fills the cost of the anticipation with %s', async (_name, anticipationCost, sentence) => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipationCost }))
+
+    expect(section(wrapper).text()).toContain('Ligada: o Asaas adianta o dinheiro do cartão, ' + sentence)
+  })
+
+  it('leaves the cost out, with the sentence ending at "pelo Asaas.", when Asaas did not say it', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipationCost: null }))
+
+    expect(section(wrapper).text()).toContain('com o custo informado pelo Asaas.')
+    expect(section(wrapper).text()).not.toContain('ao mês')
+  })
+
   it('turns the automatic anticipation on and off at once, saying so', async () => {
     const bodies: unknown[] = []
     server.use(

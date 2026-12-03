@@ -53,6 +53,12 @@ export function formatMargin(margin: { cents: number; basisPoints: number }, cur
   return `${formatMoney(margin.cents, currency)} (${percent})`
 }
 
+/** formatMonthlyRate shows a monthly rate the server sent in basis points as "2,49% ao mês" (249 basis points). */
+export function formatMonthlyRate(basisPoints: number): string {
+  const percent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(basisPoints / 100)
+  return `${percent}% ao mês`
+}
+
 /** formatDays shows a number of days: "1 dia", "3 dias". */
 export function formatDays(days: number): string {
   return days === 1 ? '1 dia' : `${days} dias`

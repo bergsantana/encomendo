@@ -3,7 +3,8 @@
  * TrackingDetail is the order as its client sees it, for `/p/{token}` and for
  * one order of Minhas encomendas: the number, the date or "Aguardando o
  * sinal", how it is received, the steps, the items, the payment with the PIX
- * key while the sinal is due, and "Falar com a loja". It shows only what the
+ * key while the sinal is due (or, with `payViaLink`, "Pague pelo link do pedido
+ * que a loja enviou."), and "Falar com a loja". It shows only what the
  * API sends a client: never a supplier, a cost or an alert. The slot holds
  * what a screen adds under it ("Adicionar às minhas encomendas").
  */
@@ -47,6 +48,8 @@ watch(
 
 const slug = useStoreSlug()
 const order = computed(() => props.tracking.order)
+/** payViaLink is Minhas encomendas of a store that takes online payment: the client pays on the link the store sent, and the page names no PIX key. */
+const payViaLink = computed(() => props.tracking.payViaLink === true)
 const whatsapp = computed(() => safeWhatsappUrl(props.tracking.whatsappUrl))
 const logo = computed(() => logoSrc(order.value.store, slug))
 const pickupWords = computed(() => (order.value.pickupAddress ? `Retirada na loja: ${order.value.pickupAddress}` : 'Retirada na loja'))
@@ -105,7 +108,8 @@ async function copyKey(key: string): Promise<void> {
     <PaymentBlock
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
       :deposit="payment.manual ? order.depositDue : null"
-      :pix="tracking.pix"
+      :pix="payViaLink ? undefined : tracking.pix"
+      :pay-via-link="payViaLink"
       :copied="keyCopied"
       @copy-key="copyKey"
     />

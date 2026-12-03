@@ -25,3 +25,15 @@ export function paymentKindLabel(kind: string): string {
 export function paymentMethodLabel(method: string): string {
   return paymentMethods.find((choice) => choice.value === method)?.label ?? method
 }
+
+/**
+ * receivedMethodLabel is a line of Financeiro's "Por forma": the hand-recorded
+ * forms by their word, and the payments made through Asaas as "Pix (Asaas)" and
+ * "Cartão (Asaas)" (a method it does not know is shown as the server wrote it,
+ * with "(Asaas)").
+ */
+export function receivedMethodLabel(method: string, online: boolean): string {
+  if (!online) return paymentMethodLabel(method)
+  if (method === 'cartao_credito') return 'Cartão (Asaas)'
+  return `${paymentMethodLabel(method)} (Asaas)`
+}

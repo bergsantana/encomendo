@@ -3,11 +3,12 @@ import {
   cancelOrderCharge,
   type CreateChargeRequest,
   createOrderCharge,
-  getPaymentAccount,
   listOrderCharges,
   newIdempotencyKey,
   type OrderCharge,
   refundOrderCharge,
+  sendChargeLink,
+  type TrackingLink,
 } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
@@ -16,7 +17,6 @@ import { api } from '../../api'
 import { errorMessage } from '../../errorMessage'
 import { formatMoney } from '../../format'
 import { paymentProblems } from '../../paymentProblems'
-import { useSessionStore } from '../../stores/session'
 import { onlinePayments } from './charges'
 
 /** Money is an amount as the API sends it: integer cents and a currency. */
@@ -37,22 +37,21 @@ const holdsNoMoney = 'Este pagamento não tem valor a devolver. Recarregue para 
 /**
  * useChargeStore backs "Cobranças" of the order screen: the order's online
  * Cobranças as the API lists them (never worked out here), "Cobrar pelo
- * Asaas", "Cancelar cobrança" and "Devolver pelo Asaas". While the server's
- * Asaas switch is off the list answers 404, which reads as "no online
- * payment here": `available` is false and the screen shows nothing of it. The
- * owner also reads the account for the online minimum and whether it is
- * approved; other roles can't, so the server's refusals say it. A create and
- * a refund keep their `Idempotency-Key` across retries until the input
- * changes or they succeed.
+ * Asaas", "Cancelar cobrança", "Enviar pelo WhatsApp" and "Devolver pelo
+ * Asaas". While the server's Asaas switch is off the list answers 404, which
+ * reads as "no online payment here": `available` is false and the screen
+ * shows nothing of it. The list itself says whether the account is approved
+ * and the online minimum, for every role that reads orders. A create and a
+ * refund keep their `Idempotency-Key` across retries until the input changes
+ * or they succeed.
  */
 export const useChargeStore = defineStore('charges', () => {
-  const session = useSessionStore()
   /** available is false when the API answered 404 (Asaas off on this server), and null before the first read. */
   const available = ref<boolean | null>(null)
   const charges = shallowRef<OrderCharge[]>([])
-  /** minimum is the least an online payment may be, known to the owner only. */
+  /** minimum is the least an online payment may be, as the Cobranças list sent it. */
   const minimum = shallowRef<Money | null>(null)
-  /** approved is whether the Asaas account is approved; null when this role can't read it. */
+  /** approved is whether the Asaas account is approved, as the Cobranças list sent it; null before the first read. */
   const approved = ref<boolean | null>(null)
   const busy = ref(false)
   /** error is a refusal of an action done from the page; `dialogError` is that of one done in a dialog. */
@@ -86,18 +85,6 @@ export const useChargeStore = defineStore('charges', () => {
     refundBody = ''
   }
 
-  /** readAccount reads what only the owner can: the online minimum and whether the account is approved. A failed read leaves both unknown. */
-  async function readAccount(): Promise<void> {
-    if (!session.can('payment:account')) return
-    try {
-      const account = await getPaymentAccount(api)
-      minimum.value = account.minimum
-      approved.value = account.approved
-    } catch (failure) {
-      if (!(failure instanceof ApiError)) throw failure
-    }
-  }
-
   /** refresh reads the Cobranças again without clearing the messages; a 404 means the feature is off here. */
   async function refresh(orderId: string): Promise<void> {
     const mine = read
@@ -105,6 +92,8 @@ export const useChargeStore = defineStore('charges', () => {
       const list = await listOrderCharges(api, orderId)
       if (mine !== read) return
       charges.value = list.items
+      approved.value = list.approved
+      minimum.value = list.minimum
       available.value = true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
@@ -114,10 +103,10 @@ export const useChargeStore = defineStore('charges', () => {
     }
   }
 
-  /** open forgets the previous order's Cobranças and reads this one's, and for the owner the account's minimum. */
+  /** open forgets the previous order's Cobranças and reads this one's. */
   async function open(orderId: string): Promise<void> {
     reset()
-    await Promise.all([refresh(orderId), readAccount()])
+    await refresh(orderId)
   }
 
   /**
@@ -178,6 +167,26 @@ export const useChargeStore = defineStore('charges', () => {
     return done !== null
   }
 
+  /**
+   * sendLink is "Enviar pelo WhatsApp" of a Cobrança: the API rotates the
+   * order's tracking link and builds the message from the Cobrança's own kind
+   * and amount. It resolves the link to open, or null after a refusal, shown
+   * in the open dialog.
+   */
+  async function sendLink(orderId: string, chargeId: string): Promise<TrackingLink | null> {
+    busy.value = true
+    dialogError.value = null
+    try {
+      return await sendChargeLink(api, orderId, chargeId)
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      dialogError.value = errorMessage(failure, { ...paymentProblems, charge_not_open: chargeNotOpen })
+      return null
+    } finally {
+      busy.value = false
+    }
+  }
+
   /** refund is "Devolver pelo Asaas" (owner): all of the attempt when `amountCents` is left out, or that part of it. */
   async function refund(orderId: string, chargeId: string, attemptId: string, amountCents?: number): Promise<boolean> {
     const body = { attemptId, ...(amountCents === undefined ? {} : { amountCents }) }
@@ -203,5 +212,5 @@ export const useChargeStore = defineStore('charges', () => {
     created.value = null
   }
 
-  return { available, charges, online, minimum, approved, busy, error, dialogError, notice, created, open, refresh, create, cancel, refund, clearDialog }
+  return { available, charges, online, minimum, approved, busy, error, dialogError, notice, created, open, refresh, create, cancel, sendLink, refund, clearDialog }
 })

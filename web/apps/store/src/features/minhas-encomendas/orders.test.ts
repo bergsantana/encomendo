@@ -174,6 +174,62 @@ describe('Minhas encomendas', () => {
     expect(link(wrapper, 'Minhas encomendas').exists()).toBe(true)
   })
 
+  it('says to pay on the store\'s link, with no PIX key, when the store takes online payment (payViaLink)', async () => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [orderSummary()] } })
+    server.use(
+      http.get('*/api/v1/me/orders/:id', () =>
+        HttpResponse.json(storeTracking({ awaitingDeposit: true, deliveryDate: undefined, depositDue: money(12000), items: [{ name: 'Espelho retrovisor', quantity: 1, options: [] }] }, { payViaLink: true })),
+      ),
+    )
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+
+    await wrapper.get('a.card').trigger('click')
+    await settle()
+
+    expect(say(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(say(wrapper)).toContain('R$ 120,00')
+    expect(say(wrapper)).not.toContain('Chave PIX')
+    expect(say(wrapper)).not.toContain('Combine o pagamento do sinal com a loja.')
+    expect(link(wrapper, 'Falar com a loja').attributes('href')).toContain('https://wa.me/')
+  })
+
+  it('says it for a balance too, once the sinal is paid', async () => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [orderSummary()] } })
+    server.use(http.get('*/api/v1/me/orders/:id', () => HttpResponse.json(storeTracking({ depositDue: money(0), paid: money(12000), balanceDue: money(12000) }, { payViaLink: true }))))
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+
+    await wrapper.get('a.card').trigger('click')
+    await settle()
+
+    expect(say(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
+  })
+
+  it('shows the PIX key as before when the API says nothing of payViaLink (below the minimum)', async () => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [orderSummary()] } })
+    server.use(
+      http.get('*/api/v1/me/orders/:id', () =>
+        HttpResponse.json(storeTracking({ awaitingDeposit: true, deliveryDate: undefined, depositDue: money(300) }, { pix: { kind: 'email', key: 'loja@example.com' } })),
+      ),
+    )
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+
+    await wrapper.get('a.card').trigger('click')
+    await settle()
+
+    expect(say(wrapper)).toContain('Chave PIX (E-mail): loja@example.com')
+    expect(say(wrapper)).not.toContain('Pague pelo link do pedido que a loja enviou.')
+  })
+
   it('says an order that is not this account’s was not found', async () => {
     serveStore(server)
     serveSession(server)
