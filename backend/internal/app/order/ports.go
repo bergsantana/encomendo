@@ -24,6 +24,7 @@ type UseCases interface {
 	ChangeDeliveryDate(ctx context.Context, in DateInput) (MessagedView, error)
 	RecordStockDefect(ctx context.Context, in ItemNoteInput) (View, error)
 	SendTrackingLink(ctx context.Context, id shared.OrderID) (LinkView, error)
+	SendChargeLink(ctx context.Context, id shared.OrderID, ask ChargeAsk) (LinkView, error)
 	UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedView, error)
 	Cancel(ctx context.Context, in CancelInput) (View, error)
 	Get(ctx context.Context, id shared.OrderID) (View, error)

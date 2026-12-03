@@ -83,6 +83,11 @@ type HistoryView struct {
 	PaymentKind   order.PaymentKind
 	PaymentMethod order.PaymentMethod
 	Amount        *shared.Money
+	// Online says a payment, void or refund came through the store's Asaas
+	// account ("Pix, Asaas"); Installments is a card payment's count, 0
+	// otherwise (ADR 0039).
+	Online       bool
+	Installments int
 
 	OldDate, NewDate shared.CivilDate
 	Reason           string
@@ -100,7 +105,7 @@ func toHistoryView(row HistoryRow, itemName string) HistoryView {
 	v := HistoryView{
 		Kind: e.Kind, At: e.At, Handover: e.Handover,
 		Item: e.Item, ItemName: itemName, ItemFrom: e.ItemFrom, ItemTo: e.ItemTo, Check: e.Check,
-		Payment: e.Payment, PaymentKind: e.PaymentKind, PaymentMethod: e.PaymentMethod,
+		Payment: e.Payment, PaymentKind: e.PaymentKind, PaymentMethod: e.PaymentMethod, Online: e.Online, Installments: e.Installments,
 		OldDate: e.OldDate, NewDate: e.NewDate, Reason: e.Reason, CustomerApproved: e.CustomerApproved, Ref: e.Ref,
 	}
 	if !e.By.IsZero() {

@@ -136,6 +136,13 @@ type CardRates struct {
 	Bands []CardRateBand `json:"bands"`
 }
 
+// AnticipationCost is the cost of anticipating the card Asaas reports, in
+// basis points a month: 249 is 2,49% a month.
+type AnticipationCost struct {
+	CardOneMonthlyBasisPoints         int `json:"cardOneMonthlyBasisPoints"`
+	CardInstallmentMonthlyBasisPoints int `json:"cardInstallmentMonthlyBasisPoints"`
+}
+
 // PaymentAccount is the PaymentAccount schema: the owner's Pagamento screen.
 // It never carries the key, the webhook reference or its token.
 type PaymentAccount struct {
@@ -146,6 +153,7 @@ type PaymentAccount struct {
 	Approved              bool                     `json:"approved"`
 	Anticipation          bool                     `json:"anticipation"`
 	AnticipationAvailable bool                     `json:"anticipationAvailable"`
+	AnticipationCost      *AnticipationCost        `json:"anticipationCost"`
 	InstallmentCost       *string                  `json:"installmentCost,omitempty"`
 	OwnRates              bool                     `json:"ownRates"`
 	CardRates             *CardRates               `json:"cardRates,omitempty"`
@@ -163,6 +171,9 @@ func NewPaymentAccount(v appcharge.AccountView) PaymentAccount {
 		OwnRates: v.OwnRates, TermsAccepted: v.TermsAccepted, TermsCurrent: v.TermsCurrent, NeedsTerms: v.NeedsTerms, Minimum: v.Minimum,
 	}
 	out.TermsLabel, _ = appcharge.TermsLabel(v.TermsCurrent)
+	if c := v.AnticipationCost; c != nil {
+		out.AnticipationCost = &AnticipationCost{CardOneMonthlyBasisPoints: c.OneBP, CardInstallmentMonthlyBasisPoints: c.InstallmentBP}
+	}
 	if !v.Exists {
 		return out
 	}
@@ -263,6 +274,21 @@ type ChargeAttempt struct {
 	CreatedAt     time.Time              `json:"createdAt"`
 	Fee           *shared.Money          `json:"fee,omitempty"`
 	FeeRefunded   *shared.Money          `json:"feeRefunded,omitempty"`
+	// Refundable is the most "Devolver pelo Asaas" may ask for now ("Até R$
+	// {máximo}"), zero while the payment holds no money; RefundWholeOnly is
+	// true for a card in installments ("Cartão parcelado: só devolução
+	// total.").
+	Refundable      shared.Money `json:"refundable"`
+	RefundWholeOnly bool         `json:"refundWholeOnly"`
+}
+
+// ChargeEvent is one line about a Cobrança: made, cancelled, a refund asked.
+// By is null for the system (a cancellation after the order changed).
+type ChargeEvent struct {
+	Kind   appcharge.EventKind `json:"kind"`
+	At     time.Time           `json:"at"`
+	By     *Actor              `json:"by"`
+	Amount shared.Money        `json:"amount"`
 }
 
 // OrderCharge is the OrderCharge schema: a Cobrança on the order screen.
@@ -278,13 +304,21 @@ type OrderCharge struct {
 	CreatedAt   time.Time         `json:"createdAt"`
 	NeedsRefund bool              `json:"needsRefund"`
 	Attempts    []ChargeAttempt   `json:"attempts"`
+	Events      []ChargeEvent     `json:"events"`
 }
 
 // NewOrderCharge maps a Cobrança for staff.
 func NewOrderCharge(v appcharge.OrderCharge) OrderCharge {
 	out := OrderCharge{
 		ID: v.ID, OrderID: v.Order, Kind: v.Kind, Amount: v.Amount, Origin: v.Origin, State: v.State, CreatedAt: v.CreatedAt,
-		NeedsRefund: v.NeedsRefund, Attempts: make([]ChargeAttempt, 0, len(v.Attempts)),
+		NeedsRefund: v.NeedsRefund, Attempts: make([]ChargeAttempt, 0, len(v.Attempts)), Events: make([]ChargeEvent, 0, len(v.Events)),
+	}
+	for _, e := range v.Events {
+		ev := ChargeEvent{Kind: e.Kind, At: e.At.UTC(), Amount: e.Amount}
+		if !e.By.IsZero() {
+			ev.By = &Actor{ID: e.By, Name: e.ByName}
+		}
+		out.Events = append(out.Events, ev)
 	}
 	if !v.ExpiresAt.IsZero() {
 		out.ExpiresAt = &v.ExpiresAt
@@ -296,6 +330,7 @@ func NewOrderCharge(v appcharge.OrderCharge) OrderCharge {
 		at := ChargeAttempt{
 			ID: a.ID, Method: a.Method, Installments: a.Installments, Amount: a.Amount, CardSurcharge: a.CardCost, Total: a.Total,
 			State: a.State, Refunded: a.Refunded, CreatedAt: a.CreatedAt, Fee: a.Fee, FeeRefunded: a.FeeRefunded,
+			Refundable: a.Refundable, RefundWholeOnly: a.RefundWholeOnly,
 		}
 		if !a.Payment.IsZero() {
 			at.PaymentID = &a.Payment
@@ -308,14 +343,18 @@ func NewOrderCharge(v appcharge.OrderCharge) OrderCharge {
 	return out
 }
 
-// OrderChargeList is the OrderChargeList schema.
+// OrderChargeList is the OrderChargeList schema: the Cobranças, and what the
+// order screen needs to offer "Cobrar pelo Asaas" (never the account's
+// details).
 type OrderChargeList struct {
-	Items []OrderCharge `json:"items"`
+	Items    []OrderCharge `json:"items"`
+	Approved bool          `json:"approved"`
+	Minimum  shared.Money  `json:"minimum"`
 }
 
-// NewOrderChargeList maps the order's Cobranças.
-func NewOrderChargeList(in []appcharge.OrderCharge) OrderChargeList {
-	out := OrderChargeList{Items: make([]OrderCharge, 0, len(in))}
+// NewOrderChargeList maps the order's Cobranças and the store's status.
+func NewOrderChargeList(in []appcharge.OrderCharge, st appcharge.StatusView) OrderChargeList {
+	out := OrderChargeList{Items: make([]OrderCharge, 0, len(in)), Approved: st.Approved, Minimum: st.Minimum}
 	for _, c := range in {
 		out.Items = append(out.Items, NewOrderCharge(c))
 	}
@@ -325,13 +364,15 @@ func NewOrderChargeList(in []appcharge.OrderCharge) OrderChargeList {
 // PaymentAttention is one online payment that needs the store: it carries
 // no fee.
 type PaymentAttention struct {
-	ChargeID  shared.ChargeID         `json:"chargeId"`
-	AttemptID shared.ChargeAttemptID  `json:"attemptId"`
-	OrderID   shared.OrderID          `json:"orderId"`
-	Number    string                  `json:"number"`
-	Kind      appcharge.AttentionKind `json:"kind"`
-	Amount    shared.Money            `json:"amount"`
-	Since     time.Time               `json:"since"`
+	ChargeID  shared.ChargeID        `json:"chargeId"`
+	AttemptID shared.ChargeAttemptID `json:"attemptId"`
+	OrderID   shared.OrderID         `json:"orderId"`
+	Number    string                 `json:"number"`
+	// CustomerName is the order's customer, for Hoje's line.
+	CustomerName string                  `json:"customerName"`
+	Kind         appcharge.AttentionKind `json:"kind"`
+	Amount       shared.Money            `json:"amount"`
+	Since        time.Time               `json:"since"`
 }
 
 // PaymentAttentionList is the PaymentAttentionList schema.
@@ -344,7 +385,7 @@ func NewPaymentAttentionList(in []appcharge.AttentionView) PaymentAttentionList 
 	out := PaymentAttentionList{Items: make([]PaymentAttention, 0, len(in))}
 	for _, a := range in {
 		out.Items = append(out.Items, PaymentAttention{
-			ChargeID: a.Charge, AttemptID: a.Attempt, OrderID: a.Order, Number: a.Number, Kind: a.Kind, Amount: a.Amount, Since: a.Since,
+			ChargeID: a.Charge, AttemptID: a.Attempt, OrderID: a.Order, Number: a.Number, CustomerName: a.CustomerName, Kind: a.Kind, Amount: a.Amount, Since: a.Since,
 		})
 	}
 	return out

@@ -285,11 +285,105 @@ func TestPayments_Attention(t *testing.T) {
 			t.Fatalf("%s: %d %s", role, rec.Code, rec.Body.String())
 		}
 		row := items[0].(map[string]any)
-		if row["kind"] != "contested" || row["number"] != "P-0231" || row["orderId"] != o.ID.String() {
+		if row["kind"] != "contested" || row["number"] != "P-0231" || row["customerName"] != "Maria Souza" || row["orderId"] != o.ID.String() {
 			t.Errorf("%s: %v", role, row)
 		}
 		if _, ok := row["fee"]; ok {
 			t.Errorf("the list carries a fee: %v", row)
 		}
+	}
+}
+
+// The order's Cobranças carry what the screen needs to offer "Cobrar pelo
+// Asaas" (approved, the minimum), the lines about each Cobrança, and the
+// most a refund may ask for; no other role than the owner reads a fee.
+func TestPayments_ListChargesCarriesTheStatusEventsAndTheRefundable(t *testing.T) {
+	t.Parallel()
+	f := newPayFixture(t)
+	o := f.order(100_000, 40_000)
+
+	rec := f.asOwner("GET", o.chargesPath(), "")
+	got := body(t, rec)
+	minimum, _ := got["minimum"].(map[string]any)
+	if rec.Code != 200 || got["approved"] != false || minimum["cents"] != float64(500) {
+		t.Fatalf("before approval: %d %v", rec.Code, got)
+	}
+	f.approvedStore()
+	for _, role := range staffRoles {
+		if got = body(t, f.as(role, "GET", o.chargesPath(), "")); got["approved"] != true {
+			t.Errorf("%s: approved = %v", role, got["approved"])
+		}
+	}
+
+	made := body(t, f.as(shared.RoleStaff, "POST", o.chargesPath(), `{"kind":"deposit"}`, keyHeader, "k-1"))
+	events, _ := made["events"].([]any)
+	if len(events) != 1 || events[0].(map[string]any)["kind"] != "created" || events[0].(map[string]any)["by"] == nil {
+		t.Fatalf("created: events = %v", made["events"])
+	}
+	if rec := f.as(shared.RoleStaff, "POST", o.chargesPath()+"/"+made["id"].(string)+"/cancel", `{}`); rec.Code != 200 {
+		t.Fatalf("cancel: %d %s", rec.Code, rec.Body.String())
+	}
+	list := body(t, f.as(shared.RoleViewer, "GET", o.chargesPath(), ""))
+	items, _ := list["items"].([]any)
+	events, _ = items[0].(map[string]any)["events"].([]any)
+	if len(events) != 2 || events[1].(map[string]any)["kind"] != "cancelled" {
+		t.Errorf("after the cancellation: events = %v", events)
+	}
+
+	// A paid Pix: the most a refund may ask for is what is left.
+	paid := f.order(100_000, 40_000)
+	if rec := f.onPage("POST", paid.pagePath("/pix"), payerBody("")); rec.Code != 200 {
+		t.Fatalf("pix: %d %s", rec.Code, rec.Body.String())
+	}
+	pay := f.firstProviderPayment()
+	f.provider.Pay(pay)
+	if _, err := f.svc.ApplyPayment(f.systemCtx(), tenantID, pay); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = body(t, f.asOwner("GET", paid.chargesPath(), ""))["items"].([]any)
+	attempt := items[0].(map[string]any)["attempts"].([]any)[0].(map[string]any)
+	refundable, _ := attempt["refundable"].(map[string]any)
+	if refundable["cents"] != float64(40_000) || attempt["refundWholeOnly"] != false {
+		t.Errorf("a paid Pix: refundable %v whole only %v", attempt["refundable"], attempt["refundWholeOnly"])
+	}
+}
+
+// "Enviar pelo WhatsApp": the message is made from the Cobrança itself.
+func TestPayments_SendChargeLink(t *testing.T) {
+	t.Parallel()
+	f := newPayFixture(t)
+	f.approvedStore()
+	o := f.order(100_000, 40_000)
+	made := body(t, f.as(shared.RoleStaff, "POST", o.chargesPath(), `{"kind":"deposit"}`, keyHeader, "k-1"))
+	id := made["id"].(string)
+	path := o.chargesPath() + "/" + id + "/tracking-link"
+
+	if rec := f.as(shared.RoleViewer, "POST", path, `{}`); rec.Code != 403 {
+		t.Errorf("viewer: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := f.as(shared.RoleStaff, "POST", path, `{}`)
+	got := body(t, rec)
+	if rec.Code != 200 || got["trackingUrl"] == nil || got["whatsappUrl"] == nil {
+		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(f.links.asks) != 1 || f.links.asks[0].Kind != "deposit" || f.links.asks[0].Amount.Cents() != 40_000 {
+		t.Errorf("the message asked for %+v, want the sinal of R$ 400,00 from the Cobrança", f.links.asks)
+	}
+	if rec = f.as(shared.RoleStaff, "POST", path, `{"x":1}`); rec.Code != 400 {
+		t.Errorf("a body that is not empty: %d", rec.Code)
+	}
+	other := f.order(50_000, 0)
+	if rec = f.asOwner("POST", other.chargesPath()+"/"+id+"/tracking-link", `{}`); rec.Code != 404 {
+		t.Errorf("another order's Cobrança: %d %s, want 404", rec.Code, rec.Body.String())
+	}
+	if rec = f.asOwner("POST", o.chargesPath()+"/"+ctID(999).String()+"/tracking-link", `{}`); rec.Code != 404 {
+		t.Errorf("an unknown Cobrança: %d", rec.Code)
+	}
+	f.as(shared.RoleStaff, "POST", o.chargesPath()+"/"+id+"/cancel", `{}`)
+	if rec = f.as(shared.RoleStaff, "POST", path, `{}`); rec.Code != 409 || code(t, rec) != respond.CodeChargeNotOpen {
+		t.Errorf("a cancelled Cobrança: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(f.links.asks) != 1 {
+		t.Errorf("a refused Cobrança still made a message: %+v", f.links.asks)
 	}
 }

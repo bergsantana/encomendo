@@ -203,6 +203,34 @@ func (s *Service) Account(ctx context.Context) (AccountView, error) {
 	return s.enrich(ctx, by.TenantID(), acc, key), nil
 }
 
+// Status says whether the store takes online payments and the online
+// minimum (order:read, so every role that reads or writes orders, and the
+// page builder's owner and admin, may ask). It is the one thing the order
+// screen and Página da loja need of the account, and it carries no detail
+// of it.
+func (s *Service) Status(ctx context.Context) (StatusView, error) {
+	by, err := authz.Require(ctx, identity.PermOrderRead)
+	if err != nil {
+		return StatusView{}, err
+	}
+	out := StatusView{Minimum: money(charge.MinOnlineCents, Currency)}
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		a, _, err := s.d.Accounts.ByTenant(ctx, by.TenantID())
+		if errors.Is(err, ErrAccountNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out.Approved = a.Approved()
+		return nil
+	})
+	if err != nil {
+		return StatusView{}, fmt.Errorf("read the payment account status: %w", err)
+	}
+	return out, nil
+}
+
 // enrich adds what only Asaas knows to the view of an approved account.
 func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.Account, key Secret) AccountView {
 	v := s.accountView(a)
@@ -212,7 +240,11 @@ func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.
 	if _, err := s.d.Provider.Anticipation(ctx, key); err == nil {
 		v.AnticipationAvailable = true
 	}
-	v.Rates, v.OwnRates = s.rates(ctx, tenant, key)
+	var fees Fees
+	v.Rates, fees, v.OwnRates = s.fees(ctx, tenant, key)
+	if fees.AnticipationOneBP > 0 || fees.AnticipationInstallmentBP > 0 {
+		v.AnticipationCost = &AnticipationCost{OneBP: fees.AnticipationOneBP, InstallmentBP: fees.AnticipationInstallmentBP}
+	}
 	return v
 }
 

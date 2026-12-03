@@ -328,6 +328,52 @@ func TestRefund_PartialThenFull(t *testing.T) {
 	}
 }
 
+func TestAttempt_Refundable(t *testing.T) {
+	t.Parallel()
+
+	c := staffCharge(t, 30_000)
+	pix := addAttempt(t, c, pixSpec(nextAttemptID()))
+	if max, whole := attemptOf(t, c, pix.ID()).Refundable(); !max.IsZero() || whole || max.Currency() != "BRL" {
+		t.Errorf("pending: %v whole %v, want zero", max, whole)
+	}
+	if err := c.MarkPaid(PaidSpec{Attempt: pix.ID(), Received: true, Payment: shared.PaymentID(newID(61))}); err != nil {
+		t.Fatal(err)
+	}
+	if max, whole := attemptOf(t, c, pix.ID()).Refundable(); max.Cents() != 30_000 || whole {
+		t.Errorf("paid Pix: %v whole %v", max, whole)
+	}
+	if _, err := c.Refund(pix.ID(), brl(t, 10_000)); err != nil {
+		t.Fatal(err)
+	}
+	if max, _ := attemptOf(t, c, pix.ID()).Refundable(); max.Cents() != 20_000 {
+		t.Errorf("after R$ 100,00 back: %v, want R$ 200,00", max)
+	}
+	if _, err := c.Refund(pix.ID(), brl(t, 20_000)); err != nil {
+		t.Fatal(err)
+	}
+	if max, _ := attemptOf(t, c, pix.ID()).Refundable(); !max.IsZero() {
+		t.Errorf("refunded: %v, want zero", max)
+	}
+
+	card := staffCharge(t, 30_000)
+	in3 := addAttempt(t, card, cardSpec(t, nextAttemptID(), 3, InstallmentCostClient))
+	if err := card.MarkPaid(PaidSpec{Attempt: in3.ID(), Payment: shared.PaymentID(newID(62))}); err != nil {
+		t.Fatal(err)
+	}
+	if max, whole := attemptOf(t, card, in3.ID()).Refundable(); max.Cents() != 30_000 || !whole {
+		t.Errorf("card in 3x: %v whole %v", max, whole)
+	}
+
+	late := staffCharge(t, 30_000)
+	lp := addAttempt(t, late, pixSpec(nextAttemptID()))
+	if err := late.MarkToRefund(lp.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if max, whole := attemptOf(t, late, lp.ID()).Refundable(); max.Cents() != 30_000 || !whole {
+		t.Errorf("A devolver: %v whole %v, want it whole only", max, whole)
+	}
+}
+
 func TestRefund_InstallmentsAndToRefundGoBackWhole(t *testing.T) {
 	t.Parallel()
 

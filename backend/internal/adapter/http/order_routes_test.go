@@ -140,6 +140,10 @@ func (u orderReached) SendTrackingLink(context.Context, shared.OrderID) (apporde
 	return apporder.LinkView{}, u.hit()
 }
 
+func (u orderReached) SendChargeLink(context.Context, shared.OrderID, apporder.ChargeAsk) (apporder.LinkView, error) {
+	return apporder.LinkView{}, u.hit()
+}
+
 func (u orderReached) UnlinkClient(context.Context, apporder.VersionInput) (apporder.UnlinkedView, error) {
 	return apporder.UnlinkedView{}, u.hit()
 }

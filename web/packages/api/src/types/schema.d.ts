@@ -3359,6 +3359,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/orders/{orderId}/charges/{chargeId}/tracking-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Enviar pelo WhatsApp": a new tracking link and the message that asks the client to pay this Cobrança.
+         * @description Needs `order:write`. Like `sendTrackingLink`, every call issues a new
+         *     link (the previous one stops working) and records the message in the
+         *     order's history; the Cobrança stays payable on the new link, which is
+         *     the order's tracking page. The message is built here, from the
+         *     Cobrança's own kind and amount (rule 8, a `wa.me` link, nothing is
+         *     sent): "Olá, {nome}! Aqui é da {loja}. Você pode pagar o {sinal |
+         *     saldo} do pedido {número}, R$ {valor}, por Pix ou cartão neste link:
+         *     {link}".
+         *
+         *     - `409 charge_not_open` for a Cobrança that is paid, cancelled,
+         *       refunded or past its 3 days.
+         *     - `404` for a Cobrança that is not this order's.
+         */
+        post: operations["sendChargeLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/orders/{orderId}/charges/{chargeId}/refund": {
         parameters: {
             query?: never;
@@ -5030,7 +5061,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -5070,6 +5101,21 @@ export interface components {
          *       the `payment` or `released` entry of the same moment.
          *     - `client_deleted` (no `by`): the client deleted their account, which
          *       unlinked the order. It carries no account id, email or name.
+         *
+         *     Milestone 10 (ADR 0039), none with a `by` ("O sistema"):
+         *
+         *     - a `payment` recorded from an online charge has `online: true` and,
+         *       for a card, `installments` ("O sistema registrou o saldo de R$
+         *       700,00 (Cartão de crédito, Asaas, 3x)"); a `payment_voided` by a
+         *       refund has `online: true` and the reason "Devolvido pelo Asaas".
+         *     - `payment_refunded`: part of an online payment went back, with
+         *       `paymentId`, `paymentKind`, `paymentMethod`, `amount` and
+         *       `online: true` ("O sistema registrou a devolução de {valor}
+         *       (Asaas)").
+         *     - `released_no_deposit`: "Pedido sem sinal: liberado pelo sistema".
+         *
+         *     What was done to a Cobrança (made, cancelled, a refund asked) is not
+         *     in this list: `listOrderCharges` carries it as `events`.
          */
         HistoryEntry: {
             kind: components["schemas"]["HistoryKind"];
@@ -5091,8 +5137,12 @@ export interface components {
             paymentId?: components["schemas"]["Uuid"];
             paymentKind?: components["schemas"]["PaymentKind"];
             paymentMethod?: components["schemas"]["PaymentMethod"];
-            /** @description A payment's or a void's amount, or the new total of a change. */
+            /** @description A payment's, a void's or a refund's amount, or the new total of a change. */
             amount?: components["schemas"]["Money"];
+            /** @description The payment, void or refund came through the store's Asaas account. Absent when false. */
+            online?: boolean;
+            /** @description A card payment's number of installments. Absent for any other entry. */
+            installments?: number;
             oldDate?: components["schemas"]["CivilDate"];
             newDate?: components["schemas"]["CivilDate"];
             reason?: string;
@@ -6625,6 +6675,8 @@ export interface components {
         };
         /** @description Página da loja as the owner and admins edit it. */
         Storefront: {
+            /** @description The store's Asaas account is approved: the page then shows the Asaas Pix and not the PIX key ("Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."). False while online payment is off on the server. */
+            onlinePaymentApproved: boolean;
             template: {
                 key: string;
                 name: string;
@@ -6752,6 +6804,13 @@ export interface components {
                 basisPoints: number;
             }[];
         };
+        /** @description Asaas's monthly cost of anticipating card receivables, in hundredths of a percent a month (249 is 2,49% a month). */
+        AnticipationCost: {
+            /** @description A card in 1x. */
+            cardOneMonthlyBasisPoints: number;
+            /** @description A card in installments. */
+            cardInstallmentMonthlyBasisPoints: number;
+        };
         /**
          * @description The owner's Configurações › Pagamento. It never carries the account's
          *     key, the webhook reference or its token. A store with no account has
@@ -6769,6 +6828,8 @@ export interface components {
             anticipation: boolean;
             /** @description False when the account does not answer for it ("indisponível no momento"). */
             anticipationAvailable: boolean;
+            /** @description What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account's fees don't say. */
+            anticipationCost: components["schemas"]["AnticipationCost"] | null;
             installmentCost?: components["schemas"]["InstallmentCost"];
             /** @description False when the installment lines use the server's table ("Se a loja negociou outra tarifa, ela não aparece aqui"). */
             ownRates: boolean;
@@ -6865,6 +6926,10 @@ export interface components {
             state: components["schemas"]["ChargeAttemptState"];
             /** @description What went back towards the order. */
             refunded: components["schemas"]["Money"];
+            /** @description The most `amountCents` of a refund may be now, towards the order: "Até R$ {máximo}". Zero while the payment holds no money (pending, cancelled, refunded or contested). */
+            refundable: components["schemas"]["Money"];
+            /** @description True for a card in installments, which goes back whole ("Cartão parcelado: só devolução total."). */
+            refundWholeOnly: boolean;
             /** @description The order's payment this attempt produced, once paid. */
             paymentId: components["schemas"]["Uuid"] | null;
             /** Format: date-time */
@@ -6897,9 +6962,32 @@ export interface components {
             /** @description A payment arrived that no longer fits what the order owes ("A devolver"). */
             needsRefund: boolean;
             attempts: components["schemas"]["ChargeAttempt"][];
+            /**
+             * @description What happened to it, oldest first: `created` (by a staff member; a
+             *     Cobrança the client made has none), `cancelled` and
+             *     `refund_requested`. They are the order screen's lines "{quem}
+             *     criou uma cobrança de {valor}", "{quem} cancelou a cobrança" ("O
+             *     sistema cancelou a cobrança de {valor} (o pedido mudou)" when `by`
+             *     is null) and "{quem} pediu a devolução de {valor}".
+             */
+            events: components["schemas"]["ChargeEvent"][];
+        };
+        ChargeEvent: {
+            /** @enum {string} */
+            kind: "created" | "cancelled" | "refund_requested";
+            /** Format: date-time */
+            at: string;
+            /** @description The staff member; null for the system. `name` is empty for a person who left the team. */
+            by: components["schemas"]["Actor"] | null;
+            /** @description The Cobrança's amount, or the refund's (towards the order) for `refund_requested`. */
+            amount: components["schemas"]["Money"];
         };
         OrderChargeList: {
             items: components["schemas"]["OrderCharge"][];
+            /** @description The store's Asaas account is approved, so "Cobrar pelo Asaas" is offered. Nothing else about the account. */
+            approved: boolean;
+            /** @description The least an online payment may be ("Pagamentos online a partir de R$ {mínimo}."). */
+            minimum: components["schemas"]["Money"];
         };
         CreateChargeRequest: {
             kind: components["schemas"]["PaymentKind"];
@@ -6924,6 +7012,8 @@ export interface components {
                 orderId: components["schemas"]["Uuid"];
                 /** @example P-0231 */
                 number: string;
+                /** @description The order's customer, for Hoje's line "{P-0231} {cliente} Pagamento online acima do que falta". */
+                customerName: string;
                 kind: components["schemas"]["PaymentAttentionKind"];
                 /** @description What the payment counts towards the order. */
                 amount: components["schemas"]["Money"];
@@ -12715,6 +12805,41 @@ export interface operations {
             409: components["responses"]["PaymentConflict"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    sendChargeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                /** @description A Cobrança of the order (ADR 0039). */
+                chargeId: components["parameters"]["ChargeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The new link and the message link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingLink"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

@@ -62,6 +62,9 @@ type Deps struct {
 	Clock        appshared.Clock
 	IDs          appshared.IDGenerator
 	Events       appshared.EventPublisher
+	// Actors names the people in a Cobrança's events. Nil leaves the names
+	// out.
+	Actors Actors
 	// Cache keeps a store's own card rates for a few minutes, so the store
 	// page does not ask Asaas on every view. Nil reads them every time.
 	Cache appshared.Cache
@@ -83,6 +86,11 @@ type Deps struct {
 	FeeWalletID string
 }
 
+// Actors names store members by id (adapter/inproc over app/tenancy).
+type Actors interface {
+	Names(ctx context.Context, tenant shared.TenantID, ids []shared.UserID) (map[shared.UserID]string, error)
+}
+
 // Service implements the staff and system use cases of online payments. The
 // store page's are on Storefront. Build it only when ASAAS_ENABLED is on.
 type Service struct{ d Deps }
@@ -96,6 +104,7 @@ var _ UseCases = (*Service)(nil)
 type UseCases interface {
 	OpenAccount(ctx context.Context, in OpenAccountInput) (AccountView, error)
 	Account(ctx context.Context) (AccountView, error)
+	Status(ctx context.Context) (StatusView, error)
 	RefreshAccount(ctx context.Context) (AccountView, error)
 	SetAnticipation(ctx context.Context, on bool) (AccountView, error)
 	SetInstallmentCost(ctx context.Context, cost charge.InstallmentCost) (AccountView, error)
@@ -104,6 +113,7 @@ type UseCases interface {
 	CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error)
 	CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error)
 	Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error)
+	ChargeToSend(ctx context.Context, order shared.OrderID, id shared.ChargeID) (OrderCharge, error)
 	Refund(ctx context.Context, in RefundRequest) (OrderCharge, error)
 	Attention(ctx context.Context) ([]AttentionView, error)
 }
@@ -176,27 +186,34 @@ func providerError(doing, text string, err error) error {
 // answers, else the configured table. own says which. It never fails: a
 // provider that cannot say falls back, and the owner's screen notes it.
 func (s *Service) rates(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, bool) {
+	rates, _, own := s.fees(ctx, tenant, key)
+	return rates, own
+}
+
+// fees is rates with the account's own fees as Asaas gave them, for the
+// anticipation cost: zero Fees when the table is the configured one.
+func (s *Service) fees(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, Fees, bool) {
 	ck, ckErr := appshared.TenantKey(tenant, "charge", "fees")
 	if s.d.Cache != nil && ckErr == nil {
 		var cached Fees
 		if ok, err := s.d.Cache.Get(ctx, ck, &cached); err == nil && ok {
 			if r, err := ratesOf(cached); err == nil {
-				return r, true
+				return r, cached, true
 			}
 		}
 	}
 	fees, err := s.d.Provider.AccountFees(ctx, key)
 	if err != nil {
-		return s.d.FallbackRates, false
+		return s.d.FallbackRates, Fees{}, false
 	}
 	r, err := ratesOf(fees)
 	if err != nil {
-		return s.d.FallbackRates, false
+		return s.d.FallbackRates, Fees{}, false
 	}
 	if s.d.Cache != nil && ckErr == nil {
 		_ = s.d.Cache.Set(ctx, ck, fees, feesTTL) // a cache that is down only costs another read
 	}
-	return r, true
+	return r, fees, true
 }
 
 // ratesOf builds the domain's Rates from Asaas's three bands.

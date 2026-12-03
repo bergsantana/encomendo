@@ -395,18 +395,19 @@ func paymentRoutes(p *handler.Payments) map[string]http.HandlerFunc {
 	const account = "/api/v1/admin/payments/account"
 	const charges = "/api/v1/admin/orders/{orderId}/charges"
 	return map[string]http.HandlerFunc{
-		"GET " + account:                         p.GetAccount,
-		"POST " + account:                        p.OpenAccount,
-		"POST " + account + "/refresh":           p.RefreshAccount,
-		"PUT " + account + "/anticipation":       p.SetAnticipation,
-		"PUT " + account + "/installment-cost":   p.SetInstallmentCost,
-		"POST " + account + "/terms":             p.AcceptTerms,
-		"GET /api/v1/admin/payments/fees":        p.Fees,
-		"GET /api/v1/admin/payments/attention":   p.Attention,
-		"GET " + charges:                         p.ListCharges,
-		"POST " + charges:                        p.CreateCharge,
-		"POST " + charges + "/{chargeId}/cancel": p.CancelCharge,
-		"POST " + charges + "/{chargeId}/refund": p.RefundCharge,
+		"GET " + account:                                p.GetAccount,
+		"POST " + account:                               p.OpenAccount,
+		"POST " + account + "/refresh":                  p.RefreshAccount,
+		"PUT " + account + "/anticipation":              p.SetAnticipation,
+		"PUT " + account + "/installment-cost":          p.SetInstallmentCost,
+		"POST " + account + "/terms":                    p.AcceptTerms,
+		"GET /api/v1/admin/payments/fees":               p.Fees,
+		"GET /api/v1/admin/payments/attention":          p.Attention,
+		"GET " + charges:                                p.ListCharges,
+		"POST " + charges:                               p.CreateCharge,
+		"POST " + charges + "/{chargeId}/cancel":        p.CancelCharge,
+		"POST " + charges + "/{chargeId}/tracking-link": p.SendChargeLink,
+		"POST " + charges + "/{chargeId}/refund":        p.RefundCharge,
 	}
 }
 

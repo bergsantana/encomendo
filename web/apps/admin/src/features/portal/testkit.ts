@@ -48,6 +48,7 @@ export function page(overrides: Partial<Storefront> = {}): Storefront {
     sections: { kits: true, build: true, tracking: true },
     info: { extra: [] },
     published: false,
+    onlinePaymentApproved: false,
     address: 'https://altarpm.encomendo.com.br',
     version: 1,
     ...overrides,

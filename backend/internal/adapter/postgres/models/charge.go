@@ -300,6 +300,58 @@ func (a ChargeAttempt) toRecord() (charge.AttemptRecord, error) {
 	return r, err
 }
 
+// ChargeLog maps charge_log (0029): what happened to a Cobrança.
+type ChargeLog struct {
+	TenantID    string    `gorm:"column:tenant_id"`
+	ID          string    `gorm:"column:id;primaryKey"`
+	ChargeID    string    `gorm:"column:charge_id"`
+	Kind        string    `gorm:"column:kind"`
+	ByUser      *string   `gorm:"column:by_user"`
+	AmountCents *int64    `gorm:"column:amount_cents"`
+	Currency    string    `gorm:"column:currency"`
+	At          time.Time `gorm:"column:at"`
+}
+
+// TableName returns charge_log.
+func (ChargeLog) TableName() string { return "charge_log" }
+
+// ChargeLogColumns reads a charge_log row into ChargeLog.
+const ChargeLogColumns = "tenant_id, id, charge_id, kind, by_user, amount_cents, currency, at"
+
+// ChargeLogFromNote returns the row of a note.
+func ChargeLogFromNote(tenant shared.TenantID, n appcharge.Note) ChargeLog {
+	row := ChargeLog{
+		TenantID: tenant.String(), ID: n.ID.String(), ChargeID: n.Charge.String(), Kind: string(n.Kind), ByUser: optID(n.By),
+		Currency: appcharge.Currency, At: n.At.UTC(),
+	}
+	if n.Kind == appcharge.NoteRefundRequested {
+		cents := n.Amount.Cents()
+		row.AmountCents = &cents
+	}
+	return row
+}
+
+// ToNote returns the note the row stores.
+func (m ChargeLog) ToNote() (appcharge.Note, error) {
+	n := appcharge.Note{Kind: appcharge.NoteKind(m.Kind), At: m.At.UTC()}
+	var err error
+	if n.ID, err = shared.ParseID(m.ID); err != nil {
+		return n, err
+	}
+	if n.Charge, err = parseID[shared.ChargeID](m.ChargeID); err != nil {
+		return n, err
+	}
+	if m.ByUser != nil {
+		if n.By, err = parseID[shared.UserID](*m.ByUser); err != nil {
+			return n, err
+		}
+	}
+	if m.AmountCents != nil {
+		n.Amount, err = shared.NewMoney(*m.AmountCents, m.Currency)
+	}
+	return n, err
+}
+
 // ChargeEvent maps charge_events (0029), the webhook inbox.
 type ChargeEvent struct {
 	ID              string    `gorm:"column:id"`

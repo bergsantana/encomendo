@@ -214,7 +214,7 @@ func (s *Server) accountFees(w http.ResponseWriter, _ *http.Request, _ *account)
 			"discountExpiration": nil, "daysToReceive": 32,
 		},
 		"pix": map[string]any{"fixedFeeValue": 0.99, "percentageFee": nil},
-	}})
+	}, "anticipation": map[string]any{"creditCard": map[string]any{"detachedMonthlyFeeValue": 2.49, "installmentMonthlyFeeValue": 2}}})
 }
 
 func (s *Server) getAnticipation(w http.ResponseWriter, _ *http.Request, acc *account) {

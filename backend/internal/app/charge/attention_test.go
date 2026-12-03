@@ -24,7 +24,7 @@ func TestAttention_ListsContestedPaymentsForStaffAndRefusesTheViewer(t *testing.
 			t.Fatalf("%s: %v, %v", p.Role(), list, err)
 		}
 		got := list[0]
-		if got.Order != o.ID || got.Number != "P-0231" || got.Kind != appcharge.AttentionContested || got.Amount.Cents() != 40000 {
+		if got.Order != o.ID || got.Number != "P-0231" || got.CustomerName != "Maria Souza" || got.Kind != appcharge.AttentionContested || got.Amount.Cents() != 40000 {
 			t.Errorf("%s: row = %+v", p.Role(), got)
 		}
 	}

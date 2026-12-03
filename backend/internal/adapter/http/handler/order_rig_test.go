@@ -251,6 +251,11 @@ func (u *orderCases) SendTrackingLink(_ context.Context, id shared.OrderID) (app
 	return apporder.LinkView{TrackingURL: "http://altarpm.localhost:8080/p/def", WhatsAppURL: "https://wa.me/5592981234567?text=Link"}, u.err
 }
 
+func (u *orderCases) SendChargeLink(_ context.Context, id shared.OrderID, ask apporder.ChargeAsk) (apporder.LinkView, error) {
+	u.record(ask)
+	return apporder.LinkView{TrackingURL: "http://altarpm.localhost:8080/p/def", WhatsAppURL: "https://wa.me/5592981234567?text=Cobranca"}, u.err
+}
+
 func (u *orderCases) UnlinkClient(_ context.Context, in apporder.VersionInput) (apporder.UnlinkedView, error) {
 	u.record(in)
 	return apporder.UnlinkedView{

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
+	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -17,7 +19,9 @@ import (
 // PaymentsDeps is what the online payment handlers need.
 type PaymentsDeps struct {
 	UseCases appcharge.UseCases
-	Log      *slog.Logger
+	// Links makes the tracking link and the wa.me message of a Cobrança.
+	Links ChargeLinks
+	Log   *slog.Logger
 }
 
 // Payments serves online payments through Asaas for staff (ADR 0039): the
@@ -27,17 +31,24 @@ type PaymentsDeps struct {
 // order:override), and the Taxa do Encomendo is in the owner's answers only.
 // The router mounts it only with ASAAS_ENABLED on.
 type Payments struct {
-	uc  appcharge.UseCases
-	log *slog.Logger
+	uc    appcharge.UseCases
+	links ChargeLinks
+	log   *slog.Logger
+}
+
+// ChargeLinks sends a tracking link carrying the message of a Cobrança
+// (app/order's SendChargeLink).
+type ChargeLinks interface {
+	SendChargeLink(ctx context.Context, id shared.OrderID, ask apporder.ChargeAsk) (apporder.LinkView, error)
 }
 
 // NewPayments returns the handlers, or an error when a dependency is
 // missing.
 func NewPayments(d PaymentsDeps) (*Payments, error) {
-	if d.UseCases == nil || d.Log == nil {
-		return nil, errors.New("handler: the payment handlers need use cases and a logger")
+	if d.UseCases == nil || d.Links == nil || d.Log == nil {
+		return nil, errors.New("handler: the payment handlers need use cases, a link maker and a logger")
 	}
-	return &Payments{uc: d.UseCases, log: d.Log}, nil
+	return &Payments{uc: d.UseCases, links: d.Links, log: d.Log}, nil
 }
 
 func (h *Payments) account(w http.ResponseWriter, r *http.Request, status int, v appcharge.AccountView, err error) {
@@ -139,7 +150,12 @@ func (h *Payments) ListCharges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.uc.Charges(r.Context(), id)
-	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewOrderChargeList(v) })
+	if err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	st, err := h.uc.Status(r.Context())
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewOrderChargeList(v, st) })
 }
 
 // CreateCharge is POST /api/v1/admin/orders/{orderId}/charges ("Criar
@@ -188,6 +204,32 @@ func (h *Payments) chargeOf(w http.ResponseWriter, r *http.Request) (shared.Char
 		return shared.ChargeID{}, false
 	}
 	return id, true
+}
+
+// SendChargeLink is POST /api/v1/admin/orders/{orderId}/charges/{chargeId}/tracking-link
+// ("Enviar pelo WhatsApp"): a new tracking link and the wa.me message that
+// asks the client to pay this open Cobrança. Nothing is sent.
+func (h *Payments) SendChargeLink(w http.ResponseWriter, r *http.Request) {
+	var body dto.EmptyRequest
+	if err := respond.Decode(w, r, &body, respond.DefaultMaxBodyBytes); err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	ord, ok := idParam[shared.OrderID](w, r, h.log, "orderId")
+	if !ok {
+		return
+	}
+	id, ok := h.chargeOf(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.uc.ChargeToSend(r.Context(), ord, id)
+	if err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	v, err := h.links.SendChargeLink(r.Context(), ord, apporder.ChargeAsk{Kind: c.Kind, Amount: c.Amount})
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewTrackingLink(v) })
 }
 
 // CancelCharge is POST /api/v1/admin/orders/{orderId}/charges/{chargeId}/cancel

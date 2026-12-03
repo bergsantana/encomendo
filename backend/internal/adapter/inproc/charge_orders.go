@@ -72,7 +72,7 @@ func (o *ChargeOrders) DueFor(ctx context.Context, tenant shared.TenantID, id sh
 	}
 	closed := v.Status.Phase == workflow.PhaseHandedOver || v.Status.Phase == workflow.PhaseCancelled
 	return appcharge.OrderDue{
-		Order: v.ID, Number: v.Number, Currency: v.Total.Currency(), DepositOwed: v.DepositOwed, BalanceDue: v.BalanceDue,
+		Order: v.ID, Number: v.Number, CustomerName: v.Customer.Name, Currency: v.Total.Currency(), DepositOwed: v.DepositOwed, BalanceDue: v.BalanceDue,
 		Total: v.Total, Closed: closed,
 		AwaitingDeposit: !closed && v.Status.Phase == workflow.PhaseAwaitingDeposit && !v.DepositOwed.IsZero(),
 	}, nil

@@ -28,7 +28,7 @@ const (
 		FROM ch RETURNING tenant_id, id)`
 )
 
-// m10Tables are the tables of 0029_online_payments: all four under
+// m10Tables are the tables of 0029_online_payments: all five under
 // system_or_staff, so the worker processes them and a store page scope
 // never sees them.
 var m10Tables = []tenantTable{
@@ -48,6 +48,13 @@ var m10Tables = []tenantTable{
 		name: "charge_attempts", column: "tenant_id", grants: "siu", set: "state = 'cancelled'", seeded: true,
 		systemOrStaff: true,
 		insert:        insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + `, ` + cteAttempt + ` SELECT 1`),
+	},
+	{
+		// Append-only: a note of a Cobrança (a cancellation, a refund asked).
+		name: "charge_log", column: "tenant_id", grants: "si", set: "kind = 'cancelled'", seeded: true, systemOrStaff: true,
+		insert: insertSQL(`WITH ` + cteCustomer + `, ` + cteOrder + `, ` + cteCharge + `
+			INSERT INTO charge_log (tenant_id, id, charge_id, kind, by_user, currency, at)
+			SELECT tenant_id, gen_random_uuid(), id, 'cancelled', NULL, 'BRL', now() FROM ch`),
 	},
 	{
 		// Written only by asaas_webhook_event: encomendo_app has no INSERT.

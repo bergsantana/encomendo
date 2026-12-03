@@ -13,6 +13,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	"github.com/bergsantana/encomendo/backend/internal/app/charge/fake"
+	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
@@ -42,6 +43,19 @@ type payFixture struct {
 	admin    *handler.Payments
 	store    *handler.StorePayments
 	logs     *strings.Builder
+	links    *chargeLinks
+}
+
+// chargeLinks is the ChargeLinks of the fixture: it keeps what each call
+// asked for.
+type chargeLinks struct {
+	asks []apporder.ChargeAsk
+	err  error
+}
+
+func (l *chargeLinks) SendChargeLink(_ context.Context, id shared.OrderID, ask apporder.ChargeAsk) (apporder.LinkView, error) {
+	l.asks = append(l.asks, ask)
+	return apporder.LinkView{TrackingURL: "https://altarpm.encomendo.test/p/new", WhatsAppURL: "https://wa.me/5592981234567?text=Pague"}, l.err
 }
 
 func newPayFixture(t *testing.T) *payFixture {
@@ -50,7 +64,7 @@ func newPayFixture(t *testing.T) *payFixture {
 	ids := sharedfake.NewIDs(clock)
 	f := &payFixture{
 		t: t, clock: clock, ids: ids, provider: fake.NewProvider(clock), ledger: fake.NewLedger().WithClock(clock),
-		orders: fake.NewOrders(ids), logs: &strings.Builder{},
+		orders: fake.NewOrders(ids), logs: &strings.Builder{}, links: &chargeLinks{},
 	}
 	rates, err := charge.NewRates([]charge.RateBand{{UpTo: 1, BasisPoints: 299}, {UpTo: 6, BasisPoints: 349}, {UpTo: 12, BasisPoints: 399}}, 49)
 	if err != nil {
@@ -70,7 +84,7 @@ func newPayFixture(t *testing.T) *payFixture {
 	}
 	// Every line the handlers log lands in f.logs, so a test can look for a CPF.
 	log := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	if f.admin, err = handler.NewPayments(handler.PaymentsDeps{UseCases: f.svc, Log: log}); err != nil {
+	if f.admin, err = handler.NewPayments(handler.PaymentsDeps{UseCases: f.svc, Links: f.links, Log: log}); err != nil {
 		t.Fatal(err)
 	}
 	if f.store, err = handler.NewStorePayments(handler.StorePaymentsDeps{UseCases: f.svc.Storefront(), Log: log}); err != nil {
@@ -91,6 +105,7 @@ func (f *payFixture) adminRoutes() map[string]http.HandlerFunc {
 		"GET /api/v1/admin/payments/attention": p.Attention,
 		"GET " + charges:                       p.ListCharges, "POST " + charges: p.CreateCharge,
 		"POST " + charges + "/{chargeId}/cancel": p.CancelCharge, "POST " + charges + "/{chargeId}/refund": p.RefundCharge,
+		"POST " + charges + "/{chargeId}/tracking-link": p.SendChargeLink,
 	}
 }
 
@@ -154,7 +169,7 @@ func (f *payFixture) order(total, deposit int64) payOrder {
 	seed := f.ids.NewID()
 	token := shared.Secret(sha256.Sum256(seed[:]))
 	f.orders.SetDue(appcharge.OrderDue{
-		Order: id, Number: "P-0231", Currency: "BRL", DepositOwed: payMoney(deposit), BalanceDue: payMoney(total), Total: payMoney(total),
+		Order: id, Number: "P-0231", CustomerName: "Maria Souza", Currency: "BRL", DepositOwed: payMoney(deposit), BalanceDue: payMoney(total), Total: payMoney(total),
 		AwaitingDeposit: deposit > 0,
 	})
 	f.ledger.AddOrder(tenantID, id, token, total)

@@ -479,6 +479,8 @@ type HistoryEntry struct {
 	PaymentKind      order.PaymentKind   `json:"paymentKind,omitempty"`
 	PaymentMethod    order.PaymentMethod `json:"paymentMethod,omitempty"`
 	Amount           *shared.Money       `json:"amount,omitempty"`
+	Online           bool                `json:"online,omitempty"`
+	Installments     int                 `json:"installments,omitempty"`
 	OldDate          *shared.CivilDate   `json:"oldDate,omitempty"`
 	NewDate          *shared.CivilDate   `json:"newDate,omitempty"`
 	Reason           string              `json:"reason,omitempty"`
@@ -490,7 +492,7 @@ type HistoryEntry struct {
 func NewHistoryEntry(h apporder.HistoryView) HistoryEntry {
 	out := HistoryEntry{
 		Kind: h.Kind, At: h.At.UTC(), Handover: h.Handover, ItemName: h.ItemName, ItemFrom: h.ItemFrom, ItemTo: h.ItemTo,
-		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount,
+		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount, Online: h.Online, Installments: h.Installments,
 		OldDate: datePtr(h.OldDate), NewDate: datePtr(h.NewDate), Reason: h.Reason, CustomerApproved: h.CustomerApproved,
 		Ref: h.Ref,
 	}

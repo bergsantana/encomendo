@@ -267,6 +267,11 @@ type Fees struct {
 	// CardOneBP is the rate for 1x; CardUpToSixBP for 2 to 6x;
 	// CardUpToTwelveBP for 7 to 12x.
 	CardOneBP, CardUpToSixBP, CardUpToTwelveBP int
+	// AnticipationOneBP and AnticipationInstallmentBP are the monthly rates
+	// of anticipating a card receivable, in basis points per month: 249 is
+	// 2,49% a month, for a card in 1x and in installments. Zero when the
+	// account's answer has none (the owner's screen then shows no cost).
+	AnticipationOneBP, AnticipationInstallmentBP int
 }
 
 // CustomerInput is the payer. CPFCNPJ is required by Asaas (ADR 0039 section
