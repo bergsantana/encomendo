@@ -26,6 +26,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -282,12 +283,22 @@ func (l *Limiter) Allow(_ context.Context, recipient string) (bool, error) {
 
 // Payments is a fake storefront.OnlinePayments.
 type Payments struct {
-	// Online is the answer; Err, when set, is returned instead.
-	Online bool
-	Err    error
+	// Online is the answer; Err, when set, is returned instead. ClientPays
+	// makes the client pay the installment cost, the store otherwise.
+	Online, ClientPays bool
+	Err                error
+	// Reads counts the calls.
+	Reads int
 }
 
-// Approved implements storefront.OnlinePayments.
-func (p *Payments) Approved(context.Context) (bool, error) { return p.Online, p.Err }
+// Settings implements storefront.OnlinePayments.
+func (p *Payments) Settings(context.Context) (storefront.OnlineSettings, error) {
+	p.Reads++
+	who := charge.InstallmentCostStore
+	if p.ClientPays {
+		who = charge.InstallmentCostClient
+	}
+	return storefront.OnlineSettings{Approved: p.Online, InstallmentCost: who}, p.Err
+}
 
 var _ storefront.OnlinePayments = (*Payments)(nil)

@@ -17,6 +17,56 @@ const MinOnlineCents int64 = 500
 // 3).
 const MaxInstallments = 12
 
+// MinInstallmentCents is the least one installment of a card may be, R$
+// 5,00, the card's usual minimum as assumed until the sandbox checks it
+// (ADR 0039 section 13). It limits how many installments an amount is
+// offered in (MaxInstallmentsFor).
+const MinInstallmentCents int64 = 500
+
+// MaxInstallmentsFor returns the most installments amount may be paid in:
+// MaxInstallments, fewer when an installment would fall under
+// MinInstallmentCents, and 1 for the smallest amounts. The installments of
+// an amount that carries a card cost are larger, so counting on the amount
+// alone is the safe side.
+func MaxInstallmentsFor(amount shared.Money) int {
+	if amount.Cents() <= 0 {
+		return 1
+	}
+	n := amount.Cents() / MinInstallmentCents
+	return int(clamp(n, 1, MaxInstallments))
+}
+
+// CardOffer is the card line on a product of the store page ("Parcelamento
+// no cartão", ADR 0037): "ou {Count}x de R$ {Installment} sem juros" when the
+// store pays the installment cost, "ou até {Count}x no cartão" when the
+// client does. Installment is zero in the second case: what the client
+// pays then depends on the store's rates, which the page never shows.
+type CardOffer struct {
+	Count       int
+	NoInterest  bool
+	Installment shared.Money // each installment, only when NoInterest
+}
+
+// OfferCard returns the card line for a product priced price, and false when
+// there is none: a price that cannot be paid online, or one that does not
+// split in at least two installments. The count is MaxInstallmentsFor(price).
+// Cents the division leaves go on the first installment (InstallmentLines),
+// so Installment is the others'.
+func OfferCard(price shared.Money, who InstallmentCost) (CardOffer, bool) {
+	if !PayableOnline(price) || !who.Valid() {
+		return CardOffer{}, false
+	}
+	n := MaxInstallmentsFor(price)
+	if n < 2 {
+		return CardOffer{}, false
+	}
+	out := CardOffer{Count: n, NoInterest: who == InstallmentCostStore}
+	if out.NoInterest {
+		out.Installment = money(price.Cents()/int64(n), price.Currency())
+	}
+	return out, true
+}
+
 // maxAmountCents bounds every amount a charge takes: the catalog's bound
 // (R$ 1.000.000.000,00), so every product below fits in 128 bits and every
 // quotient in int64.

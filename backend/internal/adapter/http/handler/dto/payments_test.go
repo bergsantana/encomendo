@@ -134,7 +134,8 @@ func TestOpenAccountRequest_TheCPFNeverPrints(t *testing.T) {
 	}
 	raw, _ := json.Marshal(r)
 	for _, out := range []string{string(raw), fmtV(r)} {
-		if strings.Contains(out, "529") || strings.Contains(out, "52998") {
+		// "529" alone also matches a pointer address that %+v prints.
+		if strings.Contains(out, "529.98") || strings.Contains(out, "52998") {
 			t.Errorf("the CPF printed: %s", out)
 		}
 	}

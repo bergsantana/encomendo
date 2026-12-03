@@ -162,9 +162,11 @@ func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView,
 // Asaas's minimum, where the manual flow stays (ADR 0039 sections 1 and 13).
 func (s *Service) pixKey(ctx context.Context) (key portal.PixKey, approved bool, err error) {
 	if s.d.Payments != nil {
-		if approved, err = s.d.Payments.Approved(ctx); err != nil {
+		online, err := s.d.Payments.Settings(ctx)
+		if err != nil {
 			return portal.PixKey{}, false, fmt.Errorf("read the payment account: %w", err)
 		}
+		approved = online.Approved
 	}
 	key, err = s.d.Pages.Pix(ctx)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
@@ -101,24 +102,26 @@ func TestChargeStore_FactsGiveTheSlugAndTheZone(t *testing.T) {
 type settingsOnly struct {
 	appcharge.StoreCharges
 	approved bool
+	cost     charge.InstallmentCost
 	err      error
 }
 
 func (s settingsOnly) Settings(context.Context) (appcharge.StoreSettings, error) {
-	return appcharge.StoreSettings{Approved: s.approved}, s.err
+	return appcharge.StoreSettings{Approved: s.approved, InstallmentCost: s.cost}, s.err
 }
 
-func TestStorefrontPayments_ApprovedAsksTheStoreSettings(t *testing.T) {
+func TestStorefrontPayments_SettingsAskTheStoreSettings(t *testing.T) {
 	t.Parallel()
 	ctx := appshared.WithScope(context.Background(), appshared.Scope{TenantID: shared.TenantID{7}, Store: true})
 	tx := sharedfake.NewTxManager()
-	if ok, err := inproc.NewStorefrontPayments(settingsOnly{approved: true}, tx).Approved(ctx); err != nil || !ok {
-		t.Errorf("approved = %v, %v", ok, err)
+	got, err := inproc.NewStorefrontPayments(settingsOnly{approved: true, cost: charge.InstallmentCostClient}, tx).Settings(ctx)
+	if err != nil || !got.Approved || got.InstallmentCost != charge.InstallmentCostClient {
+		t.Errorf("approved = %+v, %v", got, err)
 	}
-	if ok, err := inproc.NewStorefrontPayments(settingsOnly{}, tx).Approved(ctx); err != nil || ok {
-		t.Errorf("no account = %v, %v", ok, err)
+	if got, err := inproc.NewStorefrontPayments(settingsOnly{}, tx).Settings(ctx); err != nil || got.Approved {
+		t.Errorf("no account = %+v, %v", got, err)
 	}
-	if _, err := inproc.NewStorefrontPayments(settingsOnly{err: errBoom}, tx).Approved(ctx); !errors.Is(err, errBoom) {
+	if _, err := inproc.NewStorefrontPayments(settingsOnly{err: errBoom}, tx).Settings(ctx); !errors.Is(err, errBoom) {
 		t.Errorf("settings error = %v", err)
 	}
 }

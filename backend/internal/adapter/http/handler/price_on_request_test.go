@@ -11,6 +11,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -225,4 +226,61 @@ func TestStore_PriceOnRequestLeavesThePriceOut(t *testing.T) {
 
 	rec, _ = s.serve(t, spRequest{method: "GET", path: "/api/v1/store/kits/" + spKit.String()})
 	wantNoPrice(t, "GET kit", decodeObject(t, rec.Body.Bytes()), "price", "discount")
+}
+
+// cardStore is storeCases answering the card line of an approved store: 12x
+// without interest on the item, "até 12x" on the kit, none on the second item.
+type cardStore struct{ *storeCases }
+
+func (u cardStore) Catalog(ctx context.Context, fits shared.AttributeValueID) (appcatalog.StoreCatalog, error) {
+	c, err := u.storeCases.Catalog(ctx, fits)
+	c.Items[0].Card = &charge.CardOffer{Count: 12, NoInterest: true, Installment: ctMoney(10_000)}
+	c.Kits[0].Card = &charge.CardOffer{Count: 6}
+	return c, err
+}
+
+func (u cardStore) Kit(ctx context.Context, id shared.KitID) (appcatalog.StoreKit, error) {
+	k, err := u.storeCases.Kit(ctx, id)
+	k.Card = &charge.CardOffer{Count: 6}
+	return k, err
+}
+
+// "Parcelamento no cartão": the card line is answered as the contract has
+// it, a value only when the store pays the interest, and never a rate, a
+// fee or a total with interest.
+func TestStore_CardInstallmentsOfAnApprovedStore(t *testing.T) {
+	t.Parallel()
+	s := newStoreHarness(t)
+	p, err := ratelimit.NewPseudonyms([]byte(strings.Repeat("k", ratelimit.MinKeyLength)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.h, err = handler.NewStore(handler.StoreDeps{
+		UseCases: cardStore{s.uc}, Limiter: s.limiter, Pseudonyms: p, Photos: s.signer, Log: slog.New(slog.DiscardHandler),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, _ := s.serve(t, spRequest{method: "GET", path: "/api/v1/store/catalog"})
+	c := decodeObject(t, rec.Body.Bytes())
+	items, _ := c["items"].([]any)
+	kits, _ := c["kits"].([]any)
+	item, _ := items[0].(map[string]any)
+	offer, _ := item["cardInstallments"].(map[string]any)
+	inst, _ := offer["installment"].(map[string]any)
+	if offer["count"] != float64(12) || offer["noInterest"] != true || inst["cents"] != float64(10_000) {
+		t.Errorf("item card line = %v, want 12x of R$ 100,00 without interest", item["cardInstallments"])
+	}
+	if other, _ := items[1].(map[string]any); other["cardInstallments"] != nil {
+		t.Errorf("an item with no card line answers %v", other["cardInstallments"])
+	}
+	kit, _ := kits[0].(map[string]any)
+	if offer, _ = kit["cardInstallments"].(map[string]any); offer["count"] != float64(6) || offer["noInterest"] != false || offer["installment"] != nil {
+		t.Errorf("kit card line = %v, want up to 6x with no value", kit["cardInstallments"])
+	}
+
+	rec, _ = s.serve(t, spRequest{method: "GET", path: "/api/v1/store/kits/" + spKit.String()})
+	if got, _ := decodeObject(t, rec.Body.Bytes())["cardInstallments"].(map[string]any); got["count"] != float64(6) {
+		t.Errorf("GET kit card line = %v", got)
+	}
 }

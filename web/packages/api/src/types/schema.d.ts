@@ -2804,7 +2804,7 @@ export interface paths {
         };
         /**
          * One of the account's orders.
-         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key, and "Falar com a loja" as `whatsappUrl`.
+         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key (and not when the store's Asaas account is approved, then `payViaLink`), and "Falar com a loja" as `whatsappUrl`.
          */
         get: operations["getClientOrder"];
         put?: never;
@@ -5146,6 +5146,13 @@ export interface components {
             key: string;
             total: components["schemas"]["Money"];
         };
+        MoneyByMethod: {
+            /** @description A `PaymentMethod`. */
+            key: string;
+            /** @description True for payments made through the store's Asaas account ("Pix (Asaas)", "Cartão (Asaas)"). */
+            online: boolean;
+            total: components["schemas"]["Money"];
+        };
         /** @description Owner only. */
         FinanceSummary: {
             /** @description A list hit its read cap (500 active orders, 2000 hand-overs), so "A receber", "A devolver" or the margins cover only part of the store. The screen says so. */
@@ -5158,11 +5165,18 @@ export interface components {
             };
             from: components["schemas"]["CivilDate"];
             to: components["schemas"]["CivilDate"];
-            /** @description Payments recorded in the period, voids excluded. */
+            /**
+             * @description Payments recorded in the period, voids excluded. A payment counts what it counts
+             *     towards its order: its amount less what was refunded (ADR 0039). Payments made
+             *     through the store's Asaas account are listed apart in `byMethod` (`online`).
+             */
             received: {
                 total: components["schemas"]["Money"];
                 byKind: components["schemas"]["MoneyByKey"][];
-                byMethod: components["schemas"]["MoneyByKey"][];
+                /** @description By method, the hand-recorded forms first, then the online ones ("Pix (Asaas)", "Cartão (Asaas)"). */
+                byMethod: components["schemas"]["MoneyByMethod"][];
+                /** @description "Acréscimo do cartão": what clients paid on top for the card installments. It is in no total above and is not revenue towards any order. */
+                cardSurcharge: components["schemas"]["Money"];
             };
             /** @description Balances still due on active orders, whatever the period. */
             toReceive: {
@@ -5968,6 +5982,19 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
         };
+        /**
+         * @description "Parcelamento no cartão" (ADR 0037, ADR 0039): present only while the store's Asaas account is
+         *     approved, on a product with a price of at least two installments of R$ 5,00. `noInterest` is
+         *     true when the store pays the installment cost: "ou {count}x de R$ {installment} sem juros".
+         *     Otherwise the client pays it and the page says "ou até {count}x no cartão", with no value:
+         *     what the client pays depends on rates the page never shows. Computed on each read.
+         */
+        StoreCardOffer: {
+            count: number;
+            noInterest: boolean;
+            /** @description Each installment after the first (the first carries the leftover cents). Only when `noInterest` is true. */
+            installment?: components["schemas"]["Money"];
+        };
         /** @description A published item. No supplier, cost, margin or stock count, ever. */
         StoreItem: {
             id: components["schemas"]["Uuid"];
@@ -5983,6 +6010,7 @@ export interface components {
              * @description "Consultar produto": a `wa.me` link with "Olá! Quero consultar o preço de {nome}.". Present only when `priceOnRequest` is true and the store has a WhatsApp number.
              */
             inquiryUrl?: string;
+            cardInstallments?: components["schemas"]["StoreCardOffer"];
             /** @description "Pronto em até {dias} dias": the item's own days, never a supplier's name or date. */
             readyDays: components["schemas"]["Days"];
             fitsValueIds: components["schemas"]["Uuid"][];
@@ -6022,6 +6050,7 @@ export interface components {
              * @description "Consultar produto": as `StoreItem.inquiryUrl`, with the kit's name.
              */
             inquiryUrl?: string;
+            cardInstallments?: components["schemas"]["StoreCardOffer"];
             /** @description "Separados": the items at single-item prices. */
             singleItemsTotal: components["schemas"]["Money"];
             /** @description "Economize": zero when the kit costs its items. Absent when `priceOnRequest` is true. */
@@ -6119,7 +6148,7 @@ export interface components {
              */
             trackingUrl?: string;
             replayed: boolean;
-            /** @description The store's manual PIX key. Absent once the store's Asaas account is approved (ADR 0039): the page then reads the payment block (`getStorePayment`). */
+            /** @description The store's manual PIX key, for a sinal due. Absent when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13). */
             pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
@@ -6187,13 +6216,18 @@ export interface components {
         };
         StoreTracking: {
             order: components["schemas"]["ClientOrder"];
-            /** @description While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included. */
+            /**
+             * @description While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
+             *     Absent when the store's Asaas account is approved and the amount reaches the online minimum: the order is paid online then, not by this key (ADR 0039 sections 1 and 13).
+             */
             pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
              * @description "Falar com a loja", naming the order. Never the stored customer's name.
              */
             whatsappUrl?: string;
+            /** @description Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum: the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039). */
+            payViaLink?: boolean;
         };
         ClaimResult: {
             /** @enum {string} */

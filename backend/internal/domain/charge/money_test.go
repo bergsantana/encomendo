@@ -358,3 +358,57 @@ func TestPayableOnline(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxInstallmentsFor(t *testing.T) {
+	t.Parallel()
+	for cents, want := range map[int64]int{
+		-1: 1, 0: 1, 499: 1, 500: 1, 999: 1, 1_000: 2, 1_499: 2, 5_999: 11, 6_000: 12, 100_000: 12,
+	} {
+		if got := MaxInstallmentsFor(money(cents, "BRL")); got != want {
+			t.Errorf("MaxInstallmentsFor(%d) = %d, want %d", cents, got, want)
+		}
+	}
+}
+
+func TestOfferCard(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cents int64
+		who   InstallmentCost
+		want  CardOffer
+		ok    bool
+	}{
+		"store pays, 12x":           {120_000, InstallmentCostStore, CardOffer{Count: 12, NoInterest: true, Installment: money(10_000, "BRL")}, true},
+		"store pays, cents left":    {100_000, InstallmentCostStore, CardOffer{Count: 12, NoInterest: true, Installment: money(8_333, "BRL")}, true},
+		"store pays, fewer than 12": {2_500, InstallmentCostStore, CardOffer{Count: 5, NoInterest: true, Installment: money(500, "BRL")}, true},
+		"client pays: no value":     {120_000, InstallmentCostClient, CardOffer{Count: 12}, true},
+		"two installments only":     {1_000, InstallmentCostClient, CardOffer{Count: 2}, true},
+		"too small to split":        {999, InstallmentCostStore, CardOffer{}, false},
+		"under the online minimum":  {499, InstallmentCostClient, CardOffer{}, false},
+		"unknown setting":           {120_000, "bank", CardOffer{}, false},
+	} {
+		got, ok := OfferCard(money(tc.cents, "BRL"), tc.who)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("%s: OfferCard(%d, %s) = %+v, %v; want %+v, %v", name, tc.cents, tc.who, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// What the store page promises is what the checkout offers: the line for
+// the displayed count has the same installment as InstallmentLines.
+func TestOfferCard_MatchesTheCheckoutLines(t *testing.T) {
+	t.Parallel()
+	amount := money(87_650, "BRL")
+	offer, ok := OfferCard(amount, InstallmentCostStore)
+	if !ok {
+		t.Fatal("no offer")
+	}
+	lines, err := InstallmentLines(amount, MaxInstallmentsFor(amount), asaasRates(t), InstallmentCostStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := lines[len(lines)-1]
+	if line.Count != offer.Count || line.Installment != offer.Installment || !line.CardCost.IsZero() {
+		t.Errorf("offer %+v, checkout line %+v", offer, line)
+	}
+}

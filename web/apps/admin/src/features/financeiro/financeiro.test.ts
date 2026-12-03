@@ -42,13 +42,14 @@ const november: FinanceSummary = {
       { key: 'balance', total: brl(434500) },
     ],
     byMethod: [
-      { key: 'pix', total: brl(900000) },
-      { key: 'dinheiro', total: brl(100000) },
-      { key: 'cartao_credito', total: brl(150000) },
-      { key: 'cartao_debito', total: brl(50000) },
-      { key: 'transferencia', total: brl(30000) },
-      { key: 'outro', total: brl(4500) },
+      { key: 'pix', online: false, total: brl(900000) },
+      { key: 'dinheiro', online: false, total: brl(100000) },
+      { key: 'cartao_credito', online: false, total: brl(150000) },
+      { key: 'cartao_debito', online: false, total: brl(50000) },
+      { key: 'transferencia', online: false, total: brl(30000) },
+      { key: 'outro', online: false, total: brl(4500) },
     ],
+    cardSurcharge: brl(0),
   },
   toReceive: {
     total: brl(754300),
@@ -381,7 +382,7 @@ describe('the summary', () => {
     serve((url) => ({
       ...november,
       from: url.searchParams.get('from') ?? '',
-      received: { ...november.received, byMethod: [{ key: 'boleto', total: brl(1000) }] },
+      received: { ...november.received, byMethod: [{ key: 'boleto', online: false, total: brl(1000) }] },
     }))
 
     const { wrapper } = await openFinanceiro()
