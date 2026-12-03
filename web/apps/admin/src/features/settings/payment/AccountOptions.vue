@@ -9,7 +9,9 @@
  * document; the rates and the cost are the API's.
  */
 import type { InstallmentCost, PaymentAccount } from '@encomendo/api'
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
+
+import { formatMonthlyRate } from '../../../format'
 
 const props = defineProps<{
   account: PaymentAccount
@@ -24,6 +26,19 @@ const emit = defineEmits<{
 const costName = useId()
 const costHint = useId()
 const anticipationHint = useId()
+
+/**
+ * cost is "{custo}" of the anticipation sentence: the one monthly rate when the
+ * card in 1x and in installments cost the same, both when they differ ("2,49%
+ * ao mês à vista e 2,99% ao mês parcelado"), and null when Asaas didn't say.
+ */
+const cost = computed(() => {
+  const found = props.account.anticipationCost
+  if (found === null) return null
+  const one = formatMonthlyRate(found.cardOneMonthlyBasisPoints)
+  if (found.cardOneMonthlyBasisPoints === found.cardInstallmentMonthlyBasisPoints) return one
+  return `${one} à vista e ${formatMonthlyRate(found.cardInstallmentMonthlyBasisPoints)} parcelado`
+})
 
 function toggled(event: Event): void {
   const box = event.target
@@ -104,7 +119,7 @@ function toggled(event: Event): void {
         :id="anticipationHint"
         class="hint"
       >
-        Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão, com o custo informado pelo Asaas.
+        Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão, com o custo informado pelo Asaas{{ cost === null ? '' : `: ${cost}` }}.
       </p>
     </fieldset>
   </div>
