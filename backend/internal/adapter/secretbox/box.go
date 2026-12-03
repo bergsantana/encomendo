@@ -96,21 +96,35 @@ func ParseKeys(spec string) (map[string][]byte, error) {
 // CurrentID is the id of the key Seal uses.
 func (b *Box) CurrentID() string { return b.current }
 
+// additionalData is what GCM authenticates besides the text: the key id and
+// the caller's bind (the owner of the secret), apart by a byte no key id
+// holds. A ciphertext copied to another owner's row, or under another key id,
+// then fails to open instead of opening for the wrong owner.
+func additionalData(keyID string, bind []byte) []byte {
+	ad := make([]byte, 0, len(keyID)+1+len(bind))
+	ad = append(ad, keyID...)
+	ad = append(ad, 0)
+	return append(ad, bind...)
+}
+
 // Seal encrypts plain under the current key and returns nonce || sealed and
-// the key's id. Store both: Open needs the id.
-func (b *Box) Seal(plain []byte) ([]byte, string, error) {
+// the key's id. Store both: Open needs the id. bind names what the secret
+// belongs to (for a store's Asaas key, the tenant id bytes followed by the
+// payment account id bytes); Open must be given the same bytes.
+func (b *Box) Seal(plain, bind []byte) ([]byte, string, error) {
 	gcm := b.aeads[b.current]
 	nonce := make([]byte, gcm.NonceSize(), gcm.NonceSize()+len(plain)+gcm.Overhead())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, "", fmt.Errorf("secretbox: draw a nonce: %w", err)
 	}
-	return gcm.Seal(nonce, nonce, plain, []byte(b.current)), b.current, nil
+	return gcm.Seal(nonce, nonce, plain, additionalData(b.current, bind)), b.current, nil
 }
 
-// Open decrypts what Seal returned, with the key named keyID. It returns
-// ErrUnknownKey for an id the box does not hold, and ErrCorrupt for a
-// ciphertext that is not authentic under that key.
-func (b *Box) Open(ciphertext []byte, keyID string) ([]byte, error) {
+// Open decrypts what Seal returned, with the key named keyID and the bind
+// the secret was sealed with. It returns ErrUnknownKey for an id the box
+// does not hold, and ErrCorrupt for a ciphertext that is not authentic
+// under that key and bind.
+func (b *Box) Open(ciphertext []byte, keyID string, bind []byte) ([]byte, error) {
 	gcm, ok := b.aeads[keyID]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownKey, keyID)
@@ -119,7 +133,7 @@ func (b *Box) Open(ciphertext []byte, keyID string) ([]byte, error) {
 	if len(ciphertext) < n+gcm.Overhead() {
 		return nil, ErrCorrupt
 	}
-	plain, err := gcm.Open(nil, ciphertext[:n], ciphertext[n:], []byte(keyID))
+	plain, err := gcm.Open(nil, ciphertext[:n], ciphertext[n:], additionalData(keyID, bind))
 	if err != nil {
 		return nil, ErrCorrupt
 	}

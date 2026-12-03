@@ -16,6 +16,9 @@ import (
 
 var _ charge.KeyVault = (*secretbox.Box)(nil)
 
+// bind stands for the tenant and payment account ids of a store's key.
+var bind = []byte("tenant-a|account-a")
+
 func key(t *testing.T) []byte {
 	t.Helper()
 	k := make([]byte, secretbox.KeySize)
@@ -42,14 +45,14 @@ func TestBox_SealOpen_RoundTrips(t *testing.T) {
 	t.Parallel()
 	b, _ := newBox(t, "k1", "k1")
 	for _, plain := range [][]byte{[]byte("$aact_hmlg_abc"), {}, bytes.Repeat([]byte{0xff}, 4096)} {
-		ct, id, err := b.Seal(plain)
+		ct, id, err := b.Seal(plain, bind)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if id != "k1" {
 			t.Fatalf("key id = %q, want k1", id)
 		}
-		got, err := b.Open(ct, id)
+		got, err := b.Open(ct, id, bind)
 		if err != nil || !bytes.Equal(got, plain) {
 			t.Fatalf("Open = %q, %v; want %q", got, err, plain)
 		}
@@ -60,8 +63,8 @@ func TestBox_Seal_UsesAFreshNonceAndHidesThePlaintext(t *testing.T) {
 	t.Parallel()
 	b, _ := newBox(t, "k1", "k1")
 	plain := []byte("the-same-secret-text")
-	a, _, _ := b.Seal(plain)
-	c, _, _ := b.Seal(plain)
+	a, _, _ := b.Seal(plain, bind)
+	c, _, _ := b.Seal(plain, bind)
 	if bytes.Equal(a, c) {
 		t.Error("two seals of the same text are identical: the nonce is not fresh")
 	}
@@ -77,17 +80,17 @@ func TestBox_Open_AfterRotationOldKeyStillOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ct, id, _ := old.Seal([]byte("store key"))
+	ct, id, _ := old.Seal([]byte("store key"), bind)
 
 	rotated, err := secretbox.New(map[string][]byte{"2026-01": k1, "2026-07": k2}, "2026-07")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := rotated.Open(ct, id)
+	got, err := rotated.Open(ct, id, bind)
 	if err != nil || string(got) != "store key" {
 		t.Fatalf("old ciphertext after rotation: %q, %v", got, err)
 	}
-	_, newID, _ := rotated.Seal([]byte("x"))
+	_, newID, _ := rotated.Seal([]byte("x"), bind)
 	if newID != "2026-07" {
 		t.Errorf("seals under %q, want the current key 2026-07", newID)
 	}
@@ -96,7 +99,7 @@ func TestBox_Open_AfterRotationOldKeyStillOpens(t *testing.T) {
 func TestBox_Open_Failures(t *testing.T) {
 	t.Parallel()
 	b, _ := newBox(t, "k1", "k1", "k2")
-	ct, id, _ := b.Seal([]byte("secret"))
+	ct, id, _ := b.Seal([]byte("secret"), bind)
 
 	flip := func(i int) []byte { c := bytes.Clone(ct); c[i] ^= 1; return c }
 	tests := map[string]struct {
@@ -116,7 +119,7 @@ func TestBox_Open_Failures(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, err := b.Open(tt.ct, tt.id)
+			got, err := b.Open(tt.ct, tt.id, bind)
 			if !errors.Is(err, tt.want) || got != nil {
 				t.Errorf("Open = %q, %v; want nil and %v", got, err, tt.want)
 			}
@@ -124,12 +127,26 @@ func TestBox_Open_Failures(t *testing.T) {
 	}
 }
 
+func TestBox_Open_WrongBindFails(t *testing.T) {
+	t.Parallel()
+	b, _ := newBox(t, "k1", "k1")
+	ct, id, err := b.Seal([]byte("secret"), bind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, other := range map[string][]byte{"another store": []byte("tenant-b|account-b"), "empty": nil, "a prefix": bind[:5]} {
+		if got, err := b.Open(ct, id, other); !errors.Is(err, secretbox.ErrCorrupt) || got != nil {
+			t.Errorf("%s: Open = %q, %v; want ErrCorrupt", name, got, err)
+		}
+	}
+}
+
 func TestBox_Open_WithAnotherBoxsKeyFails(t *testing.T) {
 	t.Parallel()
 	a, _ := newBox(t, "k1", "k1")
 	b, _ := newBox(t, "k1", "k1") // same id, different key bytes
-	ct, id, _ := a.Seal([]byte("secret"))
-	if _, err := b.Open(ct, id); !errors.Is(err, secretbox.ErrCorrupt) {
+	ct, id, _ := a.Seal([]byte("secret"), bind)
+	if _, err := b.Open(ct, id, bind); !errors.Is(err, secretbox.ErrCorrupt) {
 		t.Errorf("Open under a different key = %v, want ErrCorrupt", err)
 	}
 }
@@ -210,14 +227,14 @@ func FuzzBox_OpenNeverPanicsAndRoundTrips(f *testing.F) {
 	}
 	f.Add([]byte("seed"), []byte("junk"))
 	f.Fuzz(func(t *testing.T, plain, junk []byte) {
-		ct, id, err := b.Seal(plain)
+		ct, id, err := b.Seal(plain, bind)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := b.Open(ct, id)
+		got, err := b.Open(ct, id, bind)
 		if err != nil || !bytes.Equal(got, plain) {
 			t.Fatalf("round trip: %q, %v", got, err)
 		}
-		_, _ = b.Open(junk, id) // must not panic
+		_, _ = b.Open(junk, id, bind) // must not panic
 	})
 }

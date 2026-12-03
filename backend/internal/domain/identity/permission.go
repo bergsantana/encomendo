@@ -56,6 +56,11 @@ const (
 	// PermAuditRead reads Atividade da loja, the store audit log (Dono and
 	// Admin). Cost fields in it still follow SeesCosts (ADR 0034).
 	PermAuditRead Permission = "audit:read"
+	// PermPaymentAccount is the owner's alone: open and refresh the store's
+	// Asaas account, choose who pays the installment cost, turn on automatic
+	// anticipation and read the Taxa do Encomendo report (ADR 0039 section
+	// 10).
+	PermPaymentAccount Permission = "payment:account"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -73,7 +78,7 @@ func grantsOf(role shared.Role) []Permission {
 		return []Permission{
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
-			PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
+			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
 			PermSettingsRead, PermSettingsWrite,
 		}
 	case shared.RoleAdmin:
