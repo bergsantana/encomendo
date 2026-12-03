@@ -58,22 +58,27 @@ func (o *Order) AwaitsSystemRelease() bool {
 // would: "Pedido sem sinal: liberado pelo sistema" (ADR 0039 section 9).
 // The worker calls it, in the store's system scope, for a store page order
 // placed with no sinal (PlacedWithoutDeposit): the store page scope can't
-// write what the release sets off. The release date is today. It returns
-// ErrOrderClosed after handover or cancel, ErrInvalidTransition when the
-// order is not in awaiting_deposit, ErrAlreadyReleased when it was released
-// already, ErrDepositDue when a sinal is due (staff changed the percent
-// meanwhile), ErrSourcingPending when the app did not fill the store page
-// order's sourcing first, and shared.ErrInvalid without today.
+// write what the release sets off. The release date is today.
+//
+// It returns, in this order: shared.ErrInvalid without today;
+// ErrAlreadyReleased when the order was released already, checked first so
+// that a redelivered PlacedWithoutDeposit, after the release moved the order
+// on, says so (the worker treats it as done); ErrOrderClosed after handover
+// or cancel and ErrDepositDue when a sinal is due (staff changed the percent
+// meanwhile), which leave nothing for the worker to do either;
+// ErrInvalidTransition when the order is not in awaiting_deposit; and
+// ErrSourcingPending when the app did not fill the store page order's
+// sourcing first.
 func (o *Order) ReleaseWithoutDeposit(today shared.CivilDate, now time.Time) error {
 	switch {
 	case today.IsZero() || now.IsZero():
 		return fmt.Errorf("order: a release needs today and now: %w", shared.ErrInvalid)
+	case !o.releaseDate.IsZero():
+		return refuse(ErrAlreadyReleased, "release", msgAlreadyReleased)
 	case o.Closed():
 		return ErrOrderClosed
 	case o.Phase() != workflow.PhaseAwaitingDeposit:
 		return ErrInvalidTransition
-	case !o.releaseDate.IsZero():
-		return refuse(ErrAlreadyReleased, "release", msgAlreadyReleased)
 	case !o.NoDepositDue():
 		return ErrDepositDue
 	case o.HasPendingSourcing():
@@ -91,11 +96,10 @@ func (o *Order) ReleaseWithoutDeposit(today shared.CivilDate, now time.Time) err
 // sent from its draft, and an order whose percent an owner or admin set to
 // 0% while it waited. The staff scope writes what the release sets off; a
 // store page order waits for the worker instead (ReleaseWithoutDeposit).
-// The release date is today; the promise,
-// purchases, stock reservation and production queue follow from it as
-// after a sinal. It reports whether it released the order. The history
-// entry has no user. The staff write filled any pending sourcing first
-// (ADR 0033).
+// The release date is today; the promise, purchases, stock reservation and
+// production queue follow from it as after a sinal. The history entry has
+// no user, and the staff write filled any pending sourcing first (ADR
+// 0033). It reports whether it released the order.
 func (o *Order) releaseIfNothingDue(today shared.CivilDate, now time.Time) bool {
 	if o.Phase() != workflow.PhaseAwaitingDeposit || !o.releaseDate.IsZero() || !o.NoDepositDue() {
 		return false

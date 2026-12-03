@@ -275,7 +275,7 @@ func TestAdvance_ReservedItemsPassAssembly(t *testing.T) {
 				if err := o.SettleStock(o.Items()[0].ID(), held, date(t, "2026-12-01"), day1); err != nil {
 					t.Fatal(err)
 				}
-				err := o.Advance(assemblyStatus(o.Workflow()), nil, owner(t, o), date(t, "2026-12-01"), day1)
+				_, err := o.Advance(assemblyStatus(o.Workflow()), nil, owner(t, o), date(t, "2026-12-01"), day1)
 				switch {
 				case held && err != nil:
 					t.Errorf("%s: err = %v, want the move allowed", name, err)

@@ -21,8 +21,9 @@ func TestCanMoveCharge_EveryPair(t *testing.T) {
 		"open>paid": true, "open>expired": true, "open>cancelled": true, "open>to_refund": true,
 		"expired>paid": true, "expired>to_refund": true,
 		"cancelled>paid": true, "cancelled>to_refund": true,
-		"paid>refunded": true, "paid>contested": true,
-		"to_refund>paid": true, "to_refund>refunded": true, "to_refund>contested": true,
+		"paid>refunded": true, "paid>contested": true, "paid>to_refund": true,
+		"refunded>to_refund": true,
+		"to_refund>paid":     true, "to_refund>refunded": true, "to_refund>contested": true,
 		"contested>paid": true, "contested>to_refund": true, "contested>refunded": true,
 	}
 	for _, from := range chargeStates {

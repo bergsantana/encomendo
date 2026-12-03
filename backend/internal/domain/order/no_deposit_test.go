@@ -225,13 +225,13 @@ func TestAdvance_StaffOrderSentFromDraft_EveryPreset(t *testing.T) {
 			if _, ok := o.ReleaseDate(); ok {
 				t.Fatal("a draft with no sinal was released before it was sent")
 			}
-			if err := o.Advance(waiting.Key, nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
+			if _, err := o.Advance(waiting.Key, nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
 				t.Fatal(err)
 			}
 			wantReleasedBySystem(t, o, "2026-12-03")
 
 			withSinal := testkit.NewOrder().WithPreset(p.Key).Build(t)
-			if err := withSinal.Advance(waiting.Key, nil, owner(t, withSinal), date(t, "2026-12-03"), day1); err != nil {
+			if _, err := withSinal.Advance(waiting.Key, nil, owner(t, withSinal), date(t, "2026-12-03"), day1); err != nil {
 				t.Fatal(err)
 			}
 			wantWaiting(t, withSinal)
@@ -272,7 +272,7 @@ func TestChange_DepositToZeroInDraft_WaitsUntilSent(t *testing.T) {
 	if res.ReleasedBySystem || o.Phase() != workflow.PhaseDraft {
 		t.Fatalf("a draft was released: %+v at %s", res, o.Phase())
 	}
-	if err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
+	if _, err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
 		t.Fatal(err)
 	}
 	wantReleasedBySystem(t, o, "2026-12-03")
@@ -319,7 +319,7 @@ func TestRelease_RefusedAfterTheSystemReleased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+	if _, err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
 		t.Fatal(err)
 	}
 	if !o.ReleasedBySystem() || o.Phase() != workflow.PhaseAwaitingDeposit || o.AwaitsSystemRelease() {
@@ -330,5 +330,51 @@ func TestRelease_RefusedAfterTheSystemReleased(t *testing.T) {
 	}
 	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-02"), day1); !errors.Is(err, order.ErrAlreadyReleased) {
 		t.Errorf("system release again: err = %v, want ErrAlreadyReleased", err)
+	}
+}
+
+func TestReleaseWithoutDeposit_RedeliveredEventIsAlreadyReleased(t *testing.T) {
+	t.Parallel()
+
+	// The outbox may deliver PlacedWithoutDeposit twice: the second call
+	// meets an order already released and moved on, and the worker treats
+	// ErrAlreadyReleased as done.
+	o := testkit.NewOrder().FromStore().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+	fillSourcing(t, o)
+	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-01"), day1); !errors.Is(err, order.ErrAlreadyReleased) {
+		t.Errorf("second delivery: err = %v, want ErrAlreadyReleased", err)
+	}
+}
+
+func TestAdvance_ReportsTheSystemRelease(t *testing.T) {
+	t.Parallel()
+
+	zero := func(tr *order.Terms) { tr.DepositPercent = 0 }
+	tests := []struct {
+		name     string
+		terms    func(*order.Terms)
+		to       workflow.StatusKey
+		released bool
+		final    workflow.StatusKey
+	}{
+		{"0% sent from its draft", zero, "awaiting_deposit", true, "purchasing"},
+		{"0% skipping awaiting_deposit", zero, "items_arriving", true, "items_arriving"},
+		{"a sinal due", func(*order.Terms) {}, "awaiting_deposit", false, "awaiting_deposit"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			o := testkit.NewOrder().WithTerms(tc.terms).Build(t)
+			res, err := o.Advance(tc.to, nil, owner(t, o), date(t, "2026-12-03"), day1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.From.Key != "draft" || res.Moved.Key != tc.to || res.To.Key != tc.final || res.To != o.Status() || res.ReleasedBySystem != tc.released {
+				t.Errorf("result = %+v, want from draft, moved to %s, ending at %s, released %v", res, tc.to, tc.final, tc.released)
+			}
+		})
 	}
 }

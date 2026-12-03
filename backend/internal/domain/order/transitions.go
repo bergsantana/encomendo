@@ -69,12 +69,14 @@ func (o *Order) moveOnFromDeposit(now time.Time) {
 	o.addHistory(HistoryEntry{Kind: HistoryStatus, At: now, From: from, To: next})
 }
 
-// hasDeposit reports whether deposit payments reach the deposit due, and
+// hasDeposit reports whether deposit payments reached the deposit due, and
 // the deposit due is above zero (a 0% deposit releases nothing by itself).
-func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.DepositPaid() }
+// A refund leaves it true: the owner's release can't re-arm the dates
+// either (depositReached; ADR 0039 section 7).
+func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.depositReached() }
 
 // Advance moves the order to status to of its own workflow, on behalf of
-// by. The move must be one workflow.CanMove allows, and the guard of every
+// by, and reports what it did. The move must be one workflow.CanMove allows, and the guard of every
 // phase it enters must hold (docs/architecture.md section 4.2):
 //
 //   - leaving awaiting_deposit: the deposit is paid or the owner released
@@ -91,45 +93,67 @@ func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.Deposit
 // An order with nothing left to source passes sourcing at once, because its
 // guards already hold. Cancelling goes through Cancel: moving to cancelled
 // here is ErrInvalidTransition. Guards fail as a *GuardError.
-func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time) error {
+//
+// The result says what happened, so the app publishes the right events:
+// the move asked for (From to Moved), whether the system released the order
+// with no sinal due (ReleasedNoDeposit), and where the order ended (To),
+// past awaiting_deposit when the system then moved it on.
+func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time) (AdvanceResult, error) {
 	if today.IsZero() {
-		return errMissingToday
+		return AdvanceResult{}, errMissingToday
 	}
 	if to == workflow.Cancelled.Key {
-		return ErrInvalidTransition
+		return AdvanceResult{}, ErrInvalidTransition
 	}
 	from := o.status
 	if err := o.workflow.CanMove(from.Key, to); err != nil {
-		return err
+		return AdvanceResult{}, err
 	}
 	entered := o.workflow.PhasesEntered(from.Key, to)
 	if err := o.checkGuards(from.Phase, entered, handover); err != nil {
-		return err
+		return AdvanceResult{}, err
 	}
 	target, _ := o.workflow.Status(to)
+	released := false
 	if leavesAwaitingDeposit(from.Phase, entered) && o.releaseDate.IsZero() {
-		o.releaseOnLeaving(today, now)
+		released = o.releaseOnLeaving(today, now)
 	}
 	o.status = target
 	if target.Phase == workflow.PhaseHandedOver {
 		o.handedOverAs, o.handedOverAt = *handover, now
 	}
 	o.addHistory(HistoryEntry{Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, Handover: o.handedOverAs})
-	o.releaseIfNothingDue(today, now)
-	return nil
+	released = o.releaseIfNothingDue(today, now) || released
+	return AdvanceResult{From: from, Moved: target, To: o.status, ReleasedBySystem: released}, nil
+}
+
+// AdvanceResult is what Advance did.
+type AdvanceResult struct {
+	From  workflow.Status // where the order was
+	Moved workflow.Status // the status asked for, which the caller moved it to
+	// To is where the order ended: Moved, or the first status after
+	// awaiting_deposit when the system released it there and moved it on.
+	To workflow.Status
+	// ReleasedBySystem says the move released an order with no sinal due
+	// ("Pedido sem sinal: liberado pelo sistema"; ADR 0039 section 9), so
+	// the app publishes ReleasedNoDeposit, and Advanced from Moved to To
+	// when they differ.
+	ReleasedBySystem bool
 }
 
 // releaseOnLeaving releases an order that leaves awaiting_deposit without
 // a release date: the guard passed, so its deposit payments reach the
 // deposit due. With no sinal due the system records the release (ADR 0039
 // section 9); otherwise the deposit was paid before a change lowered it to
-// what was paid, and the payments release it as RecordPayment would.
-func (o *Order) releaseOnLeaving(today shared.CivilDate, now time.Time) {
+// what was paid, and the payments release it as RecordPayment would. It
+// reports whether the system released it.
+func (o *Order) releaseOnLeaving(today shared.CivilDate, now time.Time) bool {
 	if o.NoDepositDue() {
 		o.releaseNothingDue(today, now)
-		return
+		return true
 	}
 	o.release(today)
+	return false
 }
 
 func (o *Order) checkGuards(from workflow.Phase, entered []workflow.Phase, handover *Handover) error {

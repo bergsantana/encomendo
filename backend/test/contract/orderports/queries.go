@@ -35,7 +35,7 @@ func seedActive(t *testing.T, h Harness) activeSet {
 	h.insertAs(t, s, handOver(h, epoch.Add(time.Hour)), withLead(3))
 	moved := h.load(t, s, a.second.ID())
 	awaiting := h.status(t, workflow.PhaseAwaitingDeposit).Key
-	if err := moved.Advance(awaiting, nil, s.principal(t), today(a.movedAt), a.movedAt); err != nil {
+	if _, err := moved.Advance(awaiting, nil, s.principal(t), today(a.movedAt), a.movedAt); err != nil {
 		t.Fatal(err)
 	}
 	h.mustUpdate(t, s, moved)

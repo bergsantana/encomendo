@@ -26,17 +26,21 @@ func (s State) Valid() bool { _, ok := chargeMoves[s]; return ok }
 // chargeMoves is every move a charge makes. A payment may still arrive on
 // an expired or cancelled charge (a Pix paid as it was cancelled): it is
 // recorded when it fits, else "A devolver", never lost (ADR 0039 section
-// 6). "A devolver" may still be recorded later, when the order owes it
-// again. A chargeback the store wins goes back to paid, or to "A devolver"
-// when the order never recorded it; one it loses is refunded (section 7).
+// 6). The client may also pay a cancelled code of a charge already paid,
+// refunded, or lost in a chargeback: that money is "A devolver" too, so a
+// refunded charge moves back to it, and a paid one whose recorded payment
+// went back while another waits for its refund does as well. "A devolver"
+// may still be recorded later, when the order owes it again. A chargeback
+// the store wins goes back to paid, or to "A devolver" when the order never
+// recorded it; one it loses is refunded (section 7).
 var chargeMoves = map[State][]State{
 	StateOpen:      {StatePaid, StateExpired, StateCancelled, StateToRefund},
 	StateExpired:   {StatePaid, StateToRefund},
 	StateCancelled: {StatePaid, StateToRefund},
-	StatePaid:      {StateRefunded, StateContested},
+	StatePaid:      {StateRefunded, StateContested, StateToRefund},
 	StateToRefund:  {StatePaid, StateRefunded, StateContested},
 	StateContested: {StatePaid, StateToRefund, StateRefunded},
-	StateRefunded:  nil,
+	StateRefunded:  {StateToRefund},
 }
 
 // CanMoveCharge reports whether a charge may go from from to to.

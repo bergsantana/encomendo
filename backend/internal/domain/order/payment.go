@@ -141,11 +141,12 @@ type PaymentSpec struct {
 }
 
 // RecordPayment records a payment and reports whether it confirmed the
-// deposit: the deposit payments that are not void reach the deposit due,
-// when they did not before. The deposit due is then fixed at that amount.
-// Unless the owner released the order, the release date becomes Today and
-// every date counts from it; the promise follows unless it was changed by
-// hand (ADR 0030). A confirmation on an order waiting for its deposit also
+// deposit: the deposit payments that are not voided by hand reach the
+// deposit due, when they did not before; what went back through the
+// provider still counts, so a refund never re-arms it (depositReached).
+// The deposit due is then fixed at that amount. Unless the owner released
+// the order, the release date becomes Today and every date counts from it;
+// the promise follows unless it was changed by hand (ADR 0030). A confirmation on an order waiting for its deposit also
 // moves the order on, as the system (see moveOnFromDeposit). It returns
 // ErrOrderClosed after handover or cancel, a ValidationError for an unknown
 // kind or method or an amount that is not above zero, and
@@ -165,13 +166,13 @@ func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) 
 // it in the history, and applies a deposit it confirms (see RecordPayment).
 // It reports whether it confirmed the deposit.
 func (o *Order) addPayment(p Payment, today shared.CivilDate) bool {
-	wasPaid := o.DepositPaid()
+	wasPaid := o.depositReached()
 	o.payments = append(o.payments, p)
 	o.addHistory(HistoryEntry{
 		Kind: HistoryPayment, By: p.by, At: p.at, Payment: p.id, Amount: p.amount, PaymentKind: p.kind,
 		PaymentMethod: p.method, Online: p.Online(), Installments: p.installments,
 	})
-	confirmed := !wasPaid && o.DepositPaid()
+	confirmed := !wasPaid && o.depositReached()
 	if !confirmed {
 		return false
 	}
