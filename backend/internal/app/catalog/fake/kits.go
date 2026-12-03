@@ -19,6 +19,9 @@ func kitRecord(k *catalog.Kit) catalog.KitRecord {
 		PriceOnRequest: k.PriceOnRequest(), SwapMode: k.SwapMode(), Items: k.Items(), Attributes: k.AttributeValueIDs(), Photos: k.Photos(),
 		Published: k.Published(), Archived: k.Archived(), Version: k.Version(),
 	}
+	if p, ok := k.Package(); ok {
+		r.Package = &p
+	}
 	if d, ok := k.AssemblyDays(); ok {
 		r.AssemblyDays = &d
 	}

@@ -167,12 +167,16 @@ type Orders struct {
 	PlacedView apporder.StorePlacedView
 	Tracked    apporder.ClientOrderView
 	Claimed    apporder.ClaimResult
+	// Shipping is what ShippingQuote answers.
+	Shipping apporder.StoreShippingView
 	// PlaceErr, when set, is what Place returns with PlacedView; Err is what
 	// Quote, Track and Claim return.
 	PlaceErr, Err error
 	// Placed is the last input Place got; the calls are counted.
 	Placed                         apporder.StorePlaceInput
 	Quotes, Places, Tracks, Claims int
+	// ShippingQuotes counts ShippingQuote calls.
+	ShippingQuotes int
 }
 
 // Quote implements storefront.Orders.
@@ -218,6 +222,17 @@ func (o *Orders) Claim(ctx context.Context, _ shared.Secret) (apporder.ClaimResu
 	defer o.mu.Unlock()
 	o.Claims++
 	return o.Claimed, o.Err
+}
+
+// ShippingQuote implements storefront.Orders.
+func (o *Orders) ShippingQuote(ctx context.Context, _ apporder.StoreShippingInput) (apporder.StoreShippingView, error) {
+	if _, err := authz.RequireStore(ctx); err != nil {
+		return apporder.StoreShippingView{}, err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ShippingQuotes++
+	return o.Shipping, o.Err
 }
 
 // Confirmations records the emails it is asked to send.

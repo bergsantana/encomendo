@@ -6,12 +6,23 @@
  * the quote recalculates, and the warnings for a changed price or date and for
  * an item no longer offered. In the checkout it is shown again without
  * "Remover" and "Continuar".
+ *
+ * With `shipping` (ADR 0038) it shows the "Frete" block: the CEP and the
+ * options to choose from ("Calcular frete" while the order is a pickup, where
+ * choosing an option is the client asking for a delivery, which the app does),
+ * and once one is chosen "Frete ({opção}): R$ {valor}" with "Trocar". The frete and the total with it are the server's; the sinal
+ * never counts it ("O frete não entra no sinal."). Read only (the checkout,
+ * which has its own Frete block) it shows the chosen frete and nothing to
+ * choose. Without `shipping` a delivery with no frete says "Frete a combinar
+ * com a loja".
  */
 import type { StoreQuote, StoreSections } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed, useId } from 'vue'
 
 import { formatMoney, formatWeekdayDate } from '../format'
+import { daysLine, type ShippingView } from '../shipping'
+import ShippingCalculator from './ShippingCalculator.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -27,8 +38,10 @@ const props = withDefaults(
     editable?: boolean
     /** sections decide which of "Ver kits" and "Monte o seu" an empty summary offers. */
     sections?: StoreSections
+    /** shipping is the "Frete" block of a delivery: the CEP, the options and the choice. Left out, the block is not drawn. */
+    shipping?: ShippingView
   }>(),
-  { loading: false, changed: false, unavailable: () => [], editable: true, sections: () => ({ kits: true, build: true, tracking: false }) },
+  { loading: false, changed: false, unavailable: () => [], editable: true, sections: () => ({ kits: true, build: true, tracking: false }), shipping: undefined },
 )
 
 defineEmits<{
@@ -36,10 +49,20 @@ defineEmits<{
   continue: []
   showKits: []
   showBuild: []
+  shippingCep: [cep: string]
+  calculateShipping: []
+  chooseShipping: [optionId: string]
+  changeShipping: []
 }>()
 
 const lines = computed(() => props.quote?.lines ?? [])
 const empty = computed(() => lines.value.length === 0)
+/** chosenFreight is the frete the server priced for the option the client chose; null until the quote with it arrives. */
+const chosenFreight = computed(() => {
+  const current = props.quote
+  if (props.handover !== 'delivery' || props.shipping?.chosenId == null || current === null || current.shipping === undefined || current.freight === undefined) return null
+  return { name: current.shipping.name, days: current.shipping.days, price: current.freight }
+})
 const blocked = computed(() => props.loading || props.unavailable.length > 0 || empty.value)
 
 const titleId = useId()
@@ -138,6 +161,38 @@ const titleId = useId()
         </li>
       </ul>
 
+      <section
+        v-if="shipping && (chosenFreight || editable)"
+        class="summary__shipping"
+      >
+        <template v-if="chosenFreight">
+          <h3 class="summary__shipping-title">
+            Frete
+          </h3>
+          <p class="summary__shipping-line">
+            Frete ({{ chosenFreight.name }}): <span class="enc-number">{{ formatMoney(chosenFreight.price) }}</span>
+          </p>
+          <p class="summary__hint">
+            {{ daysLine(chosenFreight.days) }}
+          </p>
+          <BaseButton
+            v-if="editable"
+            @click="$emit('changeShipping')"
+          >
+            Trocar
+          </BaseButton>
+        </template>
+        <ShippingCalculator
+          v-else
+          :view="shipping"
+          :heading="handover === 'delivery' ? 'Frete' : 'Calcular frete'"
+          selectable
+          @update:cep="$emit('shippingCep', $event)"
+          @calculate="$emit('calculateShipping')"
+          @choose="$emit('chooseShipping', $event)"
+        />
+      </section>
+
       <dl class="summary__totals">
         <div class="summary__row">
           <dt>Total</dt>
@@ -155,6 +210,12 @@ const titleId = useId()
           </dd>
         </div>
       </dl>
+      <p
+        v-if="handover === 'delivery' && !quote.noDepositDue"
+        class="summary__hint"
+      >
+        O frete não entra no sinal.
+      </p>
       <!-- Nothing is awaited: the server says so, and the page never infers it from a zero sinal. -->
       <p
         v-if="quote.noDepositDue"
@@ -168,14 +229,12 @@ const titleId = useId()
       <p class="summary__hint">
         {{ quote.noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.' }}
       </p>
-      <template v-if="handover === 'delivery' && quote.freightToAgree">
-        <p class="summary__freight">
-          Frete a combinar com a loja
-        </p>
-        <p class="summary__hint">
-          O frete não entra no sinal.
-        </p>
-      </template>
+      <p
+        v-if="handover === 'delivery' && !shipping && quote.freightToAgree"
+        class="summary__freight"
+      >
+        Frete a combinar com a loja
+      </p>
 
       <BaseButton
         v-if="editable"
@@ -250,6 +309,22 @@ const titleId = useId()
 .summary__parts {
   margin: 0;
   gap: 2px;
+}
+.summary__shipping {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--enc-hairline);
+  border-bottom: 1px solid var(--enc-hairline);
+}
+.summary__shipping > * {
+  margin: 0;
+}
+.summary__shipping-title {
+  font-size: 18px;
+}
+.summary__shipping-line {
+  font-weight: 600;
 }
 .summary__totals {
   display: grid;

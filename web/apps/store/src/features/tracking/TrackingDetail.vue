@@ -9,7 +9,7 @@
  * what a screen adds under it ("Adicionar às minhas encomendas").
  */
 import type { StoreTracking } from '@encomendo/api'
-import { formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingSteps } from '@encomendo/storefront'
+import { formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingShipments, TrackingSteps } from '@encomendo/storefront'
 import { computed, ref, watch } from 'vue'
 
 import { copyText } from '../../clipboard'
@@ -53,8 +53,17 @@ const payViaLink = computed(() => props.tracking.payViaLink === true)
 const whatsapp = computed(() => safeWhatsappUrl(props.tracking.whatsappUrl))
 const logo = computed(() => logoSrc(order.value.store, slug))
 const pickupWords = computed(() => (order.value.pickupAddress ? `Retirada na loja: ${order.value.pickupAddress}` : 'Retirada na loja'))
+const shipments = computed(() => order.value.shipments ?? [])
 const keyCopied = ref(false)
 const copyFailed = ref(false)
+const codeCopied = ref(false)
+const codeCopyFailed = ref(false)
+
+async function copyCode(code: string): Promise<void> {
+  const worked = await copyText(code)
+  codeCopied.value = worked
+  codeCopyFailed.value = !worked
+}
 
 async function copyKey(key: string): Promise<void> {
   const worked = await copyText(key)
@@ -105,8 +114,22 @@ async function copyKey(key: string): Promise<void> {
       :cancelled="order.cancelled"
     />
     <TrackingItems :items="order.items" />
+    <TrackingShipments
+      v-if="shipments.length > 0"
+      :shipments="shipments"
+      :copied="codeCopied"
+      @copy="copyCode"
+    />
+    <p
+      v-if="codeCopyFailed"
+      role="alert"
+    >
+      Não foi possível copiar. Selecione o código e copie.
+    </p>
     <PaymentBlock
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
+      :freight="order.freight"
+      :shipping="order.shipping"
       :deposit="payment.manual ? order.depositDue : null"
       :pix="payViaLink ? undefined : tracking.pix"
       :pay-via-link="payViaLink"

@@ -18,6 +18,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -39,7 +40,7 @@ var (
 // orPaths fills the path parameters of an M4 route with fixture ids.
 var orPaths = strings.NewReplacer(
 	"{orderId}", orOrder.String(), "{itemId}", orItem.String(), "{paymentId}", orPayment.String(),
-	"{customerId}", orCustomer.String(),
+	"{customerId}", orCustomer.String(), "{shipmentId}", shShipment.String(),
 )
 
 func orDate(d int) shared.CivilDate {
@@ -108,6 +109,11 @@ func orView(costs bool) apporder.View {
 			Voided: &apporder.VoidView{By: apporder.ActorView{ID: orUser, Name: "Ana Souza"}, At: ctWhen, Reason: "Valor errado"},
 		}},
 		CreatedAt: ctWhen, Version: 3,
+		Shipping: &apporder.ShippingChoiceView{
+			Source: shipping.SourceMelhorEnvio, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", ServiceName: "SEDEX",
+			Price: ctMoney(2000), Days: 3, PostalCode: "69057000", QuotedAt: ctWhen, Stale: true, NeedsRecipientDocument: true,
+		},
+		CarrierPostedAt: &ctWhen,
 	}
 	if costs {
 		v.Cost, v.Items[0].Cost = &cost, &perUnit
@@ -174,7 +180,7 @@ func (u *orderCases) Quote(_ context.Context, in apporder.QuoteInput) (apporder.
 		Lines:    []apporder.QuoteLine{{Price: ctMoney(100000), Items: []apporder.QuoteItem{item}}, {Kit: orView(false).Lines[1].Kit, Price: ctMoney(25000)}},
 		Subtotal: ctMoney(125000), Freight: ctMoney(0), Discount: ctMoney(0), Total: ctMoney(125000), DepositDue: ctMoney(62500),
 		RefundDue: ctMoney(0), DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, DeliveryDate: orDate(28),
-		DaysAfterDeposit: 27, ArrivalLimit: orDate(25),
+		DaysAfterDeposit: 27, ArrivalLimit: orDate(25), Shipping: orView(false).Shipping,
 	}
 	if u.costs {
 		cost := ctMoney(80000)
@@ -201,6 +207,52 @@ func (u *orderCases) Change(_ context.Context, in apporder.ChangeInput) (apporde
 			Paid: true, OldTotal: ctMoney(100000), NewTotal: ctMoney(127000), OldPromise: orDate(25), NewPromise: orDate(28), RefundDue: ctMoney(0),
 		},
 	}, u.err
+}
+
+func (u *orderCases) ShippingQuote(_ context.Context, in apporder.ShippingQuoteInput) (apporder.ShippingQuoteView, error) {
+	u.record(in)
+	return apporder.ShippingQuoteView{
+		Provider: shipping.ProviderMissingPackages, Missing: []string{"Banco de couro"}, HasTable: true,
+		Options: []apporder.ShippingOptionView{
+			{ID: shipping.RuleOptionID(shRule), Source: shipping.SourceTable, ServiceName: "Entrega local", Price: ctMoney(1500), Days: 2, Free: false},
+			{
+				ID: "me-2", Source: shipping.SourceMelhorEnvio, Carrier: shipping.CarrierCorreios, CarrierName: "Correios",
+				ServiceName: "SEDEX", Price: ctMoney(3100), Days: 3, NeedsRecipientDocument: true,
+			},
+		},
+	}, u.err
+}
+
+func (u *orderCases) AddTrackingCode(_ context.Context, in apporder.TrackingCodeInput) (apporder.TrackingCodeView, error) {
+	u.record(in)
+	return apporder.TrackingCodeView{
+		Order: orView(u.costs), Shipment: apporder.ShipmentView{Record: shipping.ShipmentRecord{
+			ID: shShipment, Order: orOrder, Kind: shipping.ShipmentTyped, State: shipping.StatePosted,
+			Ref: shipping.RestoreTrackingRef(shipping.CarrierCorreios, "Correios", "AA123456789BR"), CreatedBy: shUser, CreatedAt: ctWhen,
+		}, Site: "https://rastreamento.correios.com.br/"},
+		WhatsAppURL: "https://wa.me/5592981234567?text=C%C3%B3digo",
+	}, u.err
+}
+
+func (u *orderCases) BuyLabel(_ context.Context, in apporder.LabelInput) (apporder.LabelView, error) {
+	u.record(in)
+	if u.err == nil && in.Idempotency.IsZero() {
+		return apporder.LabelView{}, apporder.ErrIdempotencyKeyRequired
+	}
+	rec := shRecord()
+	v := apporder.LabelView{Shipments: []apporder.ShipmentView{{Record: rec, Site: "https://rastreamento.correios.com.br/"}}}
+	if u.costs {
+		total := ctMoney(2490)
+		v.LabelCostTotal = &total
+	} else {
+		v.Shipments[0].Record.LabelCost = nil
+	}
+	return v, u.err
+}
+
+func (u *orderCases) SendShipmentMessage(_ context.Context, order shared.OrderID, id shared.ShipmentID) (apporder.ShipmentLinkView, error) {
+	u.record([]any{order, id})
+	return apporder.ShipmentLinkView{WhatsAppURL: "https://wa.me/5592981234567?text=C%C3%B3digo"}, u.err
 }
 
 func (u *orderCases) RecordPayment(_ context.Context, in apporder.PaymentInput) (apporder.View, error) {
@@ -290,6 +342,8 @@ func (u *orderCases) History(_ context.Context, id shared.OrderID, p shared.Page
 		{Kind: order.HistoryStatus, At: ctWhen, From: &orStatuses()[0], To: &orStatuses()[1], Handover: order.HandoverPickup},
 		{Kind: order.HistoryItem, At: ctWhen, Item: orItem, ItemName: "Banco de couro", ItemFrom: order.ItemToBuy, ItemTo: order.ItemReceived, Check: order.CheckOK},
 		{Kind: order.HistoryChanged, At: ctWhen, CustomerApproved: true},
+		{Kind: order.HistoryTrackingCode, At: ctWhen, By: by, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
+		{Kind: order.HistoryCarrierPosted, At: ctWhen, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
 	}
 	return shared.Page[apporder.HistoryView]{Items: rows}, u.err
 }
@@ -431,12 +485,16 @@ func (h *orHandlers) uses() int { return h.orders.calls + h.customers.calls + h.
 func orRoutes(h *orHandlers) map[string]http.HandlerFunc {
 	const base = "/api/v1/admin/orders"
 	return map[string]http.HandlerFunc{
-		"GET /api/v1/admin/status-workflows":                             h.w.List,
-		"GET /api/v1/admin/customers":                                    h.c.List,
-		"POST /api/v1/admin/customers":                                   h.c.Create,
-		"GET /api/v1/admin/customers/{customerId}":                       h.c.Get,
-		"PUT /api/v1/admin/customers/{customerId}":                       h.c.Update,
-		"POST " + base + "/quote":                                        h.o.Quote,
+		"GET /api/v1/admin/status-workflows":                          h.w.List,
+		"GET /api/v1/admin/customers":                                 h.c.List,
+		"POST /api/v1/admin/customers":                                h.c.Create,
+		"GET /api/v1/admin/customers/{customerId}":                    h.c.Get,
+		"PUT /api/v1/admin/customers/{customerId}":                    h.c.Update,
+		"POST " + base + "/quote":                                     h.o.Quote,
+		"POST " + base + "/shipping-quote":                            h.o.ShippingQuote,
+		"POST " + base + "/{orderId}/shipments":                       h.o.AddTrackingCode,
+		"POST " + base + "/{orderId}/shipments/label":                 h.o.BuyLabel,
+		"POST " + base + "/{orderId}/shipments/{shipmentId}/whatsapp": h.o.SendShipmentMessage,
 		"GET " + base:                                                    h.o.List,
 		"POST " + base:                                                   h.o.Create,
 		"GET " + base + "/{orderId}":                                     h.o.Get,
@@ -500,7 +558,7 @@ func (h *orHandlers) call(t *testing.T, method, path, body string) *httptest.Res
 
 // orKeyFor gives the creating calls the Idempotency-Key they require.
 func orKeyFor(method, path string) map[string]string {
-	if method == "POST" && (strings.HasSuffix(path, "/orders") || strings.HasSuffix(path, "/payments")) {
+	if method == "POST" && (strings.HasSuffix(path, "/orders") || strings.HasSuffix(path, "/payments") || strings.HasSuffix(path, "/shipments/label")) {
 		return map[string]string{"Idempotency-Key": "key-1"}
 	}
 	return nil

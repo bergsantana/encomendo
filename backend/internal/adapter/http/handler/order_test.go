@@ -55,6 +55,8 @@ func orOps() []orOp {
 		{"GET /api/v1/admin/customers/{customerId}", "", 200},
 		{"PUT /api/v1/admin/customers/{customerId}", strings.TrimSuffix(orCustomerIn, "}") + `,"version":2}`, 200},
 		{"POST " + base + "/quote", fmt.Sprintf(`{"lines":%s,"terms":%s,"orderId":%q}`, orLines, orTerms, orOrder.String()), 200},
+		{"POST " + base + "/shipping-quote", fmt.Sprintf(`{"lines":%s,"cep":"69057000","state":"AM","orderId":%q}`, orLines, orOrder.String()), 200},
+		{"POST " + base + "/{orderId}/shipments", `{"tracking":{"carrier":"other","carrierName":"Rodonaves","trackingCode":"RTE-1234"},"version":3}`, 201},
 		{"GET " + base + "?status=rascunho&phase=draft&scope=all&customerId=" + orCustomer.String() + "&q=231&alert=true&origin=store&limit=5", "", 200},
 		{"POST " + base, orCreateBody, 201},
 		{"GET " + base + "/{orderId}", "", 200},
@@ -80,8 +82,8 @@ func TestOrders_ServeEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := orOps()
-	if len(ops) != 24 {
-		t.Fatalf("%d operations listed, the contract has 24 besides choosing the workflow", len(ops))
+	if len(ops) != 26 {
+		t.Fatalf("%d operations listed, the contract has 28 besides choosing the workflow, and \"Comprar etiqueta\" and the shipment's message are in TestOrderShipping", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {

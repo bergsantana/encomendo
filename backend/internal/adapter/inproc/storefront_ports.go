@@ -102,6 +102,11 @@ func (o *StorefrontOrders) Claim(ctx context.Context, token shared.Secret) (appo
 	return o.orders.Claim(ctx, token)
 }
 
+// ShippingQuote is the frete calculator: the options for the cart and the CEP.
+func (o *StorefrontOrders) ShippingQuote(ctx context.Context, in apporder.StoreShippingInput) (apporder.StoreShippingView, error) {
+	return o.orders.ShippingQuote(ctx, in)
+}
+
 // *apptenancy.Service answers StoreDefaults with only a tenant in the scope,
 // which is all the store page's Store port asks, so it is wired as it is: a
 // wrapper would translate nothing.

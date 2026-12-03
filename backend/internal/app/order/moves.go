@@ -157,13 +157,24 @@ func (s *Service) Release(ctx context.Context, in VersionInput) (View, error) {
 }
 
 // Advance moves the order to another status of its workflow (order:write).
-// The domain checks the guard of every phase it enters.
+// The domain checks the guard of every phase it enters. With in.Shipment (the
+// optional carrier and code of "Marcar como entregue" with Entrega) the code is
+// noted in the history and recorded as a typed shipment in the same
+// transaction (ADR 0038).
 func (s *Service) Advance(ctx context.Context, in AdvanceInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderWrite, order: in.Order, version: in.Version,
-		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
+		change: func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
+			if in.Shipment != nil && (in.Handover == nil || *in.Handover != order.HandoverDelivery) {
+				return nil, shared.NewValidationError(shared.FieldError{Field: "shipment", Message: msgShipmentDelivery})
+			}
 			res, err := o.Advance(in.To, in.Handover, w.by, w.today, w.now)
 			if err != nil {
 				return nil, err
+			}
+			if in.Shipment != nil {
+				if err := s.advanceShipment(ctx, o, in, w); err != nil {
+					return nil, err
+				}
 			}
 			return advanceEvents(o, res), nil
 		}})

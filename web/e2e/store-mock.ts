@@ -207,6 +207,8 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
       })
     }
     if (path.startsWith('/kits/')) return json(route, kit)
+    // No way to ship is configured here, so "Calcular frete" has nothing to offer (store-frete-mock.ts offers some).
+    if (path === '/shipping/quote') return json(route, { options: [], carrierFailed: false, toAgree: true })
     if (path === '/quote') {
       const body = request.postDataJSON() as { lines: Line[]; handover: string }
       return json(route, quote(body.lines, body.handover))

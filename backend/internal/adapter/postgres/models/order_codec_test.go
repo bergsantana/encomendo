@@ -9,6 +9,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -56,6 +57,10 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 		{Kind: order.HistoryPaymentRefunded, At: at, Payment: pay, Amount: money, Online: true},
 		{Kind: order.HistoryPaymentVoided, At: at, Payment: pay, Amount: money, Reason: order.RefundReason, Online: true},
 		{Kind: order.HistoryReleasedNoDeposit, At: at},
+		// The carrier and code of ADR 0038: staff typed them, or the carrier
+		// posted an order staff had not handed over.
+		{Kind: order.HistoryTrackingCode, By: by, At: at, To: to, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
+		{Kind: order.HistoryCarrierPosted, At: at, To: from, Carrier: shipping.CarrierOther, CarrierName: "Transportadora Sol", TrackingCode: "SOL-1234"},
 	}
 	for _, e := range entries {
 		t.Run(string(e.Kind), func(t *testing.T) {

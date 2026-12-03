@@ -82,6 +82,10 @@ func (u *storeReached) Quote(ctx context.Context, _ apporder.StoreQuoteInput) (a
 	return apporder.StoreQuoteView{}, u.hit(ctx)
 }
 
+func (u *storeReached) ShippingQuote(ctx context.Context, _ apporder.StoreShippingInput) (apporder.StoreShippingView, error) {
+	return apporder.StoreShippingView{}, u.hit(ctx)
+}
+
 func (u *storeReached) Place(ctx context.Context, _ apporder.StorePlaceInput) (storefront.PlacedView, error) {
 	return storefront.PlacedView{}, u.hit(ctx)
 }
@@ -231,6 +235,9 @@ var storeOperations = []storeOperation{
 	{"GET", "/api/v1/store/track/" + sampleToken, "", "store-tracking", true, true},
 	{"POST", "/api/v1/store/track/" + sampleToken + "/claim", `{}`, "store-tracking", true, true},
 	{"GET", "/api/v1/store/photos/" + sampleID, "", "store-photo", false, false},
+	// The frete calculator (ADR 0038): a store quote of its own, so it has its
+	// own per-IP rule.
+	{"POST", "/api/v1/store/shipping/quote", `{"lines":[{"itemId":"` + sampleID + `","quantity":1}],"cep":"69057000"}`, "store-freight", true, false},
 	// Online payments (ADR 0039): the payment block and the check work for a
 	// suspended store, opening a Pix code or a card payment does not; no
 	// route reads a bearer.

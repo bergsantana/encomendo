@@ -30,7 +30,8 @@ Legend: `[x]` done · `[ ]` not done · **Blocked** means waiting on an open que
 | 7 | Store page | 11 | 13 | Almost done: built, served and checked on the real stack at desktop and phone size (#112–#127); the Android shell walkthrough of the builder and the production wildcard certificate (the user's Cloudflare token, DNS and workflow approval) remain |
 | 8 | Hardening | 7 | 15 | Planned: `docs/plans/m8-hardening.md` (steps 8.1–8.25, ADR 0034), with milestone 7's leftovers folded in |
 | 10 | Online payments | 11 | 12 | Built and checked on the real stack against the fake Asaas at desktop and phone size (`docs/plans/m10-online-payments.md`, ADR 0039), behind `ASAAS_ENABLED`; only the sandbox step (10.12) remains, waiting for the user's Asaas sandbox key |
-|   | **All milestones** | **126** | **145** | **about 87%** (86.9%) |
+| 11 | Shipping | 10 | 12 | Built and checked on the real stack against the dev Melhor Envio fake at desktop and phone size (`docs/plans/m11-shipping.md`, ADR 0038); the sandbox run and the Android shell walkthrough of "Conectar Melhor Envio" remain |
+|   | **All milestones** | **136** | **157** | **about 87%** (86.6%) |
 
 Percentages count checkboxes, and milestones differ a lot in size (milestone 4 is the heart of the product), so read them as a rough guide, not a schedule.
 
@@ -385,6 +386,33 @@ Plan: `docs/plans/m10-online-payments.md` (steps 10.0–10.12). Decisions: ADR 0
 
 ---
 
+## Milestone 11 — Shipping
+
+Goal: the store calculates the frete through its own Melhor Envio account or its own table, the client picks an option on the store page, the store buys and prints the label in Encomendo, and everyone follows the package by its código de rastreio, the parcels suppliers send included.
+
+Plan: `docs/plans/m11-shipping.md` (steps 11.1–11.14). Decisions: ADR 0038 (amends ADR 0030: the frete leaves the sinal on every order; ADR 0033: store page orders carry a quoted frete).
+
+### Backend
+
+- [x] `shipping` context: package, carriers, origin, Melhor Envio connection with encrypted tokens, Tabela de frete, options, shipments and tracking events (steps 11.2, 11.5)
+- [x] Quotes from the store table and Melhor Envio, cached per store, CEP and cart, priced only by the backend (steps 11.5, 11.6, 11.7, 11.8)
+- [x] Orders keep the chosen option; store page orders carry a quoted frete; the sinal leaves the frete out (steps 11.3, 11.6)
+- [x] Labels bought from the store's Melhor Envio balance, idempotent, cost for the owner only (steps 11.5, 11.7)
+- [x] Tracking: signed webhooks, a polling fallback, typed-in codes on orders and on pedidos de compra; posting hands the order over (steps 11.3, 11.6, 11.9)
+- [x] Migration with RLS, the store fence kept away from the connection, and the webhook and worker functions (step 11.4)
+- [x] Worker jobs: daily token refresh, tracking poll (step 11.9)
+
+### Web: admin and store app, desktop and phone
+
+- [x] Configurações › Envio: Conectar Melhor Envio, Endereço de envio, Tabela de frete; Peso e medidas in Catálogo (step 11.10)
+- [x] Calcular frete in Novo pedido and Alterar pedido; Comprar etiqueta and Código de rastreio on the order; carrier and code in Compras (step 11.11)
+- [x] Store page checkout by CEP with options and carrier days; tracking code and events in Acompanhar pedido and Minhas encomendas (step 11.12)
+
+### Tests and delivery
+
+- [ ] Contract suite for the Melhor Envio adapter against a recorded sandbox; API e2e quote → label → posted (steps 11.7, 11.9) (API e2e done against the dev fake; the adapter's recorded answers are written from Melhor Envio's docs and wait to be captured from the sandbox)
+- [ ] The whole flow on the real stack against the Melhor Envio sandbox, at desktop and phone size (step 11.14) (the whole flow passes on the real stack against the dev fake, desktop and phone; the sandbox run waits for the user's sandbox app credentials)
+
 ## Cross-cutting tracks
 
 These are checked in every milestone. Use them to spot a layer that is falling behind.
@@ -464,3 +492,4 @@ Do not decide these silently. Copied from `docs/architecture.md` section 12. All
 | 2026-11-27 | Milestone 4 order model: staff create orders in the admin; kit lines; staff-only `order_item_sourcing`; promise vs forecast dates in a per-store time zone (the user's choice); items moved by hand until M5 and stock items at lead time until M6 (the user's choice); payments by hand with voids; a new tracking link on every send (the user's choice); `Idempotency-Key` in Postgres in the write's transaction; the user's choices on roles (`order:manage`, `order:override`, `customer:write`), extras (Frete, Desconto, Sinal per order) and changes to paid orders (seller-confirmed approval, before Montagem, "Valor a devolver") | ADR 0030 |
 | 2026-11-28 | Milestone 5: online only; Compras is the only path for bought items; pending purchases are read from the order context, so orders never call purchasing; supplier orders numbered C-0001 with a summed message and no client data; defects re-bought; price paid owner-only | ADR 0031 |
 | 2026-12-02 | Milestone 10 online payments: Asaas standard subaccounts created by Encomendo; Pix inside Encomendo and cards on Asaas's page up to 12x, the owner choosing who pays the installment cost; staff charges by WhatsApp; payments recorded by the system after a read-back; the 1% Taxa do Encomendo as a fixed split, owner only; the manual PIX key hidden once approved; CPF passed through, never stored; the optional sinal (store and item switches, all or nothing, released by the system when none is due); owner-only account settings | ADR 0039 |
+| 2026-12-02 | Milestone 11 shipping: Melhor Envio through each store's own OAuth account plus a store table (the user's choice); the client picks the option on the store page; the frete leaves the sinal on every order; quoted frete fixed but adjustable through the paid-order change; posting counts as handed over; labels bought in Encomendo; carrier days never move the promise; supplier codes link out only | ADR 0038 |

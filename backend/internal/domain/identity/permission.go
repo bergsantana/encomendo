@@ -61,6 +61,13 @@ const (
 	// anticipation and read the Taxa do Encomendo report (ADR 0039 section
 	// 10).
 	PermPaymentAccount Permission = "payment:account"
+	// PermShippingConnect is the owner's alone: connect and disconnect the
+	// store's Melhor Envio account, which lets Encomendo spend its balance
+	// (ADR 0038).
+	PermShippingConnect Permission = "shipping:connect"
+	// PermShippingBuy buys and cancels Melhor Envio labels ("Comprar
+	// etiqueta", "Cancelar etiqueta"): Dono and Admin (ADR 0038).
+	PermShippingBuy Permission = "shipping:buy"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -79,13 +86,13 @@ func grantsOf(role shared.Role) []Permission {
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
-			PermSettingsRead, PermSettingsWrite,
+			PermSettingsRead, PermSettingsWrite, PermShippingBuy, PermShippingConnect,
 		}
 	case shared.RoleAdmin:
 		return []Permission{
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
 			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
-			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead,
+			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead, PermShippingBuy,
 		}
 	case shared.RoleStaff:
 		return []Permission{

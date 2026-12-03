@@ -56,6 +56,7 @@ expect_failure "a debug sync is refused for release" \
 for change in \
   'config.server.url = "https://admin.encomendo.com.br.evil.example"|must open https://admin.encomendo.com.br' \
   'config.server.allowNavigation = ["*.encomendo.com.br"]|must let no other host navigate' \
+  'config.server.allowNavigation = ["melhorenvio.com.br"]|must let no other host navigate' \
   'config.android.webContentsDebuggingEnabled = true|must turn WebView debugging off' \
   'config.android.allowMixedContent = true|must refuse mixed content and cleartext' \
   'config.server.cleartext = true|must refuse mixed content and cleartext' \

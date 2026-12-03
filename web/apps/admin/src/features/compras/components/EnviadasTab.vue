@@ -13,6 +13,7 @@ import { BaseButton, StatusBadge } from '@encomendo/ui'
 import { useId } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import TrackingCode from '../../../components/TrackingCode.vue'
 import { formatCivilDate, formatDate } from '../../../format'
 import { orderStateLabel, orderStateTone } from '../labels'
 
@@ -118,6 +119,11 @@ const choices = [
             class="enc-cards__line"
           >
             {{ order.supplierName }}
+            <TrackingCode
+              v-if="order.tracking"
+              :tracking="order.tracking"
+              layout="carrier-first"
+            />
           </td>
           <td
             data-label="Enviado em"

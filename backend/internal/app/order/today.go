@@ -43,10 +43,14 @@ const (
 	// order waiting for the sinal for 3 days or less; after that it is
 	// NeedAwaitingDeposit, as for any order (ADR 0033).
 	NeedStoreOrder NeedKind = "store_order"
+	// NeedCarrierPosted is "Pedido P-0231 postado, mas ainda em {status}":
+	// the carrier posted the label while staff could not hand the order over
+	// (ADR 0038). It leaves the list once someone moves the order.
+	NeedCarrierPosted NeedKind = "carrier_posted"
 )
 
 var needRank = map[NeedKind]int{
-	NeedLate: 0, NeedAtRisk: 1, NeedAwaitingDeposit: 2, NeedReadyNotHandedOver: 3, NeedRefundDue: 4, NeedStoreOrder: 5,
+	NeedLate: 0, NeedAtRisk: 1, NeedAwaitingDeposit: 2, NeedReadyNotHandedOver: 3, NeedCarrierPosted: 4, NeedRefundDue: 5, NeedStoreOrder: 6,
 }
 
 // NeedView is one entry of "Precisa de você".
@@ -57,8 +61,8 @@ type NeedView struct {
 	Item string
 	// Days is the days an item is late (late), the days its expected date
 	// is past the arrival limit (at_risk), the days in the status
-	// (awaiting_deposit, ready_not_handed_over, store_order), and 0 for
-	// refund_due.
+	// (awaiting_deposit, ready_not_handed_over, store_order), the days since
+	// the carrier posted the label (carrier_posted), and 0 for refund_due.
 	Days int
 	// Amount is the amount to give back, with refund_due.
 	Amount *shared.Money
@@ -166,6 +170,10 @@ func needsOf(o *order.Order, since time.Time, r readCtx) []need {
 		if inStatus > readyDays {
 			out = append(out, need{kind: NeedReadyNotHandedOver, order: o, days: inStatus})
 		}
+	}
+	if o.AwaitsHandoverAfterPost() {
+		posted, _ := o.CarrierPostedAt() // AwaitsHandoverAfterPost holds
+		out = append(out, need{kind: NeedCarrierPosted, order: o, days: shared.DateOf(posted, r.facts.Location).DaysUntil(r.today)})
 	}
 	if refund := o.RefundDue(); !refund.IsZero() {
 		out = append(out, need{kind: NeedRefundDue, order: o, amount: &refund})

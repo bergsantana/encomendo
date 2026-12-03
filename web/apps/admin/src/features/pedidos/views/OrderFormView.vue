@@ -12,6 +12,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
 
+import { usePermission } from '../../../composables/usePermission'
 import { useWordsStore } from '../../../words'
 import DiscardQuestion from '../../catalogo/components/DiscardQuestion.vue'
 import CatalogPicker from '../components/CatalogPicker.vue'
@@ -19,6 +20,7 @@ import ChangeSummary from '../components/ChangeSummary.vue'
 import CustomerPicker from '../components/CustomerPicker.vue'
 import LineEditor from '../components/LineEditor.vue'
 import QuoteSummary from '../components/QuoteSummary.vue'
+import ShippingQuotePanel from '../components/ShippingQuotePanel.vue'
 import TermsFields from '../components/TermsFields.vue'
 import { useOrderFormStore } from '../formStore'
 
@@ -57,9 +59,19 @@ const {
   catalogSearching,
   catalogError,
   hasOpenCharge,
+  shippingQuote,
+  shippingCalculating,
+  shippingError,
+  shippingName,
+  shippingStale,
+  freightAdjustedFrom,
+  canCalculateShipping,
+  pick,
 } = storeToRefs(store)
 const route = useRoute()
 const router = useRouter()
+/** owner is the Dono, the only role that connects Melhor Envio; the lines about the connection differ for the others. */
+const owner = usePermission('shipping:connect')
 
 const changing = computed(() => route.name === 'change-order')
 const orderId = (): string => String(route.params.orderId ?? '')
@@ -344,7 +356,26 @@ function quotedLine(index: number) {
         :can-manage="canManage"
         :defaults="settings"
         :errors="fieldErrors"
-      />
+      >
+        <template #shipping>
+          <ShippingQuotePanel
+            :quote="shippingQuote"
+            :calculating="shippingCalculating"
+            :error="shippingError"
+            :can-calculate="canCalculateShipping"
+            :picked-id="pick?.optionId ?? null"
+            :chosen-name="shippingName"
+            :adjusted-from="freightAdjustedFrom"
+            :stale="shippingStale"
+            :freight-text="draft.terms.freight"
+            :currency="settings?.currency ?? 'BRL'"
+            :owner="owner"
+            @calculate="store.calculateShipping()"
+            @choose="store.chooseShipping($event)"
+            @keep="store.keepShipping()"
+          />
+        </template>
+      </TermsFields>
 
       <p
         v-if="order && hasOpenCharge"

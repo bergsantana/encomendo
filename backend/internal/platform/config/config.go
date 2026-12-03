@@ -36,6 +36,8 @@ type Config struct {
 	Storage  Storage
 	// Payments is online payments through Asaas (ADR 0039), off by default.
 	Payments Payments
+	// Shipping is the Melhor Envio integration (ADR 0038), off by default.
+	Shipping Shipping
 	// TrustedProxies are the proxies whose X-Forwarded-For the API reads
 	// (ADR 0021): exact addresses in production, the private ranges by
 	// default in development and test.
@@ -223,6 +225,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Payments:       r.payments(env),
 		TrustedProxies: r.proxies(env),
 	}
+	cfg.Shipping = r.shipping(env, cfg.Origins.Admin)
 	r.check(env == EnvDevelopment || env == EnvTest || env == EnvProduction,
 		"APP_ENV must be development, test or production, got %q", env)
 	r.check(cfg.Database.MaxIdleConns <= cfg.Database.MaxOpenConns,
@@ -255,6 +258,9 @@ type Worker struct {
 	// Payments is online payments through Asaas (ADR 0039): the worker
 	// processes the webhook inbox and refreshes the accounts when it is on.
 	Payments Payments
+	// Shipping is the Melhor Envio integration (ADR 0038): the worker applies
+	// tracking events, polls labels and refreshes tokens when it is on.
+	Shipping Shipping
 }
 
 // LoadWorker reads the configuration of cmd/worker.
@@ -274,6 +280,7 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 		OutboxInterval: r.duration("OUTBOX_INTERVAL", 30*time.Second),
 		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"), Payments: r.payments(env),
 	}
+	cfg.Shipping = r.shipping(env, cfg.AdminOrigin)
 	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)
 	r.check(cfg.OutboxInterval >= 5*time.Second, "OUTBOX_INTERVAL must be at least 5s, got %s", cfg.OutboxInterval)
 	r.check(env.IsLocal() || strings.HasPrefix(cfg.AdminOrigin, "https://"),

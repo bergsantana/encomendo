@@ -1,0 +1,89 @@
+import { expect, test } from '@playwright/test'
+
+import { mockPedidosEnvio, orderUrl } from './pedidos-envio-mock'
+import { expectNoSideScroll, expectSheetFits, expectThumbSized } from './support'
+
+// "Envio" on the order screen and "Calcular frete" in Novo pedido at phone size
+// (ADR 0029), in the `phone` project of playwright.config.ts: 390 x 844, touch.
+// Like pedidos-envio.mock.spec.ts it runs against `vite preview` with the API
+// mocked (e2e/pedidos-envio-mock.ts). Nothing may scroll sideways, every
+// control a thumb hits is 48 px tall, and the dialogs are full-screen sheets
+// with their buttons in the sticky footer.
+const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
+
+const label = { id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state: 'posted', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', createdAt: '2026-12-03T13:00:00Z', events: [{ kind: 'posted', at: '2026-12-03T13:30:00Z' }], tracking: { carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR', site: 'https://rastreamento.correios.com.br/', siteHasCode: false }, labelCost: { cents: 2890, currency: 'BRL' } }
+
+test.describe('Envio at phone size, with the API mocked', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('the Envio block fits: the code, its actions, the events and the cost, one under the other', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'owner', statusKey: 'entregue', shipments: [label] })
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByText('Código de rastreio:')).toBeVisible()
+    await expect(envio.getByText('Postado em 03/12/2026')).toBeVisible()
+    await expect(envio.getByText('Custo da etiqueta: R$ 28,90')).toBeVisible()
+    await envio.scrollIntoViewIfNeeded()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, envio.getByRole('button', { name: 'Copiar código' }), envio.getByRole('link', { name: 'Abrir site da transportadora' }), envio.getByRole('button', { name: 'Informar código de rastreio' }))
+  })
+
+  test('with three actions, a label keeps them behind "Mais ações"', async ({ page }) => {
+    await mockPedidosEnvio(page, { shipments: [{ ...label, state: 'generated', labelCost: undefined }] })
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByRole('button', { name: 'Imprimir etiqueta' })).toBeHidden()
+    await envio.getByRole('button', { name: 'Mais ações' }).click()
+    await expectThumbSized(48, envio.getByRole('button', { name: 'Imprimir etiqueta' }), envio.getByRole('button', { name: 'Cancelar etiqueta' }), envio.getByRole('button', { name: 'Enviar código pelo WhatsApp' }))
+    await expectNoSideScroll(page)
+  })
+
+  test('"Comprar etiqueta" is a sheet whose buttons stay in reach, and the CPF field fits', async ({ page }) => {
+    await mockPedidosEnvio(page, { needsDocument: true })
+    await page.goto(orderUrl)
+
+    await page.getByRole('region', { name: 'Envio' }).getByRole('button', { name: 'Comprar etiqueta' }).click()
+    const sheet = await expectSheetFits(page, 'Comprar etiqueta', ['Comprar etiqueta', 'Voltar'])
+    await sheet.getByRole('button', { name: 'Comprar etiqueta' }).click()
+    await expect(sheet.getByLabel('CPF de quem recebe')).toBeVisible()
+    await expectThumbSized(48, sheet.getByLabel('CPF de quem recebe'), sheet.getByLabel('Chave da nota fiscal'), sheet.getByRole('button', { name: 'Comprar etiqueta' }), sheet.getByRole('button', { name: 'Voltar' }))
+    await expectNoSideScroll(page)
+  })
+
+  test('"Como o pedido foi entregue?" with the carrier and code is a sheet that fits', async ({ page }) => {
+    await mockPedidosEnvio(page)
+    await page.goto(orderUrl)
+
+    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+    const sheet = await expectSheetFits(page, 'Como o pedido foi entregue?', ['Mover para Entregue', 'Voltar'])
+    await expectThumbSized(48, sheet.getByLabel('Transportadora'), sheet.getByLabel('Código de rastreio'), sheet.getByRole('button', { name: 'Mover para Entregue' }))
+  })
+
+  test('"Calcular frete": the options are cards one under the other, and nothing scrolls sideways', async ({ page }) => {
+    await mockPedidosEnvio(page)
+    await page.goto('/pedidos/novo')
+    await page.getByLabel('Buscar cliente').fill('Joã')
+    await page.getByRole('button', { name: /João Pereira/ }).click()
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Farol LED/ }).click()
+    await page.getByLabel('Entrega', { exact: true }).check()
+    await page.getByLabel('Endereço').selectOption({ label: 'Casa: Rua das Palmeiras, 120' })
+
+    await page.getByRole('button', { name: 'Calcular frete' }).click()
+    const options = page.getByRole('group', { name: 'Calcular frete' }).locator('label.option')
+    await expect(options).toHaveCount(3)
+    await options.nth(1).scrollIntoViewIfNeeded()
+    await expectNoSideScroll(page)
+    for (const index of [0, 1, 2]) {
+      const box = await options.nth(index).boundingBox()
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(48)
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
+    }
+    await options.nth(2).getByRole('radio').check()
+    await expect(page.getByText('Frete por Correios SEDEX')).toBeVisible()
+    await expectThumbSized(48, page.getByRole('button', { name: 'Calcular frete' }), page.getByLabel('Frete', { exact: true }))
+  })
+})

@@ -11,6 +11,7 @@ import { encomendaMontagem, settingsUsing, workflows } from '../../../testing/or
 import { accountIn, noAccount } from '../../../testing/payments'
 import { todayHandler } from '../../../testing/today'
 import { waitFor } from '../../../testing/waits'
+import { shippingHandler } from '../shipping/testkit'
 
 vi.mock('../../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -33,6 +34,7 @@ const signedInAs = (role: 'owner' | 'admin' | 'staff' | 'viewer', permissions: P
 function serve(account: PaymentAccount | null) {
   server.use(
     todayHandler(),
+    shippingHandler(),
     http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem))),
     http.get('*/api/v1/admin/status-workflows', () => HttpResponse.json({ items: workflows })),
     http.get('*/api/v1/admin/production/stages', () => HttpResponse.json({ stages: [], version: 0 })),

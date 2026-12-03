@@ -12,6 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -315,5 +316,64 @@ func (y *System) ReleaseWithoutDeposit(ctx context.Context, tenant shared.Tenant
 		}
 		release, _ := o.ReleaseDate() // the system just set it
 		return append([]appshared.Event{order.ReleasedNoDeposit{Order: o.ID(), ReleaseDate: release}}, systemMove(o, from)...), nil
+	})
+}
+
+// HandOverByCarrier is the system's hand-over when Melhor Envio reports a
+// label posted (ADR 0038 answer 13), on the outbox event
+// shipping.shipment_posted: the order goes to its handed-over status,
+// recorded as "O sistema", only when a staff member could make that move
+// now. When the workflow, the balance or another guard forbids it, the post
+// is only noted (order.CarrierPostedAt, a carrier_posted history entry) and
+// Hoje shows "Pedido P-0231 postado, mas ainda em {status}" until staff move
+// the order. The promised date never moves with the carrier (ADR 0038 answer
+// 8).
+//
+// confirmed is the event's Confirmed: whether Melhor Envio itself said so
+// (security review of the design, M4). An unconfirmed post never moves the
+// order: it only notes the post (order.NoteCarrierPost), so Hoje shows
+// "postado, mas ainda em {status}" until staff move the order.
+//
+// A redelivery is safe: an order already handed over, cancelled or already
+// noted writes nothing. A pickup order has no label: it is left alone instead
+// of failing the event for good. It returns the errors of DueFor.
+func (y *System) HandOverByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef, confirmed bool) error {
+	if !confirmed {
+		return y.noteCarrierPost(ctx, tenant, id, ref)
+	}
+	return y.write(ctx, tenant, id, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+		_, noted := o.CarrierPostedAt()
+		res, err := o.HandOverByCarrier(ref, w.today, w.now)
+		switch {
+		case errors.Is(err, order.ErrNotDelivery):
+			return nil, nil
+		case err != nil:
+			return nil, err
+		case res.Already, res.Noted && noted:
+			return nil, nil
+		case res.Moved:
+			return advanceEvents(o, res.Result), nil
+		}
+		// Noted for the first time: saved with no event; Hoje reads it.
+		return []appshared.Event{}, nil
+	})
+}
+
+// noteCarrierPost records a post Melhor Envio has not confirmed, without
+// moving the order. It saves nothing for an order already noted, handed over
+// or cancelled, and leaves a pickup alone like the confirmed path.
+func (y *System) noteCarrierPost(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef) error {
+	return y.write(ctx, tenant, id, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+		noted, err := o.NoteCarrierPost(ref, w.now)
+		switch {
+		case errors.Is(err, order.ErrNotDelivery):
+			return nil, nil
+		case err != nil:
+			return nil, err
+		case !noted:
+			return nil, nil
+		}
+		// Noted for the first time: saved with no event; Hoje reads it.
+		return []appshared.Event{}, nil
 	})
 }

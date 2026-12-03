@@ -126,7 +126,13 @@ func TestOrder_NotOwnNotFound(t *testing.T) {
 }
 
 // forbidden are the words no client-facing field may hold.
-var forbidden = []string{"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history", "customer", "staff", "author", "note"}
+var forbidden = []string{
+	"cost", "margin", "supplier", "alert", "expected", "safety", "assembly", "createdby", "history", "customer", "staff", "author", "note",
+	// Shipping (ADR 0038): a client sees the carrier, the code and the events,
+	// never the label's cost, Melhor Envio's ids, a package or the store's
+	// document or account.
+	"labelcost", "provider", "protocol", "package", "packed", "document", "origin", "account",
+}
 
 func offences(path string, typ reflect.Type, seen map[reflect.Type]bool) []string {
 	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array {
@@ -163,5 +169,36 @@ func TestViews_HaveNoInternalFields(t *testing.T) {
 		for _, o := range offences(name, reflect.TypeOf(v), map[reflect.Type]bool{}) {
 			t.Error(o)
 		}
+	}
+}
+
+// TestOrder_ShipmentsWithoutInternalFields: the shipments reach the client
+// as the order side built them, and the view type that carries them has no
+// field for a label's cost, a Melhor Envio id, a supplier's code or the
+// store's document (the walk above covers ClientOrderView and so
+// ClientShipmentView).
+func TestOrder_ShipmentsWithoutInternalFields(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	at := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	id := shared.OrderID(testkit.NextID())
+	view := apporder.ClientOrderView{
+		ID: id, Number: "P-0009", Freight: testkit.BRL(t, 2500),
+		Shipping: &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 2},
+		Shipments: []apporder.ClientShipmentView{{
+			CarrierName: "Correios", ServiceName: "SEDEX", Code: "AA123456789BR", State: apporder.ShipmentPosted, PostedAt: &at,
+			Events: []apporder.ClientEventView{{At: at}},
+		}},
+	}
+	r.orders.Link(r.ana, view, apporder.ClientOrderSummary{Number: "P-0009"})
+	got, err := r.svc.Order(as(t, r.ana), id)
+	if err != nil || len(got.Shipments) != 1 || got.Shipments[0].Code != "AA123456789BR" || got.Shipping == nil || got.Freight.Cents() != 2500 {
+		t.Fatalf("order = %+v, %v", got, err)
+	}
+	for _, o := range offences("ClientShipmentView", reflect.TypeOf(apporder.ClientShipmentView{}), map[reflect.Type]bool{}) {
+		t.Error(o)
+	}
+	if _, err := r.svc.Order(as(t, r.bia), id); err == nil {
+		t.Error("another account read the shipments")
 	}
 }

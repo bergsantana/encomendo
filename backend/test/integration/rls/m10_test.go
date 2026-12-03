@@ -731,7 +731,8 @@ func TestStoreScope_PlacesAnOrderWithNoSinal(t *testing.T) {
 }
 
 // TestPaymentAccounts_AuditNeverHoldsTheKey: the account's audit rows never
-// carry its encrypted key or its token hash, and the worker's daily refresh,
+// carry its encrypted key, its key id (since 0030, code design section 11,
+// M5) or its token hash, and the worker's daily refresh,
 // which changes nothing but the refresh time, is no entry (ADR 0039,
 // section 11).
 func TestPaymentAccounts_AuditNeverHoldsTheKey(t *testing.T) {
@@ -767,11 +768,12 @@ func TestPaymentAccounts_AuditNeverHoldsTheKey(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_log WHERE tenant_id = $1
 		AND table_name = 'payment_accounts' AND (coalesce(old_row, '{}') ?| ARRAY['api_key_ciphertext', 'webhook_token_hash']
 			OR coalesce(new_row, '{}') ?| ARRAY['api_key_ciphertext', 'webhook_token_hash']
-			OR NOT coalesce(new_row, old_row) ? 'api_key_key_id')`, w.a.String()).Scan(&leaked); err != nil {
+			OR coalesce(old_row, '{}') ? 'api_key_key_id' OR coalesce(new_row, '{}') ? 'api_key_key_id'
+			OR NOT coalesce(new_row, old_row) ? 'state')`, w.a.String()).Scan(&leaked); err != nil {
 		t.Fatal(err)
 	}
 	if leaked != 0 {
-		t.Errorf("%d audit rows of the account hold its key or token hash, or lost its other columns", leaked)
+		t.Errorf("%d audit rows of the account hold its key, key id or token hash, or lost its other columns", leaked)
 	}
 }
 

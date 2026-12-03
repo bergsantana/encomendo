@@ -49,7 +49,8 @@ test.describe('Página da loja against the real stack', () => {
     await page.goto('/pagina-da-loja')
     await fillPortalTabs(page, description)
     const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
-    await expect(preview.getByText(catalog.kit)).toBeVisible()
+    // With Kits prontos and Monte o seu both on, the Padrão home offers the two choices and shows the kits only after one is chosen (as portal.mock.spec.ts expects).
+    await expect(preview.getByText('Kits prontos')).toBeVisible()
     await expect(preview.getByText(description)).toBeVisible()
 
     // Publicar asks first; then the page is No ar and the store host serves it.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 )
 
@@ -125,11 +126,11 @@ func TestSupplierOrder_State(t *testing.T) {
 	if o.State() != purchasing.StateSent {
 		t.Fatalf("State = %s, want sent", o.State())
 	}
-	items, err := o.MarkInTransit(day1)
+	items, err := o.MarkInTransit(day1, shipping.TrackingRef{})
 	if err != nil || len(items) != 2 || o.State() != purchasing.StateInTransit || !o.InTransitAt().Equal(day1) {
 		t.Fatalf("MarkInTransit = %v, %v, state %s", items, err, o.State())
 	}
-	if _, err := o.MarkInTransit(day1); !errors.Is(err, purchasing.ErrNothingOpen) {
+	if _, err := o.MarkInTransit(day1, shipping.TrackingRef{}); !errors.Is(err, purchasing.ErrNothingOpen) {
 		t.Errorf("second MarkInTransit error = %v, want ErrNothingOpen", err)
 	}
 	for _, l := range o.Lines() {
@@ -153,14 +154,14 @@ func TestMarkInTransit_SkipsRemovedItemsAndRefusesUndone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if items, err := o.MarkInTransit(day1); err != nil || len(items) != 0 {
+	if items, err := o.MarkInTransit(day1, shipping.TrackingRef{}); err != nil || len(items) != 0 {
 		t.Errorf("MarkInTransit = %v, %v; want no item to move, no error", items, err)
 	}
 	u := sent(t, item("C", 1))
 	if _, err := u.Undo(testkit.Staff(t, u.Tenant(), shared.RoleOwner), day1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := u.MarkInTransit(day1); !errors.Is(err, purchasing.ErrUndone) {
+	if _, err := u.MarkInTransit(day1, shipping.TrackingRef{}); !errors.Is(err, purchasing.ErrUndone) {
 		t.Errorf("MarkInTransit on undone = %v, want ErrUndone", err)
 	}
 }
@@ -458,7 +459,7 @@ func TestReceive_DefectNeedsNote(t *testing.T) {
 	t.Run("in transit lines are received too", func(t *testing.T) {
 		t.Parallel()
 		o := sent(t, item("A", 1))
-		if _, err := o.MarkInTransit(day1); err != nil {
+		if _, err := o.MarkInTransit(day1, shipping.TrackingRef{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := o.Receive(o.Lines()[0].ID(), purchasing.CheckOK, "", today); err != nil {

@@ -14,6 +14,8 @@
 # Photos:      http://localhost:${MINIO_PORT:-9000}  (Silo, the MinIO fork; Android: adb reverse tcp:9000 tcp:9000)
 # Fake Asaas:  http://localhost:${FAKEASAAS_PORT:-8082}/dev, invoices on https://localhost:${FAKEASAAS_TLS_PORT:-8083}
 #              (profile "payments" only; see below)
+# Fake Melhor Envio: http://localhost:${FAKEME_PORT:-8084}/dev
+#              (profile "shipping" only; see below)
 
 name: ${COMPOSE_PROJECT_NAME:-encomendo}
 
@@ -32,6 +34,29 @@ x-asaas-local: &asaas-local
   # The fake calls the api from inside the compose network.
   ASAAS_WEBHOOK_BASE_URL: http://api:8080
   PAYMENT_ACCOUNT_KEYS: dev:ZGV2LW9ubHktcGF5bWVudC1hY2NvdW50LWtleS0zMmI=
+
+# Shipping against the fake Melhor Envio (ADR 0038, amendment A16), for local
+# stacks and the shipping e2e only. MELHOR_ENVIO_ENABLED is off by default,
+# and then the api and worker read none of the rest. To run it, set in .env:
+#   MELHOR_ENVIO_ENABLED=true
+#   COMPOSE_PROFILES=shipping   (starts the fakemelhorenvio service; payments,shipping with the fake Asaas)
+# The api and worker reach the fake inside the network; the owner's browser is
+# sent to MELHOR_ENVIO_AUTHORIZE_BASE_URL, which names the same fake as the
+# host sees it. The redirect URL is the admin's (ADMIN_ORIGIN plus the callback
+# path); docker-compose.dev.yml restates it for the Vite admin. The client id
+# and secret are fakes, the secret also signs the fake's webhooks, and the
+# development sealing key is refused outside development. docker-compose.prod.yml
+# has none of this.
+x-melhorenvio-local: &melhorenvio-local
+  MELHOR_ENVIO_ENABLED: ${MELHOR_ENVIO_ENABLED:-false}
+  MELHOR_ENVIO_BASE_URL: http://fakemelhorenvio:8083
+  MELHOR_ENVIO_AUTHORIZE_BASE_URL: http://localhost:${FAKEME_PORT:-8084}
+  MELHOR_ENVIO_CLIENT_ID: ${MELHOR_ENVIO_CLIENT_ID:-fakeme-client}
+  MELHOR_ENVIO_CLIENT_SECRET: ${MELHOR_ENVIO_CLIENT_SECRET:-fakeme-client-secret}
+  MELHOR_ENVIO_REDIRECT_URL: http://admin.localhost:${WEB_PORT:-8080}/api/v1/shipping/melhor-envio/callback
+  MELHOR_ENVIO_CONTACT: ${MELHOR_ENVIO_CONTACT:-dev@encomendo.com.br}
+  SHIPPING_TOKEN_KEYS: dev:ZGV2LW9ubHktc2hpcHBpbmctdG9rZW4ta2V5LTMyYnk=
+  SHIPPING_TOKEN_KEY_ID: dev
 
 services:
   postgres:
@@ -119,7 +144,7 @@ services:
       STORAGE_ACCESS_KEY: encomendo
       STORAGE_SECRET_KEY: encomendo_minio_dev # local only
       STORAGE_USE_SSL: "false" # local MinIO only
-      <<: *asaas-local
+      <<: [*asaas-local, *melhorenvio-local]
     ports:
       - "${API_PORT:-8081}:8080"
     depends_on:
@@ -155,7 +180,9 @@ services:
       SMTP_REQUIRE_TLS: "false" # Mailpit only
       # The Asaas side (ADR 0039): the webhook inbox, the read-backs and the
       # accounts' daily refresh, with ASAAS_ENABLED on.
-      <<: *asaas-local
+      # The Melhor Envio side (ADR 0038): the applied events, the poll and the
+      # token refresh, with MELHOR_ENVIO_ENABLED on.
+      <<: [*asaas-local, *melhorenvio-local]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -189,6 +216,31 @@ services:
     ports:
       - "${FAKEASAAS_PORT:-8082}:8082" # API and the /dev pages, plain HTTP
       - "${FAKEASAAS_TLS_PORT:-8083}:8443" # the same over TLS: invoice pages
+
+  # Fake Melhor Envio (ADR 0038, amendment A16): the subset of its API that
+  # adapter/melhorenvio uses, an authorize endpoint that approves at once, and
+  # /dev pages to spend the balance, revoke the app and post signed webhooks
+  # (a label posted, delivered). Built from fakemelhorenvio.dev.Dockerfile,
+  # never part of a production image, and only started with the "shipping"
+  # profile (COMPOSE_PROFILES=shipping). It has no authentication: never
+  # expose it. Its secret signs the webhooks, so it is the api's.
+  fakemelhorenvio:
+    profiles: [shipping]
+    build:
+      context: ..
+      dockerfile: deploy/fakemelhorenvio.dev.Dockerfile
+    environment:
+      FAKEME_ADDR: ":8083"
+      # The address a browser reaches it at, for label links.
+      FAKEME_PUBLIC_URL: http://localhost:${FAKEME_PORT:-8084}
+      FAKEME_CLIENT_ID: ${MELHOR_ENVIO_CLIENT_ID:-fakeme-client}
+      FAKEME_CLIENT_SECRET: ${MELHOR_ENVIO_CLIENT_SECRET:-fakeme-client-secret}
+      # Webhooks go to the api inside the network, as Melhor Envio's go to
+      # the API host in production.
+      FAKEME_WEBHOOK_URL: http://api:8080/api/v1/webhooks/melhor-envio
+      FAKEME_BALANCE_CENTS: ${FAKEME_BALANCE_CENTS:-50000}
+    ports:
+      - "${FAKEME_PORT:-8084}:8083" # API, OAuth and the /dev pages
 
   mailpit:
     image: axllent/mailpit:v1.34

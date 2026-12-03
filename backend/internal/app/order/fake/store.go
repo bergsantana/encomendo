@@ -83,12 +83,24 @@ func (r *Orders) InsertFromStore(ctx context.Context, o *order.Order) error {
 	return nil
 }
 
+// freightIsNotTheChoices mirrors 0030's store page insert policy: the frete
+// is zero with no quoted option and the option's price with one. (The policy
+// also checks a table option against the store's own rules, which the fake
+// has no table for; the shipping contract tests cover that half.)
+func freightIsNotTheChoices(t order.Terms) bool {
+	if t.Shipping == nil {
+		return !t.Freight.IsZero()
+	}
+	return t.Freight != t.Shipping.Option.Price
+}
+
 func checkStoreInsert(rec order.Record, o *order.Order) error {
 	first, ok := firstAwaiting(o.Workflow())
 	switch {
 	case rec.Origin != order.OriginStore, !rec.CreatedBy.IsZero(), !rec.ClientAccount.IsZero(), rec.Contact == nil,
 		!rec.ReleaseDate.IsZero(), !rec.ReleasedBy.IsZero(), rec.DepositConfirmedCents != nil, len(rec.Payments) > 0,
-		!rec.Terms.Freight.IsZero(), !rec.Terms.Discount.IsZero(), !rec.CancelledAt.IsZero(), !rec.HandedOverAt.IsZero(),
+		freightIsNotTheChoices(rec.Terms), !rec.Terms.Discount.IsZero(), !rec.CancelledAt.IsZero(), !rec.HandedOverAt.IsZero(),
+		!rec.CarrierPostedAt.IsZero(),
 		rec.PromiseChangedByHand, rec.Version != 1, !ok || rec.StatusKey != first:
 		return errStoreInsert
 	}
@@ -362,6 +374,10 @@ func ClientRecordOf(rec order.Record, wf workflow.Workflow, store apporder.Clien
 		Cancelled: cancelled, Promise: rec.Promise, Handover: rec.Terms.Handover,
 		Freight: rec.Terms.Freight, Discount: rec.Terms.Discount, DepositPercent: rec.Terms.DepositPercent,
 		DepositConfirmedCents: rec.DepositConfirmedCents, Linked: !rec.ClientAccount.IsZero(), CreatedAt: rec.CreatedAt,
+	}
+	if c := rec.Terms.Shipping; c != nil {
+		days := c.Option.Days
+		out.ShippingCarrierName, out.ShippingServiceName, out.ShippingDays = c.Option.CarrierName, c.Option.ServiceName, &days
 	}
 	var subtotal, deposit, balance int64
 	for _, l := range rec.Lines {

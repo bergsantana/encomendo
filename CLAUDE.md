@@ -123,6 +123,19 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Avisos por e-mail, aviso de pedido da loja | the member's switch `tenancy.Membership.NotifiesStoreOrders`; the email is `apporder.StaffNotices.StoreOrderPlaced`, run by the outbox relay (`app/relay`) in `cmd/worker` (ADR 0034) |
 | Minha conta (equipe) | the caller's own membership in the selected store: `apptenancy.Members.Mine` |
 | Excluir minha conta (cliente) | `appidentity.ClientAccounts.DeleteAccount`, through the store function `client_delete_account`; the stores keep their orders and customers (ADR 0034) |
+| Envio, Configurações › Envio | the `shipping` context (ADR 0038) |
+| Calcular frete, opção de frete | `shipping.Quoter`, `shipping.Option`; the order keeps a `shipping.Choice` (ADR 0038) |
+| Tabela de frete, regra | `shipping.Table`, `shipping.Rule`; "Grátis acima de" applies to table rules only (ADR 0038) |
+| Conectar Melhor Envio | `shipping.Connection`: encrypted tokens, state `connected` / `needs_reconnect`; `identity.PermShippingConnect` (`shipping:connect`, owner only; ADR 0038) |
+| Endereço de envio (remetente) | `shipping.Origin`, stored in `shipping_settings`; separate from `portal.Info.PickupAddress`, which is free text (ADR 0038) |
+| Declarar o valor dos produtos | `shipping.Settings` `DeclareValue` (default on): each product declares its line price in a quote and a label (ADR 0038) |
+| Peso e medidas (do item, do kit) | `shipping.Package`, held by `catalog.Item` and `catalog.Kit`; a kit's own package ships as one box (ADR 0038) |
+| Etiqueta, Comprar etiqueta | a Melhor Envio label behind a `shipping.Shipment`; `identity.PermShippingBuy` (`shipping:buy`, owner and admin; ADR 0038) |
+| Código de rastreio, Transportadora | `shipping.Shipment` tracking code and `shipping.Carrier`; never "tracking", which is the client's order link (ADR 0038) |
+| Postado, Saiu para entrega, Entregue, Não entregue | `shipping.TrackingEvent` kinds |
+| Recalcular frete, "Os itens mudaram" | `order.LinesKey` of the quoted lines kept in `shipping.Choice`; `Order.ShippingStale` when the lines or the CEP changed; the frete stays until staff recalculate (ADR 0038) |
+| Enviar código pelo WhatsApp | the `wa.me` message `shipped` (`order_messages.kind`), made from a shipment with a code (ADR 0038, amendment A14) |
+| Frete fora do sinal | `DepositDue = (total − frete) × percent` on every order; a frozen sinal stays (ADR 0038, amending ADR 0030) |
 | Receber pelo Asaas, Conta de recebimento | `charge.Account`: the store's Asaas subaccount, states `awaiting_documents` / `under_review` / `approved` / `rejected`; owner only, `identity.PermPaymentAccount` (`payment:account`) (ADR 0039) |
 | Cobrança; Cobrar pelo Asaas | `charge.Charge`: one online request for an amount of an order, paid on Encomendo's page by Pix or card; each Pix code or card try is a `charge.Attempt` (one Asaas payment); never called "pagamento", which is the `order.Payment` a paid attempt produces (ADR 0039) |
 | Taxa do Encomendo | `charge.Fee`: 1% of what the client pays, split to Encomendo's wallet, owner only (ADR 0039) |

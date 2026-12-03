@@ -30,6 +30,23 @@ func (s *Service) Quote(ctx context.Context, in apporder.StoreQuoteInput) (appor
 	return q, nil
 }
 
+// ShippingQuote implements UseCases. Like Quote it asks the order side only
+// once the page is published: a quote spends the store's Melhor Envio budget,
+// and an unpublished store invites no orders (ADR 0038).
+func (s *Service) ShippingQuote(ctx context.Context, in apporder.StoreShippingInput) (apporder.StoreShippingView, error) {
+	if _, err := authz.RequireStore(ctx); err != nil {
+		return apporder.StoreShippingView{}, err
+	}
+	if _, err := s.published(ctx); err != nil {
+		return apporder.StoreShippingView{}, err
+	}
+	v, err := s.d.Orders.ShippingQuote(ctx, in)
+	if err != nil {
+		return apporder.StoreShippingView{}, fmt.Errorf("quote store shipping: %w", err)
+	}
+	return v, nil
+}
+
 // Place implements UseCases, in this order:
 //  1. the store page scope and the published page, before anything is read
 //     or written (security review of 7.8, H1);
@@ -120,6 +137,7 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 	}
 	subject, body := BuildConfirmation(ConfirmationFacts{
 		Store: c.store, Number: p.Number, Lines: p.Lines, Total: p.Total, Deposit: p.Deposit,
+		Handover: p.Handover, Freight: p.Freight, Shipping: p.Shipping,
 		Pix: c.pix, PayOnline: c.payOnline, NoDepositDue: p.NoDepositDue, TrackingURL: p.TrackingURL, ReadyBy: p.ReadyBy,
 	})
 	s.d.Confirmations.SendOrderConfirmation(ctx, OrderConfirmation{To: p.ContactEmail, Subject: subject, Body: body})

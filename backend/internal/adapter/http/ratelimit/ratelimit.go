@@ -158,6 +158,20 @@ var (
 	WebhookByRef = Rule{Name: "asaas-webhook-ref", Kind: KindWebhookRef, Limit: 600, Window: time.Minute}
 )
 
+// The rules of shipping (ADR 0038, amendment A7). StoreFreightByIP guards the
+// store page's frete quote, which may reach Melhor Envio (the name store-quote
+// already belongs to Monte o seu's quote); ShippingWebhookByIP is Melhor
+// Envio's webhook, counted before the body is read and high for the reason
+// WebhookByIP is; ShippingCallbackByIP is the OAuth callback, a browser
+// navigation that a person makes once. The store's own budget of Melhor Envio
+// quotes (melhor-envio-quote, 600 per 10 minutes) is counted by the use case,
+// not by the router.
+var (
+	StoreFreightByIP     = Rule{Name: "store-freight", Kind: KindIP, Limit: 60, Window: 10 * time.Minute}
+	ShippingWebhookByIP  = Rule{Name: "shipping-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
+	ShippingCallbackByIP = Rule{Name: "shipping-callback", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
+)
+
 // ReadMethod reports whether method counts against a read ceiling: GET and
 // HEAD do, every other method is a write (ADR 0034).
 func ReadMethod(method string) bool {
@@ -180,6 +194,7 @@ func Rules() []Rule {
 		StorePaymentByIP, StorePaymentReadByIP, StoreChargeCheck,
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 		WebhookByIP, WebhookByRef,
+		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP,
 	}
 }
 

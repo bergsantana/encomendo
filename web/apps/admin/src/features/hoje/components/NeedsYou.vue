@@ -28,6 +28,8 @@ const props = defineProps<{
   purchasing: readonly PurchasingNeed[]
   /** payments are the online payments "A devolver" and "Contestada"; empty when the server has no online payment or the role does not write orders. */
   payments?: PaymentAttentionList['items']
+  /** reconnect is the Dono's "Reconecte o Melhor Envio para calcular fretes.", which opens Configurações › Envio (ADR 0038). */
+  reconnect?: boolean
   /** lowStock are the items de estoque below their minimum; empty for a role that does not change the stock. */
   lowStock: readonly StockItem[]
 }>()
@@ -68,6 +70,9 @@ function sentence(need: GroupedNeed): string {
       return need.amount === undefined ? 'Valor a devolver.' : `Valor a devolver: ${formatMoney(need.amount.cents, need.amount.currency)}.`
     case 'store_order':
       return 'Pedido da loja, aguardando o sinal.'
+    case 'carrier_posted':
+      // ADR 0038: "Pedido P-0231 postado, mas ainda em {status}"; the row already names the order.
+      return `Postado, mas ainda em ${need.order.status.label}.`
   }
 }
 
@@ -116,6 +121,9 @@ function lowStockSentence(item: StockItem): string {
 }
 
 const rows = computed<Row[]>(() => [
+  ...(props.reconnect === true
+    ? [{ key: 'reconnect-melhor-envio', to: { name: 'settings', hash: '#envio' }, sentence: 'Reconecte o Melhor Envio para calcular fretes.', verb: 'Reconectar' }]
+    : []),
   ...props.purchasing.map((need, index) => ({
     key: `purchasing-${need.kind}-${index}`,
     to: purchasingTarget(need),

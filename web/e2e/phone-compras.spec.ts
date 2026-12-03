@@ -157,6 +157,8 @@ test.describe('Compras and Receber itens at phone size, against the real stack',
     await expectNoSideScroll(page)
 
     await page.getByRole('button', { name: 'Marcar como em trânsito' }).click()
+    // The click opens the sheet with the optional carrier and code (ADR 0038); it is confirmed with neither.
+    await page.getByRole('dialog', { name: 'Marcar como em trânsito' }).getByRole('button', { name: 'Marcar como em trânsito' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Itens em trânsito.' })).toBeVisible()
     await expect(lines.getByRole('row', { name: new RegExp(bought.item) })).toContainText('Em trânsito')
 

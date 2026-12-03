@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -58,6 +60,25 @@ type Order struct {
 	CreatedBy             *string    `gorm:"column:created_by"`
 	Version               int        `gorm:"column:version"`
 	CreatedAt             time.Time  `gorm:"column:created_at"`
+	// The frete's quoted option (ADR 0038): all null for a frete staff typed
+	// or none, else shipping_source, _service, _service_name, _price_cents,
+	// _days, _postal_code, _quoted_at and _lines_key are all set
+	// (orders_shipping_whole), and the carrier's name and key only for a
+	// Melhor Envio option. encomendo_app may insert and update them (0030).
+	ShippingSource      *string    `gorm:"column:shipping_source"`
+	ShippingService     *string    `gorm:"column:shipping_service"`
+	ShippingCarrier     *string    `gorm:"column:shipping_carrier"`
+	ShippingCarrierName *string    `gorm:"column:shipping_carrier_name"`
+	ShippingServiceName *string    `gorm:"column:shipping_service_name"`
+	ShippingPriceCents  *int64     `gorm:"column:shipping_price_cents"`
+	ShippingDays        *int       `gorm:"column:shipping_days"`
+	ShippingPostalCode  *string    `gorm:"column:shipping_postal_code"`
+	ShippingQuotedAt    *time.Time `gorm:"column:shipping_quoted_at"`
+	ShippingLinesKey    *string    `gorm:"column:shipping_lines_key"`
+	// CarrierPostedAt is written by an update only (<-:update): no INSERT
+	// grant covers the column (ADR 0038). GORM skips a field it may not
+	// write when it builds an update from a map, so the tag must allow it.
+	CarrierPostedAt *time.Time `gorm:"column:carrier_posted_at;<-:update"`
 }
 
 // TableName returns orders.
@@ -78,7 +99,13 @@ func OrderUpdate(m Order, version int) map[string]any {
 		"delivery_address": nilableBytes(m.DeliveryAddress), "handed_over_as": nilable(m.HandedOverAs),
 		"handed_over_at": nilable(m.HandedOverAt), "cancelled_at": nilable(m.CancelledAt),
 		"cancel_reason": nilable(m.CancelReason), "tracking_token_hash": m.TrackingTokenHash,
-		"version": version, "updated_at": gorm.Expr("now()"),
+		"shipping_source": nilable(m.ShippingSource), "shipping_service": nilable(m.ShippingService),
+		"shipping_carrier": nilable(m.ShippingCarrier), "shipping_carrier_name": nilable(m.ShippingCarrierName),
+		"shipping_service_name": nilable(m.ShippingServiceName), "shipping_price_cents": nilable(m.ShippingPriceCents),
+		"shipping_days": nilable(m.ShippingDays), "shipping_postal_code": nilable(m.ShippingPostalCode),
+		"shipping_quoted_at": nilable(m.ShippingQuotedAt), "shipping_lines_key": nilable(m.ShippingLinesKey),
+		"carrier_posted_at": nilable(m.CarrierPostedAt),
+		"version":           version, "updated_at": gorm.Expr("now()"),
 	}
 }
 
@@ -265,6 +292,8 @@ func orderFromRecord(r order.Record) (Order, error) {
 		TrackingTokenHash: r.Tracking[:], CreatedBy: optID(r.CreatedBy), Version: r.Version,
 		CreatedAt: r.CreatedAt.UTC(), Origin: string(originOf(r.Origin)),
 	}
+	m.CarrierPostedAt = timeOrNil(r.CarrierPostedAt)
+	m.setShipping(r.Terms.Shipping)
 	contact, err := marshalContact(r.Contact)
 	if err != nil {
 		return Order{}, err
@@ -444,6 +473,7 @@ func (m Order) toRecord() (order.Record, error) {
 		r.HandedOverAs = order.Handover(*m.HandedOverAs)
 	}
 	r.HandedOverAt, r.CancelledAt = zeroTime(m.HandedOverAt), zeroTime(m.CancelledAt)
+	r.CarrierPostedAt = zeroTime(m.CarrierPostedAt)
 	if m.CancelReason != nil {
 		r.CancelReason = *m.CancelReason
 	}
@@ -473,6 +503,9 @@ func (m Order) terms() (order.Terms, error) {
 	if t.Discount, err = shared.NewMoney(m.DiscountCents, m.Currency); err != nil {
 		return t, fmt.Errorf("order %s discount: %w", m.ID, err)
 	}
+	if t.Shipping, err = m.choice(); err != nil {
+		return t, fmt.Errorf("order %s shipping choice: %w", m.ID, err)
+	}
 	if m.DeliveryAddress != nil {
 		if m.DeliveryAddressID == nil {
 			return t, fmt.Errorf("order %s has an address snapshot with no id", m.ID)
@@ -482,6 +515,63 @@ func (m Order) terms() (order.Terms, error) {
 		}
 	}
 	return t, nil
+}
+
+// setShipping writes the quoted option the order took into the columns of a
+// new row, and leaves them null for none. The packed volumes are not kept: a label is planned
+// again from the catalog when it is bought.
+func (m *Order) setShipping(c *shipping.Choice) {
+	if c == nil {
+		return
+	}
+	o := c.Option
+	source, service, name := string(o.Source), o.Service, o.ServiceName
+	cents, days, cep, key := o.Price.Cents(), o.Days, c.PostalCode, c.LinesKey
+	quoted := c.QuotedAt.UTC()
+	m.ShippingSource, m.ShippingService, m.ShippingServiceName = &source, &service, &name
+	m.ShippingPriceCents, m.ShippingDays, m.ShippingPostalCode = &cents, &days, &cep
+	m.ShippingQuotedAt, m.ShippingLinesKey = &quoted, &key
+	if o.Carrier != "" {
+		carrier := string(o.Carrier)
+		m.ShippingCarrier = &carrier
+		m.ShippingCarrierName = optString(o.CarrierName)
+	}
+}
+
+// choice rebuilds the quoted option from the columns; nil when the order has
+// none.
+func (m Order) choice() (*shipping.Choice, error) {
+	if m.ShippingSource == nil {
+		return nil, nil
+	}
+	if m.ShippingService == nil || m.ShippingServiceName == nil || m.ShippingPriceCents == nil || m.ShippingDays == nil ||
+		m.ShippingPostalCode == nil || m.ShippingQuotedAt == nil || m.ShippingLinesKey == nil {
+		return nil, errors.New("the choice's columns are only partly set")
+	}
+	price, err := shared.NewMoney(*m.ShippingPriceCents, shipping.Currency)
+	if err != nil {
+		return nil, err
+	}
+	o := shipping.Option{
+		Source: shipping.Source(*m.ShippingSource), Service: *m.ShippingService, ServiceName: *m.ShippingServiceName,
+		Price: price, Days: *m.ShippingDays,
+	}
+	switch o.Source {
+	case shipping.SourceMelhorEnvio:
+		o.ID = shipping.MelhorEnvioOptionID(o.Service)
+		o.Carrier, o.CarrierName = shipping.Carrier(deref(m.ShippingCarrier)), deref(m.ShippingCarrierName)
+	case shipping.SourceTable:
+		rule, err := parseID[shared.ShippingRuleID](o.Service)
+		if err != nil {
+			return nil, err
+		}
+		o.ID = shipping.RuleOptionID(rule)
+	}
+	c, err := shipping.NewChoice(o, *m.ShippingPostalCode, m.ShippingQuotedAt.UTC(), *m.ShippingLinesKey)
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 func (m OrderLine) toRecord(currency string) (order.LineRecord, error) {

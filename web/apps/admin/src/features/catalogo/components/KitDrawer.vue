@@ -18,6 +18,7 @@ import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
 import KitItemsEditor from './KitItemsEditor.vue'
 import KitTotals from './KitTotals.vue'
+import PackageFields from './PackageFields.vue'
 import PhotosEditor from './PhotosEditor.vue'
 import PriceOnRequestField from './PriceOnRequestField.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
@@ -248,6 +249,13 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
         <AttributePicker
           v-model="draft.attributeValueIds"
           :attributes="attributes"
+        />
+
+        <PackageFields
+          v-model="draft.package"
+          hint="Deixe em branco para usar os itens do kit."
+          extra-hint="Preencha só se o kit vai numa caixa só."
+          :errors="fieldErrors"
         />
       </fieldset>
 

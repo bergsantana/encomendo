@@ -198,6 +198,9 @@ func TestPlatformPolicies(t *testing.T) {
 		"daily_checks platform_list SELECT encomendo_platform true",
 		"outbox_events platform_list SELECT encomendo_platform true",
 		"payment_accounts platform_list SELECT encomendo_platform true",
+		"shipment_events platform_list SELECT encomendo_platform true",
+		"shipments platform_list SELECT encomendo_platform true",
+		"shipping_connections platform_list SELECT encomendo_platform true",
 		"tenant_settings platform_list SELECT encomendo_platform true",
 		"tenants platform_list SELECT encomendo_platform true",
 	}

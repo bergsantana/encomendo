@@ -212,6 +212,8 @@ type SupplierOrderSummary struct {
 	Received     int                    `json:"received"`
 	Total        int                    `json:"total"`
 	State        purchasing.State       `json:"state"`
+	// Tracking is the supplier's code, staff only; it never fills "Previsto".
+	Tracking *TrackingRef `json:"tracking,omitempty"`
 }
 
 // NewSupplierOrderSummary maps a row of "Enviadas".
@@ -219,6 +221,7 @@ func NewSupplierOrderSummary(s apppurchasing.SupplierOrderSummary) SupplierOrder
 	return SupplierOrderSummary{
 		ID: s.ID, Number: s.Number.String(), SupplierID: s.Supplier, SupplierName: s.SupplierName, SentAt: s.SentAt.UTC(),
 		PromisedDate: dateOrNull(s.Promised), Received: s.Received, Total: s.Total, State: s.State,
+		Tracking: newSupplierTracking(s.Tracking),
 	}
 }
 
@@ -319,6 +322,7 @@ type ToReceiveGroup struct {
 	SupplierOrderID shared.SupplierOrderID `json:"supplierOrderId"`
 	Number          string                 `json:"number"`
 	SupplierName    string                 `json:"supplierName"`
+	Tracking        *TrackingRef           `json:"tracking,omitempty"`
 	Lines           []ToReceiveLine        `json:"lines"`
 	RestockLines    []ToReceiveRestockLine `json:"restockLines"`
 }
@@ -339,7 +343,8 @@ func NewToReceive(v apppurchasing.ToReceiveView) PurchaseToReceive {
 	}
 	for _, g := range v.Groups {
 		out.Groups = append(out.Groups, ToReceiveGroup{
-			SupplierOrderID: g.SupplierOrder, Number: g.Number.String(), SupplierName: g.SupplierName, Lines: newToReceiveLines(g.Lines),
+			SupplierOrderID: g.SupplierOrder, Number: g.Number.String(), SupplierName: g.SupplierName,
+			Tracking: newSupplierTracking(g.Tracking), Lines: newToReceiveLines(g.Lines),
 			RestockLines: newToReceiveRestockLines(g.RestockLines),
 		})
 	}

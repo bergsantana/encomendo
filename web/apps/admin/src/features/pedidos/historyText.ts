@@ -18,8 +18,12 @@ import { itemStatusLabel } from './labels'
  * 3x)", from the entry's own `online` and `installments` (ADR 0039). The
  * milestone 10 kinds have the system's words: "Pedido sem sinal: liberado
  * pelo sistema" and "O sistema registrou a devolução de {valor} (Asaas)".
+ *
+ * A `carrier_posted` entry carries no status (the order did not move), so
+ * "mas o pedido ainda está em {status}" takes the order's current one, given
+ * as `currentStatus`.
  */
-export function historyText(entry: HistoryEntry, items: Order['items']): string {
+export function historyText(entry: HistoryEntry, items: Order['items'], currentStatus = ''): string {
   const who = entry.by?.name ?? 'O sistema'
   const money = entry.amount === undefined ? '' : formatMoney(entry.amount.cents, entry.amount.currency)
   switch (entry.kind) {
@@ -32,6 +36,8 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
     case 'client_deleted':
       return 'O cliente excluiu a conta'
     case 'status':
+      // A move the system made when the carrier posted the label (ADR 0038).
+      if ((entry.by ?? null) === null && entry.carrier !== undefined) return `${who} moveu para ${entry.to?.label ?? ''}: postado pela transportadora (${entry.carrierName ?? ''} ${entry.trackingCode ?? ''})`.trim()
       return `${who} moveu para ${entry.to?.label ?? ''}`.trim()
     case 'item':
       return purchasingMove(who, entry, items) ?? boardOrStockMove(who, entry, items) ?? `${who} marcou ${entry.itemName ?? 'um item'}${itemMove(entry, items)}`
@@ -55,6 +61,10 @@ export function historyText(entry: HistoryEntry, items: Order['items']): string 
       return 'Pedido sem sinal: liberado pelo sistema'
     case 'payment_refunded':
       return `O sistema registrou a devolução de ${money} (Asaas)`
+    case 'tracking_code':
+      return `${who} informou o código de rastreio ${entry.trackingCode ?? ''} (${entry.carrierName ?? ''})`
+    case 'carrier_posted':
+      return `Postado pela transportadora (${entry.carrierName ?? ''} ${entry.trackingCode ?? ''}), mas o pedido ainda está em ${currentStatus}`.trim()
     case 'promised_date':
       return `${who} informou o prazo do fornecedor de ${entry.itemName ?? 'um item'}: ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}`
     default:

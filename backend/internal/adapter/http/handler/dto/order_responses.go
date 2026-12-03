@@ -7,6 +7,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // The order response types mirror the contract's staff schemas. Costs and
@@ -166,45 +167,50 @@ type OrderCustomer struct {
 
 // Order is the Order schema: an order as staff see it.
 type Order struct {
-	ID                  shared.OrderID       `json:"id"`
-	Number              string               `json:"number"`
-	Customer            OrderCustomer        `json:"customer"`
-	Status              OrderStatus          `json:"status"`
-	Workflow            StatusWorkflow       `json:"workflow"`
-	Moves               []OrderStatus        `json:"moves"`
-	Lines               []OrderLine          `json:"lines"`
-	Items               []OrderItem          `json:"items"`
-	Handover            order.Handover       `json:"handover"`
-	Address             *Address             `json:"address"`
-	Subtotal            shared.Money         `json:"subtotal"`
-	Freight             shared.Money         `json:"freight"`
-	Discount            shared.Money         `json:"discount"`
-	Total               shared.Money         `json:"total"`
-	DepositPercent      int                  `json:"depositPercent"`
-	DepositDue          shared.Money         `json:"depositDue"`
-	DepositOwed         shared.Money         `json:"depositOwed"`
-	DepositPaid         bool                 `json:"depositPaid"`
-	Paid                shared.Money         `json:"paid"`
-	BalanceDue          shared.Money         `json:"balanceDue"`
-	RefundDue           shared.Money         `json:"refundDue"`
-	Released            bool                 `json:"released"`
-	Payments            []Payment            `json:"payments"`
-	ReleaseDate         *shared.CivilDate    `json:"releaseDate"`
-	DeliveryDate        shared.CivilDate     `json:"deliveryDate"`
-	DeliveryDateChanged bool                 `json:"deliveryDateChanged"`
-	ArrivalLimit        shared.CivilDate     `json:"arrivalLimit"`
-	AssemblyDays        int                  `json:"assemblyDays"`
-	SafetyMarginDays    int                  `json:"safetyMarginDays"`
-	Editable            order.Editability    `json:"editable"`
-	CancelReason        string               `json:"cancelReason,omitempty"`
-	CreatedAt           time.Time            `json:"createdAt"`
-	Origin              order.Origin         `json:"origin"`
-	Contact             *PlacedContact       `json:"contact,omitempty"`
-	ClientLinked        bool                 `json:"clientLinked"`
-	SourcingPending     bool                 `json:"sourcingPending"`
-	Cost                *Owned[shared.Money] `json:"cost,omitempty"`
-	Margin              *Owned[Margin]       `json:"margin,omitempty"`
-	Version             int                  `json:"version"`
+	ID                  shared.OrderID    `json:"id"`
+	Number              string            `json:"number"`
+	Customer            OrderCustomer     `json:"customer"`
+	Status              OrderStatus       `json:"status"`
+	Workflow            StatusWorkflow    `json:"workflow"`
+	Moves               []OrderStatus     `json:"moves"`
+	Lines               []OrderLine       `json:"lines"`
+	Items               []OrderItem       `json:"items"`
+	Handover            order.Handover    `json:"handover"`
+	Address             *Address          `json:"address"`
+	Subtotal            shared.Money      `json:"subtotal"`
+	Freight             shared.Money      `json:"freight"`
+	Discount            shared.Money      `json:"discount"`
+	Total               shared.Money      `json:"total"`
+	DepositPercent      int               `json:"depositPercent"`
+	DepositDue          shared.Money      `json:"depositDue"`
+	DepositOwed         shared.Money      `json:"depositOwed"`
+	DepositPaid         bool              `json:"depositPaid"`
+	Paid                shared.Money      `json:"paid"`
+	BalanceDue          shared.Money      `json:"balanceDue"`
+	RefundDue           shared.Money      `json:"refundDue"`
+	Released            bool              `json:"released"`
+	Payments            []Payment         `json:"payments"`
+	ReleaseDate         *shared.CivilDate `json:"releaseDate"`
+	DeliveryDate        shared.CivilDate  `json:"deliveryDate"`
+	DeliveryDateChanged bool              `json:"deliveryDateChanged"`
+	ArrivalLimit        shared.CivilDate  `json:"arrivalLimit"`
+	AssemblyDays        int               `json:"assemblyDays"`
+	SafetyMarginDays    int               `json:"safetyMarginDays"`
+	Editable            order.Editability `json:"editable"`
+	CancelReason        string            `json:"cancelReason,omitempty"`
+	CreatedAt           time.Time         `json:"createdAt"`
+	Origin              order.Origin      `json:"origin"`
+	Contact             *PlacedContact    `json:"contact,omitempty"`
+	ClientLinked        bool              `json:"clientLinked"`
+	SourcingPending     bool              `json:"sourcingPending"`
+	// Shipping is the frete option the order took, null for none, and
+	// CarrierPostedAt when the carrier posted an order not yet handed over
+	// (ADR 0038).
+	Shipping        *OrderShippingChoice `json:"shipping"`
+	CarrierPostedAt *time.Time           `json:"carrierPostedAt,omitempty"`
+	Cost            *Owned[shared.Money] `json:"cost,omitempty"`
+	Margin          *Owned[Margin]       `json:"margin,omitempty"`
+	Version         int                  `json:"version"`
 }
 
 // PlacedContact is the PlacedContact schema: what the client typed on the
@@ -240,6 +246,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		AssemblyDays: v.Terms.AssemblyDays, SafetyMarginDays: v.Terms.SafetyMarginDays,
 		Editable: v.Editable, CancelReason: v.CancelReason, CreatedAt: v.CreatedAt.UTC(), Version: v.Version,
 		Origin: v.Origin, Contact: newPlacedContact(v.Contact), ClientLinked: v.ClientLinked, SourcingPending: v.SourcingPending,
+		Shipping: newOrderShippingChoice(v.Shipping), CarrierPostedAt: timeOrNil(timeValue(v.CarrierPostedAt)),
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),
 	}
 	for _, l := range v.Lines {
@@ -348,22 +355,24 @@ func NewUnlinkedOrder(v apporder.UnlinkedView, sees bool) UnlinkedOrder {
 // Quote is the Quote schema: prices, deposit and dates, computed by the
 // server.
 type Quote struct {
-	Lines            []QuoteLine          `json:"lines"`
-	Subtotal         shared.Money         `json:"subtotal"`
-	Freight          shared.Money         `json:"freight"`
-	Discount         shared.Money         `json:"discount"`
-	Total            shared.Money         `json:"total"`
-	RefundDue        shared.Money         `json:"refundDue"`
-	DepositPercent   int                  `json:"depositPercent"`
-	DepositDue       shared.Money         `json:"depositDue"`
-	NoDepositDue     bool                 `json:"noDepositDue"`
-	AssemblyDays     int                  `json:"assemblyDays"`
-	SafetyMarginDays int                  `json:"safetyMarginDays"`
-	DeliveryDate     shared.CivilDate     `json:"deliveryDate"`
-	DaysAfterDeposit int                  `json:"daysAfterDeposit"`
-	ArrivalLimit     shared.CivilDate     `json:"arrivalLimit"`
-	Cost             *Owned[shared.Money] `json:"cost,omitempty"`
-	Margin           *Owned[Margin]       `json:"margin,omitempty"`
+	Lines            []QuoteLine      `json:"lines"`
+	Subtotal         shared.Money     `json:"subtotal"`
+	Freight          shared.Money     `json:"freight"`
+	Discount         shared.Money     `json:"discount"`
+	Total            shared.Money     `json:"total"`
+	RefundDue        shared.Money     `json:"refundDue"`
+	DepositPercent   int              `json:"depositPercent"`
+	DepositDue       shared.Money     `json:"depositDue"`
+	NoDepositDue     bool             `json:"noDepositDue"`
+	AssemblyDays     int              `json:"assemblyDays"`
+	SafetyMarginDays int              `json:"safetyMarginDays"`
+	DeliveryDate     shared.CivilDate `json:"deliveryDate"`
+	DaysAfterDeposit int              `json:"daysAfterDeposit"`
+	ArrivalLimit     shared.CivilDate `json:"arrivalLimit"`
+	// Shipping is the frete option the quoted order would take, null for none.
+	Shipping *OrderShippingChoice `json:"shipping"`
+	Cost     *Owned[shared.Money] `json:"cost,omitempty"`
+	Margin   *Owned[Margin]       `json:"margin,omitempty"`
 }
 
 // QuoteLine is one line of a quote.
@@ -391,7 +400,7 @@ func NewQuote(v apporder.QuoteView, sees bool) Quote {
 		Lines: make([]QuoteLine, 0, len(v.Lines)), Subtotal: v.Subtotal, Freight: v.Freight, Discount: v.Discount,
 		Total: v.Total, RefundDue: v.RefundDue, DepositPercent: v.DepositPercent, DepositDue: v.DepositDue,
 		NoDepositDue: v.NoDepositDue, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays, DeliveryDate: v.DeliveryDate,
-		DaysAfterDeposit: v.DaysAfterDeposit, ArrivalLimit: v.ArrivalLimit,
+		DaysAfterDeposit: v.DaysAfterDeposit, ArrivalLimit: v.ArrivalLimit, Shipping: newOrderShippingChoice(v.Shipping),
 	}
 	if sees {
 		out.Cost = Own(v.Cost)
@@ -486,6 +495,11 @@ type HistoryEntry struct {
 	Reason           string              `json:"reason,omitempty"`
 	CustomerApproved bool                `json:"customerApproved,omitempty"`
 	Ref              string              `json:"ref,omitempty"`
+	// Carrier, CarrierName and TrackingCode are a typed code's, and a
+	// carrier's post (ADR 0038).
+	Carrier      shipping.Carrier `json:"carrier,omitempty"`
+	CarrierName  string           `json:"carrierName,omitempty"`
+	TrackingCode string           `json:"trackingCode,omitempty"`
 }
 
 // NewHistoryEntry maps one event of an order's history.
@@ -494,7 +508,7 @@ func NewHistoryEntry(h apporder.HistoryView) HistoryEntry {
 		Kind: h.Kind, At: h.At.UTC(), Handover: h.Handover, ItemName: h.ItemName, ItemFrom: h.ItemFrom, ItemTo: h.ItemTo,
 		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount, Online: h.Online, Installments: h.Installments,
 		OldDate: datePtr(h.OldDate), NewDate: datePtr(h.NewDate), Reason: h.Reason, CustomerApproved: h.CustomerApproved,
-		Ref: h.Ref,
+		Ref: h.Ref, Carrier: h.Carrier, CarrierName: h.CarrierName, TrackingCode: h.TrackingCode,
 	}
 	if h.By != nil {
 		out.By = &Actor{ID: h.By.ID, Name: h.By.Name}
@@ -522,4 +536,12 @@ func datePtr(d shared.CivilDate) *shared.CivilDate {
 		return nil
 	}
 	return &d
+}
+
+// timeValue is *t, or the zero time for none.
+func timeValue(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }

@@ -21,7 +21,14 @@
 //     ("Precisa chegar até") and with today; they sit on top of the status
 //     and are never statuses.
 //   - Money is integer cents of one currency. The deposit due is the total
-//     times the deposit percent, rounded half up to the cent.
+//     less the frete (the items less the discount) times the deposit
+//     percent, rounded half up to the cent: the frete passes through the
+//     store and never counts towards the sinal (ADR 0038).
+//   - A frete may come from a quoted shipping option, snapshotted with where
+//     and when it was quoted and for which lines; a store page order's frete
+//     is always that option's price, and an address's UF is its CEP's.
+//     The carrier's posted label hands a delivery over as the system only
+//     when a staff member could (HandOverByCarrier; ADR 0038).
 //   - An order with no sinal due (a 0% deposit) is released by the system
 //     once it reaches awaiting_deposit: inline in a staff write, or by the
 //     worker for a store page order (ReleaseWithoutDeposit; ADR 0039

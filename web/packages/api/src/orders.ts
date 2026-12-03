@@ -137,6 +137,10 @@ export function getOrder(client: HttpClient, orderId: string): Promise<Order> {
  * changeOrder calls PUT /api/v1/admin/orders/{orderId} with every line and
  * term and the `version` read. A paid order needs `customerApproved: true`
  * (`approval_required` otherwise); past assembling it throws `order_not_editable`.
+ * `terms.shippingOptionId` with `terms.shippingPriceCents` takes a frete option
+ * from `quoteOrderShipping`; a price that moved throws `shipping_quote_changed`
+ * (its `shippingQuote` has the options as they are now) and an option no longer
+ * offered `shipping_option_gone` (ADR 0038).
  */
 export function changeOrder(client: HttpClient, orderId: string, body: ChangeOrderRequest): Promise<ChangedOrder> {
   return client.put<ChangedOrder>(orderPath(orderId), body)
@@ -144,7 +148,10 @@ export function changeOrder(client: HttpClient, orderId: string, body: ChangeOrd
 
 /**
  * advanceOrder calls POST …/advance. A guard that does not hold throws
- * `guard_failed`; the error's `guard` says which one did not hold.
+ * `guard_failed`; the error's `guard` says which one did not hold. Moving a
+ * delivery order into handed over may carry `shipment`, the optional
+ * "Transportadora" and "Código de rastreio" of "Marcar como entregue"
+ * (ADR 0038); field errors name `shipment.<field>`.
  */
 export function advanceOrder(client: HttpClient, orderId: string, body: AdvanceRequest): Promise<Order> {
   return client.post<Order>(orderPath(orderId, '/advance'), body)

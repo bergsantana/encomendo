@@ -377,6 +377,7 @@ describe('the kit editor', () => {
           { itemId: guidaoId, quantity: 2, swappable: false, alternativeItemIds: [] },
         ],
         attributeValueIds: [],
+        package: null,
         published: false,
       },
     ])

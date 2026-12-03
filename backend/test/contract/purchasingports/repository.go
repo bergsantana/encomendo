@@ -81,6 +81,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Repositor
 		{"supplier orders", supplierOrderCases},
 		{"lines", lineCases},
 		{"restock lines", restockCases},
+		{"supplier tracking (ADR 0038)", trackingCases},
 		{"receipts", receiptCases},
 		{"isolation", isolationCases},
 	}

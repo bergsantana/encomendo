@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -17,8 +18,15 @@ type ConfirmationFacts struct {
 	Store, Number string
 	Lines         []apporder.StoreQuoteLine
 	Total         shared.Money
-	Deposit       shared.Money
-	Pix           *PixView
+	// Handover, Freight and Shipping say how it goes: a delivery with an
+	// option reads "Frete R$ {valor} ({opção}, chega em até {n} dias úteis
+	// depois de enviado)", and one with none "Frete a combinar com a loja".
+	// The Total includes the frete and the Deposit does not (ADR 0038).
+	Handover order.Handover
+	Freight  shared.Money
+	Shipping *apporder.StoreShippingChoice
+	Deposit  shared.Money
+	Pix      *PixView
 	// PayOnline replaces the PIX key by a line sending the client to the
 	// order's link, where the sinal is paid through the store's Asaas account.
 	PayOnline bool
@@ -41,6 +49,7 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 	for _, l := range f.Lines {
 		writeLine(&b, l)
 	}
+	writeFreight(&b, f)
 	fmt.Fprintf(&b, "\nTotal %s\n", f.Total.PtBR())
 	switch {
 	case f.NoDepositDue:
@@ -66,6 +75,36 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 			formatDate(f.ReadyBy))
 	}
 	return subject, b.String()
+}
+
+// writeFreight writes the frete line after the items: only for a delivery.
+func writeFreight(b *strings.Builder, f ConfirmationFacts) {
+	if f.Handover != order.HandoverDelivery {
+		return
+	}
+	if f.Shipping == nil {
+		b.WriteString("\nFrete a combinar com a loja\n")
+		return
+	}
+	price := f.Freight.PtBR()
+	if f.Freight.IsZero() {
+		price = "grátis"
+	}
+	fmt.Fprintf(b, "\nFrete %s (%s, %s)\n", price, oneLine(f.Shipping.Name), DaysText(f.Shipping.Days))
+}
+
+// DaysText is the carrier's time in the store's words: "chega em até 3 dias
+// úteis depois de enviado", "chega em até 1 dia útil depois de enviado" and,
+// for none, "chega no dia em que é enviado" (docs/product/design-document.md,
+// Changes to Novo pedido).
+func DaysText(n int) string {
+	switch n {
+	case 0:
+		return "chega no dia em que é enviado"
+	case 1:
+		return "chega em até 1 dia útil depois de enviado"
+	}
+	return fmt.Sprintf("chega em até %d dias úteis depois de enviado", n)
 }
 
 // writeLine writes one cart line in plain words: a kit with its items under

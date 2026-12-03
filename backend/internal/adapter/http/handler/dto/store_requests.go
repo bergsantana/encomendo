@@ -5,6 +5,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // StoreQuoteRequest is POST /api/v1/store/quote. The client sends no terms
@@ -12,6 +13,8 @@ import (
 type StoreQuoteRequest struct {
 	Lines    []LineRequest `json:"lines"`
 	Handover *string       `json:"handover"`
+	// Shipping is the frete the client chose from the store's quote (ADR 0038).
+	Shipping *StoreShippingPickRequest `json:"shipping"`
 }
 
 // Input returns the use case's input, or a ValidationError.
@@ -19,6 +22,7 @@ func (r StoreQuoteRequest) Input() (apporder.StoreQuoteInput, error) {
 	var f fields
 	in := apporder.StoreQuoteInput{
 		Lines: linesInput(&f, r.Lines), Handover: order.Handover(need(&f, r.Handover, "handover")),
+		Shipping: r.Shipping.input(&f),
 	}
 	return in, f.err()
 }
@@ -52,12 +56,14 @@ type StoreExpectedRequest struct {
 // StoreOrderRequest is POST /api/v1/store/orders. Website is the honeypot:
 // a field people never see, so a request that fills it is a bot's.
 type StoreOrderRequest struct {
-	Lines    []LineRequest         `json:"lines"`
-	Handover *string               `json:"handover"`
-	Address  *StoreAddressRequest  `json:"address"`
-	Contact  *StoreContactRequest  `json:"contact"`
-	Expected *StoreExpectedRequest `json:"expected"`
-	Website  string                `json:"website"`
+	Lines    []LineRequest `json:"lines"`
+	Handover *string       `json:"handover"`
+	// ShippingOptionID is the frete option the client chose; never a price.
+	ShippingOptionID *string               `json:"shippingOptionId"`
+	Address          *StoreAddressRequest  `json:"address"`
+	Contact          *StoreContactRequest  `json:"contact"`
+	Expected         *StoreExpectedRequest `json:"expected"`
+	Website          string                `json:"website"`
 }
 
 // Phone returns the WhatsApp number typed, for the per-phone limit.
@@ -79,6 +85,12 @@ func (r StoreOrderRequest) Input(key appshared.IdempotencyKey) (apporder.StorePl
 	}
 	in := apporder.StorePlaceInput{
 		Lines: linesInput(&f, r.Lines), Handover: order.Handover(need(&f, r.Handover, "handover")), Idempotency: key,
+	}
+	if r.ShippingOptionID != nil {
+		in.ShippingOption = shipping.OptionID(*r.ShippingOptionID)
+		if len([]rune(*r.ShippingOptionID)) > maxOptionID {
+			f.add("shippingOptionId", "Escolha uma opção de frete da lista.")
+		}
 	}
 	if a := r.Address; a != nil {
 		in.Address = &order.DeliveryAddress{

@@ -15,12 +15,16 @@ import (
 // idempotencyTTL is how long a key is remembered (ADR 0030).
 const idempotencyTTL = 24 * time.Hour
 
-// Deps are the Service's ports. Every one is required but Stock.
+// Deps are the Service's ports. Every one is required but Stock and Shipping.
 type Deps struct {
 	// Stock holds stock for stock items. Nil means Estoque is not wired yet
 	// (milestone 6 wires it in step 6.11): stock items then stay undecided
 	// and are bought, as before milestone 6.
-	Stock       StockReserver
+	Stock StockReserver
+	// Shipping is the shipping context (ADR 0038). Nil means it is not
+	// wired: a quote has no option, no label can be bought and a typed code
+	// is only noted in the history.
+	Shipping    Shipping
 	Repo        Repository
 	Catalog     Catalog
 	Customers   Customers

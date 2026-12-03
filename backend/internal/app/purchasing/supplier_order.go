@@ -2,6 +2,7 @@ package purchasing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
@@ -9,6 +10,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // effect is what a supplier order change does to the order context once
@@ -79,21 +81,67 @@ func (s *Service) Undo(ctx context.Context, in VersionInput) (SupplierOrderView,
 }
 
 // MarkInTransit marks every sent line in transit and moves their items
-// (purchase:write). It returns purchasing.ErrNothingOpen when no line is
-// sent, purchasing.ErrUndone, shared.ErrVersionConflict and
+// (purchase:write). With in.Tracking it also keeps the supplier's carrier and
+// code, which only staff see and which never fills a date: "Informar prazo"
+// stays the only source of the forecast (ADR 0031, ADR 0038). It returns a
+// *shared.ValidationError named under "tracking", purchasing.ErrNothingOpen
+// when no line is sent, purchasing.ErrUndone, shared.ErrVersionConflict and
 // purchasing.ErrSupplierOrderNotFound.
-func (s *Service) MarkInTransit(ctx context.Context, in VersionInput) (SupplierOrderView, error) {
+func (s *Service) MarkInTransit(ctx context.Context, in InTransitInput) (SupplierOrderView, error) {
 	by, err := authz.Require(ctx, identity.PermPurchaseWrite)
 	if err != nil {
 		return SupplierOrderView{}, err
 	}
+	ref, err := parseTracking(in.Tracking)
+	if err != nil {
+		return SupplierOrderView{}, err
+	}
 	return s.change(ctx, by, change{id: in.ID, version: in.Version, apply: func(_ context.Context, so *purchasing.SupplierOrder, c call) (effect, error) {
-		items, err := so.MarkInTransit(c.now)
+		items, err := so.MarkInTransit(c.now, ref)
 		if err != nil {
 			return nil, err
 		}
 		return func(ctx context.Context) error { return s.moveItems(ctx, so, items, order.ItemInTransit) }, nil
 	}})
+}
+
+// SetTracking sets, changes or, with a nil in.Tracking, removes the
+// supplier's carrier and code on a pedido de compra that is still open
+// (purchase:write): the code often comes after "Marcar como em trânsito"
+// (ADR 0038, amendment A11). It moves no item and no date. It returns a
+// *shared.ValidationError named under "tracking", purchasing.ErrUndone,
+// purchasing.ErrTrackingClosed once every line is received or cancelled,
+// shared.ErrVersionConflict and purchasing.ErrSupplierOrderNotFound.
+func (s *Service) SetTracking(ctx context.Context, in SetTrackingInput) (SupplierOrderView, error) {
+	by, err := authz.Require(ctx, identity.PermPurchaseWrite)
+	if err != nil {
+		return SupplierOrderView{}, err
+	}
+	ref, err := parseTracking(in.Tracking)
+	if err != nil {
+		return SupplierOrderView{}, err
+	}
+	return s.change(ctx, by, change{id: in.ID, version: in.Version, apply: func(_ context.Context, so *purchasing.SupplierOrder, _ call) (effect, error) {
+		return nil, so.SetTracking(ref)
+	}})
+}
+
+// parseTracking checks the carrier and code typed for a supplier order, with
+// its field errors named "tracking.<field>"; a nil input is no code.
+func parseTracking(in *TrackingInput) (shipping.TrackingRef, error) {
+	if in == nil {
+		return shipping.TrackingRef{}, nil
+	}
+	ref, err := shipping.NewTrackingRef(in.Carrier, in.CarrierName, in.Code)
+	var ve *shared.ValidationError
+	if errors.As(err, &ve) {
+		fields := make([]shared.FieldError, len(ve.Fields))
+		for i, f := range ve.Fields {
+			fields[i] = shared.FieldError{Field: "tracking." + f.Field, Message: f.Message}
+		}
+		return shipping.TrackingRef{}, shared.NewValidationError(fields...)
+	}
+	return ref, err
 }
 
 // RecordPromisedDate records the supplier's promised date of the order,

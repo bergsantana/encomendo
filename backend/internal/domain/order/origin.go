@@ -64,8 +64,9 @@ func NewPlacedContact(name, email, note string) (PlacedContact, error) {
 
 // checkOrigin returns shared.ErrInvalid for a store page order that
 // breaks what the store page may ask (ADR 0033): a staff author, no contact,
-// a freight or a discount (the client sends no terms; the freight is "a
-// combinar"), or a sourcing snapshot (a store page scope reads no supplier
+// a discount, a frete that is not the price of a quoted option (the client
+// sends no terms; with no quote the frete is "a combinar", zero, ADR 0038),
+// or a sourcing snapshot (a store page scope reads no supplier
 // or cost). An admin order is made by the team: it needs a staff author and
 // no contact, so an order with no author is always a store page order
 // (review of PR B; 0021's orders_store_creator holds the same rule).
@@ -77,8 +78,10 @@ func (s NewSpec) checkOrigin() error {
 			return fmt.Errorf("order: a store page order has no staff author: %w", shared.ErrInvalid)
 		case s.Contact == nil || s.Contact.Name.IsZero():
 			return fmt.Errorf("order: a store page order needs the client's contact: %w", shared.ErrInvalid)
-		case !s.Terms.Freight.IsZero() || !s.Terms.Discount.IsZero():
-			return fmt.Errorf("order: a store page order has no freight or discount: %w", shared.ErrInvalid)
+		case !s.Terms.Discount.IsZero():
+			return fmt.Errorf("order: a store page order has no discount: %w", shared.ErrInvalid)
+		case !freightFromQuote(s.Terms):
+			return fmt.Errorf("order: a store page order's frete comes from a quote: %w", shared.ErrInvalid)
 		}
 		for _, l := range s.Lines {
 			for _, i := range l.Items {
@@ -98,6 +101,16 @@ func (s NewSpec) checkOrigin() error {
 		return fmt.Errorf("order: origin %q: %w", s.Origin, shared.ErrInvalid)
 	}
 	return nil
+}
+
+// freightFromQuote reports whether the frete of a store page order is what
+// ADR 0038 allows: zero without a quoted option, and exactly the option's
+// price with one. Nothing typed is accepted from the client.
+func freightFromQuote(t Terms) bool {
+	if t.Shipping == nil {
+		return t.Freight.IsZero()
+	}
+	return t.Freight == t.Shipping.Option.Price
 }
 
 // origin is the spec's origin, admin when unset (every caller before M7).

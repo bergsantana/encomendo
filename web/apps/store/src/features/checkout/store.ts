@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { clientSession } from '../../api'
 import { useCartStore } from '../../stores/cart'
+import { useShippingStore } from '../../stores/shipping'
 import { checkoutErrors, type Draft, emptyDraft, toPlaceInput } from './checkoutForm'
 
 /**
@@ -20,6 +21,7 @@ export const useCheckoutStore = defineStore('checkout', () => {
   const accountEmail = ref('')
 
   const cart = useCartStore()
+  const shipping = useShippingStore()
 
   /** errors are the messages next to the fields: the checks first, then what the API said. */
   const errors = computed(() => ({ ...cart.fieldErrors, ...localErrors.value }))
@@ -31,9 +33,23 @@ export const useCheckoutStore = defineStore('checkout', () => {
     if (draft.value.name === '' && account?.name !== undefined) draft.value.name = account.name
   }
 
+  /**
+   * shippingError is "Escolha uma opção de frete." when the store offers options for the CEP and none is chosen. A store with no
+   * option at all has "Frete a combinar com a loja", and nothing to choose (amendment A12 of ADR 0038).
+   */
+  function shippingError(): string | null {
+    if (cart.handover !== 'delivery') return null
+    const options = shipping.cart.result?.options ?? []
+    return options.length > 0 && shipping.chosenId === null ? 'Escolha uma opção de frete.' : null
+  }
+
   /** submit checks the form and sends the order; it resolves true when the order was placed. */
   async function submit(): Promise<boolean> {
+    // The options must be those of the cart and the CEP now: a stale list could hide that the choice is gone.
+    if (cart.handover === 'delivery' && shipping.digits.length === 8 && !shipping.fresh('cart', cart.lines)) await shipping.calculate('cart', cart.lines)
     localErrors.value = checkoutErrors(draft.value, cart.handover, accountEmail.value === '')
+    const missing = shippingError()
+    if (missing !== null) localErrors.value = { ...localErrors.value, shipping: missing }
     if (Object.keys(localErrors.value).length > 0) {
       cart.fieldErrors = {}
       cart.placeError = 'Confira os campos destacados.'

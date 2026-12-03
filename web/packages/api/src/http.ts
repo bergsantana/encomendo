@@ -6,6 +6,8 @@ import type { components } from './types/schema'
 
 /** StoreQuote is the price, deposit and date the server computed for a store page cart (ADR 0033). */
 type StoreQuote = components['schemas']['StoreQuote']
+/** ShippingQuote is the frete options of a `shipping_quote_changed` refusal (ADR 0038). */
+type ShippingQuote = components['schemas']['ShippingQuote']
 
 /** One invalid field from a 400 problem response. */
 export interface FieldIssue {
@@ -36,6 +38,8 @@ export interface ProblemBody {
   guard?: Guard
   /** quote is the new quote of a `store_quote_changed` refusal. */
   quote?: StoreQuote
+  /** shippingQuote is the frete options as they are now, with a `shipping_quote_changed` refusal. */
+  shippingQuote?: ShippingQuote
   /** attemptsLeft is how many tries an `invalid_code` refusal leaves the code. */
   attemptsLeft?: number
   /** email is where a `google_needs_email_code` refusal sent the code. */
@@ -60,6 +64,8 @@ export class ApiError extends Error {
   readonly guard: Guard | undefined
   /** quote is the new quote when the code is `store_quote_changed`: nothing was saved, show these values. */
   readonly quote: StoreQuote | undefined
+  /** shippingQuote is the new frete options when the code is `shipping_quote_changed`: the order was not saved, show these prices. */
+  readonly shippingQuote: ShippingQuote | undefined
   /** attemptsLeft is the tries left on the code, with `invalid_code`. */
   readonly attemptsLeft: number | undefined
   /** email is the address the code went to, with `google_needs_email_code`. */
@@ -80,6 +86,7 @@ export class ApiError extends Error {
     this.references = body.references ?? []
     this.guard = body.guard
     this.quote = body.quote
+    this.shippingQuote = body.shippingQuote
     this.attemptsLeft = body.attemptsLeft
     this.email = body.email
     this.googleLink = body.googleLink

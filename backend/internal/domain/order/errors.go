@@ -65,6 +65,10 @@ var (
 	// *shared.ValidationError on "paymentId", so it matches
 	// shared.ErrInvalid.
 	ErrOnlinePaymentNotVoidable = errors.New("order: an online payment is refunded, never voided by hand")
+	// ErrNotDelivery means a tracking code or a carrier hand-over was asked of
+	// an order that is not a delivery. The error is also a
+	// *shared.ValidationError on "handover", so it matches shared.ErrInvalid.
+	ErrNotDelivery = fmt.Errorf("order: not a delivery: %w", shared.ErrInvalid)
 	// ErrDepositDue means the system was asked to release an order with no
 	// sinal due, but a sinal is due: staff changed the percent since it was
 	// placed. Nothing changes; the order waits for its sinal. It matches
@@ -130,30 +134,34 @@ func fieldError(field, message string) error {
 // pt-BR field messages, from docs/product/design-document.md (Milestone 4
 // screens).
 const (
-	msgNoLines         = "Adicione ao menos um item ou kit."
-	msgQuantity        = "Use uma quantidade de 1 a 99."
-	msgCurrency        = "Use a moeda da loja."
-	msgDiscount        = "O desconto não pode passar do valor dos itens."
-	msgNegative        = "Use um valor de zero ou mais."
-	msgFreightPickup   = "Retirada na loja não tem frete."
-	msgAddress         = "Escolha o endereço de entrega."
-	msgHandover        = "Escolha entre Entrega e Retirada na loja."
-	msgDepositPercent  = "Use um sinal de 0 a 100%."
-	msgDays            = "Use de 0 a 60 dias."
-	msgAmount          = "Informe um valor maior que zero."
-	msgPaymentKind     = "Escolha Sinal ou Saldo."
-	msgPaymentMethod   = "Escolha a forma de pagamento."
-	msgReason          = "Informe o motivo."
-	msgReasonTooLong   = "Use um motivo de até 500 caracteres."
-	msgDateFromToday   = "Escolha uma data a partir de hoje."
-	msgHandedOverAs    = "Escolha como o pedido foi entregue: Entrega ou Retirada na loja."
-	msgLineShape       = "Um item avulso fica sozinho na linha."
-	msgPaymentVoided   = "Este pagamento já foi anulado."
-	msgItemName        = "Informe o nome do item."
-	msgLeadDays        = "Use de 0 a 365 dias."
-	msgSourcingMode    = "Escolha a origem do item."
-	msgAmountTooHigh   = "Use um valor de até R$ 1.000.000.000,00."
-	msgAlreadyReleased = "Este pedido já foi liberado ou o sinal já foi pago."
+	msgNoLines       = "Adicione ao menos um item ou kit."
+	msgQuantity      = "Use uma quantidade de 1 a 99."
+	msgCurrency      = "Use a moeda da loja."
+	msgDiscount      = "O desconto não pode passar do valor dos itens."
+	msgNegative      = "Use um valor de zero ou mais."
+	msgFreightPickup = "Retirada na loja não tem frete."
+	msgAddress       = "Escolha o endereço de entrega."
+	// msgShippingDelivery and msgTrackingDelivery are milestone 11's
+	// (docs/product/design-document.md, Milestone 11 screens; ADR 0038).
+	msgShippingDelivery = "O frete por transportadora é só para entrega."
+	msgTrackingDelivery = "O código de rastreio é só para pedidos com entrega."
+	msgHandover         = "Escolha entre Entrega e Retirada na loja."
+	msgDepositPercent   = "Use um sinal de 0 a 100%."
+	msgDays             = "Use de 0 a 60 dias."
+	msgAmount           = "Informe um valor maior que zero."
+	msgPaymentKind      = "Escolha Sinal ou Saldo."
+	msgPaymentMethod    = "Escolha a forma de pagamento."
+	msgReason           = "Informe o motivo."
+	msgReasonTooLong    = "Use um motivo de até 500 caracteres."
+	msgDateFromToday    = "Escolha uma data a partir de hoje."
+	msgHandedOverAs     = "Escolha como o pedido foi entregue: Entrega ou Retirada na loja."
+	msgLineShape        = "Um item avulso fica sozinho na linha."
+	msgPaymentVoided    = "Este pagamento já foi anulado."
+	msgItemName         = "Informe o nome do item."
+	msgLeadDays         = "Use de 0 a 365 dias."
+	msgSourcingMode     = "Escolha a origem do item."
+	msgAmountTooHigh    = "Use um valor de até R$ 1.000.000.000,00."
+	msgAlreadyReleased  = "Este pedido já foi liberado ou o sinal já foi pago."
 	// msgOnlinePaymentVoid and msgRefundAmount are milestone 10's
 	// (docs/product/design-document.md, Milestone 10 screens; ADR 0039).
 	msgOnlinePaymentVoid = "Pagamento online: devolva pelo Asaas."

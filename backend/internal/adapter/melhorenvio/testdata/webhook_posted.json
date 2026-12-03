@@ -1,0 +1,1 @@
+{"event":"order.posted","data":{"id":"aaaaaaaa-0000-4000-8000-000000000002","protocol":"ORD-2","status":"posted","tracking":"AA123456789BR","posted_at":"2026-12-04 15:30:00","delivered_at":null,"canceled_at":null,"updated_at":"2026-12-04 15:31:00"}}

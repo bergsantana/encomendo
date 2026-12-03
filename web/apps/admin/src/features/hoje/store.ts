@@ -1,4 +1,4 @@
-import { ApiError, getToday, inventoryToday, listPaymentAttention, type PaymentAttentionList, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
+import { ApiError, getShippingSettings, getToday, inventoryToday, listPaymentAttention, type PaymentAttentionList, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef, watch } from 'vue'
 
@@ -33,6 +33,8 @@ export const useHojeStore = defineStore('hoje', () => {
   const lowStock = shallowRef<StockItem[]>([])
   /** payments are the online payments "A devolver" and "Contestada", for the roles that write orders; empty when the server has Asaas off. */
   const payments = shallowRef<PaymentAttentionList['items']>([])
+  /** reconnect is true when the Dono's Melhor Envio link needs to be renewed ("Reconecte o Melhor Envio para calcular fretes."); false for every other role and while the server has Melhor Envio off. */
+  const reconnect = ref(false)
   const loading = ref(false)
   /** loadError is why the last read failed; the screen then offers "Tentar de novo". */
   const loadError = ref<string | null>(null)
@@ -85,6 +87,18 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
+  /** readReconnect asks the Dono's Configurações › Envio whether the Melhor Envio link needs renewing; Hoje works without it, so a failed read leaves the entry out. */
+  async function readReconnect(): Promise<boolean> {
+    if (!session.can('shipping:connect')) return false
+    try {
+      const settings = await getShippingSettings(api)
+      return settings.melhorEnvioEnabled && settings.connection.state === 'needs_reconnect'
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return false
+    }
+  }
+
   /**
    * refreshExtras reads Produção's and Estoque's parts again. The screen calls
    * it when the store's settings arrive after Hoje opened, so the cards do not
@@ -105,11 +119,12 @@ export const useHojeStore = defineStore('hoje', () => {
     loading.value = true
     loadError.value = null
     try {
-      const [answer, purchases, attention] = await Promise.all([getToday(api), readPurchasing(), readPayments()])
+      const [answer, purchases, attention, renew] = await Promise.all([getToday(api), readPurchasing(), readPayments(), readReconnect()])
       if (mine === read) {
         today.value = answer
         purchasing.value = purchases
         payments.value = attention
+        reconnect.value = renew
       }
       // After the day itself, so the store's settings have had their chance to arrive first.
       await refreshExtras()
@@ -127,5 +142,5 @@ export const useHojeStore = defineStore('hoje', () => {
     () => void refreshExtras(),
   )
 
-  return { today, purchasing, production, lowStock, payments, loading, loadError, open }
+  return { today, purchasing, production, lowStock, payments, reconnect, loading, loadError, open }
 })

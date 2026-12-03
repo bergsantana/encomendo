@@ -158,6 +158,8 @@ test.describe('Pedidos against the real stack', () => {
     await page.getByRole('link', { name: 'Ver pedido de compra' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido de compra C-0001' })).toBeVisible()
     await page.getByRole('button', { name: 'Marcar como em trânsito' }).click()
+    // The click opens the dialog with the optional carrier and code (ADR 0038); it is confirmed with neither.
+    await page.getByRole('dialog', { name: 'Marcar como em trânsito' }).getByRole('button', { name: 'Marcar como em trânsito' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Itens em trânsito.' })).toBeVisible()
     await page.getByRole('link', { name: 'Receber itens' }).click()
     await expect(page.getByRole('heading', { name: 'C-0001 · Escapes do Sul' })).toBeVisible()

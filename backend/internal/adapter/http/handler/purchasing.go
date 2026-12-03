@@ -159,7 +159,35 @@ func (h *Purchasing) RecordPromisedDate(w http.ResponseWriter, r *http.Request) 
 // MarkInTransit is POST
 // /api/v1/admin/purchasing/supplier-orders/{supplierOrderId}/in-transit.
 func (h *Purchasing) MarkInTransit(w http.ResponseWriter, r *http.Request) {
-	h.versioned(w, r, h.uc.MarkInTransit)
+	id, ok := h.supplierOrderID(w, r)
+	if !ok {
+		return
+	}
+	in, ok := decode(w, r, h.log, func(req dto.InTransitRequest) (apppurchasing.InTransitInput, error) { return req.Input(id) })
+	if !ok {
+		return
+	}
+	v, err := h.uc.MarkInTransit(r.Context(), in)
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewSupplierOrder(v, seesCosts(r)) })
+}
+
+// SetSupplierOrderTracking is PUT
+// /api/v1/admin/purchasing/supplier-orders/{supplierOrderId}/tracking: the
+// supplier's code, set, changed or (with no tracking) removed while the pedido
+// de compra is open (ADR 0038). It never fills "Previsto".
+func (h *Purchasing) SetSupplierOrderTracking(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.supplierOrderID(w, r)
+	if !ok {
+		return
+	}
+	in, ok := decode(w, r, h.log, func(req dto.SupplierOrderTrackingRequest) (apppurchasing.SetTrackingInput, error) {
+		return req.Input(id)
+	})
+	if !ok {
+		return
+	}
+	v, err := h.uc.SetTracking(r.Context(), in)
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewSupplierOrder(v, seesCosts(r)) })
 }
 
 // UndoSupplierOrder is POST
@@ -169,7 +197,7 @@ func (h *Purchasing) UndoSupplierOrder(w http.ResponseWriter, r *http.Request) {
 	h.versioned(w, r, h.uc.Undo)
 }
 
-// versioned serves the two calls that take only the version read.
+// versioned serves the call that takes only the version read.
 func (h *Purchasing) versioned(
 	w http.ResponseWriter, r *http.Request, call func(ctx context.Context, in apppurchasing.VersionInput) (apppurchasing.SupplierOrderView, error),
 ) {

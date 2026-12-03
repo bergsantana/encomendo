@@ -8,8 +8,12 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
+
+// maxOptionID is the longest frete option id the contract takes.
+const maxOptionID = 50
 
 // The request types below mirror the contract's order request schemas, with
 // the conventions of catalog_requests.go: a required key that is missing is
@@ -85,6 +89,11 @@ type TermsRequest struct {
 	DepositPercent   *int            `json:"depositPercent"`
 	AssemblyDays     *int            `json:"assemblyDays"`
 	SafetyMarginDays *int            `json:"safetyMarginDays"`
+	// The frete option the order takes (ADR 0038): its id, the price the
+	// screen showed and "remove it".
+	ShippingOptionID   *string `json:"shippingOptionId"`
+	ShippingPriceCents *int64  `json:"shippingPriceCents"`
+	RemoveShipping     bool    `json:"removeShipping"`
 }
 
 func termsInput(f *fields, r *TermsRequest) apporder.TermsInput {
@@ -96,6 +105,13 @@ func termsInput(f *fields, r *TermsRequest) apporder.TermsInput {
 		Handover:     order.Handover(need(f, r.Handover, "terms.handover")),
 		FreightCents: r.FreightCents, DiscountCents: r.DiscountCents, DepositPercent: r.DepositPercent,
 		AssemblyDays: r.AssemblyDays, SafetyMarginDays: r.SafetyMarginDays,
+		ShippingPriceCents: r.ShippingPriceCents, RemoveShipping: r.RemoveShipping,
+	}
+	if r.ShippingOptionID != nil {
+		t.ShippingOption = shipping.OptionID(*r.ShippingOptionID)
+		if len([]rune(*r.ShippingOptionID)) > maxOptionID {
+			f.add("terms.shippingOptionId", "Escolha uma opção de frete da lista.")
+		}
 	}
 	if r.AddressID != nil {
 		t.Address = parseID[shared.AddressID](f, *r.AddressID, "terms.addressId")
@@ -185,7 +201,10 @@ func (r ChangeOrderRequest) Input(id shared.OrderID) (apporder.ChangeInput, erro
 type AdvanceRequest struct {
 	To       *string `json:"to"`
 	Handover *string `json:"handover"`
-	Version  *int    `json:"version"`
+	// Shipment is the optional carrier and code of "Marcar como entregue"
+	// (ADR 0038); its errors name shipment.<field>.
+	Shipment *TrackingRequest `json:"shipment"`
+	Version  *int             `json:"version"`
 }
 
 // Input returns the use case's input for the order id, or a
@@ -198,6 +217,10 @@ func (r AdvanceRequest) Input(id shared.OrderID) (apporder.AdvanceInput, error) 
 	if r.Handover != nil {
 		h := order.Handover(*r.Handover)
 		in.Handover = &h
+	}
+	if r.Shipment != nil {
+		t := r.Shipment.orderTracking(&f, "shipment")
+		in.Shipment = &t
 	}
 	return in, f.err()
 }

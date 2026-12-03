@@ -13,13 +13,17 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // StorePlaceInput is "Fazer pedido". The client sends no terms: the store's
-// are used, with the frete "a combinar" (ADR 0033).
+// are used (ADR 0033). A delivery names the frete option it chose, never a
+// price: the server prices it (ADR 0038). With none, the frete is "a
+// combinar" only when the store has no option for the CEP at all (A12).
 type StorePlaceInput struct {
-	Lines    []LineRequest
-	Handover order.Handover
+	Lines          []LineRequest
+	Handover       order.Handover
+	ShippingOption shipping.OptionID
 	// Address is where to deliver: required for a delivery, refused for a
 	// pickup. Kept on the order only, never added to the customer; its ID
 	// and Label are ignored.
@@ -45,9 +49,15 @@ type ExpectedQuote struct {
 // StorePlacedView is the confirmation of a store page order. It never
 // carries what the store knows of the customer.
 type StorePlacedView struct {
-	Number  string
-	Total   shared.Money
-	Deposit shared.Money // "Pague o sinal para confirmar"
+	Number string
+	// Total includes the frete; Deposit does not (ADR 0038).
+	Total shared.Money
+	// Handover, Freight and Shipping say how it goes: the confirmation says
+	// "Frete a combinar com a loja" for a delivery with no option.
+	Handover order.Handover
+	Freight  shared.Money
+	Shipping *StoreShippingChoice
+	Deposit  shared.Money // "Pague o sinal para confirmar"
 	// NoDepositDue is "Pedido confirmado" instead of "Pague o sinal": the
 	// order asks for no sinal, and the system releases it in a moment (ADR
 	// 0039 section 9). A replay reads it from the order as it is now.
@@ -173,6 +183,10 @@ func (s *Service) storeAddress(in StorePlaceInput) (*order.DeliveryAddress, erro
 		return nil, err
 	}
 	d := order.DeliveryAddress(checked)
+	// The UF is the CEP's, never the client's word (code design section 11, H1).
+	if err := shipping.CheckStateMatchesCEP(d.CEP, d.State, "address.state"); err != nil {
+		return nil, err
+	}
 	return &d, nil
 }
 
@@ -222,8 +236,8 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 		return StorePlacedView{}, false, err
 	}
 	return StorePlacedView{
-		Number: rec.Number.String(), Total: a.total, Deposit: a.deposit, NoDepositDue: a.deposit.IsZero(), ReadyBy: rec.Promise,
-		Replayed: true,
+		Number: rec.Number.String(), Total: a.total, Handover: rec.Handover, Freight: rec.Freight, Shipping: recordChoice(rec),
+		Deposit: a.deposit, NoDepositDue: a.deposit.IsZero(), ReadyBy: rec.Promise, Replayed: true,
 	}, true, nil
 }
 
@@ -257,8 +271,10 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 	if err != nil {
 		return StorePlacedView{}, fmt.Errorf("tracking url: %w", err)
 	}
+	t := o.Terms()
 	return StorePlacedView{
-		Number: o.Number().String(), Total: total(o), Deposit: o.DepositDue(), NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
+		Number: o.Number().String(), Total: total(o), Handover: t.Handover, Freight: t.Freight, Shipping: storeChoice(t.Shipping),
+		Deposit: o.DepositDue(), NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
 		Lines: storeQuoteView(o, onShelf).Lines, TrackingURL: link, ContactEmail: p.contact.Email.String(),
 	}, nil
 }
@@ -289,6 +305,9 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
 	}
+	if terms, err = s.placeShipping(ctx, w, lines, terms, in); err != nil {
+		return nil, shared.Secret{}, nil, err
+	}
 	// Matched by phone only; the stored name stays, and nothing of the
 	// customer comes back (ADR 0033).
 	cust, err := s.d.Customers.ForStoreOrder(ctx, p.phone, p.contact.Name.String())
@@ -309,6 +328,29 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 		number: number, tracking: token.Hash(), contact: &contact,
 	}, w)
 	return o, token, onShelf, err
+}
+
+// placeShipping gives a store page order its frete (ADR 0038, A12): the
+// option the client chose, priced by the server, or, on a delivery with none
+// chosen, "a combinar" when the store has no option for the CEP at all. A
+// delivery with options and none chosen is a validation error on
+// "shippingOptionId"; an option with a pickup too. An option a fresh quote no
+// longer has is an error matching ErrShippingOptionGone.
+func (s *Service) placeShipping(ctx context.Context, w writeCtx, lines []order.LineSpec, t order.Terms, in StorePlaceInput) (order.Terms, error) {
+	if in.Handover != order.HandoverDelivery {
+		if in.ShippingOption != "" {
+			return order.Terms{}, shared.NewValidationError(shared.FieldError{Field: "shippingOptionId", Message: msgShippingDelivery})
+		}
+		return t, nil
+	}
+	cep, ok := shared.NormalizeCEP(t.Address.CEP)
+	if !ok {
+		return order.Terms{}, shared.NewValidationError(shared.FieldError{Field: "address.cep", Message: msgCEP})
+	}
+	if in.ShippingOption == "" {
+		return t, s.requireStoreChoice(ctx, lines, cep)
+	}
+	return s.storeShipping(ctx, w, lines, t, cep, in.ShippingOption)
 }
 
 // claimAtCheckout links the new order to the logged-in client's account,

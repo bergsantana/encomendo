@@ -14,6 +14,7 @@ import { isSourcingMode, sourcingOptions } from '../labels'
 import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
 import OptionsEditor from './OptionsEditor.vue'
+import PackageFields from './PackageFields.vue'
 import PhotosEditor from './PhotosEditor.vue'
 import PriceOnRequestField from './PriceOnRequestField.vue'
 import PublishedSwitch from './PublishedSwitch.vue'
@@ -295,6 +296,12 @@ defineExpose({
         <AttributePicker
           v-model="draft.attributeValueIds"
           :attributes="attributes"
+        />
+
+        <PackageFields
+          v-model="draft.package"
+          hint="Com a embalagem. Sem peso e medidas, o item não entra no cálculo por transportadora."
+          :errors="fieldErrors"
         />
 
         <OptionsEditor

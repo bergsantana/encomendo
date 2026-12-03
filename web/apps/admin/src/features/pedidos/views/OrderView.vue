@@ -13,12 +13,13 @@
  * The buttons only hide what a role cannot do; the API refuses it again. Cost and margin
  * show only when the API sent them.
  */
-import type { Order } from '@encomendo/api'
+import type { Order, TrackingInput } from '@encomendo/api'
 import { ActionMenu, BaseButton } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
+import TrackingCodeDialog from '../../../components/TrackingCodeDialog.vue'
 import { usePermission } from '../../../composables/usePermission'
 import { formatMoney, storeDay } from '../../../format'
 import { isWhatsappUrl } from '../../../openLink'
@@ -31,6 +32,7 @@ import DeadlineTimeline from '../components/DeadlineTimeline.vue'
 import DelayBanner from '../components/DelayBanner.vue'
 import DeliveryInfo from '../components/DeliveryInfo.vue'
 import HandoverDialog from '../components/HandoverDialog.vue'
+import LabelDialog from '../components/LabelDialog.vue'
 import ItemsTable from '../components/ItemsTable.vue'
 import OrderHeader from '../components/OrderHeader.vue'
 import OrderHistory from '../components/OrderHistory.vue'
@@ -39,6 +41,8 @@ import PaymentsPanel from '../components/PaymentsPanel.vue'
 import ReasonDialog from '../components/ReasonDialog.vue'
 import RefundDialog from '../components/RefundDialog.vue'
 import ReleaseDialog from '../components/ReleaseDialog.vue'
+import ShipmentConfirmDialog from '../components/ShipmentConfirmDialog.vue'
+import ShipmentsPanel from '../components/ShipmentsPanel.vue'
 import StockDefectDialog from '../components/StockDefectDialog.vue'
 import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
@@ -48,9 +52,10 @@ import type { PaymentKind } from '../../../paymentLabels'
 import type { Handover } from '../labels'
 import { useChargeStore } from '../chargeStore'
 import { useOrderStore } from '../orderStore'
+import { type LabelInput, useShipmentStore } from '../shipmentStore'
 
 const store = useOrderStore()
-const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, unlinkedUrl, error, dialogError, guardMessage, conflict, history, hasMoreHistory, historyLoading, historyError } =
+const { order, purchases, production, jobs, loading, loadError, timeZone, busy, notice, whatsappUrl, unlinkedUrl, error, dialogError, guardMessage, conflict, shipmentErrors, history, hasMoreHistory, historyLoading, historyError } =
   storeToRefs(store)
 const charges = useChargeStore()
 const {
@@ -65,7 +70,23 @@ const {
   notice: chargeNotice,
   created: createdCharge,
 } = storeToRefs(charges)
+const shipping = useShipmentStore()
+const {
+  shipments,
+  loading: shipmentsLoading,
+  loadError: shipmentsError,
+  busy: shipmentsBusy,
+  notice: shipmentsNotice,
+  error: shipmentsFailure,
+  dialogError: shipmentsDialogError,
+  fieldErrors: shipmentsFieldErrors,
+  needsDocument,
+  balanceShort,
+  purchased,
+  printUrl,
+} = storeToRefs(shipping)
 const canWrite = usePermission('order:write')
+const canBuyLabel = usePermission('shipping:buy')
 const canManage = usePermission('order:manage')
 const canOverride = usePermission('order:override')
 const canBuy = usePermission('purchase:write')
@@ -84,18 +105,26 @@ watch(orderId, (id) => {
   void store.open(id)
   void charges.open(id)
 })
+// The Envio block is for delivery orders: the shipments are read once the order says it is one, and again when it moves on.
+watch(
+  () => (order.value?.handover === 'delivery' ? order.value.id : null),
+  (id) => id !== null && void shipping.open(id),
+)
 // An order that moved on (a payment, a release) may have a Cobrança paid meanwhile: read them again.
 watch(
   () => order.value?.version,
   (version, before) => {
-    if (before !== undefined && order.value !== null) void charges.refresh(order.value.id)
+    if (before !== undefined && order.value !== null) {
+      void charges.refresh(order.value.id)
+      if (order.value.handover === 'delivery') void shipping.refresh(order.value.id)
+    }
   },
 )
 
 // A conflict leaves the dialog's stale form behind: close it, so "Recarregar" above is the way out.
 watch(conflict, (stale) => stale && close())
 
-type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink' | 'charge' | 'cancel-charge' | 'refund'
+type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink' | 'charge' | 'cancel-charge' | 'refund' | 'label' | 'code' | 'cancel-label' | 'remove-code'
 const dialog = ref<Dialog | null>(null)
 const target = ref<string | null>(null)
 
@@ -105,6 +134,7 @@ const refundTarget = ref<{ chargeId: string; attemptId: string } | null>(null)
 function show(which: Dialog, id: string | null = null): void {
   store.clearDialogError()
   charges.clearDialog()
+  shipping.clearDialog()
   target.value = id
   dialog.value = which
 }
@@ -112,6 +142,8 @@ function show(which: Dialog, id: string | null = null): void {
 function close(): void {
   store.clearDialogError()
   charges.clearDialog()
+  if (dialog.value === 'label') shipping.forgetPurchase()
+  shipping.clearDialog()
   dialog.value = null
   target.value = null
   refundTarget.value = null
@@ -172,6 +204,26 @@ const refund = computed(() => {
 /** hasOnlinePayments says whether a payment of the order was made through Asaas and still counts, which changes what cancelling says. */
 const hasOnlinePayments = computed(() => order.value?.payments.some((payment) => !payment.voided && online.value.has(payment.id)) === true)
 
+const shippingShown = computed(() => order.value?.handover === 'delivery')
+const shipmentTarget = computed(() => shipments.value?.shipments.find((shipment) => shipment.id === target.value))
+
+/** buyLabel buys the label and, once it worked, leaves the dialog open on "Etiqueta comprada." with "Imprimir etiqueta". */
+async function buyLabel(input: LabelInput): Promise<void> {
+  if (order.value !== null) await shipping.buyLabel(order.value.id, input)
+}
+
+async function addCode(tracking: TrackingInput): Promise<void> {
+  if (order.value !== null) await done(shipping.addCode(order.value, tracking))
+}
+
+async function removeCode(): Promise<void> {
+  if (order.value !== null && shipmentTarget.value !== undefined) await done(shipping.removeCode(order.value.id, shipmentTarget.value.id))
+}
+
+async function cancelLabel(): Promise<void> {
+  if (order.value !== null && shipmentTarget.value !== undefined) await done(shipping.cancel(order.value.id, shipmentTarget.value.id))
+}
+
 const voidedPayment = computed(() => order.value?.payments.find((payment) => payment.id === target.value))
 const defectItem = computed(() => order.value?.items.find((item) => item.id === target.value))
 const movingTo = computed(() => order.value?.moves.find((move) => move.key === target.value))
@@ -182,9 +234,9 @@ async function advance(move: Order['moves'][number]): Promise<void> {
   else await store.advance(move.key)
 }
 
-async function handOver(handover: Handover): Promise<void> {
+async function handOver(handover: Handover, shipment: TrackingInput | undefined): Promise<void> {
   const key = target.value
-  if (key !== null && (await store.advance(key, handover))) close()
+  if (key !== null && (await store.advance(key, handover, shipment))) close()
 }
 
 async function done(finished: Promise<boolean>): Promise<void> {
@@ -357,6 +409,28 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           :today="today"
         />
       </DeliveryInfo>
+      <ShipmentsPanel
+        v-if="shippingShown"
+        :order="order"
+        :shipments="shipments"
+        :loading="shipmentsLoading"
+        :load-error="shipmentsError"
+        :time-zone="timeZone"
+        :can-write="canWrite"
+        :can-buy="canBuyLabel"
+        :can-change="canChange"
+        :busy="shipmentsBusy"
+        :notice="shipmentsNotice"
+        :error="shipmentsFailure"
+        :print-url="printUrl"
+        @retry="shipping.open(order.id)"
+        @buy="show('label')"
+        @add-code="show('code')"
+        @print="shipping.print(order.id, $event)"
+        @cancel="show('cancel-label', $event)"
+        @send="shipping.sendCode(order.id, $event)"
+        @remove="show('remove-code', $event)"
+      />
       <p
         v-if="order.sourcingPending"
         class="muted"
@@ -413,6 +487,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :loading="historyLoading"
         :error="historyError"
         :has-more="hasMoreHistory"
+        :status-label="order.status.label"
         @more="store.loadMoreHistory()"
       />
 
@@ -514,11 +589,56 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           Os pagamentos registrados continuam no pedido. A devolução é feita fora do Encomendo.
         </p>
       </ReasonDialog>
+      <LabelDialog
+        v-if="dialog === 'label'"
+        :order="order"
+        :needs-document="needsDocument"
+        :purchased="purchased"
+        :busy="shipmentsBusy"
+        :error="shipmentsDialogError"
+        :field-errors="shipmentsFieldErrors"
+        :balance-short="balanceShort"
+        @buy="buyLabel"
+        @print="shipping.print(order.id, $event)"
+        @close="close"
+      />
+      <TrackingCodeDialog
+        v-if="dialog === 'code'"
+        title="Informar código de rastreio"
+        :busy="shipmentsBusy"
+        :error="shipmentsDialogError"
+        :field-errors="shipmentsFieldErrors"
+        @submit="addCode"
+        @close="close"
+      />
+      <ShipmentConfirmDialog
+        v-if="dialog === 'cancel-label' && shipmentTarget"
+        title="Cancelar a etiqueta?"
+        confirm="Cancelar etiqueta"
+        :busy="shipmentsBusy"
+        :error="shipmentsDialogError"
+        @confirm="cancelLabel"
+        @close="close"
+      >
+        <p>Cancelar a etiqueta? O valor volta para o saldo da loja no Melhor Envio.</p>
+      </ShipmentConfirmDialog>
+      <ShipmentConfirmDialog
+        v-if="dialog === 'remove-code' && shipmentTarget"
+        title="Remover código"
+        confirm="Remover"
+        :busy="shipmentsBusy"
+        :error="shipmentsDialogError"
+        @confirm="removeCode"
+        @close="close"
+      >
+        <p>Remover o código {{ shipmentTarget.tracking?.trackingCode ?? '' }}?</p>
+      </ShipmentConfirmDialog>
       <HandoverDialog
         v-if="dialog === 'handover' && movingTo"
         :status="movingTo.label"
         :planned="order.handover"
         :error="guardMessage ?? error"
+        :field-errors="shipmentErrors"
         :busy="busy"
         @confirm="handOver"
         @close="close"

@@ -2,12 +2,15 @@ package order
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // ForStorefront is what the store page asks of orders (ADR 0033). Every
@@ -28,6 +31,10 @@ type ForStorefront interface {
 	// Claim adds the order with that tracking token to the logged-in
 	// client's account; the first claim wins (order.ErrClaimedByOther).
 	Claim(ctx context.Context, token shared.Secret) (ClaimResult, error)
+	// ShippingQuote is the frete calculator on the item and kit detail, the cart
+	// and the checkout: the options for the cart and the CEP, in the
+	// client's words (ADR 0038).
+	ShippingQuote(ctx context.Context, in StoreShippingInput) (StoreShippingView, error)
 }
 
 // Storefront implements ForStorefront over the Service's ports. It is its
@@ -41,9 +48,28 @@ func (s *Service) Storefront() *Storefront { return &Storefront{s: s} }
 
 // StoreQuoteInput is the cart: its lines and how the client receives it.
 // The client sends no terms (ADR 0033).
+//
+// Shipping is the frete option the client picked for a delivery, or nil for
+// none: the server reads the price from its own quote, never from the client.
 type StoreQuoteInput struct {
 	Lines    []LineRequest
 	Handover order.Handover
+	Shipping *StoreShippingPick
+}
+
+// StoreShippingPick is the CEP the client typed and the option they chose.
+// An empty Option asks for no frete yet.
+type StoreShippingPick struct {
+	PostalCode string
+	Option     shipping.OptionID
+}
+
+// StoreShippingChoice is the frete the client chose, in the client's words:
+// "Correios SEDEX", or the store's rule name, and "chega em até {n} dias
+// úteis depois de enviado". Never a cost, an account or a package.
+type StoreShippingChoice struct {
+	Name string
+	Days int
 }
 
 // StoreQuoteView is what the store page shows of a cart. It never carries
@@ -51,16 +77,27 @@ type StoreQuoteInput struct {
 // expected date, only the ready-by date (ADR 0033, Availability and
 // capacity).
 type StoreQuoteView struct {
-	Lines          []StoreQuoteLine
-	Total          shared.Money // the lines' total; no frete
-	Deposit        shared.Money // "Sinal para confirmar"
+	Lines []StoreQuoteLine
+	// Total is the lines' total plus the chosen frete.
+	Total shared.Money
+	// Freight and Shipping are the frete the client chose (ADR 0038): zero
+	// and nil without one. ShippingGone says the option sent is no longer
+	// offered: the page asks again ("Esta opção de frete não está mais
+	// disponível. Escolha outra.").
+	Freight      shared.Money
+	Shipping     *StoreShippingChoice
+	ShippingGone bool
+	// Deposit is "Sinal para confirmar": the frete is not in it.
+	Deposit        shared.Money
 	DepositPercent int
 	// NoDepositDue is "Sem sinal": no line asks for one, or the store's
 	// "Pedir sinal" is off (ADR 0039 section 9). The order is then
 	// confirmed as soon as it is placed.
-	NoDepositDue   bool
-	ReadyBy        shared.CivilDate // "Pronto até", if the sinal were paid today
-	FreightToAgree bool             // "Frete a combinar com a loja", on a delivery
+	NoDepositDue bool
+	ReadyBy      shared.CivilDate // "Pronto até", if the sinal were paid today
+	// FreightToAgree is "Frete a combinar com a loja", on a delivery with no
+	// option chosen.
+	FreightToAgree bool
 }
 
 // StoreQuoteLine is one line of the cart: a kit or a loose item.
@@ -121,9 +158,20 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 		if err != nil {
 			return err
 		}
-		terms, err := storeTerms(w.facts, lines, in.Handover, s.quoteAddress(in.Handover))
+		pick, err := quotePick(in)
 		if err != nil {
 			return err
+		}
+		terms, err := storeTerms(w.facts, lines, in.Handover, s.quoteAddress(in.Handover, pick.PostalCode))
+		if err != nil {
+			return err
+		}
+		gone := false
+		if pick.Option != "" {
+			terms, gone, err = s.quoteChoice(ctx, w, lines, terms, pick)
+			if err != nil {
+				return err
+			}
 		}
 		contact, err := quoteContact()
 		if err != nil {
@@ -137,9 +185,38 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 			return err
 		}
 		out = storeQuoteView(o, onShelf)
+		out.ShippingGone = gone
 		return nil
 	})
 	return out, err
+}
+
+// quotePick returns the freight pick Quote acts on: the client's pick for a
+// delivery with a valid CEP, and none for a pickup, where it means nothing.
+// A CEP that is not 8 digits is a validation error on "shipping.postalCode".
+func quotePick(in StoreQuoteInput) (StoreShippingPick, error) {
+	if in.Shipping == nil || in.Handover != order.HandoverDelivery {
+		return StoreShippingPick{}, nil
+	}
+	cep, ok := shared.NormalizeCEP(in.Shipping.PostalCode)
+	if !ok {
+		return StoreShippingPick{}, shared.NewValidationError(shared.FieldError{Field: "shipping.postalCode", Message: msgCEP})
+	}
+	return StoreShippingPick{PostalCode: cep, Option: in.Shipping.Option}, nil
+}
+
+// quoteChoice gives the quote's terms the option the client picked. An
+// option a fresh quote no longer has leaves the terms as they were and says
+// so (gone), so the page asks again instead of failing.
+func (s *Service) quoteChoice(ctx context.Context, w writeCtx, lines []order.LineSpec, t order.Terms, pick StoreShippingPick) (order.Terms, bool, error) {
+	got, err := s.storeShipping(ctx, w, lines, t, pick.PostalCode, pick.Option)
+	if errors.Is(err, ErrShippingOptionGone) {
+		return t, true, nil
+	}
+	if err != nil {
+		return order.Terms{}, false, err
+	}
+	return got, false, nil
 }
 
 // storeCtx reads the store's facts and the clock for a store page call.
@@ -168,7 +245,8 @@ func (s *Service) storeLines(ctx context.Context, reqs []LineRequest) ([]order.L
 // percent, the days a staff order of these lines would take (the kits' own
 // assembly days and safety margin, the longest of them, else the store's;
 // 0022 lets the store page scope store them), no discount, and a freight of
-// zero, "a combinar" (ADR 0033). The client sends none of them.
+// zero, "a combinar" until placeShipping or quoteChoice gives it the price of
+// a quoted option (ADR 0033, ADR 0038). The client sends none of them.
 func storeTerms(f StoreFacts, lines []order.LineSpec, h order.Handover, addr *order.DeliveryAddress) (order.Terms, error) {
 	t, err := newBaseline(f, lines)
 	if err != nil {
@@ -181,11 +259,17 @@ func storeTerms(f StoreFacts, lines []order.LineSpec, h order.Handover, addr *or
 // quoteAddress stands in for the address a delivery quote has not asked
 // for yet: an address changes neither price nor date, and it is never
 // saved.
-func (s *Service) quoteAddress(h order.Handover) *order.DeliveryAddress {
+//
+// With the CEP the client typed for a frete the stand-in carries it, with
+// the UF the CEP belongs to, so the order's checks see an address whose state
+// is its CEP's (code design section 11, H1).
+func (s *Service) quoteAddress(h order.Handover, cep string) *order.DeliveryAddress {
 	if h != order.HandoverDelivery {
 		return nil
 	}
-	return &order.DeliveryAddress{ID: shared.AddressID(s.d.IDs.NewID()), Label: storeAddressLabel}
+	return &order.DeliveryAddress{
+		ID: shared.AddressID(s.d.IDs.NewID()), Label: storeAddressLabel, CEP: cep, State: shipping.StateOfCEP(cep),
+	}
 }
 
 // quoteContact stands in for the contact a quote has not asked for yet;
@@ -268,8 +352,9 @@ func (q storeQueue) StartedUnits(ctx context.Context, _ shared.TenantID, from, t
 func storeQuoteView(o *order.Order, onShelf map[shared.OrderItemID]bool) StoreQuoteView {
 	t := o.Terms()
 	v := StoreQuoteView{
-		Total: total(o), Deposit: o.DepositDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
-		FreightToAgree: t.Handover == order.HandoverDelivery,
+		Total: total(o), Freight: t.Freight, Shipping: storeChoice(t.Shipping),
+		Deposit: o.DepositDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
+		FreightToAgree: t.Handover == order.HandoverDelivery && t.Shipping == nil,
 	}
 	for _, l := range o.Lines() {
 		ql := StoreQuoteLine{Price: l.Price()}
@@ -287,6 +372,21 @@ func storeQuoteView(o *order.Order, onShelf map[shared.OrderItemID]bool) StoreQu
 		v.Lines = append(v.Lines, ql)
 	}
 	return v
+}
+
+// storeChoice is the order's chosen option in the client's words, nil for
+// none.
+func storeChoice(c *shipping.Choice) *StoreShippingChoice {
+	if c == nil {
+		return nil
+	}
+	return &StoreShippingChoice{Name: optionName(c.Option.CarrierName, c.Option.ServiceName), Days: c.Option.Days}
+}
+
+// optionName reads an option as "Correios SEDEX", or the store's rule name
+// when it has no carrier.
+func optionName(carrierName, serviceName string) string {
+	return strings.TrimSpace(carrierName + " " + serviceName)
 }
 
 // Track implements ForStorefront from the client read model only: it

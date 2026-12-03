@@ -37,6 +37,9 @@ type Record struct {
 	HandedOverAt          time.Time
 	CancelledAt           time.Time
 	CancelReason          string
+	// CarrierPostedAt is when the carrier posted an order staff had not yet
+	// handed over (ADR 0038); zero when it did not.
+	CarrierPostedAt time.Time
 
 	Tracking  shared.SecretHash
 	CreatedAt time.Time
@@ -110,7 +113,7 @@ func (o *Order) Record() Record {
 		Terms: cloneTerms(o.terms), ReleaseDate: o.releaseDate, ReleasedBy: o.releasedBy,
 		DepositConfirmedCents: clonePtr(o.depositFrozen), Promise: o.promise, PromiseChangedByHand: o.promiseByHand,
 		HandedOverAs: o.handedOverAs, HandedOverAt: o.handedOverAt,
-		CancelledAt: o.cancelledAt, CancelReason: o.cancelReason,
+		CancelledAt: o.cancelledAt, CancelReason: o.cancelReason, CarrierPostedAt: o.carrierPostedAt,
 		Tracking: o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
 		Origin: o.origin, Contact: clonePtr(o.contact), ClientAccount: o.clientAccount,
 	}
@@ -169,11 +172,16 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 	if !origin.Valid() || (origin == OriginStore) != (r.Contact != nil) {
 		return nil, fmt.Errorf("%w: order %v has origin %q", ErrInvalidRecord, r.ID, r.Origin)
 	}
+	if s := r.Terms.Shipping; s != nil && (r.Terms.Handover != HandoverDelivery || s.Option.Price.Currency() != r.Terms.Freight.Currency()) {
+		// A quoted option belongs to a delivery, in the order's currency; the frete may
+		// differ from its price once staff adjusted it, so it is not compared.
+		return nil, fmt.Errorf("%w: order %v has a shipping choice that does not fit its terms", ErrInvalidRecord, r.ID)
+	}
 	o := &Order{
 		tenant: r.Tenant, id: r.ID, number: r.Number, customer: r.Customer, workflow: wf, status: status,
 		terms: cloneTerms(r.Terms), releaseDate: r.ReleaseDate, releasedBy: r.ReleasedBy,
 		depositFrozen: clonePtr(r.DepositConfirmedCents), promise: r.Promise, promiseByHand: r.PromiseChangedByHand,
-		handedOverAs: r.HandedOverAs, handedOverAt: r.HandedOverAt,
+		handedOverAs: r.HandedOverAs, handedOverAt: r.HandedOverAt, carrierPostedAt: r.CarrierPostedAt,
 		tracking: r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
 		origin: origin, contact: clonePtr(r.Contact), clientAccount: r.ClientAccount,
 	}

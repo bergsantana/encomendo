@@ -30,7 +30,8 @@ const (
 	clientOrderColumns = `id, tenant_id, number, origin, workflow_id, workflow_version, status_key, cancelled,
 		delivery_date, handover, currency, subtotal_cents, freight_cents, discount_cents, deposit_percent,
 		deposit_confirmed_cents, linked, created_at, store_name, store_slug, store_logo_key, store_pickup_address,
-		store_pix_kind, store_pix_value, store_pix_receiver, store_whatsapp_phone, store_pays_online`
+		store_pix_kind, store_pix_value, store_pix_receiver, store_whatsapp_phone, store_pays_online,
+		shipping_carrier_name, shipping_service_name, shipping_days`
 	clientItemColumns    = `order_id, line_id, line_position, kit_name, position, name, quantity, options, client_state`
 	clientPaymentColumns = `order_id, kind, currency, amount_cents`
 )
@@ -66,6 +67,11 @@ type clientOrderRow struct {
 	StorePixReceiver      *string   `gorm:"column:store_pix_receiver"`
 	StoreWhatsApp         *string   `gorm:"column:store_whatsapp_phone"`
 	StorePaysOnline       bool      `gorm:"column:store_pays_online"`
+	// The frete's option in the client's words (0030): the carrier's name
+	// and the service, and the days it takes; null for an order with none.
+	ShippingCarrierName *string `gorm:"column:shipping_carrier_name"`
+	ShippingServiceName *string `gorm:"column:shipping_service_name"`
+	ShippingDays        *int    `gorm:"column:shipping_days"`
 }
 
 // clientItemRow is one row of client_order_items.
@@ -223,6 +229,7 @@ func (h clientOrderRow) record(items []clientItemRow, payments []clientPaymentRo
 		StatusKey: workflow.StatusKey(h.StatusKey), Cancelled: h.Cancelled, Promise: shared.DateOf(h.DeliveryDate, time.UTC),
 		Handover: order.Handover(h.Handover), DepositPercent: h.DepositPercent,
 		DepositConfirmedCents: h.DepositConfirmedCents, Linked: h.Linked, CreatedAt: h.CreatedAt.UTC(),
+		ShippingCarrierName: deref(h.ShippingCarrierName), ShippingServiceName: deref(h.ShippingServiceName), ShippingDays: h.ShippingDays,
 		Store: apporder.ClientStore{
 			Name: h.StoreName, Slug: h.StoreSlug, LogoKey: deref(h.StoreLogoKey), PickupAddress: deref(h.StorePickupAddress),
 			WhatsApp: deref(h.StoreWhatsApp), PaysOnline: h.StorePaysOnline,

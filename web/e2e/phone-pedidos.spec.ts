@@ -58,7 +58,7 @@ test.describe('against the real stack', () => {
     await expectNoSideScroll(page)
     const preset = page.getByRole('article', { name: 'Orçamento primeiro' })
     const choose = preset.getByRole('button', { name: 'Usar esta lista' })
-    await expectThumbSized(48, choose, page.getByRole('button', { name: 'Salvar', exact: true }))
+    await expectThumbSized(48, choose, page.locator('form').filter({ hasText: 'Prazos e sinal' }).getByRole('button', { name: 'Salvar', exact: true }))
     await choose.click()
     await expect(page.getByRole('status').filter({ hasText: 'Lista de status alterada. Os próximos pedidos usam Orçamento primeiro.' })).toBeVisible()
     await expectNoSideScroll(page)

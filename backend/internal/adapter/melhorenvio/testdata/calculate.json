@@ -1,0 +1,23 @@
+[
+  {"id":1,"name":"PAC","price":"26.48","custom_price":"23.50","discount":"2.98","currency":"R$",
+   "delivery_time":8,"custom_delivery_time":7,"delivery_range":{"min":6,"max":8},"custom_delivery_range":{"min":5,"max":7},
+   "packages":[{"price":"23.50","discount":"2.98","format":"box","weight":"0.700",
+     "insurance_value":"150.00","dimensions":{"height":10,"width":"20","length":30.2},
+     "products":[{"id":"item:aaaa","quantity":2}]}],
+   "company":{"id":1,"name":"Correios","picture":"https://melhorenvio.com.br/images/shipping-companies/correios.png"}},
+  {"id":2,"name":"SEDEX","price":35.9,"custom_price":32.1,"discount":3.8,"currency":"R$",
+   "delivery_time":3,"custom_delivery_time":2,"delivery_range":{"min":2,"max":3},"custom_delivery_range":{"min":1,"max":2},
+   "packages":[{"price":32.1,"format":"box","weight":0.7,"dimensions":{"height":10,"width":20,"length":31},
+     "products":[{"id":"item:aaaa","quantity":2}]}],
+   "company":{"id":1,"name":"Correios"}},
+  {"id":3,"name":".Package","price":"29.90","custom_price":"27.00","discount":"2.90","currency":"R$",
+   "delivery_time":5,"custom_delivery_time":4,"delivery_range":{"min":3,"max":5},"custom_delivery_range":{"min":3,"max":4},
+   "packages":[{"price":"27.00","format":"box","weight":"0.700","dimensions":{"height":10,"width":20,"length":31},
+     "products":[{"id":"item:aaaa","quantity":2}]}],
+   "company":{"id":2,"name":"Jadlog"}},
+  {"id":4,"name":".Com","error":"Serviço indisponível para o CEP informado.","company":{"id":2,"name":"Jadlog"}},
+  {"id":17,"name":"Mini Envios","price":"12.00","custom_price":"11.00","currency":"R$",
+   "custom_delivery_time":6,"delivery_time":7,
+   "packages":[{"weight":"0.7","dimensions":{"height":2,"width":11,"length":16},"products":[{"id":"item:aaaa","quantity":2}]}],
+   "company":{"id":1,"name":"Correios"},"error":null}
+]

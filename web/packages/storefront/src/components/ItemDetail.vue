@@ -11,15 +11,19 @@
  * The description is plain text that keeps the owner's line breaks; it is
  * never rendered as HTML. "Adicionar" only emits `add`: the page opens the
  * options sheet for an item that has options, as it does from the card.
- * Mount it outside the `store` size container, as every sheet (StoreHome).
+ * With `shipping` the dialog offers "Calcular frete" for one of the item (the
+ * server's options, ADR 0038); an item on request has none. Mount it outside
+ * the `store` size container, as every sheet (StoreHome).
  */
 import type { CatalogDisplay, StoreItem } from '@encomendo/api'
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
 import { formatDays, safeUrl } from '../format'
+import type { ShippingView } from '../shipping'
 import ItemBuyControls from './ItemBuyControls.vue'
 import ProductPrice from './ProductPrice.vue'
+import ShippingCalculator from './ShippingCalculator.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -30,8 +34,10 @@ const props = withDefaults(
     readyNow?: boolean
     /** display is "Exibição de preços"; left out, the price shows as it always did. */
     display?: CatalogDisplay
+    /** shipping is "Calcular frete" for this item; left out, the block is not drawn. */
+    shipping?: ShippingView
   }>(),
-  { readyNow: false, display: undefined },
+  { readyNow: false, display: undefined, shipping: undefined },
 )
 
 const emit = defineEmits<{
@@ -39,6 +45,8 @@ const emit = defineEmits<{
   /** change carries the new quantity; 0 removes the item from the cart. */
   change: [quantity: number]
   close: []
+  shippingCep: [cep: string]
+  calculateShipping: []
 }>()
 
 const photos = computed(() => props.item.photos.map((photo) => safeUrl(photo.url)).filter((url): url is string => url !== undefined))
@@ -120,6 +128,12 @@ const choices = computed(() => props.item.options.map((option) => option.name).j
       >
         Você escolhe: {{ choices }}.
       </p>
+      <ShippingCalculator
+        v-if="shipping && !item.priceOnRequest"
+        :view="shipping"
+        @update:cep="emit('shippingCep', $event)"
+        @calculate="emit('calculateShipping')"
+      />
     </div>
     <div class="item-detail__actions enc-sheet-actions">
       <ItemBuyControls

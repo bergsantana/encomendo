@@ -172,8 +172,9 @@ func TestTotals_KitKeepAndLoseWithOptionsFreightDiscount(t *testing.T) {
 	if err != nil || total.Cents() != 578_000 {
 		t.Errorf("total = %v %v, want 590000 + 8000 − 20000", total, err)
 	}
-	if got := o.DepositDue().Cents(); got != 289_000 {
-		t.Errorf("deposit = %d, want half the total", got)
+	// The sinal is half of subtotal − discount: the frete leaves it (ADR 0038).
+	if got := o.DepositDue().Cents(); got != 285_000 {
+		t.Errorf("deposit = %d, want half of 590000 − 20000", got)
 	}
 	// The option's extra days count in the item's date: 0 lead + 2 days.
 	if got := o.Items()[6].Expected(); got != date(t, "2026-12-03") {

@@ -163,6 +163,9 @@ type Problem struct {
 	// Quote comes with store_quote_changed only: the new total, sinal and
 	// ready-by date, as the store page's quote answers them (dto.StoreQuote).
 	Quote any `json:"quote,omitempty"`
+	// ShippingQuote comes with shipping_quote_changed only: the frete options
+	// as they are now (dto.ShippingQuote).
+	ShippingQuote any `json:"shippingQuote,omitempty"`
 
 	// retryAfter is the wait a 429 carries in Retry-After, when the error
 	// that caused it knows one.
@@ -342,6 +345,9 @@ func logProblem(ctx context.Context, log *slog.Logger, p Problem, err error) {
 func problemFor(err error) Problem {
 	if !errors.Is(err, context.Canceled) {
 		if p, ok := chargeProblemFor(err); ok {
+			return p
+		}
+		if p, ok := shippingProblemFor(err); ok {
 			return p
 		}
 	}

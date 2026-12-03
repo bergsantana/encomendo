@@ -59,6 +59,7 @@ func puOps() []puOp {
 		{"GET " + base + "/today", "", 200},
 		{"POST " + base + "/restock-lines", puRestock, 201},
 		{"DELETE " + base + "/restock-lines/{lineId}", "", 204},
+		{"PUT " + base + "/supplier-orders/{supplierOrderId}/tracking", `{"version":3,"tracking":{"carrier":"jadlog","trackingCode":"10002345678"}}`, 200},
 	}
 }
 
@@ -66,8 +67,8 @@ func TestPurchasing_ServesEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := puOps()
-	if len(ops) != 18 {
-		t.Fatalf("%d operations listed, the tag purchasing has 18", len(ops))
+	if len(ops) != 19 {
+		t.Fatalf("%d operations listed, the tag purchasing has 19", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {

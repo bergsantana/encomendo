@@ -1,4 +1,4 @@
-import type { ClientSession, StoreCatalog, StorePage, StorePlacedOrder, StoreQuote } from '@encomendo/api'
+import type { ClientSession, StoreCatalog, StorePage, StorePlacedOrder, StoreQuote, StoreShippingQuote } from '@encomendo/api'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
@@ -31,9 +31,15 @@ export function problem(status: number, code: string, extra: Record<string, unkn
  */
 export function serveStore(
   server: SetupServer,
-  options: { page?: StorePage; catalog?: StoreCatalog; quote?: StoreQuote | ((body: unknown) => StoreQuote) } = {},
-): { catalog: Seen[]; quotes: Seen[]; orders: Seen[] } {
-  const seen = { catalog: [] as Seen[], quotes: [] as Seen[], orders: [] as Seen[] }
+  options: {
+    page?: StorePage
+    catalog?: StoreCatalog
+    quote?: StoreQuote | ((body: unknown) => StoreQuote)
+    /** shipping answers "Calcular frete"; left out, the store has no option at all ("Frete a combinar com a loja"). */
+    shipping?: StoreShippingQuote | ((body: unknown) => StoreShippingQuote)
+  } = {},
+): { catalog: Seen[]; quotes: Seen[]; orders: Seen[]; shippings: Seen[] } {
+  const seen = { catalog: [] as Seen[], quotes: [] as Seen[], orders: [] as Seen[], shippings: [] as Seen[] }
   const record = async (list: Seen[], request: Request): Promise<unknown> => {
     const text = await request.clone().text()
     const body: unknown = text === '' ? undefined : JSON.parse(text)
@@ -48,6 +54,11 @@ export function serveStore(
     }),
     // Online payments are off unless a test serves the block: the store page keeps the PIX key (ADR 0039 section 12).
     http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'store_not_found')),
+    http.post('*/api/v1/store/shipping/quote', async ({ request }) => {
+      const body = await record(seen.shippings, request)
+      const shipping = options.shipping
+      return HttpResponse.json(typeof shipping === 'function' ? shipping(body) : (shipping ?? { options: [], carrierFailed: false, toAgree: true }))
+    }),
     http.post('*/api/v1/store/quote', async ({ request }) => {
       const body = await record(seen.quotes, request)
       const quote = options.quote

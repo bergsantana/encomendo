@@ -1,6 +1,7 @@
 import type { Item, ItemInput } from '@encomendo/api'
 
 import { centsToText, parseCents } from '../../format'
+import { emptyPackage, packageChecks, type PackageDraft, packageDraft, packageField, toPackageInput } from './packageForm'
 
 /** SourcingMode is how the store gets an item: Sob encomenda, Estoque or Produção própria. */
 export type SourcingMode = Item['sourcingMode']
@@ -56,6 +57,8 @@ export interface ItemDraft {
   published: boolean
   /** asksDeposit is "Pede sinal": when no item of an order asks, the order asks for no sinal (ADR 0039). */
   asksDeposit: boolean
+  /** package is "Peso e medidas": all four blank means none (ADR 0038). */
+  package: PackageDraft
   /**
    * stored remembers the costs the item had when it was read, text by
    * supplier (and for production), so only a cost the owner changed is sent.
@@ -85,6 +88,7 @@ export function emptyDraft(): ItemDraft {
     options: [],
     published: false,
     asksDeposit: true,
+    package: emptyPackage(),
     stored: { productionCost: '', supplierCosts: {} },
   }
 }
@@ -130,6 +134,7 @@ export function draftFromItem(item: Item): ItemDraft {
     })),
     published: item.published,
     asksDeposit: item.asksDeposit,
+    package: packageDraft(item.package),
     stored: { productionCost: costText(item.productionCost), supplierCosts },
   }
 }
@@ -200,6 +205,8 @@ export function toItemInput(draft: ItemDraft, sendsCosts: boolean): ItemInput {
     published: draft.published,
     // Always sent, hidden or not: the stored switch is the draft's start, so a store with "Pedir sinal" off never changes an item's own.
     asksDeposit: draft.asksDeposit,
+    // Blank group: null clears a stored package, so an item that lost its box is not quoted on an old one.
+    package: toPackageInput(draft.package),
   }
   if (inHouse && sendsCosts) {
     const production = costField(draft.productionCost, draft.stored.productionCost)
@@ -256,6 +263,7 @@ export function itemChecks(draft: ItemDraft, sendsCosts: boolean): FormCheck[] {
       }
     }
   }
+  checks.push(...packageChecks(draft.package))
   draft.options.forEach((option, index) => {
     checks.push({ field: `options.${index}.name`, message: 'Informe o nome da opção.', ok: option.name.trim() !== '' })
     checks.push({ field: `options.${index}.choices`, message: 'Adicione ao menos uma escolha.', ok: option.choices.length > 0 })
@@ -286,6 +294,8 @@ function supplierChecks(slot: 'main' | 'backup', supplier: SupplierDraft, sendsC
  */
 export function formField(apiField: string): string {
   const path = apiField.replace(/\[(\d+)\]/g, '.$1')
+  const box = packageField(path)
+  if (box !== null) return box
   const direct: Record<string, string> = {
     priceCents: 'price',
     productionCostCents: 'productionCost',

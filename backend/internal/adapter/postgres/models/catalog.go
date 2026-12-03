@@ -2,11 +2,13 @@ package models
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
 )
 
@@ -132,6 +134,53 @@ func StoredPrice(cents *int64, currency string) (shared.Money, error) {
 	return shared.NewMoney(c, currency)
 }
 
+// packageColumns returns the four package columns of p, all nil for none.
+func packageColumns(p shipping.Package, ok bool) (weight, height, width, length *int) {
+	if !ok {
+		return nil, nil, nil, nil
+	}
+	w, h, wd, l := p.WeightGrams(), p.HeightCm(), p.WidthCm(), p.LengthCm()
+	return &w, &h, &wd, &l
+}
+
+// StoredPackage is storedPackage for the readers of the store page's facts.
+func StoredPackage(weight, height, width, length *int) (*shipping.Package, error) {
+	return storedPackage(weight, height, width, length)
+}
+
+// storedPackage rebuilds a package from its four columns: nil when they are
+// null. A row with only some of them is refused (the table's check forbids it).
+func storedPackage(weight, height, width, length *int) (*shipping.Package, error) {
+	if weight == nil && height == nil && width == nil && length == nil {
+		return nil, nil
+	}
+	if weight == nil || height == nil || width == nil || length == nil {
+		return nil, errors.New("a package is stored in only some of its columns")
+	}
+	p, err := shipping.RestorePackage(*weight, *height, *width, *length)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// Package returns the package columns an update writes, in the order weight
+// in grams, height, width, length in centimetres.
+func (m Item) Package() map[string]any {
+	return map[string]any{
+		"package_weight_g": m.PackageWeightG, "package_height_cm": m.PackageHeightCm,
+		"package_width_cm": m.PackageWidthCm, "package_length_cm": m.PackageLengthCm,
+	}
+}
+
+// Package returns the package columns an update writes (see Item.Package).
+func (m Kit) Package() map[string]any {
+	return map[string]any{
+		"package_weight_g": m.PackageWeightG, "package_height_cm": m.PackageHeightCm,
+		"package_width_cm": m.PackageWidthCm, "package_length_cm": m.PackageLengthCm,
+	}
+}
+
 // Item maps items.
 type Item struct {
 	TenantID       string     `gorm:"column:tenant_id"`
@@ -152,6 +201,12 @@ type Item struct {
 	// from the item and every read restores it, so a row never reads as an
 	// item that asks for no sinal by default.
 	AsksDeposit bool `gorm:"column:asks_deposit"`
+	// The package ("Peso e medidas", ADR 0038): all four set or all null
+	// (items_package_whole).
+	PackageWeightG  *int `gorm:"column:package_weight_g"`
+	PackageHeightCm *int `gorm:"column:package_height_cm"`
+	PackageWidthCm  *int `gorm:"column:package_width_cm"`
+	PackageLengthCm *int `gorm:"column:package_length_cm"`
 }
 
 // TableName returns items.
@@ -266,12 +321,14 @@ type ItemRows struct {
 // column in SQL, with now().
 func ItemFromDomain(it *catalog.Item) (ItemRows, error) {
 	tenant, id := it.TenantID(), it.ID()
+	pkg, hasPkg := it.Package()
 	m := Item{
 		TenantID: tenant.String(), ID: id.String(), Name: it.Name(), Description: it.Description(),
 		SourcingMode: string(it.SourcingMode()), PriceCents: PriceColumn(it.Price(), it.PriceOnRequest()),
 		PriceOnRequest: it.PriceOnRequest(), Currency: it.Price().Currency(),
 		ReadyDays: it.ReadyDays(), Published: it.Published(), Version: it.Version(), AsksDeposit: it.AsksDeposit(),
 	}
+	m.PackageWeightG, m.PackageHeightCm, m.PackageWidthCm, m.PackageLengthCm = packageColumns(pkg, hasPkg)
 	if !it.CategoryID().IsZero() {
 		c := it.CategoryID().String()
 		m.CategoryID = &c
@@ -367,6 +424,9 @@ func (m Item) record() (catalog.ItemRecord, error) {
 		Sourcing:  catalog.SourcingRecord{Mode: catalog.SourcingMode(m.SourcingMode)},
 		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version, AsksDeposit: m.AsksDeposit,
 	}
+	if rec.Package, err = storedPackage(m.PackageWeightG, m.PackageHeightCm, m.PackageWidthCm, m.PackageLengthCm); err != nil {
+		return catalog.ItemRecord{}, fmt.Errorf("item %s: %w", m.ID, err)
+	}
 	if m.CategoryID != nil {
 		if rec.Category, err = parseID[shared.CategoryID](*m.CategoryID); err != nil {
 			return catalog.ItemRecord{}, err
@@ -449,6 +509,12 @@ type Kit struct {
 	Published        bool       `gorm:"column:published"`
 	ArchivedAt       *time.Time `gorm:"column:archived_at"`
 	Version          int        `gorm:"column:version"`
+	// The kit's own package (ADR 0038): all four set or all null
+	// (kits_package_whole).
+	PackageWeightG  *int `gorm:"column:package_weight_g"`
+	PackageHeightCm *int `gorm:"column:package_height_cm"`
+	PackageWidthCm  *int `gorm:"column:package_width_cm"`
+	PackageLengthCm *int `gorm:"column:package_length_cm"`
 }
 
 // TableName returns kits.
@@ -504,12 +570,14 @@ type KitRows struct {
 // (see ItemFromDomain).
 func KitFromDomain(k *catalog.Kit) KitRows {
 	tenant := k.TenantID().String()
+	pkg, hasPkg := k.Package()
 	m := Kit{
 		TenantID: tenant, ID: k.ID().String(), Name: k.Name(), Description: k.Description(),
 		PriceCents: PriceColumn(k.Price(), k.PriceOnRequest()), PriceOnRequest: k.PriceOnRequest(),
 		Currency: k.Price().Currency(), SwapDiscount: string(k.SwapMode()),
 		Published: k.Published(), Version: k.Version(),
 	}
+	m.PackageWeightG, m.PackageHeightCm, m.PackageWidthCm, m.PackageLengthCm = packageColumns(pkg, hasPkg)
 	if d, ok := k.AssemblyDays(); ok {
 		m.AssemblyDays = &d
 	}
@@ -552,6 +620,9 @@ func (r KitRows) ToDomain() (*catalog.Kit, error) {
 		Tenant: tenant, ID: id, Name: m.Name, Description: m.Description, Price: price, PriceOnRequest: m.PriceOnRequest,
 		SwapMode: catalog.SwapMode(m.SwapDiscount), AssemblyDays: m.AssemblyDays, SafetyMarginDays: m.SafetyMarginDays,
 		Published: m.Published, Archived: m.ArchivedAt != nil, Version: m.Version,
+	}
+	if rec.Package, err = storedPackage(m.PackageWeightG, m.PackageHeightCm, m.PackageWidthCm, m.PackageLengthCm); err != nil {
+		return nil, fmt.Errorf("kit %s: %w", m.ID, err)
 	}
 	// RestoreKit checks every item it names is in the lookup, which the
 	// foreign keys of kit_items guarantee, so the lookup holds ids only.

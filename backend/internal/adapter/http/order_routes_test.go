@@ -28,6 +28,10 @@ var orderAdminPaths = []struct{ method, path string }{
 	{"GET", "/api/v1/admin/customers/" + sampleID},
 	{"PUT", "/api/v1/admin/customers/" + sampleID},
 	{"POST", "/api/v1/admin/orders/quote"},
+	{"POST", "/api/v1/admin/orders/shipping-quote"},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/shipments"},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/shipments/label"},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/shipments/" + sampleID + "/whatsapp"},
 	{"GET", "/api/v1/admin/orders"},
 	{"POST", "/api/v1/admin/orders"},
 	{"GET", "/api/v1/admin/orders/" + sampleID},
@@ -62,6 +66,14 @@ func newOrderBody(method, path string) string {
 		return strings.TrimSuffix(customer, "}") + `,"version":1}`
 	case strings.HasSuffix(path, "/orders/quote"):
 		return fmt.Sprintf(`{"lines":%s,"terms":%s}`, lines, terms)
+	case strings.HasSuffix(path, "/orders/shipping-quote"):
+		return fmt.Sprintf(`{"lines":%s,"cep":"69057000"}`, lines)
+	case strings.HasSuffix(path, "/shipments"):
+		return `{"tracking":{"carrier":"correios","trackingCode":"AA123456789BR"},"version":1}`
+	case strings.HasSuffix(path, "/shipments/label"):
+		return `{}`
+	case strings.HasSuffix(path, "/whatsapp"):
+		return `{}`
 	case strings.HasSuffix(path, "/orders") && method == "POST":
 		return fmt.Sprintf(`{"customerId":%q,"lines":%s,"terms":%s}`, sampleID, lines, terms)
 	case strings.HasSuffix(path, "/orders/"+sampleID) && method == "PUT":
@@ -134,6 +146,22 @@ func (u orderReached) RecordStockDefect(context.Context, apporder.ItemNoteInput)
 
 func (u orderReached) ChangeDeliveryDate(context.Context, apporder.DateInput) (apporder.MessagedView, error) {
 	return apporder.MessagedView{}, u.hit()
+}
+
+func (u orderReached) ShippingQuote(context.Context, apporder.ShippingQuoteInput) (apporder.ShippingQuoteView, error) {
+	return apporder.ShippingQuoteView{}, u.hit()
+}
+
+func (u orderReached) AddTrackingCode(context.Context, apporder.TrackingCodeInput) (apporder.TrackingCodeView, error) {
+	return apporder.TrackingCodeView{}, u.hit()
+}
+
+func (u orderReached) BuyLabel(context.Context, apporder.LabelInput) (apporder.LabelView, error) {
+	return apporder.LabelView{}, u.hit()
+}
+
+func (u orderReached) SendShipmentMessage(context.Context, shared.OrderID, shared.ShipmentID) (apporder.ShipmentLinkView, error) {
+	return apporder.ShipmentLinkView{}, u.hit()
 }
 
 func (u orderReached) SendTrackingLink(context.Context, shared.OrderID) (apporder.LinkView, error) {
@@ -246,6 +274,9 @@ func orderHandlers(t *testing.T, n *int) Handlers {
 		t.Fatal(err)
 	}
 	h.Portal = portalHandler(t, n)
+	if h.Shipping, err = handler.NewShipping(handler.ShippingDeps{UseCases: shippingReached{n: n}, Cookie: handler.NewOAuthCookie(false), Log: log}); err != nil {
+		t.Fatal(err)
+	}
 	return h
 }
 
@@ -255,7 +286,9 @@ func TestRouter_OrderRoutesAnswer405ToAnotherMethod(t *testing.T) {
 	t.Parallel()
 
 	for _, rt := range orderAdminPaths {
-		other := "DELETE"
+		// PATCH is no order route; DELETE is one of a shipment's, whose id may
+		// be the word "label".
+		other := "PATCH"
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			t.Parallel()
 
@@ -264,7 +297,7 @@ func TestRouter_OrderRoutesAnswer405ToAnotherMethod(t *testing.T) {
 			adminRouter(t, uc).ServeHTTP(rec, adminRequest(other, rt.path, "staff"))
 
 			if rec.Code != http.StatusMethodNotAllowed || uc.calls != 0 || !strings.Contains(rec.Header().Get("Allow"), rt.method) {
-				t.Errorf("DELETE answered %d (Allow %q) after %d use-case calls, want 405 allowing %s",
+				t.Errorf("PATCH answered %d (Allow %q) after %d use-case calls, want 405 allowing %s",
 					rec.Code, rec.Header().Get("Allow"), uc.calls, rt.method)
 			}
 		})

@@ -33,6 +33,9 @@ export const useKitStore = defineStore('kit', () => {
 
   const complete = computed(() => kit.value?.items.every((item) => missingOptions(item.itemId, item.options, picks.value).length === 0) ?? false)
 
+  /** missingNames are the required options with no choice yet, which "Calcular frete" waits for ("Escolha {opção} para calcular o frete."). */
+  const missingNames = computed(() => [...new Set(kit.value?.items.flatMap((item) => missingOptions(item.itemId, item.options, picks.value).map((option) => option.name)) ?? [])])
+
   /** price is the kit's price with what the client chose, from the server; undefined shows the kit's own price. */
   const price = computed(() => {
     const swap = swaps.value.length === 1 ? swaps.value[0] : undefined
@@ -67,18 +70,19 @@ export const useKitStore = defineStore('kit', () => {
     }
   }
 
-  function line(): LineRequest | null {
+  /** line is the kit as the client chose it, or null while a required option has no choice. */
+  const line = computed<LineRequest | null>(() => {
     if (kit.value === null || !complete.value) return null
     const next: LineRequest = { kitId: kit.value.id }
     if (swaps.value.length > 0) next.swaps = swaps.value
     if (picks.value.length > 0) next.options = picks.value
     return next
-  }
+  })
 
   /** requote asks the server for the price of the kit with the swaps and the options chosen so far. */
   async function requote(): Promise<void> {
     const mine = ++quoteRead
-    const body = line()
+    const body = line.value
     if (body === null || (swaps.value.length === 0 && picks.value.length === 0)) {
       quote.value = null
       return
@@ -125,5 +129,5 @@ export const useKitStore = defineStore('kit', () => {
     added.value = true
   }
 
-  return { status, kit, error, swaps, picks, quote, swapping, swappingItem, added, complete, price, load, swapTo, backToOriginal, choose, addToOrder }
+  return { status, kit, error, swaps, picks, quote, swapping, swappingItem, added, complete, missingNames, line, price, load, swapTo, backToOriginal, choose, addToOrder }
 })

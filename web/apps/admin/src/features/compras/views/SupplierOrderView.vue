@@ -5,7 +5,10 @@
  * and "Itens". The actions follow the pedido: "Informar prazo", "Marcar como
  * em trânsito", "Receber itens" (opens Receber itens narrowed to this pedido,
  * for `receiving:write`, while it has open lines), "Informar preço pago" (the
- * owner's) and "Desfazer envio" while nothing was received. Compras needs `purchase:write`; the API checks every
+ * owner's) and "Desfazer envio" while nothing was received. The supplier's
+ * "Código de rastreio" (ADR 0038) shows under the prazo with "Informar código"
+ * ("Alterar código" and "Remover código" once there is one) while it is open;
+ * it never fills "Previsto". Compras needs `purchase:write`; the API checks every
  * write again. Cost and paid price show only when the API sent them.
  */
 import { BaseButton, PageHeader, StatusBadge } from '@encomendo/ui'
@@ -13,8 +16,11 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
+import TrackingCode from '../../../components/TrackingCode.vue'
+import TrackingCodeDialog from '../../../components/TrackingCodeDialog.vue'
 import { usePermission } from '../../../composables/usePermission'
 import { formatCivilDate, formatDate } from '../../../format'
+import InTransitDialog from '../components/InTransitDialog.vue'
 import PaidPricesDialog from '../components/PaidPricesDialog.vue'
 import PromisedDateDialog from '../components/PromisedDateDialog.vue'
 import SupplierOrderLines from '../components/SupplierOrderLines.vue'
@@ -23,10 +29,10 @@ import { orderStateLabel, orderStateTone, receivedMessage } from '../labels'
 import { useComprasStore } from '../store'
 
 const store = useComprasStore()
-const { detail, detailLoading, detailError, busy, notice, error, dialogError, conflict, delayWarnings, timeZone, sendsCosts } = storeToRefs(store)
+const { detail, detailLoading, detailError, busy, notice, error, dialogError, trackingErrors, conflict, delayWarnings, timeZone, sendsCosts } = storeToRefs(store)
 const route = useRoute()
 const canReceive = usePermission('receiving:write')
-const dialog = ref<'date' | 'prices' | 'undo' | null>(null)
+const dialog = ref<'date' | 'prices' | 'undo' | 'transit' | 'code' | null>(null)
 
 const supplierOrderId = (): string => String(route.params.supplierOrderId ?? '')
 
@@ -46,7 +52,7 @@ const dateLines = computed(() => [...openLines.value, ...openRestock.value])
 /** pricedLines are the lines that are not cancelled, restock lines included; only the owner opens "Informar preço pago". */
 const pricedLines = computed(() => [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled'))
 
-function show(next: 'date' | 'prices' | 'undo'): void {
+function show(next: 'date' | 'prices' | 'undo' | 'transit' | 'code'): void {
   store.clearDialogError()
   dialog.value = next
 }
@@ -111,6 +117,31 @@ async function done(write: Promise<boolean>): Promise<void> {
           Prazo do fornecedor: {{ detail.promisedDate ? formatCivilDate(detail.promisedDate) : 'Sem prazo' }}
         </p>
         <div
+          v-if="detail.tracking"
+          class="tracking"
+        >
+          <TrackingCode :tracking="detail.tracking" />
+          <div
+            v-if="!undone && hasOpenLines"
+            class="code-actions"
+          >
+            <BaseButton
+              variant="quiet"
+              :disabled="busy"
+              @click="show('code')"
+            >
+              Alterar código
+            </BaseButton>
+            <BaseButton
+              variant="quiet"
+              :disabled="busy"
+              @click="done(store.saveTracking())"
+            >
+              Remover código
+            </BaseButton>
+          </div>
+        </div>
+        <div
           v-if="!undone"
           class="actions"
         >
@@ -122,9 +153,16 @@ async function done(write: Promise<boolean>): Promise<void> {
             Informar prazo
           </BaseButton>
           <BaseButton
+            v-if="hasOpenLines && !detail.tracking"
+            :disabled="busy"
+            @click="show('code')"
+          >
+            Informar código
+          </BaseButton>
+          <BaseButton
             v-if="canMarkInTransit"
             :disabled="busy"
-            @click="store.markOrderInTransit()"
+            @click="show('transit')"
           >
             Marcar como em trânsito
           </BaseButton>
@@ -211,6 +249,26 @@ async function done(write: Promise<boolean>): Promise<void> {
         />
       </section>
 
+      <InTransitDialog
+        v-if="dialog === 'transit'"
+        :number="detail.number"
+        :error="dialogError"
+        :field-errors="trackingErrors"
+        :busy="busy"
+        @confirm="(tracking) => done(store.markOrderInTransit(tracking))"
+        @close="close"
+      />
+      <TrackingCodeDialog
+        v-if="dialog === 'code'"
+        title="Código de rastreio do fornecedor"
+        :current="detail.tracking"
+        hint="O código é para acompanhar o pacote. O prazo continua sendo o que o fornecedor informou."
+        :error="dialogError"
+        :field-errors="trackingErrors"
+        :busy="busy"
+        @submit="(tracking) => done(store.saveTracking(tracking))"
+        @close="close"
+      />
       <PromisedDateDialog
         v-if="dialog === 'date'"
         :lines="dateLines"
@@ -286,6 +344,17 @@ h2 {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+.tracking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--enc-space-2) var(--enc-space-4);
+}
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--enc-space-2);
 }
 .warnings {
   display: flex;

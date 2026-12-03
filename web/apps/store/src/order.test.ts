@@ -282,13 +282,22 @@ describe('Seu pedido', () => {
     expect(say(wrapper)).toContain('Seu pedido está vazio.')
   })
 
-  it('shows the frete to agree on a delivery', async () => {
+  it('asks the CEP of a delivery and says the frete is to agree when the store has no option at all', async () => {
     saveCart([mirrorEntry], 'delivery')
-    serveStore(server, { quote: priceOf })
+    const seen = serveStore(server, { quote: priceOf })
     const { wrapper } = await openStore('/pedido')
+    await waitFor(() => expect(say(wrapper)).toContain('Total'))
+
+    // Until the options were asked, the page does not claim there is none.
+    expect(say(wrapper)).toContain('O frete não entra no sinal.')
+    expect(say(wrapper)).not.toContain('Frete a combinar com a loja')
+
+    await field(wrapper, 'CEP').setValue('69050-000')
+    await button(wrapper, 'Calcular').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
-    expect(say(wrapper)).toContain('O frete não entra no sinal.')
+    expect(say(wrapper)).toContain('A loja combina o frete com você pelo WhatsApp.')
+    expect(seen.shippings[0]?.body).toEqual({ lines: [{ itemId: ids.item, quantity: 1 }], cep: '69050000' })
   })
 
   it('offers to try again when the total cannot be updated', async () => {
@@ -459,7 +468,6 @@ describe('Finalizar', () => {
     expect(say(wrapper)).toContain('Informe a rua.')
     expect(say(wrapper)).toContain('Informe a cidade.')
     expect(say(wrapper)).toContain('Escolha a UF.')
-    expect(say(wrapper)).toContain('Frete a combinar com a loja')
     expect(seen).toHaveLength(0)
 
     await field(wrapper, 'CEP').setValue('69000-000')
@@ -467,10 +475,13 @@ describe('Finalizar', () => {
     await field(wrapper, 'Número').setValue('10')
     await field(wrapper, 'Cidade').setValue('Manaus')
     await wrapper.get('select').setValue('AM')
+    // The store has no frete option: the CEP asks, and the page says it is to agree.
+    await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(seen).toHaveLength(1))
 
     expect(asOrder(seen[0]?.body).handover).toBe('delivery')
+    expect(asOrder(seen[0]?.body).shippingOptionId).toBeUndefined()
     expect(asOrder(seen[0]?.body).address).toEqual({ cep: '69000000', street: 'Rua A', number: '10', complement: '', district: '', city: 'Manaus', state: 'AM' })
   })
 

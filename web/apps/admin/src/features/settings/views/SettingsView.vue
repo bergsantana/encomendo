@@ -2,7 +2,7 @@
 /**
  * SettingsView is Configurações, the owner's screen (`settings:write`): the
  * status list the store uses for new orders, the store defaults and, while
- * the server offers online payment, "Pagamento". It only composes the store's
+ * the server offers online payment, "Pagamento", and "Envio". It only composes the store's
  * state; the API checks the permission on every call.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
@@ -11,6 +11,7 @@ import { onMounted } from 'vue'
 
 import DefaultsForm from '../components/DefaultsForm.vue'
 import PaymentSection from '../payment/PaymentSection.vue'
+import ShippingSection from '../shipping/ShippingSection.vue'
 import WorkflowChoice from '../components/WorkflowChoice.vue'
 import { useSettingsStore } from '../store'
 
@@ -99,6 +100,7 @@ onMounted(() => store.open())
       />
 
       <PaymentSection />
+      <ShippingSection />
     </template>
   </section>
 </template>

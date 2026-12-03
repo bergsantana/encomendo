@@ -37,7 +37,8 @@ test.describe('Estoque against the real stack', () => {
     await menuLink(page, 'Configurações').click()
     await expect(page.getByRole('heading', { name: 'Configurações', exact: true })).toBeVisible()
     await page.getByLabel('Usar Estoque').check()
-    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
+    // Envio has its own Salvar on this screen, so this one is the form of "Prazos e sinal".
+    await page.locator('form').filter({ hasText: 'Prazos e sinal' }).getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Configurações salvas.' })).toBeVisible()
     await expect(menuLink(page, 'Estoque')).toBeVisible()
 

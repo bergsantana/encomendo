@@ -11,6 +11,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -145,7 +146,8 @@ type build struct {
 	rich      bool             // a kit with swaps, options, a backup supplier, delivery
 	lines     []order.LineSpec // when set, the order's lines, in place of the default
 	tracking  *shared.SecretHash
-	days      *[2]int // assembly days and safety margin, in place of 3 and 2
+	days      *[2]int          // assembly days and safety margin, in place of 3 and 2
+	choice    *shipping.Choice // the quoted frete option the order took (ADR 0038): a delivery
 }
 
 // buildOpt changes a build.
@@ -156,6 +158,10 @@ func withLead(days int) buildOpt                 { return func(b *build) { b.lea
 func fromStore() buildOpt                        { return func(b *build) { b.fromStore = true } }
 func rich() buildOpt                             { return func(b *build) { b.rich = true } }
 func withLines(l ...order.LineSpec) buildOpt     { return func(b *build) { b.lines = l } }
+
+// withChoice makes the order a delivery that took the quoted option c, its
+// frete the option's price.
+func withChoice(c shipping.Choice) buildOpt { return func(b *build) { b.choice = &c } }
 
 // withDays sets the order's assembly days and safety margin, as a kit's
 // own days do.
@@ -259,9 +265,15 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 	if b.rich {
 		lines = h.richLines(t, b.lead)
 		terms.Handover, terms.Freight, terms.Discount = order.HandoverDelivery, brl(t, 2500), brl(t, 1000)
-		terms.Address = &order.DeliveryAddress{
-			ID: shared.AddressID(h.NewID()), Label: "Casa", CEP: "69000000", Street: "Rua das Flores", Number: "10",
-			Complement: "Apto 2", District: "Centro", City: "Manaus", State: "AM",
+		terms.Address = h.address()
+	}
+	if b.choice != nil {
+		// Staff may adjust the frete away from the option's price, as rich()
+		// does; otherwise it is the price.
+		terms.Handover, terms.Shipping = order.HandoverDelivery, b.choice
+		if terms.Address == nil {
+			terms.Address = h.address()
+			terms.Freight = b.choice.Option.Price
 		}
 	}
 	spec := order.NewSpec{
@@ -276,6 +288,14 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 		t.Fatalf("build order: %v", err)
 	}
 	return o
+}
+
+// address is a delivery address whose state matches its CEP.
+func (h Harness) address() *order.DeliveryAddress {
+	return &order.DeliveryAddress{
+		ID: shared.AddressID(h.NewID()), Label: "Casa", CEP: "69000000", Street: "Rua das Flores", Number: "10",
+		Complement: "Apto 2", District: "Centro", City: "Manaus", State: "AM",
+	}
 }
 
 // asStoreOrder turns spec into a store page order's, as the store page

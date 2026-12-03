@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"gorm.io/gorm"
 
@@ -67,17 +68,18 @@ func (*Items) Update(ctx context.Context, it *catalog.Item) error {
 		return err
 	}
 	m := rows.Item
+	set := map[string]any{
+		"name": m.Name, "description": m.Description, "category_id": m.CategoryID,
+		"sourcing_mode": m.SourcingMode, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
+		"production_days": m.ProductionDays,
+		"ready_days":      m.ReadyDays, "published": m.Published, "asks_deposit": m.AsksDeposit,
+		// An item that stays archived keeps the date it was archived.
+		"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", it.Archived()),
+		"version":     it.Version() + 1, "updated_at": gorm.Expr("now()"),
+	}
+	maps.Copy(set, m.Package())
 	res := db.Model(&models.Item{}).
-		Where("tenant_id = ? AND id = ? AND version = ?", m.TenantID, m.ID, it.Version()).
-		Updates(map[string]any{
-			"name": m.Name, "description": m.Description, "category_id": m.CategoryID,
-			"sourcing_mode": m.SourcingMode, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
-			"production_days": m.ProductionDays,
-			"ready_days":      m.ReadyDays, "published": m.Published, "asks_deposit": m.AsksDeposit,
-			// An item that stays archived keeps the date it was archived.
-			"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", it.Archived()),
-			"version":     it.Version() + 1, "updated_at": gorm.Expr("now()"),
-		})
+		Where("tenant_id = ? AND id = ? AND version = ?", m.TenantID, m.ID, it.Version()).Updates(set)
 	if res.Error != nil {
 		return wrap("update item", res.Error)
 	}
@@ -252,6 +254,12 @@ type factsRow struct {
 	MainCurrency   *string
 	OwnCents       *int64
 	OwnCurrency    *string
+	// The item's "Peso e medidas" (ADR 0038): the four columns, all null
+	// or all set.
+	PackageWeightG  *int
+	PackageHeightCm *int
+	PackageWidthCm  *int
+	PackageLengthCm *int
 }
 
 // ByIDs returns the facts of the items that exist, archived ones included.
@@ -269,6 +277,7 @@ func (*Items) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.It
 	err = db.Table("items AS i").
 		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
 			i.archived_at IS NOT NULL AS archived, i.sourcing_mode, i.asks_deposit,
+			i.package_weight_g, i.package_height_cm, i.package_width_cm, i.package_length_cm,
 			m.cost_cents AS main_cents, m.currency AS main_currency,
 			c.cost_cents AS own_cents, c.currency AS own_currency`).
 		Joins("LEFT JOIN supplier_items m ON m.tenant_id = i.tenant_id AND m.item_id = i.id AND m.role = 'main'").
@@ -295,7 +304,8 @@ func (*Items) PublicFacts(ctx context.Context, tenant shared.TenantID, ids []sha
 	var rows []factsRow
 	err = db.Table("items AS i").
 		Select(`i.id::text AS id, i.name, i.published, i.price_cents, i.price_on_request, i.currency, i.ready_days,
-			i.archived_at IS NOT NULL AS archived, i.sourcing_mode, i.asks_deposit`).
+			i.archived_at IS NOT NULL AS archived, i.sourcing_mode, i.asks_deposit,
+			i.package_weight_g, i.package_height_cm, i.package_width_cm, i.package_length_cm`).
 		Where("i.tenant_id = ? AND i.id IN ?", tenant.String(), idStrings(ids)).Scan(&rows).Error
 	if err != nil {
 		return nil, wrap("read public item facts", err)
@@ -374,8 +384,13 @@ func (r factsRow) toFacts() (appcatalog.ItemFacts, error) {
 	if r.SourcingMode == string(catalog.ModeInHouse) {
 		cents, currency = r.OwnCents, r.OwnCurrency
 	}
+	pkg, err := models.StoredPackage(r.PackageWeightG, r.PackageHeightCm, r.PackageWidthCm, r.PackageLengthCm)
+	if err != nil {
+		return appcatalog.ItemFacts{}, fmt.Errorf("stored package of item %s: %w", r.ID, err)
+	}
 	facts := catalog.ItemFacts{
 		Price: price, PriceOnRequest: r.PriceOnRequest, ReadyDays: r.ReadyDays, Archived: r.Archived, AsksDeposit: r.AsksDeposit,
+		Package: pkg,
 	}
 	if cents != nil && currency != nil {
 		cost, err := shared.NewMoney(*cents, *currency)

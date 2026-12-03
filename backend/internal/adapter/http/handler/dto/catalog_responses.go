@@ -176,6 +176,8 @@ func categoryOf(id shared.CategoryID) *shared.CategoryID {
 // Item is the Item schema. ProductionCost, Cost and Margin are the owner's;
 // ProductionCost is also only for in_house items.
 type Item struct {
+	// Package is "Peso e medidas" (ADR 0038), left out for none.
+	Package           *Package                  `json:"package,omitempty"`
 	ID                shared.ItemID             `json:"id"`
 	Name              string                    `json:"name"`
 	Description       string                    `json:"description"`
@@ -207,6 +209,7 @@ func NewItem(v appcatalog.ItemView) Item {
 		ReadyDays: v.ReadyDays, MainSupplier: newSupplierItem(v.MainSupplier, nil), BackupSupplier: newSupplierItem(v.BackupSupplier, nil),
 		AttributeValueIDs: nonNil(v.AttributeValueIDs), Options: newOptions(v.Options), Photos: newPhotos(v.Photos),
 		Published: v.Published, Archived: v.Archived, Version: v.Version, AsksDeposit: v.AsksDeposit,
+		Package: newPackage(v.Package),
 	}
 	if v.ProductionDays > 0 {
 		days := v.ProductionDays
@@ -312,6 +315,8 @@ type KitItem struct {
 
 // Kit is the Kit schema; Cost and Margin are the owner's.
 type Kit struct {
+	// Package is the kit's own box (ADR 0038), left out to ship it as its items.
+	Package           *Package                  `json:"package,omitempty"`
 	ID                shared.KitID              `json:"id"`
 	Name              string                    `json:"name"`
 	Description       string                    `json:"description"`
@@ -344,6 +349,7 @@ func NewKit(v appcatalog.KitView) Kit {
 		Days:  KitDays{SlowestItem: v.Days.SlowestItem, Assembly: v.Days.Assembly, SafetyMargin: v.Days.SafetyMargin, Total: v.Days.Total},
 		Items: make([]KitItem, 0, len(v.Items)), AttributeValueIDs: nonNil(v.AttributeValueIDs), Photos: newPhotos(v.Photos),
 		Published: v.Published, Archived: v.Archived, Version: v.Version, AsksDeposit: v.AsksDeposit,
+		Package: newPackage(v.Package),
 	}
 	for _, it := range v.Items {
 		out.Items = append(out.Items, KitItem{

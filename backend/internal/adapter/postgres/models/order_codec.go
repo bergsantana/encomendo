@@ -9,6 +9,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -357,6 +358,12 @@ type historyDetailJSON struct {
 	// own, as every other field of an entry).
 	Online       bool `json:"online,omitempty"`
 	Installments int  `json:"installments,omitempty"`
+	// Carrier, CarrierName and TrackingCode are a "tracking_code" or
+	// "carrier_posted" entry's, and a hand-over by the carrier's (0030, ADR
+	// 0038). The code is a client's own tracking info, never a secret.
+	Carrier      string `json:"carrier,omitempty"`
+	CarrierName  string `json:"carrierName,omitempty"`
+	TrackingCode string `json:"trackingCode,omitempty"`
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -367,6 +374,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		OldDate: e.OldDate.String(), NewDate: e.NewDate.String(), Reason: e.Reason,
 		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
 		Origin: string(e.Origin), Online: e.Online, Installments: e.Installments,
+		Carrier: string(e.Carrier), CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -398,6 +406,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Reason, e.CustomerApproved, e.Ref = j.Reason, j.CustomerApproved, j.Ref
 	e.Stage, e.Alert, e.Origin = j.Stage, schedule.Alert(j.Alert), order.Origin(j.Origin)
 	e.Online, e.Installments = j.Online, j.Installments
+	e.Carrier, e.CarrierName, e.TrackingCode = shipping.Carrier(j.Carrier), j.CarrierName, j.TrackingCode
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err

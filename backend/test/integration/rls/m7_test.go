@@ -35,6 +35,8 @@ var storeAllowList = map[string]string{
 	"orders": "i", "order_lines": "i", "order_items": "i", "order_status_history": "i",
 	"outbox_events": "i", "audit_log": "i",
 	"order_counters": "riu", "idempotency_keys": "rid",
+	// 0030: the store page quotes the frete from the Tabela de frete.
+	"shipping_rules": "r",
 }
 
 // globalReadTables have no RLS: every scope reads them and none writes them
@@ -82,7 +84,9 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 		}
 	}
 	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
-		"idempotency_keys.store_own_keys ALL", "outbox_events.store_own_events INSERT")
+		"idempotency_keys.store_own_keys ALL", "outbox_events.store_own_events INSERT",
+		"shipment_events.system_delete_pending_only DELETE", "shipment_events.system_insert_only INSERT",
+		"shipment_events.system_update_only UPDATE")
 	sort.Strings(want)
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
 		WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE'`)
@@ -346,12 +350,14 @@ func TestStoreFnRole(t *testing.T) {
 		WHERE c.relowner = 'encomendo_store_fn'::regrole`)
 	want := []string{
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
+		"client_order_shipments v security_barrier=true",
 		"client_orders v security_barrier=true", "client_unlink_own_orders true", "order_amount_open false",
 		"staff_unlink_client true", "store_account_is true", "store_add_charge_attempt true", "store_attempt_is true",
 		"store_claim_order true",
 		"store_customer true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true",
 		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
+		"store_shipping_choice_ok true", "store_shipping_source true",
 		"store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
@@ -384,7 +390,7 @@ func TestSplitPolicies(t *testing.T) {
 	db := env.Seeder(t).DB()
 	got := tableNames(t, db, `SELECT tablename || '.' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',')
 		FROM pg_policies WHERE schemaname = 'public' AND permissive = 'PERMISSIVE'
-		  AND (tablename IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts')
+		  AND (tablename IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts', 'shipping_rules')
 		    OR roles = '{encomendo_store_fn}')`)
 	want := []string{
 		"charge_attempts.store_fn_insert INSERT encomendo_store_fn", "charge_attempts.store_fn_read SELECT encomendo_store_fn",
@@ -411,6 +417,11 @@ func TestSplitPolicies(t *testing.T) {
 		"payments.staff_update UPDATE public", "payments.store_fn_read SELECT encomendo_store_fn",
 		"payments.system_insert INSERT public", "payments.system_update UPDATE public",
 		"payments.tenant_read SELECT public",
+		"shipment_events.store_fn_read SELECT encomendo_store_fn", "shipments.store_fn_read SELECT encomendo_store_fn",
+		"shipping_connections.store_fn_read SELECT encomendo_store_fn",
+		"shipping_rules.staff_delete DELETE public", "shipping_rules.staff_insert INSERT public",
+		"shipping_rules.store_fn_read SELECT encomendo_store_fn", "shipping_rules.tenant_read SELECT public",
+		"shipping_settings.store_fn_read SELECT encomendo_store_fn",
 		"stock_items.store_fn_read SELECT encomendo_store_fn", "stock_movements.store_fn_read SELECT encomendo_store_fn",
 		"stock_reservations.store_fn_read SELECT encomendo_store_fn",
 		"storefronts.staff_insert INSERT public", "storefronts.staff_update UPDATE public",

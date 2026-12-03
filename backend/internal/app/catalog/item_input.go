@@ -3,6 +3,7 @@ package catalog
 import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
 // itemDomainInput turns the client's item into the domain's input, in the
@@ -21,13 +22,27 @@ func (s *Service) itemDomainInput(in ItemInput, currency string, current []catal
 	if err != nil {
 		return catalog.ItemInput{}, err
 	}
+	pkg, err := parsePackage(in.Package)
+	if err != nil {
+		return catalog.ItemInput{}, err
+	}
 	return catalog.ItemInput{
 		ItemDetails: catalog.ItemDetails{
 			Name: in.Name, Description: in.Description, Category: in.CategoryID, Price: price,
-			PriceOnRequest: in.PriceOnRequest, AttributeValues: in.AttributeValueIDs, Options: options,
+			PriceOnRequest: in.PriceOnRequest, AttributeValues: in.AttributeValueIDs, Options: options, Package: pkg,
 		},
 		Sourcing: sourcing,
 	}, nil
+}
+
+// parsePackage checks the four fields of "Peso e medidas", with the field
+// errors named "package.<field>". A missing input or one with no field is no
+// package.
+func parsePackage(in *shipping.PackageInput) (*shipping.Package, error) {
+	if in == nil {
+		return nil, nil
+	}
+	return shipping.ParsePackage(*in, "package")
 }
 
 func sourcingInput(in ItemInput, currency string) (catalog.SourcingInput, error) {

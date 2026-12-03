@@ -131,6 +131,10 @@ func (s *Service) applyChange(ctx context.Context, o *order.Order, in ChangeInpu
 	if err != nil {
 		return order.ChangeResult{}, err
 	}
+	terms, err = s.resolveShipping(ctx, w, lines, in.Terms, terms, o.Terms().Address)
+	if err != nil {
+		return order.ChangeResult{}, err
+	}
 	return o.Change(order.ChangeSpec{
 		Lines: lines, Terms: terms, CustomerApproved: in.CustomerApproved, By: w.by, Now: w.now, Today: w.today,
 	})

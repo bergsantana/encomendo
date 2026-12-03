@@ -673,3 +673,40 @@ func (id ChargeAttemptID) MarshalText() ([]byte, error) { return marshalTyped(id
 
 // UnmarshalText works as ID.UnmarshalText.
 func (id *ChargeAttemptID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ShippingRuleID identifies one rule of a store's Tabela de frete (ADR 0038).
+type ShippingRuleID ID
+
+// ParseShippingRuleID parses a shipping rule id; see ParseID for the errors.
+func ParseShippingRuleID(s string) (ShippingRuleID, error) { return parseTyped[ShippingRuleID](s) }
+
+// String returns the canonical form.
+func (id ShippingRuleID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ShippingRuleID) IsZero() bool { return id == ShippingRuleID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ShippingRuleID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ShippingRuleID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }
+
+// ShipmentID identifies one package of an order on its way: a typed tracking
+// code or a Melhor Envio label (ADR 0038).
+type ShipmentID ID
+
+// ParseShipmentID parses a shipment id; see ParseID for the errors.
+func ParseShipmentID(s string) (ShipmentID, error) { return parseTyped[ShipmentID](s) }
+
+// String returns the canonical form.
+func (id ShipmentID) String() string { return ID(id).String() }
+
+// IsZero reports whether the id is unset.
+func (id ShipmentID) IsZero() bool { return id == ShipmentID{} }
+
+// MarshalText works as ID.MarshalText.
+func (id ShipmentID) MarshalText() ([]byte, error) { return marshalTyped(id) }
+
+// UnmarshalText works as ID.UnmarshalText.
+func (id *ShipmentID) UnmarshalText(b []byte) error { return unmarshalTyped(id, b) }

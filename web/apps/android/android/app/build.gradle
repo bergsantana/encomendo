@@ -127,6 +127,8 @@ def checkReleaseShellConfig = tasks.register('checkReleaseShellConfig') {
         if (config.server?.url != releaseUrl) {
             throw new GradleException("A release build must open ${releaseUrl}, not ${config.server?.url}. ${fix}")
         }
+        // Capacitor makes every allowNavigation host an allowed origin of its native bridge, so even
+        // Melhor Envio stays out of it (LockedWebViewClient keeps its connection pages in the WebView, A21).
         if (config.server?.allowNavigation != []) {
             throw new GradleException("A release build must let no other host navigate in the app (server.allowNavigation: []). ${fix}")
         }

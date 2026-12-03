@@ -10,7 +10,7 @@
  * ADR 0039) there is no key and the block says to pay on the link the store
  * sent: that page has the Pix and the card.
  */
-import type { Pix } from '@encomendo/api'
+import type { Pix, StoreShippingChoice } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed, useId } from 'vue'
 
@@ -19,6 +19,9 @@ import { formatMoney, type MoneyValue, safeWhatsappUrl } from '../format'
 const props = defineProps<{
   /** totals are shown on the tracking page; the confirmation shows only the sinal. */
   totals?: { total: MoneyValue; paid: MoneyValue; balanceDue: MoneyValue }
+  /** freight and shipping are the frete the order took and its option's name: "Frete R$ 25,00 (Correios SEDEX)". Both come from the API; the total already includes it. */
+  freight?: MoneyValue
+  shipping?: StoreShippingChoice
   /** deposit is the sinal still due; null or zero hides the "Pague o sinal" block. */
   deposit?: MoneyValue | null
   pix?: Pix
@@ -81,6 +84,13 @@ const titleId = useId()
         </dd>
       </div>
     </dl>
+
+    <p
+      v-if="totals && freight && shipping"
+      class="payment__freight"
+    >
+      Frete <span class="enc-number">{{ formatMoney(freight) }}</span> ({{ shipping.name }})
+    </p>
 
     <div
       v-if="due && deposit"

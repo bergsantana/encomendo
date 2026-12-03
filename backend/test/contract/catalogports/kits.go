@@ -83,6 +83,7 @@ func RunKitsContract(t *testing.T, newHarness func(t *testing.T) Harness) {
 	t.Run("an archived kit cannot be inserted", func(t *testing.T) { kitArchivedInsert(t, newHarness(t)) })
 	t.Run("kit values are in field order and alternatives are a set", func(t *testing.T) { kitOrder(t, newHarness(t)) })
 	t.Run("\"Preço sob consulta\" reads back with no price", func(t *testing.T) { kitOnRequest(t, newHarness(t)) })
+	t.Run("\"Peso e medidas\" of a kit reads back, changes and clears", func(t *testing.T) { kitPackage(t, newHarness(t)) })
 }
 
 func kitArchivedInsert(t *testing.T, h Harness) {
@@ -149,6 +150,11 @@ func sameKit(got, want *catalog.Kit, version int) string {
 		return "published or archived"
 	case !slices.Equal(got.AttributeValueIDs(), want.AttributeValueIDs()):
 		return "values"
+	}
+	gp, gpok := got.Package()
+	wp, wpok := want.Package()
+	if gpok != wpok || gp != wp {
+		return "package"
 	}
 	gi, wi := got.Items(), want.Items()
 	if len(gi) != len(wi) {

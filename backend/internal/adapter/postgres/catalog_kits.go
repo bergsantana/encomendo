@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"gorm.io/gorm"
 
@@ -48,16 +49,17 @@ func (*Kits) Update(ctx context.Context, k *catalog.Kit) error {
 	}
 	rows := models.KitFromDomain(k)
 	m := rows.Kit
+	set := map[string]any{
+		"name": m.Name, "description": m.Description, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
+		"swap_discount": m.SwapDiscount, "assembly_days": m.AssemblyDays, "safety_margin_days": m.SafetyMarginDays,
+		"published": m.Published,
+		// A kit that stays archived keeps the date it was archived.
+		"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", k.Archived()),
+		"version":     k.Version() + 1, "updated_at": gorm.Expr("now()"),
+	}
+	maps.Copy(set, m.Package())
 	res := db.Model(&models.Kit{}).
-		Where("tenant_id = ? AND id = ? AND version = ?", m.TenantID, m.ID, k.Version()).
-		Updates(map[string]any{
-			"name": m.Name, "description": m.Description, "price_cents": m.PriceCents, "price_on_request": m.PriceOnRequest,
-			"swap_discount": m.SwapDiscount, "assembly_days": m.AssemblyDays, "safety_margin_days": m.SafetyMarginDays,
-			"published": m.Published,
-			// A kit that stays archived keeps the date it was archived.
-			"archived_at": gorm.Expr("CASE WHEN ? THEN COALESCE(archived_at, now()) END", k.Archived()),
-			"version":     k.Version() + 1, "updated_at": gorm.Expr("now()"),
-		})
+		Where("tenant_id = ? AND id = ? AND version = ?", m.TenantID, m.ID, k.Version()).Updates(set)
 	if res.Error != nil {
 		return wrap("update kit", res.Error)
 	}

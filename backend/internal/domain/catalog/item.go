@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/supplier"
 )
 
@@ -13,7 +14,9 @@ import (
 // sourced. Category is the zero CategoryID for "Sem categoria". Price is in
 // the store's currency, which the caller reads from the store's settings;
 // it is the zero amount of that currency when PriceOnRequest is set
-// ("Preço sob consulta", ADR 0037).
+// ("Preço sob consulta", ADR 0037). Package is "Peso e medidas", checked by
+// the caller with shipping.ParsePackage; nil means the item has none and
+// cannot be quoted by Melhor Envio (ADR 0038).
 type ItemDetails struct {
 	Name            string
 	Description     string
@@ -22,6 +25,7 @@ type ItemDetails struct {
 	PriceOnRequest  bool
 	AttributeValues []shared.AttributeValueID
 	Options         []OptionInput
+	Package         *shipping.Package
 }
 
 // ItemInput is everything the contract's ItemInput replaces at once: the
@@ -40,6 +44,7 @@ type details struct {
 	onRequest   bool
 	attributes  []shared.AttributeValueID
 	options     []CustomizationOption
+	pkg         *shipping.Package
 }
 
 // Item is one thing the store sells: what it is, what it costs the client,
@@ -122,7 +127,7 @@ func buildDetails(d ItemDetails) (details, error) {
 	}
 	return details{
 		name: name, description: description, category: d.Category, price: d.Price, onRequest: d.PriceOnRequest,
-		attributes: cloneSlice(d.AttributeValues), options: options,
+		attributes: cloneSlice(d.AttributeValues), options: options, pkg: clonePackage(d.Package),
 	}, nil
 }
 
@@ -170,6 +175,8 @@ type ItemRecord struct {
 	Published      bool
 	Archived       bool
 	Version        int
+	// Package is "Peso e medidas"; nil when the item has none (ADR 0038).
+	Package *shipping.Package
 	// AsksDeposit is "Pede sinal"; the column defaults to true, so items
 	// stored before ADR 0039 ask.
 	AsksDeposit bool
@@ -221,7 +228,7 @@ func recordInput(r ItemRecord) (ItemInput, error) {
 	in := ItemInput{
 		ItemDetails: ItemDetails{
 			Name: r.Name, Description: r.Description, Category: r.Category, Price: r.Price,
-			PriceOnRequest: r.PriceOnRequest, AttributeValues: r.Attributes, Options: r.Options,
+			PriceOnRequest: r.PriceOnRequest, AttributeValues: r.Attributes, Options: r.Options, Package: r.Package,
 		},
 		Sourcing: SourcingInput{Mode: s.Mode, ProductionDays: s.ProductionDays, ProductionCost: fromStored(s.ProductionCost)},
 	}
@@ -399,6 +406,26 @@ func MarginOf(price, cost shared.Money) (Margin, bool) {
 	return Margin{Cents: cents, BasisPoints: cents * 10000 / price.Cents()}, true
 }
 
+// Package returns the item's "Peso e medidas" and whether it has one. An item
+// without a package cannot be quoted by Melhor Envio, but is still sold
+// (ADR 0038). It never changes a price, a sinal or a kit swap.
+func (i *Item) Package() (shipping.Package, bool) {
+	if i.pkg == nil {
+		return shipping.Package{}, false
+	}
+	return *i.pkg, true
+}
+
+// clonePackage returns a copy of p; nil for nil and for the zero Package,
+// which is "no package".
+func clonePackage(p *shipping.Package) *shipping.Package {
+	if p == nil || p.IsZero() {
+		return nil
+	}
+	c := *p
+	return &c
+}
+
 // AsksDeposit reports "Pede sinal" (ADR 0039 section 9): whether an order
 // holding the item asks for a sinal while the store's "Pedir sinal" is on.
 // A kit asks when any of its items does (Kit.AsksDeposit).
@@ -413,7 +440,7 @@ func (i *Item) SetAsksDeposit(asks bool) { i.asksDeposit = asks }
 func (i *Item) Facts() ItemFacts {
 	return ItemFacts{
 		Price: i.price, PriceOnRequest: i.onRequest, ReadyDays: i.ReadyDays(), Archived: i.archived, Cost: i.Cost(),
-		AsksDeposit: i.asksDeposit,
+		AsksDeposit: i.asksDeposit, Package: clonePackage(i.pkg),
 	}
 }
 

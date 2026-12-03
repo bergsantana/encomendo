@@ -23,8 +23,12 @@ import {
   type Order,
   type Quote,
   quoteOrder,
+  quoteOrderShipping,
   sendTrackingLink,
+  type ShippingQuote,
   type TenantSettings,
+  type TermsInput,
+  type UF,
 } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
@@ -36,6 +40,7 @@ import { useSessionStore } from '../../stores/session'
 import { customerChecks, emptyDraft } from '../clientes/customerForm'
 import { searchTerm } from '../clientes/store'
 import { useWordsStore } from '../../words'
+import { centsToText, parseCents } from '../../format'
 import { whatsappDigits } from '../../phone'
 import { openWhatsapp } from '../../openLink'
 import {
@@ -43,6 +48,7 @@ import {
   effectiveItems,
   emptyOrderDraft,
   type LineDraft,
+  newAddressChoice,
   optionKey,
   type OrderDraft,
   termsChecks,
@@ -51,10 +57,15 @@ import {
   toTerms,
   wholeQuantity,
 } from './orderForm'
+import { optionName, shippingProblems } from '../../shippingLabels'
+import { pickOf, quoteFingerprint, type ShippingPick, withShipping } from './shippingQuote'
 
 const quoteDelayMs = 300
 const searchSize = 20
 const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'
+const quoteChangedMessage = 'O frete mudou. Confira o novo valor e salve de novo.'
+const optionGoneMessage = 'Esta opção de frete não está mais disponível. Escolha outra.'
+const needsAddressMessage = 'Escolha o endereço de entrega para calcular o frete.'
 
 /** termsFieldOf maps the field of an API error to the form field it is about, or null for one the form has no place for. */
 function termsFieldOf(apiField: string): string | null {
@@ -119,6 +130,18 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   const quoteError = ref<string | null>(null)
   const quoteIssues = ref<Record<string, string>>({})
 
+  /** shippingQuote is the last "Calcular frete" answer: the options, cheapest first, and why Melhor Envio gave none. */
+  const shippingQuote = shallowRef<ShippingQuote | null>(null)
+  const shippingCalculating = ref(false)
+  const shippingError = ref<string | null>(null)
+  /** pick is the option the form took; the order's own earlier choice is `order.shipping`, until someone picks again. */
+  const pick = shallowRef<ShippingPick | null>(null)
+  /** shippingAnchor is what the chosen frete was quoted for (`quoteFingerprint`); null for a choice the order came with already stale. */
+  const shippingAnchor = ref<string | null>(null)
+  /** quotedFor is what the last "Calcular frete" was asked for, so choosing from it anchors the frete to those lines and that CEP. */
+  let quotedFor = ''
+  let shippingRead = 0
+
   const form = useForm()
   const conflict = ref(false)
   const created = shallowRef<CreatedOrder | null>(null)
@@ -147,6 +170,52 @@ export const useOrderFormStore = defineStore('orderForm', () => {
 
   /** needsApproval is true while the order being changed was paid: the seller confirms the customer agreed. */
   const needsApproval = computed(() => order.value?.editable === 'approval')
+
+  // ---- Frete (ADR 0038) ----
+
+  /** deliveryAddress is the CEP and UF of where the order goes, or null for a pickup or while no address is chosen. */
+  const deliveryAddress = computed<{ cep: string; state: UF | '' } | null>(() => {
+    if (draft.terms.handover !== 'delivery') return null
+    if (draft.terms.addressId === newAddressChoice) {
+      const typed = draft.terms.newAddress
+      return typed.cep.replace(/\D/g, '').length === 8 ? { cep: typed.cep, state: typed.state } : null
+    }
+    const chosen = customer.value?.addresses.find((address) => address.id === draft.terms.addressId)
+    return chosen === undefined ? null : { cep: chosen.cep, state: chosen.state }
+  })
+
+  function currentFingerprint(): string {
+    return quoteFingerprint(draft.lines.map(toLineRequest), deliveryAddress.value?.cep ?? '')
+  }
+
+  /** hasShippingChoice is true when a frete option is in play: one picked now, or the order's own, on a delivery. */
+  const hasShippingChoice = computed(() => draft.terms.handover === 'delivery' && (pick.value !== null || order.value?.shipping != null))
+
+  /** shippingStale is "Os itens mudaram. Recalcular frete?": the lines or the address changed since the frete was quoted. The frete stays until someone recalculates. */
+  const shippingStale = computed(() => hasShippingChoice.value && (shippingAnchor.value === null || shippingAnchor.value !== currentFingerprint()))
+
+  /** shippingName is the option the frete came from: "Correios SEDEX" or the store's rule name. */
+  const shippingName = computed(() => {
+    if (!hasShippingChoice.value) return null
+    if (pick.value !== null) return pick.value.name
+    return order.value?.shipping == null ? null : optionName(order.value.shipping)
+  })
+
+  /** freightAdjustedFrom is the quoted price when staff typed another frete ("Frete ajustado: a cotação era R$ {valor}."), or null while Frete is the option's. */
+  const freightAdjustedFrom = computed(() => {
+    if (!hasShippingChoice.value) return null
+    const quoted = pick.value?.priceCents ?? order.value?.shipping?.price.cents
+    if (quoted === undefined) return null
+    return (parseCents(draft.terms.freight) ?? 0) === quoted ? null : quoted
+  })
+
+  /** termsWithShipping adds the chosen frete option to the terms of a save; a pickup carries none and drops the order's own. */
+  function termsWithShipping(terms: TermsInput, forQuote: boolean): TermsInput {
+    const delivery = draft.terms.handover === 'delivery'
+    // The price of the order's Resumo follows the typed frete while the option is stale: asking the server for an option quoted for other lines would only be refused.
+    const chosen = delivery && !(forQuote && shippingStale.value) ? pick.value : null
+    return withShipping(terms, chosen, !delivery && order.value?.shipping != null)
+  }
 
   // ---- Quote ----
 
@@ -194,7 +263,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     if (termsChecks(draft.terms, access.value).some(([, value, , isValid = (text: string) => text !== '']) => !isValid(value))) return null
     return {
       lines: draft.lines.map(toLineRequest),
-      terms: toTerms(draft.terms, access.value),
+      terms: termsWithShipping(toTerms(draft.terms, access.value), true),
       ...(order.value === null ? {} : { orderId: order.value.id }),
     }
   })
@@ -216,7 +285,8 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       if (mine !== latest) return
       quote.value = null
       quoteIssues.value = issuesByField(failure)
-      quoteError.value = errorMessage(failure, { item_unavailable: unavailableMessage(failure) })
+      quoteError.value = errorMessage(failure, { item_unavailable: unavailableMessage(failure), shipping_quote_changed: quoteChangedMessage, shipping_option_gone: optionGoneMessage })
+      if (failure.code === 'shipping_quote_changed' || failure.code === 'shipping_option_gone') refreshShipping(failure)
       archivedNames.value = failure.code === 'item_unavailable' ? failure.references.map((reference) => reference.name) : []
     } finally {
       if (mine === latest) quoting.value = false
@@ -237,6 +307,91 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       if (body !== null) timer = setTimeout(() => void runQuote(body), quoteDelayMs)
     },
   )
+
+  // ---- Frete ----
+
+  /** canCalculateShipping is true when the form holds a delivery that can be priced: lines the quote accepts. The address is checked when "Calcular frete" is pressed, so the sentence about it can be shown. */
+  const canCalculateShipping = computed(() => draft.terms.handover === 'delivery' && quoteBody.value !== null)
+
+  /**
+   * calculateShipping is "Calcular frete": the options for the lines and the
+   * CEP of the chosen address. Nothing is saved; the options are cached by the
+   * server for ten minutes, so saving reads the same one.
+   */
+  async function calculateShipping(): Promise<void> {
+    shippingError.value = null
+    const address = deliveryAddress.value
+    if (address === null) {
+      shippingError.value = needsAddressMessage
+      return
+    }
+    if (quoteBody.value === null) return
+    const mine = ++shippingRead
+    const asked = currentFingerprint()
+    shippingCalculating.value = true
+    try {
+      const answer = await quoteOrderShipping(api, {
+        lines: draft.lines.map(toLineRequest),
+        cep: address.cep.replace(/\D/g, ''),
+        ...(address.state === '' ? {} : { state: address.state }),
+        ...(order.value === null ? {} : { orderId: order.value.id }),
+      })
+      if (mine !== shippingRead) return
+      shippingQuote.value = answer
+      quotedFor = asked
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      if (mine === shippingRead) shippingError.value = errorMessage(failure, shippingProblems)
+    } finally {
+      if (mine === shippingRead) shippingCalculating.value = false
+    }
+  }
+
+  /** chooseShipping takes an option of the last quote: "Frete" gets its price and the form remembers what it was quoted for. */
+  function chooseShipping(optionId: string): void {
+    const option = shippingQuote.value?.options.find((candidate) => candidate.id === optionId)
+    if (option === undefined) return
+    pick.value = pickOf(option)
+    draft.terms.freight = centsToText(option.price.cents)
+    shippingAnchor.value = quotedFor
+  }
+
+  /** keepShipping is "Manter R$ {valor}": the frete stays as it is and the question goes away until the next change. */
+  function keepShipping(): void {
+    shippingAnchor.value = currentFingerprint()
+  }
+
+  function forgetShipping(): void {
+    shippingRead += 1
+    shippingQuote.value = null
+    shippingCalculating.value = false
+    shippingError.value = null
+    pick.value = null
+    shippingAnchor.value = null
+    quotedFor = ''
+  }
+
+  /**
+   * refreshShipping takes the options a refused save sent back: a price that
+   * moved updates the chosen option and "Frete" to the new one, to confirm and
+   * save again; an option no longer offered is dropped.
+   */
+  function refreshShipping(failure: ApiError): void {
+    if (failure.code === 'shipping_option_gone') {
+      pick.value = null
+      return
+    }
+    const fresh = failure.shippingQuote
+    if (fresh === undefined) return
+    shippingQuote.value = fresh
+    const same = fresh.options.find((option) => option.id === pick.value?.optionId)
+    if (same === undefined) {
+      pick.value = null
+      return
+    }
+    pick.value = pickOf(same)
+    draft.terms.freight = centsToText(same.price.cents)
+  }
 
   // ---- Catalog ----
 
@@ -422,6 +577,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     catalogResults.value = { kits: [], items: [] }
     saveKey = null
     saveBody = ''
+    forgetShipping()
   }
 
   async function readSettings(): Promise<void> {
@@ -434,7 +590,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   }
 
   function snapshot(): string {
-    return JSON.stringify({ customer: customer.value?.id ?? null, newCustomer: newCustomer.value, lines: draft.lines.map((line) => [line.kind, line.catalogId, line.quantity, line.swaps, line.choices]), terms: draft.terms, approved: draft.customerApproved })
+    return JSON.stringify({ customer: customer.value?.id ?? null, newCustomer: newCustomer.value, lines: draft.lines.map((line) => [line.kind, line.catalogId, line.quantity, line.swaps, line.choices]), terms: draft.terms, pick: pick.value?.optionId ?? null, approved: draft.customerApproved })
   }
 
   /** stop cancels the quote still waiting or in flight, for when the form is left. */
@@ -503,6 +659,8 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       customer.value = found
       draft.lines = read.lines.flatMap((_line, index) => lineFromOrder(read, index) ?? [])
       draft.terms = termsFromOrder(read)
+      // A choice the server already calls stale stays stale until someone recalculates; any other is quoted for the lines the order came with.
+      shippingAnchor.value = read.shipping == null || read.shipping.stale ? null : currentFingerprint()
       initial = snapshot()
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
@@ -547,7 +705,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
 
   async function submit(sendToCustomer: boolean): Promise<void> {
     const lines = draft.lines.map(toLineRequest)
-    const terms = toTerms(draft.terms, access.value)
+    const terms = termsWithShipping(toTerms(draft.terms, access.value), false)
     const current = order.value
     if (current !== null) {
       changed.value = await changeOrder(api, current.id, { lines, terms, customerApproved: draft.customerApproved, version: current.version })
@@ -570,7 +728,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     archivedNames.value = []
     const saved = await form.attempt(
       saveChecks(),
-      { byCode: { version_conflict: conflictMessage, order_not_editable: `Este pedido já está em ${useWordsStore().words.assembly} e não pode mais ser alterado.` } },
+      { byCode: { version_conflict: conflictMessage, shipping_quote_changed: quoteChangedMessage, shipping_option_gone: optionGoneMessage, order_not_editable: `Este pedido já está em ${useWordsStore().words.assembly} e não pode mais ser alterado.` } },
       async () => {
         try {
           await submit(sendToCustomer)
@@ -592,6 +750,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   function onSaveRefused(failure: ApiError): void {
     conflict.value = failure.code === 'version_conflict'
     if (failure.code === 'item_unavailable') archivedNames.value = failure.references.map((reference) => reference.name)
+    if (failure.code === 'shipping_quote_changed' || failure.code === 'shipping_option_gone') refreshShipping(failure)
     // The same key with another body is a new action: the next try makes a new key.
     if (failure.code === 'idempotency_key_reused') saveKey = null
   }
@@ -661,6 +820,17 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     catalogError,
     missingOptions,
     hasOpenCharge,
+    shippingQuote,
+    shippingCalculating,
+    shippingError,
+    shippingName,
+    shippingStale,
+    freightAdjustedFrom,
+    canCalculateShipping,
+    pick,
+    calculateShipping,
+    chooseShipping,
+    keepShipping,
     startNew,
     startChange,
     stop,

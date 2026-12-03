@@ -3,6 +3,7 @@ import type {
   ClientOrderSummary,
   ClientProfile,
   ClientSession,
+  ClientShipment,
   StoreCard,
   StoreCatalog,
   StoreItem,
@@ -13,6 +14,8 @@ import type {
   StorePix,
   StorePlacedOrder,
   StoreQuote,
+  StoreShippingOption,
+  StoreShippingQuote,
   StoreTracking,
 } from '@encomendo/api'
 
@@ -276,6 +279,37 @@ export function storeCard(overrides: Partial<StoreCard> = {}): StoreCard {
     cardSurcharge: money(0),
     total: money(4000),
     returnDropped: false,
+    ...overrides,
+  }
+}
+
+/** shippingOption is one way to ship, cheapest-first lists are the caller's to order. */
+export function shippingOption(overrides: Partial<StoreShippingOption> = {}): StoreShippingOption {
+  return { id: 'me-1', name: 'Correios SEDEX', price: money(3590), days: 2, free: false, ...overrides }
+}
+
+/** shippingQuote is the answer of "Calcular frete": a table rule and a carrier, the cheaper first. */
+export function shippingQuote(overrides: Partial<StoreShippingQuote> = {}): StoreShippingQuote {
+  return {
+    options: [
+      shippingOption({ id: 'rule-0190f3c4-5e1a-7b2c-8d3e-0000000000aa', name: 'Entrega local', price: money(1500), days: 1 }),
+      shippingOption(),
+    ],
+    carrierFailed: false,
+    toAgree: false,
+    ...overrides,
+  }
+}
+
+/** shipment is a package of a delivery order, posted and with a Correios code. */
+export function shipment(overrides: Partial<ClientShipment> = {}): ClientShipment {
+  return {
+    carrier: 'correios',
+    carrierName: 'Correios',
+    serviceName: 'SEDEX',
+    tracking: { carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR', site: 'https://rastreamento.correios.com.br/app/index.php', siteHasCode: false },
+    state: 'posted',
+    events: [{ kind: 'posted', at: '2026-12-05T17:35:00Z' }],
     ...overrides,
   }
 }

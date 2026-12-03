@@ -11,8 +11,7 @@ import (
 // Length limits shared with the contract (docs/api/openapi.yaml, Email and
 // PersonName) and the CHECK constraints of 0002_identity.
 const (
-	MaxEmailLength      = 254
-	maxEmailLocalLength = 64
+	MaxEmailLength      = shared.MaxEmailLength
 	MaxPersonNameLength = 100
 )
 
@@ -37,40 +36,13 @@ type Email struct {
 // "Confira o e-mail.".
 func ParseEmail(s string) (Email, error) {
 	s = strings.TrimSpace(s)
-	if !looksLikeEmail(s) {
+	if !shared.ValidEmailForm(s) {
 		return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Informe um e-mail válido."})
 	}
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Confira o e-mail."})
-		}
+	if !shared.IsASCII(s) {
+		return Email{}, shared.NewValidationError(shared.FieldError{Field: "email", Message: "Confira o e-mail."})
 	}
 	return Email{s: s}, nil
-}
-
-func looksLikeEmail(s string) bool {
-	if n := utf8.RuneCountInString(s); n < 3 || n > MaxEmailLength || !utf8.ValidString(s) {
-		return false
-	}
-	local, domain, ok := strings.Cut(s, "@")
-	if !ok || local == "" || len(local) > maxEmailLocalLength || strings.Contains(domain, "@") {
-		return false
-	}
-	for _, r := range s {
-		if unicode.IsSpace(r) || !unicode.IsPrint(r) || strings.ContainsRune(`<>()[]\,;:"`, r) {
-			return false
-		}
-	}
-	labels := strings.Split(domain, ".")
-	if len(labels) < 2 {
-		return false
-	}
-	for _, label := range labels {
-		if label == "" {
-			return false
-		}
-	}
-	return true
 }
 
 // String returns the address as typed, trimmed.

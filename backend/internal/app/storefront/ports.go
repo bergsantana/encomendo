@@ -35,6 +35,9 @@ type UseCases interface {
 	Track(ctx context.Context, token shared.Secret) (TrackingView, error)
 	// Claim is "Adicionar às minhas encomendas".
 	Claim(ctx context.Context, token shared.Secret) (apporder.ClaimResult, error)
+	// ShippingQuote is the frete calculator on the item and kit detail, the cart
+	// and the checkout (ADR 0038). ErrNotPublished for an unpublished page.
+	ShippingQuote(ctx context.Context, in apporder.StoreShippingInput) (apporder.StoreShippingView, error)
 	// Photo returns the storage key behind /api/v1/store/photos/{id}.
 	Photo(ctx context.Context, id shared.PhotoID) (string, error)
 	// Head returns the tags of the page's <head>: the defaults for a store
@@ -64,6 +67,7 @@ type Orders interface {
 	Place(ctx context.Context, in apporder.StorePlaceInput) (apporder.StorePlacedView, error)
 	Track(ctx context.Context, token shared.Secret) (apporder.ClientOrderView, error)
 	Claim(ctx context.Context, token shared.Secret) (apporder.ClaimResult, error)
+	ShippingQuote(ctx context.Context, in apporder.StoreShippingInput) (apporder.StoreShippingView, error)
 }
 
 // Store reads the store's own facts: the slug that builds its address.

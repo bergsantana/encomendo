@@ -41,7 +41,8 @@ test.describe('Produção against the real stack', () => {
     await stages.getByLabel('Etapa 1', { exact: true }).fill('Corte')
     await stages.getByRole('button', { name: 'Nova etapa' }).click()
     await stages.getByLabel('Etapa 2', { exact: true }).fill('Acabamento')
-    await page.getByRole('button', { name: 'Salvar', exact: true }).click()
+    // Envio has its own Salvar on this screen, so this one is the form of "Prazos e sinal".
+    await page.locator('form').filter({ hasText: 'Prazos e sinal' }).getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Configurações salvas.' })).toBeVisible()
     await expect(menuLink(page, 'Produção')).toBeVisible()
     // The capacity and the stages are kept after a reload.

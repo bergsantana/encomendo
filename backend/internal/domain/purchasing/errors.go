@@ -26,6 +26,10 @@ var (
 	// ErrNothingOpen means no line is in the state the move needs. It
 	// matches shared.ErrConflict.
 	ErrNothingOpen = fmt.Errorf("purchasing: no line to move: %w", shared.ErrConflict)
+	// ErrTrackingClosed means a tracking code was set on a supplier order
+	// whose lines are all received or cancelled ("O pedido de compra já foi
+	// recebido."). It matches shared.ErrConflict.
+	ErrTrackingClosed = fmt.Errorf("purchasing: supplier order already received: %w", shared.ErrConflict)
 	// ErrLineNotFound means the supplier order has no line with that id. It
 	// matches shared.ErrNotFound.
 	ErrLineNotFound = fmt.Errorf("purchasing: line not found: %w", shared.ErrNotFound)

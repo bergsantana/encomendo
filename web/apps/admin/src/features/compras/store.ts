@@ -4,7 +4,7 @@ import {
   getSettings,
   getSupplier,
   listSuppliers,
-  markInTransit,
+  markSupplierOrderInTransit,
   newIdempotencyKey,
   type Notice,
   notices as readNotices,
@@ -20,6 +20,7 @@ import {
   resolveNotice,
   sendSupplierOrder,
   type SentSupplierOrder,
+  setSupplierOrderTracking,
   type Supplier,
   type SupplierItemUse,
   supplierItems,
@@ -30,6 +31,7 @@ import {
   supplierOrders,
   toBuy,
   type ToBuySupplier,
+  type TrackingInput,
   type ToReceive,
   toReceive as readToReceive,
   undoSupplierOrder,
@@ -41,9 +43,10 @@ import { computed, ref, shallowRef } from 'vue'
 import { api } from '../../api'
 import { copyText } from '../../clipboard'
 import { useForm } from '../../composables/useForm'
-import { errorMessage } from '../../errorMessage'
+import { errorMessage, issuesByField } from '../../errorMessage'
 import { openWhatsapp } from '../../openLink'
 import { whatsappDigits } from '../../phone'
+import { trackingField } from '../../trackingForm'
 import { useSessionStore } from '../../stores/session'
 import { supplierChecks } from '../catalogo/supplierChecks'
 import {
@@ -479,6 +482,8 @@ export const useComprasStore = defineStore('compras', () => {
   /** error is the refusal of an action done from the page; `dialogError` is that of an action done in a dialog. */
   const error = ref<string | null>(null)
   const dialogError = ref<string | null>(null)
+  /** trackingErrors are the API's messages for the supplier's carrier and code, by field (`carrier`, `carrierName`, `code`). */
+  const trackingErrors = ref<Record<string, string>>({})
   const conflict = ref(false)
   const delayWarnings = shallowRef<DelayWarning[]>([])
   let detailRead = 0
@@ -489,6 +494,7 @@ export const useComprasStore = defineStore('compras', () => {
     notice.value = null
     error.value = null
     dialogError.value = null
+    trackingErrors.value = {}
     conflict.value = false
     delayWarnings.value = []
     detailRead += 1
@@ -530,6 +536,7 @@ export const useComprasStore = defineStore('compras', () => {
     notice.value = null
     error.value = null
     dialogError.value = null
+    trackingErrors.value = {}
     conflict.value = false
     delayWarnings.value = []
     try {
@@ -539,6 +546,7 @@ export const useComprasStore = defineStore('compras', () => {
     } catch (failure) {
       const refused = failureOf(failure)
       conflict.value = refused.code === 'version_conflict'
+      trackingErrors.value = Object.fromEntries(Object.entries(issuesByField(refused)).filter(([field]) => field.startsWith('tracking.')).map(([field, text]) => [trackingField(field), text]))
       const message = errorMessage(refused, { version_conflict: conflictMessage, line_closed: lineClosedMessage, ...options.own })
       if (options.inDialog === true && !conflict.value) dialogError.value = message
       else error.value = message
@@ -569,9 +577,27 @@ export const useComprasStore = defineStore('compras', () => {
       .map((line) => ({ lineId: line.id, itemName: line.name, orderId: line.orderId, orderNumber: line.orderNumber }))
   }
 
-  /** markOrderInTransit marks every sent line as in transit. */
-  function markOrderInTransit(): Promise<boolean> {
-    return act((current) => markInTransit(api, current.id, { version: current.version }), { done: 'Itens em trânsito.' })
+  /**
+   * markOrderInTransit marks every sent line as in transit, with the supplier's
+   * optional carrier and code (ADR 0038). The code never fills "Previsto": the
+   * prazo stays the supplier's own answer.
+   */
+  function markOrderInTransit(tracking?: TrackingInput): Promise<boolean> {
+    return act((current) => markSupplierOrderInTransit(api, current.id, current.version, tracking), {
+      inDialog: true,
+      done: 'Itens em trânsito.',
+      own: { invalid: 'Confira os campos destacados.' },
+    })
+  }
+
+  /** saveTracking is "Informar código", "Alterar código" and "Remover código" (no `tracking`) on the open pedido de compra, while it is open. */
+  function saveTracking(tracking?: TrackingInput): Promise<boolean> {
+    return act((current) => setSupplierOrderTracking(api, current.id, current.version, tracking), {
+      // "Remover código" has no dialog: its refusal is on the page.
+      inDialog: tracking !== undefined,
+      done: tracking === undefined ? 'Código removido.' : 'Código salvo.',
+      own: { invalid: 'Confira os campos destacados.', line_closed: 'O pedido de compra já foi recebido.' },
+    })
   }
 
   /** undo undoes the send: its lines are cancelled and its items go back to "A comprar". */
@@ -994,6 +1020,8 @@ export const useComprasStore = defineStore('compras', () => {
     reloadOrder,
     savePromisedDate,
     markOrderInTransit,
+    saveTracking,
+    trackingErrors,
     undo,
     savePaidPrices,
     openChat,

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
+
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
@@ -57,6 +59,9 @@ type storeCases struct {
 	photoKey    string
 	// facts, when set, changes the page's facts before Page answers them.
 	facts func(*apportal.PageFacts)
+	// shipping makes the quote, the placed order and the tracking page carry
+	// the frete the client chose (ADR 0038).
+	shipping bool
 }
 
 var _ storefront.UseCases = (*storeCases)(nil)
@@ -137,7 +142,23 @@ func spQuoteView() apporder.StoreQuoteView {
 
 func (u *storeCases) Quote(_ context.Context, in apporder.StoreQuoteInput) (apporder.StoreQuoteView, error) {
 	u.record(in)
-	return spQuoteView(), u.err
+	v := spQuoteView()
+	if u.shipping {
+		v.Freight, v.Total, v.FreightToAgree = ctMoney(2000), ctMoney(197000), false
+		v.Shipping = &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 3}
+	}
+	return v, u.err
+}
+
+func (u *storeCases) ShippingQuote(_ context.Context, in apporder.StoreShippingInput) (apporder.StoreShippingView, error) {
+	u.record(in)
+	return apporder.StoreShippingView{
+		Options: []apporder.StoreShippingOption{
+			{ID: shipping.RuleOptionID(shRule), Name: "Entrega local", Price: ctMoney(0), Days: 2, Free: true},
+			{ID: "me-2", Name: "Correios SEDEX", Price: ctMoney(3100), Days: 3},
+		},
+		CarrierFailed: true,
+	}, u.err
 }
 
 func (u *storeCases) Place(_ context.Context, in apporder.StorePlaceInput) (storefront.PlacedView, error) {
@@ -149,9 +170,13 @@ func (u *storeCases) Place(_ context.Context, in apporder.StorePlaceInput) (stor
 		StorePlacedView: apporder.StorePlacedView{
 			Number: "P-0231", Total: ctMoney(195000), Deposit: ctMoney(97500), ReadyBy: spDate(28),
 			TrackingURL: "https://altarpm.encomendo.com.br/p/abc", Replayed: in.Idempotency.Key == "replay", ContactEmail: in.Contact.Email,
+			Handover: in.Handover,
 		},
 		WhatsAppURL:       "https://wa.me/5592999990000?text=Ol%C3%A1",
 		ConfirmationEmail: in.Contact.Email != "",
+	}
+	if u.shipping {
+		v.Freight, v.Shipping = ctMoney(2000), &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 3}
 	}
 	if v.Replayed {
 		v.TrackingURL, v.ConfirmationEmail = "", false
@@ -190,6 +215,15 @@ func (u *storeCases) Track(_ context.Context, token shared.Secret) (storefront.T
 		return storefront.TrackingView{}, u.err
 	}
 	v := storefront.TrackingView{Order: spClientView(true), WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}
+	if u.shipping {
+		v.Order.Handover, v.Order.PickupAddress = order.HandoverDelivery, ""
+		v.Order.Freight, v.Order.Shipping = ctMoney(2000), &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 3}
+		v.Order.Shipments = []apporder.ClientShipmentView{{
+			Carrier: shipping.CarrierCorreios, CarrierName: "Correios", ServiceName: "SEDEX", Code: "AA123456789BR",
+			Site: "https://rastreamento.correios.com.br/", State: apporder.ShipmentPosted, PostedAt: &ctWhen,
+			Events: []apporder.ClientEventView{{Kind: shipping.EventPosted, At: ctWhen}},
+		}}
+	}
 	if !u.noPix {
 		v.Pix = &storefront.PixView{Kind: portal.PixPhone, Key: "+5592999990000"}
 	}
@@ -285,6 +319,7 @@ func (s *spHarness) serve(t *testing.T, q spRequest) (*httptest.ResponseRecorder
 		"GET " + base + "/catalog":              s.h.Catalog,
 		"GET " + base + "/kits/{kitId}":         s.h.Kit,
 		"POST " + base + "/quote":               s.h.Quote,
+		"POST " + base + "/shipping/quote":      s.h.ShippingQuote,
 		"POST " + base + "/orders":              s.h.Place,
 		"GET " + base + "/track/{token}":        s.h.Track,
 		"POST " + base + "/track/{token}/claim": s.h.Claim,

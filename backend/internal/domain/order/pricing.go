@@ -42,16 +42,26 @@ func (o *Order) total() shared.Money {
 	return t
 }
 
-// DepositDue returns the deposit ("Sinal"): the total times the order's
-// deposit percent, rounded half up to the cent (ADR 0030). Once the deposit
-// was confirmed it stays the amount confirmed, never above the total: a
-// higher total or percent later adds to the balance, not to the deposit.
+// DepositBase is what the sinal is a percent of: the total less the frete,
+// that is subtotal − discount (ADR 0038 answer 3, amending ADR 0030; the base
+// ADR 0039 section 9 anticipated). The frete passes through the store, so it
+// never counts towards the sinal, on every order, admin and store page alike.
+// It is never below zero: a discount never passes the subtotal.
+func (o *Order) DepositBase() shared.Money {
+	return mustMoney(max(o.Subtotal().Cents()-o.terms.Discount.Cents(), 0), o.currency())
+}
+
+// DepositDue returns the deposit ("Sinal"): DepositBase times the order's
+// deposit percent, rounded half up to the cent (ADR 0030, ADR 0038). Once
+// the deposit was confirmed it stays the amount confirmed, never above
+// DepositBase: a later change adds to the balance, not to the deposit, and a
+// frete changed after a payment moves the balance only.
 func (o *Order) DepositDue() shared.Money {
-	total := o.total().Cents()
+	base := o.DepositBase().Cents()
 	if o.depositFrozen != nil {
-		return mustMoney(min(*o.depositFrozen, max(total, 0)), o.currency())
+		return mustMoney(min(*o.depositFrozen, base), o.currency())
 	}
-	return mustMoney((total*int64(o.terms.DepositPercent)+50)/100, o.currency())
+	return mustMoney((base*int64(o.terms.DepositPercent)+50)/100, o.currency())
 }
 
 // Paid returns what the payments that are not void count towards the

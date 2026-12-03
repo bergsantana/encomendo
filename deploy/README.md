@@ -58,6 +58,16 @@ E2E_FAKEASAAS_URL=http://localhost:$FAKEASAAS_PORT pnpm e2e payments
 
 Without `E2E_FAKEASAAS_URL`, or with payments off on the stack, the specs skip.
 
+### Shipping locally (fake Melhor Envio)
+
+Shipping (ADR 0038) runs against `cmd/fakemelhorenvio`, an in-memory fake of Melhor Envio with an authorize endpoint that approves at once and redirects with a code (`?deny=1` plays a refusal), the quote, cart, checkout, label and tracking calls, and a `/dev` page that posts signed `order.posted` and `order.delivered` webhooks to the API. It is built from `fakemelhorenvio.dev.Dockerfile` and never goes into a production image or `docker-compose.prod.yml`.
+
+- It starts only with the compose profile `shipping` (`COMPOSE_PROFILES=shipping`, or `payments,shipping` with the fake Asaas).
+- The api and worker use it only when `MELHOR_ENVIO_ENABLED=true`. Off is the default, and then nothing about Melhor Envio is read: the connect routes and the webhook answer 404, while the Tabela de frete and typed tracking codes still work.
+- The profile points the api's `MELHOR_ENVIO_*` variables at the fake (see the compose files). The redirect URI is the admin's, `http://localhost:5173/api/v1/shipping/melhor-envio/callback`, which Vite proxies to the API.
+- The fake takes `FAKEME_ADDR`, `FAKEME_PUBLIC_URL`, `FAKEME_CLIENT_SECRET` (it signs the webhooks with it, so it must equal `MELHOR_ENVIO_CLIENT_SECRET`), `FAKEME_WEBHOOK_URL` and `FAKEME_BALANCE_CENTS` (the balance a label is paid from). Its state lives in memory and is lost when it restarts.
+- The shipping specs (`web/e2e/envio.spec.ts`, `web/e2e/phone-envio.spec.ts`, and the store's `store-frete.spec.ts` and `phone-store-frete.spec.ts`) need a stack started with `MELHOR_ENVIO_ENABLED=true` and `COMPOSE_PROFILES=shipping`. `envio.spec.ts` and its phone twin also need `E2E_FAKEME_URL` naming the fake's published port (`http://localhost:$FAKEME_PORT`). Set `OUTBOX_INTERVAL=5s` so the worker applies a webhook and hands the order over within seconds. Without `E2E_FAKEME_URL` they skip.
+
 ## Production
 
 On the host (Docker with Compose v2), once:
@@ -98,6 +108,42 @@ SQL
 ```
 
 `encomendo_online_fn` is the same kind of role: it owns `store_takes_online`, which tells Minhas encomendas whether a store has an approved account, and reads only an account's `state` (no key, reference or token hash), so no policy opens an account row to the store page functions' role. Neither has a password. If `CREATE ROLE` says a role already exists, run only its `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
+
+### Melhor Envio (shipping)
+
+Stores quote freight, buy labels and follow tracking codes through their own Melhor Envio account (ADR 0038). There is **one Encomendo app** at Melhor Envio, which every store connects to by OAuth. Do this once per environment.
+
+**The variables** (`deploy/.env.prod`; none is read while `MELHOR_ENVIO_ENABLED` is false, which is the default):
+
+| Variable | What it is |
+| --- | --- |
+| `MELHOR_ENVIO_ENABLED` | `true` turns the integration on. Keep it `false` in production until Melhor Envio approves the app (below) |
+| `MELHOR_ENVIO_BASE_URL` | `https://sandbox.melhorenvio.com.br` for the sandbox, `https://melhorenvio.com.br` for production. Must be https outside development |
+| `MELHOR_ENVIO_AUTHORIZE_BASE_URL` | Optional. Where the owner's browser is sent to authorize; defaults to `MELHOR_ENVIO_BASE_URL`. Only the dev fake needs it (`http://localhost:8084`, while the API reaches the fake as `fakemelhorenvio:8083`). Must be https outside development |
+| `MELHOR_ENVIO_CLIENT_ID`, `MELHOR_ENVIO_CLIENT_SECRET` | The app's credentials from the Melhor Envio developer area. The secret is also the key that signs the webhooks, so treat it like a password |
+| `MELHOR_ENVIO_REDIRECT_URL` | Must be exactly `https://{ADMIN_HOST}/api/v1/shipping/melhor-envio/callback`; the API refuses to start otherwise (see below for why it is the admin's origin) |
+| `MELHOR_ENVIO_CONTACT` | A technical contact email. Melhor Envio requires it in the `User-Agent` of every call |
+| `SHIPPING_TOKEN_KEYS`, `SHIPPING_TOKEN_KEY_ID` | The key ring that seals each store's Melhor Envio tokens at rest |
+
+**The key ring** is made like `PAYMENT_ACCOUNT_KEYS`, and separately from it, so one leaked key opens one kind of secret. Each entry is `id:base64` of 32 random bytes, comma separated; the id is 1 to 32 letters, digits, `.`, `_` or `-`:
+
+```bash
+echo "SHIPPING_TOKEN_KEYS=2026-12:$(openssl rand -base64 32)"
+echo "SHIPPING_TOKEN_KEY_ID=2026-12"      # the key that seals; optional while there is a single key
+```
+
+To rotate, add a second entry, point `SHIPPING_TOKEN_KEY_ID` at it and deploy: the daily refresh reseals each connection under it. Drop the old entry only when nothing is sealed with it. The development key is refused outside development. If the ring is lost, every store has to connect again.
+
+**Register the app.** In the Melhor Envio developer area, create an app in the sandbox (`https://app-sandbox.melhorenvio.com.br/integracoes/area-dev`) and, when you go live, a second one in production (the same page on `app.melhorenvio.com.br`). For each:
+
+1. **Redirect URI**, on the **admin's** origin, not the API's: `https://admin.{BASE_DOMAIN}/api/v1/shipping/melhor-envio/callback` (in development `http://localhost:5173/api/v1/shipping/melhor-envio/callback`). The callback is bound to the browser that started the connection by a `__Host-` cookie, and that cookie only exists on the admin's origin; nginx there proxies `/api` to the API.
+2. **Webhook URL**, on the **API** host: `https://api.{BASE_DOMAIN}/api/v1/webhooks/melhor-envio`. Melhor Envio signs each event in `X-ME-Signature` (HMAC-SHA256 of the raw body under the app's secret); the API checks it before reading anything, and only sends events for labels this app created.
+3. **Scopes:** `cart-read cart-write shipping-calculate shipping-checkout shipping-generate shipping-print shipping-tracking shipping-cancel orders-read users-read`. These are what the authorize link asks for; the app must allow at least these.
+4. Copy the client id and secret into `MELHOR_ENVIO_CLIENT_ID` and `MELHOR_ENVIO_CLIENT_SECRET`, and set `MELHOR_ENVIO_BASE_URL` to the matching environment.
+
+**Review before production.** Melhor Envio reviews and approves an app before other accounts can authorize it in production. Submit the production app for review from the developer area (the review is Melhor Envio's, not ours) and **leave `MELHOR_ENVIO_ENABLED=false` in production until it is approved**. Until then stores have the Tabela de frete and typed tracking codes, and nothing else changes. The sandbox only has Correios and Jadlog, so test the whole flow there first: connect a store, quote, buy a label, print it, and watch a webhook arrive.
+
+With the integration on, the worker also runs the shipping jobs: it applies tracking events, polls labels without a final event every 6 hours, and refreshes tokens daily. After a deploy, the owner connects the store under Configurações > Envio.
 
 ### Store pages
 
@@ -193,4 +239,4 @@ If the API ever logs "a client resolved to a private address", clients are arriv
 
 ### Secrets
 
-`deploy/.env.prod` holds `AUTH_SIGNING_SEED` and `AUTH_RESET_CODE_KEY` (`openssl rand -base64 32` each). The API refuses the development values outside development (ADRs 0011 and 0019). To rotate the signing key, follow ADR 0019: move the old seed into `AUTH_VERIFY_SEEDS`, deploy, then drop it after 15 minutes and 30 seconds.
+`deploy/.env.prod` holds `AUTH_SIGNING_SEED` and `AUTH_RESET_CODE_KEY` (`openssl rand -base64 32` each). Shipping adds `MELHOR_ENVIO_CLIENT_SECRET` and the `SHIPPING_TOKEN_KEYS` ring (see "Melhor Envio (shipping)"). The API refuses the development values outside development (ADRs 0011 and 0019). To rotate the signing key, follow ADR 0019: move the old seed into `AUTH_VERIFY_SEEDS`, deploy, then drop it after 15 minutes and 30 seconds.

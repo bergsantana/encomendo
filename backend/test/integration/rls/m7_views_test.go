@@ -28,10 +28,14 @@ var clientViewColumns = map[string][]string{
 		"cancelled", "delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents",
 		"deposit_percent", "deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug",
 		"store_logo_key", "store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver",
-		"store_whatsapp_phone", "store_pays_online"},
+		"store_whatsapp_phone", "store_pays_online", "shipping_carrier_name", "shipping_service_name", "shipping_days"},
 	"client_order_items": {"id", "tenant_id", "order_id", "line_id", "line_position", "kit_name", "position", "name",
 		"quantity", "options", "client_state"},
 	"client_order_payments": {"tenant_id", "order_id", "kind", "currency", "amount_cents"},
+	// 0030 (ADR 0038): never a label's cost, Melhor Envio's ids, the
+	// protocol, the author or the lease.
+	"client_order_shipments": {"tenant_id", "order_id", "id", "carrier", "carrier_name", "tracking_code", "service_name",
+		"state", "posted_at", "delivered_at", "created_at", "events"},
 }
 
 // TestClientViews_ColumnsAreAnAllowList reads each view's columns from

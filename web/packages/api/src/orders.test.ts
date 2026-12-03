@@ -260,6 +260,26 @@ describe('one order', () => {
     expect(at(backup).body).toEqual({ version: 2 })
   })
 
+  it('passes the carrier and code of "Marcar como entregue" through, and the frete option of the terms', async () => {
+    const advance = record('post', `/orders/${orderId}/advance`, order)
+    const create = record('post', '/orders', { order }, 201)
+
+    await advanceOrder(client, orderId, { to: 'entregue', handover: 'delivery', version: 2, shipment: { carrier: 'correios', trackingCode: 'AA123456789BR' } })
+    await createOrder(client, { customerId: orderId, lines, terms: { handover: 'delivery', freightCents: 3500, shippingOptionId: 'me:1', shippingPriceCents: 3500 }, sendToCustomer: false }, 'key-1')
+
+    expect(at(advance).body).toEqual({ to: 'entregue', handover: 'delivery', version: 2, shipment: { carrier: 'correios', trackingCode: 'AA123456789BR' } })
+    expect((at(create).body as { terms: unknown }).terms).toEqual({ handover: 'delivery', freightCents: 3500, shippingOptionId: 'me:1', shippingPriceCents: 3500 })
+  })
+
+  it('keeps the new options of a frete that moved on the ApiError', async () => {
+    const shippingQuote = { options: [], melhorEnvio: 'ok', hasTable: true }
+    server.use(http.put(`${admin}/orders/${orderId}`, () => problem(409, 'shipping_quote_changed', { shippingQuote })))
+
+    const failure = await changeOrder(client, orderId, { lines, terms, customerApproved: false, version: 1 }).catch((error: unknown) => error)
+
+    expect(failure).toMatchObject({ status: 409, code: 'shipping_quote_changed', shippingQuote })
+  })
+
   it('records a defect on a reserved item with the note and the version read', async () => {
     const seen = record('post', `/orders/${orderId}/items/${itemId}/stock-defect`, order)
 
