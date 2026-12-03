@@ -590,6 +590,8 @@ type StoreTracking struct {
 	Order       ClientOrder `json:"order"`
 	Pix         *Pix        `json:"pix,omitempty"`
 	WhatsAppURL string      `json:"whatsappUrl,omitempty"`
+	// PayViaLink is Minhas encomendas' only: pay on the link the store sent.
+	PayViaLink bool `json:"payViaLink,omitempty"`
 }
 
 // NewStoreTracking maps the tracking page's view.
@@ -601,7 +603,7 @@ func (u StoreOrigins) NewStoreTracking(v storefront.TrackingView) StoreTracking 
 // as tracking, with the PIX key while the sinal is due and the store's
 // WhatsApp link, built by the caller from its number.
 func (u StoreOrigins) NewClientAreaOrder(v apporder.ClientOrderView, whatsAppURL string) StoreTracking {
-	out := StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL}
+	out := StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL, PayViaLink: v.PayViaLink}
 	if v.Pix != nil {
 		out.Pix = &Pix{Kind: v.Pix.Kind, Key: v.Pix.Value, Receiver: v.Pix.Receiver}
 	}

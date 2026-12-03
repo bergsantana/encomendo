@@ -526,6 +526,15 @@ CREATE POLICY store_fn_read ON charge_attempts FOR SELECT TO encomendo_store_fn
     USING (tenant_id = current_tenant_id() AND current_is_store());
 CREATE POLICY store_fn_insert ON charge_attempts FOR INSERT TO encomendo_store_fn
     WITH CHECK (tenant_id = current_tenant_id() AND current_is_store());
+-- client_orders says whether the order's store takes online payment, so
+-- Minhas encomendas can drop the manual PIX key. The view is the store
+-- functions' owner's, so it reads payment_accounts under its own policy, as
+-- 0022 does for tenant_settings: only the account of a store where this
+-- client account has an order, and only its state, never a key.
+CREATE POLICY store_fn_client_read ON payment_accounts FOR SELECT TO encomendo_store_fn
+    USING (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL AND EXISTS (
+        SELECT 1 FROM orders o WHERE o.tenant_id = payment_accounts.tenant_id
+          AND o.client_account_id = current_client_account_id()));
 
 -- What encomendo_webhook_fn, the webhook functions' own NOLOGIN role, reads
 -- and writes: an account's reference and token hash, and the inbox, in an
@@ -923,6 +932,26 @@ WHERE p.voided_at IS NULL
     OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
         AND o.client_account_id = current_client_account_id()))
 GROUP BY p.tenant_id, p.order_id, p.kind, p.currency;
+-- client_orders gains, last, whether the store's account is approved (ADR
+-- 0039): the client views learn nothing else of the account.
+CREATE OR REPLACE VIEW client_orders WITH (security_barrier = true) AS
+SELECT o.id, o.tenant_id, o.number, o.origin, o.workflow_id, o.workflow_version, o.status_key,
+       o.cancelled_at IS NOT NULL AS cancelled, o.delivery_date, o.handover, o.currency,
+       o.subtotal_cents, o.freight_cents, o.discount_cents, o.deposit_percent, o.deposit_confirmed_cents,
+       o.client_account_id IS NOT NULL AS linked, o.created_at,
+       t.name AS store_name, t.slug AS store_slug, s.logo_key AS store_logo_key,
+       s.info ->> 'pickupAddress' AS store_pickup_address,
+       s.pix_kind AS store_pix_kind, s.pix_value AS store_pix_value, s.pix_receiver AS store_pix_receiver,
+       ts.whatsapp_phone AS store_whatsapp_phone,
+       EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = o.tenant_id AND a.state = 'approved')
+           AS store_pays_online
+FROM orders o
+JOIN tenants t ON t.id = o.tenant_id
+LEFT JOIN storefronts s ON s.tenant_id = o.tenant_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = o.tenant_id
+WHERE (current_is_store() AND o.tenant_id = current_tenant_id())
+   OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
+       AND o.client_account_id = current_client_account_id());
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM encomendo_store_fn;
 
@@ -978,6 +1007,25 @@ WHERE p.voided_at IS NULL
     OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
         AND o.client_account_id = current_client_account_id()))
 GROUP BY p.tenant_id, p.order_id, p.kind, p.currency;
+-- A view loses a column only by being made again, as in 0022's Down.
+DROP VIEW client_orders;
+CREATE VIEW client_orders WITH (security_barrier = true) AS
+SELECT o.id, o.tenant_id, o.number, o.origin, o.workflow_id, o.workflow_version, o.status_key,
+       o.cancelled_at IS NOT NULL AS cancelled, o.delivery_date, o.handover, o.currency,
+       o.subtotal_cents, o.freight_cents, o.discount_cents, o.deposit_percent, o.deposit_confirmed_cents,
+       o.client_account_id IS NOT NULL AS linked, o.created_at,
+       t.name AS store_name, t.slug AS store_slug, s.logo_key AS store_logo_key,
+       s.info ->> 'pickupAddress' AS store_pickup_address,
+       s.pix_kind AS store_pix_kind, s.pix_value AS store_pix_value, s.pix_receiver AS store_pix_receiver,
+       ts.whatsapp_phone AS store_whatsapp_phone
+FROM orders o
+JOIN tenants t ON t.id = o.tenant_id
+LEFT JOIN storefronts s ON s.tenant_id = o.tenant_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = o.tenant_id
+WHERE (current_is_store() AND o.tenant_id = current_tenant_id())
+   OR (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL
+       AND o.client_account_id = current_client_account_id());
+GRANT SELECT ON client_orders TO encomendo_app;
 DROP FUNCTION store_order_deposit_check();
 DROP FUNCTION store_add_charge_attempt(text, uuid, uuid, text, text, text, int, bigint, bigint, timestamptz, text,
     text, text);

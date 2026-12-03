@@ -774,6 +774,51 @@ func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
 	}
 }
 
+// Once the store's Asaas account is approved Minhas encomendas has no PIX
+// key: it says to pay on the order's link (PayViaLink). Below Asaas's
+// minimum the key stays, and a store with no approved account is as before
+// (ADR 0039 sections 1 and 13).
+func TestMyOrder_PayViaLinkInPlaceOfThePixKeyOfAnApprovedStore(t *testing.T) {
+	t.Parallel()
+	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
+	for name, tc := range map[string]struct {
+		paysOnline bool
+		cancel     bool
+		wantLink   bool
+		wantPix    bool
+	}{
+		"approved":               {paysOnline: true, wantLink: true},
+		"not approved":           {wantPix: true},
+		"approved but cancelled": {paysOnline: true, cancel: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := storeHarness(t)
+			h.repo.SetStore(h.store, apporder.ClientStore{
+				Name: "Alta RPM", Slug: "altarpm", Pix: pix, WhatsApp: "5592988887777", PaysOnline: tc.paysOnline,
+			})
+			ana := h.account()
+			_, id := h.place(h.pageAs(t, ana), t, nil)
+			if tc.cancel {
+				v, err := h.svc.Get(h.owner(t), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.svc.Cancel(h.owner(t), apporder.CancelInput{Order: id, Reason: "Desistiu", Version: v.Version}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v, err := h.svc.MyOrder(clientArea(t, ana), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.PayViaLink != tc.wantLink || (v.Pix != nil) != tc.wantPix {
+				t.Errorf("client area = payViaLink %v, pix %+v; want payViaLink %v, key %v", v.PayViaLink, v.Pix, tc.wantLink, tc.wantPix)
+			}
+		})
+	}
+}
+
 // A logo key that is not the store's own logo gives no photo id.
 func TestClientStoreView_LogoOnlyFromTheStoresOwnKey(t *testing.T) {
 	t.Parallel()

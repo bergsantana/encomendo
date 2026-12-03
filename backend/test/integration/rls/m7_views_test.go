@@ -28,7 +28,7 @@ var clientViewColumns = map[string][]string{
 		"cancelled", "delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents",
 		"deposit_percent", "deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug",
 		"store_logo_key", "store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver",
-		"store_whatsapp_phone"},
+		"store_whatsapp_phone", "store_pays_online"},
 	"client_order_items": {"id", "tenant_id", "order_id", "line_id", "line_position", "kit_name", "position", "name",
 		"quantity", "options", "client_state"},
 	"client_order_payments": {"tenant_id", "order_id", "kind", "currency", "amount_cents"},

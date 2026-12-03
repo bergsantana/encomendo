@@ -5183,7 +5183,7 @@ paths:
       tags: [me]
       operationId: getClientOrder
       summary: One of the account's orders.
-      description: "An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key, and \"Falar com a loja\" as `whatsappUrl`."
+      description: "An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key (and not when the store's Asaas account is approved, then `payViaLink`), and \"Falar com a loja\" as `whatsappUrl`."
       security:
         - clientBearer: []
       parameters:
@@ -12189,7 +12189,7 @@ components:
           type: boolean
         pix:
           $ref: "#/components/schemas/Pix"
-          description: "The store's manual PIX key. Absent once the store's Asaas account is approved (ADR 0039): the page then reads the payment block (`getStorePayment`)."
+          description: "The store's manual PIX key, for a sinal due. Absent when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13)."
         whatsappUrl:
           type: string
           format: uri
@@ -12299,11 +12299,17 @@ components:
           $ref: "#/components/schemas/ClientOrder"
         pix:
           $ref: "#/components/schemas/Pix"
-          description: While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
+          description: |
+            While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
+            Absent when the store's Asaas account is approved and the amount reaches the online minimum: the order is paid online then, not by this key (ADR 0039 sections 1 and 13).
         whatsappUrl:
           type: string
           format: uri
           description: '"Falar com a loja", naming the order. Never the stored customer''s name.'
+        payViaLink:
+          type: boolean
+          description: |
+            Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum: the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039).
     ClaimResult:
       type: object
       additionalProperties: false
