@@ -509,3 +509,17 @@ func directToReady(t *testing.T) workflow.Workflow {
 	}
 	return wf
 }
+
+func TestRecordOnlinePayment_PixWithAZeroValueCardCost(t *testing.T) {
+	t.Parallel()
+
+	o := waitingOrder(t, testkit.PresetEncomendaMontagem)
+	s := online(t, o, order.PaymentDeposit, 50_000)
+	s.CardCost = shared.Money{}
+	if _, err := o.RecordOnlinePayment(s); err != nil {
+		t.Fatalf("Pix with Money{}: %v", err)
+	}
+	if c := o.Payments()[0].CardCost(); !c.IsZero() || c.Currency() != "BRL" {
+		t.Errorf("card cost = %+v, want zero BRL", c)
+	}
+}

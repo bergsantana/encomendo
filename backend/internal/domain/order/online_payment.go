@@ -25,9 +25,9 @@ var errNotSystem = errors.New("order: only the system records online payments an
 // account, as the worker records it once the provider confirms it (ADR 0039
 // section 3). By must be the system principal of the order's store. Amount
 // is what counts towards the order; CardCost is what the client paid on top
-// ("Acréscimo do cartão"), zero unless the client pays the card cost. Method
-// is MethodPix or MethodCreditCard: PaymentMethod does not change, the
-// history adds "Asaas".
+// ("Acréscimo do cartão"), zero unless the client pays the card cost (the
+// zero Money reads as zero). Method is MethodPix or MethodCreditCard:
+// PaymentMethod does not change, the history adds "Asaas".
 type OnlinePaymentSpec struct {
 	PaymentSpec
 	Charge       shared.ChargeID
@@ -48,6 +48,8 @@ type OnlinePaymentSpec struct {
 // attempt; and a plain error when By is not the system principal of the
 // order's store.
 func (o *Order) RecordOnlinePayment(s OnlinePaymentSpec) (depositConfirmed bool, err error) {
+	// A Pix has no card cost, so a caller may leave it the zero Money.
+	s.CardCost = orZero(s.CardCost, o.currency())
 	if err := o.checkSystem(s.By); err != nil {
 		return false, err
 	}

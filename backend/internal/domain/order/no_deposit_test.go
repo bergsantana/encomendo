@@ -332,3 +332,19 @@ func TestRelease_RefusedAfterTheSystemReleased(t *testing.T) {
 		t.Errorf("system release again: err = %v, want ErrAlreadyReleased", err)
 	}
 }
+
+func TestReleaseWithoutDeposit_RedeliveredEventIsAlreadyReleased(t *testing.T) {
+	t.Parallel()
+
+	// The outbox may deliver PlacedWithoutDeposit twice: the second call
+	// meets an order already released and moved on, and the worker treats
+	// ErrAlreadyReleased as done.
+	o := testkit.NewOrder().FromStore().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+	fillSourcing(t, o)
+	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-01"), day1); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-01"), day1); !errors.Is(err, order.ErrAlreadyReleased) {
+		t.Errorf("second delivery: err = %v, want ErrAlreadyReleased", err)
+	}
+}
