@@ -147,8 +147,9 @@ func TestPaymentFunctions_OnlyInTheirScope(t *testing.T) {
 		"asaas_webhook_account": {`SELECT count(*) FROM asaas_webhook_account('abcdefghijklmnopqrstuvwxyz')`, nil, "empty"},
 		"asaas_webhook_event": {`SELECT asaas_webhook_event('abcdefghijklmnopqrstuvwxyz', 'x', 'evt_1', 'PAYMENT_RECEIVED', '{}')`,
 			nil, "empty"},
-		"store_payment_account": {`SELECT count(*) FROM store_payment_account()`, nil, "store page"},
-		"store_order_charges":   {`SELECT count(*) FROM store_order_charges($1)`, []any{old.token}, "store page"},
+		"store_payment_settings": {`SELECT count(*) FROM store_payment_settings()`, nil, "store page"},
+		"store_payment_key":      {`SELECT count(*) FROM store_payment_key($1)`, []any{old.token}, "store page"},
+		"store_order_charges":    {`SELECT count(*) FROM store_order_charges($1)`, []any{old.token}, "store page"},
 		"store_open_charge": {`SELECT store_open_charge($1, gen_random_uuid(), 'deposit', 100)::text`,
 			[]any{old.token}, "store page"},
 		"store_add_charge_attempt": {`SELECT store_add_charge_attempt($1, gen_random_uuid(), gen_random_uuid(), 'pay_1', NULL,
@@ -266,21 +267,77 @@ func TestAsaasWebhookEvent(t *testing.T) {
 	}
 }
 
-// TestStorePaymentAccount: the store page gets its own store's key and
-// installment setting once the account is approved, and nothing before;
-// never another store's.
-func TestStorePaymentAccount(t *testing.T) {
+// TestStorePaymentSettings: the store page learns who pays the
+// installments and whether its own store's account is approved, nothing
+// else, and nothing of another store; no row without an account.
+func TestStorePaymentSettings(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
 	app := env.Open(t, pgtest.App)
 	newAsaasAccount(t, w.a, "approved")
 	newAsaasAccount(t, w.b, "under_review")
-	for tenant, want := range map[shared.TenantID]int{w.a: 1, w.b: 0, w.c: 0} {
+	if _, err := env.Seeder(t).DB().ExecContext(t.Context(), `DELETE FROM payment_accounts WHERE tenant_id = $1`,
+		w.c.String()); err != nil {
+		t.Fatal(err)
+	}
+	for tenant, want := range map[shared.TenantID]string{w.a: "client true", w.b: "client false", w.c: ""} {
 		err := inScope(t, app, storeOf(tenant), func(ctx context.Context, tx *sql.Tx) error {
-			n, err := count(ctx, tx, `SELECT count(*) FROM store_payment_account()
-				WHERE installment_cost = 'client' AND octet_length(api_key_ciphertext) = 60 AND api_key_key_id = 'k1'`)
-			if err == nil && n != want {
-				t.Errorf("store_payment_account as %s's page: %d rows, want %d", tenant, n, want)
+			var got string
+			err := tx.QueryRowContext(ctx, `SELECT installment_cost || ' ' || approved FROM store_payment_settings()`).Scan(&got)
+			if errors.Is(err, sql.ErrNoRows) {
+				err = nil
+			}
+			if got != want {
+				t.Errorf("store_payment_settings as %s's page = %q, want %q", tenant, got, want)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestStorePaymentKey: the encrypted key comes out only for a token of the
+// store's own order that is not cancelled and still owes money, and only
+// while the account is approved.
+func TestStorePaymentKey(t *testing.T) {
+	t.Parallel()
+	w := seed(t)
+	app := env.Open(t, pgtest.App)
+	db := env.Seeder(t).DB()
+	newAsaasAccount(t, w.a, "approved")
+	newAsaasAccount(t, w.b, "under_review")
+	owes, paid, cancelled, ofB := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a), oldStoreOrder(t, w.a), oldStoreOrder(t, w.b)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency,
+		method, recorded_at, recorded_by) VALUES ($1, gen_random_uuid(), $2, 'balance', 100000, 'BRL', 'pix', now(), gen_random_uuid())`,
+		w.a.String(), paid.order); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE orders SET cancelled_at = now(), cancel_reason = 'Desistiu' WHERE id = $1`,
+		cancelled.order); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		tenant shared.TenantID
+		token  string
+		want   int
+	}{
+		{"an order that owes", w.a, owes.token, 1},
+		{"an order paid in full", w.a, paid.token, 0},
+		{"a cancelled order", w.a, cancelled.token, 0},
+		{"another store's token", w.a, ofB.token, 0},
+		{"A's token on B's page", w.b, owes.token, 0},
+		{"B's order, account not approved", w.b, ofB.token, 0},
+		{"no token", w.a, "", 0},
+	} {
+		err := inScope(t, app, storeOf(c.tenant), func(ctx context.Context, tx *sql.Tx) error {
+			n, err := count(ctx, tx, `SELECT count(*) FROM store_payment_key($1)
+				WHERE octet_length(api_key_ciphertext) = 60 AND api_key_key_id = 'k1' AND provider_account_id = 'acc_1'
+				  AND account_id IS NOT NULL`, c.token)
+			if err == nil && n != c.want {
+				t.Errorf("store_payment_key, %s: %d rows, want %d", c.name, n, c.want)
 			}
 			return err
 		})
@@ -526,8 +583,10 @@ func TestPayments_TheSystemRecordsOnlyOnlinePayments(t *testing.T) {
 		switch {
 		case c.ok && err != nil:
 			t.Errorf("%s as the system: %v", c.name, err)
-		case !c.ok && !refused(err):
-			t.Errorf("%s as the system: err = %v, want 42501", c.name, err)
+		// Store B's attempt is not one the system of A can see: the
+		// same-order trigger refuses it (23503) before RLS would (42501).
+		case !c.ok && !refused(err) && sqlState(err) != "23503":
+			t.Errorf("%s as the system: err = %v, want it refused", c.name, err)
 		}
 	}
 

@@ -343,3 +343,12 @@ The documentation review is in `docs/plans/m10-asaas-api-notes.md`.
   - INSERT and UPDATE on `payments`, only for a row with a `charge_attempt_id`.
 
   History gains `released_no_deposit` and `payment_refunded`, both without an author (a CHECK). The entry's online flag and installments live in its `detail` jsonb, so no column is added. `payments` gets no `installments` or `charge_id` column: they are read through `charge_attempt_id`.
+- **Step 10.1, after the tenancy security review of 0029.** These changes close what the app alone protected:
+  - **Paying stops at once.** A cancelled order shows no Cobrança on the store page. An attempt is refused on a cancelled order, or on a Cobrança that asks more than the order still owes. "Still owes" is one expression, `order_amount_open`.
+  - **One open store page Cobrança per order and kind** (a partial unique index). `store_open_charge` returns false when one is open, and the app reuses it.
+  - **The sinal is held at commit.** A store page order's percent is checked by deferred constraint triggers on `orders` and `order_items` (`store_order_deposit_check`, mirroring `order.DepositPercentFor`). An item that names no catalog item of the store counts as asking.
+  - **Staff never write an online payment.** Their payment policies require `charge_attempt_id IS NULL`. A trigger holds an online payment's attempt to a Cobrança of the same order.
+  - **The key leaves only for an order that owes.** `store_payment_account()` became `store_payment_settings()` (installment cost and approved) and `store_payment_key(token)`. The key comes out only for a non-cancelled order of the store that still owes money.
+  - **The webhook functions have their own role.** They belong to the `NOLOGIN` role `encomendo_webhook_fn`, which reads an account's reference and token hash only. It is created outside migrations, as `encomendo_store_fn` is. `encomendo_store_fn` no longer reads either column.
+  - **The system's line and item updates are pinned** to the stored order and line.
+  - **An oversized webhook body** is a 22023.
