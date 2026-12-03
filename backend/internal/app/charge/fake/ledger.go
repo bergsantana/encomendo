@@ -409,6 +409,24 @@ func (c charges) Expiring(ctx context.Context, tenant shared.TenantID, now time.
 	return got, err
 }
 
+// holdingStates are the attempt states whose money the provider accepted
+// and could still give back or lose.
+var holdingStates = []charge.AttemptState{
+	charge.AttemptConfirmed, charge.AttemptReceived, charge.AttemptPartiallyRefunded, charge.AttemptContested, charge.AttemptToRefund,
+}
+
+func (c charges) Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]*charge.Charge, error) {
+	got, err := c.find(ctx, tenant, func(r charge.Record) bool {
+		return slices.ContainsFunc(r.Attempts, func(a charge.AttemptRecord) bool {
+			return slices.Contains(holdingStates, a.State) && !a.CreatedAt.Before(since)
+		})
+	})
+	if limit > 0 && len(got) > limit {
+		got = got[:limit]
+	}
+	return got, err
+}
+
 // providerTaken reports whether another attempt of the store already has one
 // of the record's provider payment ids.
 func (l *Ledger) providerTaken(rec charge.Record) bool {
@@ -684,6 +702,10 @@ func (i inbox) Failed(ctx context.Context, tenant shared.TenantID, id shared.ID,
 		e.lastError = truncate(reason, 500)
 		e.next = next
 	})
+}
+
+func (i inbox) Postpone(ctx context.Context, tenant shared.TenantID, id shared.ID, next time.Time) error {
+	return i.change(ctx, tenant, id, func(e *eventRow) { e.next = next })
 }
 
 func (i inbox) GaveUp(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, at time.Time) error {

@@ -55,9 +55,10 @@
 -- items does (ADR 0039, choice B). A store page order's percent is checked
 -- at commit against its items and the store (store_order_deposit_check).
 --
--- Audit: payment_accounts (never its key or token: audit_row now also drops
--- every *_ciphertext column, as it drops *_hash) and charges get the
--- trigger, with their lines in domain/audit's catalogue. charge_attempts
+-- Audit: payment_accounts (never its key, token or webhook reference:
+-- audit_row now also drops every *_ciphertext column, as it drops *_hash, and
+-- account_ref) and charges get the trigger, with their lines in
+-- domain/audit's catalogue. charge_attempts
 -- stays out (the fee is the owner's, and the Pix code and QR image would
 -- only bloat the log; the payment it produces and its charge's state are
 -- audited), and so does charge_events (the raw inbox).
@@ -66,7 +67,9 @@
 
 -- +goose Up
 
--- audit_row as in 0023, leaving *_ciphertext columns out as well as *_hash.
+-- audit_row as in 0023, leaving *_ciphertext columns out as well as *_hash,
+-- and account_ref, the webhook reference: with it in the log, anyone who
+-- reads the store's Atividade could post to its webhook URL.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION audit_row() RETURNS trigger
     LANGUAGE plpgsql
@@ -88,11 +91,13 @@ BEGIN
     END IF;
     IF TG_OP <> 'INSERT' THEN
         SELECT jsonb_object_agg(key, value) INTO old_row
-        FROM jsonb_each(to_jsonb(OLD)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext';
+        FROM jsonb_each(to_jsonb(OLD)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext'
+            AND key <> 'account_ref';
     END IF;
     IF TG_OP <> 'DELETE' THEN
         SELECT jsonb_object_agg(key, value) INTO new_row
-        FROM jsonb_each(to_jsonb(NEW)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext';
+        FROM jsonb_each(to_jsonb(NEW)) WHERE key NOT LIKE '%\_hash' AND key NOT LIKE '%\_ciphertext'
+            AND key <> 'account_ref';
     END IF;
     actor_kind := CASE
         WHEN current_is_system() THEN 'system'

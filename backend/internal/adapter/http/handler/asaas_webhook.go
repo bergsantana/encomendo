@@ -64,7 +64,9 @@ type AsaasWebhookDeps struct {
 //   - 401 for a reference no store has, a missing or wrong token, or store
 //     A's token on store B's reference;
 //   - 400 for a body that is no Asaas event, 413 for one over
-//     MaxWebhookBody, 429 past a limit (with Retry-After).
+//     MaxWebhookBody, 429 past a limit (with Retry-After): the per-IP one,
+//     counted on every request, or the per-reference one, counted only on
+//     refusals, so the store's own token never meets it.
 //
 // A refusal costs the same work whether the reference exists or not: one
 // lookup and a constant-time comparison against the stored hash or a
@@ -96,9 +98,6 @@ func (h *AsaasWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answerBare(w, http.StatusUnauthorized)
 		return
 	}
-	if !h.allow(w, r, ratelimit.WebhookByRef, h.d.Pseudonyms.WebhookRef(ref)) {
-		return
-	}
 	body, status := readWebhookBody(w, r)
 	if status != 0 {
 		answerBare(w, status)
@@ -111,7 +110,7 @@ func (h *AsaasWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, "check the webhook token", err)
 		return
 	case !ok:
-		answerBare(w, http.StatusUnauthorized)
+		h.refuse(w, r, ref)
 		return
 	}
 	ev, err := h.d.Parse(body)
@@ -121,6 +120,18 @@ func (h *AsaasWebhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.store(w, r, appcharge.WebhookDelivery{Ref: ref, Token: appcharge.NewSecret(token), Event: ev, Body: body})
+}
+
+// refuse answers a refused token or reference: 401, or 429 once the
+// reference has collected WebhookByRef refusals. Only refusals count: a
+// delivery with the store's own token never meets the per-reference limit,
+// so whoever knows a reference cannot make Asaas's genuine deliveries fail
+// and pause the store's queue (security review of step 10.6, M1).
+func (h *AsaasWebhook) refuse(w http.ResponseWriter, r *http.Request, ref string) {
+	if !h.allow(w, r, ratelimit.WebhookByRef, h.d.Pseudonyms.WebhookRef(ref)) {
+		return
+	}
+	answerBare(w, http.StatusUnauthorized)
 }
 
 // allow counts the request under rule for value and answers 429 when the

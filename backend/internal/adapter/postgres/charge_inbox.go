@@ -91,6 +91,11 @@ func (c *ChargeInbox) Failed(ctx context.Context, tenant shared.TenantID, id sha
 	})
 }
 
+// Postpone implements appcharge.Inbox.
+func (c *ChargeInbox) Postpone(ctx context.Context, tenant shared.TenantID, id shared.ID, next time.Time) error {
+	return c.update(ctx, tenant, id, "postpone the event", map[string]any{"next_attempt_at": next.UTC()})
+}
+
 // GaveUp implements appcharge.Inbox.
 func (c *ChargeInbox) GaveUp(ctx context.Context, tenant shared.TenantID, id shared.ID, reason string, at time.Time) error {
 	return c.update(ctx, tenant, id, "give up the event", map[string]any{

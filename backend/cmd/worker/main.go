@@ -8,11 +8,13 @@
 //     events to their handlers, the staff email about a store page order
 //     first among them, and the release of a store page order placed with
 //     no sinal due (ADR 0039 section 9);
-//   - with ASAAS_ENABLED on (ADR 0039 sections 5, 6 and 12): the Asaas
-//     webhook inbox beside the relay, the charge follow-ups among the
-//     relay's handlers, every 15 minutes the read-back of lost webhooks and
-//     the expiry of staff Cobranças, and in the daily round each account's
-//     refresh. With it off none of these run.
+//   - with ASAAS_ENABLED on (ADR 0039 sections 5, 6 and 12): the charge
+//     follow-ups among the relay's handlers, and on a loop of their own, so
+//     an Asaas outage never holds up the relay, the Asaas webhook inbox,
+//     every 15 minutes the read-back of lost webhooks and the expiry of
+//     staff Cobranças, and once a day each account's refresh and the
+//     read-back of the payments a refund or a chargeback may still change.
+//     With it off none of these run.
 package main
 
 import (
@@ -24,6 +26,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/notify"
@@ -243,46 +247,45 @@ type worker struct {
 	log      *slog.Logger
 }
 
-// loop runs every round now, then the daily round every daily, the relay
-// round (with the webhook inbox) every relayEvery and, with Asaas on, the
-// read-back round every ReadBackEvery, until ctx ends. One goroutine: a
-// slow round only delays the next, and never runs beside itself.
+// loop runs the stores' loop and, with Asaas on, the Asaas jobs' loop
+// beside it, until ctx ends: an Asaas outage slows only its own jobs, never
+// a release or a staff email of the relay (security review of step 10.6,
+// M2).
 func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return w.storesLoop(ctx, daily, relayEvery) })
+	if w.payments != nil {
+		g.Go(func() error { return w.payments.loop(ctx, relayEvery) })
+	}
+	err := g.Wait()
+	w.log.Info("worker stopped")
+	return err
+}
+
+// storesLoop runs both rounds now, then the daily round every daily and the
+// relay round every relayEvery, until ctx ends. One goroutine: a slow round
+// only delays the next, and never runs beside itself.
+func (w worker) storesLoop(ctx context.Context, daily, relayEvery time.Duration) error {
 	dailyTick, relayTick := time.NewTicker(daily), time.NewTicker(relayEvery)
 	defer dailyTick.Stop()
 	defer relayTick.Stop()
-	var readBack <-chan time.Time // nil, so never ready, while Asaas is off
-	if w.payments != nil {
-		t := time.NewTicker(ReadBackEvery)
-		defer t.Stop()
-		readBack = t.C
-		w.payments.readBackRound(ctx)
-	}
 	w.round(ctx)
 	w.relayRound(ctx)
 	for {
 		select {
 		case <-ctx.Done():
-			w.log.Info("worker stopped")
 			return nil
 		case <-dailyTick.C:
 			w.round(ctx)
 		case <-relayTick.C:
 			w.relayRound(ctx)
-		case <-readBack:
-			w.payments.readBackRound(ctx)
 		}
 	}
 }
 
-// relayRound processes the webhook inbox of every store with events due,
-// when Asaas is on, then drains every store with outbox events due: the
-// inbox's work publishes events the same round then hands over. One store
-// failing never stops the others: its events stay due for the next round.
+// relayRound drains every store with due events. One store failing never
+// stops the others: its events stay due for the next round.
 func (w worker) relayRound(ctx context.Context) {
-	if w.payments != nil {
-		w.payments.inboxRound(ctx)
-	}
 	stores, err := w.stores.WithPendingEvents(ctx, w.clock.Now())
 	if err != nil {
 		w.log.Error("list the stores with pending events", "err", err)
@@ -350,7 +353,6 @@ func (w worker) round(ctx context.Context) {
 	}
 	// Logged on every round, so a worker that lists no store is seen.
 	w.log.Info("worker round", "stores", len(stores))
-	var checked []shared.TenantID
 	for _, s := range stores {
 		if ctx.Err() != nil {
 			return
@@ -360,12 +362,6 @@ func (w worker) round(ctx context.Context) {
 		}
 		w.check(ctx, s.Tenant)
 		w.purge(ctx, s.Tenant)
-		checked = append(checked, s.Tenant)
-	}
-	// Each due store's Asaas account is read once a day with its own key,
-	// which keeps the key alive (ADR 0039 section 1).
-	if w.payments != nil {
-		w.payments.refresh(ctx, checked)
 	}
 }
 

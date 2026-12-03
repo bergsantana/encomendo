@@ -16,6 +16,7 @@ var inboxCases = []reposCase{
 	{"pending events come oldest first and closing one drops it from the list", inboxFlow},
 	{"a failed try is counted and the event waits for its retry time", inboxFailed},
 	{"an event given up on is closed and its body dropped", inboxGaveUp},
+	{"a postponed event waits without a try counted", inboxPostponed},
 	{"a store sees only its own events", inboxIsolation},
 }
 
@@ -115,6 +116,25 @@ func inboxFailed(t *testing.T, h ReposHarness) {
 	}
 }
 
+func inboxPostponed(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	h.newAccount(t, s, false)
+	h.Deliver(t, s, "evt_wait", `{"event":"PAYMENT_RECEIVED"}`)
+	ev := h.pending(t, s, 0)[0]
+	h.must(t, s.System(), func(ctx context.Context) error { return h.Inbox.Postpone(ctx, s.Tenant, ev.ID, later) })
+	if got := h.pendingAt(t, s, later.Add(-time.Second), 0); len(got) != 0 {
+		t.Errorf("a postponed event is pending before its time: %+v", got)
+	}
+	got := h.pendingAt(t, s, later, 0)
+	if len(got) != 1 || got[0].Attempts != 0 || len(got[0].Body) == 0 {
+		t.Errorf("at its time = %+v, want it pending with no try counted", got)
+	}
+	err := h.in(t, s.System(), func(ctx context.Context) error { return h.Inbox.Postpone(ctx, s.Tenant, h.NewID(), later) })
+	if !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("postponing an unknown event: %v", err)
+	}
+}
+
 func inboxGaveUp(t *testing.T, h ReposHarness) {
 	s := h.NewStore(t)
 	h.newAccount(t, s, false)
@@ -151,6 +171,7 @@ func inboxIsolation(t *testing.T, h ReposHarness) {
 		"Processed": func(ctx context.Context) error { return h.Inbox.Processed(ctx, a.Tenant, ev.ID, when) },
 		"Failed":    func(ctx context.Context) error { return h.Inbox.Failed(ctx, a.Tenant, ev.ID, "x", when) },
 		"GaveUp":    func(ctx context.Context) error { return h.Inbox.GaveUp(ctx, a.Tenant, ev.ID, "x", when) },
+		"Postpone":  func(ctx context.Context) error { return h.Inbox.Postpone(ctx, a.Tenant, ev.ID, when) },
 	}
 	for name, call := range calls {
 		if err := h.in(t, b.System(), call); err == nil {

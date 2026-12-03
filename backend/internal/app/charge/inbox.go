@@ -23,6 +23,14 @@ const (
 	// after each one, up to InboxMaxBackoff.
 	InboxFirstBackoff = time.Minute
 	InboxMaxBackoff   = time.Hour
+	// InboxOutageWait is how long a store's inbox waits after Asaas was
+	// unavailable, and InboxOutageBudget how long an event may wait out
+	// outages before they count as its failed tries: an outage says nothing
+	// about the event, and a refund or a chargeback must not be given up
+	// because Asaas was down for a few hours (security review of step 10.6,
+	// M2).
+	InboxOutageWait   = 2 * time.Minute
+	InboxOutageBudget = 7 * 24 * time.Hour
 	// inboxMarkTimeout bounds one mark, which outlives the caller's
 	// cancellation: at shutdown an event processed is still closed.
 	inboxMarkTimeout = 10 * time.Second
@@ -50,9 +58,12 @@ type InboxDeps struct {
 //   - any other event (one the webhook was not registered for, or without
 //     the id it needs) is closed unread: stored and ignored.
 //
-// An event done is closed with its body dropped. A failure that a retry may
-// cure (Asaas down, a conflict, the database) leaves it pending with
-// backoff; one that cannot be cured (a payment that is not its attempt's, a
+// An event done is closed with its body dropped. Asaas unavailable stops the
+// store's batch: the event waits InboxOutageWait with no try counted, and
+// the events after it are not tried, since they would meet the same outage;
+// only past InboxOutageBudget does an outage count as a failed try. Another
+// failure that a retry may cure (a conflict, the database) leaves it pending
+// with backoff; one that cannot be cured (a payment that is not its attempt's, a
 // key Asaas refuses, a body that is no event), or the InboxMaxAttempts-th
 // failure, gives it up: closed, its body dropped, its failure's kind kept.
 // The read-back of lost webhooks still settles a payment whose event was
@@ -86,6 +97,9 @@ type InboxRun struct {
 	Ignored   int // closed unread: nothing to do
 	Retried   int
 	GaveUp    int
+	// Postponed is 1 when Asaas was unavailable: that event waits, uncounted,
+	// and the rest of the batch was left for later.
+	Postponed int
 	// Errors are the failures, for the worker's log: the event's id and
 	// type and the error, never the body.
 	Errors []InboxError
@@ -121,15 +135,17 @@ func (p *InboxProcessor) Process(ctx context.Context, tenant shared.TenantID) (I
 		if err := ctx.Err(); err != nil {
 			return run, err // shutting down: the rest stay pending
 		}
-		if err := p.one(ctx, tenant, ev, &run); err != nil {
+		stop, err := p.one(ctx, tenant, ev, &run)
+		if err != nil || stop {
 			return run, err
 		}
 	}
 	return run, nil
 }
 
-// one runs one event's work and marks it.
-func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev InboxEvent, run *InboxRun) error {
+// one runs one event's work and marks it, and says whether the batch stops
+// there (Asaas was unavailable).
+func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev InboxEvent, run *InboxRun) (bool, error) {
 	acted, err := p.work(ctx, tenant, ev)
 	if err == nil {
 		if acted {
@@ -137,21 +153,27 @@ func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev Inb
 		} else {
 			run.Ignored++
 		}
-		return p.mark(ctx, func(ctx context.Context, now time.Time) error {
+		return false, p.mark(ctx, func(ctx context.Context, now time.Time) error {
 			return p.d.Inbox.Processed(ctx, tenant, ev.ID, now)
 		})
 	}
 	run.Errors = append(run.Errors, InboxError{Event: ev.ID, Type: ev.Type, Err: err})
+	if errors.Is(err, ErrProviderUnavailable) && p.d.Clock.Now().Sub(ev.ReceivedAt) < InboxOutageBudget {
+		run.Postponed++
+		return true, p.mark(ctx, func(ctx context.Context, now time.Time) error {
+			return p.d.Inbox.Postpone(ctx, tenant, ev.ID, now.Add(InboxOutageWait))
+		})
+	}
 	tries := ev.Attempts + 1
 	if permanent(err) || tries >= InboxMaxAttempts {
 		run.GaveUp++
-		return p.mark(ctx, func(ctx context.Context, now time.Time) error {
-			return p.d.Inbox.GaveUp(ctx, tenant, ev.ID, failureKind(err), now)
+		return false, p.mark(ctx, func(ctx context.Context, now time.Time) error {
+			return p.d.Inbox.GaveUp(ctx, tenant, ev.ID, FailureKind(err), now)
 		})
 	}
 	run.Retried++
-	return p.mark(ctx, func(ctx context.Context, now time.Time) error {
-		return p.d.Inbox.Failed(ctx, tenant, ev.ID, failureKind(err), now.Add(InboxBackoff(tries)))
+	return false, p.mark(ctx, func(ctx context.Context, now time.Time) error {
+		return p.d.Inbox.Failed(ctx, tenant, ev.ID, FailureKind(err), now.Add(InboxBackoff(tries)))
 	})
 }
 
@@ -207,9 +229,10 @@ func permanent(err error) bool {
 	return false
 }
 
-// failureKind is what the inbox keeps of a failure: its kind in English,
-// never the error's text, which could carry a provider's words or a value.
-func failureKind(err error) string {
+// FailureKind is what the inbox keeps and the worker logs of a failure of a
+// charge use case: its kind in English, never the error's text, which could
+// carry a provider's words or a value.
+func FailureKind(err error) string {
 	for _, k := range []struct {
 		target error
 		text   string
@@ -223,6 +246,7 @@ func failureKind(err error) string {
 		{errUnreadable, "the stored body is no webhook event"},
 		{shared.ErrConflict, "a conflict with another write"},
 		{context.DeadlineExceeded, "it ran out of time"},
+		{context.Canceled, "it was cancelled"},
 	} {
 		if errors.Is(err, k.target) {
 			return k.text

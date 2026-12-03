@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,10 @@ func (s *systemCalls) Unsettled(context.Context, shared.TenantID, time.Time, int
 
 func (s *systemCalls) ExpireCharges(context.Context, shared.TenantID, int) (int, error) {
 	return 0, errors.New("not the inbox's")
+}
+
+func (s *systemCalls) Holding(context.Context, shared.TenantID, time.Time, int) ([]string, error) {
+	return nil, errors.New("not the inbox's")
 }
 
 // parseTest reads the test bodies: {"kind": "payment"|"account"|"", "payment": id}.
@@ -157,17 +162,17 @@ func TestInbox_DoesWhatEachEventAsksAndClosesIt(t *testing.T) {
 func TestInbox_ARetriableFailureWaitsWithBackoff(t *testing.T) {
 	t.Parallel()
 	w := newInboxWorld(t)
-	w.sys.fail["pay_1"] = fmt.Errorf("read the payment: %w", appcharge.ErrProviderUnavailable)
+	w.sys.fail["pay_1"] = fmt.Errorf("save the charge: %w", shared.ErrVersionConflict)
 	id := w.deliver(`{"kind":"payment","payment":"pay_1"}`)
 	run := w.process()
-	if run.Retried != 1 || len(run.Errors) != 1 || run.Errors[0].Event != id || !errors.Is(run.Errors[0].Err, appcharge.ErrProviderUnavailable) {
+	if run.Retried != 1 || len(run.Errors) != 1 || run.Errors[0].Event != id || !errors.Is(run.Errors[0].Err, shared.ErrConflict) {
 		t.Fatalf("run = %+v", run)
 	}
 	attempts, processed, failed, next, body := w.ledger.EventState(id)
 	if attempts != 1 || processed || failed || !body || !next.Equal(w.clock.Now().Add(appcharge.InboxFirstBackoff)) {
 		t.Errorf("after one failure: attempts %d processed %v failed %v next %v body %v", attempts, processed, failed, next, body)
 	}
-	if got := w.ledger.LastError(id); got != "the provider was unavailable" {
+	if got := w.ledger.LastError(id); got != "a conflict with another write" {
 		t.Errorf("last error = %q", got)
 	}
 	// Not due before its retry time.
@@ -181,6 +186,57 @@ func TestInbox_ARetriableFailureWaitsWithBackoff(t *testing.T) {
 	}
 	if attempts, processed, _, _, _ := w.ledger.EventState(id); attempts != 2 || !processed {
 		t.Errorf("after the retry: attempts %d processed %v", attempts, processed)
+	}
+}
+
+// An Asaas outage counts no try: the event waits InboxOutageWait, the rest
+// of the store's batch is left for later, and nothing is given up however
+// long the outage lasts within InboxOutageBudget.
+func TestInbox_AnOutageWaitsWithoutCountingATry(t *testing.T) {
+	t.Parallel()
+	w := newInboxWorld(t)
+	w.sys.fail["pay_1"] = fmt.Errorf("read the payment: %w", appcharge.ErrProviderUnavailable)
+	first := w.deliver(`{"kind":"payment","payment":"pay_1"}`)
+	second := w.deliver(`{"kind":"payment","payment":"pay_2"}`)
+	for range 3 * appcharge.InboxMaxAttempts {
+		run := w.process()
+		if run.Postponed != 1 || run.Retried+run.GaveUp+run.Processed != 0 {
+			t.Fatalf("during the outage: %+v", run)
+		}
+		w.clock.Advance(appcharge.InboxOutageWait)
+	}
+	attempts, processed, failed, _, body := w.ledger.EventState(first)
+	if attempts != 0 || processed || failed || !body {
+		t.Errorf("after the outage: attempts %d processed %v failed %v body %v", attempts, processed, failed, body)
+	}
+	if slices.Contains(w.sys.applied, "pay_2") {
+		t.Error("the batch went on past the outage")
+	}
+	delete(w.sys.fail, "pay_1")
+	if run := w.process(); run.Processed != 2 {
+		t.Errorf("after the outage: %+v", run)
+	}
+	if _, processed, _, _, _ := w.ledger.EventState(second); !processed {
+		t.Error("the event after the outage was not processed")
+	}
+}
+
+// Past InboxOutageBudget an outage counts as a failed try again, so an event
+// Asaas never answers for is given up in the end.
+func TestInbox_AnOutagePastItsBudgetCounts(t *testing.T) {
+	t.Parallel()
+	w := newInboxWorld(t)
+	w.sys.fail["pay_1"] = fmt.Errorf("read the payment: %w", appcharge.ErrProviderUnavailable)
+	id := w.deliver(`{"kind":"payment","payment":"pay_1"}`)
+	w.clock.Advance(appcharge.InboxOutageBudget)
+	if run := w.process(); run.Retried != 1 || run.Postponed != 0 {
+		t.Fatalf("past the budget: %+v", run)
+	}
+	if attempts, _, _, _, _ := w.ledger.EventState(id); attempts != 1 {
+		t.Errorf("attempts = %d, want the outage counted", attempts)
+	}
+	if got := w.ledger.LastError(id); got != "the provider was unavailable" {
+		t.Errorf("last error = %q", got)
 	}
 }
 

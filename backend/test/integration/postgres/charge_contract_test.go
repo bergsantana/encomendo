@@ -89,8 +89,9 @@ func TestChargeRepositories_Contract(t *testing.T) {
 }
 
 // TestChargeRepositories_TheKeyAndTheTokenAreNeverInAnAuditEntry: the audit
-// trigger of payment_accounts drops every _ciphertext and _hash column, so
-// the sealed key and the token's hash never reach the log.
+// trigger of payment_accounts drops every _ciphertext and _hash column and
+// account_ref, so the sealed key, the token's hash and the webhook
+// reference never reach the log.
 func TestChargeRepositories_TheKeyAndTheTokenAreNeverInAnAuditEntry(t *testing.T) {
 	w := newOrderWorld(t)
 	h := chargeports.ReposHarness{Accounts: postgres.NewPaymentAccounts(), Tx: w.tx, NewID: orderedID}
@@ -100,7 +101,8 @@ func TestChargeRepositories_TheKeyAndTheTokenAreNeverInAnAuditEntry(t *testing.T
 	chargeports.NewAccountForTest(t, h, s)
 	var found int
 	err := w.seed.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND table_name = 'payment_accounts'
-		AND (new_row::text LIKE '%ciphertext%' OR new_row::text LIKE '%webhook_token%' OR new_row::text LIKE '%sealed-%')`, tenant.String()).Scan(&found)
+		AND (new_row::text LIKE '%ciphertext%' OR new_row::text LIKE '%webhook_token%' OR new_row::text LIKE '%sealed-%'
+			OR new_row ? 'account_ref' OR old_row ? 'account_ref')`, tenant.String()).Scan(&found)
 	if err != nil || found != 0 {
 		t.Errorf("audit entries with secrets = %d, %v", found, err)
 	}

@@ -266,37 +266,55 @@ func TestAsaasWebhook_TheInboxAnswers(t *testing.T) {
 	}
 }
 
-func TestAsaasWebhook_RateLimitsPerIPAndPerReference(t *testing.T) {
+func TestAsaasWebhook_RateLimitPerIP(t *testing.T) {
 	t.Parallel()
-	for name, refuse := range map[string]string{
-		"per IP":        "asaas-webhook:ip",
-		"per reference": "asaas-webhook-ref",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newWebhookFixture(t)
-			f.limiter.refuse[refuse] = true
-			rec := f.post(refA, tokenA, event("evt_1&9"))
-			if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
-				t.Errorf("answer = %d (Retry-After %q), want 429", rec.Code, rec.Header().Get("Retry-After"))
-			}
-			if f.inbox.lookups != 0 || len(f.inbox.stored(refA)) != 0 {
-				t.Errorf("a limited request reached the inbox: %d lookups", f.inbox.lookups)
-			}
-			if strings.Contains(rec.Body.String(), refA) {
-				t.Error("the 429 repeats the reference")
-			}
-		})
-	}
-	// The per-reference count keys on a pseudonym, never the reference.
 	f := newWebhookFixture(t)
-	f.post(refA, tokenA, event("evt_1&9"))
-	if len(f.limiter.keys) != 2 {
-		t.Fatalf("counted %v, want the IP and the reference", f.limiter.keys)
+	f.limiter.refuse["asaas-webhook:ip"] = true
+	rec := f.post(refA, tokenA, event("evt_1&9"))
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("answer = %d (Retry-After %q), want 429", rec.Code, rec.Header().Get("Retry-After"))
 	}
+	if f.inbox.lookups != 0 || len(f.inbox.stored(refA)) != 0 {
+		t.Errorf("a limited request reached the inbox: %d lookups", f.inbox.lookups)
+	}
+	if strings.Contains(rec.Body.String(), refA) {
+		t.Error("the 429 repeats the reference")
+	}
+}
+
+// The per-reference limit counts refusals only: once a reference has
+// collected its refusals, a wrong token is 429, and the store's own token
+// is still stored and answered 200, so nobody who learns a reference can
+// make Asaas's genuine deliveries fail and pause the store's queue.
+func TestAsaasWebhook_RateLimitPerReferenceCountsRefusalsOnly(t *testing.T) {
+	t.Parallel()
+	f := newWebhookFixture(t)
+	f.limiter.refuse["asaas-webhook-ref"] = true
+	rec := f.post(refA, "not-the-token", event("evt_1&9"))
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || strings.Contains(rec.Body.String(), refA) {
+		t.Errorf("a wrong token past the limit: %d (Retry-After %q) %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+	}
+	if rec := f.post("dW5rbm93bi1yZWZlcmVuY2UtMDAwMDAwMDAwMDAwMDA", tokenA, event("evt_1&9")); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("an unknown reference past the limit: %d", rec.Code)
+	}
+	f.limiter.keys = nil
+	if rec := f.post(refA, tokenA, event("evt_1&9")); rec.Code != http.StatusOK {
+		t.Errorf("the store's own token: %d, want 200 whatever the refusals", rec.Code)
+	}
+	if got := f.inbox.stored(refA); len(got) != 1 {
+		t.Errorf("stored = %v", got)
+	}
+	// A genuine delivery counts its address only, keyed on a pseudonym.
+	if len(f.limiter.keys) != 1 || !strings.HasPrefix(f.limiter.keys[0], "g:rl:asaas-webhook:ip:") ||
+		strings.Contains(f.limiter.keys[0], "203.0.113.9") {
+		t.Errorf("a genuine delivery counted %v, want its address's pseudonym only", f.limiter.keys)
+	}
+	// A refusal's reference is counted on a pseudonym, never in clear.
+	f.limiter.keys = nil
+	f.post(refA, "not-the-token", event("evt_2"))
 	for _, k := range f.limiter.keys {
-		if strings.Contains(k, refA) || strings.Contains(k, "203.0.113.9") {
-			t.Errorf("key %q holds the reference or the address in clear", k)
+		if strings.Contains(k, refA) {
+			t.Errorf("key %q holds the reference in clear", k)
 		}
 	}
 }

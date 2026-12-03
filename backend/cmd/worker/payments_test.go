@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
+	"github.com/bergsantana/encomendo/backend/internal/app/relay"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
@@ -42,6 +44,7 @@ type recorder struct {
 	fail      map[string]bool // a tenant id or a payment id
 	panics    shared.TenantID
 	unsettled []string
+	holding   []string
 	run       appcharge.InboxRun
 }
 
@@ -77,7 +80,18 @@ func (r *recorder) seen(what string) []call {
 }
 
 func (r *recorder) ApplyPayment(ctx context.Context, tenant shared.TenantID, id string) (appcharge.ApplyResult, error) {
-	return appcharge.ApplyResult{Outcome: appcharge.OutcomeRecorded}, r.record(ctx, "apply", tenant, id)
+	err := r.record(ctx, "apply", tenant, id)
+	if id == "pay_down" {
+		return appcharge.ApplyResult{}, fmt.Errorf("read the payment: %w", appcharge.ErrProviderUnavailable)
+	}
+	return appcharge.ApplyResult{Outcome: appcharge.OutcomeRecorded}, err
+}
+
+func (r *recorder) Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]string, error) {
+	if !since.Equal(noon.Add(-HoldingAge)) || limit != HoldingBatch {
+		return nil, errors.New("unexpected bounds")
+	}
+	return r.holding, r.record(ctx, "holding", tenant, "")
 }
 
 func (r *recorder) RefreshStore(ctx context.Context, tenant shared.TenantID) error {
@@ -162,9 +176,17 @@ func TestInboxRound_ProcessesEachStoreInItsOwnScope(t *testing.T) {
 	if got := tenantsOf(r.seen("inbox")); !slices.Equal(got, []shared.TenantID{storeA, storeB, storeC}) {
 		t.Errorf("processed %v, want a, b and c: a failure or a panic stops no other store", got)
 	}
-	for _, want := range []string{"asaas inbox panicked", "type=PAYMENT_RECEIVED", "event=" + storeC.String(), "processed=1"} {
+	for _, want := range []string{"asaas inbox panicked", "type=PAYMENT_RECEIVED", "event=" + storeC.String(), "processed=1",
+		`failure="processing failed"`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("the logs lack %q: %s", want, logs.String())
+		}
+	}
+	// A failure is logged by its kind, never its text (security review of
+	// step 10.6, L4).
+	for _, text := range []string{"asaas down", "boom"} {
+		if strings.Contains(logs.String(), text) {
+			t.Errorf("an error's text %q was logged: %s", text, logs.String())
 		}
 	}
 	if strings.Contains(logs.String(), "maria@example.com") {
@@ -217,55 +239,117 @@ func TestReadBackRound_ApprovedStoresOnly(t *testing.T) {
 	}
 }
 
-func TestRefresh_TheCheckedStoresWithAnAccount(t *testing.T) {
+// TestDailyRound_RefreshesEveryAccountAndReadsBackWhatHoldsMoney: each
+// account is refreshed, a failure stops no other, and the approved stores'
+// payments that hold money are read back.
+func TestDailyRound_RefreshesEveryAccountAndReadsBackWhatHoldsMoney(t *testing.T) {
 	t.Parallel()
 	r := newRecorder()
 	r.fail[storeA.String()] = true
+	r.holding = []string{"pay_7", "pay_8"}
 	jobs := newJobs(paymentStores{accounts: []postgres.PaymentStore{{Tenant: storeA}, {Tenant: storeC, Approved: true}}}, r, io.Discard)
-	jobs.refresh(context.Background(), []shared.TenantID{storeA, storeB, storeC})
+	jobs.dailyRound(context.Background())
 	if got := tenantsOf(r.seen("refresh")); !slices.Equal(got, []shared.TenantID{storeA, storeC}) {
-		t.Errorf("refreshed %v, want a (failing) and c; b has no account", got)
+		t.Errorf("refreshed %v, want a (failing) and c", got)
+	}
+	if got := tenantsOf(r.seen("holding")); !slices.Equal(got, []shared.TenantID{storeC}) {
+		t.Errorf("read back what holds money in %v, want the approved store c", got)
+	}
+	var applied []string
+	for _, c := range r.seen("apply") {
+		applied = append(applied, c.arg)
+	}
+	if !slices.Equal(applied, []string{"pay_7", "pay_8"}) {
+		t.Errorf("applied %v", applied)
 	}
 	r2 := newRecorder()
-	newJobs(paymentStores{fail: errors.New("down")}, r2, io.Discard).refresh(context.Background(), nil)
+	newJobs(paymentStores{fail: errors.New("down")}, r2, io.Discard).dailyRound(context.Background())
 	if len(r2.calls) != 0 {
-		t.Errorf("no store was checked, yet %v ran", r2.calls)
+		t.Errorf("the list failed, yet %v ran", r2.calls)
 	}
 }
 
-// TestRound_RefreshesTheAccountsOfTheCheckedStores: with Asaas on, the daily
-// round refreshes the account of each store it checked, and only those.
-func TestRound_RefreshesTheAccountsOfTheCheckedStores(t *testing.T) {
+// TestReadBack_AnOutageEndsTheStoresRun: once Asaas is unavailable, the
+// store's later payments are left for the next run instead of each meeting
+// the outage; the next store still runs.
+func TestReadBack_AnOutageEndsTheStoresRun(t *testing.T) {
 	t.Parallel()
+	var logs bytes.Buffer
 	r := newRecorder()
+	r.unsettled = []string{"pay_1", "pay_down", "pay_3"}
+	jobs := newJobs(paymentStores{accounts: []postgres.PaymentStore{{Tenant: storeA, Approved: true}, {Tenant: storeC, Approved: true}}}, r, &logs)
+	jobs.readBackRound(context.Background())
+	var applied []string
+	for _, c := range r.seen("apply") {
+		applied = append(applied, c.tenant.String()+" "+c.arg)
+	}
+	want := []string{storeA.String() + " pay_1", storeA.String() + " pay_down", storeC.String() + " pay_1", storeC.String() + " pay_down"}
+	if !slices.Equal(applied, want) {
+		t.Errorf("applied %v, want %v", applied, want)
+	}
+	if !strings.Contains(logs.String(), "failure=\"the provider was unavailable\"") {
+		t.Errorf("the outage is not logged by its kind: %s", logs.String())
+	}
+}
+
+// TestLoop_AsaasNeverHoldsUpTheRelay: the Asaas jobs run on their own loop,
+// so an inbox that hangs (Asaas slow or down) leaves the outbox relay, with
+// its releases and staff emails, running (security review of step 10.6, M2).
+func TestLoop_AsaasNeverHoldsUpTheRelay(t *testing.T) {
+	t.Parallel()
+	hang := &hangingInbox{entered: make(chan struct{}, 1)}
+	drained := make(chan struct{}, 1)
+	relay := &signalRelay{drained: drained}
 	w := worker{
-		stores: stores{
-			{Tenant: storeA, TimeZone: "America/Sao_Paulo"},
-			{Tenant: storeB, TimeZone: "America/Sao_Paulo", CheckedOn: day(t, "2026-12-02")},
+		stores: stores{{Tenant: storeA}}, checker: &checks{}, relay: relay, clock: fixedClock(noon), log: slog.New(slog.DiscardHandler),
+		payments: &paymentJobs{
+			stores: paymentStores{due: []shared.TenantID{storeB}}, inbox: hang, charges: newRecorder(), clock: fixedClock(noon),
+			log: slog.New(slog.DiscardHandler),
 		},
-		checker:  &checks{},
-		payments: newJobs(paymentStores{accounts: []postgres.PaymentStore{{Tenant: storeA}, {Tenant: storeB}}}, r, io.Discard),
-		clock:    fixedClock(noon), log: slog.New(slog.DiscardHandler),
 	}
-	w.round(context.Background())
-	if got := tenantsOf(r.seen("refresh")); !slices.Equal(got, []shared.TenantID{storeA}) {
-		t.Errorf("refreshed %v, want a only (b was checked today)", got)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.loop(ctx, time.Hour, time.Hour) }()
+	for _, c := range []chan struct{}{hang.entered, drained} {
+		select {
+		case <-c:
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatal("the relay waited on the Asaas inbox, or the inbox never ran")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("loop: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the loop did not stop with its context")
 	}
 }
 
-// TestRelayRound_ProcessesTheInboxWhenAsaasIsOn: the inbox runs beside the
-// relay with Asaas on, and the relay alone with it off.
-func TestRelayRound_ProcessesTheInboxWhenAsaasIsOn(t *testing.T) {
-	t.Parallel()
-	r := newRecorder()
-	w := worker{stores: stores{{Tenant: storeA}}, relay: &scoped{}, clock: fixedClock(noon), log: slog.New(slog.DiscardHandler),
-		payments: newJobs(paymentStores{due: []shared.TenantID{storeB}}, r, io.Discard)}
-	w.relayRound(context.Background())
-	if got := tenantsOf(r.seen("inbox")); !slices.Equal(got, []shared.TenantID{storeB}) {
-		t.Errorf("inbox ran for %v", got)
+// hangingInbox blocks until its context ends, as an inbox waiting on Asaas.
+type hangingInbox struct{ entered chan struct{} }
+
+func (h *hangingInbox) Process(ctx context.Context, _ shared.TenantID) (appcharge.InboxRun, error) {
+	select {
+	case h.entered <- struct{}{}:
+	default:
 	}
-	w.payments = nil
-	w.relayRound(context.Background()) // no inbox: nothing to call, nothing panics
+	<-ctx.Done()
+	return appcharge.InboxRun{}, ctx.Err()
+}
+
+// signalRelay says when it drained.
+type signalRelay struct{ drained chan struct{} }
+
+func (s *signalRelay) Drain(context.Context) (relay.Drained, error) {
+	select {
+	case s.drained <- struct{}{}:
+	default:
+	}
+	return relay.Drained{}, nil
 }
 
 // inSystem returns a context in store's system scope.

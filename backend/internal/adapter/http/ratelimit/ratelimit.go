@@ -144,7 +144,9 @@ var (
 )
 
 // The rules of the Asaas webhook (ADR 0039 section 5), both counted by
-// handler.AsaasWebhook before it reads the body or asks the database. They
+// handler.AsaasWebhook: per IP on every request, before it reads the body,
+// and per account reference on refusals only (a wrong token or an unknown
+// reference), so a delivery with the store's token never meets it. They
 // are high on purpose: every store's events come from Asaas's few
 // addresses, and Asaas pauses a store's webhook queue after 15 failed
 // deliveries, a 429 included, so a limit Asaas could meet (it redelivers a
