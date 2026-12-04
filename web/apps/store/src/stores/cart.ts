@@ -273,6 +273,14 @@ export const useCartStore = defineStore('cart', () => {
     touch()
   }
 
+  // Other lines make the frete options and the chosen one stale, wherever the
+  // lines changed (an item or kit page too): the frete goes until it is
+  // chosen again for the new lines.
+  watch(
+    () => JSON.stringify(lines.value),
+    () => shipping.forgetCart(entries.value.length > 0),
+  )
+
   // A new choice, or none, changes the total: the quote follows it.
   watch(
     () => JSON.stringify(shippingPick.value),
