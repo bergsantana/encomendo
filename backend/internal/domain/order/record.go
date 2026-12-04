@@ -41,6 +41,9 @@ type Record struct {
 	// CarrierPostedAt is when the carrier posted an order staff had not yet
 	// handed over (ADR 0038); zero when it did not.
 	CarrierPostedAt time.Time
+	// CarrierDeliveredAt is when the tracking said delivered while the order
+	// could not be handed over (ADR 0041); zero when it did not.
+	CarrierDeliveredAt time.Time
 
 	Tracking  shared.SecretHash
 	CreatedAt time.Time
@@ -123,7 +126,8 @@ func (o *Order) Record() Record {
 		DepositConfirmedCents: clonePtr(o.depositFrozen), Promise: o.promise, PromiseChangedByHand: o.promiseByHand,
 		HandedOverAs: o.handedOverAs, HandedOverAt: o.handedOverAt,
 		CancelledAt: o.cancelledAt, CancelReason: o.cancelReason, CarrierPostedAt: o.carrierPostedAt,
-		Tracking: o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
+		CarrierDeliveredAt: o.carrierDeliveredAt,
+		Tracking:           o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
 		Origin: o.origin, Contact: clonePtr(o.contact), ClientAccount: o.clientAccount,
 		Document: o.document, DocumentDiffers: o.documentDiffers,
 	}
@@ -192,7 +196,8 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 		terms: cloneTerms(r.Terms), releaseDate: r.ReleaseDate, releasedBy: r.ReleasedBy,
 		depositFrozen: clonePtr(r.DepositConfirmedCents), promise: r.Promise, promiseByHand: r.PromiseChangedByHand,
 		handedOverAs: r.HandedOverAs, handedOverAt: r.HandedOverAt, carrierPostedAt: r.CarrierPostedAt,
-		tracking: r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
+		carrierDeliveredAt: r.CarrierDeliveredAt,
+		tracking:           r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
 		origin: origin, contact: clonePtr(r.Contact), clientAccount: r.ClientAccount,
 		document: r.Document, documentDiffers: r.DocumentDiffers && !r.Document.IsZero(),
 	}

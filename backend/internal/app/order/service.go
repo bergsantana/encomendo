@@ -109,7 +109,11 @@ func (s *Service) viewWith(ctx context.Context, o *order.Order, c CustomerFacts,
 			return View{}, fmt.Errorf("staff names of order %s: %w", o.ID(), err)
 		}
 	}
-	v := toView(o, c, staff, r)
+	m, err := s.viewMove(ctx, o, r.by)
+	if err != nil {
+		return View{}, err
+	}
+	v := toView(o, viewParts{customer: c, staff: staff, move: m}, r)
 	// The link has no text: it only opens the chat. The client never builds
 	// a wa.me link (CLAUDE.md, rule 8).
 	link, err := s.d.WhatsApp.Link(c.Phone, "")

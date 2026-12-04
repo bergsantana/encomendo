@@ -70,13 +70,16 @@ const (
 
 	// The codes of customers, orders and status workflows (ADR 0030).
 	CodeInvalidTransition = "invalid_transition"
-	CodeGuardFailed       = "guard_failed"
-	CodeOrderNotEditable  = "order_not_editable"
-	CodeOrderClosed       = "order_closed"
-	CodeApprovalRequired  = "approval_required"
-	CodePaymentExceedsDue = "payment_exceeds_due"
-	CodeInvalidItemMove   = "invalid_item_move"
-	CodeNoBackupSupplier  = "no_backup_supplier"
+	// CodeShippedNotApplicable: only a carrier order passes through the
+	// shipped phase ("Enviado", ADR 0041).
+	CodeShippedNotApplicable = "shipped_not_applicable"
+	CodeGuardFailed          = "guard_failed"
+	CodeOrderNotEditable     = "order_not_editable"
+	CodeOrderClosed          = "order_closed"
+	CodeApprovalRequired     = "approval_required"
+	CodePaymentExceedsDue    = "payment_exceeds_due"
+	CodeInvalidItemMove      = "invalid_item_move"
+	CodeNoBackupSupplier     = "no_backup_supplier"
 	// CodeItemMovedByPurchasing: a bought item moves through Compras and
 	// Receber itens, not the order screen (ADR 0031).
 	CodeItemMovedByPurchasing = "item_moved_by_purchasing"
@@ -422,6 +425,10 @@ var guardTitles = map[order.Guard]string{
 	order.GuardDepositUnpaid: "O sinal ainda não foi pago. Registre o sinal ou libere o pedido sem ele.",
 	order.GuardItemsNotReady: "Nem todos os itens chegaram e foram conferidos.",
 	order.GuardBalanceUnpaid: "Falta receber o saldo deste pedido.",
+	// ADR 0041: a carrier order ships with a code and is handed over once
+	// the tracking says delivered, or by the owner or an admin.
+	order.GuardTrackingCodeMissing: "Informe o código de rastreio ou compre a etiqueta antes de enviar o pedido.",
+	order.GuardNotDelivered:        "O rastreio ainda não confirmou a entrega. O dono ou um admin pode marcar como entregue.",
 }
 
 // orderRefusalFor maps the order domain's refusals that do not match a
@@ -432,11 +439,15 @@ func orderRefusalFor(err error) (Problem, bool) {
 		return Problem{Status: http.StatusConflict, Code: code, Title: title}, true
 	}
 	var ge *order.GuardError
+	var na *order.ShippedNotApplicableError
 	switch {
 	case errors.As(err, &ge):
 		p, _ := refuse(CodeGuardFailed, guardTitles[ge.Guard])
 		p.Guard = string(ge.Guard)
 		return p, true
+	case errors.As(err, &na):
+		// The status name comes from the order's own workflow (rule 9).
+		return refuse(CodeShippedNotApplicable, "Só pedidos com frete por transportadora passam por "+na.Status.Label+".")
 	case errors.Is(err, order.ErrNotEditable):
 		return refuse(CodeOrderNotEditable, "Este pedido já está em montagem e não pode mais ser alterado.")
 	case errors.Is(err, order.ErrOrderClosed):

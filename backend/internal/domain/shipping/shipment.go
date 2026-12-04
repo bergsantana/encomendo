@@ -251,6 +251,10 @@ type Applied struct {
 	// before posted to posted or later, so the app publishes ShipmentPosted
 	// once.
 	BecamePosted bool
+	// BecameDelivered is true when the shipment passed to delivered, from
+	// any other state, so the app publishes ShipmentDelivered once the
+	// order's every live label is (ADR 0041).
+	BecameDelivered bool
 }
 
 // ApplyEvent records a tracking event once per (kind, time) and moves the
@@ -278,7 +282,9 @@ func (s *Shipment) ApplyEvent(e TrackingEvent) (Applied, error) {
 		s.state, s.cancelledAt = StateCancelled, e.At
 		return Applied{Recorded: true}, nil
 	}
-	return Applied{Recorded: true, BecamePosted: s.advance(e)}, nil
+	wasDelivered := s.state == StateDelivered
+	posted := s.advance(e)
+	return Applied{Recorded: true, BecamePosted: posted, BecameDelivered: !wasDelivered && s.state == StateDelivered}, nil
 }
 
 // insertEvent keeps events ordered by time, then by the order of the kinds.
@@ -347,6 +353,55 @@ func (s *Shipment) PostedOrLater() bool {
 		return true
 	}
 	return false
+}
+
+// OrderTracking is what an order's shipments say of its trip (ADR 0041),
+// for the order's guards and Hoje.
+type OrderTracking struct {
+	// HasCode: a shipment carries a tracking code, a label the carrier
+	// posted (whose code may come later) or a code staff typed.
+	HasCode bool
+	// Delivered: the order has a live label, and every live label was
+	// delivered.
+	Delivered bool
+	// Undelivered: a live label's carrier reported "Não entregue" and has
+	// not delivered it since.
+	Undelivered bool
+	// Typed: the order's code was typed by staff, with no live label: no
+	// event will ever say it was delivered.
+	Typed bool
+}
+
+// TrackOrder reads OrderTracking from every shipment of one order: a
+// cancelled label is not live and counts for nothing.
+func TrackOrder(shipments []*Shipment) OrderTracking {
+	var out OrderTracking
+	labels, delivered, typed := 0, 0, 0
+	for _, s := range shipments {
+		switch {
+		case s.kind == ShipmentTyped:
+			// A typed code has no events: it is never delivered.
+			typed++
+			out.HasCode = true
+			continue
+		case s.state == StateCancelled:
+			continue
+		default:
+			labels++
+		}
+		if s.PostedOrLater() {
+			out.HasCode = true
+		}
+		switch s.state {
+		case StateDelivered:
+			delivered++
+		case StateUndelivered:
+			out.Undelivered = true
+		}
+	}
+	out.Delivered = labels > 0 && delivered == labels
+	out.Typed = typed > 0 && labels == 0
+	return out
 }
 
 // Final reports delivered, undelivered or cancelled: the poll skips it.

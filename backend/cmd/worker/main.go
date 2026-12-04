@@ -19,8 +19,9 @@
 //     OUTBOX_INTERVAL the tracking events the webhook stored are confirmed
 //     with Melhor Envio and applied, every 6 hours the open labels are
 //     polled, and once a day the connections about to expire are renewed.
-//     The relay's hand-over of an order the carrier posted
-//     (shipping.shipment_posted) runs whatever the switch says.
+//     The relay's moves of an order the carrier posted or delivered
+//     (shipping.shipment_posted, shipping.shipment_delivered; ADR 0041) run
+//     whatever the switch says.
 package main
 
 import (

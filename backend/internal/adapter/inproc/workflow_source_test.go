@@ -34,7 +34,7 @@ func newWorkflowRig(t *testing.T) *workflowRig {
 	clock := sharedfake.NewClock(time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))
 	tx := sharedfake.NewTxManager()
 	r := &workflowRig{repo: workflowfake.NewRepository(), ids: sharedfake.NewIDs(clock)}
-	for _, w := range testkit.Presets(t) {
+	for _, w := range testkit.AllPresets(t) {
 		r.repo.Add(w, w.Key() == testkit.PresetEncomendaMontagem)
 	}
 	r.source = appworkflow.NewService(r.repo, tx, sharedfake.NewCache(clock))
@@ -55,14 +55,14 @@ func TestTenancyWorkflows_ReadThroughTheSource(t *testing.T) {
 	pronta := testkit.Preset(t, testkit.PresetProntaEntrega)
 	err := sharedfake.NewTxManager().WithinTx(context.Background(), func(ctx context.Context) error {
 		def, err := port.DefaultWorkflow(ctx)
-		if want := testkit.Preset(t, testkit.PresetEncomendaMontagem); err != nil || def.ID != want.ID() || def.Version != 1 || def.Name != want.Name() {
+		if want := testkit.Preset(t, testkit.PresetEncomendaMontagem); err != nil || def.ID != want.ID() || def.Version != want.Version() || def.Name != want.Name() {
 			t.Errorf("DefaultWorkflow = %+v, %v", def, err)
 		}
 		ref, err := port.Exists(ctx, pronta.ID(), 1)
 		if err != nil || ref != (tenancy.WorkflowRef{ID: pronta.ID(), Version: 1, Name: "Pronta entrega"}) {
 			t.Errorf("Exists = %+v, %v", ref, err)
 		}
-		if _, err := port.Exists(ctx, pronta.ID(), 2); !errors.Is(err, shared.ErrNotFound) {
+		if _, err := port.Exists(ctx, pronta.ID(), pronta.Version()+1); !errors.Is(err, shared.ErrNotFound) {
 			t.Errorf("Exists of an unpublished version: %v, want ErrNotFound", err)
 		}
 		statuses, err := port.Statuses(ctx, pronta.ID(), 1)

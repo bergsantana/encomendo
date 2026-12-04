@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadPage } from '../../pageLoad'
 import { button, closeApps, field, link, openApp } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
-import { encomendaMontagem, orderSummary, prontaEntrega, settingsUsing } from '../../testing/orders'
+import { encomendaEnviado, encomendaMontagem, orderSummary, prontaEntrega, prontaEntregaEnviado, settingsUsing } from '../../testing/orders'
 import { waitFor } from '../../testing/waits'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
@@ -119,6 +119,26 @@ describe('the tabs', () => {
     await waitFor(() => expect(wrapper.text()).toContain('P-0240'))
 
     expect(tabs(wrapper)).toEqual(['Ativos', 'Orçamento', 'Pagar sinal', 'Separando', 'Separado', 'Entregues', 'Cancelados'])
+  })
+
+  // ADR 0041: Enviado is an active status, so it has its own tab before "Entregues", in the store's own word.
+  it.each([
+    [encomendaEnviado, 'enviado', 'Enviado', ['Ativos', 'Rascunho', 'Aguardando sinal', 'Confirmado', 'Comprando peças', 'Em montagem', 'Pronto', 'Enviado', 'Entregues', 'Cancelados']],
+    [prontaEntregaEnviado, 'a_caminho', 'A caminho', ['Ativos', 'Orçamento', 'Pagar sinal', 'Separando', 'Separado', 'A caminho', 'Entregues', 'Cancelados']],
+  ] as const)('have a tab for the shipped status of %#, and Ativos lists its orders with the default scope', async (workflow, key, label, expected) => {
+    const sent = orderSummary(workflow, key, { id: '0190f3c4-5e1a-7b2c-8d3e-000000000205', number: 'P-0250' })
+    const seen = serve({ workflow, rows: [sent] })
+
+    const { wrapper } = await openApp('/pedidos')
+    await waitFor(() => expect(wrapper.text()).toContain('P-0250'))
+
+    expect(tabs(wrapper)).toEqual(expected)
+    expect(seen.at(-1)?.searchParams.get('scope')).toBeNull()
+    expect(wrapper.get('.enc-status-badge[data-tone=ready]').text()).toBe(label)
+
+    await button(wrapper, label).trigger('click')
+    await flushPromises()
+    expect(seen.at(-1)?.searchParams.get('status')).toBe(key)
   })
 
   it('read "Ativos" first, with the default scope and no status', async () => {

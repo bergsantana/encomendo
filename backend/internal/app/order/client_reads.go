@@ -48,8 +48,12 @@ type ClientOrderRecord struct {
 	// account is among them.
 	ShippingCarrierName, ShippingServiceName string
 	ShippingDays                             *int
-	Linked                                   bool // in a client account (never whose)
-	CreatedAt                                time.Time
+	// ShipsByCarrier says the frete is a Melhor Envio option: only then
+	// does the order pass through a status of phase shipped ("Enviado"),
+	// so the client's steps show one (ADR 0041).
+	ShipsByCarrier bool
+	Linked         bool // in a client account (never whose)
+	CreatedAt      time.Time
 	// HasDocument says the order keeps the CPF or CNPJ the client typed
 	// (ADR 0042); set only by ClientByToken, for the payment step. Never the
 	// document itself.
@@ -308,11 +312,16 @@ func clientDate(rec ClientOrderRecord, p workflow.Phase) *shared.CivilDate {
 	return &d
 }
 
+// clientSteps are the client's words for the order's way: every status of
+// its workflow, less those of phase shipped for an order that does not ship
+// by a carrier, which never passes through them (ADR 0041).
 func clientSteps(rec ClientOrderRecord, wf workflow.Workflow) []TrackingStep {
 	if rec.Cancelled {
 		return []TrackingStep{{Label: workflow.Cancelled.ClientLabel, State: StepCurrent}}
 	}
-	statuses := wf.Statuses()
+	statuses := slices.DeleteFunc(wf.Statuses(), func(s workflow.Status) bool {
+		return s.Phase == workflow.PhaseShipped && !rec.ShipsByCarrier
+	})
 	current := slices.IndexFunc(statuses, func(s workflow.Status) bool { return s.Key == rec.StatusKey })
 	out := make([]TrackingStep, len(statuses))
 	for i, s := range statuses {

@@ -114,7 +114,7 @@ func TestWorkflow_FirstAfter(t *testing.T) {
 	}
 
 	// Two waiting statuses: the move skips both, to the next phase's first.
-	twoWaiting := preset{id: "01a20ada-2c00-7000-8000-0000000000aa", key: "two_waiting", name: "Duas esperas", statuses: []Status{
+	twoWaiting := preset{id: "01a20ada-2c00-7000-8000-0000000000aa", version: 1, key: "two_waiting", name: "Duas esperas", statuses: []Status{
 		st("draft", "Rascunho", "Pedido recebido", PhaseDraft),
 		st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
 		st("awaiting_pix", "Aguardando Pix", "Aguardando o Pix", PhaseAwaitingDeposit),
@@ -139,7 +139,7 @@ func TestWorkflow_HasPhase(t *testing.T) {
 	w := seededPresets()[1].build(t) // orcamento_primeiro: has confirmed, no assembling
 	for phase, want := range map[Phase]bool{
 		PhaseDraft: true, PhaseConfirmed: true, PhaseSourcing: true,
-		PhaseAssembling: false, PhaseCancelled: false, Phase("shipped"): false,
+		PhaseAssembling: false, PhaseCancelled: false, PhaseShipped: true, Phase("shipping"): false,
 	} {
 		if got := w.HasPhase(phase); got != want {
 			t.Errorf("HasPhase(%s) = %v, want %v", phase, got, want)
@@ -190,9 +190,10 @@ func TestWorkflow_Moves(t *testing.T) {
 		from StatusKey
 		want []StatusKey
 	}{
-		{"draft", []StatusKey{"awaiting_deposit", "purchasing", "items_arriving", "assembling", "ready", "delivered", "cancelled"}},
-		{"items_arriving", []StatusKey{"purchasing", "assembling", "ready", "delivered", "cancelled"}},
-		{"ready", []StatusKey{"delivered", "cancelled"}},
+		{"draft", []StatusKey{"awaiting_deposit", "purchasing", "items_arriving", "assembling", "ready", "shipped", "delivered", "cancelled"}},
+		{"items_arriving", []StatusKey{"purchasing", "assembling", "ready", "shipped", "delivered", "cancelled"}},
+		{"ready", []StatusKey{"shipped", "delivered", "cancelled"}},
+		{"shipped", []StatusKey{"delivered", "cancelled"}},
 		{"delivered", nil},
 		{"cancelled", nil},
 	}

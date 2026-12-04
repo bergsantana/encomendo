@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { closeApps, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
-import { encomendaMontagem, orderSummary, prontaEntrega } from '../../testing/orders'
+import { encomendaEnviado, encomendaMontagem, orderSummary, prontaEntrega, prontaEntregaEnviado } from '../../testing/orders'
 import { emptyToday, todayHandler } from '../../testing/today'
 import { waitFor } from '../../testing/waits'
 
@@ -105,5 +105,46 @@ describe('an order the carrier posted but is still not handed over', () => {
     expect(needs(wrapper)[0]).toContain(`P-0231 João Pereira Postado, mas ainda em ${status.label}.`)
     expect(needs(wrapper)[0]).toContain('Abrir pedido')
     expect(wrapper.get('#needs-you-list a.entry').attributes('href')).toMatch(/^\/pedidos\//)
+  })
+})
+
+describe('the carrier needs of ADR 0041', () => {
+  const need = (workflow: typeof encomendaMontagem, key: string, kind: 'carrier_delivered' | 'carrier_undelivered' | 'shipped_long', days?: number): Today => ({
+    ...emptyToday,
+    needsYou: [{ kind, order: orderSummary(workflow, key), ...(days === undefined ? {} : { days }) }],
+  })
+
+  it.each([
+    [encomendaEnviado, 'enviado', 'Enviado'],
+    [prontaEntregaEnviado, 'a_caminho', 'A caminho'],
+  ] as const)('reads "{P-0231} {cliente} Entregue pela transportadora, mas ainda em {status}." with the status of its own workflow (%#)', async (workflow, key, label) => {
+    const { wrapper } = await openHoje('admin', ['order:read', 'order:write'], need(workflow, key, 'carrier_delivered', 2))
+
+    await waitFor(() => expect(needs(wrapper)).toHaveLength(1))
+    expect(needs(wrapper)[0]).toContain(`P-0231 João Pereira Entregue pela transportadora, mas ainda em ${label}.`)
+    expect(needs(wrapper)[0]).toContain('Abrir pedido')
+    expect(wrapper.get('#needs-you-list a.entry').attributes('href')).toMatch(/^\/pedidos\//)
+  })
+
+  it.each([
+    [encomendaEnviado, 'enviado'],
+    [prontaEntregaEnviado, 'a_caminho'],
+  ] as const)('reads "{P-0231} {cliente} Não entregue pela transportadora." (%#)', async (workflow, key) => {
+    const { wrapper } = await openHoje('admin', ['order:read', 'order:write'], need(workflow, key, 'carrier_undelivered'))
+
+    await waitFor(() => expect(needs(wrapper)).toHaveLength(1))
+    expect(needs(wrapper)[0]).toContain('P-0231 João Pereira Não entregue pela transportadora.')
+    expect(needs(wrapper)[0]).toContain('Abrir pedido')
+  })
+
+  it.each([
+    [encomendaEnviado, 'enviado', 7, 'Enviado há 7 dias: confira a entrega.'],
+    [prontaEntregaEnviado, 'a_caminho', 1, 'A caminho há 1 dia: confira a entrega.'],
+  ] as const)('reads "{status} há {n} dias: confira a entrega." with the store\'s word and the server\'s days (%#)', async (workflow, key, days, sentence) => {
+    const { wrapper } = await openHoje('admin', ['order:read', 'order:write'], need(workflow, key, 'shipped_long', days))
+
+    await waitFor(() => expect(needs(wrapper)).toHaveLength(1))
+    expect(needs(wrapper)[0]).toContain(`P-0231 João Pereira ${sentence}`)
+    expect(needs(wrapper)[0]).toContain('Abrir pedido')
   })
 })

@@ -2,6 +2,7 @@ package order
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
@@ -60,10 +61,10 @@ func (o *Order) moveOnFromDeposit(now time.Time) {
 		return
 	}
 	next, ok := o.workflow.FirstAfter(workflow.PhaseAwaitingDeposit)
-	if !ok || o.workflow.CanMove(from.Key, next.Key) != nil {
+	if !ok {
 		return
 	}
-	if o.checkGuards(from.Phase, o.workflow.PhasesEntered(from.Key, next.Key), nil) != nil {
+	if _, _, err := o.checkMove(next.Key, Move{}); err != nil {
 		return
 	}
 	o.status = next
@@ -76,9 +77,25 @@ func (o *Order) moveOnFromDeposit(now time.Time) {
 // either (depositReached; ADR 0039 section 7).
 func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.depositReached() }
 
+// Move is how a move is made, beyond where it goes (ADR 0041):
+//   - Handover says how a move into handed_over hands the order over;
+//   - Carrier is what the shipping context knows of the order's packages,
+//     which the app reads (the order holds no shipment);
+//   - ByHand says the caller may confirm a carrier order's delivery without
+//     the tracking: order:manage, the owner and the admin (answers 2 and 4).
+//
+// The zero Move hands nothing over and knows no package: a carrier order
+// then neither ships nor is handed over.
+type Move struct {
+	Handover *Handover
+	Carrier  CarrierFacts
+	ByHand   bool
+}
+
 // Advance moves the order to status to of its own workflow, on behalf of
-// by, and reports what it did. The move must be one workflow.CanMove allows, and the guard of every
-// phase it enters must hold (docs/architecture.md section 4.2):
+// by, and reports what it did. The move must be one workflow.CanMove
+// allows, and the guard of every phase it enters must hold
+// (docs/architecture.md section 4.2):
 //
 //   - leaving awaiting_deposit: the deposit is paid or the owner released
 //     the order, else GuardDepositUnpaid. An order whose deposit due is zero
@@ -88,8 +105,14 @@ func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.deposit
 //     0039 it waited there for someone to move it);
 //   - entering assembling, or ready in a workflow without assembling: every
 //     item arrived and was checked, else GuardItemsNotReady;
-//   - entering handed_over: handover says how (ErrHandoverRequired) and
-//     nothing is left to pay, else GuardBalanceUnpaid.
+//   - entering shipped, which only a carrier order does (ShipsByCarrier):
+//     m.Carrier.HasCode, else GuardTrackingCodeMissing. Any other order
+//     skips the phase, and a move to a status in it is
+//     ErrShippedNotApplicable (ADR 0041);
+//   - entering handed_over: m.Handover says how (ErrHandoverRequired); a
+//     carrier order needs m.Carrier.Delivered or m.ByHand, else
+//     GuardNotDelivered, on every workflow version (ADR 0041); and nothing
+//     is left to pay, else GuardBalanceUnpaid.
 //
 // An order with nothing left to source passes sourcing at once, because its
 // guards already hold. Cancelling goes through Cancel: moving to cancelled
@@ -99,13 +122,29 @@ func (o *Order) hasDeposit() bool { return !o.DepositDue().IsZero() && o.deposit
 // the move asked for (From to Moved), whether the system released the order
 // with no sinal due (ReleasedNoDeposit), and where the order ended (To),
 // past awaiting_deposit when the system then moved it on.
-func (o *Order) Advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time) (AdvanceResult, error) {
-	return o.advance(to, handover, by, today, now, shipping.TrackingRef{})
+func (o *Order) Advance(to workflow.StatusKey, m Move, by shared.Principal, today shared.CivilDate, now time.Time) (AdvanceResult, error) {
+	return o.advance(to, m, moveBy{by: by, today: today, now: now}, carrierNote{})
 }
 
-// advance is Advance; ref, when not zero, is the carrier and code a
-// hand-over by the carrier writes in its status entry (HandOverByCarrier).
-func (o *Order) advance(to workflow.StatusKey, handover *Handover, by shared.Principal, today shared.CivilDate, now time.Time, ref shipping.TrackingRef) (AdvanceResult, error) {
+// moveBy is who makes a move and when: the user (zero for the system), the
+// store's day and the time.
+type moveBy struct {
+	by    shared.Principal
+	today shared.CivilDate
+	now   time.Time
+}
+
+// carrierNote is what a move the carrier's word made writes in its status
+// entry: the carrier and code, and which word it was (ShipByCarrier,
+// DeliverByCarrier). The zero value writes nothing.
+type carrierNote struct {
+	ref   shipping.TrackingRef
+	event CarrierEvent
+}
+
+// advance is Advance; note is the carrier's, for a move by the carrier.
+func (o *Order) advance(to workflow.StatusKey, m Move, w moveBy, note carrierNote) (AdvanceResult, error) {
+	by, today, now := w.by, w.today, w.now
 	if today.IsZero() {
 		return AdvanceResult{}, errMissingToday
 	}
@@ -113,28 +152,59 @@ func (o *Order) advance(to workflow.StatusKey, handover *Handover, by shared.Pri
 		return AdvanceResult{}, ErrInvalidTransition
 	}
 	from := o.status
-	if err := o.workflow.CanMove(from.Key, to); err != nil {
+	target, entered, err := o.checkMove(to, m)
+	if err != nil {
 		return AdvanceResult{}, err
 	}
-	entered := o.workflow.PhasesEntered(from.Key, to)
-	if err := o.checkGuards(from.Phase, entered, handover); err != nil {
-		return AdvanceResult{}, err
-	}
-	target, _ := o.workflow.Status(to)
 	released := false
 	if leavesAwaitingDeposit(from.Phase, entered) && o.releaseDate.IsZero() {
 		released = o.releaseOnLeaving(today, now)
 	}
 	o.status = target
-	if target.Phase == workflow.PhaseHandedOver {
-		o.handedOverAs, o.handedOverAt = *handover, now
-	}
-	o.addHistory(HistoryEntry{
-		Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, Handover: o.handedOverAs,
+	ref := note.ref
+	entry := HistoryEntry{
+		Kind: HistoryStatus, By: by.UserID(), At: now, From: from, To: target, CarrierEvent: note.event,
 		Carrier: ref.Carrier(), CarrierName: refName(ref), TrackingCode: ref.Code(),
-	})
+	}
+	if target.Phase == workflow.PhaseHandedOver {
+		o.handedOverAs, o.handedOverAt = *m.Handover, now
+		entry.Handover = o.handedOverAs
+		entry.WithoutTracking = o.ShipsByCarrier() && !m.Carrier.Delivered
+	}
+	o.addHistory(entry)
 	released = o.releaseIfNothingDue(today, now) || released
 	return AdvanceResult{From: from, Moved: target, To: o.status, ReleasedBySystem: released}, nil
+}
+
+// checkMove checks a move from the current status to status to with m: the
+// workflow allows it, a status of phase shipped is for a carrier order only,
+// and every guard of the phases it enters holds. It returns the status and
+// those phases.
+func (o *Order) checkMove(to workflow.StatusKey, m Move) (workflow.Status, []workflow.Phase, error) {
+	from := o.status
+	if err := o.workflow.CanMove(from.Key, to); err != nil {
+		return workflow.Status{}, nil, err
+	}
+	target, _ := o.workflow.Status(to)
+	if target.Phase == workflow.PhaseShipped && !o.ShipsByCarrier() {
+		return workflow.Status{}, nil, &ShippedNotApplicableError{Status: target}
+	}
+	entered := o.entered(from.Key, to)
+	if err := o.checkGuards(from.Phase, entered, m); err != nil {
+		return workflow.Status{}, nil, err
+	}
+	return target, entered, nil
+}
+
+// entered returns the phases a move from from to to enters, as the
+// workflow walks them, less shipped for an order that does not ship by a
+// carrier: it skips that phase, so its guard is never checked (ADR 0041).
+func (o *Order) entered(from, to workflow.StatusKey) []workflow.Phase {
+	phases := o.workflow.PhasesEntered(from, to)
+	if o.ShipsByCarrier() {
+		return phases
+	}
+	return slices.DeleteFunc(phases, func(p workflow.Phase) bool { return p == workflow.PhaseShipped })
 }
 
 // AdvanceResult is what Advance did.
@@ -166,18 +236,33 @@ func (o *Order) releaseOnLeaving(today shared.CivilDate, now time.Time) bool {
 	return false
 }
 
-func (o *Order) checkGuards(from workflow.Phase, entered []workflow.Phase, handover *Handover) error {
+func (o *Order) checkGuards(from workflow.Phase, entered []workflow.Phase, m Move) error {
 	if leavesAwaitingDeposit(from, entered) && !o.DepositPaid() && o.releasedBy.IsZero() {
 		return &GuardError{Guard: GuardDepositUnpaid}
 	}
 	if o.entersAssembly(entered) && !o.allArrived() {
 		return &GuardError{Guard: GuardItemsNotReady}
 	}
+	// entered holds shipped only for a carrier order (entered).
+	if contains(entered, workflow.PhaseShipped) && !m.Carrier.HasCode {
+		return &GuardError{Guard: GuardTrackingCodeMissing}
+	}
 	if !contains(entered, workflow.PhaseHandedOver) {
 		return nil
 	}
-	if handover == nil || !handover.Valid() {
+	return o.checkHandover(m)
+}
+
+// checkHandover is the guard of handed_over: how it is handed over, the
+// tracking of a carrier order or the caller's right to confirm it by hand
+// (ADR 0041; on every workflow version, so an order made before the shipped
+// phase follows the same rule), and the balance.
+func (o *Order) checkHandover(m Move) error {
+	if m.Handover == nil || !m.Handover.Valid() {
 		return refuse(ErrHandoverRequired, "handover", msgHandedOverAs)
+	}
+	if o.ShipsByCarrier() && !m.Carrier.Delivered && !m.ByHand {
+		return &GuardError{Guard: GuardNotDelivered}
 	}
 	if !o.BalanceDue().IsZero() {
 		return &GuardError{Guard: GuardBalanceUnpaid}

@@ -2664,6 +2664,22 @@ paths:
           (`balance_unpaid`), and `handover` says delivery or pickup
           (`400 invalid` without it).
 
+        ADR 0041, "Enviado" (phase `shipped`), for a **carrier order** (a
+        delivery whose frete is a Melhor Envio option):
+
+        - entering shipped: the order has a tracking code, a label the
+          carrier posted or a typed one (`tracking_code_missing`);
+        - entering handed over: the tracking said delivered for every live
+          label (`not_delivered`), unless the caller has `order:manage`
+          (owner, admin), who confirm a delivery by hand; the history then
+          marks the entry `withoutTracking`. This holds on old workflow
+          versions without a shipped status too.
+
+        Any other order skips the shipped phase: a move to a shipped status
+        is `409 shipped_not_applicable`, "Só pedidos com frete por
+        transportadora passam por {status}.", and a move past it does not
+        check its guard.
+
         Cancelling is `POST /cancel`, never a move.
       security:
         - bearerAuth: []
@@ -6902,7 +6918,10 @@ paths:
       summary: '"Informar código de rastreio" on a delivery order.'
       description: |
         Needs `order:write`. Records a typed shipment and a `tracking_code`
-        history entry. Typed codes get no events (ADR 0038). Refused on a
+        history entry. Typed codes get no events (ADR 0038). On a carrier
+        order in phase ready it also moves the order to the first status of
+        phase shipped, as the caller, when the guards hold (ADR 0041, answer
+        6); the answer's order shows where it ended. Refused on a
         pickup ("O código de rastreio é só para pedidos com entrega.") and on
         a cancelled order. `version` is the order's. Answers the order, the
         shipment and the `wa.me` link of "Enviar código pelo WhatsApp".
@@ -7489,7 +7508,7 @@ components:
     OrderScope:
       name: scope
       in: query
-      description: "`active`: neither handed over nor cancelled."
+      description: "`active`: neither handed over nor cancelled (an Enviado order, phase `shipped`, is active)."
       schema:
         type: string
         enum: [active, handed_over, cancelled, all]
@@ -7715,7 +7734,10 @@ components:
           again.
         - `invalid_transition`: the status is not one of the order's `moves`.
         - `guard_failed`: a phase the move enters is not ready; `guard` says
-          which (`deposit_unpaid`, `items_not_ready`, `balance_unpaid`).
+          which (`deposit_unpaid`, `items_not_ready`, `balance_unpaid`,
+          `tracking_code_missing`, `not_delivered`).
+        - `shipped_not_applicable`: only a carrier order passes through the
+          shipped phase (ADR 0041).
         - `order_not_editable`: the order is in assembling or later.
         - `order_closed`: the order was handed over or cancelled.
         - `invalid_item_move`: the item cannot go to that state.
@@ -8111,6 +8133,7 @@ components:
             - photo_invalid
             - photo_not_uploaded
             - invalid_transition
+            - shipped_not_applicable
             - guard_failed
             - order_not_editable
             - order_closed
@@ -8195,7 +8218,7 @@ components:
             $ref: "#/components/schemas/Reference"
         guard:
           type: string
-          enum: [deposit_unpaid, items_not_ready, balance_unpaid]
+          enum: [deposit_unpaid, items_not_ready, balance_unpaid, tracking_code_missing, not_delivered]
           description: With `guard_failed` only, the guard that did not hold.
         attemptsLeft:
           type: integer
@@ -9665,7 +9688,7 @@ components:
         an update that leaves it out keeps the stored zone.
     Phase:
       type: string
-      enum: [draft, awaiting_deposit, confirmed, sourcing, assembling, ready, handed_over, cancelled]
+      enum: [draft, awaiting_deposit, confirmed, sourcing, assembling, ready, shipped, handed_over, cancelled]
       description: |
         The fixed phase a status belongs to (ADR 0004). Rules hang on it,
         and a status badge takes its color from it, never from the label.
@@ -10915,7 +10938,7 @@ components:
           description: The workflow at the version the order was made with.
         moves:
           type: array
-          description: The statuses `POST …/advance` accepts now (guards not checked).
+          description: The statuses `POST …/advance` accepts now (guards not checked). A carrier order's handed-over status is left out for a caller without `order:manage` until the tracking says delivered (ADR 0041); a non-carrier order's shipped statuses are left out.
           items:
             $ref: "#/components/schemas/OrderStatus"
         lines:
@@ -11078,7 +11101,7 @@ components:
           description: Absent on the last page.
     HistoryKind:
       type: string
-      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked, client_deleted, released_no_deposit, payment_refunded, tracking_code, carrier_posted]
+      enum: [created, status, item, backup_supplier, payment, payment_voided, released, date, changed, tracking_link, cancelled, promised_date, stock_reserved, out_of_stock, stock_defect, production_stage, alert, client_linked, client_unlinked, client_deleted, released_no_deposit, payment_refunded, tracking_code, carrier_posted, carrier_delivered]
     HistoryEntry:
       type: object
       required: [kind, at]
@@ -11147,7 +11170,21 @@ components:
           para {status}: postado pela transportadora").
         - `carrier_posted` (no `by`, no `from` or `to`: the order did not
           move): the carrier posted the label, but the order could not be
-          handed over then; Hoje lists it.
+          moved then; Hoje lists it.
+
+        ADR 0041:
+
+        - a `status` entry with no `by` and `carrier` set into phase shipped:
+          "O sistema moveu para {status}: postado pela transportadora"; into
+          phase handed over: "O sistema moveu para {status}: entregue pela
+          transportadora".
+        - `carrier_delivered` (no `by`, the order did not move): the
+          tracking said delivered, but the order could not be handed over
+          then (usually the balance); Hoje lists it.
+        - a `status` entry into handed over with `withoutTracking`: an owner
+          or admin confirmed the delivery of a carrier order with no
+          delivered event ("{Nome} marcou como entregue sem a confirmação do
+          rastreio").
         - What happened to a label (bought, cancelled, its tracking events)
           is `listOrderShipments`'s, not this list's.
       properties:
@@ -11158,6 +11195,19 @@ components:
           type: string
         trackingCode:
           $ref: "#/components/schemas/TrackingCode"
+        carrierEvent:
+          type: string
+          enum: [posted, delivered]
+          description: |
+            With a `status` entry the system made for a carrier (ADR 0041):
+            `posted` ("O sistema moveu para {status}: postado pela
+            transportadora") or `delivered` ("…: entregue pela
+            transportadora"). A system entry with `carrier` written before
+            ADR 0041 has no stored event and is answered `posted`: then a
+            post handed the order over.
+        withoutTracking:
+          type: boolean
+          description: With a `status` entry into handed over of a carrier order that no delivered event confirmed (ADR 0041).
         kind:
           $ref: "#/components/schemas/HistoryKind"
         at:
@@ -11235,7 +11285,7 @@ components:
 
     NeedKind:
       type: string
-      enum: [late, at_risk, awaiting_deposit, ready_not_handed_over, refund_due, store_order, carrier_posted]
+      enum: [late, at_risk, awaiting_deposit, ready_not_handed_over, refund_due, store_order, carrier_posted, carrier_delivered, carrier_undelivered, shipped_long]
       description: |
         Why an order is in "Precisa de você", in this order: an item late, an
         item at risk, awaiting the deposit for more than 3 days, ready and
@@ -11244,7 +11294,14 @@ components:
         or less (after that it is `awaiting_deposit`). From milestone 11,
         `carrier_posted`: the carrier posted the order's label but the order
         is not handed over ("Pedido P-0231 postado, mas ainda em {status}"),
-        with `days` since then.
+        with `days` since then. From ADR 0041: `carrier_posted` now means
+        the order could not move to Enviado; `carrier_delivered`: the
+        tracking said delivered but the order is not handed over
+        ("Entregue pela transportadora, mas ainda em {status}"), with
+        `days`; `carrier_undelivered`: the carrier reported "Não entregue"
+        ("Não entregue pela transportadora"); `shipped_long`: an order with
+        a typed code in Enviado for more than its carrier days + 5 ("Enviado
+        há {n} dias: confira a entrega"), with `days`.
     Need:
       type: object
       required: [kind, order]

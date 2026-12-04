@@ -153,7 +153,11 @@ func (s *Service) applyOne(ctx context.Context, pe PendingEvent, access *trackAc
 	if err != nil {
 		return false, err
 	}
-	if v == verdictContradicted {
+	// A delivery hands the order over (ADR 0041), so one Melhor Envio could
+	// not be asked about is not applied either: the poll reads it from
+	// Melhor Envio itself once the store can be asked again, and the label
+	// stays open for it meanwhile (M4).
+	if v == verdictContradicted || (v == verdictUnconfirmed && pe.Event.Kind == shipping.EventDelivered) {
 		return false, s.dropEvent(ctx, pe.ID)
 	}
 	var recorded bool
@@ -199,7 +203,8 @@ func (s *Service) confirm(ctx context.Context, pe PendingEvent, sh *shipping.Shi
 // transaction. It publishes ShipmentPosted when the label first became
 // posted (published by postedOrder only once every live label of the order
 // is, amendment A18) and when a post that was only noted is confirmed by this
-// event (A19).
+// event (A19), and ShipmentDelivered when the label became delivered and
+// every live label of the order is (deliveredOrder; ADR 0041).
 func (s *Service) record(ctx context.Context, pe PendingEvent, confirmed bool) (bool, error) {
 	sh, err := s.d.Shipments.ByID(ctx, pe.Shipment)
 	if err != nil {
@@ -224,10 +229,15 @@ func (s *Service) record(ctx context.Context, pe PendingEvent, confirmed bool) (
 	if err := s.d.Events.MarkApplied(ctx, []shared.ID{pe.ID}, s.d.Clock.Now()); err != nil {
 		return false, fmt.Errorf("close the tracking event: %w", err)
 	}
-	if !applied.BecamePosted && !promoted {
-		return applied.Recorded, nil
+	if applied.BecamePosted || promoted {
+		if err := s.postedOrder(ctx, sh); err != nil {
+			return true, err
+		}
 	}
-	return true, s.postedOrder(ctx, sh)
+	if applied.BecameDelivered {
+		return true, s.deliveredOrder(ctx, sh)
+	}
+	return applied.Recorded || promoted, nil
 }
 
 // notePost keeps the shipment's memory of an unconfirmed post in step with
@@ -270,8 +280,31 @@ func (s *Service) postedOrder(ctx context.Context, sh *shipping.Shipment) error 
 	})
 }
 
-// dropEvent deletes an event Melhor Envio contradicted: closing it as applied
-// would put a false "Entregue" in the shipment's history.
+// deliveredOrder publishes ShipmentDelivered for sh once every live label of
+// its order is delivered: the carrier delivered the whole order (ADR 0041).
+// Only a confirmed delivery reaches a label (applyOne), so the event is
+// always Melhor Envio's own word. It runs in the caller's transaction, after
+// sh was saved.
+func (s *Service) deliveredOrder(ctx context.Context, sh *shipping.Shipment) error {
+	live, err := s.d.Shipments.LiveLabels(ctx, sh.Order())
+	if err != nil {
+		return fmt.Errorf("read the live labels of order %s: %w", sh.Order(), err)
+	}
+	for _, l := range live {
+		if l.State() != shipping.StateDelivered {
+			return nil
+		}
+	}
+	ref := sh.Ref()
+	return s.d.Publisher.Publish(ctx, ShipmentDelivered{
+		Order: sh.Order(), Shipment: sh.ID(), Carrier: ref.Carrier(), CarrierName: ref.CarrierName(),
+		Code: ref.Code(), DeliveredAt: sh.DeliveredAt(),
+	})
+}
+
+// dropEvent deletes an event Melhor Envio contradicted, or a delivery it
+// could not be asked about: closing it as applied would put a false
+// "Entregue" in the shipment's history.
 func (s *Service) dropEvent(ctx context.Context, id shared.ID) error {
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		return s.d.Events.Drop(ctx, []shared.ID{id})

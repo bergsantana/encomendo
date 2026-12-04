@@ -16,8 +16,10 @@ import (
 // transaction (ADR 0032):
 //   - a cancelled order releases every reservation;
 //   - an item installed from stock is consumed: it left the shelf; once the
-//     order is handed over, every item still reserved is consumed and
-//     nothing is held any more;
+//     order left the shelf whole (leftShelf: shipped, or handed over for an
+//     order that skips shipped; ADR 0041), every item still reserved is
+//     consumed and nothing is held any more, so cancelling it afterwards
+//     puts nothing back (a returned package is an "Entrada" by hand);
 //   - every other reserved item is held again, so a change of quantity or
 //     choices is reserved again or bought whole;
 //   - the undecided stock items of an order whose purchases may start are
@@ -29,10 +31,10 @@ func (s *Service) stockSync(ctx context.Context, o *order.Order, w writeCtx) err
 	if s.d.Stock == nil || (!hasStockItem(o) && !w.stockBefore) {
 		return nil
 	}
-	switch o.Phase() {
-	case workflow.PhaseCancelled:
+	switch {
+	case o.Phase() == workflow.PhaseCancelled:
 		return s.release(ctx, o)
-	case workflow.PhaseHandedOver:
+	case leftShelf(o):
 		// Consumed, the reservations are closed: holding them again would
 		// reserve units already gone (review of PR D).
 		if err := s.consume(ctx, o); err != nil {
@@ -91,14 +93,22 @@ func (s *Service) skipUnusedStock(o *order.Order, w writeCtx) error {
 	return nil
 }
 
+// leftShelf reports an order that left the shelf whole: shipped, or handed
+// over (ADR 0041). Its phase says so, never a status key (rule 9).
+func leftShelf(o *order.Order) bool {
+	p := o.Phase()
+	return p == workflow.PhaseShipped || p == workflow.PhaseHandedOver
+}
+
 // consume takes out of the stock what left the shelf: items installed from
-// stock and, once the order was handed over, every item still reserved.
+// stock and, once the order left the shelf whole, every item still
+// reserved.
 func (s *Service) consume(ctx context.Context, o *order.Order) error {
-	handedOver := o.Phase() == workflow.PhaseHandedOver
+	whole := leftShelf(o)
 	var ids []shared.OrderItemID
 	for _, it := range o.Items() {
 		fromStock := it.Stock() == order.StockReserved
-		if fromStock && (it.Status() == order.ItemInstalled || handedOver) {
+		if fromStock && (it.Status() == order.ItemInstalled || whole) {
 			ids = append(ids, it.ID())
 		}
 	}

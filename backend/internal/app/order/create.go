@@ -191,7 +191,7 @@ func sendToCustomer(o *order.Order, w writeCtx) ([]appshared.Event, error) {
 	if !ok {
 		return nil, fmt.Errorf("workflow %s has no awaiting_deposit status: %w", wf.Key(), shared.ErrInvalid)
 	}
-	res, err := o.Advance(next.Key, nil, w.by, w.today, w.now)
+	res, err := o.Advance(next.Key, order.Move{}, w.by, w.today, w.now)
 	if err != nil {
 		return nil, err
 	}

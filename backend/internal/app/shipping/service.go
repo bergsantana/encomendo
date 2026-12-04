@@ -147,6 +147,10 @@ type ForOrders interface {
 	// ClientShipments reads the client view of the order's shipments in a
 	// store page or client area scope.
 	ClientShipments(ctx context.Context, order shared.OrderID) ([]ClientShipment, error)
+	// Tracking reads what the order's shipments say of its trip (order:read;
+	// ADR 0041): a code, every live label delivered, one undelivered, a
+	// code typed with no label.
+	Tracking(ctx context.Context, order shared.OrderID) (shipping.OrderTracking, error)
 }
 
 // ForSystem is the worker's, in a store's system scope (authz.RequireSystem).

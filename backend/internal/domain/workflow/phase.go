@@ -12,6 +12,9 @@ type Phase string
 
 // The phases, in the order an order passes through them. PhaseCancelled is
 // outside that order: any order that has not been handed over can end there.
+// PhaseShipped ("Enviado", ADR 0041) is optional, like PhaseConfirmed, and
+// only an order that ships by a carrier passes through it; the order decides
+// that, since the workflow does not know how an order ships.
 const (
 	PhaseDraft           Phase = "draft"
 	PhaseAwaitingDeposit Phase = "awaiting_deposit"
@@ -19,6 +22,7 @@ const (
 	PhaseSourcing        Phase = "sourcing"
 	PhaseAssembling      Phase = "assembling"
 	PhaseReady           Phase = "ready"
+	PhaseShipped         Phase = "shipped"
 	PhaseHandedOver      Phase = "handed_over"
 	PhaseCancelled       Phase = "cancelled"
 )
@@ -26,7 +30,7 @@ const (
 // phases lists every phase at the index of its rank, cancelled first.
 var phases = [...]Phase{
 	PhaseCancelled, PhaseDraft, PhaseAwaitingDeposit, PhaseConfirmed,
-	PhaseSourcing, PhaseAssembling, PhaseReady, PhaseHandedOver,
+	PhaseSourcing, PhaseAssembling, PhaseReady, PhaseShipped, PhaseHandedOver,
 }
 
 // ParsePhase returns the phase named s, cancelled included. It returns an
@@ -40,9 +44,9 @@ func ParsePhase(s string) (Phase, error) {
 	return "", fmt.Errorf("workflow: unknown phase %q: %w", s, shared.ErrInvalid)
 }
 
-// Rank orders the phases along an order's life: draft is 1 and handed_over
-// is 7. Cancelled is 0, outside that line. It returns -1 for a value that is
-// not a phase.
+// Rank orders the phases along an order's life: draft is 1, ready 6,
+// shipped 7 and handed_over 8. Cancelled is 0, outside that line. It
+// returns -1 for a value that is not a phase.
 func (p Phase) Rank() int {
 	for i, q := range phases {
 		if q == p {

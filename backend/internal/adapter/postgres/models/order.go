@@ -84,6 +84,9 @@ type Order struct {
 	// grant covers the column (ADR 0038). GORM skips a field it may not
 	// write when it builds an update from a map, so the tag must allow it.
 	CarrierPostedAt *time.Time `gorm:"column:carrier_posted_at;<-:update"`
+	// CarrierDeliveredAt is the same, for a delivery the order could not be
+	// handed over on (0033, ADR 0041).
+	CarrierDeliveredAt *time.Time `gorm:"column:carrier_delivered_at;<-:update"`
 	// The order's own CPF or CNPJ (0032, ADR 0042), written once with the
 	// order (<-:create: encomendo_app has no UPDATE grant on them, and
 	// OrderUpdate leaves them out). The repository seals and opens the
@@ -118,7 +121,8 @@ func OrderUpdate(m Order, version int) map[string]any {
 		"shipping_days": nilable(m.ShippingDays), "shipping_postal_code": nilable(m.ShippingPostalCode),
 		"shipping_quoted_at": nilable(m.ShippingQuotedAt), "shipping_lines_key": nilable(m.ShippingLinesKey),
 		"shipping_fee_cents": nilable(m.ShippingFeeCents), "carrier_posted_at": nilable(m.CarrierPostedAt),
-		"version": version, "updated_at": gorm.Expr("now()"),
+		"carrier_delivered_at": nilable(m.CarrierDeliveredAt),
+		"version":              version, "updated_at": gorm.Expr("now()"),
 	}
 }
 
@@ -305,7 +309,7 @@ func orderFromRecord(r order.Record) (Order, error) {
 		TrackingTokenHash: r.Tracking[:], CreatedBy: optID(r.CreatedBy), Version: r.Version,
 		CreatedAt: r.CreatedAt.UTC(), Origin: string(originOf(r.Origin)),
 	}
-	m.CarrierPostedAt = timeOrNil(r.CarrierPostedAt)
+	m.CarrierPostedAt, m.CarrierDeliveredAt = timeOrNil(r.CarrierPostedAt), timeOrNil(r.CarrierDeliveredAt)
 	m.DocumentDiffers = r.DocumentDiffers
 	m.setShipping(r.Terms.Shipping)
 	contact, err := marshalContact(r.Contact)
@@ -487,7 +491,7 @@ func (m Order) toRecord() (order.Record, error) {
 		r.HandedOverAs = order.Handover(*m.HandedOverAs)
 	}
 	r.HandedOverAt, r.CancelledAt = zeroTime(m.HandedOverAt), zeroTime(m.CancelledAt)
-	r.CarrierPostedAt = zeroTime(m.CarrierPostedAt)
+	r.CarrierPostedAt, r.CarrierDeliveredAt = zeroTime(m.CarrierPostedAt), zeroTime(m.CarrierDeliveredAt)
 	if m.CancelReason != nil {
 		r.CancelReason = *m.CancelReason
 	}

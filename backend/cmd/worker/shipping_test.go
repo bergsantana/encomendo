@@ -267,32 +267,43 @@ func TestShippingLoop_APollThatHangsDoesNotDelayTheEvents(t *testing.T) {
 	}
 }
 
-// handOver is one HandOverByCarrier call as the fake saw it.
-type handOver struct {
+// carrierCall is one ShipByCarrier or DeliverByCarrier call as the fake saw
+// it.
+type carrierCall struct {
+	move      string // "ship" or "deliver"
 	tenant    shared.TenantID
 	order     shared.OrderID
 	ref       shipping.TrackingRef
 	confirmed bool
 }
 
-// carrierRecorder is a fake carrierHandover.
+// carrierRecorder is a fake carrierMoves.
 type carrierRecorder struct {
-	calls []handOver
+	calls []carrierCall
 	err   error
 }
 
-func (c *carrierRecorder) HandOverByCarrier(_ context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef, confirmed bool) error {
-	c.calls = append(c.calls, handOver{tenant: tenant, order: id, ref: ref, confirmed: confirmed})
+func (c *carrierRecorder) ShipByCarrier(_ context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef, confirmed bool) error {
+	c.calls = append(c.calls, carrierCall{move: "ship", tenant: tenant, order: id, ref: ref, confirmed: confirmed})
 	return c.err
 }
 
-// HandOverByCarrier lets the shared recorder stand for the order system in
-// the handlers tests that build the whole table.
-func (r *recorder) HandOverByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, _ shipping.TrackingRef, _ bool) error {
-	return r.record(ctx, "handover", tenant, id.String())
+func (c *carrierRecorder) DeliverByCarrier(_ context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef) error {
+	c.calls = append(c.calls, carrierCall{move: "deliver", tenant: tenant, order: id, ref: ref, confirmed: true})
+	return c.err
 }
 
-func postedPayload(t *testing.T, e appshipping.ShipmentPosted) json.RawMessage {
+// ShipByCarrier and DeliverByCarrier let the shared recorder stand for the
+// order system in the handlers tests that build the whole table.
+func (r *recorder) ShipByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, _ shipping.TrackingRef, _ bool) error {
+	return r.record(ctx, "ship", tenant, id.String())
+}
+
+func (r *recorder) DeliverByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, _ shipping.TrackingRef) error {
+	return r.record(ctx, "deliver", tenant, id.String())
+}
+
+func payload(t *testing.T, e any) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -301,7 +312,7 @@ func postedPayload(t *testing.T, e appshipping.ShipmentPosted) json.RawMessage {
 	return b
 }
 
-func TestShipmentPosted_HandsTheOrderOverInTheRelaysStore(t *testing.T) {
+func TestShipmentPosted_ShipsTheOrderInTheRelaysStore(t *testing.T) {
 	t.Parallel()
 	order := shared.OrderID(shared.NewV7(9, [10]byte{9}))
 	for _, c := range []struct {
@@ -327,10 +338,10 @@ func TestShipmentPosted_HandsTheOrderOverInTheRelaysStore(t *testing.T) {
 			t.Parallel()
 			orders := &carrierRecorder{}
 			h := shipmentPosted(orders)
-			if err := h(inSystem(t, storeA), postedPayload(t, c.event)); err != nil {
+			if err := h(inSystem(t, storeA), payload(t, c.event)); err != nil {
 				t.Fatal(err)
 			}
-			want := handOver{tenant: storeA, order: order, ref: c.wantRef, confirmed: c.confirmed}
+			want := carrierCall{move: "ship", tenant: storeA, order: order, ref: c.wantRef, confirmed: c.confirmed}
 			if len(orders.calls) != 1 || orders.calls[0] != want {
 				t.Errorf("calls = %+v, want %+v", orders.calls, want)
 			}
@@ -341,7 +352,7 @@ func TestShipmentPosted_HandsTheOrderOverInTheRelaysStore(t *testing.T) {
 func TestShipmentPosted_Refusals(t *testing.T) {
 	t.Parallel()
 	order := shared.OrderID(shared.NewV7(9, [10]byte{9}))
-	good := postedPayload(t, appshipping.ShipmentPosted{Order: order, Carrier: shipping.CarrierCorreios, Confirmed: true})
+	good := payload(t, appshipping.ShipmentPosted{Order: order, Carrier: shipping.CarrierCorreios, Confirmed: true})
 
 	orders := &carrierRecorder{}
 	h := shipmentPosted(orders)
@@ -365,12 +376,68 @@ func TestShipmentPosted_Refusals(t *testing.T) {
 	}
 }
 
-func TestHandlers_ShipmentPostedIsRegisteredWhateverTheSwitchSays(t *testing.T) {
+func TestHandlers_CarrierEventsAreRegisteredWhateverTheSwitchSays(t *testing.T) {
 	t.Parallel()
 	for name, charges := range map[string]chargeFollowUps{"asaas off": nil, "asaas on": newRecorder()} {
 		h := handlers(&notifier{}, newReleaser(), charges)
-		if _, ok := h["shipping.shipment_posted"]; !ok {
-			t.Errorf("%s: shipping.shipment_posted has no handler", name)
+		for _, event := range []string{"shipping.shipment_posted", "shipping.shipment_delivered"} {
+			if _, ok := h[event]; !ok {
+				t.Errorf("%s: %s has no handler", name, event)
+			}
 		}
+	}
+}
+
+func TestShipmentDelivered_HandsTheOrderOverInTheRelaysStore(t *testing.T) {
+	t.Parallel()
+	order := shared.OrderID(shared.NewV7(9, [10]byte{9}))
+	orders := &carrierRecorder{}
+	h := shipmentDelivered(orders)
+	event := appshipping.ShipmentDelivered{Order: order, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", Code: "AA123456789BR"}
+	if err := h(inSystem(t, storeA), payload(t, event)); err != nil {
+		t.Fatal(err)
+	}
+	want := carrierCall{move: "deliver", tenant: storeA, order: order, ref: shipping.RestoreTrackingRef(shipping.CarrierCorreios, "Correios", "AA123456789BR"), confirmed: true}
+	if len(orders.calls) != 1 || orders.calls[0] != want {
+		t.Errorf("calls = %+v, want %+v", orders.calls, want)
+	}
+}
+
+// A delivery whose shipment carries no carrier yet still reaches the order,
+// with no ref.
+func TestShipmentDelivered_NoCarrierIsTheZeroRef(t *testing.T) {
+	t.Parallel()
+	order := shared.OrderID(shared.NewV7(9, [10]byte{9}))
+	orders := &carrierRecorder{}
+	if err := shipmentDelivered(orders)(inSystem(t, storeA), payload(t, appshipping.ShipmentDelivered{Order: order})); err != nil {
+		t.Fatal(err)
+	}
+	if len(orders.calls) != 1 || !orders.calls[0].ref.IsZero() || orders.calls[0].order != order {
+		t.Errorf("calls = %+v, want one with the zero ref", orders.calls)
+	}
+}
+
+func TestShipmentDelivered_Refusals(t *testing.T) {
+	t.Parallel()
+	order := shared.OrderID(shared.NewV7(9, [10]byte{9}))
+	good := payload(t, appshipping.ShipmentDelivered{Order: order, Carrier: shipping.CarrierCorreios})
+
+	orders := &carrierRecorder{}
+	h := shipmentDelivered(orders)
+	if err := h(context.Background(), good); err == nil {
+		t.Error("an event ran with no system scope")
+	}
+	if err := h(inSystem(t, storeA), []byte(`{"order":`)); err == nil {
+		t.Error("a broken payload was accepted")
+	}
+	if err := h(inSystem(t, storeA), []byte(`{"carrier":"correios"}`)); err == nil {
+		t.Error("an event naming no order was accepted")
+	}
+	if len(orders.calls) != 0 {
+		t.Errorf("a refused event reached the orders: %+v", orders.calls)
+	}
+	boom := errors.New("boom")
+	if err := shipmentDelivered(&carrierRecorder{err: boom})(inSystem(t, storeA), good); !errors.Is(err, boom) {
+		t.Errorf("error = %v, want the order system's", err)
 	}
 }

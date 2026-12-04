@@ -14,22 +14,24 @@ import (
 // seed with plain SQL, so it still checks the rows when the repository
 // cannot load them; workflow_repo_test.go loads every preset through
 // workflow.New (ADR 0006).
-var phaseOrder = []string{"draft", "awaiting_deposit", "confirmed", "sourcing", "assembling", "ready", "handed_over"}
+var phaseOrder = []string{"draft", "awaiting_deposit", "confirmed", "sourcing", "assembling", "ready", "shipped", "handed_over"}
 
 type seededStatus struct{ key, label, clientLabel, phase string }
 
 // TestWorkflowSeed_FollowsThePhaseRules checks the launch presets of
-// docs/architecture.md 4.2: each one has draft, awaiting_deposit, ready and
+// docs/architecture.md 4.2, at each seeded version (1 by 0003, 2 with
+// "Enviado" by 0033): each one has draft, awaiting_deposit, ready and
 // handed_over, its phases never go backwards, every status has both labels,
-// and exactly one preset is the default for new stores.
+// and exactly one preset version is the default for new stores, the latest
+// of encomenda_montagem.
 func TestWorkflowSeed_FollowsThePhaseRules(t *testing.T) {
 	t.Parallel()
 	db := env.Open(t, pgtest.App)
 	ctx := t.Context()
 
-	rows, err := db.QueryContext(ctx, `SELECT w.key, s.key, s.label, s.client_label, s.phase
+	rows, err := db.QueryContext(ctx, `SELECT w.key || ' v' || w.version, s.key, s.label, s.client_label, s.phase
 		FROM status_workflows w JOIN workflow_statuses s ON s.workflow_id = w.id AND s.workflow_version = w.version
-		ORDER BY w.key, s.position`)
+		ORDER BY w.key, w.version, s.position`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,8 @@ func TestWorkflowSeed_FollowsThePhaseRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantPresets := []string{"encomenda_montagem", "orcamento_primeiro", "producao_propria", "pronta_entrega"}
+	wantPresets := []string{"encomenda_montagem v1", "encomenda_montagem v2", "orcamento_primeiro v1", "orcamento_primeiro v2",
+		"producao_propria v1", "producao_propria v2", "pronta_entrega v1", "pronta_entrega v2"}
 	var got []string
 	for k := range presets {
 		got = append(got, k)
@@ -61,7 +64,7 @@ func TestWorkflowSeed_FollowsThePhaseRules(t *testing.T) {
 	}
 
 	var defaults []string
-	defaultRows, err := db.QueryContext(ctx, `SELECT key FROM status_workflows WHERE is_default`)
+	defaultRows, err := db.QueryContext(ctx, `SELECT key || ' v' || version FROM status_workflows WHERE is_default`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +76,8 @@ func TestWorkflowSeed_FollowsThePhaseRules(t *testing.T) {
 		}
 		defaults = append(defaults, k)
 	}
-	if !slices.Equal(defaults, []string{"encomenda_montagem"}) {
-		t.Errorf("default presets = %v, want only encomenda_montagem (ADR 0006)", defaults)
+	if !slices.Equal(defaults, []string{"encomenda_montagem v2"}) {
+		t.Errorf("default presets = %v, want only encomenda_montagem's latest version (ADR 0006)", defaults)
 	}
 }
 

@@ -23,6 +23,7 @@ describe('toneForPhase', () => {
     ['sourcing', 'waiting'],
     ['assembling', 'assembly'],
     ['ready', 'ready'],
+    ['shipped', 'ready'],
     ['handed_over', 'delivered'],
     ['cancelled', 'neutral'],
   ] as const)('maps %s to %s', (phase, tone) => {
@@ -31,7 +32,13 @@ describe('toneForPhase', () => {
 
   it('recognizes only known phases', () => {
     expect(isPhase('sourcing')).toBe(true)
+    expect(isPhase('shipped')).toBe(true)
     expect(isPhase('Compras')).toBe(false)
+  })
+
+  it('puts Enviado between Pronto and Entregue', () => {
+    expect(phases.indexOf('shipped')).toBe(phases.indexOf('ready') + 1)
+    expect(phases.indexOf('handed_over')).toBe(phases.indexOf('shipped') + 1)
   })
 })
 
@@ -46,6 +53,22 @@ describe('StatusBadge', () => {
     expect(wrapper.text()).toBe(label)
     expect(wrapper.attributes('data-tone')).toBe('waiting')
     expect(wrapper.find('svg').exists()).toBe(true) // icon + word, never color alone
+  })
+
+  // Enviado (ADR 0041) has Pronto's color, so only its truck and its word tell them apart; two stores, two words.
+  it.each(['Enviado', 'A caminho'])('shows the shipped phase as "%s" with the ready color and a truck', (label) => {
+    const wrapper = mount(StatusBadge, { props: { label, phase: 'shipped' } })
+
+    expect(wrapper.text()).toBe(label)
+    expect(wrapper.attributes('data-tone')).toBe('ready')
+    expect(wrapper.find('svg.tabler-icon-truck').exists()).toBe(true)
+  })
+
+  it('keeps the other ready status without the truck', () => {
+    const wrapper = mount(StatusBadge, { props: { label: 'Pronto', phase: 'ready' } })
+
+    expect(wrapper.attributes('data-tone')).toBe('ready')
+    expect(wrapper.find('svg.tabler-icon-truck').exists()).toBe(false)
   })
 })
 

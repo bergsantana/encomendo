@@ -11,7 +11,7 @@ func TestParsePhase(t *testing.T) {
 	t.Parallel()
 	valid := []Phase{
 		PhaseDraft, PhaseAwaitingDeposit, PhaseConfirmed, PhaseSourcing,
-		PhaseAssembling, PhaseReady, PhaseHandedOver, PhaseCancelled,
+		PhaseAssembling, PhaseReady, PhaseShipped, PhaseHandedOver, PhaseCancelled,
 	}
 	for _, p := range valid {
 		got, err := ParsePhase(string(p))
@@ -19,7 +19,7 @@ func TestParsePhase(t *testing.T) {
 			t.Errorf("ParsePhase(%q) = %q, %v", p, got, err)
 		}
 	}
-	for _, s := range []string{"", "Draft", "shipped", " draft", "draft "} {
+	for _, s := range []string{"", "Draft", "Shipped", "shipping", " draft", "draft "} {
 		got, err := ParsePhase(s)
 		if !errors.Is(err, shared.ErrInvalid) || got != "" {
 			t.Errorf("ParsePhase(%q) = %q, %v; want ErrInvalid", s, got, err)
@@ -40,8 +40,9 @@ func TestPhase_Rank(t *testing.T) {
 		{PhaseSourcing, 4},
 		{PhaseAssembling, 5},
 		{PhaseReady, 6},
-		{PhaseHandedOver, 7},
-		{Phase("shipped"), -1},
+		{PhaseShipped, 7},
+		{PhaseHandedOver, 8},
+		{Phase("shipping"), -1},
 		{Phase(""), -1},
 	}
 	for _, tt := range tests {

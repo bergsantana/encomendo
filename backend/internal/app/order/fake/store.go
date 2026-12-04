@@ -19,6 +19,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -381,6 +382,7 @@ func ClientRecordOf(rec order.Record, wf workflow.Workflow, store apporder.Clien
 	if c := rec.Terms.Shipping; c != nil {
 		days := c.Option.Days
 		out.ShippingCarrierName, out.ShippingServiceName, out.ShippingDays = c.Option.CarrierName, c.Option.ServiceName, &days
+		out.ShipsByCarrier = rec.Terms.Handover == order.HandoverDelivery && c.Option.Source == shipping.SourceMelhorEnvio
 	}
 	var subtotal, deposit, balance int64
 	for _, l := range rec.Lines {

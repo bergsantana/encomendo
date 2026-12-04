@@ -333,6 +333,8 @@ func TestStoreOrderInsert_Freight(t *testing.T) {
 			map[string]string{"shipping_days": "5"}), "refused"},
 		"a choice not whole":    {withFreight("table", all, "69057000", 0, 0, map[string]string{"shipping_lines_key": "NULL"}), "check"},
 		"posted by the carrier": {withFreight("table", all, "69057000", 0, 0, map[string]string{"carrier_posted_at": "now()"}), "refused"},
+		// 0033: no insert writes the delivery either (ADR 0041).
+		"delivered by the carrier": {withFreight("table", all, "69057000", 0, 0, map[string]string{"carrier_delivered_at": "now()"}), "refused"},
 	}
 	for name, c := range cases {
 		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {

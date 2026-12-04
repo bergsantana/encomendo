@@ -225,13 +225,13 @@ func TestAdvance_StaffOrderSentFromDraft_EveryPreset(t *testing.T) {
 			if _, ok := o.ReleaseDate(); ok {
 				t.Fatal("a draft with no sinal was released before it was sent")
 			}
-			if _, err := o.Advance(waiting.Key, nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
+			if _, err := o.Advance(waiting.Key, order.Move{}, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
 				t.Fatal(err)
 			}
 			wantReleasedBySystem(t, o, "2026-12-03")
 
 			withSinal := testkit.NewOrder().WithPreset(p.Key).Build(t)
-			if _, err := withSinal.Advance(waiting.Key, nil, owner(t, withSinal), date(t, "2026-12-03"), day1); err != nil {
+			if _, err := withSinal.Advance(waiting.Key, order.Move{}, owner(t, withSinal), date(t, "2026-12-03"), day1); err != nil {
 				t.Fatal(err)
 			}
 			wantWaiting(t, withSinal)
@@ -272,7 +272,7 @@ func TestChange_DepositToZeroInDraft_WaitsUntilSent(t *testing.T) {
 	if res.ReleasedBySystem || o.Phase() != workflow.PhaseDraft {
 		t.Fatalf("a draft was released: %+v at %s", res, o.Phase())
 	}
-	if _, err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
+	if _, err := o.Advance("awaiting_deposit", order.Move{}, owner(t, o), date(t, "2026-12-03"), day1); err != nil {
 		t.Fatal(err)
 	}
 	wantReleasedBySystem(t, o, "2026-12-03")
@@ -319,7 +319,7 @@ func TestRelease_RefusedAfterTheSystemReleased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Advance("awaiting_deposit", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+	if _, err := o.Advance("awaiting_deposit", order.Move{}, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
 		t.Fatal(err)
 	}
 	if !o.ReleasedBySystem() || o.Phase() != workflow.PhaseAwaitingDeposit || o.AwaitsSystemRelease() {
@@ -368,7 +368,7 @@ func TestAdvance_ReportsTheSystemRelease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			o := testkit.NewOrder().WithTerms(tc.terms).Build(t)
-			res, err := o.Advance(tc.to, nil, owner(t, o), date(t, "2026-12-03"), day1)
+			res, err := o.Advance(tc.to, order.Move{}, owner(t, o), date(t, "2026-12-03"), day1)
 			if err != nil {
 				t.Fatal(err)
 			}

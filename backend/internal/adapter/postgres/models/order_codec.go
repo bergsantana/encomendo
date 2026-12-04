@@ -358,12 +358,19 @@ type historyDetailJSON struct {
 	// own, as every other field of an entry).
 	Online       bool `json:"online,omitempty"`
 	Installments int  `json:"installments,omitempty"`
-	// Carrier, CarrierName and TrackingCode are a "tracking_code" or
-	// "carrier_posted" entry's, and a hand-over by the carrier's (0030, ADR
-	// 0038). The code is a client's own tracking info, never a secret.
+	// Carrier, CarrierName and TrackingCode are a "tracking_code",
+	// "carrier_posted" or "carrier_delivered" entry's, and a status entry's
+	// the system made for the carrier (0030, 0033; ADR 0038, ADR 0041). The
+	// code is a client's own tracking info, never a secret.
 	Carrier      string `json:"carrier,omitempty"`
 	CarrierName  string `json:"carrierName,omitempty"`
 	TrackingCode string `json:"trackingCode,omitempty"`
+	// CarrierEvent is a system status entry's carrier word, posted or
+	// delivered, and WithoutTracking a hand-over a delivered event did not
+	// confirm (0033, ADR 0041). A system entry with a carrier stored before
+	// 0033 has no event and reads posted (order.RestoredCarrierEvent).
+	CarrierEvent    string `json:"carrierEvent,omitempty"`
+	WithoutTracking bool   `json:"withoutTracking,omitempty"`
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -375,6 +382,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
 		Origin: string(e.Origin), Online: e.Online, Installments: e.Installments,
 		Carrier: string(e.Carrier), CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
+		CarrierEvent: string(e.CarrierEvent), WithoutTracking: e.WithoutTracking,
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -407,6 +415,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Stage, e.Alert, e.Origin = j.Stage, schedule.Alert(j.Alert), order.Origin(j.Origin)
 	e.Online, e.Installments = j.Online, j.Installments
 	e.Carrier, e.CarrierName, e.TrackingCode = shipping.Carrier(j.Carrier), j.CarrierName, j.TrackingCode
+	e.CarrierEvent, e.WithoutTracking = order.CarrierEvent(j.CarrierEvent), j.WithoutTracking
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err
@@ -484,6 +493,8 @@ func (m OrderHistoryRead) ToEntry() (order.HistoryEntry, error) {
 	if err := unmarshalHistoryDetail(m.Detail, &e); err != nil {
 		return e, fmt.Errorf("history entry %s: %w", m.ID, err)
 	}
+	// A system move stored before 0033 has a carrier and no event: a post.
+	e.CarrierEvent = order.RestoredCarrierEvent(e)
 	return e, nil
 }
 

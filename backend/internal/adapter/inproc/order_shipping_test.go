@@ -30,6 +30,7 @@ type shippingForOrders struct {
 	client  []appshipping.ClientShipment
 	records []shipping.ShipmentRecord
 	label   shipping.LabelRequest
+	tracked shared.OrderID
 }
 
 func (f *shippingForOrders) Quote(_ context.Context, req appshipping.QuoteRequest) (shipping.QuoteResult, error) {
@@ -58,6 +59,11 @@ func (f *shippingForOrders) Shipment(_ context.Context, order shared.OrderID, id
 
 func (f *shippingForOrders) ClientShipments(context.Context, shared.OrderID) ([]appshipping.ClientShipment, error) {
 	return f.client, nil
+}
+
+func (f *shippingForOrders) Tracking(_ context.Context, order shared.OrderID) (shipping.OrderTracking, error) {
+	f.tracked = order
+	return shipping.OrderTracking{HasCode: true, Delivered: true}, nil
 }
 
 func TestOrderShipping_Translates(t *testing.T) {
@@ -128,6 +134,16 @@ func TestOrderShipping_ClientShipmentsKeepOnlyWhatAClientSees(t *testing.T) {
 	if g.Carrier != shipping.CarrierCorreios || g.Code != "AA123456789BR" || g.ServiceName != "SEDEX" || g.State != shipping.StatePosted ||
 		!g.PostedAt.Equal(at) || len(g.Events) != 1 || g.Events[0].Kind != shipping.EventPosted {
 		t.Errorf("shipment = %+v", g)
+	}
+}
+
+func TestOrderShipping_TrackingAsksTheShippingContext(t *testing.T) {
+	t.Parallel()
+	f := &shippingForOrders{}
+	order := shared.OrderID(shared.NewV7(2, [10]byte{2}))
+	got, err := inproc.NewOrderShipping(f).Tracking(context.Background(), order)
+	if err != nil || got != (shipping.OrderTracking{HasCode: true, Delivered: true}) || f.tracked != order {
+		t.Errorf("Tracking = %+v, %v, asked for %s", got, err, f.tracked)
 	}
 }
 

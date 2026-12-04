@@ -117,9 +117,14 @@ func TestOrder_CarrierPostedAtIsUpdateOnly(t *testing.T) {
 	if got, ok := upd["carrier_posted_at"].(time.Time); !ok || !got.Equal(at) {
 		t.Errorf("carrier_posted_at in the update = %v, want %v", upd["carrier_posted_at"], at)
 	}
-	field, ok := reflect.TypeOf(Order{}).FieldByName("CarrierPostedAt")
-	if !ok || !strings.Contains(field.Tag.Get("gorm"), "<-:update") {
-		t.Errorf("CarrierPostedAt tag = %q, want <-:update", field.Tag.Get("gorm"))
+	for _, name := range []string{"CarrierPostedAt", "CarrierDeliveredAt"} {
+		field, ok := reflect.TypeOf(Order{}).FieldByName(name)
+		if !ok || !strings.Contains(field.Tag.Get("gorm"), "<-:update") {
+			t.Errorf("%s tag = %q, want <-:update", name, field.Tag.Get("gorm"))
+		}
+	}
+	if _, ok := upd["carrier_delivered_at"]; !ok {
+		t.Error("the update leaves carrier_delivered_at out")
 	}
 	m.TrackingTokenHash = make([]byte, 32)
 	back, err := m.toRecord()

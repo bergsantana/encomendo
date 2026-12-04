@@ -701,6 +701,21 @@ describe('TrackingSteps', () => {
     expect(wrapper.findAll('li').map((li) => read(li))).toEqual(['Orçamento aprovado', 'Na marcenaria Agora'])
   })
 
+  // ADR 0041: Enviado is one more step of the store's list; the component knows no phase, only the labels and states the API sends.
+  it.each(['Enviado', 'A caminho de você'])('shows the shipped step "%s" as the current one between Pronto and Entregue', (label) => {
+    const inTransit: ClientOrder['steps'] = [
+      { label: 'Pronto', state: 'done' },
+      { label, state: 'current' },
+      { label: 'Entregue', state: 'upcoming' },
+    ]
+    const wrapper = mount(TrackingSteps, { props: { steps: inTransit, cancelled: false } })
+    const items = wrapper.findAll('li')
+
+    expect(items.map((li) => read(li))).toEqual(['Pronto', `${label} Agora`, 'Entregue'])
+    expect(items[1]?.attributes('aria-current')).toBe('step')
+    expect(wrapper.findAll('svg')).toHaveLength(3)
+  })
+
   it('shows one step, "Cancelado", for a cancelled order', () => {
     const wrapper = mount(TrackingSteps, { props: { steps: [{ label: 'Cancelado', state: 'current' }], cancelled: true } })
 

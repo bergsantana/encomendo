@@ -192,15 +192,25 @@ func contactView(o *order.Order, c CustomerFacts) *ContactView {
 	}
 }
 
+// viewParts are what the staff view reads beside the order: its customer,
+// the names of the staff in its payments, and the Move its moves are listed
+// for (ADR 0041).
+type viewParts struct {
+	customer CustomerFacts
+	staff    map[shared.UserID]string
+	move     order.Move
+}
+
 // toView builds the staff view of o for by, today. It is the only builder
 // of View: costs and margins follow identity.SeesCosts(by.Role()).
-func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, r readCtx) View {
+func toView(o *order.Order, p viewParts, r readCtx) View {
+	c, staff, m := p.customer, p.staff, p.move
 	by := r.by
 	owner := identity.SeesCosts(by.Role())
 	terms := o.Terms()
 	v := View{
 		ID: o.ID(), Number: o.Number().String(), Customer: CustomerRef{ID: c.ID, Name: c.Name, Phone: c.Phone},
-		Status: statusView(o.Status()), Workflow: workflowView(o.Workflow()), Moves: moves(o),
+		Status: statusView(o.Status()), Workflow: workflowView(o.Workflow()), Moves: moves(o, m),
 		Terms: TermsView{
 			Handover: terms.Handover, Address: terms.Address, DepositPercent: terms.DepositPercent,
 			AssemblyDays: o.AssemblyDaysCounted(), SafetyMarginDays: terms.SafetyMarginDays,
@@ -249,11 +259,12 @@ func workflowView(w workflow.Workflow) WorkflowView {
 	return out
 }
 
-// moves are the statuses Advance accepts now, cancelled left out: cancel
-// is its own call.
-func moves(o *order.Order) []StatusView {
+// moves are the statuses Advance accepts now for a move made with m,
+// cancelled left out: cancel is its own call. The order leaves out the
+// statuses it never lets m make (order.Order.Moves; ADR 0041).
+func moves(o *order.Order, m order.Move) []StatusView {
 	var out []StatusView
-	for _, s := range o.Workflow().Moves(o.Status().Key) {
+	for _, s := range o.Moves(m) {
 		if s.Phase != workflow.PhaseCancelled {
 			out = append(out, statusView(s))
 		}

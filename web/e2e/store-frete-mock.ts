@@ -23,6 +23,8 @@ export interface FreteMockOptions {
   carrierFailed?: boolean
   /** shipments are the packages of the order the tracking page reads; left out, the order has none. */
   shipments?: unknown[]
+  /** inTransit puts the order on the store's Enviado step (ADR 0041): the earlier steps done, Enviado current, Entregue still to come. */
+  inTransit?: boolean
 }
 
 export interface FreteMock {
@@ -106,11 +108,18 @@ export async function mockFrete(page: Page, config: FreteMockOptions = {}): Prom
         order: {
           store: { name: 'Alta RPM', slug: 'altarpm' },
           number: 'P-0231',
-          steps: [
-            { label: 'Pedido recebido', state: 'done' },
-            { label: 'Em produção', state: 'current' },
-            { label: 'Enviado', state: 'upcoming' },
-          ],
+          steps: config.inTransit === true
+            ? [
+                { label: 'Pedido recebido', state: 'done' },
+                { label: 'Pronto', state: 'done' },
+                { label: 'Enviado', state: 'current' },
+                { label: 'Entregue', state: 'upcoming' },
+              ]
+            : [
+                { label: 'Pedido recebido', state: 'done' },
+                { label: 'Em produção', state: 'current' },
+                { label: 'Enviado', state: 'upcoming' },
+              ],
           cancelled: false,
           awaitingDeposit: false,
           deliveryDate: '2026-12-12',

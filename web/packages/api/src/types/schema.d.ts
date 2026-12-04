@@ -1252,6 +1252,22 @@ export interface paths {
          *       (`balance_unpaid`), and `handover` says delivery or pickup
          *       (`400 invalid` without it).
          *
+         *     ADR 0041, "Enviado" (phase `shipped`), for a **carrier order** (a
+         *     delivery whose frete is a Melhor Envio option):
+         *
+         *     - entering shipped: the order has a tracking code, a label the
+         *       carrier posted or a typed one (`tracking_code_missing`);
+         *     - entering handed over: the tracking said delivered for every live
+         *       label (`not_delivered`), unless the caller has `order:manage`
+         *       (owner, admin), who confirm a delivery by hand; the history then
+         *       marks the entry `withoutTracking`. This holds on old workflow
+         *       versions without a shipped status too.
+         *
+         *     Any other order skips the shipped phase: a move to a shipped status
+         *     is `409 shipped_not_applicable`, "Só pedidos com frete por
+         *     transportadora passam por {status}.", and a move past it does not
+         *     check its guard.
+         *
          *     Cancelling is `POST /cancel`, never a move.
          */
         post: operations["advanceOrder"];
@@ -3831,7 +3847,10 @@ export interface paths {
         /**
          * "Informar código de rastreio" on a delivery order.
          * @description Needs `order:write`. Records a typed shipment and a `tracking_code`
-         *     history entry. Typed codes get no events (ADR 0038). Refused on a
+         *     history entry. Typed codes get no events (ADR 0038). On a carrier
+         *     order in phase ready it also moves the order to the first status of
+         *     phase shipped, as the caller, when the guards hold (ADR 0041, answer
+         *     6); the answer's order shows where it ended. Refused on a
          *     pickup ("O código de rastreio é só para pedidos com entrega.") and on
          *     a cancelled order. `version` is the order's. Answers the order, the
          *     shipment and the `wa.me` link of "Enviar código pelo WhatsApp".
@@ -4053,7 +4072,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -4069,7 +4088,7 @@ export interface components {
              * @description With `guard_failed` only, the guard that did not hold.
              * @enum {string}
              */
-            guard?: "deposit_unpaid" | "items_not_ready" | "balance_unpaid";
+            guard?: "deposit_unpaid" | "items_not_ready" | "balance_unpaid" | "tracking_code_missing" | "not_delivered";
             /** @description With `invalid_code` on a client code, the tries left before `code_attempts`, the smallest of the code's and the email's budgets. */
             attemptsLeft?: number;
             /** @description With `store_quote_changed`, the new quote. */
@@ -4819,7 +4838,7 @@ export interface components {
          *     and a status badge takes its color from it, never from the label.
          * @enum {string}
          */
-        Phase: "draft" | "awaiting_deposit" | "confirmed" | "sourcing" | "assembling" | "ready" | "handed_over" | "cancelled";
+        Phase: "draft" | "awaiting_deposit" | "confirmed" | "sourcing" | "assembling" | "ready" | "shipped" | "handed_over" | "cancelled";
         /**
          * @description A status of the order's own workflow. `cancelled` is the status every workflow ends in when an order is cancelled.
          * @example em_montagem
@@ -5553,7 +5572,7 @@ export interface components {
             status: components["schemas"]["OrderStatus"];
             /** @description The workflow at the version the order was made with. */
             workflow: components["schemas"]["StatusWorkflow"];
-            /** @description The statuses `POST …/advance` accepts now (guards not checked). */
+            /** @description The statuses `POST …/advance` accepts now (guards not checked). A carrier order's handed-over status is left out for a caller without `order:manage` until the tracking says delivered (ADR 0041); a non-carrier order's shipped statuses are left out. */
             moves: components["schemas"]["OrderStatus"][];
             lines: components["schemas"]["OrderLine"][];
             items: components["schemas"]["OrderItem"][];
@@ -5638,7 +5657,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded" | "tracking_code" | "carrier_posted";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded" | "tracking_code" | "carrier_posted" | "carrier_delivered";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -5704,7 +5723,21 @@ export interface components {
          *       para {status}: postado pela transportadora").
          *     - `carrier_posted` (no `by`, no `from` or `to`: the order did not
          *       move): the carrier posted the label, but the order could not be
-         *       handed over then; Hoje lists it.
+         *       moved then; Hoje lists it.
+         *
+         *     ADR 0041:
+         *
+         *     - a `status` entry with no `by` and `carrier` set into phase shipped:
+         *       "O sistema moveu para {status}: postado pela transportadora"; into
+         *       phase handed over: "O sistema moveu para {status}: entregue pela
+         *       transportadora".
+         *     - `carrier_delivered` (no `by`, the order did not move): the
+         *       tracking said delivered, but the order could not be handed over
+         *       then (usually the balance); Hoje lists it.
+         *     - a `status` entry into handed over with `withoutTracking`: an owner
+         *       or admin confirmed the delivery of a carrier order with no
+         *       delivered event ("{Nome} marcou como entregue sem a confirmação do
+         *       rastreio").
          *     - What happened to a label (bought, cancelled, its tracking events)
          *       is `listOrderShipments`'s, not this list's.
          */
@@ -5713,6 +5746,18 @@ export interface components {
             carrier?: components["schemas"]["Carrier"];
             carrierName?: string;
             trackingCode?: components["schemas"]["TrackingCode"];
+            /**
+             * @description With a `status` entry the system made for a carrier (ADR 0041):
+             *     `posted` ("O sistema moveu para {status}: postado pela
+             *     transportadora") or `delivered` ("…: entregue pela
+             *     transportadora"). A system entry with `carrier` written before
+             *     ADR 0041 has no stored event and is answered `posted`: then a
+             *     post handed the order over.
+             * @enum {string}
+             */
+            carrierEvent?: "posted" | "delivered";
+            /** @description With a `status` entry into handed over of a carrier order that no delivered event confirmed (ADR 0041). */
+            withoutTracking?: boolean;
             kind: components["schemas"]["HistoryKind"];
             /** Format: date-time */
             at: string;
@@ -5761,10 +5806,17 @@ export interface components {
          *     or less (after that it is `awaiting_deposit`). From milestone 11,
          *     `carrier_posted`: the carrier posted the order's label but the order
          *     is not handed over ("Pedido P-0231 postado, mas ainda em {status}"),
-         *     with `days` since then.
+         *     with `days` since then. From ADR 0041: `carrier_posted` now means
+         *     the order could not move to Enviado; `carrier_delivered`: the
+         *     tracking said delivered but the order is not handed over
+         *     ("Entregue pela transportadora, mas ainda em {status}"), with
+         *     `days`; `carrier_undelivered`: the carrier reported "Não entregue"
+         *     ("Não entregue pela transportadora"); `shipped_long`: an order with
+         *     a typed code in Enviado for more than its carrier days + 5 ("Enviado
+         *     há {n} dias: confira a entrega"), with `days`.
          * @enum {string}
          */
-        NeedKind: "late" | "at_risk" | "awaiting_deposit" | "ready_not_handed_over" | "refund_due" | "store_order" | "carrier_posted";
+        NeedKind: "late" | "at_risk" | "awaiting_deposit" | "ready_not_handed_over" | "refund_due" | "store_order" | "carrier_posted" | "carrier_delivered" | "carrier_undelivered" | "shipped_long";
         Need: {
             kind: components["schemas"]["NeedKind"];
             order: components["schemas"]["OrderSummary"];
@@ -8365,7 +8417,10 @@ export interface components {
          *       again.
          *     - `invalid_transition`: the status is not one of the order's `moves`.
          *     - `guard_failed`: a phase the move enters is not ready; `guard` says
-         *       which (`deposit_unpaid`, `items_not_ready`, `balance_unpaid`).
+         *       which (`deposit_unpaid`, `items_not_ready`, `balance_unpaid`,
+         *       `tracking_code_missing`, `not_delivered`).
+         *     - `shipped_not_applicable`: only a carrier order passes through the
+         *       shipped phase (ADR 0041).
          *     - `order_not_editable`: the order is in assembling or later.
          *     - `order_closed`: the order was handed over or cancelled.
          *     - `invalid_item_move`: the item cannot go to that state.
@@ -8842,7 +8897,7 @@ export interface components {
         OrderStatusFilter: components["schemas"]["StatusKey"];
         /** @description Only orders in this phase. */
         PhaseFilter: components["schemas"]["Phase"];
-        /** @description `active`: neither handed over nor cancelled. */
+        /** @description `active`: neither handed over nor cancelled (an Enviado order, phase `shipped`, is active). */
         OrderScope: "active" | "handed_over" | "cancelled" | "all";
         /** @description Only this customer's orders. */
         CustomerFilter: components["schemas"]["Uuid"];
@@ -10936,7 +10991,7 @@ export interface operations {
                 status?: components["parameters"]["OrderStatusFilter"];
                 /** @description Only orders in this phase. */
                 phase?: components["parameters"]["PhaseFilter"];
-                /** @description `active`: neither handed over nor cancelled. */
+                /** @description `active`: neither handed over nor cancelled (an Enviado order, phase `shipped`, is active). */
                 scope?: components["parameters"]["OrderScope"];
                 /** @description Only this customer's orders. */
                 customerId?: components["parameters"]["CustomerFilter"];

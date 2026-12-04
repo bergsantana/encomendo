@@ -17,6 +17,7 @@ var shippingCases = []contractCase{
 	{"a quoted table option reads back", shippingTableRoundTrip},
 	{"a change of the quoted option is stored, and its removal", shippingChoiceChanges},
 	{"CarrierPostedAt is written by an update and read back with its history entry", shippingCarrierPostedRoundTrip},
+	{"CarrierDeliveredAt is written by an update and read back with its history entry", shippingCarrierDeliveredRoundTrip},
 	{"the client reads carry the carrier, the service and the days of the quote only", shippingClientColumns},
 	{"a client read of an order with no quote has no shipping columns", shippingClientColumnsNone},
 }
@@ -157,7 +158,7 @@ func shippingClientColumns(t *testing.T, h Harness) {
 	for name, c := range map[string]shipping.Choice{"Melhor Envio": h.melhorEnvioChoice(t, 3200), "table": h.tableChoice(t)} {
 		o, tok := h.placeQuoted(t, s, c, ana)
 		want := h.want(t, s, o.ID())
-		if want.ShippingDays == nil || *want.ShippingDays != c.Option.Days ||
+		if want.ShippingDays == nil || *want.ShippingDays != c.Option.Days || want.ShipsByCarrier != (c.Option.Source == shipping.SourceMelhorEnvio) ||
 			want.ShippingCarrierName != c.Option.CarrierName || want.ShippingServiceName != c.Option.ServiceName {
 			t.Fatalf("%s: the expected read is %q %q %v", name, want.ShippingCarrierName, want.ShippingServiceName, want.ShippingDays)
 		}
@@ -200,4 +201,40 @@ func shippingClientColumnsNone(t *testing.T, h Harness) {
 func versioned(rec order.Record, v int) order.Record {
 	rec.Version = v
 	return rec
+}
+
+// shippingCarrierDeliveredRoundTrip: a delivery the order could not be
+// handed over on (its sinal is unpaid) is noted: carrier_delivered_at and a
+// carrier_delivered entry with the carrier and code (0033, ADR 0041).
+func shippingCarrierDeliveredRoundTrip(t *testing.T, h Harness) {
+	s := h.newStore(t)
+	o := h.insert(t, s, rich(), withChoice(h.melhorEnvioChoice(t, 3200)))
+	if got := h.record(t, s, o.ID()); !got.CarrierDeliveredAt.IsZero() {
+		t.Fatalf("carrier delivered at %v on a new order", got.CarrierDeliveredAt)
+	}
+	loaded := h.load(t, s, o.ID())
+	ref, err := shipping.NewTrackingRef("correios", "", "AA123456789BR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := epoch.Add(3 * time.Hour)
+	res, err := loaded.DeliverByCarrier(ref, today(at), at)
+	if err != nil || !res.Noted {
+		t.Fatalf("DeliverByCarrier = %+v, %v; want it noted", res, err)
+	}
+	want := loaded.PendingHistory()
+	h.mustUpdate(t, s, loaded)
+	got := h.record(t, s, o.ID())
+	sameRecord(t, got, versioned(loaded.Record(), 2))
+	if !got.CarrierDeliveredAt.Equal(at) {
+		t.Errorf("carrier delivered at %v, want %v", got.CarrierDeliveredAt, at)
+	}
+	rows := h.history(t, s, o.ID(), 10)
+	if len(rows) == 0 || len(want) != 1 {
+		t.Fatalf("history has %d rows, the change made %d entries", len(rows), len(want))
+	}
+	sameRecord(t, rows[0].Entry, want[0])
+	if e := rows[0].Entry; e.Kind != order.HistoryCarrierDelivered || e.TrackingCode != "AA123456789BR" || e.CarrierEvent != "" {
+		t.Errorf("newest entry = %+v, want the carrier_delivered one with the code", e)
+	}
 }

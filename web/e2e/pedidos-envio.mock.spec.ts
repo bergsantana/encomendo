@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 import { mockPedidosEnvio, orderUrl } from './pedidos-envio-mock'
 import { fillDocument } from './support'
@@ -94,6 +94,9 @@ test.describe('Envio on the order screen with the API mocked', () => {
     const mock = await mockPedidosEnvio(page)
     await page.goto(orderUrl)
 
+    // Enviado is the next step of a carrier order in Pronto (ADR 0041); handing it over by hand is behind "Outros status".
+    await expect(page.getByRole('button', { name: 'Mover para Enviado' })).toBeVisible()
+    await page.getByRole('button', { name: 'Outros status' }).click()
     await page.getByRole('button', { name: 'Mover para Entregue' }).click()
     const dialog = page.getByRole('dialog', { name: 'Como o pedido foi entregue?' })
     await expect(dialog.getByText('Opcional. Com o código, o cliente acompanha a entrega pelo link do pedido.')).toBeVisible()
@@ -104,6 +107,67 @@ test.describe('Envio on the order screen with the API mocked', () => {
     await expect(page.getByText('Pedido entregue.')).toBeVisible()
     expect(mock.advances.at(-1)).toMatchObject({ to: 'entregue', handover: 'delivery', shipment: { carrier: 'correios', trackingCode: 'AA123456789BR' } })
     await expect(page.getByRole('region', { name: 'Envio' }).getByRole('button', { name: 'Enviar código pelo WhatsApp' })).toBeVisible()
+  })
+})
+
+test.describe('"Enviado" on the order screen with the API mocked (ADR 0041)', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  const header = (page: Page) => page.locator('.header .enc-status-badge')
+
+  test('a carrier order in Pronto says what marks it as Enviado, and refuses the move until it has a code', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page)
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByText('Informe o código de rastreio ou compre a etiqueta para marcar como Enviado.')).toBeVisible()
+    await page.getByRole('button', { name: 'Mover para Enviado' }).click()
+    await expect(page.getByText('Informe o código de rastreio ou compre a etiqueta antes.')).toBeVisible()
+    expect(mock.advances.at(-1)).toEqual({ to: 'enviado', version: 1 })
+    await expect(header(page)).toHaveText('Pronto')
+  })
+
+  test('typing the code moves the order to Enviado, with the truck on its badge, and the hint goes away', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'staff' })
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await envio.getByRole('button', { name: 'Informar código de rastreio' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Informar código de rastreio' })
+    await dialog.getByLabel('Transportadora').selectOption('correios')
+    await dialog.getByLabel('Código de rastreio').fill('AA123456789BR')
+    await dialog.getByRole('button', { name: 'Salvar' }).click()
+
+    await expect(envio.getByText('Código de rastreio salvo.')).toBeVisible()
+    await expect(header(page)).toHaveText('Enviado')
+    await expect(header(page).locator('svg.tabler-icon-truck')).toBeVisible()
+    await expect(envio.getByText('para marcar como Enviado')).toHaveCount(0)
+    // A Funcionário may not confirm the delivery by hand: the API leaves the move out.
+    await expect(page.getByRole('button', { name: 'Mover para Entregue' })).toHaveCount(0)
+  })
+
+  test('an Admin confirms the delivery of an Enviado order at once, with no question', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { statusKey: 'enviado', shipments: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000902', kind: 'typed', state: 'posted', carrier: 'correios', carrierName: 'Correios', events: [], createdAt: '2026-12-03T14:00:00Z', tracking: { carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR', site: 'https://rastreamento.correios.com.br/', siteHasCode: false } }] })
+    await page.goto(orderUrl)
+
+    await expect(header(page)).toHaveText('Enviado')
+    await page.getByRole('button', { name: 'Mover para Entregue' }).click()
+
+    await expect(header(page)).toHaveText('Entregue')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(mock.advances.at(-1)).toEqual({ to: 'entregue', handover: 'delivery', version: 1 })
+  })
+
+  test('Hoje lists what the carrier did, as every entry: the order, the customer and "Abrir pedido"', async ({ page }) => {
+    await mockPedidosEnvio(page, { statusKey: 'enviado', needs: ['carrier_delivered', 'carrier_undelivered', 'shipped_long'] })
+    await page.goto('/hoje')
+
+    const needs = page.locator('#needs-you-list li')
+    await expect(needs).toHaveCount(3)
+    await expect(needs.nth(0)).toContainText('P-0231 João Pereira Entregue pela transportadora, mas ainda em Enviado.')
+    await expect(needs.nth(1)).toContainText('P-0231 João Pereira Não entregue pela transportadora.')
+    await expect(needs.nth(2)).toContainText('P-0231 João Pereira Enviado há 9 dias: confira a entrega.')
+    await expect(needs.nth(2).getByText('Abrir pedido')).toBeVisible()
   })
 })
 

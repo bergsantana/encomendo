@@ -10,6 +10,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
@@ -157,22 +158,37 @@ func (s *Service) Release(ctx context.Context, in VersionInput) (View, error) {
 }
 
 // Advance moves the order to another status of its workflow (order:write).
-// The domain checks the guard of every phase it enters. With in.Shipment (the
-// optional carrier and code of "Marcar como entregue" with Entrega) the code is
-// noted in the history and recorded as a typed shipment in the same
-// transaction (ADR 0038).
+// The domain checks the guard of every phase it enters, with what the
+// shipping context knows of a carrier order's packages and the caller's
+// right to confirm its delivery by hand (moveFor; ADR 0041). With
+// in.Shipment (the optional carrier and code of "Marcar como entregue" with
+// Entrega) the code is noted in the history and recorded as a typed shipment
+// in the same transaction (ADR 0038), so it counts as the order's code.
 func (s *Service) Advance(ctx context.Context, in AdvanceInput) (View, error) {
 	return s.write(ctx, write{perm: identity.PermOrderWrite, order: in.Order, version: in.Version,
 		change: func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 			if in.Shipment != nil && (in.Handover == nil || *in.Handover != order.HandoverDelivery) {
 				return nil, shared.NewValidationError(shared.FieldError{Field: "shipment", Message: msgShipmentDelivery})
 			}
-			res, err := o.Advance(in.To, in.Handover, w.by, w.today, w.now)
+			var ref shipping.TrackingRef
+			if in.Shipment != nil {
+				var err error
+				if ref, err = parseTracking(*in.Shipment, "shipment"); err != nil {
+					return nil, err
+				}
+			}
+			m, err := s.moveFor(ctx, o, w.by)
+			if err != nil {
+				return nil, err
+			}
+			m.Handover = in.Handover
+			m.Carrier.HasCode = m.Carrier.HasCode || in.Shipment != nil
+			res, err := o.Advance(in.To, m, w.by, w.today, w.now)
 			if err != nil {
 				return nil, err
 			}
 			if in.Shipment != nil {
-				if err := s.advanceShipment(ctx, o, in, w); err != nil {
+				if err := s.advanceShipment(ctx, o, ref, w); err != nil {
 					return nil, err
 				}
 			}

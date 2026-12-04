@@ -40,9 +40,14 @@ type Order struct {
 	// staff could not yet hand the order over; Hoje shows it until they do
 	// (ADR 0038 answer 13). Zero when it did not.
 	carrierPostedAt time.Time
-	cancelledAt     time.Time
-	cancelReason    string
-	cancelledFrom   workflow.Status // the status a cancelled order left
+	// carrierDeliveredAt is when the tracking said every label was delivered
+	// while the order could not be handed over, usually for its balance;
+	// Hoje shows it until someone does (ADR 0041 answer 7). Zero when it did
+	// not.
+	carrierDeliveredAt time.Time
+	cancelledAt        time.Time
+	cancelReason       string
+	cancelledFrom      workflow.Status // the status a cancelled order left
 
 	tracking  shared.SecretHash
 	createdAt time.Time
@@ -286,10 +291,11 @@ const (
 )
 
 // pastEditing reports whether the order entered assembling, or ready in a
-// workflow without assembling (ADR 0030: changes stop before Montagem).
+// workflow without assembling (ADR 0030: changes stop before Montagem), or
+// was shipped (ADR 0041).
 func (o *Order) pastEditing() bool {
 	p := o.Phase()
-	return p == workflow.PhaseAssembling || p == workflow.PhaseReady
+	return p == workflow.PhaseAssembling || p == workflow.PhaseReady || p == workflow.PhaseShipped
 }
 
 // paid reports whether a change needs the customer's approval: the order

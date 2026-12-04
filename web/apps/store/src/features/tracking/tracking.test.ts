@@ -75,6 +75,39 @@ describe('Acompanhar pedido', () => {
     expect(wrapper.text()).not.toContain('Retirada na loja')
   })
 
+  // ADR 0041: a carrier order in transit reads as the store's Enviado step, whatever the store calls it.
+  it.each([
+    [
+      'Enviado',
+      [
+        { label: 'Pedido recebido', state: 'done' },
+        { label: 'Pronto para retirar ou receber', state: 'done' },
+        { label: 'Enviado', state: 'current' },
+        { label: 'Entregue', state: 'upcoming' },
+      ],
+    ],
+    [
+      'A caminho de você',
+      [
+        { label: 'Recebemos o seu pedido', state: 'done' },
+        { label: 'Separado para você', state: 'done' },
+        { label: 'A caminho de você', state: 'current' },
+        { label: 'Retirado', state: 'upcoming' },
+      ],
+    ],
+  ] as const)('shows an order in transit on the step "%s", marked "Agora", with an icon on every step', async (label, steps) => {
+    serveTracking(storeTracking({ steps: [...steps], handover: 'delivery', pickupAddress: undefined }))
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    const current = wrapper.get('[aria-current="step"]')
+    expect(current.text()).toContain(label)
+    expect(current.text()).toContain('Agora')
+    expect(wrapper.findAll('ol li')).toHaveLength(4)
+    expect(wrapper.findAll('ol li svg')).toHaveLength(4)
+    expect(wrapper.text()).not.toMatch(/Pode atrasar|Atrasada|Custo|Margem|Fornecedor/)
+  })
+
   it('before the sinal: no date, no word on the items, and the PIX block with the key', async () => {
     serveTracking(
       storeTracking(

@@ -123,7 +123,7 @@ func TestVoidPayment_RemovesFromGuards_KeepsRelease(t *testing.T) {
 	}
 	// The release date stands, but the guard counts only payments that are
 	// not void: the order cannot leave awaiting_deposit on a voided deposit.
-	_, err := o.Advance("purchasing", nil, by, date(t, "2026-12-02"), day1)
+	_, err := o.Advance("purchasing", order.Move{}, by, date(t, "2026-12-02"), day1)
 	if guardOf(err) != order.GuardDepositUnpaid {
 		t.Errorf("advance after void: err = %v, want deposit_unpaid", err)
 	}

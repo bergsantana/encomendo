@@ -47,7 +47,12 @@ const (
 
 	// The milestone 11 kinds (ADR 0038).
 	HistoryTrackingCode  HistoryKind = "tracking_code"  // staff typed a carrier and code ("Informar código de rastreio"); by the user
-	HistoryCarrierPosted HistoryKind = "carrier_posted" // the carrier posted an order staff had not handed over; no user
+	HistoryCarrierPosted HistoryKind = "carrier_posted" // the carrier posted an order the system could not move; no user
+
+	// HistoryCarrierDelivered: the tracking said delivered, but the order
+	// could not be handed over then, usually for its balance (ADR 0041); no
+	// user, and the order did not move.
+	HistoryCarrierDelivered HistoryKind = "carrier_delivered"
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the
@@ -91,13 +96,48 @@ type HistoryEntry struct {
 	// otherwise.
 	Stage string
 	// Carrier, CarrierName and TrackingCode are the carrier and code of a
-	// "tracking_code" or "carrier_posted" entry, and of the status entry
-	// HandOverByCarrier makes; empty otherwise. A client's tracking code is
+	// "tracking_code", "carrier_posted" or "carrier_delivered" entry, and of
+	// the status entries ShipByCarrier and DeliverByCarrier make; empty
+	// otherwise. A client's tracking code is
 	// shown on the order, never taken from the history.
 	Carrier      shipping.Carrier
 	CarrierName  string
 	TrackingCode string
+	// CarrierEvent is which word of the carrier a status entry the system
+	// made for a carrier answers: posted (ShipByCarrier) or delivered
+	// (DeliverByCarrier; ADR 0041). Empty for any other entry.
+	CarrierEvent CarrierEvent
+	// WithoutTracking marks a status entry into handed_over of a carrier
+	// order that no delivered event confirmed: an owner or admin confirmed
+	// the delivery by hand ("{Nome} marcou como entregue sem a confirmação
+	// do rastreio", ADR 0041).
+	WithoutTracking bool
 	// Alert is the alert an "alert" entry notes. "Pode atrasar" is staff
 	// data, like the whole history.
 	Alert schedule.Alert
+}
+
+// CarrierEvent is the carrier's word a system move answers (ADR 0041). The
+// values are part of the API contract.
+type CarrierEvent string
+
+// The carrier events.
+const (
+	CarrierEventPosted    CarrierEvent = "posted"
+	CarrierEventDelivered CarrierEvent = "delivered"
+)
+
+// RestoredCarrierEvent returns the carrier event of a stored entry: its
+// own, or posted for a status entry the system made for a carrier before
+// ADR 0041 stored one, when only a post moved an order (ADR 0038 answer
+// 13), so such an entry never reads "entregue pela transportadora". Any
+// other entry has none.
+func RestoredCarrierEvent(e HistoryEntry) CarrierEvent {
+	switch {
+	case e.CarrierEvent != "":
+		return e.CarrierEvent
+	case e.Kind == HistoryStatus && e.By.IsZero() && e.Carrier != "":
+		return CarrierEventPosted
+	}
+	return ""
 }

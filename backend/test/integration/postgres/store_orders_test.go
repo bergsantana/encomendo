@@ -290,7 +290,7 @@ var clientViewColumns = []string{
 	"delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents", "deposit_percent",
 	"deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug", "store_logo_key",
 	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone", "store_pays_online",
-	"shipping_carrier_name", "shipping_service_name", "shipping_days",
+	"shipping_carrier_name", "shipping_service_name", "shipping_days", "ships_by_carrier",
 	"order_id", "line_id", "line_position", "kit_name", "position", "name", "quantity", "options", "client_state",
 	"kind", "amount_cents",
 }

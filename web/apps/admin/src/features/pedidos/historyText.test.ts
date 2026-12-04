@@ -93,15 +93,32 @@ describe('the milestone 10 history entries (ADR 0039)', () => {
 })
 
 describe('the milestone 11 history entries (ADR 0038)', () => {
-  const status = (label: string, phase: 'handed_over') => ({ key: 'x', label, clientLabel: label, phase })
+  const status = (label: string, phase: 'shipped' | 'handed_over') => ({ key: 'x', label, clientLabel: label, phase })
   it.each<[string, HistoryEntry, string]>([
     ['a typed code', { kind: 'tracking_code', at, by: ana, carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'Ana informou o código de rastreio AA123456789BR (Correios)'],
     ['a typed code of another carrier', { kind: 'tracking_code', at, by: ana, carrier: 'other', carrierName: 'Transportadora Sul', trackingCode: 'TS-77' }, 'Ana informou o código de rastreio TS-77 (Transportadora Sul)'],
-    ['the move the system made on a post', { kind: 'status', at, by: null, to: status('Entregue', 'handed_over'), carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'O sistema moveu para Entregue: postado pela transportadora (Correios AA123456789BR)'],
-    ['the same move in another workflow', { kind: 'status', at, by: null, to: status('Retirado', 'handed_over'), carrier: 'jadlog', carrierName: 'Jadlog', trackingCode: 'JD1' }, 'O sistema moveu para Retirado: postado pela transportadora (Jadlog JD1)'],
+    ['the move the system made on a post', { kind: 'status', at, by: null, to: status('Enviado', 'shipped'), carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'O sistema moveu para Enviado: postado pela transportadora (Correios AA123456789BR)'],
+    ['the same move in another workflow', { kind: 'status', at, by: null, to: status('A caminho', 'shipped'), carrier: 'jadlog', carrierName: 'Jadlog', trackingCode: 'JD1' }, 'O sistema moveu para A caminho: postado pela transportadora (Jadlog JD1)'],
     ['a post the order could not follow', { kind: 'carrier_posted', at, by: null, carrier: 'correios', carrierName: 'Correios', trackingCode: 'AA123456789BR' }, 'Postado pela transportadora (Correios AA123456789BR), mas o pedido ainda está em Em montagem'],
     ['a plain move by a person', { kind: 'status', at, by: ana, to: status('Entregue', 'handed_over') }, 'Ana moveu para Entregue'],
   ])('words %s', (_, entry, text) => {
     expect(historyText(entry, [], 'Em montagem')).toBe(text)
+  })
+})
+
+describe('the "Enviado" history entries (ADR 0041)', () => {
+  const status = (label: string, phase: 'shipped' | 'handed_over') => ({ key: 'x', label, clientLabel: label, phase })
+  it.each<[string, HistoryEntry, string]>([
+    ['the system moving into shipped on a post', { kind: 'status', at, by: null, to: status('Enviado', 'shipped'), carrier: 'correios', carrierEvent: 'posted' }, 'O sistema moveu para Enviado: postado pela transportadora'],
+    ['the same in another workflow', { kind: 'status', at, by: null, to: status('A caminho', 'shipped'), carrier: 'jadlog', carrierEvent: 'posted' }, 'O sistema moveu para A caminho: postado pela transportadora'],
+    ['the system moving into handed over on a delivery', { kind: 'status', at, by: null, to: status('Entregue', 'handed_over'), carrier: 'correios', carrierEvent: 'delivered' }, 'O sistema moveu para Entregue: entregue pela transportadora'],
+    ['the same in another workflow', { kind: 'status', at, by: null, to: status('Retirado', 'handed_over'), carrier: 'jadlog', carrierEvent: 'delivered', carrierName: 'Jadlog', trackingCode: 'JD1' }, 'O sistema moveu para Retirado: entregue pela transportadora (Jadlog JD1)'],
+    ['an older entry into handed over with a carrier and no carrierEvent', { kind: 'status', at, by: null, to: status('Entregue', 'handed_over'), carrier: 'correios' }, 'O sistema moveu para Entregue: postado pela transportadora'],
+    ['a delivery the order could not follow', { kind: 'carrier_delivered', at, by: null }, 'Entregue pela transportadora, mas o pedido ainda está em Enviado'],
+    ['a person typing the code into shipped', { kind: 'status', at, by: ana, to: status('Enviado', 'shipped') }, 'Ana moveu para Enviado'],
+    ['a hand-over no delivered event confirmed', { kind: 'status', at, by: ana, to: status('Entregue', 'handed_over'), withoutTracking: true }, 'Ana marcou como entregue sem a confirmação do rastreio'],
+    ['the same in another workflow', { kind: 'status', at, by: ana, to: status('Retirado', 'handed_over'), withoutTracking: true }, 'Ana marcou como entregue sem a confirmação do rastreio'],
+  ])('words %s', (_, entry, text) => {
+    expect(historyText(entry, [], 'Enviado')).toBe(text)
   })
 })

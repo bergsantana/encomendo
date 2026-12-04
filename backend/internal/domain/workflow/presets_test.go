@@ -2,16 +2,20 @@ package workflow
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// preset is one global workflow exactly as migration 0003_workflows seeds it.
-// The integration test of the Postgres adapter checks the database still
-// matches; the data is copied by hand so a drifting seed fails there.
+// preset is one global workflow exactly as the migrations seed it: version
+// 1 by 0003_workflows, version 2 with "Enviado" by 0033_shipped_phase (ADR
+// 0041). The integration test of the Postgres adapter checks the database
+// still matches testkit's copy; the data is copied by hand so a drifting seed
+// fails there.
 type preset struct {
 	id       string
+	version  int
 	key      string
 	name     string
 	statuses []Status
@@ -22,11 +26,28 @@ func st(key, label, clientLabel string, phase Phase) Status {
 	return Status{Key: StatusKey(key), Label: label, ClientLabel: clientLabel, Phase: phase}
 }
 
-// seededPresets returns the four launch presets, in the seed's order.
+// shipped is the status 0033 puts right before each preset's handed_over
+// status.
+func shipped() Status { return st("shipped", "Enviado", "Enviado", PhaseShipped) }
+
+// seededPresets returns the four launch presets at their current version 2,
+// in the seed's order: version 1 with "Enviado" before the last status.
 func seededPresets() []preset {
+	out := legacyPresets()
+	for i := range out {
+		last := len(out[i].statuses) - 1
+		out[i].version = 2
+		out[i].statuses = append(out[i].statuses[:last:last], shipped(), out[i].statuses[last])
+	}
+	return out
+}
+
+// legacyPresets returns the four launch presets at version 1, as 0003 seeds
+// them: the orders made before ADR 0041 keep them.
+func legacyPresets() []preset {
 	return []preset{
 		{
-			id: "01a20ada-2c00-7000-8000-000000000001", key: "encomenda_montagem", name: "Encomenda com montagem",
+			id: "01a20ada-2c00-7000-8000-000000000001", version: 1, key: "encomenda_montagem", name: "Encomenda com montagem",
 			statuses: []Status{
 				st("draft", "Rascunho", "Pedido recebido", PhaseDraft),
 				st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
@@ -38,7 +59,7 @@ func seededPresets() []preset {
 			},
 		},
 		{
-			id: "01a20ada-2c00-7000-8000-000000000002", key: "orcamento_primeiro", name: "Orçamento primeiro",
+			id: "01a20ada-2c00-7000-8000-000000000002", version: 1, key: "orcamento_primeiro", name: "Orçamento primeiro",
 			statuses: []Status{
 				st("quote", "Orçamento", "Orçamento", PhaseDraft),
 				st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
@@ -49,7 +70,7 @@ func seededPresets() []preset {
 			},
 		},
 		{
-			id: "01a20ada-2c00-7000-8000-000000000003", key: "producao_propria", name: "Produção própria",
+			id: "01a20ada-2c00-7000-8000-000000000003", version: 1, key: "producao_propria", name: "Produção própria",
 			statuses: []Status{
 				st("draft", "Rascunho", "Pedido recebido", PhaseDraft),
 				st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
@@ -61,7 +82,7 @@ func seededPresets() []preset {
 			},
 		},
 		{
-			id: "01a20ada-2c00-7000-8000-000000000004", key: "pronta_entrega", name: "Pronta entrega",
+			id: "01a20ada-2c00-7000-8000-000000000004", version: 1, key: "pronta_entrega", name: "Pronta entrega",
 			statuses: []Status{
 				st("draft", "Rascunho", "Pedido recebido", PhaseDraft),
 				st("awaiting_deposit", "Aguardando sinal", "Aguardando o sinal", PhaseAwaitingDeposit),
@@ -73,6 +94,9 @@ func seededPresets() []preset {
 	}
 }
 
+// allPresets returns every seeded version: the current ones, then version 1.
+func allPresets() []preset { return append(seededPresets(), legacyPresets()...) }
+
 // build turns a preset into a Workflow, failing the test when it is invalid.
 func (p preset) build(t *testing.T) Workflow {
 	t.Helper()
@@ -80,28 +104,30 @@ func (p preset) build(t *testing.T) Workflow {
 	if err != nil {
 		t.Fatalf("preset %s: id: %v", p.key, err)
 	}
-	w, err := New(id, 1, p.key, p.name, p.statuses)
+	w, err := New(id, p.version, p.key, p.name, p.statuses)
 	if err != nil {
-		t.Fatalf("preset %s: New: %v", p.key, err)
+		t.Fatalf("preset %s v%d: New: %v", p.key, p.version, err)
 	}
 	return w
 }
 
 func TestPresets_Valid(t *testing.T) {
 	t.Parallel()
-	presets := seededPresets()
-	if len(presets) != 4 {
-		t.Fatalf("got %d presets, want the 4 launch presets", len(presets))
+	if n := len(seededPresets()); n != 4 {
+		t.Fatalf("got %d presets, want the 4 launch presets", n)
 	}
-	for _, p := range presets {
-		t.Run(p.key, func(t *testing.T) {
+	for _, p := range allPresets() {
+		t.Run(fmt.Sprintf("%s v%d", p.key, p.version), func(t *testing.T) {
 			t.Parallel()
 			if err := Validate(p.statuses); err != nil {
 				t.Fatalf("Validate: %v", err)
 			}
 			w := p.build(t)
-			if w.Key() != p.key || w.Name() != p.name || w.Version() != 1 || w.ID().String() != p.id {
+			if w.Key() != p.key || w.Name() != p.name || w.Version() != p.version || w.ID().String() != p.id {
 				t.Errorf("identity = %s %q v%d %s", w.Key(), w.Name(), w.Version(), w.ID())
+			}
+			if got := w.HasPhase(PhaseShipped); got != (p.version == 2) {
+				t.Errorf("HasPhase(shipped) = %v at version %d", got, p.version)
 			}
 			if got := w.First(); got.Phase != PhaseDraft || got.Key != p.statuses[0].Key {
 				t.Errorf("First() = %+v, want the draft status", got)
@@ -123,7 +149,7 @@ func TestPresets_HasAssembling(t *testing.T) {
 		"producao_propria":   true,
 		"pronta_entrega":     false,
 	}
-	for _, p := range seededPresets() {
+	for _, p := range allPresets() {
 		if got := p.build(t).HasPhase(PhaseAssembling); got != want[p.key] {
 			t.Errorf("%s: HasPhase(assembling) = %v, want %v", p.key, got, want[p.key])
 		}
@@ -176,8 +202,8 @@ func expectedEntered(statuses []Status, from, to int) []Phase {
 
 func TestPresets_Moves(t *testing.T) {
 	t.Parallel()
-	for _, p := range seededPresets() {
-		t.Run(p.key, func(t *testing.T) {
+	for _, p := range allPresets() {
+		t.Run(fmt.Sprintf("%s v%d", p.key, p.version), func(t *testing.T) {
 			t.Parallel()
 			w := p.build(t)
 			n := len(p.statuses)
@@ -269,6 +295,12 @@ func TestPresets_MovesByHand(t *testing.T) {
 		{"ready back to draft", "ready", "draft", false, nil},
 		{"purchasing cancelled", "purchasing", "cancelled", true, nil},
 		{"ready cancelled", "ready", "cancelled", true, nil},
+		{"ready to shipped", "ready", "shipped", true, []Phase{PhaseShipped}},
+		{"ready skips shipped to delivered", "ready", "delivered", true, []Phase{PhaseShipped, PhaseHandedOver}},
+		{"shipped to delivered", "shipped", "delivered", true, []Phase{PhaseHandedOver}},
+		{"shipped back to ready crosses a phase", "shipped", "ready", false, nil},
+		{"shipped cancelled: a package returned", "shipped", "cancelled", true, nil},
+		{"assembling skips to shipped", "assembling", "shipped", true, []Phase{PhaseReady, PhaseShipped}},
 		{"delivered cancelled", "delivered", "cancelled", false, nil},
 		{"delivered back", "delivered", "ready", false, nil},
 		{"cancelled never moves", "cancelled", "draft", false, nil},

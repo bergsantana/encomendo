@@ -134,6 +134,7 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Etiqueta, Comprar etiqueta | a Melhor Envio label behind a `shipping.Shipment`; `identity.PermShippingBuy` (`shipping:buy`, owner and admin; ADR 0038) |
 | Código de rastreio, Transportadora | `shipping.Shipment` tracking code and `shipping.Carrier`; never "tracking", which is the client's order link (ADR 0038) |
 | Postado, Saiu para entrega, Entregue, Não entregue | `shipping.TrackingEvent` kinds |
+| Enviado (fase), pedido por transportadora | `workflow.PhaseShipped` (`shipped`), only for a delivery whose frete is a Melhor Envio option; a typed code or a posted label moves it there, a confirmed delivery (`shipping.shipment_delivered`) or an owner or admin by hand hands it over (ADR 0041) |
 | Recalcular frete, "Os itens mudaram" | `order.LinesKey` of the quoted lines kept in `shipping.Choice`; `Order.ShippingStale` when the lines or the CEP changed; the frete stays until staff recalculate (ADR 0038) |
 | Enviar código pelo WhatsApp | the `wa.me` message `shipped` (`order_messages.kind`), made from a shipment with a code (ADR 0038, amendment A14) |
 | Frete fora do sinal | `DepositDue = (total − frete) × percent` on every order; a frozen sinal stays (ADR 0038, amending ADR 0030) |

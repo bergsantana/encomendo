@@ -45,6 +45,25 @@ func (s *Service) OrderShipments(ctx context.Context, order shared.OrderID) (Ord
 	return view, nil
 }
 
+// Tracking reads what the order's shipments say of its trip (ADR 0041), for
+// the order's guards, its moves and Hoje. It needs order:read and runs in the
+// caller's transaction. An order with no shipment reads the zero value.
+func (s *Service) Tracking(ctx context.Context, order shared.OrderID) (shipping.OrderTracking, error) {
+	if _, err := authz.Require(ctx, identity.PermOrderRead); err != nil {
+		return shipping.OrderTracking{}, err
+	}
+	var out shipping.OrderTracking
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		list, err := s.d.Shipments.ByOrder(ctx, order)
+		if err != nil {
+			return fmt.Errorf("read shipments of order %s: %w", order, err)
+		}
+		out = shipping.TrackOrder(list)
+		return nil
+	})
+	return out, err
+}
+
 // shipmentFacts is what OrderShipments reads in its one transaction.
 type shipmentFacts struct {
 	list      []*shipping.Shipment

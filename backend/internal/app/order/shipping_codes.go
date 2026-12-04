@@ -45,15 +45,12 @@ func prefixed(err error, prefix string) error {
 	return shared.NewValidationError(fields...)
 }
 
-// advanceShipment notes and records the code typed with "Marcar como
+// advanceShipment notes and records ref, the code typed with "Marcar como
 // entregue" (ADR 0038), after o moved to its handed-over status. It runs in
 // Advance's transaction, so the move, its history and the shipment commit
-// together. Advance has already refused a code with no Entrega.
-func (s *Service) advanceShipment(ctx context.Context, o *order.Order, in AdvanceInput, w writeCtx) error {
-	ref, err := parseTracking(*in.Shipment, "shipment")
-	if err != nil {
-		return err
-	}
+// together. Advance has already checked the code and refused one with no
+// Entrega.
+func (s *Service) advanceShipment(ctx context.Context, o *order.Order, ref shipping.TrackingRef, w writeCtx) error {
 	if err := o.NoteTrackingCode(ref, w.by, w.now); err != nil {
 		return err
 	}
@@ -70,7 +67,9 @@ func (s *Service) advanceShipment(ctx context.Context, o *order.Order, in Advanc
 // staff type for a delivery order, with or without a hand-over. It notes the
 // code in the history, makes a typed shipment and answers the order, the
 // shipment and the wa.me link that sends the code, in one transaction. The
-// code never moves the order and never fills a date (ADR 0038). It returns
+// code never fills a date (ADR 0038); on a carrier order in phase ready it
+// moves the order to its first shipped status as the caller (shipTyped; ADR
+// 0041 answer 6), and no other order moves. It returns
 // order.ErrNotDelivery for a pickup, order.ErrOrderClosed for a cancelled
 // order, a *shared.ValidationError named under "tracking", and
 // shared.ErrVersionConflict.
@@ -95,8 +94,10 @@ func (s *Service) AddTrackingCode(ctx context.Context, in TrackingCodeInput) (Tr
 				return nil, fmt.Errorf("record the tracking code of order %s: %w", o.ID(), err)
 			}
 			shipment = shipmentViewFor(rec, w.by)
-			link, err = s.shippedMessage(ctx, o, ref, w)
-			return nil, err
+			if link, err = s.shippedMessage(ctx, o, ref, w); err != nil {
+				return nil, err
+			}
+			return shipTyped(o, w)
 		},
 	})
 	if err != nil {
