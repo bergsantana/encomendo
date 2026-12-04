@@ -21,7 +21,12 @@
 //     polled, and once a day the connections about to expire are renewed.
 //     The relay's moves of an order the carrier posted or delivered
 //     (shipping.shipment_posted, shipping.shipment_delivered; ADR 0041) run
-//     whatever the switch says.
+//     whatever the switch says;
+//   - with META_ENABLED on (ADR 0043), on a loop of its own: every hour each
+//     store's ads are read from Meta (review, changes made in Ads Manager,
+//     the account's issue, the results of the last days), ended ads once a
+//     day for a week, and an ad past its end date is ended. A store Meta
+//     calls busy is left alone for the wait Meta asks.
 package main
 
 import (
@@ -103,7 +108,7 @@ func run() error {
 		return err
 	}
 	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String(),
-		"asaas", cfg.Payments.Enabled, "melhor_envio", cfg.Shipping.Enabled)
+		"asaas", cfg.Payments.Enabled, "melhor_envio", cfg.Shipping.Enabled, "meta", cfg.Meta.Enabled)
 	return w.loop(ctx, cfg.Interval, cfg.OutboxInterval)
 }
 
@@ -154,6 +159,13 @@ func buildWorker(d workerDeps) (worker, error) {
 			return worker{}, err
 		}
 		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
+	}
+	if d.cfg.Meta.Enabled {
+		svc, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
+		if err != nil {
+			return worker{}, err
+		}
+		w.ads = &adsJobs{stores: stores, system: svc, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
 	}
 	relays, err := relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, handlers(notices, orders, charges))
 	if err != nil {
@@ -264,8 +276,10 @@ type worker struct {
 	payments *paymentJobs
 	// shipping is the Melhor Envio side; nil while MELHOR_ENVIO_ENABLED is off.
 	shipping *shippingJobs
-	clock    interface{ Now() time.Time }
-	log      *slog.Logger
+	// ads is the Meta side; nil while META_ENABLED is off.
+	ads   *adsJobs
+	clock interface{ Now() time.Time }
+	log   *slog.Logger
 }
 
 // loop runs the stores' loop and, with Asaas on, the Asaas jobs' loop
@@ -280,6 +294,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.shipping != nil {
 		g.Go(func() error { return w.shipping.loop(ctx, relayEvery) })
+	}
+	if w.ads != nil {
+		g.Go(func() error { return w.ads.loop(ctx) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

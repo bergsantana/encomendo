@@ -169,6 +169,9 @@ type Problem struct {
 	// ShippingQuote comes with shipping_quote_changed only: the frete options
 	// as they are now (dto.ShippingQuote).
 	ShippingQuote any `json:"shippingQuote,omitempty"`
+	// RetryAt comes with budget_change_limit only: when Meta allows the
+	// next budget change (ADR 0043).
+	RetryAt *time.Time `json:"retryAt,omitempty"`
 
 	// retryAfter is the wait a 429 carries in Retry-After, when the error
 	// that caused it knows one.

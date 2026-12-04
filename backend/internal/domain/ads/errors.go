@@ -25,6 +25,15 @@ var (
 	// ErrBudgetChangeLimit means the budget already changed four times in
 	// the last hour, which is Meta's limit. It matches shared.ErrConflict.
 	ErrBudgetChangeLimit = fmt.Errorf("ads: the budget changed too often in the last hour: %w", shared.ErrConflict)
+	// ErrSubmitInProgress means another send of the draft to Meta holds it
+	// (SubmitLease). It matches shared.ErrConflict; the caller tries again
+	// in a moment.
+	ErrSubmitInProgress = fmt.Errorf("ads: the draft is being sent to Meta: %w", shared.ErrConflict)
+	// ErrInvalidIssue means an issue is not one of Issue's values.
+	ErrInvalidIssue = fmt.Errorf("ads: unknown issue: %w", shared.ErrInvalid)
+	// ErrInvalidAd means a stored ad does not hold together (Restore). It
+	// matches shared.ErrInvalid.
+	ErrInvalidAd = fmt.Errorf("ads: invalid stored ad: %w", shared.ErrInvalid)
 	// ErrInvalidConnection means a Meta connection is not whole: no store,
 	// author or time, an unsealed token, a business id that is not Meta's,
 	// or a stored row whose state and picks disagree. It matches

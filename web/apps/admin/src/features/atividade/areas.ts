@@ -14,6 +14,7 @@ export const areaLabels: Record<AuditArea, string> = {
   estoque: 'Estoque',
   producao: 'Produção',
   pagina_da_loja: 'Página da loja',
+  anuncios: 'Anúncios',
   equipe: 'Equipe',
   configuracoes: 'Configurações',
 }
@@ -28,6 +29,7 @@ export const areaOrder: readonly AuditArea[] = [
   'estoque',
   'producao',
   'pagina_da_loja',
+  'anuncios',
   'equipe',
   'configuracoes',
 ]

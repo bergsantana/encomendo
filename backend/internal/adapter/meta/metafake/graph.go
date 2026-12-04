@@ -89,8 +89,9 @@ func (s *Server) datasets(w http.ResponseWriter, r *http.Request, t *token) {
 	page(w, r, items)
 }
 
-// object is GET /{version}/{id}: the fake reads only a Page, and its token
-// with fields=access_token.
+// object is GET /{version}/{id}: a Page (with its token when
+// fields=access_token), an ad account's status, an ad's review, or any
+// other object the fake made.
 func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
 	b := businessOf(w, t)
 	if b == nil {
@@ -99,9 +100,21 @@ func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
 	id := r.PathValue("id")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if isAccount(b, id) {
+		s.readAccount(w, id)
+		return
+	}
+	if o := s.ads.objects[id]; o != nil && o.business == b {
+		if o.Kind == "ad" {
+			s.readAd(w, o)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": o.ID, "status": o.Status})
+		return
+	}
 	i := slices.IndexFunc(b.pages, func(p asset) bool { return p.ID == id })
 	if i < 0 {
-		graphError(w, http.StatusBadRequest, 100, "GraphMethodException", "Unsupported get request.")
+		graphErrorSub(w, http.StatusBadRequest, 100, 33, "Unsupported get request.")
 		return
 	}
 	out := map[string]any{"id": id, "name": b.pages[i].Name}

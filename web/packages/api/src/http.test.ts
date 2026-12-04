@@ -207,6 +207,19 @@ describe('ApiError store fields', () => {
     await expect(client.get('/changed')).rejects.toMatchObject({ code: 'store_quote_changed', quote })
     await expect(client.get('/code')).rejects.toMatchObject({ code: 'invalid_code', attemptsLeft: 3, email: 'a@b.com', googleLink: 'opaque' })
   })
+
+  it('carries the instant a budget change is allowed again with `budget_change_limit`', async () => {
+    server.use(
+      http.get(`${base}/budget`, () =>
+        HttpResponse.json(
+          { status: 409, code: 'budget_change_limit', title: 'Tente de novo às 13:40.', retryAt: '2026-12-04T17:40:00Z' },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+
+    await expect(client.get('/budget')).rejects.toMatchObject({ code: 'budget_change_limit', retryAt: '2026-12-04T17:40:00Z' })
+  })
 })
 
 describe('createHttpClient with a session', () => {

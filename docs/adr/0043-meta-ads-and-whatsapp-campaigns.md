@@ -196,3 +196,51 @@ In Encomendo the thing advertised is the store page and its catalog: an item, a 
 - **The fake Meta** (`cmd/fakemeta`, compose profile `ads`) checks `appsecret_proof` on every call. Each new business there gets one BRL and one USD ad account, so the "not in reais" path can be tried.
 - **`META_WHATSAPP_CONFIG_ID`** is read from phase 5, not before.
 
+
+### Phase 2 (2026-12-04, contract)
+
+- **A create Meta refuses or does not answer keeps a draft** ("Rascunho"), named in the problem's `references`. `submitAd` ("Enviar para a Meta") resumes the chain with the same per-step `X-Client-Idempotent-Key`s, so nothing is made twice at Meta; `discardAdDraft` ("Excluir rascunho") deletes the PAUSED objects at Meta, best effort. Both are POST actions with `version` in the body, like pause, resume and end.
+- **Pausar and Retomar switch the campaign; Encerrar archives it** (`ARCHIVED`), so an ended ad can never spend again and its results stay readable. Meta is changed first and the ad saved only once Meta answered.
+- **The worker also moves an ad:** an approval, a rejection, a pause or delete made in Meta's Ads Manager, and the end the day after `schedule.end`. It flags an approved ad Meta does not deliver because of the ad account (`issue`: `billing`, `account_disabled`).
+- **The planned total comes from the server** ("Até R$ {total} em {n} dias", `AdBudgetPlan`), because prices are the backend's: `getAdMinimumBudget` answers it with the minimum when the form gives the dates. Meta's minimum is kept at most 10 minutes per ad account, so the form may ask as the store types.
+- **The budget limit is `409 budget_change_limit`** with `retryAt` ("A Meta permite mudar o orçamento 4 vezes por hora. Tente de novo às {hora}."). Meta refusing for the same limit, after a change made in Ads Manager, answers the same. A conflict and not a 429: the store's own state refuses it, not a rate of calls.
+- **`meta_not_connected` also covers a connection still `choosing`** ("Termine de conectar a Meta em Configurações › Anúncios."). Listing and reading ads work in any connection state.
+- **The photo** is one of the target item's or kit's own photos, or the store page's cover; "Monte o seu" and the page use the cover only. A WebP photo goes to Meta as JPEG.
+- **The area's default** is the store's city from Configurações › Envio › Endereço de envio, matched in Meta's search (`searchMetaCities` without `q`), with a 10 km radius. The city's name and region are kept as the picker showed them; only the key goes to Meta. The centre point the domain allows is not in the API yet.
+- **The texts** are Encomendo's limits, under Meta's: text 500, headline 40 (`traffic` only, optional), welcome message 300 (`whatsapp` only, required). Meta's real limits are checked in phase 6.
+- **Results:**
+  - days are the ad account's days at Meta, shown as Meta gives them;
+  - a period is at most 90 days, the last 30 by default;
+  - reach is never summed: a period's totals carry none, and the ad's whole-life reach is Meta's own count, read with the days;
+  - the list shows the kind's key result (Cliques, Conversas or Contatos).
+- **Meta's rejection reason is shown as Meta wrote it** (asked in pt-BR), as "Recusado pela Meta: {motivo}": the store needs it to fix the next ad. Every other Meta refusal still hides Meta's text (`provider_refused`).
+- **A `traffic` ad needs the store page published** (`409 store_not_published`) and its item or kit published there; WhatsApp and form ads link nowhere, so they don't.
+
+### The privacy page (the user's answer, 2026-12-04)
+
+- Meta requires a privacy policy link on every lead form, and stores rarely have one. **Encomendo serves one per store at `{slug}.encomendo.com.br/privacidade`**: a standard text written by Encomendo and reviewed by the user, saying what the form collects, what for, and how to ask for deletion. A store may put its own link in its place.
+- It ships in phase 3, with Interessados, before any Formulário ad goes to the real Meta. Until then, `META_ENABLED` stays off in production, and the Meta app has not passed App Review.
+
+### Phase 2, decided while building
+
+- **The ad's link:**
+  - an item's ad links to `/monte?item={id}`, because the store page has no item route, and Monte o seu opens with the item chosen;
+  - a kit's ad links to `/kits/{id}`, "Monte o seu" to `/monte` and the page to `/`;
+  - every link carries `utm_source=meta&utm_medium=paid&utm_campaign={ad id}`.
+- **"Today"** ("Gasto hoje", the default period, the wizard's start date) is the store's day in its own time zone; the server checks the start again.
+- **Retomar** turns the ad, the ad set and the campaign back on, because any of them may have been paused in Ads Manager.
+- **WebP photos** are converted to JPEG with `golang.org/x/image`, because the standard library has no WebP decoder. The declared size is checked before decoding, so a small file cannot force a huge decode.
+- **Ads for a "Preço sob consulta" item** are allowed: the ad leads to the page, where "Consultar produto" opens WhatsApp.
+- **Statuses on screen:**
+  - Rascunho: neutral;
+  - Em análise: waiting;
+  - Ativo: ready;
+  - Pausado: planned;
+  - Encerrado: delivered;
+  - Recusado: alert.
+  - Each always shows icon and word.
+- **Open for phase 4:** a store with the "Qual a sua moto?" filter sends `/monte` to `/` first, so an item's ad lands without the item open. Phase 4 handles the ad's arrival (consent, `fbclid`, `utm_*`) and keeps the item through that redirect.
+- **Open until phase 6:**
+  - Meta's exact error subcode for the hourly budget limit;
+  - reading old ads after the Dono switches to another ad account (the worker logs an error and changes nothing).
+

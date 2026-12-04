@@ -59,10 +59,18 @@ func newAd(t testing.TB, kind ads.Kind, centre *ads.Point, withEnd bool) *ads.Ad
 	if err != nil {
 		t.Fatal(err)
 	}
+	var creative ads.Creative
+	switch kind {
+	case ads.KindWhatsApp:
+		creative.WelcomeMessage = "Olá! Como posso ajudar com o seu kit?"
+	case ads.KindLeadForm:
+		creative.LeadForm = &ads.LeadForm{}
+	}
 	a, err := ads.New(ads.Spec{
 		TenantID: shared.TenantID{1}, ID: shared.ID{2}, Kind: kind, Name: "Kit Natal",
 		Text:   "Monte o seu kit de Natal e receba em casa.",
-		Target: ads.Target{Kind: ads.TargetPage}, Budget: budget, Area: area, Schedule: sched,
+		Target: ads.Target{Kind: ads.TargetPage}, Photo: ads.Photo{Source: ads.PhotoStoreCover}, Creative: creative,
+		Budget: budget, Area: area, Schedule: sched, CreatedBy: shared.UserID{3},
 	}, testNow)
 	if err != nil {
 		t.Fatal(err)

@@ -25,6 +25,17 @@
 // appads.Connector: the Facebook Login for Business dialog and code
 // exchange with the store's client_business_id, the Page, ad account and
 // dataset lists, the Page token and its leadgen subscription, and the
-// revoke. metafake is the fake Meta the dev stack and the tests run against.
-// Everything a live Meta could answer differently lives in assumptions.go.
+// revoke.
+//
+// Phase 2 implements appads.Publisher, Reporter and Locator: the minimum
+// budget, the photo upload (a WebP photo re-encoded as JPEG), the lead form
+// made with the Page's own token, the chain's four creates as JSON with
+// their X-Client-Idempotent-Key, the status switch, the ad set's budget
+// (sent once; Meta's hourly limit is ErrBudgetLimitAtMeta), the delete of a
+// draft's objects, the ad's review in Portuguese with its campaign's status
+// and the ad account's delivery issue, the insights by day and for the whole
+// life, and the city search. A busy answer carries Meta's own wait
+// (BusyError.RetryAfter). metafake is the fake Meta the dev stack and the
+// tests run against. Everything a live Meta could answer differently lives
+// in assumptions.go.
 package meta

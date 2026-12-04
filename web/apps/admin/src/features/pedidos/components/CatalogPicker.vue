@@ -15,13 +15,20 @@ import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
 import { formatPrice } from '../../../format'
 
-const props = defineProps<{
-  what: 'kits' | 'items'
-  kits: readonly KitSummary[]
-  items: readonly ItemSummary[]
-  searching: boolean
-  error: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    what: 'kits' | 'items'
+    kits: readonly KitSummary[]
+    items: readonly ItemSummary[]
+    searching: boolean
+    error: string | null
+    /** title replaces "Adicionar kit" / "Adicionar item", for a screen that picks for something else, such as an ad. */
+    title?: string
+    /** offerOnRequest lists a "Preço sob consulta" one as a choice: an order cannot sell it, but an ad can show it. */
+    offerOnRequest?: boolean
+  }>(),
+  { title: undefined, offerOnRequest: false },
+)
 
 const emit = defineEmits<{
   search: [text: string]
@@ -45,16 +52,21 @@ function onInput(event: Event): void {
 
 /** choose adds a row, except one with no price: it is marked disabled for assistive technology but still takes the click. */
 function choose(found: { id: string; priceOnRequest: boolean }): void {
-  if (!found.priceOnRequest) emit('choose', found.id)
+  if (props.offerOnRequest || !found.priceOnRequest) emit('choose', found.id)
 }
 
-const title = props.what === 'kits' ? 'Adicionar kit' : 'Adicionar item'
+/** blocked is true for a "Preço sob consulta" row an order cannot take. */
+function blocked(found: { priceOnRequest: boolean }): boolean {
+  return found.priceOnRequest && !props.offerOnRequest
+}
+
+const heading = props.title ?? (props.what === 'kits' ? 'Adicionar kit' : 'Adicionar item')
 const label = props.what === 'kits' ? 'Buscar kit' : 'Buscar item'
 </script>
 
 <template>
   <BaseDialog
-    :title="title"
+    :title="heading"
     @close="emit('close')"
   >
     <div class="picker">
@@ -72,6 +84,7 @@ const label = props.what === 'kits' ? 'Buscar kit' : 'Buscar item'
           autocomplete="off"
           :value="typed"
           @input="onInput"
+          @keydown.enter.prevent
         >
       </div>
       <ul class="results">
@@ -81,15 +94,15 @@ const label = props.what === 'kits' ? 'Buscar kit' : 'Buscar item'
         >
           <button
             type="button"
-            :aria-disabled="found.priceOnRequest ? 'true' : undefined"
-            :aria-describedby="found.priceOnRequest ? `${searchId}-${found.id}-reason` : undefined"
+            :aria-disabled="blocked(found) ? 'true' : undefined"
+            :aria-describedby="blocked(found) ? `${searchId}-${found.id}-reason` : undefined"
             @click="choose(found)"
           >
             <strong>{{ found.name }}</strong>
             <span class="enc-number">{{ formatPrice(found.price) }}</span>
           </button>
           <p
-            v-if="found.priceOnRequest"
+            v-if="blocked(found)"
             :id="`${searchId}-${found.id}-reason`"
             class="reason"
           >

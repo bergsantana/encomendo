@@ -49,9 +49,9 @@ func TestNewBudget(t *testing.T) {
 	}{
 		{"above the minimum", brl(t, 2000), brl(t, 600), nil, ""},
 		{"exactly the minimum", brl(t, 600), brl(t, 600), nil, ""},
-		{"below the minimum", brl(t, 599), brl(t, 600), shared.ErrInvalid, "R$ 6,00"},
-		{"zero", brl(t, 0), brl(t, 0), shared.ErrInvalid, "maior que zero"},
-		{"negative", brl(t, -1), brl(t, 0), shared.ErrInvalid, "maior que zero"},
+		{"below the minimum", brl(t, 599), brl(t, 600), shared.ErrInvalid, "O orçamento mínimo por dia é R$ 6,00."},
+		{"zero", brl(t, 0), brl(t, 0), shared.ErrInvalid, "Informe o orçamento por dia."},
+		{"negative", brl(t, -1), brl(t, 0), shared.ErrInvalid, "Informe o orçamento por dia."},
 		{"not reais", usd, brl(t, 600), shared.ErrInvalid, "em reais"},
 		{"minimum not reais", brl(t, 2000), usd, shared.ErrCurrencyMismatch, ""},
 		{"unset money", shared.Money{}, brl(t, 600), shared.ErrInvalid, "em reais"},

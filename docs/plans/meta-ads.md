@@ -41,26 +41,47 @@ Model per step: **O** = Opus (schema, RLS, auth/OAuth, tokens, webhooks, cross-c
 
 ## Phase 2: Anúncios (create, run, results)
 
-9. **O, domain `ads.Ad`:**
-   - draft, then "Em análise" (Meta's review), then "Ativo", "Pausado", "Recusado", "Encerrado";
-   - budget changes limited to 4 per hour;
-   - the area and schedule checks.
+The contract is written: `docs/api/openapi.yaml`, tag `ads` (`listAds`, `createAd`, `getAd`, `submitAd`, `discardAdDraft`, `pauseAd`, `resumeAd`, `endAd`, `changeAdBudget`, `getAdMinimumBudget`, `searchMetaCities`), and the screens and texts in `docs/product/design-document.md`, "Anúncios (phase 2)". The decisions are in ADR 0043, "Decided during the build › Phase 2".
+
+9. **O, migration 0035 (`/new-migration`) and domain `ads.Ad`:**
+   - tables `ads` and `ad_results` from `meta-ads-schema.sql`, plus what the contract added:
+     - on `ads`: `headline`, `welcome_message`, `lead_form_asks_email`, `lead_form_asks_opt_in`, `photo_source` (`catalog` / `store_cover`, with `photo_id` only for `catalog`), `area_region`, `issue` (`billing` / `account_disabled`), `ended_at`, `results_fetched_at`, and the whole-life totals (`total_spend_cents`, `total_reach`, …) the worker writes;
+     - RLS `system_or_staff` plus `not_store`, as `meta_connections`, with the five cases per table and the store-page case;
+     - the target trigger: an item or kit of the same store (composite keys can't follow `target_kind`).
+   - domain:
+     - draft, then "Em análise" (Meta's review), then "Ativo", "Pausado", "Recusado", "Encerrado";
+     - `Discard` (draft only) and an end by the worker after the end date or a delete in Meta's Ads Manager (`ended_at`);
+     - budget changes limited to 4 per hour, with `NextBudgetChangeAt`;
+     - the kind's own fields: headline for `traffic` (40), welcome message for `whatsapp` (300), lead form for `lead_form`;
+     - the area's region, and the schedule's start not before the store's today (use case);
+     - the budget message becomes "O orçamento mínimo por dia é R$ {valor}."; `Budget.Total` gives `AdBudgetPlan`.
 10. **S, app/ads:**
-    - create (photo upload, the chain PAUSED, then the ad ACTIVE);
-    - pause, resume, change the budget, end;
-    - the minimum budget read live from Meta.
-11. **S, the worker:** poll statuses and results (daily rows) within Meta's limits, back off on the BUC header, and publish nothing to the client.
-12. **S, HTTP + OpenAPI + web admin:**
-    - the "Anúncios" menu, with a list and its results;
+    - create: keep the draft, then the photo upload (WebP sent as JPEG), the lead form (`lead_form`), the chain PAUSED, then the campaign, the ad set and the ad switched on; a refusal or no answer keeps the draft and names it;
+    - submit (resume a draft, same per-step keys), discard (delete the PAUSED objects at Meta, best effort);
+    - pause and resume switch the **campaign**; end **archives** it; change the budget sets the ad set's `daily_budget`; Meta is called first, the row saved after;
+    - the minimum budget read from Meta, kept 10 minutes per ad account, with the plan when the dates are given;
+    - the city search, and the store's own city from `shipping_settings`' Endereço de envio (city and UF matched in Meta's answer);
+    - permission checks: `ads:read` for list and get, `ads:manage` for the rest; contract suites on `metafake` and the real adapter.
+11. **S, the worker:**
+    - every hour, for each connected store's ads in review, active or paused: the review and delivery status (approved, rejected with Meta's feedback asked in pt-BR, paused or deleted in Ads Manager, a billing or disabled account), and the insights of today and yesterday (Meta revises the last day);
+    - ended ads are read once a day for 7 more days, then never;
+    - the whole-life totals (with Meta's own reach) in the same pass;
+    - end an ad the day after its end date;
+    - back off on the BUC header (`estimated_time_to_regain_access`), skip a store whose connection is `needs_reconnect`, and publish nothing to the client.
+12. **S, HTTP + web admin:**
+    - the routes above, the problem code `budget_change_limit` with `retryAt`, and `AdConflict` / `AdRefused`;
+    - the "Anúncios" menu, with the list, its filter and its results;
     - "Novo anúncio" in three steps:
       1. what (item, kit, Monte o seu or the page; the photo; the text);
       2. how (Visitar a página / Conversar no WhatsApp / Formulário);
-      3. budget, region and duration, with the total.
-    - the ad's page: results by day, Pausar / Retomar / Encerrar, and "Em análise" or "Recusado: {motivo}".
+      3. budget, region and duration, with the server's total;
+    - the ad's page: results by day, Pausar / Retomar / Encerrar, "Mudar orçamento", "Em análise pela Meta" or "Recusado pela Meta: {motivo}", and a draft's "Enviar para a Meta" / "Excluir rascunho";
+    - desktop and phone (390 × 844), and the Android shell.
 
 ## Phase 3: Interessados
 
-13. **O, migration and webhook:**
+13. **S, the privacy page (user, 2026-12-04):** `{slug}.encomendo.com.br/privacidade` on the store page, with Encomendo's standard text (reviewed by the user) and the store's own link as an option in Configurações › Anúncios; the lead form's `privacy_policy` points to it. Required before any Formulário ad goes to the real Meta.
+13b. **O, migration and webhook:**
     - `leads`; the leadgen event goes through `meta_webhook_event()` (store from `page_id`);
     - the worker fetches the lead at once and makes the Interessado (idempotent by `leadgen_id`).
 14. **S, app/leads + HTTP + web admin:**
@@ -105,6 +126,8 @@ Model per step: **O** = Opus (schema, RLS, auth/OAuth, tokens, webhooks, cross-c
 26. **S, docs:** the design document's screens and texts, `docs/architecture.md`, the glossary, and the App Review script (one recording per permission).
 
 ## Open points for the user
+
+- **The lead form's privacy link (phase 2).** Meta asks every lead form for a privacy policy link, and a store rarely has one. Proposed: a short privacy notice on the store page (`{slug}.encomendo.com.br/privacidade`) written by Encomendo for the form. Until it is answered, `lead_form` ads can be built against the fake, not sent to the real Meta.
 
 - Confirm the names: "Anúncios", "Interessados", "Campanhas de WhatsApp", and the three kinds "Visitar a página", "Conversar no WhatsApp", "Formulário".
 - One PR per phase, and whether Claude may merge them.

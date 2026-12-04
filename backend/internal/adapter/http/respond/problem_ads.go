@@ -14,6 +14,17 @@ import (
 // not answering reuses provider_unavailable.
 const CodeMetaNotConnected = "meta_not_connected"
 
+// CodeBudgetChangeLimit is a budget change past Meta's 4 per hour, with
+// retryAt (ADR 0043, phase 2).
+const CodeBudgetChangeLimit = "budget_change_limit"
+
+// The titles of the ads refusals with no title of their own in app/ads.
+const (
+	msgAdSending       = "Este anúncio ainda está sendo enviado. Tente de novo em instantes."
+	msgAdStoreNotOnAir = "Publique a página da loja antes de criar um anúncio de visita."
+	msgAdKeyMissing    = "Falta o cabeçalho Idempotency-Key."
+)
+
 // msgMetaReconnect is the title of a token Meta refused or that expired.
 const msgMetaReconnect = "A Meta não aceita mais o acesso desta loja. Conecte a Meta de novo em Configurações › Anúncios."
 
@@ -25,6 +36,9 @@ const msgMetaReconnect = "A Meta não aceita mais o acesso desta loja. Conecte a
 // ads.ErrReconnectNeeded, so it is never read as the user's own session
 // failing.
 func adsProblemFor(err error) (Problem, bool) {
+	if p, ok := adProblemFor(err); ok {
+		return p, true
+	}
 	var refused *appads.RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -42,4 +56,49 @@ func adsProblemFor(err error) (Problem, bool) {
 		return Problem{Status: http.StatusServiceUnavailable, Code: CodeProviderUnavailable, Title: appads.MsgMetaUnavailable}, true
 	}
 	return Problem{}, false
+}
+
+// adProblemFor maps the refusals of the ad use cases (phase 2). A draft
+// kept after Meta failed answers Meta's failure, with the draft named in
+// references and, for a refusal, the ad's own title.
+func adProblemFor(err error) (Problem, bool) {
+	var (
+		kept  *appads.DraftKeptError
+		moved *appads.MoveRefusedError
+		limit *appads.BudgetLimitError
+	)
+	switch {
+	case errors.As(err, &kept):
+		return draftKept(kept), true
+	case errors.As(err, &moved):
+		return Problem{Status: http.StatusConflict, Code: CodeInvalidTransition, Title: moved.Title}, true
+	case errors.As(err, &limit):
+		at := limit.RetryAt.UTC()
+		return Problem{Status: http.StatusConflict, Code: CodeBudgetChangeLimit, Title: limit.Title, RetryAt: &at}, true
+	case errors.Is(err, ads.ErrSubmitInProgress):
+		return Problem{Status: http.StatusConflict, Code: CodeConflict, Title: msgAdSending}, true
+	case errors.Is(err, appads.ErrConnectionIncomplete):
+		return Problem{Status: http.StatusConflict, Code: CodeMetaNotConnected, Title: appads.MsgConnectFinish}, true
+	case errors.Is(err, appads.ErrStoreNotPublished):
+		return Problem{Status: http.StatusConflict, Code: CodeStoreNotPublished, Title: msgAdStoreNotOnAir}, true
+	case errors.Is(err, appads.ErrIdempotencyKeyRequired):
+		return Problem{Status: http.StatusBadRequest, Code: CodeIdempotencyKeyMissing, Title: msgAdKeyMissing}, true
+	}
+	return Problem{}, false
+}
+
+// draftKept is the problem of Meta's failure behind a kept draft. Only a
+// refusal or an outage names the draft (docs/api/openapi.yaml, Problem
+// references); any other failure is answered as itself.
+func draftKept(kept *appads.DraftKeptError) Problem {
+	p := problemFor(kept.Err)
+	switch p.Code {
+	case CodeProviderRefused:
+		p.Title = appads.MsgAdRefused
+	case CodeProviderUnavailable:
+	default:
+		return p
+	}
+	p.References = []Reference{{ID: kept.Ad.String(), Name: kept.Name}}
+	return p
 }

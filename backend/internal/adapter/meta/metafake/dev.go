@@ -11,6 +11,7 @@ func (s *Server) devRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dev/revoke", s.devRevoke)
 	mux.HandleFunc("POST /dev/break", s.devBreak)
 	mux.HandleFunc("POST /dev/busy", s.devBusy)
+	s.devAdRoutes(mux)
 }
 
 var devPage = template.Must(template.New("dev").Parse(`<!doctype html>
@@ -28,6 +29,7 @@ var devPage = template.Must(template.New("dev").Parse(`<!doctype html>
 <table><tr><th>Empresa</th><th>Página</th><th>Inscrita em</th><th>Contas de anúncios</th></tr>
 {{range .Businesses}}<tr><td>{{.ID}}</td><td>{{.Page}}</td><td>{{.Fields}}</td><td>{{.Accounts}}</td></tr>{{end}}
 </table>
+{{.Ads}}
 </body></html>`))
 
 type devBusiness struct{ ID, Page, Fields, Accounts string }
@@ -37,6 +39,7 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 	data := struct {
 		Broken, Busy bool
 		Businesses   []devBusiness
+		Ads          template.HTML
 	}{Broken: s.broken, Busy: s.busy}
 	for _, b := range s.businesses {
 		var accounts []string
@@ -49,6 +52,12 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	s.mu.Unlock()
+	var ads strings.Builder
+	if err := devAdsSection.Execute(&ads, s.Objects("ad")); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data.Ads = template.HTML(ads.String()) //nolint:gosec // G203: the output of html/template, already escaped
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = devPage.Execute(w, data) // the browser left; nothing to do
 }

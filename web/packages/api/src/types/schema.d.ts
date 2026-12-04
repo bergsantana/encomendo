@@ -3813,6 +3813,360 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ads/meta/minimum-budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The smallest daily budget the store's ad account takes, and the planned total.
+         * @description Needs `ads:manage` (Dono, Admin). Step 3 of "Novo anúncio". The
+         *     minimum is read from Meta (`GET /act_{id}/minimum_budgets`, the
+         *     daily minimum for the ad account's currency), never hard-coded; the
+         *     server keeps Meta's answer at most 10 minutes per ad account, so
+         *     the screen may ask again as the store types (ADR 0043).
+         *
+         *     With `daily`, `start` and `end` all given, the answer also carries
+         *     `plan`: the days and the total "Até R$ {total} em {n} dias",
+         *     computed here because prices are the backend's. Without `end` there
+         *     is no total ("R$ {valor} por dia, até você pausar ou encerrar"). A
+         *     query that breaks a rule is `400` on `daily`, `start` or `end`, with
+         *     the texts of `createAd`.
+         *
+         *     `409 meta_not_connected` when the connection is not `connected`;
+         *     `422 provider_refused`; `503 provider_unavailable`. `404` when
+         *     `META_ENABLED` is off.
+         */
+        get: operations["getAdMinimumBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/meta/cities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cities of Brazil as Meta knows them, for the "Região" picker.
+         * @description Needs `ads:manage` (Dono, Admin). With `q`, Meta's targeting search
+         *     (`search?type=adgeolocation&location_types=["city"]`,
+         *     `country_code=BR`), at most 10 cities, best match first. Without `q`,
+         *     the store's own city, the picker's default: the city and UF of
+         *     Configurações › Envio › Endereço de envio, matched in Meta's search
+         *     by name and region, as zero or one city (zero when the store has no
+         *     Endereço de envio or Meta finds no match). The key answered is the
+         *     one `createAd` takes in `area.cityKey`.
+         *
+         *     `409 meta_not_connected`, `422 provider_refused`, `503
+         *     provider_unavailable`. `404` when `META_ENABLED` is off.
+         */
+        get: operations["searchMetaCities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Anúncios": the store's ads, newest first, with their results.
+         * @description Needs `ads:read` (every role). Read from Encomendo only, never from
+         *     Meta: statuses and results are what the worker last read
+         *     (`resultsUpdatedAt`). It works with the connection in any state, so
+         *     ads made before a "Desconectar" stay listed. Staff data: nothing of
+         *     it ever reaches the store page (rule 7). `404` when `META_ENABLED` is
+         *     off.
+         */
+        get: operations["listAds"];
+        put?: never;
+        /**
+         * "Novo anúncio": creates the ad at Meta and sends it to Meta's review.
+         * @description Needs `ads:manage` (Dono, Admin). Requires `Idempotency-Key`. The
+         *     server keeps the ad as a draft first, then makes Meta's chain, every
+         *     object PAUSED and each create carrying `X-Client-Idempotent-Key` from
+         *     the ad's id and the step (ADR 0043):
+         *
+         *     1. the photo, uploaded once (`adimages`);
+         *     2. for `lead_form`, the form on the Page (`leadgen_forms`);
+         *     3. the campaign (`special_ad_categories=[]`), the ad set (budget,
+         *        area, schedule, Meta's automatic expansions off), the creative and
+         *        the ad;
+         *     4. then it switches the campaign, the ad set and the ad on. Meta
+         *        reviews the ad, so the answer is the ad `in_review` ("Em
+         *        análise"); it runs from `schedule.start` once Meta approves it.
+         *
+         *     **What the body must hold** (`400 invalid`, `errors` names each
+         *     field):
+         *
+         *     - `name`: "Dê um nome ao anúncio." / "O nome é longo demais."
+         *     - `target`: "Escolha o que anunciar."; an item or kit of the store,
+         *       not archived ("Este item não está mais no catálogo." / "Este kit não está mais no
+         *       catálogo."); for `traffic`, also published on the store page ("Este
+         *       item não aparece na página da loja. Publique-o antes de
+         *       anunciar."). `build` and `page` carry no id.
+         *     - `photo`: "Escolha uma foto."; `catalog` with a photo of the target
+         *       item or kit ("Esta foto não é do item escolhido."), or `store_cover`, the store page's
+         *       cover ("A loja ainda não tem foto de capa. Adicione em Página da
+         *       loja."). `build` and `page` take `store_cover` only. A WebP photo
+         *       is sent to Meta as JPEG.
+         *     - `text`: "Escreva o texto do anúncio." / "O texto do anúncio é longo
+         *       demais."
+         *     - `headline`: at most 40 characters ("Use um título de até 40
+         *       caracteres."), `traffic` only ("O título é só para anúncios de
+         *       visita.").
+         *     - `welcomeMessage`: required for `whatsapp` and refused otherwise
+         *       ("Escreva a mensagem de boas-vindas." / "A mensagem de
+         *       boas-vindas é longa demais." / "A mensagem de boas-vindas é só
+         *       para anúncios de WhatsApp.").
+         *     - `leadForm`: `lead_form` only ("O formulário é só para anúncios de
+         *       formulário.").
+         *     - `dailyBudget`: given ("Informe o orçamento por dia."), in BRL ("O
+         *       orçamento deve ser em reais.") and not below
+         *       Meta's minimum, read live: "O orçamento mínimo por dia é R$
+         *       {valor}."
+         *     - `area`: a key from `searchMetaCities` ("Escolha uma cidade.") and
+         *       a radius of 1 to 80 km ("O raio vai de 1 a 80 km.").
+         *     - `schedule`: `start` given ("Informe quando o anúncio começa.") and
+         *       today or later in the store's time zone ("O início não pode ser
+         *       antes de hoje."); `end` after `start` ("O fim
+         *       deve ser depois do início.") and at most 90 days later ("Um
+         *       anúncio dura no máximo 90 dias.").
+         *
+         *     **Other answers:**
+         *
+         *     - `409 meta_not_connected`: no connection, Page and ad account not
+         *       picked yet ("Termine de conectar a Meta em Configurações ›
+         *       Anúncios."), or a token Meta refuses.
+         *     - `409 store_not_published`: a `traffic` ad while the store page is
+         *       off the air ("Publique a página da loja antes de criar um anúncio
+         *       de visita.").
+         *     - `409 conflict`: the same key is still being handled.
+         *     - `422 provider_refused` and `503 provider_unavailable`: Meta refused
+         *       a step or did not answer. The draft is kept ("Rascunho"),
+         *       `references` names it, and `submitAd` resumes the chain where it
+         *       stopped; nothing is made twice at Meta.
+         *     - `422 idempotency_key_reused`: the key came with another body.
+         *
+         *     A replay (the same key and body) answers `201` with the ad as it is
+         *     now. `404` when `META_ENABLED` is off.
+         */
+        post: operations["createAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One ad, with its results by day.
+         * @description Needs `ads:read` (every role). Read from Encomendo only; the results
+         *     are the worker's last read (`resultsUpdatedAt`). `from` and `to`
+         *     choose the days of `results`: both or neither, `to` not before `from`
+         *     ("O fim do período deve ser depois do início."), at most 90 days
+         *     ("Escolha um período de até 90 dias."), `400` on `to` otherwise.
+         *     Without them, the last 30 days up to today, never before the ad's
+         *     start. Days are the ad account's days at Meta. Staff data, never on
+         *     the store page (rule 7). `404` when `META_ENABLED` is off.
+         */
+        get: operations["getAd"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Excluir rascunho": removes a draft that never reached Meta's review.
+         * @description Needs `ads:manage` (Dono, Admin). Only a `draft` ("Só um rascunho
+         *     pode ser excluído. Encerre o anúncio.", `409 invalid_transition`).
+         *     The PAUSED objects a failed create already made at Meta are deleted
+         *     there when Meta answers, and forgotten either way: being paused, they
+         *     never spend. `409 version_conflict` when someone saved first; `409
+         *     conflict` while a submit of the draft runs. `404` when `META_ENABLED` is off.
+         */
+        post: operations["discardAdDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Enviar para a Meta": resumes the chain of a draft a failed create left.
+         * @description Needs `ads:manage` (Dono, Admin). Only a `draft` ("Este anúncio já
+         *     foi enviado para a Meta.", `409 invalid_transition`). It makes the
+         *     steps of `createAd` that are still missing, with the same
+         *     `X-Client-Idempotent-Key`s, so Meta returns the objects it already
+         *     made; then the ad is `in_review`. The minimum budget, the target, the
+         *     photo and the store page are checked again as in `createAd` (`400`,
+         *     `409 store_not_published`). `409 conflict` while another submit of
+         *     the ad runs; `409 meta_not_connected`; `422 provider_refused` and
+         *     `503 provider_unavailable` keep the draft. `404` when `META_ENABLED`
+         *     is off.
+         */
+        post: operations["submitAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Pausar": stops an active ad at Meta.
+         * @description Needs `ads:manage` (Dono, Admin). Only an `active` ad ("Este anúncio
+         *     não pode ser pausado agora.", `409 invalid_transition`). The
+         *     campaign is switched to PAUSED at Meta first; the ad is saved
+         *     `paused` only once Meta answered. `409 version_conflict`, `409
+         *     meta_not_connected`, `422 provider_refused`, `503
+         *     provider_unavailable`. `404` when `META_ENABLED` is off.
+         */
+        post: operations["pauseAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Retomar": switches a paused ad back on.
+         * @description Needs `ads:manage` (Dono, Admin). Only a `paused` ad ("Este anúncio
+         *     não pode ser retomado agora.", `409 invalid_transition`). The
+         *     campaign is switched to ACTIVE at Meta first. An ad past its end date
+         *     cannot be resumed (the worker ends it). `409 version_conflict`, `409
+         *     meta_not_connected`, `422 provider_refused`, `503
+         *     provider_unavailable`. `404` when `META_ENABLED` is off.
+         */
+        post: operations["resumeAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Encerrar": ends an ad for good.
+         * @description Needs `ads:manage` (Dono, Admin). An ad `in_review`, `active` or
+         *     `paused` ("Este anúncio não pode ser encerrado agora.", `409
+         *     invalid_transition`; a draft is removed with `discardAdDraft`). The
+         *     campaign is archived at Meta (`status=ARCHIVED`), so it can never
+         *     spend again; its results stay readable. `409 version_conflict`, `409
+         *     meta_not_connected`, `422 provider_refused`, `503
+         *     provider_unavailable`. `404` when `META_ENABLED` is off.
+         */
+        post: operations["endAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/{adId}/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Mudar orçamento": a new daily budget.
+         * @description Needs `ads:manage` (Dono, Admin). Not on an `ended` or `rejected` ad
+         *     ("O orçamento deste anúncio não pode mais ser mudado.", `409
+         *     invalid_transition`). The budget is checked as in `createAd` (`400`
+         *     on `dailyBudget`, "O orçamento mínimo por dia é R$ {valor}.").
+         *
+         *     Meta allows 4 changes of an ad set's budget per hour. Once the ad
+         *     reached Meta, a fifth change in a rolling hour is `409
+         *     budget_change_limit`: "A Meta permite mudar o orçamento 4 vezes por
+         *     hora. Tente de novo às {hora}." ({hora} in the store's time zone,
+         *     `HH:MM`), with `retryAt`. Meta refusing for the same reason (a
+         *     change made in Meta's Ads Manager) answers the same. A draft changes
+         *     freely; the same budget is no change and uses none.
+         *
+         *     Meta is changed first (`daily_budget` of the ad set; a draft only
+         *     in Encomendo); the ad is saved once Meta answered. `409 version_conflict`, `409
+         *     meta_not_connected`, `422 provider_refused`, `503
+         *     provider_unavailable`. `404` when `META_ENABLED` is off.
+         */
+        put: operations["changeAdBudget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/shipping/melhor-envio/connect": {
         parameters: {
             query?: never;
@@ -4195,7 +4549,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -4205,6 +4559,8 @@ export interface components {
              *     `item_unavailable`, the archived items or kits of the order.
              *     With `stock_moved`, the items de estoque that moved. With
              *     `stage_in_use`, the stage that still holds jobs, with its name.
+             *     With `provider_refused` or `provider_unavailable` on `createAd`,
+             *     the draft kept, with its name (ADR 0043).
              */
             references?: components["schemas"]["Reference"][];
             /**
@@ -4222,6 +4578,11 @@ export interface components {
             email?: components["schemas"]["Email"];
             /** @description With `google_needs_email_code`, the opaque token to send with the code (see `ClientVerifyCodeRequest`). */
             googleLink?: string;
+            /**
+             * Format: date-time
+             * @description With `budget_change_limit`, when Meta allows the next budget change (ADR 0043).
+             */
+            retryAt?: string;
         };
         FieldIssue: {
             /**
@@ -5187,7 +5548,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        AuditArea: "pedidos" | "clientes" | "catalogo" | "fornecedores" | "compras" | "estoque" | "producao" | "pagina_da_loja" | "equipe" | "configuracoes";
+        AuditArea: "pedidos" | "clientes" | "catalogo" | "fornecedores" | "compras" | "estoque" | "producao" | "pagina_da_loja" | "anuncios" | "equipe" | "configuracoes";
         /**
          * @description Who acted: a staff `member`; the worker (`system`, "O sistema"); the
          *     `store` page; a `client` account; or `anonymous`, a write with no one
@@ -5220,7 +5581,7 @@ export interface components {
             kind: "system" | "store" | "client" | "anonymous";
         };
         /** @enum {string} */
-        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront";
+        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront" | "ad";
         /** @description What the write was about. The web builds the sentence from the kind, with its fixed article. */
         AuditSubject: {
             kind: components["schemas"]["AuditSubjectKind"];
@@ -8155,6 +8516,301 @@ export interface components {
             adAccountId: string;
             datasetId: string;
         };
+        /**
+         * @description What the ad asks people to do (ADR 0043): `traffic` "Visitar a
+         *     página", `whatsapp` "Conversar no WhatsApp", `lead_form`
+         *     "Formulário".
+         * @enum {string}
+         */
+        AdKind: "traffic" | "whatsapp" | "lead_form";
+        /**
+         * @description `draft` "Rascunho": not yet at Meta's review (a create Meta refused
+         *     or did not answer). `in_review` "Em análise": Meta is reviewing it.
+         *     `active` "Ativo": approved, running or waiting for its start date.
+         *     `paused` "Pausado". `ended` "Encerrado": by the store, at Meta, or
+         *     after its end date; final. `rejected` "Recusado": Meta refused it,
+         *     `rejectionReason` says why; final, the store makes a new ad.
+         * @enum {string}
+         */
+        AdStatus: "draft" | "in_review" | "active" | "paused" | "ended" | "rejected";
+        /**
+         * @description Why Meta is not delivering an approved ad, read by the worker from
+         *     the ad account: `billing` "A Meta não está mostrando o anúncio:
+         *     confira a forma de pagamento da conta de anúncios na Meta.";
+         *     `account_disabled` "A conta de anúncios está desativada na Meta."
+         * @enum {string}
+         */
+        AdIssue: "billing" | "account_disabled";
+        /**
+         * @description What the ad shows. `item` and `kit` carry the id and the current
+         *     name (an archived one keeps its name); `build` ("Monte o seu") and
+         *     `page` ("Página da loja") carry neither.
+         */
+        AdTarget: {
+            /** @enum {string} */
+            kind: "item" | "kit" | "build" | "page";
+            id?: components["schemas"]["Uuid"];
+            name?: string;
+        };
+        AdTargetInput: {
+            /** @enum {string} */
+            kind: "item" | "kit" | "build" | "page";
+            /** @description Required for `item` and `kit`; absent for `build` and `page`. */
+            id?: components["schemas"]["Uuid"];
+        };
+        /**
+         * @description The ad's photo. `catalog`: one of the target item's or kit's photos,
+         *     by `photoId` (`Photo.id`). `store_cover`: the store page's cover
+         *     photo, the only choice for `build` and `page`.
+         */
+        AdPhotoInput: {
+            /** @enum {string} */
+            source: "catalog" | "store_cover";
+            /** @description Required with `catalog`, absent with `store_cover`. */
+            photoId?: components["schemas"]["Uuid"];
+        };
+        /** @description The photo sent to Meta. `url` is absent once the photo was removed from the catalog or the page; Meta keeps its own copy. */
+        AdPhoto: {
+            /** @enum {string} */
+            source: "catalog" | "store_cover";
+            photoId?: components["schemas"]["Uuid"];
+            /**
+             * Format: uri
+             * @description A signed URL to read the photo. Read it again after `expiresAt`.
+             */
+            url?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        /**
+         * @description The Meta form of a `lead_form` ad. Its questions are fixed (ADR
+         *     0043): name and WhatsApp phone always; email when `asksEmail`; the
+         *     opt-in question "Quero receber novidades da loja pelo WhatsApp",
+         *     never pre-checked, when `asksOptIn`. The form's privacy link and its
+         *     thank-you link to the store page are the server's.
+         */
+        AdLeadForm: {
+            /** @default false */
+            asksEmail: boolean;
+            /** @default false */
+            asksOptIn: boolean;
+        };
+        /**
+         * @description "Região": a city from `searchMetaCities` and a radius around it.
+         *     `cityName` and `region` are kept as the picker showed them; only
+         *     `cityKey` goes to Meta.
+         */
+        AdArea: {
+            /** @description Meta's key for the city (`MetaCity.key`). */
+            cityKey: string;
+            cityName: string;
+            /** @description The state, as Meta names it. */
+            region?: string;
+            radiusKm: number;
+        };
+        /**
+         * @description "Duração": civil days in the store's time zone. Without `end` the ad
+         *     runs until it is paused or ended. With `end`, at most 90 days after
+         *     `start`; the worker ends the ad the day after `end`.
+         */
+        AdSchedule: {
+            start: components["schemas"]["CivilDate"];
+            end?: components["schemas"]["CivilDate"];
+        };
+        /**
+         * @description The most the ad is planned to spend, the daily budget times the days
+         *     from start to end, both counted: "Até R$ {total} em {n} dias". Meta
+         *     may spend up to 25% more on one day and less on others, so it is a
+         *     plan, not a cap. Meta charges the store's own ad account.
+         */
+        AdBudgetPlan: {
+            days: number;
+            total: components["schemas"]["Money"];
+        };
+        /**
+         * @description The result the kind is for, over the ad's whole life: `clicks`
+         *     "Cliques" (`traffic`), `conversations` "Conversas" (`whatsapp`),
+         *     `leads` "Contatos" (`lead_form`).
+         */
+        AdKeyResult: {
+            /** @enum {string} */
+            metric: "clicks" | "conversations" | "leads";
+            /** Format: int64 */
+            count: number;
+        };
+        /** @description One day of Meta's results for the ad ("Gasto", "Alcance", "Impressões", "Cliques", "Conversas", "Contatos"). */
+        AdDay: {
+            day: components["schemas"]["CivilDate"];
+            spend: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Unique people that day.
+             */
+            reach: number;
+            /** Format: int64 */
+            impressions: number;
+            /** Format: int64 */
+            clicks: number;
+            /**
+             * Format: int64
+             * @description WhatsApp conversations started (Meta's `onsite_conversion.messaging_conversation_started_7d`).
+             */
+            conversations: number;
+            /**
+             * Format: int64
+             * @description Forms sent (Meta's `lead`).
+             */
+            leads: number;
+        };
+        /**
+         * @description Sums of the days. `reach` is present only in `Ad.totals`, the ad's
+         *     whole life, where it is Meta's own count of unique people; reach of
+         *     days is never summed, so a period's totals carry none.
+         */
+        AdTotals: {
+            spend: components["schemas"]["Money"];
+            /** Format: int64 */
+            reach?: number;
+            /** Format: int64 */
+            impressions: number;
+            /** Format: int64 */
+            clicks: number;
+            /** Format: int64 */
+            conversations: number;
+            /** Format: int64 */
+            leads: number;
+        };
+        /** @description The results of a period. `days` holds the days Meta reported delivery, oldest first; a day missing had none. */
+        AdResults: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
+            days: components["schemas"]["AdDay"][];
+            totals: components["schemas"]["AdTotals"];
+        };
+        /** @description One row of "Anúncios". Staff data; never on the store page (rule 7). */
+        AdSummary: {
+            id: components["schemas"]["Uuid"];
+            /** @description The store's own label, shown only in Encomendo. */
+            name: string;
+            kind: components["schemas"]["AdKind"];
+            target: components["schemas"]["AdTarget"];
+            status: components["schemas"]["AdStatus"];
+            issue?: components["schemas"]["AdIssue"];
+            dailyBudget: components["schemas"]["Money"];
+            schedule: components["schemas"]["AdSchedule"];
+            /** @description "Gasto hoje": today's spend at Meta's day for the ad account; zero before the worker's first read. */
+            spendToday: components["schemas"]["Money"];
+            /** @description "Gasto total", over the ad's whole life. */
+            spendTotal: components["schemas"]["Money"];
+            keyResult: components["schemas"]["AdKeyResult"];
+            /**
+             * Format: date-time
+             * @description When the worker last read the ad's results from Meta; absent before the first read.
+             */
+            resultsUpdatedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            version: number;
+        };
+        AdPage: {
+            items: components["schemas"]["AdSummary"][];
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+        };
+        /** @description One ad with its results (ADR 0043). Staff data; never on the store page (rule 7). */
+        Ad: {
+            id: components["schemas"]["Uuid"];
+            name: string;
+            kind: components["schemas"]["AdKind"];
+            target: components["schemas"]["AdTarget"];
+            status: components["schemas"]["AdStatus"];
+            /** @description With `rejected` only. Meta's review feedback as Meta wrote it (asked in pt-BR), plain text, shown as "Recusado pela Meta: {motivo}". */
+            rejectionReason?: string;
+            issue?: components["schemas"]["AdIssue"];
+            photo: components["schemas"]["AdPhoto"];
+            text: string;
+            /** @description With `traffic` only, when the store gave one. */
+            headline?: string;
+            /** @description With `whatsapp` only. */
+            welcomeMessage?: string;
+            leadForm?: components["schemas"]["AdLeadForm"];
+            dailyBudget: components["schemas"]["Money"];
+            area: components["schemas"]["AdArea"];
+            schedule: components["schemas"]["AdSchedule"];
+            plan?: components["schemas"]["AdBudgetPlan"];
+            spendToday: components["schemas"]["Money"];
+            spendTotal: components["schemas"]["Money"];
+            keyResult: components["schemas"]["AdKeyResult"];
+            /** @description The whole life of the ad, with Meta's reach. */
+            totals: components["schemas"]["AdTotals"];
+            /** @description The days chosen by `from` and `to`. */
+            results: components["schemas"]["AdResults"];
+            /** Format: date-time */
+            resultsUpdatedAt?: string;
+            /** @description How many budget changes Meta still allows in the current rolling hour; 4 for a draft. */
+            budgetChangesLeft: number;
+            /**
+             * Format: date-time
+             * @description With `budgetChangesLeft` 0, when the next change is allowed ("Tente de novo às {hora}").
+             */
+            nextBudgetChangeAt?: string;
+            createdBy: components["schemas"]["Actor"];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the ad was ended ("Encerrado em {data}."), by staff or by the system the day after its end date. Only on an ended ad.
+             */
+            endedAt?: string;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
+        };
+        /** @description "Novo anúncio". The rules and texts are `createAd`'s. */
+        NewAdRequest: {
+            name: string;
+            kind: components["schemas"]["AdKind"];
+            target: components["schemas"]["AdTargetInput"];
+            photo: components["schemas"]["AdPhotoInput"];
+            /**
+             * @description "Texto do anúncio", above the photo; line breaks allowed. 500 is
+             *     Encomendo's limit, under Meta's; Meta shows about 125 characters
+             *     before "Ver mais" (Meta's limits are checked in phase 6).
+             */
+            text: string;
+            /** @description "Título", under the photo; `traffic` only, optional. 40 is what Meta shows without cutting (checked in phase 6). */
+            headline?: string;
+            /** @description "Mensagem de boas-vindas", the store's first message when the conversation opens; required for `whatsapp` only (Meta's limit checked in phase 6). */
+            welcomeMessage?: string;
+            leadForm?: components["schemas"]["AdLeadForm"];
+            /** @description BRL, not below `getAdMinimumBudget`. */
+            dailyBudget: components["schemas"]["Money"];
+            area: components["schemas"]["AdArea"];
+            schedule: components["schemas"]["AdSchedule"];
+        };
+        AdBudgetRequest: {
+            dailyBudget: components["schemas"]["Money"];
+            version: number;
+        };
+        /** @description Pausar, Retomar, Encerrar, Enviar para a Meta, Excluir rascunho. */
+        AdActionRequest: {
+            version: number;
+        };
+        MetaCity: {
+            /** @description Meta's key for the city; goes in `AdArea.cityKey`. */
+            key: string;
+            name: string;
+            /** @description The state, as Meta names it ("Amazonas"). */
+            region: string;
+        };
+        MetaCities: {
+            items: components["schemas"]["MetaCity"][];
+        };
+        MinimumBudget: {
+            /** @description The smallest daily budget, in centavos of BRL, read from Meta. */
+            minimum: components["schemas"]["Money"];
+            plan?: components["schemas"]["AdBudgetPlan"];
+        };
         /** @description Dono only. Never a token. */
         ShippingConnection: {
             state: components["schemas"]["ShippingConnectionState"];
@@ -9034,6 +9690,53 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description The ad's state, or the store's, refuses the call (ADR 0043):
+         *
+         *     - `version_conflict`: someone saved first ("Este anúncio mudou.
+         *       Recarregue e tente de novo.").
+         *     - `invalid_transition`: the ad's status does not allow it; `title`
+         *       names the action ("Este anúncio não pode ser pausado agora.", "Este
+         *       anúncio não pode ser retomado agora.", "Este anúncio não pode ser
+         *       encerrado agora.", "O orçamento deste anúncio não pode mais ser
+         *       mudado.", "Este anúncio já foi enviado para a Meta.", "Só um
+         *       rascunho pode ser excluído. Encerre o anúncio.").
+         *     - `budget_change_limit`: the budget already changed 4 times in the
+         *       last hour, Meta's limit ("A Meta permite mudar o orçamento 4 vezes
+         *       por hora. Tente de novo às {hora}."); `retryAt` says when.
+         *     - `meta_not_connected`: as `MetaConflict`, and also a connection
+         *       whose Page and ad account are not picked yet ("Termine de conectar
+         *       a Meta em Configurações › Anúncios.").
+         *     - `store_not_published`: a `traffic` ad while the store page is off
+         *       the air ("Publique a página da loja antes de criar um anúncio de
+         *       visita.").
+         *     - `conflict`: the same `Idempotency-Key`, or another submit of the
+         *       ad, is still being handled ("Este anúncio ainda está sendo enviado.
+         *       Tente de novo em instantes.").
+         */
+        AdConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description `provider_refused`: Meta refused a step of the chain ("A Meta recusou
+         *     o anúncio. Confira a foto e o texto e tente de novo pelo
+         *     rascunho."); Meta's own text never reaches the answer. The draft is
+         *     kept and `references` names it (`submitAd` resumes it).
+         *     `idempotency_key_reused`: the key came with another body.
+         */
+        AdRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description `provider_unavailable`: Melhor Envio did not answer. `title` is "Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes." Wait `Retry-After` seconds. */
         ShippingUnavailable: {
             headers: {
@@ -9114,6 +9817,14 @@ export interface components {
         PortalPhotoSlot: components["schemas"]["PortalPhotoSlot"];
         /** @description Only orders made in the admin (`admin`) or on the store page (`store`). */
         OriginFilter: components["schemas"]["OrderOrigin"];
+        /** @description An ad of the store (ADR 0043). */
+        AdId: components["schemas"]["Uuid"];
+        /** @description Only ads in this status. Omit for every ad. */
+        AdStatusFilter: components["schemas"]["AdStatus"];
+        /** @description First day of the results, at Meta's day for the ad account. Give it with `to`. */
+        AdResultsFrom: components["schemas"]["CivilDate"];
+        /** @description Last day of the results, included; at most 90 days after `from`. */
+        AdResultsTo: components["schemas"]["CivilDate"];
     };
     requestBodies: never;
     headers: {
@@ -14741,6 +15452,390 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["MetaConflict"];
             422: components["responses"]["MetaRefused"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getAdMinimumBudget: {
+        parameters: {
+            query?: {
+                /** @description The daily budget being typed, in centavos of BRL. */
+                daily?: number;
+                start?: components["schemas"]["CivilDate"];
+                end?: components["schemas"]["CivilDate"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The minimum, and the plan when asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinimumBudget"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["MetaConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    searchMetaCities: {
+        parameters: {
+            query?: {
+                /** @description The start of the city's name, ignoring case and accents. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matching cities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaCities"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["MetaConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listAds: {
+        parameters: {
+            query?: {
+                /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Only ads in this status. Omit for every ad. */
+                status?: components["parameters"]["AdStatusFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of ads. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    createAd: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAdRequest"];
+            };
+        };
+        responses: {
+            /** @description The ad, in review at Meta. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["AdRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getAd: {
+        parameters: {
+            query?: {
+                /** @description First day of the results, at Meta's day for the ad account. Give it with `to`. */
+                from?: components["parameters"]["AdResultsFrom"];
+                /** @description Last day of the results, included; at most 90 days after `from`. */
+                to?: components["parameters"]["AdResultsTo"];
+            };
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ad. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    discardAdDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    submitAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The ad, in review at Meta. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    pauseAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The paused ad. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    resumeAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The active ad. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    endAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The ended ad. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    changeAdBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An ad of the store (ADR 0043). */
+                adId: components["parameters"]["AdId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdBudgetRequest"];
+            };
+        };
+        responses: {
+            /** @description The ad with its new budget and `budgetChangesLeft`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ad"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdConflict"];
+            422: components["responses"]["MetaRefused"];
+            429: components["responses"]["RateLimited"];
             503: components["responses"]["MetaUnavailable"];
             "5XX": components["responses"]["ServerFailure"];
         };

@@ -27,9 +27,20 @@ func NewBudget(daily, minimum shared.Money) (Budget, error) {
 	case daily.Currency() != Currency:
 		return Budget{}, fieldError("dailyBudget", "O orçamento deve ser em reais.")
 	case daily.Cents() <= 0:
-		return Budget{}, fieldError("dailyBudget", "Informe um valor maior que zero.")
+		return Budget{}, fieldError("dailyBudget", "Informe o orçamento por dia.")
 	case daily.Cents() < minimum.Cents():
-		return Budget{}, fieldError("dailyBudget", fmt.Sprintf("O mínimo é %s por dia.", minimum.PtBR()))
+		return Budget{}, fieldError("dailyBudget", fmt.Sprintf("O orçamento mínimo por dia é %s.", minimum.PtBR()))
+	}
+	return Budget{daily: daily}, nil
+}
+
+// RestoreBudget returns a stored daily budget, which was checked against the
+// minimum when it was set: Meta's minimum may have risen since, and the ad
+// keeps its budget. It returns ErrInvalidAd unless daily is BRL and above
+// zero.
+func RestoreBudget(daily shared.Money) (Budget, error) {
+	if daily.Currency() != Currency || daily.Cents() <= 0 {
+		return Budget{}, fmt.Errorf("%w: daily budget %s", ErrInvalidAd, daily)
 	}
 	return Budget{daily: daily}, nil
 }

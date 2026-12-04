@@ -16,11 +16,12 @@ import (
 func TestBuildAds_OnlyWithMetaOn(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	svc, err := buildAds(config.Meta{}, log, basePorts{}, wiring{}, nil)
+	svc, err := buildAds(config.Config{}, log, basePorts{}, wiring{}, adsContexts{})
 	if err != nil || svc != nil {
 		t.Errorf("off: %v, %v; want nothing", svc, err)
 	}
-	if _, err := buildAds(config.Meta{Enabled: true, GraphBaseURL: "nonsense"}, log, basePorts{}, wiring{}, nil); err == nil {
+	bad := config.Config{Meta: config.Meta{Enabled: true, GraphBaseURL: "nonsense"}}
+	if _, err := buildAds(bad, log, basePorts{}, wiring{}, adsContexts{}); err == nil {
 		t.Error("a bad Graph URL was accepted")
 	}
 	ads, cb, err := buildAdsHandlersIf(config.Config{}, log, nil)
@@ -28,9 +29,14 @@ func TestBuildAds_OnlyWithMetaOn(t *testing.T) {
 		t.Errorf("handlers off: %v %v %v", ads, cb, err)
 	}
 	clock := sharedfake.NewClock(time.Now())
+	meta := fake.NewConnector()
 	on, err := appads.NewService(appads.Deps{
-		Connector: fake.NewConnector(), Vault: fake.Vault{}, Connections: fake.NewConnections(), OAuth: fake.NewOAuthStates(clock),
-		Access: fake.NewAccess(), Secrets: sharedfake.NewSecrets(), Tx: sharedfake.NewTxManager(), Clock: clock,
+		Connector: meta, Publisher: meta, Reporter: meta, Locator: meta,
+		Vault: fake.Vault{}, Connections: fake.NewConnections(), OAuth: fake.NewOAuthStates(clock),
+		Access: fake.NewAccess(), Ads: fake.NewAds(), Catalog: fake.NewCatalog(), Store: fake.NewStore(), Photos: fake.NewPhotos(),
+		Names: fake.Names{}, Idempotency: sharedfake.NewIdempotency(clock), Cache: sharedfake.NewCache(clock),
+		Secrets: sharedfake.NewSecrets(), IDs: sharedfake.NewIDs(clock), Tx: sharedfake.NewTxManager(), Clock: clock,
+		StoreTemplate: "https://{slug}.encomendo.test",
 	})
 	if err != nil {
 		t.Fatal(err)

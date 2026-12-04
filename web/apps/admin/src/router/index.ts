@@ -139,6 +139,26 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'portal:write', wide: true },
       },
       {
+        // Every role reads the ads; `ads:manage` shows "Novo anúncio" and the actions.
+        path: 'anuncios',
+        name: 'ads',
+        component: () => import('../features/anuncios/views/AnunciosView.vue'),
+        meta: { permission: 'ads:read' },
+      },
+      {
+        // Three steps with their own sticky bottom bar on a phone, so the bottom navigation steps aside.
+        path: 'anuncios/novo',
+        name: 'new-ad',
+        component: () => import('../features/anuncios/views/NovoAnuncioView.vue'),
+        meta: { permission: 'ads:manage', hideBottomNav: true },
+      },
+      {
+        path: 'anuncios/:adId',
+        name: 'ad',
+        component: () => import('../features/anuncios/views/AnuncioView.vue'),
+        meta: { permission: 'ads:read' },
+      },
+      {
         path: 'equipe',
         name: 'members',
         component: () => import('../features/members/views/MembersView.vue'),

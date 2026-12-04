@@ -1,9 +1,10 @@
 // Command fakemeta serves the in-memory fake of Meta
 // (internal/adapter/meta/metafake) for the dev compose stack, Playwright and
-// the API e2e: the Facebook Login for Business dialog, the code exchange and
-// the Graph calls "Conectar a Meta" makes (ADR 0043). It is never built into a
-// production image, and it has no authentication of its own beyond the
-// tokens it issues: run it on a development machine only.
+// the API e2e: the Facebook Login for Business dialog, the code exchange, the
+// Graph calls "Conectar a Meta" makes and those of Anúncios (ADR 0043). It
+// is never built into a production image, and it has no authentication of
+// its own beyond the tokens it issues: run it on a development machine
+// only.
 //
 // Settings, from the environment:
 //
@@ -16,8 +17,10 @@
 //	FAKEMETA_TOKEN_LIFE       expires_in of the tokens, in seconds; default 0,
 //	                          tokens that do not expire
 //
-// The dialog is at /{version}/dialog/oauth, the levers (outage, rate limit,
-// revoke) at /dev.
+// The dialog is at /{version}/dialog/oauth, the levers at /dev: an outage,
+// the rate limit, revoking the tokens, and for ads (ADR 0043, phase 2)
+// approving or rejecting an ad, an ad account's payment issue and a day of
+// results.
 package main
 
 import (

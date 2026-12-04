@@ -45,6 +45,8 @@ type Connector struct {
 	datasets  map[string][]ads.Asset
 	business  string
 	expiresIn time.Duration
+
+	pub publisherState
 }
 
 var _ appads.Connector = (*Connector)(nil)
@@ -56,7 +58,7 @@ func NewConnector() *Connector {
 		revoked: map[string]bool{}, fail: map[string]error{}, calls: map[string]int{},
 		pages: []ads.Asset{DefaultPage}, accounts: []ads.AdAccount{DefaultAdAccount, DollarAdAccount},
 		datasets: map[string][]ads.Asset{DefaultAdAccount.ID: {DefaultDataset}, DollarAdAccount.ID: {DollarDataset, DefaultDataset}},
-		business: DefaultBusiness,
+		business: DefaultBusiness, pub: newPublisherState(),
 	}
 }
 

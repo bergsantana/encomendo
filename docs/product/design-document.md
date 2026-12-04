@@ -1253,6 +1253,63 @@ These texts change what Milestone 11 said: a posted label no longer hands the or
 - **Errors:** "Não foi possível falar com a Meta agora. Tente de novo em instantes." and "Conecte a Meta em Configurações › Anúncios."
 - The other roles see the state and the names, with no buttons.
 
+### Anúncios (phase 2)
+
+Everything here is staff data: no ad, spend or result ever reaches the store page, tracking or Minhas encomendas (rule 7). Money is shown as "R$ 1.234,56"; the API carries cents.
+
+- **Menu:** "Anúncios", after "Página da loja", for every role with `ads:read`. Hidden when Meta is off on the server. Title "Anúncios", under it: "Anúncios da loja no Facebook e no Instagram."
+- **Status words** (badge with icon + word, as every status): "Rascunho", "Em análise", "Ativo", "Pausado", "Encerrado", "Recusado". **Kinds:** "Visitar a página", "Conversar no WhatsApp", "Formulário".
+
+#### The list
+
+- **Not connected** (or Page and ad account not picked yet): "Conecte a Meta em Configurações › Anúncios para criar anúncios." with "Abrir Configurações" (Dono). The ads made before stay listed under it. **Meta asked for a new login:** "A Meta pediu para conectar de novo." with "Conectar a Meta" (Dono).
+- **Empty:** "Nenhum anúncio ainda." and, for the Dono and the Admin (`ads:manage`), **"Novo anúncio"**; the other roles see only the sentence.
+- **Filter:** "Todos", "Ativos", "Em análise", "Pausados", "Encerrados", "Recusados", "Rascunhos".
+- **Each row:** the name; what it shows ("{item}", "{kit}", "Monte o seu" or "Página da loja") and the kind; the status badge; "R$ {valor} por dia"; the dates ("{início} a {fim}", or "Desde {início}"); **"Gasto hoje R$ {valor}"** and **"Gasto total R$ {valor}"**; the key result of the kind: "{n} cliques", "{n} conversas" or "{n} contatos". An active ad before its start: "Começa em {data}". Under the list: "Atualizado às {hora}." (the worker's last read; "Os resultados aparecem depois da primeira leitura da Meta." before it).
+- On a phone the row stacks: name and badge, then budget and dates, then the two spends and the result.
+- "Carregar mais" at the end of a page.
+
+#### Novo anúncio (Dono and Admin)
+
+Three steps, "1 de 3" over each title, with "Continuar" and "Voltar"; the last step has "Criar anúncio". On a phone each step is one column, the buttons fixed at the bottom.
+
+1. **O que anunciar**
+   - "O que você quer anunciar?": **"Um item"**, **"Um kit"**, **"Monte o seu"**, **"A página da loja"**. Item and kit open a search of the catalog ("Buscar item" / "Buscar kit"); archived ones are not offered.
+   - **"Foto":** the photos of the chosen item or kit, and "Foto de capa da loja". "Monte o seu" and "A página da loja" use the cover only: "Este anúncio usa a foto de capa da página da loja." Without a cover: "A loja ainda não tem foto de capa. Adicione em Página da loja."
+   - **"Texto do anúncio"**, hint "Aparece acima da foto. A Meta mostra as primeiras linhas e esconde o resto em \"Ver mais\"." with a count "{n}/500".
+   - **"Nome do anúncio"**, hint "Só para você achar o anúncio no Encomendo. Os clientes não veem." Filled with the item's or kit's name, "Monte o seu" or "Página da loja".
+2. **Como as pessoas respondem**
+   - **"Visitar a página"**: "Leva para a página do item na sua loja." With it, **"Título"** (optional), hint "Aparece abaixo da foto. Até 40 caracteres."
+   - **"Conversar no WhatsApp"**: "Abre uma conversa com a loja no WhatsApp." With it, **"Mensagem de boas-vindas"**, filled with "Olá! Que bom falar com você. Como podemos ajudar?", hint "A primeira mensagem que a pessoa vê na conversa." Note: "O WhatsApp da loja precisa estar ligado à página do Facebook na Meta."
+   - **"Formulário"**: "A pessoa deixa nome e WhatsApp sem sair do Facebook ou do Instagram. Os contatos chegam em Interessados." With it: "O formulário pede nome e WhatsApp." and the boxes **"Pedir e-mail"** and **"Perguntar se quer receber novidades pelo WhatsApp"** (hint "A pessoa vê \"Quero receber novidades da loja pelo WhatsApp\", desmarcado.").
+   - A "Visitar a página" ad while the page is off the air: "Publique a página da loja antes de criar um anúncio de visita." with "Abrir Página da loja".
+3. **Orçamento, região e duração**
+   - **"Orçamento por dia"** (R$), hint "Mínimo da Meta: R$ {mínimo} por dia." (read when the step opens; while it loads, "Consultando a Meta…").
+   - **"Região":** a city search, "Buscar cidade", each answer "{cidade}, {estado}"; it starts with the store's city (from Configurações › Envio › Endereço de envio) when there is one. **"Raio"**: "{n} km", 1 to 80, starting at 10 km. Hint "O anúncio aparece para quem está nesta área."
+   - **"Duração":** "Começa em" (today by default) and "Termina em" with "Sem data para terminar". Hint "Até 90 dias."
+   - **The total**, under the fields, from the server: **"Até R$ {total} em {n} dias"**, or "R$ {valor} por dia, até você pausar ou encerrar" without an end. Under it: "A Meta cobra na conta de anúncios da loja, com a forma de pagamento cadastrada lá. O Encomendo não cobra nada pelos anúncios. Em alguns dias a Meta pode gastar um pouco mais que o orçamento do dia e menos em outros."
+   - **"Criar anúncio"**. While it works: "Enviando o anúncio para a Meta…". After it, the ad's page with "Anúncio enviado. A Meta vai analisar antes de mostrar."
+- **Field errors:** "Escolha o que anunciar." · "Este item não está mais no catálogo." · "Este kit não está mais no catálogo." · "Este item não aparece na página da loja. Publique-o antes de anunciar." · "Escolha uma foto." · "Esta foto não é do item escolhido." · "A loja ainda não tem foto de capa. Adicione em Página da loja." · "Escreva o texto do anúncio." · "O texto do anúncio é longo demais." · "Dê um nome ao anúncio." · "O nome é longo demais." · "Use um título de até 40 caracteres." · "O título é só para anúncios de visita." · "Escreva a mensagem de boas-vindas." · "A mensagem de boas-vindas é longa demais." · "A mensagem de boas-vindas é só para anúncios de WhatsApp." · "O formulário é só para anúncios de formulário." · "Informe o orçamento por dia." · "O orçamento deve ser em reais." · **"O orçamento mínimo por dia é R$ {valor}."** · "Escolha uma cidade." · "O raio vai de 1 a 80 km." · "Informe quando o anúncio começa." · "O início não pode ser antes de hoje." · "O fim deve ser depois do início." · "Um anúncio dura no máximo 90 dias."
+- **When Meta refuses or does not answer:** "A Meta recusou o anúncio. Confira a foto e o texto e tente de novo pelo rascunho." or "Não foi possível falar com a Meta agora. Tente de novo em instantes." The ad stays as **"Rascunho"**, and the screen opens it.
+
+#### The ad's page
+
+- **Header:** the name, the status badge, the kind, what it shows (with a link to the item or kit in Catálogo), and the photo and text as the store wrote them (a preview, not Meta's own render).
+- **By status:**
+  - "Rascunho": "Este anúncio ainda não foi para a Meta." with **"Enviar para a Meta"** and **"Excluir rascunho"** ("Excluir este rascunho?" with "Excluir" and "Voltar"; after it: "Rascunho excluído.").
+  - "Em análise": **"Em análise pela Meta"**, "A Meta analisa cada anúncio antes de mostrar, em geral em até 24 horas."
+  - "Ativo": "No ar." (before the start: "Começa em {data}.") with **"Pausar"**.
+  - "Pausado": "Pausado. Não gasta enquanto estiver pausado." with **"Retomar"**.
+  - "Recusado": **"Recusado pela Meta: {motivo}"**, then "Um anúncio recusado não pode ser alterado. Crie um novo anúncio com outra foto ou outro texto." with "Novo anúncio".
+  - "Encerrado": "Encerrado em {data}." No buttons.
+  - Meta not delivering an approved ad: "A Meta não está mostrando o anúncio: confira a forma de pagamento da conta de anúncios na Meta." or "A conta de anúncios está desativada na Meta."
+- **"Encerrar"** (in review, active, paused): "Encerrar o anúncio? Ele para de vez e não pode ser retomado. Os resultados continuam aqui." with "Encerrar" and "Voltar".
+- **Orçamento:** "R$ {valor} por dia", the region "{cidade}, {estado} · {n} km", the dates, and "Até R$ {total} em {n} dias" when it has an end. **"Mudar orçamento"** (not on Encerrado or Recusado) opens "Novo orçamento por dia" with the minimum hint and "Salvar"; after it: "Orçamento alterado." Beside the button: "A Meta permite mudar o orçamento 4 vezes por hora. Restam {n}." With none left the button is off, with "Tente de novo às {hora}."
+- **Resultados:** the totals since the start: "Gasto", "Alcance" (pessoas), "Impressões", "Cliques", and "Conversas" (WhatsApp) or "Contatos" (Formulário). Then **by day**, "Últimos 30 dias" by default with "Período" (up to 90 days): a table with "Dia", "Gasto", "Alcance", "Impressões", "Cliques", "Conversas" / "Contatos", and the period's sums in its last row, with no "Alcance" sum (the same person may be reached on several days). On a phone the table becomes one card per day. "Nenhum resultado neste período." when Meta reported nothing. "Atualizado às {hora}."
+- **The other roles** (Funcionário, Visualizador) see the page with no buttons.
+- **Errors (every action):** "Este anúncio mudou. Recarregue e tente de novo." · "Este anúncio não pode ser pausado agora." · "Este anúncio não pode ser retomado agora." · "Este anúncio não pode ser encerrado agora." · "O orçamento deste anúncio não pode mais ser mudado." · "Este anúncio já foi enviado para a Meta." · "Só um rascunho pode ser excluído. Encerre o anúncio." · **"A Meta permite mudar o orçamento 4 vezes por hora. Tente de novo às {hora}."** · "Este anúncio ainda está sendo enviado. Tente de novo em instantes." · "Conecte a Meta em Configurações › Anúncios." · "Termine de conectar a Meta em Configurações › Anúncios." · "A Meta não aceita mais o acesso desta loja. Conecte a Meta de novo em Configurações › Anúncios." · "A Meta recusou o pedido. Tente de novo; se continuar, conecte a Meta de novo." · "Não foi possível falar com a Meta agora. Tente de novo em instantes." · "Escolha um período de até 90 dias." · "O fim do período deve ser depois do início."
+- **In the Android app:** all of Anúncios works in the shell; only "Conectar a Meta" needs the browser.
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

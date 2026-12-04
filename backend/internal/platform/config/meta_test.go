@@ -146,3 +146,18 @@ func TestDevMetaTokenKey_IsOwnAndValid(t *testing.T) {
 		t.Errorf("error = %v; want a refusal that names neither the key nor the secret", err)
 	}
 }
+
+// The worker reads the same Meta settings as the API: it polls the stores'
+// ads with the app's id and secret and opens their tokens with the same
+// key ring (ADR 0043, phase 2).
+func TestLoadWorker_Meta(t *testing.T) {
+	t.Parallel()
+	w, err := LoadWorker(env(workerEnv(metaEnv())))
+	if err != nil || !w.Meta.Enabled || w.Meta.AppID == "" || len(w.Meta.TokenKeys.Keys()) == 0 {
+		t.Fatalf("LoadWorker = %+v, %v", w.Meta, err)
+	}
+	off, err := LoadWorker(env(workerEnv(minimalEnv())))
+	if err != nil || off.Meta.Enabled {
+		t.Errorf("off: %+v, %v", off.Meta, err)
+	}
+}

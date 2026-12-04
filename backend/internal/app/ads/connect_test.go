@@ -30,6 +30,11 @@ type world struct {
 	oauth     *fake.OAuthStates
 	access    *fake.Access
 	secrets   *sharedfake.Secrets
+	ads       *fake.Ads
+	catalog   *fake.Catalog
+	store     *fake.Store
+	photos    *fake.Photos
+	cache     *sharedfake.Cache
 	svc       *appads.Service
 
 	owner, admin, staff, viewer shared.Principal
@@ -44,10 +49,14 @@ func newWorldWith(t *testing.T, edit func(*appads.Deps)) *world {
 	w := &world{
 		t: t, clock: clock, ids: ids, tenant: shared.TenantID(ids.NewID()), conns: fake.NewConnections(),
 		connector: fake.NewConnector(), oauth: fake.NewOAuthStates(clock), access: fake.NewAccess(), secrets: sharedfake.NewSecrets(),
+		ads: fake.NewAds(), catalog: fake.NewCatalog(), store: fake.NewStore(), photos: fake.NewPhotos(), cache: sharedfake.NewCache(clock),
 	}
 	d := appads.Deps{
-		Connector: w.connector, Vault: fake.Vault{}, Connections: w.conns, OAuth: w.oauth, Access: w.access,
-		Secrets: w.secrets, Tx: sharedfake.NewTxManager(), Clock: clock,
+		Connector: w.connector, Publisher: w.connector, Reporter: w.connector, Locator: w.connector,
+		Vault: fake.Vault{}, Connections: w.conns, OAuth: w.oauth, Access: w.access,
+		Ads: w.ads, Catalog: w.catalog, Store: w.store, Photos: w.photos, Names: fake.Names{},
+		Idempotency: sharedfake.NewIdempotency(clock), Cache: w.cache, Secrets: w.secrets, IDs: ids,
+		Tx: sharedfake.NewTxManager(), Clock: clock, StoreTemplate: "https://{slug}.encomendo.test",
 	}
 	edit(&d)
 	svc, err := appads.NewService(d)
@@ -156,7 +165,7 @@ func TestStartConnect_StateStoreDown(t *testing.T) {
 
 func TestEveryUseCase_IsOffWithoutMeta(t *testing.T) {
 	t.Parallel()
-	w := newWorldWith(t, func(d *appads.Deps) { d.Connector = nil })
+	w := newWorldWith(t, func(d *appads.Deps) { d.Connector, d.Publisher, d.Reporter, d.Locator = nil, nil, nil, nil })
 	ctx := w.as(w.owner)
 	_, err := w.svc.Connection(ctx)
 	isErr(t, err, appads.ErrMetaOff)
@@ -570,18 +579,31 @@ func TestDisconnect_ForgetsEvenWhenMetaFails(t *testing.T) {
 
 func TestNewService_NeedsEveryPort(t *testing.T) {
 	t.Parallel()
+	clock := sharedfake.NewClock(start)
 	full := appads.Deps{
-		Vault: fake.Vault{}, Connections: fake.NewConnections(), OAuth: fake.NewOAuthStates(sharedfake.NewClock(start)),
-		Access: fake.NewAccess(), Secrets: sharedfake.NewSecrets(), Tx: sharedfake.NewTxManager(), Clock: sharedfake.NewClock(start),
+		Vault: fake.Vault{}, Connections: fake.NewConnections(), OAuth: fake.NewOAuthStates(clock),
+		Access: fake.NewAccess(), Ads: fake.NewAds(), Catalog: fake.NewCatalog(), Store: fake.NewStore(), Photos: fake.NewPhotos(),
+		Names: fake.Names{}, Idempotency: sharedfake.NewIdempotency(clock), Cache: sharedfake.NewCache(clock),
+		Secrets: sharedfake.NewSecrets(), IDs: sharedfake.NewIDs(clock), Tx: sharedfake.NewTxManager(), Clock: clock,
+		StoreTemplate: "https://{slug}.encomendo.test",
 	}
 	if _, err := appads.NewService(full); err != nil {
-		t.Fatalf("without a Connector: %v", err)
+		t.Fatalf("without the Meta ports: %v", err)
+	}
+	half := full
+	half.Connector = fake.NewConnector()
+	if _, err := appads.NewService(half); err == nil {
+		t.Error("a Connector without the other Meta ports was accepted")
 	}
 	for name, edit := range map[string]func(*appads.Deps){
 		"Vault": func(d *appads.Deps) { d.Vault = nil }, "Connections": func(d *appads.Deps) { d.Connections = nil },
 		"OAuth": func(d *appads.Deps) { d.OAuth = nil }, "Access": func(d *appads.Deps) { d.Access = nil },
 		"Secrets": func(d *appads.Deps) { d.Secrets = nil }, "Tx": func(d *appads.Deps) { d.Tx = nil },
-		"Clock": func(d *appads.Deps) { d.Clock = nil },
+		"Clock": func(d *appads.Deps) { d.Clock = nil }, "Ads": func(d *appads.Deps) { d.Ads = nil },
+		"Catalog": func(d *appads.Deps) { d.Catalog = nil }, "Store": func(d *appads.Deps) { d.Store = nil },
+		"Photos": func(d *appads.Deps) { d.Photos = nil }, "Names": func(d *appads.Deps) { d.Names = nil },
+		"Idempotency": func(d *appads.Deps) { d.Idempotency = nil }, "Cache": func(d *appads.Deps) { d.Cache = nil },
+		"IDs": func(d *appads.Deps) { d.IDs = nil }, "StoreTemplate": func(d *appads.Deps) { d.StoreTemplate = "https://x" },
 	} {
 		d := full
 		edit(&d)

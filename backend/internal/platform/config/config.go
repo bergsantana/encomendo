@@ -272,6 +272,9 @@ type Worker struct {
 	// PersonalDataKeys open the orders' documents for the labels and the
 	// payments the worker makes (ADR 0042).
 	PersonalDataKeys KeyRing
+	// Meta is Anúncios na Meta (ADR 0043): the worker reads the stores' ads
+	// from Meta every hour when it is on, with the API's own settings.
+	Meta Meta
 }
 
 // LoadWorker reads the configuration of cmd/worker.
@@ -293,6 +296,7 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 		PersonalDataKeys: r.personalData(env),
 	}
 	cfg.Shipping = r.shipping(env, cfg.AdminOrigin)
+	cfg.Meta = r.meta(env, cfg.AdminOrigin)
 	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)
 	r.check(cfg.OutboxInterval >= 5*time.Second, "OUTBOX_INTERVAL must be at least 5s, got %s", cfg.OutboxInterval)
 	r.check(env.IsLocal() || strings.HasPrefix(cfg.AdminOrigin, "https://"),

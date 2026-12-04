@@ -46,18 +46,18 @@ func TestStatusError_MapsGraphCodes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := statusError(call{method: "GET", path: "/me"}, tt.status, tt.raw)
+			err := statusError(call{method: "GET", path: "/me"}, tt.status, nil, tt.raw)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("statusError = %v, want %v", err, tt.want)
 			}
 		})
 	}
-	err := statusError(call{method: "GET", path: "/me"}, 400, body(100))
+	err := statusError(call{method: "GET", path: "/me"}, 400, nil, body(100))
 	if r, ok := appads.IsRefused(err); !ok || r.Code != 100 || r.Subcode != 33 || r.Message != "m" {
 		t.Errorf("refusal = %+v", r)
 	}
 	long := []byte(`{"error":{"code":100,"message":"` + strings.Repeat("x", 1000) + `"}}`)
-	if r, _ := appads.IsRefused(statusError(call{}, 400, long)); len([]rune(r.Message)) != maxMessage {
+	if r, _ := appads.IsRefused(statusError(call{}, 400, nil, long)); len([]rune(r.Message)) != maxMessage {
 		t.Errorf("a long message keeps %d characters", len([]rune(r.Message)))
 	}
 }

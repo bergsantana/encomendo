@@ -50,3 +50,9 @@ func (s Schedule) Days() int {
 
 // IsZero reports whether s is the unset value.
 func (s Schedule) IsZero() bool { return s.start.IsZero() }
+
+// Over reports whether the ad's last day is before today: the worker ends
+// it, and it can no longer be resumed. An ad with no end is never over.
+func (s Schedule) Over(today shared.CivilDate) bool {
+	return s.HasEnd() && s.end.Before(today)
+}

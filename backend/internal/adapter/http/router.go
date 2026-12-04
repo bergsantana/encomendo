@@ -456,15 +456,32 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 }
 
 // adsRoutes are the ads operations of the contract served under
-// /api/v1/admin with META_ENABLED on (ADR 0043): Configurações › Anúncios.
+// /api/v1/admin with META_ENABLED on (ADR 0043): Configurações › Anúncios
+// and Anúncios itself. Staff data only: none is mounted on the store page,
+// tracking or client area routes (rule 7).
 func adsRoutes(a *handler.Ads) map[string]http.HandlerFunc {
-	const base = "/api/v1/admin/ads/meta"
+	const (
+		base = "/api/v1/admin/ads"
+		meta = base + "/meta"
+		ad   = base + "/{adId}"
+	)
 	return map[string]http.HandlerFunc{
-		"POST " + base + "/connect":      a.StartConnection,
-		"GET " + base + "/connection":    a.GetConnection,
-		"PUT " + base + "/connection":    a.ChooseAssets,
-		"DELETE " + base + "/connection": a.Disconnect,
-		"GET " + base + "/assets":        a.ListAssets,
+		"POST " + meta + "/connect":       a.StartConnection,
+		"GET " + meta + "/connection":     a.GetConnection,
+		"PUT " + meta + "/connection":     a.ChooseAssets,
+		"DELETE " + meta + "/connection":  a.Disconnect,
+		"GET " + meta + "/assets":         a.ListAssets,
+		"GET " + meta + "/minimum-budget": a.MinimumBudget,
+		"GET " + meta + "/cities":         a.Cities,
+		"GET " + base:                     a.ListAds,
+		"POST " + base:                    a.CreateAd,
+		"GET " + ad:                       a.GetAd,
+		"POST " + ad + "/discard":         a.DiscardAd,
+		"POST " + ad + "/submit":          a.SubmitAd,
+		"POST " + ad + "/pause":           a.PauseAd,
+		"POST " + ad + "/resume":          a.ResumeAd,
+		"POST " + ad + "/end":             a.EndAd,
+		"PUT " + ad + "/budget":           a.ChangeAdBudget,
 	}
 }
 

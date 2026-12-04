@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
@@ -28,15 +29,18 @@ type graphError struct {
 
 // statusError maps a non-2xx answer to a sentinel of app/ads. The text
 // carries the method, the path, the status and Meta's code, never the body.
-// Which code means what is in assumptions.go (check 13).
-func statusError(c call, status int, raw []byte) error {
+// Which code means what is in assumptions.go (checks 13 and 22); a busy
+// answer carries Meta's wait from its header (check 23).
+func statusError(c call, status int, header http.Header, raw []byte) error {
 	where := fmt.Sprintf("meta %s %s: HTTP %d", c.method, c.path, status)
 	var body graphError
 	parsed := json.Unmarshal(raw, &body) == nil && body.Error.Code != 0
 	code := body.Error.Code
 	switch {
+	case parsed && body.Error.Subcode == budgetLimitSubcode:
+		return fmt.Errorf("%s: code %d, subcode %d: %w", where, code, body.Error.Subcode, appads.ErrBudgetLimitAtMeta)
 	case parsed && slices.Contains(busyCodes, code):
-		return fmt.Errorf("%s: code %d: %w", where, code, appads.ErrMetaBusy)
+		return fmt.Errorf("%s: code %d: %w", where, code, &appads.BusyError{RetryAfter: regainAccess(header)})
 	case parsed && (code == codeInvalidToken || code == codeSession || code == codePermission ||
 		(code >= codePermissionFirst && code <= codePermissionLast)):
 		return fmt.Errorf("%s: code %d: %w", where, code, appads.ErrMetaUnauthorized)
@@ -70,4 +74,30 @@ func transportCause(err error) error {
 		return ue.Err
 	}
 	return err
+}
+
+// usageEntry is one limit of X-Business-Use-Case-Usage.
+type usageEntry struct {
+	Regain int64 `json:"estimated_time_to_regain_access"`
+}
+
+// regainAccess reads the longest estimated_time_to_regain_access, in
+// minutes, of the X-Business-Use-Case-Usage header: a JSON object of ad
+// account ids, each with a list of limits. A missing or unreadable header,
+// or a negative or absurd wait, is zero.
+func regainAccess(h http.Header) time.Duration {
+	var usage map[string][]usageEntry
+	if err := json.Unmarshal([]byte(h.Get(headerBusinessUsage)), &usage); err != nil {
+		return 0
+	}
+	var most int64
+	for _, entries := range usage {
+		for _, e := range entries {
+			most = max(most, e.Regain)
+		}
+	}
+	if most <= 0 || most > maxRegainMinutes {
+		return 0
+	}
+	return time.Duration(most) * time.Minute
 }

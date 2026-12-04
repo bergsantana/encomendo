@@ -139,29 +139,38 @@ type CreateInput struct {
 	Key     IdempotencyKey
 }
 
-// Image is a photo to upload once per ad.
+// Image is a photo to upload once per ad: the stored object's bytes as they
+// are. The adapter sniffs the type and sends a WebP photo as JPEG, which
+// Meta takes everywhere (ADR 0043, phase 2).
 type Image struct {
 	Name string
 	Data []byte
 }
 
 // LeadForm is the Meta form of a lead form ad. The questions are fixed: name
-// and phone, and the opt-in question when AsksOptIn is set (ADR 0043).
+// and phone, the email when AsksEmail is set, and the opt-in question,
+// never pre-checked, when AsksOptIn is set (ADR 0043).
 type LeadForm struct {
 	Name        string
 	PrivacyURL  string
 	ThankYouURL string
+	AsksEmail   bool
 	AsksOptIn   bool
 	OptInText   string
 }
 
-// RunState is what SetStatus puts an object in.
+// RunState is the configured status of a campaign, ad set or ad at Meta.
 type RunState string
 
-// The two states the store switches between.
+// The states SetStatus switches to, and the ones AdState may also read.
 const (
 	RunActive RunState = "ACTIVE"
 	RunPaused RunState = "PAUSED"
+	// RunArchived is "Encerrar": the campaign can never spend again, and its
+	// results stay readable.
+	RunArchived RunState = "ARCHIVED"
+	// RunDeleted is a campaign deleted in Meta's Ads Manager; read only.
+	RunDeleted RunState = "DELETED"
 )
 
 // ReviewState is Meta's review of an ad.
@@ -174,15 +183,26 @@ const (
 	ReviewRejected ReviewState = "rejected"
 )
 
-// Review is what AdReview reads: the state and, when rejected, Meta's reason.
-type Review struct {
-	State  ReviewState
+// AdState is what the worker reads of one ad at Meta: its review (with
+// Meta's reason when rejected, asked in Portuguese), the configured status
+// of its campaign, which the store switches, and why the ad account does not
+// deliver, if it does not.
+type AdState struct {
+	Review ReviewState
+	// Reason is Meta's review feedback, set with ReviewRejected.
 	Reason string
+	// Campaign is ACTIVE, PAUSED, ARCHIVED or DELETED. An ad, ad set or
+	// campaign Meta no longer knows reads as RunDeleted.
+	Campaign RunState
+	Issue    ads.Issue
 }
 
 // Publisher creates and runs the ad chain (Graph: act_{id}/campaigns,
-// adsets, adcreatives, ads, adimages, minimum_budgets, leadgen_forms).
-// Every create returns Meta's id of the new object and carries In.Key.
+// adsets, adcreatives, ads, adimages, minimum_budgets, {page}/leadgen_forms).
+// Every create returns Meta's id of the new object and carries its
+// IdempotencyKey, so a retry, now or in a later send of the same draft,
+// returns the object the first try made. Errors are the port's: see
+// Connector, plus ErrBudgetLimitAtMeta.
 type Publisher interface {
 	// MinimumBudget returns the smallest daily budget the ad account
 	// accepts, in BRL. It is read live, never hard-coded.
@@ -197,32 +217,41 @@ type Publisher interface {
 	CreateAdSet(ctx context.Context, access Secret, in CreateInput) (string, error)
 	CreateCreative(ctx context.Context, access Secret, in CreateInput) (string, error)
 	CreateAd(ctx context.Context, access Secret, in CreateInput) (string, error)
-	// SetStatus switches a campaign, ad set or ad on or off by Meta's id.
+	// SetStatus switches a campaign, ad set or ad to ACTIVE, PAUSED or
+	// ARCHIVED by Meta's id. Switching to the state it is in is no error.
 	SetStatus(ctx context.Context, access Secret, metaID string, state RunState) error
 	// SetDailyBudget changes the ad set's budget. Meta allows 4 changes per
-	// hour, which ads.Ad.ChangeBudget already counts.
+	// hour, which ads.Ad.ChangeBudget already counts; a change made in Ads
+	// Manager can still use them up, and then this is ErrBudgetLimitAtMeta.
 	SetDailyBudget(ctx context.Context, access Secret, adSetID string, b ads.Budget) error
-	// AdReview reads Meta's review of one ad.
-	AdReview(ctx context.Context, access Secret, metaAdID string) (Review, error)
+	// Delete deletes a PAUSED object a draft's failed send made. An object
+	// Meta no longer knows is no error.
+	Delete(ctx context.Context, access Secret, metaID string) error
+	// AdState reads the ad's review, its campaign's status and the ad
+	// account's delivery issue.
+	AdState(ctx context.Context, access Secret, adAccountID string, refs ads.MetaRefs) (AdState, error)
 }
 
-// Reporter reads the daily numbers of an ad (Graph: {ad}/insights).
+// Reporter reads the numbers of an ad (Graph: {ad}/insights).
 type Reporter interface {
 	// Insights returns one row per day with delivery, from through to
-	// (both included), oldest first.
+	// (both included) at the ad account's days, oldest first.
 	Insights(ctx context.Context, access Secret, metaAdID string, from, to shared.CivilDate) ([]ads.Results, error)
+	// Lifetime returns the ad's whole-life totals, with Meta's own count of
+	// unique people (HasReach set).
+	Lifetime(ctx context.Context, access Secret, metaAdID string) (ads.Totals, error)
 }
 
 // Locator searches Meta's cities for the region picker
-// (Graph: search?type=adgeolocation).
+// (Graph: search?type=adgeolocation, Brazil only).
 type Locator interface {
-	// SearchCities returns the cities of Brazil that match query.
-	SearchCities(ctx context.Context, access Secret, query string) ([]City, error)
+	// SearchCities returns at most limit cities of Brazil whose name starts
+	// with query, best match first.
+	SearchCities(ctx context.Context, access Secret, query string, limit int) ([]City, error)
 }
 
-// Graph is every Meta call the ads context makes; adapter/meta implements it
-// phase by phase, and use cases depend on the smaller interfaces (phase 1:
-// Connector).
+// Graph is every Meta call the ads context makes. adapter/meta implements
+// it; use cases depend on the smaller interfaces.
 type Graph interface {
 	Connector
 	Publisher

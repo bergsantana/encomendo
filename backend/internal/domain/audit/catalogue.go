@@ -74,7 +74,7 @@ func Catalogue() []Table {
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
-		{metaConnectionTable()},
+		{metaConnectionTable(), adTable()},
 	} {
 		out = append(out, group...)
 	}
@@ -94,6 +94,26 @@ func metaConnectionTable() Table {
 		{Column: "ad_account_name", Label: "Conta de anúncios", Kind: KindText},
 		{Column: "dataset_name", Label: "Conjunto de dados", Kind: KindText},
 	}}
+}
+
+// adTable is Anúncios (ADR 0043, phase 2): an ad made, sent, paused,
+// resumed, ended, rejected or flagged, and its budget, named by its own
+// label. Meta's ids, the worker's results and the budget change times are
+// not entries (0035).
+func adTable() Table {
+	return Table{Name: "ads", Area: AreaAds, Subject: SubjectAd, IDColumn: "id", Label: text("name"), CurrencyColumn: "currency",
+		Fields: []Field{
+			{Column: "name", Label: "Nome", Kind: KindText},
+			{Column: "status", Label: "Situação", Kind: KindText, Values: map[string]string{
+				"draft": "Rascunho", "in_review": "Em análise", "active": "Ativo", "paused": "Pausado",
+				"ended": "Encerrado", "rejected": "Recusado",
+			}},
+			{Column: "daily_budget_cents", Label: "Orçamento por dia", Kind: KindMoney},
+			{Column: "rejection_reason", Label: "Motivo da recusa", Kind: KindText},
+			{Column: "issue", Label: "Aviso da Meta", Kind: KindText, Values: map[string]string{
+				"billing": "Forma de pagamento", "account_disabled": "Conta de anúncios desativada",
+			}, Null: "Nenhum"},
+		}}
 }
 
 // tableNamed returns the catalogue entry of a table, and false when the

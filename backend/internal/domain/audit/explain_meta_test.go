@@ -40,3 +40,28 @@ func TestExplain_MetaConnectionShowsNamesOnly(t *testing.T) {
 		}
 	}
 }
+
+// An ad in Atividade (ADR 0043, phase 2): its status and budget in pt-BR,
+// under Anúncios, named by its own label, and never one of Meta's ids.
+func TestExplain_AdShowsStatusAndBudget(t *testing.T) {
+	t.Parallel()
+	before := data(t, "id", "a1", "name", "Kit Natal", "status", "active", "daily_budget_cents", 2000, "currency", "BRL",
+		"meta_ad_id", "238000123")
+	after := data(t, "id", "a1", "name", "Kit Natal", "status", "paused", "daily_budget_cents", 3000, "currency", "BRL",
+		"meta_ad_id", "238000123")
+	got := Explain([]Row{row(1, 10, "ads", RowUpdate, before, after)}, owner)
+	if len(got) != 1 || got[0].Area != AreaAds || got[0].Subject.Kind != SubjectAd || got[0].Subject.Label != "Kit Natal" {
+		t.Fatalf("entries = %+v", got)
+	}
+	if f := strings.Join(fields(got[0]), " "); f != "ads.status ads.daily_budget_cents" {
+		t.Errorf("fields = %s", f)
+	}
+	for _, c := range got[0].Changes {
+		if strings.Contains(string(c.From)+string(c.To), "238000123") {
+			t.Errorf("a change shows Meta's id: %+v", c)
+		}
+	}
+	if c := got[0].Changes[0]; string(c.From) != `"Ativo"` || string(c.To) != `"Pausado"` {
+		t.Errorf("status change = %+v", c)
+	}
+}
