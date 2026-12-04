@@ -376,6 +376,8 @@ export type {
   TrackingInput,
   TrackingRef,
 } from './shipping'
+export { chooseMetaAssets, disconnectMeta, getMetaConnection, listMetaAssets, startMetaConnection } from './ads'
+export type { MetaAdAccount, MetaAsset, MetaAssets, MetaAssetsChoice, MetaAuthorization, MetaConnection, MetaConnectionState } from './ads'
 export { getReadiness } from './health'
 export type { Status } from './health'
 export {

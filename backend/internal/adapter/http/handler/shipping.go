@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
@@ -252,6 +253,11 @@ const (
 	// refuse __Host- cookies. It is accepted only when ADMIN_ORIGIN is
 	// plain http (code design section 11, L3).
 	PlainOAuthCookie = "encomendo_me_oauth"
+	// HostMetaOAuthCookie and PlainMetaOAuthCookie bind a started "Conectar
+	// a Meta" the same way, under their own names, so the two logins never
+	// read each other's binding (ADR 0043).
+	HostMetaOAuthCookie  = "__Host-encomendo_meta_oauth"
+	PlainMetaOAuthCookie = "encomendo_meta_oauth"
 )
 
 // oauthCookieLife is how long the binding lives: the state's own life.
@@ -272,6 +278,15 @@ func NewOAuthCookie(plainHTTP bool) OAuthCookie {
 	return OAuthCookie{name: HostOAuthCookie}
 }
 
+// NewMetaOAuthCookie returns the cookie of the Meta login for an admin
+// origin on plain HTTP (development) or on HTTPS.
+func NewMetaOAuthCookie(plainHTTP bool) OAuthCookie {
+	if plainHTTP {
+		return OAuthCookie{name: PlainMetaOAuthCookie}
+	}
+	return OAuthCookie{name: HostMetaOAuthCookie}
+}
+
 // IsZero reports whether c is the zero OAuthCookie, which names no cookie.
 func (c OAuthCookie) IsZero() bool { return c.name == "" }
 
@@ -290,7 +305,7 @@ func (c OAuthCookie) cookie(value string, maxAge int) *http.Cookie {
 	// HTTP; the configuration requires an https ADMIN_ORIGIN elsewhere.
 	return &http.Cookie{ //nolint:gosec // G124: Secure is deliberate per name, see above
 		Name: c.name, Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: c.name == HostOAuthCookie, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: strings.HasPrefix(c.name, "__Host-"), SameSite: http.SameSiteLaxMode,
 	}
 }
 

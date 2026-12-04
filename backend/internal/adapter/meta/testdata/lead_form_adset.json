@@ -1,0 +1,31 @@
+{
+  "name": "Kit Natal",
+  "campaign_id": "c1",
+  "status": "PAUSED",
+  "daily_budget": 2500,
+  "billing_event": "IMPRESSIONS",
+  "optimization_goal": "LEAD_GENERATION",
+  "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
+  "destination_type": "ON_AD",
+  "promoted_object": {
+    "page_id": "100200300"
+  },
+  "targeting": {
+    "geo_locations": {
+      "cities": [
+        {
+          "key": "2673660",
+          "radius": 15,
+          "distance_unit": "kilometer"
+        }
+      ]
+    },
+    "targeting_automation": {
+      "individual_setting": {
+        "device": 0
+      }
+    }
+  },
+  "start_time": "2026-12-10T00:00:00-03:00",
+  "end_time": "2026-12-25T00:00:00-03:00"
+}

@@ -1,0 +1,198 @@
+# ADR 0043: Anúncios na Meta, Interessados e Campanhas de WhatsApp
+
+Status: Accepted (2026-12-04).
+- The table of answers is the user's (2026-12-04).
+- On 2026-12-04 the user also approved the names below, one PR per phase, and Claude merging each phase once CI and the reviews pass.
+- The facts about Meta come from `docs/plans/meta-ads-research.md` (read 2026-12-04, with links).
+
+This ADR amends **rule 8** of `CLAUDE.md` ("WhatsApp through `wa.me` links only"), for marketing campaigns only.
+
+## Context
+
+Small stores sell on Instagram and Facebook. Systems for other niches (dental clinics, for one) offer four kinds of Meta advertising:
+1. paid ads shown to a chosen audience;
+2. ads that open a WhatsApp conversation;
+3. ads with a Meta form whose contacts flow into the system;
+4. WhatsApp message campaigns to contacts the business already has.
+
+In Encomendo the thing advertised is the store page and its catalog: an item, a kit, or "Monte o seu".
+
+## Decision
+
+### The user's answers (2026-12-04)
+
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Which kinds in the first version | **All four**: paid targeted ad, ad that opens WhatsApp, ad with a form (Lead Ads), WhatsApp message campaign |
+| 2 | How deep | **Encomendo creates and tracks** ads. The store picks the item or kit, photo, text, daily budget, region and duration in Encomendo; it can pause and resume; it sees spend, reach, clicks, conversations and contacts |
+| 3 | Who | **The Dono connects** the store's Meta account. **The Dono and the Admin** create, pause and change budgets. The other roles read the results |
+| 4 | Rule 8 | **The paid WhatsApp API is allowed for marketing campaigns only.** Order notices, the supplier message and the tracking code stay `wa.me` links |
+| 5 | Opt-in | "Quero receber novidades da loja pelo WhatsApp", **unchecked**, at the store page's Finalizar; staff may also mark it in Clientes when the client asks. We keep when and where it was given; every message lets the person stop |
+| 6 | Form contacts | A new list, **"Interessados"**, not Clientes (a customer needs a CPF or CNPJ since ADR 0042) |
+| 7 | Measuring orders | **Conversions API only, no Pixel script** on the store page. The Pixel would run Meta's code beside the Finalizar CPF field and the login shared across `*.encomendo.com.br` |
+| 8 | Consent for measuring | A notice ("Aceitar" / "Recusar") **only in stores connected to Meta**; nothing goes to Meta without "Aceitar" |
+| 9 | Who pays Meta | **The store, directly**: its own ad account and its own WhatsApp account. Encomendo takes no fee |
+| 10 | Meta app | Encomendo's Meta Business is **verified**. The app, App Review and WhatsApp Tech Provider status are still to do |
+
+### Names (approved 2026-12-04)
+
+| UI (pt-BR) | Code |
+| --- | --- |
+| Anúncios (menu); anúncio | the `ads` context; `ads.Ad`: one Encomendo ad backed by Meta's campaign, ad set, creative and ad |
+| Tipo do anúncio: Visitar a página / Conversar no WhatsApp / Formulário | `ads.Kind`: `traffic` / `whatsapp` / `lead_form` |
+| Orçamento por dia, Duração, Região (cidade e raio) | `ads.Budget` (cents per day), `ads.Schedule`, `ads.Area` |
+| Conectar a Meta | `ads.Connection`: the Meta business, Page, ad account and dataset chosen by the Dono |
+| Resultados: Gasto, Alcance, Cliques, Conversas, Contatos | `ads.Results` (daily insights) |
+| Interessados; interessado; Novo / Em conversa / Virou pedido / Perdido | the `leads` context; `leads.Lead` and `leads.Status` (`new` / `talking` / `converted` / `lost`) |
+| Campanhas de WhatsApp; campanha; modelo de mensagem | the `campaigns` context; `campaigns.Campaign`, `campaigns.Template` |
+| Conectar o WhatsApp | `campaigns.WhatsAppAccount`, set up through Meta's Embedded Signup |
+| Aceite de novidades (opt-in), "Parar" | `campaigns.Consent`, kept per store and phone, with its source and time; an opt-out closes it |
+| Aviso de medição (Aceitar / Recusar) | `ads.MeasurementConsent` on a store page order; a `ads.Conversion` is sent only with it |
+
+### What each kind is in Meta's terms
+
+| Kind | Campaign objective | Ad set | Creative |
+| --- | --- | --- | --- |
+| `traffic`: Visitar a página | `OUTCOME_TRAFFIC` | `optimization_goal=LINK_CLICKS`, `billing_event=IMPRESSIONS` | `link_data.link` = the item's or kit's store page URL, with `utm_*` and Meta's `fbclid` |
+| `whatsapp`: Conversar no WhatsApp | `OUTCOME_ENGAGEMENT` | `destination_type=WHATSAPP`, `optimization_goal=CONVERSATIONS`, `promoted_object.page_id` | `call_to_action.type=WHATSAPP_MESSAGE`, `page_welcome_message` |
+| `lead_form`: Formulário | `OUTCOME_LEADS` | `destination_type=ON_AD`, `optimization_goal=LEAD_GENERATION` | `call_to_action.value.lead_gen_form_id`, form made with `POST /{page}/leadgen_forms` |
+
+- **Every object is created PAUSED, then the ad is switched on.** Each create carries `X-Client-Idempotent-Key` from our own row id, so a retry never makes a second campaign.
+- **Every campaign carries `special_ad_categories=[]`.** It also turns Meta's v27 automatic expansions off: device (`targeting_automation.individual_setting.device=0`) and product extensions (`OPT_OUT`). The store asked for one item to a chosen region, and it gets exactly that.
+- **The budget** is in centavos, which is Meta's minor unit for BRL. The minimum is read from `GET /act_{id}/minimum_budgets`, never hard-coded. A budget may change 4 times per hour.
+- **The area** is a city with a radius in kilometres (`geo_locations.custom_locations` or `cities` with a radius). The city key comes from Meta's targeting search. The store's own city is the default.
+- **The photo** comes from the item's or kit's photos (storage) and is uploaded once per ad (`adimages`, `image_hash`). The text is the store's, checked for length. Meta reviews every ad: it shows "Em análise" until Meta approves it.
+- **Results** are polled by the worker (`/insights`, daily rows for the ad):
+  - Gasto = `spend`;
+  - Alcance = `reach`;
+  - Cliques = `clicks`;
+  - Conversas = `onsite_conversion.messaging_conversation_started_7d`;
+  - Contatos = `lead`.
+  - The action names are checked against live answers during the sandbox step.
+- The Graph API version is pinned in config (`META_API_VERSION`, v27.0 today) and bumped yearly.
+
+### Connecting
+
+- **Login:** Facebook Login for Business with a configuration (`config_id`) that asks for:
+  - `ads_management`, `ads_read`, `business_management`;
+  - `pages_show_list`, `pages_read_engagement`, `pages_manage_ads`, `pages_manage_metadata`;
+  - `leads_retrieval`.
+- **Token:** Meta answers a Business Integration System User token, bound to the store's own business, not to a person.
+  - It is sealed like the Melhor Envio tokens: `adapter/secretbox`, a new key ring `META_TOKEN_KEYS`, bound to the store.
+  - It never reaches a response, a log or the audit log.
+  - The OAuth callback reuses the Melhor Envio pattern: a single-use `state`, a `__Host-` binding cookie, and the Dono's role read again.
+- **What the Dono picks:** the Page, the ad account (in BRL) and the dataset (Meta still needs a dataset id for the Conversions API without the Pixel). The store's WhatsApp number is linked to the Page in Meta, for the WhatsApp ads.
+- **Lead webhook:** on connect, Encomendo subscribes the Page to `leadgen` (`POST /{page}/subscribed_apps`).
+- **In the Android shell (rule 6):** Facebook refuses its login inside an embedded WebView, so the shell gets no exception like Melhor Envio's (ADR 0038, A21). The Dono connects Meta once from a browser; in the shell, "Conectar a Meta" is replaced by "Para conectar a Meta, abra o Encomendo no navegador." Everything else in Anúncios works in the shell.
+- **Disconnect:** "Desconectar" revokes and forgets the token. Running ads stay in Meta, and the screen says so.
+
+### Interessados (the leads context)
+
+- **The webhook:** `POST /api/v1/webhooks/meta`.
+  - The `X-Hub-Signature-256` signature is checked with the app secret, and Meta's GET challenge is answered.
+  - The leadgen change (`leadgen_id`, `page_id`, `form_id`, `ad_id`) is stored as an event, as the Melhor Envio webhook does: a definer function owned by a new role `encomendo_meta_fn` finds the store from the `page_id`.
+  - The worker reads the lead (`GET /{leadgen_id}`) at once, because Meta keeps leads for a limited time, and makes an `Interessado`.
+- **The Interessado:** name, WhatsApp phone, optional email and the form's answers, with the ad it came from. The form asks name and phone, plus the optional opt-in question of answer 5.
+- **Statuses:** Novo, Em conversa, Virou pedido, Perdido.
+- **Actions:**
+  - "Chamar no WhatsApp" is a `wa.me` link, under rule 8 as it stands.
+  - "Criar pedido" opens Novo pedido with the name and phone. The CPF or CNPJ is asked there (ADR 0042), and the order marks the Interessado "Virou pedido".
+- **Who may change them:** staff with `order:write`. Viewers read.
+- **Never on the store page.** Interessados are staff data, behind RLS like customers.
+
+### Campanhas de WhatsApp (amends rule 8)
+
+- **Rule 8 now reads:** "WhatsApp through `wa.me` links only, except marketing campaigns (ADR 0043), which use Meta's Marketing Messages API on the store's own WhatsApp account. No other message is sent through a paid API."
+- **Connecting:**
+  - Meta's Embedded Signup (v4) for a Tech Provider: the store connects its own WhatsApp Business account and adds its own payment method in Meta.
+  - Where Meta offers "coexistence" (Brazil to be confirmed), the store keeps using the WhatsApp Business app on the same number.
+  - The business token is sealed with `META_TOKEN_KEYS`.
+- **Sending:** `POST /{phone_number_id}/marketing_messages` (the Marketing Messages API). The plain Cloud API stops sending marketing messages on 2027-10-13, so it is not used for this.
+- **Modelos:** the store writes the text with `{{1}}` for the first name and optionally a button to the store page. Encomendo creates it as a MARKETING template and shows Meta's review ("Em análise", "Aprovado", "Recusado") from the template-status webhook.
+- **Who receives:** only people with an open `campaigns.Consent` for this store, whether customers or Interessados.
+  - Consent comes from the Finalizar checkbox, from staff in Clientes, or from the lead form's opt-in question, each with its source and time.
+  - An opt-out closes it: a "Parar" reply seen on the messages webhook, or staff in Clientes.
+- **Sending a campaign:**
+  - the Dono or the Admin picks a template and an audience: all consented, customers with an order in the last N days, or Interessados by status;
+  - Encomendo shows the count and the estimated cost, R$ per delivered message from Meta's rate card in config;
+  - the worker sends at Meta's limits (250 people per 24 h until the store's business is verified).
+- **Results:** sent, delivered, read and failed per campaign, from the status webhook.
+- **The cost** is charged by Meta to the store's WhatsApp account, never to Encomendo.
+
+### Measuring orders (Conversions API, no Pixel)
+
+- **The notice:** a store connected to Meta shows, on the first visit, "Usamos dados da sua visita e do seu pedido para medir os anúncios desta loja na Meta." with "Aceitar" and "Recusar". The answer is kept in the browser for that store; there is no Meta script.
+- **What is kept with an order:** with "Aceitar", the store page keeps the `fbclid` of the arrival (as `fbc`) and the ad's `utm_*`, and sends them with "Fazer pedido". The order stores them with the consent.
+- **What is sent:** the worker sends `Purchase` (order placed, `value` = total in BRL) and, when paid, a second event.
+  - Each event carries `event_id` = the order's id plus the event, `action_source=website` and the client's user agent and IP.
+  - The email and phone are hashed (SHA-256 of the normalised value), and `fbc` goes as is.
+  - Without consent nothing is sent.
+- **The CPF or CNPJ never goes to Meta.** No Meta script ever runs on the store page.
+- **What the store sees:** in Anúncios, "Pedidos" and "Valor dos pedidos" per ad, from our own orders (`utm` and `fbc`), not from Meta.
+
+### Permissions
+
+| Permission | Roles | Allows |
+| --- | --- | --- |
+| `ads:connect` | owner | Conectar / Desconectar a Meta and the WhatsApp account |
+| `ads:manage` | owner, admin | Create, pause, resume and change ads; create templates; send campaigns |
+| `ads:read` | owner, admin, staff, viewer | Anúncios and campaign results |
+| `order:write` | (as today) | Change an Interessado's status, "Criar pedido" |
+
+### Security
+
+- **Rule 7:** no ad spend or results on the store page; the store page carries only the consent notice.
+- **Tokens:** `META_TOKEN_KEYS` is its own key ring, the development key is refused outside development, and the sealed columns are named `*_ciphertext` / `*_key_id` (dropped from the audit log).
+- **Webhooks:** signatures checked against the raw body; events stored by a definer function that finds the store from the Page or WhatsApp account id, in an empty scope; the worker applies them in the store's own scope.
+- **RLS on every new table**, staff-only (the ADR 0024 sixth case: the store page reads none), with the five cases per table.
+- **Hashing for Meta** uses Meta's normalisation, and the raw values never leave the server unhashed.
+
+### Feature switch and fakes
+
+- `META_ENABLED` is off by default, like `MELHOR_ENVIO_ENABLED`.
+- A local fake, `cmd/fakemeta` (`adapter/meta/metafake`), answers the Graph calls, the OAuth dialog, Embedded Signup, insights and webhooks. Dev and e2e run against it, as with `mefake` and `fakeasaas`.
+- Until App Review passes, the user can test the real Meta in the app's Development mode with their own Page and ad account: Meta allows an app's own roles to use it before review.
+
+## What the user must do at Meta (lead times)
+
+1. Create the Meta app under Encomendo's verified business portfolio, separate from any store's portfolio.
+2. Configure Facebook Login for Business (one configuration for ads and leads, one for WhatsApp).
+3. Apply for App Review and Advanced access for the permissions above, with one screen recording per permission and a public privacy policy. Plan for 2 to 4 weeks. The Marketing API access tier also needs 500 or more real calls.
+4. Become a WhatsApp Tech Provider (access verification, App Review, then "Yes, I'm a Tech Provider"); plan for 1 to 3 weeks. Accept the Marketing Messages API terms.
+5. Check the Brazil marketing rate on Meta's rate card (about R$ 0,32 per message, from a third party).
+
+## Consequences
+
+- A store can run its Instagram and Facebook ads from Encomendo and see what they brought, without a marketing agency.
+- Form contacts become a work list, and a store can send campaigns to clients who asked for them.
+- Encomendo now sends WhatsApp messages through a paid API, but only campaigns, only to consented people, and paid by the store.
+- New personal data (Interessados, consents, hashed events) and new secrets (Meta tokens) to protect.
+- Meta's approval is outside our control and gates the launch, not the build.
+
+## Alternatives considered
+
+- **Only read results; create ads in Meta's Ads Manager:** less to build, but the user chose to create in Encomendo (answer 2).
+- **The Meta Pixel on the store page:** more precise, but it runs third-party code beside the CPF field and the shared login (answer 7).
+- **Campaigns by `wa.me` one by one:** no cost and no rule change, but the user chose the paid API for campaigns (answer 4).
+- **The plain Cloud API for campaigns:** it stops sending marketing messages on 2027-10-13, so the Marketing Messages API is used.
+
+## Decided during the build
+
+### Phase 1 (2026-12-04)
+
+- **`meta_connections` uses `system_or_staff` RLS**, plus a restrictive `not_store` policy. From phase 2 the worker reads the token in the store's own system scope. The store page and a scope with no user still read nothing (tested).
+- **One Page per store.** A unique index on `page_id` makes phase 3's lookup from a lead's `page_id` safe: no store can receive another store's leads. A second store picking the same Page gets "Esta página já está conectada a outra loja do Encomendo." on `pageId`.
+- **A new login forgets the earlier picks**, and the connection goes back to `choosing`.
+- **A token Meta refuses or that expired reads as `needs_reconnect`.** The connection is marked only if it still holds the token that was refused, so a newer login is never undone. The API answers `409 meta_not_connected`, never a 401, which would sign the staff member out.
+- **Meta refusing a request it understood** is `422 provider_refused`: "A Meta recusou o pedido. Tente de novo; se continuar, conecte a Meta de novo."
+- **A connection row starts at version 0 and is only inserted there.** A "Salvar" racing "Desconectar" gets a conflict and can never bring the token back.
+- **Datasets are listed for every ad account, once each.** The Conversions API does not need a dataset to belong to the chosen account.
+- **Rate limit:** the OAuth callback has the rule `meta-callback`, 30 per 10 minutes per IP, like `shipping-callback`.
+- **Graph client:**
+  - the token goes in the `Authorization` header with `appsecret_proof`;
+  - redirects are never followed;
+  - reads, and creates that carry `X-Client-Idempotent-Key`, are retried once;
+  - Meta's error codes map to "reconnect" (190, 102, 10, 200–299), "busy" (80000, 80003, 80004, 80014, 4, 17, 32, 613) and "unavailable" (1, 2, transient, 5xx).
+- **The fake Meta** (`cmd/fakemeta`, compose profile `ads`) checks `appsecret_proof` on every call. Each new business there gets one BRL and one USD ad account, so the "not in reais" path can be tried.
+- **`META_WHATSAPP_CONFIG_ID`** is read from phase 5, not before.
+

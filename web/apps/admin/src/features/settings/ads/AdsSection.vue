@@ -1,0 +1,127 @@
+<script setup lang="ts">
+/**
+ * AdsSection is "Anúncios" in Configurações (`ads:read`, ADR 0043): the Meta
+ * connection and, for the Dono (`ads:connect`), the way to connect, choose
+ * the Page, the ad account and the dataset, and disconnect. Everyone else
+ * reads the state without buttons. Back from Meta the callback comes to this
+ * page with `?meta=<outcome>#anuncios`: the section shows that one message
+ * and drops the query. With the server's `META_ENABLED` off the API answers
+ * 404 and nothing is drawn. It composes the store's state; the API checks the
+ * permission on every call.
+ */
+import { BaseButton, PageSection } from '@encomendo/ui'
+import { storeToRefs } from 'pinia'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import { useSessionStore } from '../../../stores/session'
+import { callbackMessage } from './callbackMessage'
+import MetaAssetsForm from './MetaAssetsForm.vue'
+import MetaConnectionCard from './MetaConnectionCard.vue'
+import { useAdsSettingsStore } from './store'
+
+const store = useAdsSettingsStore()
+const { connection, available, loadError, assets, assetsError, replacing, choosing, choiceSaving, choiceError, choiceFieldErrors, notice, actionError, connecting, disconnecting } = storeToRefs(store)
+const session = useSessionStore()
+const route = useRoute()
+const router = useRouter()
+
+const canConnect = computed(() => session.can('ads:connect'))
+/** returned is the message of the way back from Meta, shown once. */
+const returned = ref<{ text: string; ok: boolean } | null>(null)
+
+onMounted(async () => {
+  returned.value = callbackMessage(route.query.meta)
+  if (route.query.meta !== undefined) {
+    const rest = { ...route.query }
+    delete rest.meta
+    await router.replace({ query: rest, hash: route.hash })
+  }
+  await store.open()
+  // The page was opened at #anuncios before this section existed, so the browser had nothing to scroll to.
+  await nextTick()
+  if (route.hash === '#anuncios') document.getElementById('anuncios')?.scrollIntoView?.()
+})
+</script>
+
+<template>
+  <PageSection
+    v-if="available && (connection !== null || loadError !== null)"
+    id="anuncios"
+    title="Anúncios"
+    aria-label="Anúncios"
+  >
+    <p
+      v-if="returned"
+      :role="returned.ok ? 'status' : 'alert'"
+      class="strong"
+      :class="{ error: !returned.ok }"
+    >
+      {{ returned.text }}
+    </p>
+    <p
+      v-if="notice"
+      role="status"
+      class="strong"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="actionError"
+      role="alert"
+      class="strong error"
+    >
+      {{ actionError }}
+    </p>
+
+    <template v-if="loadError">
+      <p
+        role="alert"
+        class="strong error"
+      >
+        {{ loadError }}
+      </p>
+      <BaseButton @click="store.open()">
+        Tentar de novo
+      </BaseButton>
+    </template>
+
+    <template v-else-if="connection !== null">
+      <MetaAssetsForm
+        v-if="choosing && canConnect"
+        :assets="assets"
+        :assets-error="assetsError"
+        :current="connection"
+        :saving="choiceSaving"
+        :error="choiceError"
+        :field-errors="choiceFieldErrors"
+        :cancellable="replacing"
+        @save="(draft) => store.saveChoice(draft)"
+        @cancel="store.keep()"
+        @retry="store.loadAssets()"
+      />
+      <MetaConnectionCard
+        v-else
+        :connection="connection"
+        :can-connect="canConnect"
+        :connecting="connecting"
+        :disconnecting="disconnecting"
+        @connect="store.connect()"
+        @replace="store.replace()"
+        @disconnect="store.disconnect()"
+      />
+    </template>
+  </PageSection>
+</template>
+
+<style scoped>
+p {
+  margin: 0;
+}
+.strong {
+  font-weight: 600;
+}
+.error {
+  color: var(--enc-status-alert-text);
+}
+</style>

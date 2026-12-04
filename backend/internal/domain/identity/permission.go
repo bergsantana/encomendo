@@ -78,6 +78,18 @@ const (
 	// with audit:read still sees the sender's past changes in Atividade,
 	// the document masked, ADR 0034; that comes from audit:read, not this.)
 	PermShippingFee Permission = "shipping:fee"
+	// PermAdsConnect is the owner's alone: "Conectar a Meta" and
+	// "Desconectar", and the choice of the Page, the ad account and the
+	// dataset, which let Encomendo spend on the store's own ad account
+	// (ADR 0043).
+	PermAdsConnect Permission = "ads:connect"
+	// PermAdsManage creates, pauses, resumes and changes ads, creates
+	// message templates and sends campaigns: Dono and Admin (ADR 0043).
+	PermAdsManage Permission = "ads:manage"
+	// PermAdsRead reads Anúncios, the Meta connection's state and the
+	// campaigns' results: every staff role (ADR 0043). No token or secret
+	// of the connection is ever part of what it reads.
+	PermAdsRead Permission = "ads:read"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -93,6 +105,7 @@ func grantsOf(role shared.Role) []Permission {
 	switch role {
 	case shared.RoleOwner:
 		return []Permission{
+			PermAdsConnect, PermAdsManage, PermAdsRead,
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite, PermFinanceRead,
 			PermInventoryAdjust, PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
@@ -100,16 +113,17 @@ func grantsOf(role shared.Role) []Permission {
 		}
 	case shared.RoleAdmin:
 		return []Permission{
+			PermAdsManage, PermAdsRead,
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
 			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead, PermShippingBuy, PermShippingFee,
 		}
 	case shared.RoleStaff:
 		return []Permission{
-			PermCatalogRead, PermOrderRead, PermOrderWrite, PermProductionWrite, PermReceivingWrite, PermSettingsRead,
+			PermAdsRead, PermCatalogRead, PermOrderRead, PermOrderWrite, PermProductionWrite, PermReceivingWrite, PermSettingsRead,
 		}
 	case shared.RoleViewer:
-		return []Permission{PermCatalogRead, PermOrderRead, PermSettingsRead}
+		return []Permission{PermAdsRead, PermCatalogRead, PermOrderRead, PermSettingsRead}
 	default:
 		return nil
 	}

@@ -1,0 +1,93 @@
+// Command fakemeta serves the in-memory fake of Meta
+// (internal/adapter/meta/metafake) for the dev compose stack, Playwright and
+// the API e2e: the Facebook Login for Business dialog, the code exchange and
+// the Graph calls "Conectar a Meta" makes (ADR 0043). It is never built into a
+// production image, and it has no authentication of its own beyond the
+// tokens it issues: run it on a development machine only.
+//
+// Settings, from the environment:
+//
+//	FAKEMETA_ADDR             listen address, default :8085
+//	FAKEMETA_APP_ID           the app's id; default: any is accepted
+//	FAKEMETA_APP_SECRET       the app's secret: it must be the API's
+//	                          META_APP_SECRET, since it checks every call's
+//	                          appsecret_proof; default: no check
+//	FAKEMETA_LOGIN_CONFIG_ID  the login configuration; default: any
+//	FAKEMETA_TOKEN_LIFE       expires_in of the tokens, in seconds; default 0,
+//	                          tokens that do not expire
+//
+// The dialog is at /{version}/dialog/oauth, the levers (outage, rate limit,
+// revoke) at /dev.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/bergsantana/encomendo/backend/internal/adapter/meta/metafake"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log, os.Getenv); err != nil {
+		log.Error("fakemeta", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger, getenv func(string) string) error {
+	opts, addr, err := settings(getenv)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	srv := newServer(addr, metafake.New(opts).Handler())
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdown); err != nil {
+			log.Error("shutdown", "error", err)
+		}
+	}()
+	log.Info("FAKE META — desenvolvimento: not Meta, never for production", "addr", addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// settings reads the FAKEMETA_* variables.
+func settings(getenv func(string) string) (metafake.Options, string, error) {
+	opts := metafake.Options{
+		AppID: getenv("FAKEMETA_APP_ID"), AppSecret: getenv("FAKEMETA_APP_SECRET"), LoginConfigID: getenv("FAKEMETA_LOGIN_CONFIG_ID"),
+	}
+	if v := getenv("FAKEMETA_TOKEN_LIFE"); v != "" {
+		secs, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || secs < 0 {
+			return metafake.Options{}, "", fmt.Errorf("FAKEMETA_TOKEN_LIFE must be a non-negative number of seconds, got %q", v)
+		}
+		opts.TokenLife = secs
+	}
+	addr := getenv("FAKEMETA_ADDR")
+	if addr == "" {
+		addr = ":8085"
+	}
+	return opts, addr, nil
+}
+
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second,
+	}
+}

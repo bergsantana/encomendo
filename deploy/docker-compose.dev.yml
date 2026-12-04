@@ -17,6 +17,9 @@
 # Fake Melhor Envio (shipping, ADR 0038): http://localhost:${FAKEME_PORT:-8084}/dev
 #         Started with the profile "shipping" (COMPOSE_PROFILES=shipping); the
 #         api and worker use it when MELHOR_ENVIO_ENABLED=true (off by default).
+# Fake Meta (Anúncios, ADR 0043): http://localhost:${FAKEMETA_PORT:-8085}/dev
+#         Always started here; the api uses it when META_ENABLED=true (off by
+#         default). Its settings are in docker-compose.yml.
 
 x-web-dev: &web-dev
   build:
@@ -49,6 +52,8 @@ services:
       # The Melhor Envio callback is on the admin's origin, which Vite proxies
       # to the api (the redirect URL must be ADMIN_ORIGIN plus its path).
       MELHOR_ENVIO_REDIRECT_URL: http://localhost:${ADMIN_PORT:-5173}/api/v1/shipping/melhor-envio/callback
+      # The Meta login's callback too (ADR 0043).
+      META_REDIRECT_URL: http://localhost:${ADMIN_PORT:-5173}/api/v1/ads/meta/callback
     develop:
       watch:
         - action: rebuild
@@ -85,6 +90,21 @@ services:
             - testdata/
         - action: rebuild
           path: ../backend/cmd/fakemelhorenvio
+
+  # Fake Meta (docker-compose.yml): started on every dev stack, whatever the
+  # profile, so META_ENABLED=true is all "Conectar a Meta" needs, and rebuilt
+  # when the fake changes.
+  fakemeta:
+    profiles: !reset []
+    develop:
+      watch:
+        - action: rebuild
+          path: ../backend/internal/adapter/meta
+          ignore:
+            - "**/*_test.go"
+            - testdata/
+        - action: rebuild
+          path: ../backend/cmd/fakemeta
 
   web:
     profiles: [static]

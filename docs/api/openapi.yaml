@@ -235,6 +235,8 @@ tags:
     description: Atividade da loja, who changed what in the store (ADR 0034). Dono and Admin.
   - name: shipping
     description: Envio — Configurações › Envio (origin, Tabela de frete, Melhor Envio), the frete quote, labels and tracking codes (ADR 0038). The Melhor Envio parts are served only with `MELHOR_ENVIO_ENABLED` on; off, they answer 404.
+  - name: ads
+    description: Anúncios na Meta — Configurações › Anúncios (Conectar a Meta), ads, Interessados and Campanhas de WhatsApp (ADR 0043). Served only with `META_ENABLED` on; off, every route answers 404.
   - name: payments
     description: Pagamento online pelo Asaas — the owner's account and the order's Cobranças (ADR 0039). Served only with `ASAAS_ENABLED` on; off, every route answers 404.
 
@@ -6637,6 +6639,236 @@ paths:
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
+  /api/v1/admin/ads/meta/connect:
+    post:
+      tags: [ads]
+      operationId: startMetaConnection
+      summary: '"Conectar a Meta": starts Facebook Login for Business.'
+      description: |
+        Needs `ads:connect` (Dono). Answers the Meta dialog address to send
+        the browser to (Facebook Login for Business with the configuration
+        `META_LOGIN_CONFIG_ID`). Its `state` is held 10 minutes and bound to
+        this store, this user and this browser by the httpOnly cookie
+        `__Host-encomendo_meta_oauth` (`Secure; SameSite=Lax; Path=/;
+        Max-Age=600`; `encomendo_meta_oauth` without `Secure` on a
+        plain-HTTP development stack), as the Melhor Envio connection does
+        (ADR 0043). Reconnecting is the same call. `404` when
+        `META_ENABLED` is off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: Where to send the browser.
+          headers:
+            Set-Cookie:
+              description: The browser binding of the OAuth state.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaAuthorization"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/ads/meta/callback:
+    get:
+      tags: [ads]
+      operationId: completeMetaConnection
+      summary: Meta sends the browser back here after the Dono authorizes.
+      description: |
+        Public: a top-level browser navigation, with no bearer, served on
+        the admin's origin (`META_REDIRECT_URL` is `ADMIN_ORIGIN` + this
+        path). It trusts only the `state` and the binding cookie, never a
+        store in the address; it checks again that the user may still
+        connect the store, exchanges the code for the store's Business
+        Integration System User token and keeps it sealed
+        (`META_TOKEN_KEYS`). The connection is then `choosing` until the Dono
+        picks the Page, the ad account and the dataset. Every outcome is a
+        `303` to
+        `{ADMIN_ORIGIN}/configuracoes?meta={conectado|recusado|expirado|sem-permissao|falhou}#anuncios`,
+        which names no store and never echoes the code; the cookie is
+        cleared. Rate-limited per IP (`meta-callback`, 30 per 10 minutes).
+        `404` when `META_ENABLED` is off.
+      security: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 2048
+        - name: error
+          in: query
+          required: false
+          description: Meta's refusal, such as `access_denied`.
+          schema:
+            type: string
+            maxLength: 100
+        - name: __Host-encomendo_meta_oauth
+          in: cookie
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        "303":
+          description: Back to Configurações › Anúncios with the outcome. No body.
+          headers:
+            Location:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api/v1/admin/ads/meta/connection:
+    get:
+      tags: [ads]
+      operationId: getMetaConnection
+      summary: The store's Meta connection, as Configurações › Anúncios shows it.
+      description: Needs `ads:read`. Never carries a token. `404` when `META_ENABLED` is off.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The connection (state `none` when the store never connected).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaConnection"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [ads]
+      operationId: chooseMetaAssets
+      summary: The Dono picks the Page, the ad account and the dataset.
+      description: |
+        Needs `ads:connect` (Dono). Each id must be one `listMetaAssets`
+        offers now; the ad account must be in reais ("A conta de anúncios
+        precisa estar em reais (BRL).", `400 invalid` on `adAccountId`); a
+        Page another store already connected is `400 invalid` on `pageId` ("Esta página já está
+        conectada a outra loja do Encomendo."). The
+        Page is subscribed to Meta's `leadgen` webhook, so form contacts can
+        reach Interessados (ADR 0043). The connection becomes `connected`.
+        `409 meta_not_connected` when there is no token; `422
+        provider_refused` when Meta refuses; `503 provider_unavailable`
+        when Meta does not answer.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetaAssetsChoice"
+      responses:
+        "200":
+          description: The connection after the choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaConnection"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/MetaConflict"
+        "422":
+          $ref: "#/components/responses/MetaRefused"
+        "503":
+          $ref: "#/components/responses/MetaUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    delete:
+      tags: [ads]
+      operationId: disconnectMeta
+      summary: '"Desconectar": forgets the store''s Meta token.'
+      description: |
+        Needs `ads:connect` (Dono). The token is revoked at Meta when Meta
+        answers, and forgotten either way. Ads already running stay in Meta
+        and keep spending until paused there; the screen says so. A store
+        with no connection answers `204` too. `404` when `META_ENABLED` is
+        off.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Disconnected.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/ads/meta/assets:
+    get:
+      tags: [ads]
+      operationId: listMetaAssets
+      summary: The Pages, ad accounts and datasets the store's Meta login can use.
+      description: |
+        Needs `ads:connect` (Dono). Read from Meta on each call, never
+        cached. `409 meta_not_connected` without a token; `503
+        provider_unavailable` when Meta does not answer.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: What the Dono can pick.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaAssets"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/MetaConflict"
+        "422":
+          $ref: "#/components/responses/MetaRefused"
+        "503":
+          $ref: "#/components/responses/MetaUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
   /api/v1/admin/shipping/melhor-envio/connect:
     post:
       tags: [shipping]
@@ -8067,6 +8299,27 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    MetaConflict:
+      description: "`meta_not_connected`: the store has no Meta token (\"Conecte a Meta em Configurações › Anúncios.\"), or Meta refused it or it expired, which also turns the connection `needs_reconnect` (\"A Meta não aceita mais o acesso desta loja. Conecte a Meta de novo em Configurações › Anúncios.\"). ADR 0043."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MetaRefused:
+      description: "`provider_refused`: Meta understood the request and said no. `title` is \"A Meta recusou o pedido. Tente de novo; se continuar, conecte a Meta de novo.\"; Meta's own text never reaches the answer."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MetaUnavailable:
+      description: "`provider_unavailable`: Meta did not answer. `title` is \"Não foi possível falar com a Meta agora. Tente de novo em instantes.\" Wait `Retry-After` seconds."
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     ShippingUnavailable:
       description: "`provider_unavailable`: Melhor Envio did not answer. `title` is \"Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes.\" Wait `Retry-After` seconds."
       headers:
@@ -8133,6 +8386,7 @@ components:
             - photo_invalid
             - photo_not_uploaded
             - invalid_transition
+            - meta_not_connected
             - shipped_not_applicable
             - guard_failed
             - order_not_editable
@@ -8296,6 +8550,9 @@ components:
     Permission:
       type: string
       enum:
+        - ads:connect
+        - ads:manage
+        - ads:read
         - audit:read
         - catalog:read
         - catalog:write
@@ -15525,6 +15782,99 @@ components:
         version:
           type: integer
           minimum: 1
+    MetaAuthorization:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The Meta dialog to open in the same tab.
+    MetaConnection:
+      type: object
+      additionalProperties: false
+      required: [state]
+      description: |
+        The store's Meta connection (ADR 0043). `none`: never connected or
+        disconnected. `choosing`: the token is kept, the Page, ad account
+        and dataset are not picked yet. `connected`: ready for Anúncios.
+        `needs_reconnect`: Meta refused the token; "Conectar a Meta" again.
+      properties:
+        state:
+          type: string
+          enum: [none, choosing, connected, needs_reconnect]
+        page:
+          $ref: "#/components/schemas/MetaAsset"
+        adAccount:
+          $ref: "#/components/schemas/MetaAdAccount"
+        dataset:
+          $ref: "#/components/schemas/MetaAsset"
+        connectedAt:
+          type: string
+          format: date-time
+    MetaAsset:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          maxLength: 40
+        name:
+          type: string
+          maxLength: 200
+    MetaAdAccount:
+      type: object
+      additionalProperties: false
+      required: [id, name, currency]
+      properties:
+        id:
+          type: string
+          maxLength: 40
+          description: Meta's ad account id, with its `act_` prefix.
+        name:
+          type: string
+          maxLength: 200
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: Only `BRL` can be chosen.
+    MetaAssets:
+      type: object
+      additionalProperties: false
+      required: [pages, adAccounts, datasets]
+      properties:
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetaAsset"
+        adAccounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetaAdAccount"
+        datasets:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetaAsset"
+    MetaAssetsChoice:
+      type: object
+      additionalProperties: false
+      required: [pageId, adAccountId, datasetId]
+      properties:
+        pageId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        adAccountId:
+          type: string
+          minLength: 1
+          maxLength: 40
+        datasetId:
+          type: string
+          minLength: 1
+          maxLength: 40
     ShippingConnection:
       type: object
       additionalProperties: false

@@ -33,6 +33,9 @@ var wantGrants = map[Permission][]shared.Role{
 	PermShippingBuy:      {shared.RoleOwner, shared.RoleAdmin},
 	PermShippingFee:      {shared.RoleOwner, shared.RoleAdmin},
 	PermCustomerDocument: {shared.RoleOwner, shared.RoleAdmin},
+	PermAdsConnect:       {shared.RoleOwner},
+	PermAdsManage:        {shared.RoleOwner, shared.RoleAdmin},
+	PermAdsRead:          {shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer},
 }
 
 var allRoles = []shared.Role{shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer}
@@ -84,7 +87,7 @@ func TestAllows_ViewerOnlyReads(t *testing.T) {
 	t.Parallel()
 
 	got := PermissionsOf(shared.RoleViewer)
-	want := []Permission{PermCatalogRead, PermOrderRead, PermSettingsRead}
+	want := []Permission{PermAdsRead, PermCatalogRead, PermOrderRead, PermSettingsRead}
 	if !slices.Equal(got, want) {
 		t.Errorf("viewer permissions = %v, want %v", got, want)
 	}

@@ -146,7 +146,14 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metaCallback, err := handler.NewMetaCallback(handler.MetaCallbackDeps{
+		UseCases: noMetaCompleter{}, Cookie: handler.NewMetaOAuthCookie(false), AdminOrigin: "https://admin.encomendo.com.br", Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := Handlers{
+		MetaCallback: metaCallback, Ads: &handler.Ads{},
 		AsaasWebhook: webhook, MelhorEnvioWebhook: meWebhook, MelhorEnvioCallback: meCallback, Shipping: &handler.Shipping{},
 		Health: handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
 		ClientOrders: &handler.ClientOrders{}, Store: &handler.Store{},

@@ -1,0 +1,27 @@
+{
+  "data": [
+    {
+      "event_name": "Purchase",
+      "event_time": 1796392800,
+      "action_source": "website",
+      "event_id": "order-1:placed",
+      "event_source_url": "https://moto.encomendo.com.br/",
+      "user_data": {
+        "em": [
+          "10ef04a5a1acd81d18a0c61fdd354a063da07223720a1d8760aa5c2afa5e8ee0"
+        ],
+        "ph": [
+          "e5bac1a2d1151453fa652a25b1a44cd0c05a035a6b717f85bb7f35d678b9de92"
+        ],
+        "client_ip_address": "203.0.113.7",
+        "client_user_agent": "Mozilla/5.0",
+        "fbc": "fb.1.1796396400123.IwAR0AbC"
+      },
+      "custom_data": {
+        "value": 349.90,
+        "currency": "BRL"
+      }
+    }
+  ],
+  "test_event_code": "TEST123"
+}

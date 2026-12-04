@@ -45,7 +45,7 @@ interface MenuItem {
   alsoOn?: string[]
   /** permission hides the entry from roles without it; the route and the API check it again. */
   permission?: Permission
-  /** anyPermission hides the entry from roles with none of these: Configurações is the Dono's, and the Admin's for "Remuneração por postagem". */
+  /** anyPermission hides the entry from roles with none of these: Configurações is the Dono's, the Admin's for "Remuneração por postagem", and every role's for "Anúncios". */
   anyPermission?: Permission[]
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
   unless?: Permission
@@ -70,7 +70,7 @@ const items: MenuItem[] = [
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
   { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
-  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee'] },
+  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'] },
 ]
 
 const session = useSessionStore()
