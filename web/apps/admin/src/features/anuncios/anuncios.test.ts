@@ -88,6 +88,27 @@ describe('the list', () => {
     expect(link(wrapper, 'Banco Scrambler').attributes('href')).toBe('/anuncios/0190f3c4-5e1a-7b2c-8d3e-00000000a001')
   })
 
+  it('says how many orders came by each ad and their value, counted from the store\'s own orders', async () => {
+    serveAds({
+      '': {
+        items: [
+          summary({ orders: 12, ordersValue: brl(345600) }),
+          second,
+          summary({ id: '0190f3c4-5e1a-7b2c-8d3e-00000000a003', name: 'Um pedido', orders: 1, ordersValue: brl(8000) }),
+          summary({ id: '0190f3c4-5e1a-7b2c-8d3e-00000000a004', name: 'Nenhum', orders: 0, ordersValue: brl(0) }),
+        ],
+      },
+    })
+    const { wrapper } = await openList()
+
+    expect(wrapper.findAll('thead th').map((cell) => cell.text())).toContain('Pedidos')
+    const cell = (row: number) => rows(wrapper)[row]?.find('[data-label="Pedidos"]').text().replaceAll('\u00a0', ' ')
+    expect(cell(0)).toBe('12 pedidos · R$ 3.456,00')
+    expect(cell(1)).toBe('Nenhum pedido ainda')
+    expect(cell(2)).toBe('1 pedido · R$ 80,00')
+    expect(cell(3)).toBe('Nenhum pedido ainda')
+  })
+
   it('says when the worker last read Meta, in the store\'s time zone, or that it has not yet', async () => {
     serveAds({ '': { items: [summary(), second] } })
     const { wrapper } = await openList()

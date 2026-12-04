@@ -196,11 +196,13 @@ func TestPlatformPolicies(t *testing.T) {
 	got := tableNames(t, db, `SELECT tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || qual
 		FROM pg_policies WHERE schemaname = 'public' AND 'encomendo_platform' = ANY(roles)`)
 	want := []string{
+		"ad_conversions platform_list SELECT encomendo_platform true",
 		"ads platform_list SELECT encomendo_platform true",
 		"charge_events platform_list SELECT encomendo_platform true",
 		"daily_checks platform_list SELECT encomendo_platform true",
 		"meta_connections platform_list SELECT encomendo_platform true",
 		"meta_events platform_list SELECT encomendo_platform true",
+		"order_ad_sources platform_list SELECT encomendo_platform true",
 		"outbox_events platform_list SELECT encomendo_platform true",
 		"payment_accounts platform_list SELECT encomendo_platform true",
 		"shipment_events platform_list SELECT encomendo_platform true",

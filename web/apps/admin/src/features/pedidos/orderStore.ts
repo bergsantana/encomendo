@@ -18,6 +18,7 @@ import {
   recordStockDefect,
   releaseOrder,
   sendTrackingLink,
+  stopOrderMeasurement,
   type TrackingInput,
   type TrackingLink,
   unlinkOrderClient,
@@ -527,6 +528,19 @@ export const useOrderStore = defineStore('order', () => {
     return done
   }
 
+  /**
+   * stopMeasurement is "Parar a medição" (`order:write`, ADR 0043, phase 4): at the client's request, nothing more of the order
+   * goes to Meta and it leaves the ad's results. What Meta already received stays with it. The API answers the order as it is
+   * now, with `measurement.stoppedAt` and no `fromAd`.
+   */
+  async function stopMeasurement(): Promise<boolean> {
+    const current = currentOrder()
+    notice.value = null
+    const done = await act(() => stopOrderMeasurement(api, current.id), (answer) => answer, { inDialog: true })
+    if (done) notice.value = 'Medição parada.'
+    return done
+  }
+
   /** openUnlinkedLink opens the wa.me message with the new tracking link, for "Enviar pelo WhatsApp"; it goes through `openWhatsapp`, as every wa.me link does, so the Android shell opens it outside. */
   function openUnlinkedLink(): void {
     if (unlinkedUrl.value !== null) openWhatsapp(unlinkedUrl.value)
@@ -589,6 +603,7 @@ export const useOrderStore = defineStore('order', () => {
     sendTracking,
     announceLink,
     unlink,
+    stopMeasurement,
     cancel,
     openWhatsappLink,
     openUnlinkedLink,

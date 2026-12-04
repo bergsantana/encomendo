@@ -55,7 +55,7 @@ func systemOrders(t *testing.T, w *storeWorld) *apporder.System {
 		t.Fatal(err)
 	}
 	y, err := apporder.NewSystem(apporder.SystemDeps{
-		Repo: postgres.NewOrders(ids, pgtest.DocumentBox(t)), Catalog: inproc.NewOrderCatalog(cat), Stock: inproc.NewStockReserver(stock),
+		Repo: postgres.NewOrders(ids, pgtest.DocumentBox(t)), Measurements: postgres.NewMeasurements(), Catalog: inproc.NewOrderCatalog(cat), Stock: inproc.NewStockReserver(stock),
 		Workflows: inproc.NewOrderWorkflows(defaults, workflows), Store: inproc.NewOrderStore(defaults),
 		Tx: w.tx, Events: postgres.NewOutbox(), Clock: clock, IDs: ids,
 	})

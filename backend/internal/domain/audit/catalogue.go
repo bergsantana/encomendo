@@ -74,7 +74,7 @@ func Catalogue() []Table {
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
-		{metaConnectionTable(), adTable(), adsSettingsTable(), leadTable()},
+		{metaConnectionTable(), adTable(), adsSettingsTable(), leadTable(), adSourceTable()},
 	} {
 		out = append(out, group...)
 	}
@@ -140,6 +140,21 @@ func leadTable() Table {
 		}},
 		{Column: "anonymized_at", Label: "Dados do interessado", Kind: KindText, Opaque: &Opaque{Set: "apagados", Changed: "apagados"}},
 	}}
+}
+
+// adSourceTable is an order's Meta ad and measuring consent (ADR 0043,
+// phase 4), a child of its order. The click id and the WhatsApp never reach
+// the log (audit_row leaves them out, 0038).
+func adSourceTable() Table {
+	return Table{Name: "order_ad_sources", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
+		Fields: []Field{
+			{Column: "via", Label: "Origem", Kind: KindText, Values: map[string]string{
+				"store_page": "Página da loja", "lead_form": "Formulário do anúncio",
+			}},
+			{Column: "consent_at", Label: "Medição aceita em", Kind: KindDateTime},
+			{Column: "match_expires_at", Label: "Dados de medição até", Kind: KindDateTime},
+			{Column: "stopped_at", Label: "Medição parada em", Kind: KindDateTime},
+		}}
 }
 
 // tableNamed returns the catalogue entry of a table, and false when the

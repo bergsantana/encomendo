@@ -78,10 +78,18 @@ type AdTotals struct {
 	Clicks        int64        `json:"clicks"`
 	Conversations int64        `json:"conversations"`
 	Leads         int64        `json:"leads"`
+	// Orders and OrdersValue are "Pedidos" and "Valor dos pedidos", from
+	// Encomendo's own orders (ADR 0043, phase 4).
+	Orders      int64        `json:"orders"`
+	OrdersValue shared.Money `json:"ordersValue"`
 }
 
-func newTotals(t ads.Totals) AdTotals {
-	out := AdTotals{Spend: t.Spend, Impressions: t.Impressions, Clicks: t.Clicks, Conversations: t.Conversations, Leads: t.Leads}
+func newTotals(t ads.Totals, o appads.OrderTotals) AdTotals {
+	out := AdTotals{
+		Spend: t.Spend, Impressions: t.Impressions, Clicks: t.Clicks, Conversations: t.Conversations, Leads: t.Leads,
+		Orders: o.Count, OrdersValue: o.Value,
+	}
+	out.OrdersValue = *orderValue(o.Value)
 	if t.HasReach {
 		reach := t.Reach
 		out.Reach = &reach
@@ -98,7 +106,7 @@ type AdResults struct {
 }
 
 func newResults(v appads.ResultsView) AdResults {
-	out := AdResults{From: v.From, To: v.To, Days: make([]AdDay, 0, len(v.Days)), Totals: newTotals(v.Totals)}
+	out := AdResults{From: v.From, To: v.To, Days: make([]AdDay, 0, len(v.Days)), Totals: newTotals(v.Totals, v.Orders)}
 	for _, d := range v.Days {
 		out.Days = append(out.Days, AdDay{
 			Day: d.Day, Spend: d.Spend, Reach: d.Reach, Impressions: d.Impressions, Clicks: d.Clicks,
@@ -111,20 +119,24 @@ func newResults(v appads.ResultsView) AdResults {
 // AdSummary is the AdSummary schema: one row of "Anúncios". Staff data,
 // never on the store page (rule 7).
 type AdSummary struct {
-	ID               shared.ID    `json:"id"`
-	Name             string       `json:"name"`
-	Kind             string       `json:"kind"`
-	Target           AdTarget     `json:"target"`
-	Status           string       `json:"status"`
-	Issue            string       `json:"issue,omitempty"`
-	DailyBudget      shared.Money `json:"dailyBudget"`
-	Schedule         AdSchedule   `json:"schedule"`
-	SpendToday       shared.Money `json:"spendToday"`
-	SpendTotal       shared.Money `json:"spendTotal"`
-	KeyResult        AdKeyResult  `json:"keyResult"`
-	ResultsUpdatedAt *time.Time   `json:"resultsUpdatedAt,omitempty"`
-	CreatedAt        time.Time    `json:"createdAt"`
-	Version          int          `json:"version"`
+	ID          shared.ID    `json:"id"`
+	Name        string       `json:"name"`
+	Kind        string       `json:"kind"`
+	Target      AdTarget     `json:"target"`
+	Status      string       `json:"status"`
+	Issue       string       `json:"issue,omitempty"`
+	DailyBudget shared.Money `json:"dailyBudget"`
+	Schedule    AdSchedule   `json:"schedule"`
+	SpendToday  shared.Money `json:"spendToday"`
+	SpendTotal  shared.Money `json:"spendTotal"`
+	KeyResult   AdKeyResult  `json:"keyResult"`
+	// Orders and OrdersValue are a row's whole-life "Pedidos"; the Ad
+	// schema carries them in its totals instead, so NewAd leaves them out.
+	Orders           *int64        `json:"orders,omitempty"`
+	OrdersValue      *shared.Money `json:"ordersValue,omitempty"`
+	ResultsUpdatedAt *time.Time    `json:"resultsUpdatedAt,omitempty"`
+	CreatedAt        time.Time     `json:"createdAt"`
+	Version          int           `json:"version"`
 }
 
 // NewAdSummary maps one row.
@@ -133,6 +145,7 @@ func NewAdSummary(v appads.AdSummary) AdSummary {
 		ID: v.ID, Name: v.Name, Kind: string(v.Kind), Target: newAdTarget(v.Target), Status: string(v.Status),
 		Issue: string(v.Issue), DailyBudget: v.DailyBudget, Schedule: newAdSchedule(v.Schedule), SpendToday: v.SpendToday,
 		SpendTotal: v.SpendTotal, KeyResult: AdKeyResult{Metric: string(v.KeyResult.Metric), Count: v.KeyResult.Count},
+		Orders: &v.Orders.Count, OrdersValue: orderValue(v.Orders.Value),
 		ResultsUpdatedAt: timeOrNil(v.ResultsUpdatedAt), CreatedAt: v.CreatedAt.UTC(), Version: v.Version,
 	}
 }
@@ -181,10 +194,11 @@ func NewAd(v appads.AdView) Ad {
 		AdSummary: NewAdSummary(v.AdSummary), Photo: newAdPhoto(v.Photo), Text: v.Text,
 		Headline: v.Creative.Headline, WelcomeMessage: v.Creative.WelcomeMessage,
 		Area: AdArea{CityKey: v.Area.CityKey(), CityName: v.Area.Name(), Region: v.Area.Region(), RadiusKm: v.Area.RadiusKm()},
-		Plan: newPlan(v.Plan), Totals: newTotals(v.Totals), Results: newResults(v.Results),
+		Plan: newPlan(v.Plan), Totals: newTotals(v.Totals, v.Orders), Results: newResults(v.Results),
 		BudgetChangesLeft: v.BudgetChangesLeft, NextBudgetChangeAt: timeOrNil(v.NextBudgetChangeAt),
 		CreatedBy: Actor{ID: v.CreatedBy.ID, Name: v.CreatedBy.Name}, UpdatedAt: v.UpdatedAt.UTC(),
 	}
+	out.Orders, out.OrdersValue = nil, nil
 	if v.Status == ads.StatusRejected {
 		out.RejectionReason = v.RejectionReason
 	}
@@ -195,4 +209,13 @@ func NewAd(v appads.AdView) Ad {
 		out.LeadForm = &AdLeadForm{AsksEmail: f.AsksEmail, AsksOptIn: f.AsksOptIn}
 	}
 	return out
+}
+
+// orderValue is "Valor dos pedidos": zero reais, never null, for an ad with
+// no orders.
+func orderValue(m shared.Money) *shared.Money {
+	if m.Currency() == "" {
+		m = ads.ZeroTotals().Spend
+	}
+	return &m
 }

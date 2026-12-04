@@ -7,6 +7,8 @@ import { createMemoryHistory } from 'vue-router'
 import { expect } from 'vitest'
 
 import App from '../App.vue'
+import type { Arrival } from '../features/medicao/arrival'
+import { useMeasurementStore } from '../features/medicao/store'
 import { createStoreRouter } from '../router'
 import type { Site } from '../site'
 import { clientSession } from '../api'
@@ -68,12 +70,21 @@ export function serveStore(
   return seen
 }
 
-/** openStore loads the store app at a path, as a reload or a pasted link does. */
-export async function openStore(path: string, site: Site = { kind: 'store', slug: 'altarpm' }): Promise<{ wrapper: VueWrapper; router: ReturnType<typeof createStoreRouter> }> {
+/**
+ * openStore loads the store app at a path, as a reload or a pasted link does.
+ * `arrival` is what `main.ts` read from the address before anything else
+ * (ADR 0043): the click id and the utm_* of an ad's link.
+ */
+export async function openStore(
+  path: string,
+  site: Site = { kind: 'store', slug: 'altarpm' },
+  arrival: Arrival | null = null,
+): Promise<{ wrapper: VueWrapper; router: ReturnType<typeof createStoreRouter> }> {
   // jsdom has no scrolling; the router's scroll behaviour would only log it.
   window.scrollTo = () => undefined
   const pinia = createPinia()
   setActivePinia(pinia)
+  if (site.kind === 'store') useMeasurementStore(pinia).open(site.slug, arrival)
   const router = createStoreRouter(site, createMemoryHistory())
   await router.push(path)
   const wrapper = mount(App, { props: { site }, global: { plugins: [pinia, router] }, attachTo: document.body })

@@ -7,10 +7,20 @@
  * cliente", and the Dono and Admin may "Desvincular da conta do cliente". It
  * shows nothing for an order the team made that no account holds. Everything
  * the client typed is plain text.
+ *
+ * It also says where the order came from (ADR 0043, phase 4): "Veio do anúncio
+ * {nome}" (a link to the ad when Anúncios is on and the role reads it, plain
+ * text otherwise) for a store page order by a client who accepted the measuring,
+ * or "Veio do formulário do anúncio {nome}" for an order made from an
+ * Interessado of the ad's form; then the consent record, "Medição dos anúncios:
+ * o cliente aceitou em {data}.", with "Parar a medição" for whoever may write
+ * orders. Once stopped it reads "Medição dos anúncios parada em {data}." and the
+ * ad is gone. These are staff data: the client never sees any of it (rule 7).
  */
 import type { Order } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { useId } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { formatDate } from '../../../format'
 
@@ -19,11 +29,16 @@ defineProps<{
   timeZone?: string
   /** canUnlink is `order:manage`; the API checks it again. */
   canUnlink: boolean
+  /** canStopMeasurement is `order:write`; the API checks it again. */
+  canStopMeasurement?: boolean
+  /** adLinked says the ad's page can be opened: Anúncios is on and the role reads it. */
+  adLinked?: boolean
   busy: boolean
 }>()
 
 const emit = defineEmits<{
   unlink: []
+  stopMeasurement: []
 }>()
 
 const titleId = useId()
@@ -31,7 +46,7 @@ const titleId = useId()
 
 <template>
   <section
-    v-if="order.origin === 'store' || order.clientLinked"
+    v-if="order.origin === 'store' || order.clientLinked || order.fromAd || order.measurement"
     class="store-block"
     :aria-labelledby="titleId"
   >
@@ -54,6 +69,39 @@ const titleId = useId()
         <span class="note">{{ order.contact.note }}</span>
       </p>
     </template>
+    <p
+      v-if="order.fromAd"
+      class="ad"
+    >
+      {{ order.fromAd.via === 'lead_form' ? 'Veio do formulário do anúncio' : 'Veio do anúncio' }}
+      <RouterLink
+        v-if="adLinked"
+        :to="{ name: 'ad', params: { adId: order.fromAd.id } }"
+      >
+        {{ order.fromAd.name }}
+      </RouterLink>
+      <template v-else>
+        {{ order.fromAd.name }}
+      </template>
+    </p>
+    <div
+      v-if="order.measurement"
+      class="measuring"
+    >
+      <p v-if="order.measurement.stoppedAt">
+        Medição dos anúncios parada em {{ formatDate(order.measurement.stoppedAt, timeZone) }}.
+      </p>
+      <template v-else>
+        <p>Medição dos anúncios: o cliente aceitou em {{ formatDate(order.measurement.acceptedAt, timeZone) }}.</p>
+        <BaseButton
+          v-if="canStopMeasurement"
+          :disabled="busy"
+          @click="emit('stopMeasurement')"
+        >
+          Parar a medição
+        </BaseButton>
+      </template>
+    </div>
     <div
       v-if="order.clientLinked"
       class="linked"
@@ -86,7 +134,8 @@ p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.linked {
+.linked,
+.measuring {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -94,7 +143,14 @@ p {
 }
 
 @media (max-width: 640px) {
-  .linked {
+  /* The ad's link is a thumb target on a phone (the 48 px of every control), even inside its line of text. */
+  .ad a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--enc-control-height);
+  }
+  .linked,
+  .measuring {
     flex-direction: column;
     align-items: stretch;
   }

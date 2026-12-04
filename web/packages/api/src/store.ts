@@ -97,6 +97,10 @@ export type StoreShippingChoice = Schemas['StoreShippingChoice']
 export type ClientShipment = Schemas['ClientShipment']
 /** StoreOrderRequest is the body of POST /store/orders, with the quote the client saw in `expected`. */
 export type StoreOrderRequest = Schemas['StoreOrderRequest']
+/** StoreMeasurementInput is the client's "Aceitar" of the measuring notice and the arrival kept with it, sent with "Fazer pedido" (ADR 0043). */
+export type StoreMeasurementInput = Schemas['StoreMeasurementInput']
+/** StoreUtmInput is the arrival's `utm_*` values, as the address had them. */
+export type StoreUtmInput = Schemas['StoreUtmInput']
 /** StoreAddressInput is where to deliver; it stays on the order only. */
 export type StoreAddressInput = Schemas['StoreAddressInput']
 /** StorePlacedOrder is the confirmation of a placed order: number, sinal, PIX and links. */

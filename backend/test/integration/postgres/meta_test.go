@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
+	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/test/contract/adsports"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
@@ -46,8 +47,36 @@ func TestAds_Contract(t *testing.T) {
 			Item: func(t *testing.T, s adsports.Store) shared.ID {
 				return shared.ID(seedStockCatalogItem(t, w, s.Tenant))
 			},
+			Order: func(t *testing.T, s adsports.Store, ad shared.ID, o adsports.OrderOfAd) {
+				orderOfAd(t, w, s.Tenant, ad, o)
+			},
 		}
 	})
+}
+
+// orderOfAd stores an order of tenant that came from ad's form, with the
+// total, day and state o says, past RLS where the app never writes them.
+func orderOfAd(t *testing.T, w *orderWorld, tenant shared.TenantID, ad shared.ID, o adsports.OrderOfAd) {
+	t.Helper()
+	id, _ := w.order(t, tenant, catalog.ModeToOrder, 1)
+	db := w.seed.DB()
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO order_ad_sources (tenant_id, order_id, via, ad_id)
+		VALUES ($1, $2, 'lead_form', $3)`, tenant.String(), id.String(), ad.String()); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := "NULL"
+	if o.Cancelled {
+		cancelled = "now()"
+	}
+	reason := "NULL"
+	if o.Cancelled {
+		reason = "'Desistiu'"
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE orders SET subtotal_cents = $2, discount_cents = 0, freight_cents = 0,
+		created_at = $3, cancelled_at = `+cancelled+`, cancel_reason = `+reason+` WHERE id = $1`,
+		id.String(), o.TotalCents, o.PlacedAt); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestPlatformStores_WithAdsToPoll: the worker's list names the active

@@ -67,7 +67,8 @@ func buildOrderSystem(p workerPorts) (*apporder.System, error) {
 	}
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), p.tx, p.cache)
 	return apporder.NewSystem(apporder.SystemDeps{
-		Repo: postgres.NewOrders(p.ids, p.docs), Catalog: inproc.NewOrderCatalog(catalog), Stock: inproc.NewStockReserver(stock),
+		Repo: postgres.NewOrders(p.ids, p.docs), Measurements: postgres.NewMeasurements(),
+		Catalog: inproc.NewOrderCatalog(catalog), Stock: inproc.NewStockReserver(stock),
 		Workflows: inproc.NewOrderWorkflows(p.defaults, workflows), Store: inproc.NewOrderStore(p.defaults),
 		Tx: p.tx, Events: postgres.NewOutbox(), Clock: p.clock, IDs: p.ids,
 	})

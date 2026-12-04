@@ -812,6 +812,7 @@ func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
 		"PUT " + base + "/{orderId}/delivery-date":                       o.ChangeDeliveryDate,
 		"POST " + base + "/{orderId}/tracking-link":                      o.SendTrackingLink,
 		"POST " + base + "/{orderId}/unlink-client":                      o.UnlinkClient,
+		"POST " + base + "/{orderId}/measurement/stop":                   o.StopMeasurement,
 		"POST " + base + "/{orderId}/cancel":                             o.Cancel,
 		"GET " + base + "/{orderId}/history":                             o.History,
 	}

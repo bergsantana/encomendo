@@ -157,7 +157,11 @@ func (s *Service) settle(ctx context.Context, in CreateInput, o *order.Order) er
 		// Meta is off: no Interessado exists for this server to mark.
 		return shared.NewValidationError(shared.FieldError{Field: "leadId", Message: "Este interessado não foi encontrado."})
 	}
-	return s.d.Leads.ConvertForOrder(ctx, LeadConversion{Lead: in.Lead, Order: o.ID(), Number: int(o.Number())})
+	ad, err := s.d.Leads.ConvertForOrder(ctx, LeadConversion{Lead: in.Lead, Order: o.ID(), Number: int(o.Number())})
+	if err != nil {
+		return err
+	}
+	return s.sourceFromLead(ctx, o.ID(), ad)
 }
 
 // build makes the order in memory: its lines from the catalog, its terms,

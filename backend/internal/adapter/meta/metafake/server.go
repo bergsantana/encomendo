@@ -5,8 +5,8 @@
 // subscription, the revoke, and Anúncios' calls: the minimum budget, the
 // photo upload, the lead form, the chain's creates (PAUSED only, once per
 // X-Client-Idempotent-Key), status and budget changes (4 per hour per ad
-// set), deletes, the ad's review and account status, insights and the city
-// search. It serves the dev compose stack (cmd/fakemeta),
+// set), deletes, the ad's review and account status, insights, the city
+// search and the Conversions API's events (kept to be read on /dev). It serves the dev compose stack (cmd/fakemeta),
 // the contract suite of adapter/meta and the API's e2e. It is never part of
 // a production image.
 //
@@ -82,6 +82,7 @@ type Server struct {
 	busy       bool
 	ads        adsState
 	leads      map[string]*lead
+	received   []ReceivedEvent
 }
 
 // New builds a Server.
@@ -115,6 +116,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /{version}/{id}/adimages", s.graph(s.adImages))
 	mux.HandleFunc("POST /{version}/{id}/leadgen_forms", s.graph(s.leadForms))
 	mux.HandleFunc("GET /{version}/{id}/insights", s.graph(s.insights))
+	mux.HandleFunc("POST /{version}/{id}/events", s.graph(s.events))
 	for edge, kind := range map[string]string{"campaigns": "campaign", "adsets": "adset", "adcreatives": "creative", "ads": "ad"} {
 		mux.HandleFunc("POST /{version}/{id}/"+edge, s.graph(s.create(kind)))
 	}

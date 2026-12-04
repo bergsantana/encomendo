@@ -11,6 +11,7 @@ func (s *Server) devRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dev/revoke", s.devRevoke)
 	mux.HandleFunc("POST /dev/break", s.devBreak)
 	mux.HandleFunc("POST /dev/busy", s.devBusy)
+	mux.HandleFunc("GET /dev/events", s.devEvents)
 	s.devAdRoutes(mux)
 	s.devLeadRoutes(mux)
 }
@@ -32,6 +33,11 @@ var devPage = template.Must(template.New("dev").Parse(`<!doctype html>
 </table>
 {{.Ads}}
 {{.Leads}}
+<h2>Eventos recebidos (Conversions API)</h2>
+<p>Os mais novos primeiro; em JSON em <a href="/dev/events">/dev/events</a>.</p>
+<table><tr><th>Conjunto</th><th>Evento</th><th>event_id</th><th>Origem</th><th>Quando</th><th>Valor</th><th>E-mail em hash</th><th>WhatsApp em hash</th><th>fbc</th><th>Teste</th></tr>
+{{range .Events}}<tr><td>{{.Dataset}}</td><td>{{.Name}}</td><td>{{.ID}}</td><td>{{.Source}}</td><td>{{.Time}}</td><td>{{.Value}}</td><td>{{if .EmailHashed}}sim{{else}}não{{end}}</td><td>{{if .PhoneHashed}}sim{{else}}não{{end}}</td><td>{{if .FBC}}sim{{else}}não{{end}}</td><td>{{.Test}}</td></tr>{{end}}
+</table>
 </body></html>`))
 
 type devBusiness struct{ ID, Page, Fields, Accounts string }
@@ -42,6 +48,7 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 		Broken, Busy bool
 		Businesses   []devBusiness
 		Ads, Leads   template.HTML
+		Events       []devEventRow
 	}{Broken: s.broken, Busy: s.busy}
 	for _, b := range s.businesses {
 		var accounts []string
@@ -54,6 +61,7 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	s.mu.Unlock()
+	data.Events = s.devEventRows()
 	var ads strings.Builder
 	if err := devAdsSection.Execute(&ads, s.Objects("ad")); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

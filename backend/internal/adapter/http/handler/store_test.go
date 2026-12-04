@@ -59,6 +59,8 @@ type storeCases struct {
 	photoKey    string
 	// facts, when set, changes the page's facts before Page answers them.
 	facts func(*apportal.PageFacts)
+	// view, when set, changes the page's view (privacyNotice, measuresAds).
+	view func(*storefront.PageView)
 	// shipping makes the quote, the placed order and the tracking page carry
 	// the frete the client chose (ADR 0038).
 	shipping bool
@@ -87,7 +89,11 @@ func (u *storeCases) Page(context.Context) (storefront.PageView, error) {
 	if u.facts != nil {
 		u.facts(&facts)
 	}
-	return storefront.PageView{PageFacts: facts, WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}, u.err
+	v := storefront.PageView{PageFacts: facts, WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}
+	if u.view != nil {
+		u.view(&v)
+	}
+	return v, u.err
 }
 
 func spChoices() []appcatalog.StoreOption {

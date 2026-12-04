@@ -12,7 +12,8 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// Deps are the ports a Service needs. Every one is required.
+// Deps are the ports a Service needs. Every one is required but Payments
+// and Measuring.
 type Deps struct {
 	Pages         Pages
 	Catalog       Catalog
@@ -25,6 +26,10 @@ type Deps struct {
 	// its manual PIX key (ADR 0039). Nil, with ASAAS_ENABLED off, never
 	// hides it; it is the one dependency that may be nil.
 	Payments OnlinePayments
+	// Measuring answers whether the store measures its Meta ads (app/ads,
+	// ADR 0043, phase 4); nil with META_ENABLED off, when no page measures
+	// nor links to the privacy notice.
+	Measuring AdMeasuring
 	// BaseDomain is the domain the stores live under ("encomendo.com.br"),
 	// for the address in the head tags.
 	BaseDomain string
@@ -46,7 +51,15 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 	if err != nil {
 		return PageView{}, err
 	}
-	return PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, StoreText)}, nil
+	v := PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, StoreText)}
+	if !facts.Published || s.d.Measuring == nil {
+		return v, nil
+	}
+	v.PrivacyNotice = true
+	if v.MeasuresAds, err = s.d.Measuring.Measures(ctx); err != nil {
+		return PageView{}, fmt.Errorf("read whether the store measures its ads: %w", err)
+	}
+	return v, nil
 }
 
 // facts reads the page's settings. An unpublished page carries only its

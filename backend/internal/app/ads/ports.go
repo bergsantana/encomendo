@@ -287,14 +287,30 @@ type Graph interface {
 	LeadReader
 }
 
+// ActionSource is where Meta is told an event happened.
+type ActionSource string
+
+// The action sources Encomendo sends (ADR 0043, phase 4).
+const (
+	// ActionWebsite is an event of the store page ("Purchase"): it carries
+	// the client's user agent, IP and the page's address.
+	ActionWebsite ActionSource = "website"
+	// ActionSystem is an event Encomendo's server saw ("Pagamento"): no
+	// user agent, IP or address.
+	ActionSystem ActionSource = "system_generated"
+)
+
 // ConversionEvent is one thing that happened on an order of a store whose
 // visitor said "Aceitar" to measuring. Email, Phone, IP and UserAgent are the
 // raw values: the adapter hashes what Meta wants hashed. The CPF or CNPJ is
 // never a field here.
 type ConversionEvent struct {
-	// Name is Meta's event name, "Purchase" for an order placed.
+	// Name is Meta's event name, "Purchase" for an order placed and the
+	// custom "Pagamento" for its first payment.
 	Name string
-	At   time.Time
+	// Source is ActionWebsite or ActionSystem; empty reads as ActionWebsite.
+	Source ActionSource
+	At     time.Time
 	// EventID is the order's id plus the event, for Meta's deduplication.
 	EventID   string
 	SourceURL string

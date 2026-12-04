@@ -22,6 +22,13 @@ var ErrNotPublished = fmt.Errorf("storefront: the store page is not published: %
 type PageView struct {
 	apportal.PageFacts
 	WhatsAppURL string
+	// PrivacyNotice says Encomendo serves the store's /privacidade: a
+	// published page while META_ENABLED is on (ADR 0043, phase 4).
+	PrivacyNotice bool
+	// MeasuresAds says the page shows the measuring notice: a published
+	// page of a store whose Meta connection measures. Never more of the
+	// connection (rule 7).
+	MeasuresAds bool
 }
 
 // PixView is the store's PIX key as the client sees it after an order and

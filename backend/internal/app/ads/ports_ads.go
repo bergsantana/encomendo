@@ -40,6 +40,22 @@ type Ads interface {
 	// SaveDays writes the ad's days, replacing a day already stored: Meta
 	// revises the last days.
 	SaveDays(ctx context.Context, id shared.ID, days []ads.Results, fetchedAt time.Time) error
+	// Orders counts, for each ad of ids, the store's orders that came from
+	// it (order_ad_sources, either way), cancelled ones left out, with the
+	// sum of their totals as they are now, the frete included; only those
+	// placed within w when w is not zero. An ad with none is left out.
+	Orders(ctx context.Context, ids []shared.ID, w Window) (map[shared.ID]OrderTotals, error)
+}
+
+// Window is [From, To): the instants a period's store days span. The zero
+// Window is the ads' whole life.
+type Window struct{ From, To time.Time }
+
+// OrderTotals are "Pedidos" and "Valor dos pedidos" of one ad, counted from
+// Encomendo's own orders, never read from Meta (ADR 0043, phase 4).
+type OrderTotals struct {
+	Count int64
+	Value shared.Money
 }
 
 // TargetFacts is an item or kit as an ad needs it, read from the catalog.

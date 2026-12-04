@@ -54,7 +54,7 @@ type UseCases interface {
 // ForOrders is what app/order calls for "Criar pedido", through a port in
 // adapter/inproc, inside the order's transaction.
 type ForOrders interface {
-	ConvertForOrder(ctx context.Context, in ConvertInput) error
+	ConvertForOrder(ctx context.Context, in ConvertInput) (shared.ID, error)
 }
 
 // ForSystem is what the worker runs in a store's system scope.

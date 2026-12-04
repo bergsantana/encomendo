@@ -3,6 +3,7 @@ package ads
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -17,16 +18,27 @@ func (s *Service) viewOf(ctx context.Context, a *ads.Ad, p Period) (AdView, erro
 		return AdView{}, err
 	}
 	p = p.resolve(today, a.Schedule())
+	window, err := s.window(ctx, p)
+	if err != nil {
+		return AdView{}, err
+	}
 	var (
-		days  []ads.Results
-		spent map[shared.ID]shared.Money
+		days          []ads.Results
+		spent         map[shared.ID]shared.Money
+		life, inRange map[shared.ID]OrderTotals
 	)
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		var err error
 		if days, err = s.d.Ads.Days(ctx, a.ID(), p.From, p.To); err != nil {
 			return err
 		}
-		spent, err = s.d.Ads.SpendOn(ctx, []shared.ID{a.ID()}, today)
+		if spent, err = s.d.Ads.SpendOn(ctx, []shared.ID{a.ID()}, today); err != nil {
+			return err
+		}
+		if life, err = s.d.Ads.Orders(ctx, []shared.ID{a.ID()}, Window{}); err != nil {
+			return err
+		}
+		inRange, err = s.d.Ads.Orders(ctx, []shared.ID{a.ID()}, window)
 		return err
 	})
 	if err != nil {
@@ -44,7 +56,8 @@ func (s *Service) viewOf(ctx context.Context, a *ads.Ad, p Period) (AdView, erro
 	if err != nil {
 		return AdView{}, err
 	}
-	v.Results = ResultsView{From: p.From, To: p.To, Days: orEmpty(days), Totals: sum}
+	v.Orders = ordersOr0(life[a.ID()])
+	v.Results = ResultsView{From: p.From, To: p.To, Days: orEmpty(days), Totals: sum, Orders: ordersOr0(inRange[a.ID()])}
 	v.Photo = s.photoView(ctx, a, targets)
 	v.CreatedBy = s.actor(ctx, a.CreatedBy())
 	return v, nil
@@ -102,4 +115,23 @@ func (s *Service) actor(ctx context.Context, id shared.UserID) Actor {
 		return Actor{ID: id}
 	}
 	return Actor{ID: id, Name: names[id]}
+}
+
+// window is the instants period p's days span in the store's time zone:
+// "Pedidos" of a period count the orders placed on its days (ADR 0043,
+// phase 4).
+func (s *Service) window(ctx context.Context, p Period) (Window, error) {
+	loc, err := s.d.Store.Location(ctx)
+	if err != nil {
+		return Window{}, fmt.Errorf("read the store's time zone: %w", err)
+	}
+	from, err := time.ParseInLocation(time.DateOnly, p.From.String(), loc)
+	if err != nil {
+		return Window{}, fmt.Errorf("start of %s: %w", p.From, err)
+	}
+	to, err := time.ParseInLocation(time.DateOnly, p.To.AddDays(1).String(), loc)
+	if err != nil {
+		return Window{}, fmt.Errorf("start of %s: %w", p.To.AddDays(1), err)
+	}
+	return Window{From: from, To: to}, nil
 }

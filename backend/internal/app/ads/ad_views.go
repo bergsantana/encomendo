@@ -89,17 +89,19 @@ type KeyResult struct {
 // AdSummary is one row of "Anúncios". Staff data: never on the store page
 // (rule 7).
 type AdSummary struct {
-	ID               shared.ID
-	Name             string
-	Kind             ads.Kind
-	Target           TargetView
-	Status           ads.Status
-	Issue            ads.Issue
-	DailyBudget      shared.Money
-	Schedule         ads.Schedule
-	SpendToday       shared.Money
-	SpendTotal       shared.Money
-	KeyResult        KeyResult
+	ID          shared.ID
+	Name        string
+	Kind        ads.Kind
+	Target      TargetView
+	Status      ads.Status
+	Issue       ads.Issue
+	DailyBudget shared.Money
+	Schedule    ads.Schedule
+	SpendToday  shared.Money
+	SpendTotal  shared.Money
+	KeyResult   KeyResult
+	// Orders are the ad's orders over its whole life, always current.
+	Orders           OrderTotals
 	ResultsUpdatedAt time.Time
 	CreatedAt        time.Time
 	Version          int
@@ -111,6 +113,8 @@ type ResultsView struct {
 	From, To shared.CivilDate
 	Days     []ads.Results
 	Totals   ads.Totals
+	// Orders are the ad's orders placed on the period's store days.
+	Orders OrderTotals
 }
 
 // Actor is a staff member by id and name.

@@ -8,7 +8,10 @@
  * state is the API's; the screen only words it. "Desconectar" asks first,
  * because the ads already running stay in Meta and keep spending. Inside the
  * Android shell "Conectar a Meta" is not offered: Facebook blocks its login in
- * an embedded WebView, so the Dono connects from a browser (ADR 0043).
+ * an embedded WebView, so the Dono connects from a browser (ADR 0043). Under
+ * the dataset it says how the store page measures orders (phase 4): it asks
+ * the clients, sends the orders of those who accept, and, while the connection
+ * asks for a new login, keeps them up to 7 days.
  */
 import type { MetaConnection } from '@encomendo/api'
 import { BaseButton, BaseDialog, IconAlertTriangle, IconCircleCheck } from '@encomendo/ui'
@@ -55,6 +58,12 @@ function disconnect(): void {
           aria-hidden="true"
         />
         <span>A Meta pediu para conectar de novo.</span>
+      </p>
+      <p
+        v-if="connection.dataset"
+        class="muted"
+      >
+        Os pedidos esperam até 7 dias pela nova conexão; depois disso, não são enviados.
       </p>
       <div
         v-if="canConnect"
@@ -111,6 +120,12 @@ function disconnect(): void {
           <dd>{{ connection.dataset.name }}</dd>
         </div>
       </dl>
+      <p
+        v-if="connection.dataset"
+        class="muted"
+      >
+        Medição de pedidos: a página da loja pede permissão aos clientes. Os pedidos de quem aceitar são enviados à Meta pelo conjunto de dados {{ connection.dataset.name }}. Nunca o CPF ou CNPJ, o endereço ou os itens.
+      </p>
       <div
         v-if="canConnect"
         class="buttons"

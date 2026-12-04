@@ -22,6 +22,8 @@ declare module 'vue-router' {
     anyStatus?: boolean
     /** plainHeader leaves the cart and the section links out of the store header: the privacy notice has no cart. */
     plainHeader?: boolean
+    /** noNotice keeps the measuring notice from opening by itself here: the privacy notice, tracking, Pedido feito, Entrar and Minhas encomendas (ADR 0043). */
+    noNotice?: boolean
   }
 }
 
@@ -56,13 +58,13 @@ export function createStoreRouter(site: Site, history: RouterHistory = createWeb
       { path: '/monte', name: 'monte', component: MontePage, meta: { cartBar: true } },
       { path: '/pedido', name: 'pedido', component: SummaryView },
       { path: '/finalizar', name: 'finalizar', component: CheckoutView },
-      { path: '/pedido-feito', name: 'pedido-feito', component: ConfirmationView, meta: { anyStatus: true } },
-      { path: '/p/:token', name: 'acompanhar', component: TrackingView, meta: { anyStatus: true } },
+      { path: '/pedido-feito', name: 'pedido-feito', component: ConfirmationView, meta: { anyStatus: true, noNotice: true } },
+      { path: '/p/:token', name: 'acompanhar', component: TrackingView, meta: { anyStatus: true, noNotice: true } },
       // Encomendo's approved notice for the store (ADR 0043): it opens while the page is off the air, with no cart.
-      { path: '/privacidade', name: 'privacidade', component: PrivacyView, meta: { anyStatus: true, plainHeader: true } },
-      { path: '/entrar', name: 'entrar', component: LoginView, meta: { anyStatus: true } },
-      { path: '/minhas-encomendas', name: 'minhas-encomendas', component: OrdersView, meta: { anyStatus: true } },
-      { path: '/minhas-encomendas/:id', name: 'minhas-encomenda', component: OrderView, meta: { anyStatus: true } },
+      { path: '/privacidade', name: 'privacidade', component: PrivacyView, meta: { anyStatus: true, plainHeader: true, noNotice: true } },
+      { path: '/entrar', name: 'entrar', component: LoginView, meta: { anyStatus: true, noNotice: true } },
+      { path: '/minhas-encomendas', name: 'minhas-encomendas', component: OrdersView, meta: { anyStatus: true, noNotice: true } },
+      { path: '/minhas-encomendas/:id', name: 'minhas-encomenda', component: OrderView, meta: { anyStatus: true, noNotice: true } },
       { path: '/:rest(.*)*', redirect: '/' },
     ],
     scrollBehavior: storeScrollBehavior,

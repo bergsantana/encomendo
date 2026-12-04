@@ -77,7 +77,8 @@ type Options struct {
 }
 
 // Client implements the appads ports on Meta's Graph API over HTTP: the
-// Connector (phase 1), and the Publisher, Reporter and Locator (phase 2).
+// Connector (phase 1), the Publisher, Reporter and Locator (phase 2), the
+// LeadReader (phase 3) and the Conversions API (phase 4).
 type Client struct {
 	graph  *url.URL
 	dialog *url.URL
@@ -87,7 +88,10 @@ type Client struct {
 	log    *slog.Logger
 }
 
-var _ appads.Graph = (*Client)(nil)
+var (
+	_ appads.Graph       = (*Client)(nil)
+	_ appads.Conversions = (*Client)(nil)
+)
 
 // New builds a Client. It fails on a URL that is not http(s), or on a
 // missing version, app id, login configuration or redirect URL.

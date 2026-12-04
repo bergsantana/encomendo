@@ -139,6 +139,10 @@ export interface StoreMockOptions {
   photos?: boolean
   /** onRequest adds an item "Preço sob consulta" (ADR 0037) to the catalog. */
   onRequest?: boolean
+  /** privacyNotice makes the page answer `privacyNotice: true`: the foot links to /privacidade (ADR 0043, phase 4). */
+  privacyNotice?: boolean
+  /** measuresAds makes the page answer `measuresAds: true`: it asks the measuring notice and sends `measurement` with "Aceitar". */
+  measuresAds?: boolean
   /** privacy is what `getStorePrivacy` answers (ADR 0043); `failing` makes the call fail until `privacyWorks` is set. */
   privacy?: Record<string, unknown>
 }
@@ -196,6 +200,8 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
         ...(options.theme === undefined ? {} : { theme: options.theme }),
         ...(options.strip === undefined ? {} : { strip: options.strip }),
         ...(options.footer === undefined ? {} : { footer: options.footer }),
+        ...(published && options.privacyNotice === true ? { privacyNotice: true } : {}),
+        ...(published && options.measuresAds === true ? { measuresAds: true } : {}),
         ...(options.cover === true ? { cover: { url: '/api/v1/store/photos/cover' } } : {}),
         ...(published ? { sections: { kits: true, build: true, tracking: true }, info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] } } : {}),
         ...(options.filter === true

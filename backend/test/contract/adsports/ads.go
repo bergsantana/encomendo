@@ -26,6 +26,17 @@ type AdsHarness struct {
 	NewID func() shared.ID
 	// Now is the time the suite stamps ads with, as the database sees it.
 	Now func() time.Time
+	// Order stores an order of s that came from ad (order_ad_sources), as
+	// o says, for Orders.
+	Order func(t *testing.T, s Store, ad shared.ID, o OrderOfAd)
+}
+
+// OrderOfAd is an order the Orders case counts: its total now (the frete
+// included), when it was placed and whether it is cancelled.
+type OrderOfAd struct {
+	TotalCents int64
+	PlacedAt   time.Time
+	Cancelled  bool
 }
 
 type adsCase struct {
@@ -43,6 +54,7 @@ var AdsCases = []adsCase{
 	{"ToPoll picks what the worker reads", adsToPoll},
 	{"days are upserted and read by period and by day", adsDays},
 	{"a store sees its own ads only", adsIsolation},
+	{"Orders counts the ad's orders, cancelled left out, by window", adsOrders},
 	{"the store page, no user and no transaction are refused", adsScopes},
 }
 
@@ -398,5 +410,39 @@ func adsScopes(t *testing.T, h AdsHarness) {
 	}
 	if _, err := h.Ads.ToPoll(appshared.WithScope(context.Background(), s.Staff()), h.Now()); err == nil {
 		t.Error("a read outside a transaction was served")
+	}
+}
+
+func adsOrders(t *testing.T, h AdsHarness) {
+	s, other := h.NewStore(t), h.NewStore(t)
+	ad := h.stored(t, s, h.draft(t, s, ads.KindTraffic))
+	none := h.stored(t, s, h.draft(t, s, ads.KindTraffic))
+	foreign := h.stored(t, other, h.draft(t, other, ads.KindTraffic))
+	now := h.Now()
+	h.Order(t, s, ad.ID(), OrderOfAd{TotalCents: 10_000, PlacedAt: now})
+	h.Order(t, s, ad.ID(), OrderOfAd{TotalCents: 5_000, PlacedAt: now.Add(-40 * 24 * time.Hour)})
+	h.Order(t, s, ad.ID(), OrderOfAd{TotalCents: 7_000, PlacedAt: now, Cancelled: true})
+	h.Order(t, other, foreign.ID(), OrderOfAd{TotalCents: 9_000, PlacedAt: now})
+	var life, recent map[shared.ID]appads.OrderTotals
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		var err error
+		ids := []shared.ID{ad.ID(), none.ID(), foreign.ID()}
+		if life, err = h.Ads.Orders(ctx, ids, appads.Window{}); err != nil {
+			return err
+		}
+		recent, err = h.Ads.Orders(ctx, ids, appads.Window{From: now.Add(-24 * time.Hour), To: now.Add(time.Hour)})
+		return err
+	})
+	if got := life[ad.ID()]; got != (appads.OrderTotals{Count: 2, Value: brl(t, 15_000)}) {
+		t.Errorf("whole life = %+v, want 2 orders of R$ 150,00", got)
+	}
+	if got := recent[ad.ID()]; got != (appads.OrderTotals{Count: 1, Value: brl(t, 10_000)}) {
+		t.Errorf("last day = %+v, want 1 order of R$ 100,00", got)
+	}
+	if _, ok := life[none.ID()]; ok {
+		t.Error("an ad with no orders is listed")
+	}
+	if _, ok := life[foreign.ID()]; ok {
+		t.Error("another store's ad is counted")
 	}
 }

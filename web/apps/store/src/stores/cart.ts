@@ -5,6 +5,7 @@ import {
   placeStoreOrder,
   quoteStoreOrder,
   type StoreAddressInput,
+  type StoreMeasurementInput,
   type StoreOrderRequest,
   type StorePlacedOrder,
   type StoreQuote,
@@ -53,6 +54,8 @@ export interface PlaceInput {
   address?: StoreAddressInput
   /** website is the honeypot: no person fills it. Sent only when something is in it. */
   website?: string
+  /** measurement is the client's "Aceitar" of the measuring notice and the arrival kept with it; left out for "Recusar" and for no answer (ADR 0043). */
+  measurement?: StoreMeasurementInput
 }
 
 interface SavedCart {
@@ -353,6 +356,7 @@ export const useCartStore = defineStore('cart', () => {
       ...(shippingPick.value === null || input.address?.cep !== shippingPick.value.cep ? {} : { shippingOptionId: shippingPick.value.optionId }),
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.website === undefined || input.website === '' ? {} : { website: input.website }),
+      ...(input.measurement === undefined ? {} : { measurement: input.measurement }),
     }
     submitting.value = true
     placeError.value = null

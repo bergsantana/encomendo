@@ -166,6 +166,10 @@ type View struct {
 	Document        customer.Document
 	DocumentWhole   bool
 	DocumentDiffers bool
+	// FromAd and Measurement are the order's Meta ad and measuring consent
+	// (ADR 0043, phase 4), nil when it has none.
+	FromAd      *FromAdView
+	Measurement *MeasurementView
 }
 
 // ContactView is a store page order's typed contact, for staff.

@@ -15,12 +15,14 @@ type fakeLeads struct {
 	got  []apporder.LeadConversion
 	inTx bool
 	err  error
+	// ad is the lead's source ad, answered with a conversion.
+	ad shared.ID
 }
 
-func (f *fakeLeads) ConvertForOrder(ctx context.Context, in apporder.LeadConversion) error {
+func (f *fakeLeads) ConvertForOrder(ctx context.Context, in apporder.LeadConversion) (shared.ID, error) {
 	f.got = append(f.got, in)
 	f.inTx = sharedfake.InTx(ctx)
-	return f.err
+	return f.ad, f.err
 }
 
 // withLeads rebuilds the harness's service with leads as its Leads port.

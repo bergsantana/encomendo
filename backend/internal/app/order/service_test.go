@@ -39,6 +39,8 @@ type harness struct {
 	facts     *fake.Store
 	stock     *fake.StockReserver
 	shipping  *fake.Shipping
+	// measures is the store's measuring (ADR 0043, phase 4).
+	measures *fake.Measurements
 	// banco is a to_order item (R$ 1.000,00, 15 days, cost R$ 400,00) with a
 	// backup supplier; joao is a customer with an address.
 	banco  shared.ItemID
@@ -65,6 +67,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 		workflows: fake.NewWorkflows(testkit.Preset(t, testkit.PresetEncomendaMontagem)),
 		events:    sharedfake.NewEvents(), tx: sharedfake.NewTxManager(), clock: clock, ids: ids,
 		store: shared.TenantID(ids.NewID()), stock: fake.NewStockReserver(), shipping: fake.NewShipping(ids.NewID),
+		measures: fake.NewMeasurements(),
 	}
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
@@ -75,7 +78,7 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	h.deps = apporder.Deps{
-		Stock: h.stock, Shipping: h.shipping, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
+		Stock: h.stock, Shipping: h.shipping, Measurements: h.measures, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
 		Store:    h.facts,
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{},
 		Idempotency: sharedfake.NewIdempotency(clock), Secrets: sharedfake.NewSecrets(),

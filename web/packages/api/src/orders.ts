@@ -226,6 +226,21 @@ export function cancelOrder(client: HttpClient, orderId: string, body: CancelReq
   return client.post<Order>(orderPath(orderId, '/cancel'), body)
 }
 
+/** OrderFromAd is the store's ad an order came from, "Veio do anúncio {nome}" (staff data, ADR 0043). */
+export type OrderFromAd = Schemas['OrderFromAd']
+/** OrderMeasurement is the consent record of an order whose client accepted the measuring (staff data, ADR 0043). */
+export type OrderMeasurement = Schemas['OrderMeasurement']
+
+/**
+ * stopOrderMeasurement calls POST …/measurement/stop ("Parar a medição"; `order:write`):
+ * nothing more of the order goes to Meta and the order leaves the ad's results. What Meta
+ * already received stays with it. Served whether or not Meta is on; an order that is not
+ * measured, or already stopped, answers as it is.
+ */
+export function stopOrderMeasurement(client: HttpClient, orderId: string): Promise<Order> {
+  return client.post<Order>(orderPath(orderId, '/measurement/stop'), {})
+}
+
 /** orderHistory calls GET …/history, newest first. */
 export function orderHistory(client: HttpClient, orderId: string, page: PageRequest = {}): Promise<HistoryPage> {
   return client.get<HistoryPage>(orderPath(orderId, `/history${queryString({ cursor: page.cursor, limit: page.limit })}`))

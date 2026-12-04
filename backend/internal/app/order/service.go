@@ -27,20 +27,26 @@ type Deps struct {
 	Shipping Shipping
 	// Leads is the leads context (ADR 0043). Nil means META_ENABLED is off:
 	// a new order that names an Interessado is refused on "leadId".
-	Leads       Leads
-	Repo        Repository
-	Catalog     Catalog
-	Customers   Customers
-	Workflows   Workflows
-	Store       Store
-	Tracking    TrackingURLs
-	WhatsApp    WhatsApp
-	Idempotency appshared.Idempotency
-	Secrets     appshared.SecretGenerator
-	Tx          appshared.TxManager
-	Events      appshared.EventPublisher
-	Clock       appshared.Clock
-	IDs         appshared.IDGenerator
+	Leads Leads
+	// Measuring answers whether the store measures its Meta ads (ADR 0043,
+	// phase 4). Nil means META_ENABLED is off: a store page order keeps no
+	// measuring. Measurements is always set: "Parar a medição" and the
+	// staff view work whatever the switch says.
+	Measuring    AdMeasuring
+	Measurements Measurements
+	Repo         Repository
+	Catalog      Catalog
+	Customers    Customers
+	Workflows    Workflows
+	Store        Store
+	Tracking     TrackingURLs
+	WhatsApp     WhatsApp
+	Idempotency  appshared.Idempotency
+	Secrets      appshared.SecretGenerator
+	Tx           appshared.TxManager
+	Events       appshared.EventPublisher
+	Clock        appshared.Clock
+	IDs          appshared.IDGenerator
 }
 
 // Service implements UseCases.
@@ -53,7 +59,7 @@ func NewService(d Deps) (*Service, error) {
 		name    string
 		missing bool
 	}{
-		{"Repo", d.Repo == nil}, {"Catalog", d.Catalog == nil}, {"Customers", d.Customers == nil},
+		{"Repo", d.Repo == nil}, {"Measurements", d.Measurements == nil}, {"Catalog", d.Catalog == nil}, {"Customers", d.Customers == nil},
 		{"Workflows", d.Workflows == nil}, {"Store", d.Store == nil}, {"Tracking", d.Tracking == nil},
 		{"WhatsApp", d.WhatsApp == nil}, {"Idempotency", d.Idempotency == nil}, {"Secrets", d.Secrets == nil},
 		{"Tx", d.Tx == nil}, {"Events", d.Events == nil}, {"Clock", d.Clock == nil}, {"IDs", d.IDs == nil},
@@ -117,6 +123,9 @@ func (s *Service) viewWith(ctx context.Context, o *order.Order, c CustomerFacts,
 		return View{}, err
 	}
 	v := toView(o, viewParts{customer: c, staff: staff, move: m}, r)
+	if v.FromAd, v.Measurement, err = s.measurementViews(ctx, o.ID()); err != nil {
+		return View{}, err
+	}
 	// The link has no text: it only opens the chat. The client never builds
 	// a wa.me link (CLAUDE.md, rule 8).
 	link, err := s.d.WhatsApp.Link(c.Phone, "")
@@ -253,6 +262,9 @@ func (s *Service) save(ctx context.Context, o *order.Order, w writeCtx, events [
 	}
 	if err := s.d.Repo.Update(ctx, o); err != nil {
 		return fmt.Errorf("save order %s: %w", o.ID(), err)
+	}
+	if err := s.measurePayment(ctx, o, events, w.now); err != nil {
+		return err
 	}
 	return s.publish(ctx, events)
 }

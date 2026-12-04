@@ -87,3 +87,24 @@ func TestFakeRepository_HandedOverStopsAtTheCap(t *testing.T) {
 		t.Errorf("the cap kept the wrong orders: first at %v, last at %v", got[0].HandedOverAt, got[len(got)-1].HandedOverAt)
 	}
 }
+
+func TestFakeMeasurements_Contract(t *testing.T) {
+	t.Parallel()
+	RunMeasurements(t, func(*testing.T) MeasurementsHarness {
+		clock := sharedfake.NewClock(time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC))
+		ids := sharedfake.NewIDs(clock)
+		m := fake.NewMeasurements()
+		return MeasurementsHarness{
+			Measurements: m, Tx: sharedfake.NewTxManager(), NewID: ids.NewID, Now: clock.Now,
+			NewStore: func(*testing.T) MeasureStore {
+				return MeasureStore{Tenant: shared.TenantID(ids.NewID()), User: shared.UserID(ids.NewID())}
+			},
+			NewOrder: func(*testing.T, MeasureStore) shared.OrderID { return shared.OrderID(ids.NewID()) },
+			NewAd: func(_ *testing.T, _ MeasureStore, name string) shared.ID {
+				id := ids.NewID()
+				m.NameAd(id, name)
+				return id
+			},
+		}
+	})
+}

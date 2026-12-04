@@ -23,6 +23,7 @@ import TrackingCodeDialog from '../../../components/TrackingCodeDialog.vue'
 import { usePermission } from '../../../composables/usePermission'
 import { formatMoney, storeDay } from '../../../format'
 import { isWhatsappUrl } from '../../../openLink'
+import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import AdvanceButtons from '../components/AdvanceButtons.vue'
 import CancelChargeDialog from '../components/CancelChargeDialog.vue'
 import ChargeDialog from '../components/ChargeDialog.vue'
@@ -44,6 +45,7 @@ import ReleaseDialog from '../components/ReleaseDialog.vue'
 import ShipmentConfirmDialog from '../components/ShipmentConfirmDialog.vue'
 import ShipmentsPanel from '../components/ShipmentsPanel.vue'
 import StockDefectDialog from '../components/StockDefectDialog.vue'
+import StopMeasurementDialog from '../components/StopMeasurementDialog.vue'
 import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
 import UnlinkDialog from '../components/UnlinkDialog.vue'
@@ -89,6 +91,8 @@ const canWrite = usePermission('order:write')
 const canBuyLabel = usePermission('shipping:buy')
 const canManage = usePermission('order:manage')
 const canOverride = usePermission('order:override')
+const canReadAds = usePermission('ads:read')
+const { adsEnabled } = storeToRefs(useStoreFeaturesStore())
 const canBuy = usePermission('purchase:write')
 const canReceive = usePermission('receiving:write')
 const route = useRoute()
@@ -124,7 +128,7 @@ watch(
 // A conflict leaves the dialog's stale form behind: close it, so "Recarregar" above is the way out.
 watch(conflict, (stale) => stale && close())
 
-type Dialog = 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink' | 'charge' | 'cancel-charge' | 'refund' | 'label' | 'code' | 'cancel-label' | 'remove-code'
+type Dialog = 'stop-measurement' | 'payment' | 'void' | 'release' | 'date' | 'cancel' | 'handover' | 'defect' | 'unlink' | 'charge' | 'cancel-charge' | 'refund' | 'label' | 'code' | 'cancel-label' | 'remove-code'
 const dialog = ref<Dialog | null>(null)
 const target = ref<string | null>(null)
 
@@ -345,8 +349,11 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :order="order"
         :time-zone="timeZone"
         :can-unlink="canManage"
+        :can-stop-measurement="canWrite"
+        :ad-linked="adsEnabled && canReadAds"
         :busy="busy"
         @unlink="show('unlink')"
+        @stop-measurement="show('stop-measurement')"
       />
 
       <div
@@ -548,6 +555,13 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         :error="dialogError"
         :busy="busy"
         @submit="(note) => done(store.recordDefect(defectItem?.id ?? '', note))"
+        @close="close"
+      />
+      <StopMeasurementDialog
+        v-if="dialog === 'stop-measurement'"
+        :error="dialogError"
+        :busy="busy"
+        @confirm="done(store.stopMeasurement())"
         @close="close"
       />
       <UnlinkDialog

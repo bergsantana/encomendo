@@ -41,7 +41,7 @@ test.describe('Anúncios with the API mocked', () => {
     await expect(ads.getByText('Meta conectada.', { exact: true })).toBeVisible()
     await expect(ads.getByText('Alta RPM Acessórios')).toBeVisible()
     await expect(ads.getByText('Conta Alta RPM')).toBeVisible()
-    await expect(ads.getByText('Dataset Alta RPM')).toBeVisible()
+    await expect(ads.getByText('Dataset Alta RPM', { exact: true })).toBeVisible()
     expect(mock.choices).toEqual([{ pageId: '1001', adAccountId: 'act_55', datasetId: '9001' }])
   })
 

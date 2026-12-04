@@ -238,3 +238,64 @@ func TestStorePage_PresentationIsClientSafe(t *testing.T) {
 		}
 	}
 }
+
+// adRefused are the words of the Meta measuring no store page, tracking or
+// client area answer may carry (rule 7; ADR 0043, phase 4): the order's ad,
+// its consent record, the click id, the arrival and the client's browser.
+// StorePage.measuresAds is the one boolean the page needs.
+var adRefused = []string{"fromad", "measurement", "fbc", "fbclid", "utm", "useragent", "clientip", "dataset", "adid"}
+
+func TestStoreDTOs_NoAdFields(t *testing.T) {
+	t.Parallel()
+	for _, root := range clientResponseTypes {
+		walkType(reflect.TypeOf(root), map[reflect.Type]bool{}, func(owner reflect.Type, f reflect.StructField) {
+			name := strings.ToLower(strings.Split(f.Tag.Get("json"), ",")[0])
+			for _, word := range adRefused {
+				if strings.Contains(strings.ToLower(f.Name), word) || strings.Contains(name, word) {
+					t.Errorf("%T reaches %s.%s (json %q), which names %q", root, owner.Name(), f.Name, name, word)
+				}
+			}
+		})
+	}
+}
+
+// The contract's client shapes have no ad property either, at any depth.
+func TestStoreResponses_NoAdPropertiesInTheContract(t *testing.T) {
+	t.Parallel()
+	doc, err := openapi3.NewLoader().LoadFromFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ClientOrder", "ClientOrderSummary", "StoreTracking", "StorePlacedOrder", "StorePage"} {
+		ref, ok := doc.Components.Schemas[name]
+		if !ok {
+			t.Fatalf("no schema %s", name)
+		}
+		walkSchema(ref.Value, map[*openapi3.Schema]bool{}, func(prop string) {
+			for _, word := range adRefused {
+				if strings.Contains(strings.ToLower(prop), word) {
+					t.Errorf("%s has the property %q", name, prop)
+				}
+			}
+		})
+	}
+}
+
+func walkSchema(s *openapi3.Schema, seen map[*openapi3.Schema]bool, visit func(string)) {
+	if s == nil || seen[s] {
+		return
+	}
+	seen[s] = true
+	for name, p := range s.Properties {
+		visit(name)
+		walkSchema(p.Value, seen, visit)
+	}
+	if s.Items != nil {
+		walkSchema(s.Items.Value, seen, visit)
+	}
+	for _, group := range [][]*openapi3.SchemaRef{s.OneOf, s.AnyOf, s.AllOf} {
+		for _, r := range group {
+			walkSchema(r.Value, seen, visit)
+		}
+	}
+}

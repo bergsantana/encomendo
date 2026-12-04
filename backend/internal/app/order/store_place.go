@@ -31,6 +31,9 @@ type StorePlaceInput struct {
 	Contact     ContactInput
 	Expected    ExpectedQuote
 	Idempotency appshared.IdempotencyKey
+	// Measurement is set only with "Aceitar" on the measuring notice (ADR
+	// 0043, phase 4); it is ignored while the store does not measure.
+	Measurement *MeasurementInput
 }
 
 // ContactInput is what the client typed in "Seus dados".
@@ -264,6 +267,9 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 		return StorePlacedView{}, fmt.Errorf("remember idempotency key: %w", err)
 	}
 	if err := s.publish(ctx, placedEvents(o)); err != nil {
+		return StorePlacedView{}, err
+	}
+	if err := s.measurePlaced(ctx, in.Measurement, placedOrder{order: o, w: w, phone: p.phone}); err != nil {
 		return StorePlacedView{}, err
 	}
 	if !p.caller.Client.IsZero() {

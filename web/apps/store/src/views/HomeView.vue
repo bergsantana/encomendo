@@ -7,7 +7,7 @@
  * here is an internal setting: the page only holds what the API sends a client.
  */
 import { ItemDetail, OptionsSheet, StoreHome, type HomeCart, type HomeLinks, type HomeTarget } from '@encomendo/storefront'
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { useItemPicker } from '../features/monte-o-seu/useItemPicker'
@@ -40,6 +40,26 @@ const fits = computed(() => ({ selected: page.fitsValue, answered: page.fitsAnsw
 const catalogState = computed(() => ({ loading: page.catalogLoading, error: page.error }))
 const homeCart = computed<HomeCart>(() => ({ quantities: quantities.value, readyNow: readyNow.value, quote: cart.quote, quoting: cart.quoting, count: cart.count }))
 
+/**
+ * continueToItem finishes the way of an item's ad (`/monte?item={id}`, ADR 0043): a store that asked "{Serve em}" first sent the
+ * visitor here with `?item=` kept, and once the question is answered (or "Ver tudo") Monte o seu opens with the item when the
+ * catalog, narrowed by the answer, holds it, and without it when it does not.
+ */
+function continueToItem(): void {
+  const item = route.query.item
+  if (typeof item !== 'string' || page.needsFits || !page.sections.build) return
+  const serves = page.catalog?.items.some((found) => found.id === item) === true
+  void router.replace(serves ? { name: 'monte', query: { item } } : { name: 'monte' })
+}
+
+async function selectFits(valueId: string | null): Promise<void> {
+  await page.chooseFits(valueId)
+  continueToItem()
+}
+
+// The answer may be remembered from earlier in the visit: then the ad's link goes straight on.
+onMounted(continueToItem)
+
 function openKit(kitId: string): void {
   void router.push({ name: 'kit', params: { id: kitId } })
 }
@@ -66,7 +86,7 @@ function openTracking(token: string): void {
       :cart="homeCart"
       :links="links"
       :tracking-host="trackingHost"
-      @select-fits="page.chooseFits"
+      @select-fits="selectFits"
       @open-kit="openKit"
       @add="add"
       @change="change"

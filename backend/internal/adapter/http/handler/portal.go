@@ -56,6 +56,10 @@ type PortalDeps struct {
 	// is approved ("Com a conta do Asaas aprovada, a página da loja mostra o
 	// Pix do Asaas e não esta chave").
 	Online OnlineStatus
+	// PrivacyNotice is META_ENABLED: the preview then shows the
+	// "Privacidade" link at the foot, published or not, but never the
+	// measuring notice (ADR 0043, phase 4).
+	PrivacyNotice bool
 }
 
 // Portal serves the page builder, /api/v1/admin/portal, and the niche
@@ -71,6 +75,7 @@ type Portal struct {
 	origins dto.StoreOrigins
 	log     *slog.Logger
 	online  OnlineStatus
+	privacy bool
 }
 
 // NewPortal returns the portal handlers, or an error when a dependency is
@@ -81,6 +86,7 @@ func NewPortal(d PortalDeps) (*Portal, error) {
 	}
 	return &Portal{
 		uc: d.UseCases, pages: d.Pages, catalog: d.Catalog, links: d.Links, limiter: d.Limiter, origins: d.Origins, log: d.Log, online: d.Online,
+		privacy: d.PrivacyNotice,
 	}, nil
 }
 
@@ -276,7 +282,9 @@ func (p *Portal) Preview(w http.ResponseWriter, r *http.Request) {
 			u, _ := p.links.Link(facts.WhatsAppPhone, text)
 			return u
 		})
-		page := storefront.PageView{PageFacts: facts}
+		// The foot's "Privacidade" link shows as on the store page; the
+		// measuring notice never does, so MeasuresAds stays unset.
+		page := storefront.PageView{PageFacts: facts, PrivacyNotice: p.privacy}
 		if facts.WhatsAppPhone != "" {
 			// A malformed stored number leaves the button out.
 			page.WhatsAppURL, _ = p.links.Link(facts.WhatsAppPhone, storefront.StoreText)

@@ -34,6 +34,14 @@ type Deps struct {
 	Reporter  Reporter
 	Locator   Locator
 	Leads     LeadReader
+	// Conversions sends the measured orders' events (ADR 0043, phase 4);
+	// nil with META_ENABLED off, like the other Meta ports. Queue is the
+	// store's queued events, needed only where they are sent (cmd/worker).
+	Conversions Conversions
+	Queue       ConversionQueue
+	// TestEventCode is META_TEST_EVENT_CODE, sent with every event in
+	// development only, so they show in Meta's test tool.
+	TestEventCode string
 
 	Vault       Vault
 	Connections Connections

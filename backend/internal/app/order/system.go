@@ -25,15 +25,18 @@ var systemGrants = []identity.Permission{identity.PermOrderRead, identity.PermOr
 // SystemDeps are the System's ports. Every one is required but Stock,
 // which is nil while Estoque is not wired, as in Deps.
 type SystemDeps struct {
-	Repo      Repository
-	Catalog   Catalog // Sourcing only: a store page order's first save
-	Stock     StockReserver
-	Workflows Workflows
-	Store     Store
-	Tx        appshared.TxManager
-	Events    appshared.EventPublisher
-	Clock     appshared.Clock
-	IDs       appshared.IDGenerator
+	Repo Repository
+	// Measurements queues "Pagamento" for an online payment of a measured
+	// order (ADR 0043, phase 4).
+	Measurements Measurements
+	Catalog      Catalog // Sourcing only: a store page order's first save
+	Stock        StockReserver
+	Workflows    Workflows
+	Store        Store
+	Tx           appshared.TxManager
+	Events       appshared.EventPublisher
+	Clock        appshared.Clock
+	IDs          appshared.IDGenerator
 }
 
 // System is the order writes the worker makes as the system, for one
@@ -63,7 +66,7 @@ func NewSystem(d SystemDeps) (*System, error) {
 		name    string
 		missing bool
 	}{
-		{"Repo", d.Repo == nil}, {"Catalog", d.Catalog == nil}, {"Workflows", d.Workflows == nil},
+		{"Repo", d.Repo == nil}, {"Measurements", d.Measurements == nil}, {"Catalog", d.Catalog == nil}, {"Workflows", d.Workflows == nil},
 		{"Store", d.Store == nil}, {"Tx", d.Tx == nil}, {"Events", d.Events == nil},
 		{"Clock", d.Clock == nil}, {"IDs", d.IDs == nil},
 	} {
@@ -74,7 +77,7 @@ func NewSystem(d SystemDeps) (*System, error) {
 	// The System runs a subset of the Service's write path; the ports it
 	// never reaches (customers, links, messages, keys) stay nil.
 	return &System{s: &Service{d: Deps{
-		Stock: d.Stock, Repo: d.Repo, Catalog: d.Catalog, Workflows: d.Workflows, Store: d.Store,
+		Stock: d.Stock, Repo: d.Repo, Measurements: d.Measurements, Catalog: d.Catalog, Workflows: d.Workflows, Store: d.Store,
 		Tx: d.Tx, Events: d.Events, Clock: d.Clock, IDs: d.IDs,
 	}}}, nil
 }

@@ -151,6 +151,10 @@ type StorePage struct {
 	Strip          *StorePageStrip  `json:"strip,omitempty"`
 	CatalogDisplay *CatalogDisplay  `json:"catalogDisplay,omitempty"`
 	Footer         *StorePageFooter `json:"footer,omitempty"`
+	// PrivacyNotice and MeasuresAds are present, and true, only when set
+	// (ADR 0043, phase 4): never anything of the Meta connection.
+	PrivacyNotice bool `json:"privacyNotice,omitempty"`
+	MeasuresAds   bool `json:"measuresAds,omitempty"`
 }
 
 // NewStorePage maps the page's view. An unpublished page has no sections,
@@ -183,6 +187,7 @@ func NewStorePage(v storefront.PageView) StorePage {
 	}
 	out.Header, out.Strip = newPageHeader(v.Header), newPageStrip(v.Strip)
 	out.Footer = newPageFooter(v.Footer, newPagePhoto(v.FooterImage), v.WhatsAppURL)
+	out.PrivacyNotice, out.MeasuresAds = v.PrivacyNotice, v.MeasuresAds
 	return out
 }
 

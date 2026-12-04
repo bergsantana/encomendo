@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 
 import { clientSession } from '../../api'
 import { useCartStore } from '../../stores/cart'
+import { usePageStore } from '../../stores/page'
 import { useShippingStore } from '../../stores/shipping'
+import { useMeasurementStore } from '../medicao/store'
 import { checkoutErrors, type Draft, emptyDraft, toPlaceInput } from './checkoutForm'
 
 /**
@@ -22,6 +24,8 @@ export const useCheckoutStore = defineStore('checkout', () => {
 
   const cart = useCartStore()
   const shipping = useShippingStore()
+  const page = usePageStore()
+  const measurement = useMeasurementStore()
 
   /** errors are the messages next to the fields: the checks first, then what the API said. */
   const errors = computed(() => ({ ...cart.fieldErrors, ...localErrors.value }))
@@ -56,7 +60,9 @@ export const useCheckoutStore = defineStore('checkout', () => {
       return false
     }
     const email = accountEmail.value === '' ? draft.value.email.trim() : accountEmail.value
-    const placed = await cart.place(toPlaceInput(draft.value, cart.handover, email, website.value))
+    // Only a client who said "Aceitar" on a store that measures sends anything about the measuring; "Recusar" and no answer send nothing.
+    const measured = page.page?.measuresAds === true ? measurement.forOrder() : undefined
+    const placed = await cart.place({ ...toPlaceInput(draft.value, cart.handover, email, website.value), ...(measured === undefined ? {} : { measurement: measured }) })
     if (placed) draft.value = emptyDraft()
     return placed
   }

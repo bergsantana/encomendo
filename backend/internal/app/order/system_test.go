@@ -21,7 +21,7 @@ import (
 func (h *harness) orderSystem(t *testing.T) *apporder.System {
 	t.Helper()
 	y, err := apporder.NewSystem(apporder.SystemDeps{
-		Repo: h.repo, Catalog: h.catalog, Stock: h.stock, Workflows: h.workflows, Store: h.facts,
+		Repo: h.repo, Measurements: h.measures, Catalog: h.catalog, Stock: h.stock, Workflows: h.workflows, Store: h.facts,
 		Tx: h.tx, Events: h.events, Clock: h.clock, IDs: h.ids,
 	})
 	if err != nil {

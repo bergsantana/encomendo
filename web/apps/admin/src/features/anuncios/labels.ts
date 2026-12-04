@@ -1,6 +1,6 @@
 import type { AdIssue, AdKind, AdSchedule, AdStatus, AdSummary, AdTarget } from '@encomendo/api'
 
-import { formatCivilDate } from '../../format'
+import { formatCivilDate, formatMoney } from '../../format'
 
 /** statusWord is the word of each ad status, the six of "Anúncios" (ADR 0043). */
 export const statusWord: Record<AdStatus, string> = {
@@ -81,4 +81,15 @@ const resultWords = {
 export function keyResultWord(result: AdSummary['keyResult']): string {
   const [one, many] = resultWords[result.metric]
   return `${formatCount(result.count)} ${result.count === 1 ? one : many}`
+}
+
+/** ordersCount is "1 pedido" or "12 pedidos": the orders of an ad, counted from the store's own orders (ADR 0043, phase 4). */
+export function ordersCount(count: number): string {
+  return `${formatCount(count)} ${count === 1 ? 'pedido' : 'pedidos'}`
+}
+
+/** ordersWord is the list's "{n} pedidos · R$ {valor}", or "Nenhum pedido ainda" when there is none. */
+export function ordersWord(count: number, value: AdSummary['ordersValue']): string {
+  if (count === 0) return 'Nenhum pedido ainda'
+  return `${ordersCount(count)} · ${formatMoney(value.cents, value.currency)}`
 }

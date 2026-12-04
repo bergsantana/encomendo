@@ -37,6 +37,9 @@ var storeAllowList = map[string]string{
 	"order_counters": "riu", "idempotency_keys": "rid",
 	// 0030: the store page quotes the frete from the Tabela de frete.
 	"shipping_rules": "r",
+	// 0038: the measuring of the order the store page is placing, through
+	// store_place only (TestMeasurementPolicies).
+	"order_ad_sources": "i", "ad_conversions": "i",
 }
 
 // globalReadTables have no RLS: every scope reads them and none writes them
@@ -352,9 +355,9 @@ func TestStoreFnRole(t *testing.T) {
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
 		"client_order_shipments v security_barrier=true",
 		"client_orders v security_barrier=true", "client_unlink_own_orders true", "order_amount_open false",
-		"staff_unlink_client true", "store_account_is true", "store_add_charge_attempt true", "store_attempt_is true",
+		"staff_unlink_client true", "store_account_is true", "store_ad_exists true", "store_add_charge_attempt true", "store_attempt_is true",
 		"store_claim_order true",
-		"store_customer true", "store_customer_document true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
+		"store_customer true", "store_customer_document true", "store_first_deposit_status true", "store_measures_ads true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true", "store_order_document true",
 		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
 		"store_privacy true", "store_shipping_choice_ok true", "store_shipping_source true",
@@ -394,10 +397,12 @@ func TestSplitPolicies(t *testing.T) {
 		  AND (tablename IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts', 'shipping_rules')
 		    OR roles = '{encomendo_store_fn}')`)
 	want := []string{
+		"ads.store_fn_read SELECT encomendo_store_fn",
 		"charge_attempts.store_fn_insert INSERT encomendo_store_fn", "charge_attempts.store_fn_read SELECT encomendo_store_fn",
 		"charges.store_fn_insert INSERT encomendo_store_fn", "charges.store_fn_read SELECT encomendo_store_fn",
 		"customers.store_fn_fill_document UPDATE encomendo_store_fn", "customers.store_fn_insert INSERT encomendo_store_fn", "customers.store_fn_read SELECT encomendo_store_fn",
 		"items.store_fn_read SELECT encomendo_store_fn",
+		"meta_connections.store_fn_read SELECT encomendo_store_fn",
 		"order_item_progress.store_fn_read SELECT encomendo_store_fn",
 		"order_items.staff_delete DELETE public", "order_items.staff_update UPDATE public",
 		"order_items.store_fn_read SELECT encomendo_store_fn", "order_items.system_update UPDATE public",

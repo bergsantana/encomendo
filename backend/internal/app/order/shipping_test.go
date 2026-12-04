@@ -177,7 +177,7 @@ func TestShippingQuote_RefusalsAndNoSource(t *testing.T) {
 	}
 	// The shipping context not wired: no option, never an error.
 	svc, err := apporder.NewService(apporder.Deps{
-		Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows, Store: h.facts,
+		Repo: h.repo, Measurements: fake.NewMeasurements(), Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows, Store: h.facts,
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(h.clock), Secrets: sharedfake.NewSecrets(),
 		Tx: h.tx, Events: h.events, Clock: h.clock, IDs: h.ids,
 	})

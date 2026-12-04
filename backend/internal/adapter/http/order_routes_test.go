@@ -46,6 +46,7 @@ var orderAdminPaths = []struct{ method, path string }{
 	{"PUT", "/api/v1/admin/orders/" + sampleID + "/delivery-date"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/tracking-link"},
 	{"POST", "/api/v1/admin/orders/" + sampleID + "/cancel"},
+	{"POST", "/api/v1/admin/orders/" + sampleID + "/measurement/stop"},
 	{"GET", "/api/v1/admin/orders/" + sampleID + "/history"},
 	{"GET", "/api/v1/admin/today"},
 	{"GET", "/api/v1/admin/finance/summary?from=2026-12-01&to=2026-12-31"},
@@ -72,7 +73,7 @@ func newOrderBody(method, path string) string {
 		return `{"tracking":{"carrier":"correios","trackingCode":"AA123456789BR"},"version":1}`
 	case strings.HasSuffix(path, "/shipments/label"):
 		return `{}`
-	case strings.HasSuffix(path, "/whatsapp"):
+	case strings.HasSuffix(path, "/whatsapp"), strings.HasSuffix(path, "/measurement/stop"):
 		return `{}`
 	case strings.HasSuffix(path, "/orders") && method == "POST":
 		return fmt.Sprintf(`{"customerId":%q,"lines":%s,"terms":%s}`, sampleID, lines, terms)
@@ -174,6 +175,10 @@ func (u orderReached) SendChargeLink(context.Context, shared.OrderID, apporder.C
 
 func (u orderReached) UnlinkClient(context.Context, apporder.VersionInput) (apporder.UnlinkedView, error) {
 	return apporder.UnlinkedView{}, u.hit()
+}
+
+func (u orderReached) StopMeasurement(context.Context, shared.OrderID) (apporder.View, error) {
+	return apporder.View{}, u.hit()
 }
 
 func (u orderReached) Cancel(context.Context, apporder.CancelInput) (apporder.View, error) {

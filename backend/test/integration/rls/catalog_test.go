@@ -74,6 +74,7 @@ var extraPolicies = []string{"memberships.own_memberships", "tenants.member_stor
 const notM7Store = ` AND permissive = 'PERMISSIVE' AND roles <> '{encomendo_store_fn}'
 	AND roles <> '{encomendo_webhook_fn}' AND roles <> '{encomendo_online_fn}' AND roles <> '{encomendo_meta_fn}'
 	AND policyname <> 'everyone'
+	AND NOT (policyname = 'store_place' AND tablename IN ('order_ad_sources', 'ad_conversions'))
 	AND tablename NOT IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts', 'shipping_rules')`
 
 // TestPolicies_OnlyTheListedExtrasWidenReads: tenant_isolation checks writes

@@ -2,7 +2,8 @@
 /**
  * AdsTable is the list of Anúncios: the name (a link to the ad, whole row
  * clickable), what it shows and its kind, the status, "R$ {valor} por dia", the
- * dates, "Gasto hoje", "Gasto total" and the kind's main result. An active ad
+ * dates, "Gasto hoje", "Gasto total", the kind's main result and "{n} pedidos ·
+ * R$ {valor}" (counted from the store's own orders). An active ad
  * before its start says "Começa em {data}". On the phone each ad is a compact
  * card (enc-cards--rows): name and status, then what it shows, then budget and
  * dates, then the two spends and the result. Values are the API's; nothing is
@@ -12,7 +13,7 @@ import type { AdSummary } from '@encomendo/api'
 import { RouterLink } from 'vue-router'
 
 import { formatCivilDate, formatMoney } from '../../../format'
-import { datesWord, keyResultWord, kindWord, targetWord } from '../labels'
+import { datesWord, keyResultWord, kindWord, ordersWord, targetWord } from '../labels'
 import AdStatusBadge from './AdStatusBadge.vue'
 
 defineProps<{
@@ -64,6 +65,12 @@ defineProps<{
           class="number"
         >
           Resultado
+        </th>
+        <th
+          scope="col"
+          class="number"
+        >
+          Pedidos
         </th>
       </tr>
     </thead>
@@ -128,6 +135,12 @@ defineProps<{
           data-label="Resultado"
         >
           {{ keyResultWord(ad.keyResult) }}
+        </td>
+        <td
+          class="number enc-number enc-cards__meta"
+          data-label="Pedidos"
+        >
+          {{ ordersWord(ad.orders, ad.ordersValue) }}
         </td>
       </tr>
     </tbody>
