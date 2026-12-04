@@ -524,6 +524,9 @@ describe('Frete in Finalizar', () => {
     await button(wrapper, 'Fazer pedido').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Esta opção de frete não está mais disponível. Escolha outra.'))
+    // The page quotes again after the refusal: wait for the new options, not
+    // only the notice, or a slow run still shows "Calculando o frete…".
+    await waitFor(() => expect(wrapper.find('input[type="radio"][value="me-1"]').exists()).toBe(true))
     expect(wrapper.get('input[type="radio"][value="me-1"]').element).toHaveProperty('checked', false)
   })
 
