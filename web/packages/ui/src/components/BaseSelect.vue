@@ -8,10 +8,11 @@
 import { IconAlertCircle } from '@tabler/icons-vue'
 import { computed, useId } from 'vue'
 
-/** SelectOption is one choice: the value the app keeps and the pt-BR label shown. */
+/** SelectOption is one choice: the value the app keeps and the pt-BR label shown. A `disabled` one is listed but cannot be chosen. */
 export interface SelectOption {
   value: string
   label: string
+  disabled?: boolean
 }
 
 defineOptions({ inheritAttrs: false })
@@ -57,6 +58,7 @@ const invalid = computed(() => props.error !== null && props.error !== '')
         v-for="option in options"
         :key="option.value"
         :value="option.value"
+        :disabled="option.disabled"
       >
         {{ option.label }}
       </option>

@@ -31,13 +31,13 @@ func TestCatalogue_NamesAreUniqueAndKnown(t *testing.T) {
 		}
 	}
 	// The tables audited before milestone 8, those 0023 adds (ADR 0034), those
-	// 0029 adds (ADR 0039) and those 0030 adds (ADR 0038).
+	// 0029 adds (ADR 0039), those 0030 adds (ADR 0038) and 0034's (ADR 0043).
 	// The migration test of step 8.5 compares this list with the triggers.
 	for _, name := range strings.Fields(`memberships invitations tenant_settings categories attributes items item_costs
 		kits suppliers supplier_items customers customer_addresses orders order_lines order_items payments
 		supplier_orders purchase_lines purchase_line_costs stock_items stock_movements production_jobs
 		production_stages storefronts payment_accounts charges shipping_settings shipping_connections shipping_rules
-		shipments`) {
+		shipments meta_connections`) {
 		if !seen[name] {
 			t.Errorf("%s has an audit trigger but no catalogue entry", name)
 		}

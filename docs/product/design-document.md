@@ -1231,6 +1231,28 @@ These texts change what Milestone 11 said: a posted label no longer hands the or
 - **Store page, Acompanhar pedido and Minhas encomendas:** Enviado is a step of the order's steps, with its client label ("Enviado"), and the Envio block of Milestone 11. The client answer carries no phase, so the store page draws no truck badge.
 - **Estoque:** the units reserved for the order leave the stock when it enters Enviado (or Entregue, for an order that skips Enviado).
 
+## Anúncios na Meta (ADR 0043)
+
+### Configurações › Anúncios (phase 1)
+
+- Visible to every role with `ads:read`; only the Dono connects, picks and disconnects. Hidden when Meta is off on the server.
+- **Not connected:** "Conecte a conta da Meta da loja para criar anúncios no Facebook e no Instagram." and "Conectar a Meta", which opens Meta's login in the same tab.
+- **Back from Meta:**
+  - "Meta conectada. Agora escolha a página, a conta de anúncios e o conjunto de dados.";
+  - "A conexão com a Meta foi cancelada.";
+  - "O tempo para conectar acabou. Tente de novo.";
+  - "Só o dono da loja pode conectar a Meta.";
+  - "Não foi possível conectar a Meta. Tente de novo."
+- **Choosing:**
+  - "Página do Facebook", "Conta de anúncios" (an account not in reais shows "(não está em reais)" and cannot be chosen: "A conta de anúncios precisa estar em reais (BRL).") and "Conjunto de dados";
+  - "Salvar".
+- **Connected:** the Page, the ad account and the dataset, with "Trocar" and "Desconectar".
+  - "Desconectar a Meta? Os anúncios que já estão no ar continuam na Meta até você pausá-los lá." with "Desconectar" and "Voltar".
+- **In the Android app:** "Para conectar a Meta, abra o Encomendo no navegador." in place of "Conectar a Meta" (Facebook blocks its login inside apps); the rest of the section works there.
+- **Meta asked for a new login:** "A Meta pediu para conectar de novo." with "Conectar a Meta".
+- **Errors:** "Não foi possível falar com a Meta agora. Tente de novo em instantes." and "Conecte a Meta em Configurações › Anúncios."
+- The other roles see the state and the names, with no buttons.
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

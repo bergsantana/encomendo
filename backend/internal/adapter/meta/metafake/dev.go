@@ -1,0 +1,69 @@
+package metafake
+
+import (
+	"html/template"
+	"net/http"
+	"strings"
+)
+
+func (s *Server) devRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /dev", s.devPage)
+	mux.HandleFunc("POST /dev/revoke", s.devRevoke)
+	mux.HandleFunc("POST /dev/break", s.devBreak)
+	mux.HandleFunc("POST /dev/busy", s.devBusy)
+}
+
+var devPage = template.Must(template.New("dev").Parse(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Fake Meta</title>
+<style>body{font-family:sans-serif;max-width:48rem;margin:2rem auto}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem}form{display:inline}</style>
+</head><body>
+<h1>Fake Meta — desenvolvimento</h1>
+<p>Não é a Meta. Cada login aprovado cria uma empresa com uma página, uma conta de anúncios em reais (com um conjunto de dados) e uma em dólares.</p>
+<p>Meta fora do ar: <strong>{{if .Broken}}sim{{else}}não{{end}}</strong>
+<form method="post" action="/dev/break"><input type="hidden" name="on" value="{{if .Broken}}0{{else}}1{{end}}"><button>{{if .Broken}}Voltar ao ar{{else}}Derrubar{{end}}</button></form>
+· Limite de chamadas: <strong>{{if .Busy}}sim{{else}}não{{end}}</strong>
+<form method="post" action="/dev/busy"><input type="hidden" name="on" value="{{if .Busy}}0{{else}}1{{end}}"><button>{{if .Busy}}Liberar{{else}}Atingir o limite{{end}}</button></form></p>
+<form method="post" action="/dev/revoke"><button>Revogar todos os tokens</button></form>
+<h2>Empresas</h2>
+<table><tr><th>Empresa</th><th>Página</th><th>Inscrita em</th><th>Contas de anúncios</th></tr>
+{{range .Businesses}}<tr><td>{{.ID}}</td><td>{{.Page}}</td><td>{{.Fields}}</td><td>{{.Accounts}}</td></tr>{{end}}
+</table>
+</body></html>`))
+
+type devBusiness struct{ ID, Page, Fields, Accounts string }
+
+func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	data := struct {
+		Broken, Busy bool
+		Businesses   []devBusiness
+	}{Broken: s.broken, Busy: s.busy}
+	for _, b := range s.businesses {
+		var accounts []string
+		for _, a := range b.adAccounts {
+			accounts = append(accounts, a.ID+" ("+a.Currency+")")
+		}
+		data.Businesses = append(data.Businesses, devBusiness{
+			ID: b.id, Page: b.pages[0].ID + " " + b.pages[0].Name,
+			Fields: strings.Join(s.subscribed[b.pages[0].ID], ", "), Accounts: strings.Join(accounts, ", "),
+		})
+	}
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = devPage.Execute(w, data) // the browser left; nothing to do
+}
+
+func (s *Server) devRevoke(w http.ResponseWriter, r *http.Request) {
+	s.RevokeAll()
+	http.Redirect(w, r, "/dev", http.StatusSeeOther)
+}
+
+func (s *Server) devBreak(w http.ResponseWriter, r *http.Request) {
+	s.Break(r.FormValue("on") == "1")
+	http.Redirect(w, r, "/dev", http.StatusSeeOther)
+}
+
+func (s *Server) devBusy(w http.ResponseWriter, r *http.Request) {
+	s.Busy(r.FormValue("on") == "1")
+	http.Redirect(w, r, "/dev", http.StatusSeeOther)
+}

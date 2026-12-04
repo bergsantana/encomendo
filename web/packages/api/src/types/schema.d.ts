@@ -3690,6 +3690,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ads/meta/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Conectar a Meta": starts Facebook Login for Business.
+         * @description Needs `ads:connect` (Dono). Answers the Meta dialog address to send
+         *     the browser to (Facebook Login for Business with the configuration
+         *     `META_LOGIN_CONFIG_ID`). Its `state` is held 10 minutes and bound to
+         *     this store, this user and this browser by the httpOnly cookie
+         *     `__Host-encomendo_meta_oauth` (`Secure; SameSite=Lax; Path=/;
+         *     Max-Age=600`; `encomendo_meta_oauth` without `Secure` on a
+         *     plain-HTTP development stack), as the Melhor Envio connection does
+         *     (ADR 0043). Reconnecting is the same call. `404` when
+         *     `META_ENABLED` is off.
+         */
+        post: operations["startMetaConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ads/meta/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meta sends the browser back here after the Dono authorizes.
+         * @description Public: a top-level browser navigation, with no bearer, served on
+         *     the admin's origin (`META_REDIRECT_URL` is `ADMIN_ORIGIN` + this
+         *     path). It trusts only the `state` and the binding cookie, never a
+         *     store in the address; it checks again that the user may still
+         *     connect the store, exchanges the code for the store's Business
+         *     Integration System User token and keeps it sealed
+         *     (`META_TOKEN_KEYS`). The connection is then `choosing` until the Dono
+         *     picks the Page, the ad account and the dataset. Every outcome is a
+         *     `303` to
+         *     `{ADMIN_ORIGIN}/configuracoes?meta={conectado|recusado|expirado|sem-permissao|falhou}#anuncios`,
+         *     which names no store and never echoes the code; the cookie is
+         *     cleared. Rate-limited per IP (`meta-callback`, 30 per 10 minutes).
+         *     `404` when `META_ENABLED` is off.
+         */
+        get: operations["completeMetaConnection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/meta/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The store's Meta connection, as Configurações › Anúncios shows it.
+         * @description Needs `ads:read`. Never carries a token. `404` when `META_ENABLED` is off.
+         */
+        get: operations["getMetaConnection"];
+        /**
+         * The Dono picks the Page, the ad account and the dataset.
+         * @description Needs `ads:connect` (Dono). Each id must be one `listMetaAssets`
+         *     offers now; the ad account must be in reais ("A conta de anúncios
+         *     precisa estar em reais (BRL).", `400 invalid` on `adAccountId`); a
+         *     Page another store already connected is `400 invalid` on `pageId` ("Esta página já está
+         *     conectada a outra loja do Encomendo."). The
+         *     Page is subscribed to Meta's `leadgen` webhook, so form contacts can
+         *     reach Interessados (ADR 0043). The connection becomes `connected`.
+         *     `409 meta_not_connected` when there is no token; `422
+         *     provider_refused` when Meta refuses; `503 provider_unavailable`
+         *     when Meta does not answer.
+         */
+        put: operations["chooseMetaAssets"];
+        post?: never;
+        /**
+         * "Desconectar": forgets the store's Meta token.
+         * @description Needs `ads:connect` (Dono). The token is revoked at Meta when Meta
+         *     answers, and forgotten either way. Ads already running stay in Meta
+         *     and keep spending until paused there; the screen says so. A store
+         *     with no connection answers `204` too. `404` when `META_ENABLED` is
+         *     off.
+         */
+        delete: operations["disconnectMeta"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/meta/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Pages, ad accounts and datasets the store's Meta login can use.
+         * @description Needs `ads:connect` (Dono). Read from Meta on each call, never
+         *     cached. `409 meta_not_connected` without a token; `503
+         *     provider_unavailable` when Meta does not answer.
+         */
+        get: operations["listMetaAssets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/shipping/melhor-envio/connect": {
         parameters: {
             query?: never;
@@ -4072,7 +4195,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -4148,7 +4271,7 @@ export interface components {
          * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
          * @enum {string}
          */
-        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:document" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
+        Permission: "ads:connect" | "ads:manage" | "ads:read" | "audit:read" | "catalog:read" | "catalog:write" | "customer:document" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie
@@ -7989,6 +8112,49 @@ export interface components {
             rules: components["schemas"]["ShippingRuleInput"][];
             version: number;
         };
+        MetaAuthorization: {
+            /**
+             * Format: uri
+             * @description The Meta dialog to open in the same tab.
+             */
+            url: string;
+        };
+        /**
+         * @description The store's Meta connection (ADR 0043). `none`: never connected or
+         *     disconnected. `choosing`: the token is kept, the Page, ad account
+         *     and dataset are not picked yet. `connected`: ready for Anúncios.
+         *     `needs_reconnect`: Meta refused the token; "Conectar a Meta" again.
+         */
+        MetaConnection: {
+            /** @enum {string} */
+            state: "none" | "choosing" | "connected" | "needs_reconnect";
+            page?: components["schemas"]["MetaAsset"];
+            adAccount?: components["schemas"]["MetaAdAccount"];
+            dataset?: components["schemas"]["MetaAsset"];
+            /** Format: date-time */
+            connectedAt?: string;
+        };
+        MetaAsset: {
+            id: string;
+            name: string;
+        };
+        MetaAdAccount: {
+            /** @description Meta's ad account id, with its `act_` prefix. */
+            id: string;
+            name: string;
+            /** @description Only `BRL` can be chosen. */
+            currency: string;
+        };
+        MetaAssets: {
+            pages: components["schemas"]["MetaAsset"][];
+            adAccounts: components["schemas"]["MetaAdAccount"][];
+            datasets: components["schemas"]["MetaAsset"][];
+        };
+        MetaAssetsChoice: {
+            pageId: string;
+            adAccountId: string;
+            datasetId: string;
+        };
         /** @description Dono only. Never a token. */
         ShippingConnection: {
             state: components["schemas"]["ShippingConnectionState"];
@@ -8834,6 +9000,34 @@ export interface components {
         /** @description `provider_refused`: Melhor Envio understood the request and said no. `title` is "O Melhor Envio recusou: {motivo}."; the reasons never carry a CPF or a token. */
         ShippingRefused: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `meta_not_connected`: the store has no Meta token ("Conecte a Meta em Configurações › Anúncios."), or Meta refused it or it expired, which also turns the connection `needs_reconnect` ("A Meta não aceita mais o acesso desta loja. Conecte a Meta de novo em Configurações › Anúncios."). ADR 0043. */
+        MetaConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_refused`: Meta understood the request and said no. `title` is "A Meta recusou o pedido. Tente de novo; se continuar, conecte a Meta de novo."; Meta's own text never reaches the answer. */
+        MetaRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_unavailable`: Meta did not answer. `title` is "Não foi possível falar com a Meta agora. Tente de novo em instantes." Wait `Retry-After` seconds. */
+        MetaUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
                 [name: string]: unknown;
             };
             content: {
@@ -14384,6 +14578,170 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    startMetaConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send the browser. */
+            200: {
+                headers: {
+                    /** @description The browser binding of the OAuth state. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaAuthorization"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    completeMetaConnection: {
+        parameters: {
+            query?: {
+                state?: string;
+                code?: string;
+                /** @description Meta's refusal, such as `access_denied`. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-encomendo_meta_oauth"?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to Configurações › Anúncios with the outcome. No body. */
+            303: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getMetaConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection (state `none` when the store never connected). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaConnection"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    chooseMetaAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetaAssetsChoice"];
+            };
+        };
+        responses: {
+            /** @description The connection after the choice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaConnection"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["MetaConflict"];
+            422: components["responses"]["MetaRefused"];
+            503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    disconnectMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listMetaAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the Dono can pick. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaAssets"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["MetaConflict"];
+            422: components["responses"]["MetaRefused"];
+            503: components["responses"]["MetaUnavailable"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

@@ -172,6 +172,10 @@ var (
 	ShippingCallbackByIP = Rule{Name: "shipping-callback", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
 )
 
+// MetaCallbackByIP is the Meta login's callback (ADR 0043): like the Melhor
+// Envio one, a browser navigation a person makes once.
+var MetaCallbackByIP = Rule{Name: "meta-callback", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
+
 // ReadMethod reports whether method counts against a read ceiling: GET and
 // HEAD do, every other method is a write (ADR 0034).
 func ReadMethod(method string) bool {
@@ -194,7 +198,7 @@ func Rules() []Rule {
 		StorePaymentByIP, StorePaymentReadByIP, StoreChargeCheck,
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 		WebhookByIP, WebhookByRef,
-		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP,
+		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP, MetaCallbackByIP,
 	}
 }
 

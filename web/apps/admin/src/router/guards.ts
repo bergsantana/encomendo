@@ -23,9 +23,10 @@ declare module 'vue-router' {
     /**
      * anyPermission hides the screen from roles that have none of these. A
      * screen with parts for different roles uses it: Configurações is the
-     * Dono's (`settings:write`), and the Admin reaches only its "Remuneração
-     * por postagem" (`shipping:fee`, ADR 0040). Like `permission`, it implies
-     * requiresAuth and only hides UI.
+     * Dono's (`settings:write`), the Admin reaches only its "Remuneração por
+     * postagem" (`shipping:fee`, ADR 0040), and any role that reads Anúncios
+     * (`ads:read`, ADR 0043) reaches that section. Like `permission`, it
+     * implies requiresAuth and only hides UI.
      */
     anyPermission?: Permission[]
     /** guestOnly sends a signed-in member to the home screen, as login does. */

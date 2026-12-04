@@ -66,13 +66,20 @@ type Handlers struct {
 	// MELHOR_ENVIO_ENABLED is on, so their routes answer 404.
 	MelhorEnvioCallback *handler.MelhorEnvioCallback
 	MelhorEnvioWebhook  *handler.MelhorEnvioWebhook
+	// Ads is Configurações › Anúncios under /api/v1/admin/ads and
+	// MetaCallback the Meta login's callback (ADR 0043). Both are nil unless
+	// META_ENABLED is on: the admin routes then answer 404 behind authn, and
+	// the callback is not registered.
+	Ads          *handler.Ads
+	MetaCallback *handler.MetaCallback
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
 func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
-		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil
+		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil ||
+		h.Ads != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -202,6 +209,9 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 	if h.MelhorEnvioCallback != nil {
 		mountMelhorEnvioCallback(routes, h.MelhorEnvioCallback, opts)
 	}
+	if h.MetaCallback != nil {
+		mountMetaCallback(routes, h.MetaCallback, opts)
+	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
 		middleware.RequestID,
@@ -245,6 +255,15 @@ func mountMelhorEnvioWebhook(routes *routeTable, h *handler.MelhorEnvioWebhook) 
 func mountMelhorEnvioCallback(routes *routeTable, h *handler.MelhorEnvioCallback, opts RouterOptions) {
 	routes.handle("GET /api/v1/shipping/melhor-envio/callback", []ratelimit.Rule{ratelimit.ShippingCallbackByIP}, h,
 		middleware.Deadline(callbackDeadline), opts.RateLimits.ByIP(ratelimit.ShippingCallbackByIP))
+}
+
+// mountMetaCallback mounts the Meta login's callback (ADR 0043): a public
+// navigation on the admin's origin, trusting only its state and its cookie,
+// limited per IP before anything is read. It exchanges the code and reads
+// the business: two calls to Meta, so the Melhor Envio callback's deadline.
+func mountMetaCallback(routes *routeTable, h *handler.MetaCallback, opts RouterOptions) {
+	routes.handle("GET /api/v1/ads/meta/callback", []ratelimit.Rule{ratelimit.MetaCallbackByIP}, h,
+		middleware.Deadline(callbackDeadline), opts.RateLimits.ByIP(ratelimit.MetaCallbackByIP))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -428,7 +447,37 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	} else {
 		maps.Copy(routes, paymentsOff())
 	}
+	if h.Ads != nil {
+		maps.Copy(routes, adsRoutes(h.Ads))
+	} else {
+		maps.Copy(routes, adsOff())
+	}
 	return routes
+}
+
+// adsRoutes are the ads operations of the contract served under
+// /api/v1/admin with META_ENABLED on (ADR 0043): Configurações › Anúncios.
+func adsRoutes(a *handler.Ads) map[string]http.HandlerFunc {
+	const base = "/api/v1/admin/ads/meta"
+	return map[string]http.HandlerFunc{
+		"POST " + base + "/connect":      a.StartConnection,
+		"GET " + base + "/connection":    a.GetConnection,
+		"PUT " + base + "/connection":    a.ChooseAssets,
+		"DELETE " + base + "/connection": a.Disconnect,
+		"GET " + base + "/assets":        a.ListAssets,
+	}
+}
+
+// adsOff mounts every admin ads route with the router's 404 while
+// META_ENABLED is off, behind authn and the suspended-store check like
+// every admin route, as paymentsOff does (ADR 0043).
+func adsOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := adsRoutes(&handler.Ads{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	return off
 }
 
 // shippingRoutes are the shipping operations of the contract that the

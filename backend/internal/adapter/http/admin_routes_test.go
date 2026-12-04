@@ -225,8 +225,9 @@ func TestRouter_AdminPathsListEveryRoute(t *testing.T) {
 		Shipping: &handler.Shipping{},
 	}
 	// With payments off their routes answer 404 behind authn and never reach a
-	// use case; TestRouter_PaymentRoutesOffStillAuthenticate covers them.
-	if n := len(adminRoutes(all)) - len(paymentsOff()); len(adminPaths) != n || n != 9+29+5+28+19+7+13+14+12 {
+	// use case; TestRouter_PaymentRoutesOffStillAuthenticate covers them, and
+	// TestRouter_AdsRoutesOffStillAuthenticate the ads routes, off the same way.
+	if n := len(adminRoutes(all)) - len(paymentsOff()) - len(adsOff()); len(adminPaths) != n || n != 9+29+5+28+19+7+13+14+12 {
 		t.Fatalf("adminPaths lists %d routes, the router mounts %d", len(adminPaths), n)
 	}
 }

@@ -38,6 +38,8 @@ type Config struct {
 	Payments Payments
 	// Shipping is the Melhor Envio integration (ADR 0038), off by default.
 	Shipping Shipping
+	// Meta is Anúncios na Meta (ADR 0043), off by default.
+	Meta Meta
 	// PersonalDataKeys seal the clients' CPFs and CNPJs at rest
 	// (adapter/secretbox, ADR 0042), a ring apart from every other.
 	PersonalDataKeys KeyRing
@@ -231,6 +233,7 @@ func Load(getenv func(string) string) (Config, error) {
 		PersonalDataKeys: r.personalData(env),
 	}
 	cfg.Shipping = r.shipping(env, cfg.Origins.Admin)
+	cfg.Meta = r.meta(env, cfg.Origins.Admin)
 	r.check(env == EnvDevelopment || env == EnvTest || env == EnvProduction,
 		"APP_ENV must be development, test or production, got %q", env)
 	r.check(cfg.Database.MaxIdleConns <= cfg.Database.MaxOpenConns,

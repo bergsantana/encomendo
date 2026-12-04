@@ -146,6 +146,12 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Antecipação automática do cartão | anticipation on `charge.Account`, set on Asaas by the owner (ADR 0039) |
 | A devolver, Devolver pelo Asaas, Contestada | a charge paid after its amount stopped fitting the balance; the refund (`order:override`); a chargeback (ADR 0039) |
 | Pedir sinal (loja) / Pede sinal (item), Pedido sem sinal | `tenancy` setting `AsksDeposit` / `catalog.Item.AsksDeposit`; an order whose deposit due is zero, released by the system when it reaches awaiting_deposit (ADR 0039) |
+| Anúncios; anúncio; Visitar a página / Conversar no WhatsApp / Formulário | the `ads` context; `ads.Ad` (one Encomendo ad behind Meta's campaign, ad set, creative and ad) and `ads.Kind` `traffic` / `whatsapp` / `lead_form` (ADR 0043) |
+| Conectar a Meta | `ads.Connection`: the store's Meta business, Page, ad account and dataset; token sealed with `META_TOKEN_KEYS`; `identity.PermAdsConnect` (`ads:connect`, owner only) (ADR 0043) |
+| Orçamento por dia, Região, Duração; Resultados (Gasto, Alcance, Cliques, Conversas, Contatos) | `ads.Budget`, `ads.Area`, `ads.Schedule`; `ads.Results`; `ads:manage` (owner, admin) changes ads, `ads:read` reads them (ADR 0043) |
+| Interessados; Novo / Em conversa / Virou pedido / Perdido | the `leads` context; `leads.Lead`, `leads.Status` `new` / `talking` / `converted` / `lost`, from Meta's Lead Ads forms (ADR 0043) |
+| Campanhas de WhatsApp; modelo de mensagem; aceite de novidades, "Parar" | the `campaigns` context; `campaigns.Campaign`, `campaigns.Template`, `campaigns.Consent`; sent through Meta's Marketing Messages API, the one exception to rule 8 (ADR 0043) |
+| Aviso de medição (Aceitar / Recusar) | the store page's consent for the Conversions API; `ads.Conversion` events are sent only with it; no Meta Pixel script (ADR 0043) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.
 

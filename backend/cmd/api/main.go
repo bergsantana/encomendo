@@ -27,6 +27,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/storage"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
+	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
@@ -139,8 +140,11 @@ type services struct {
 	charge *appcharge.Service
 	// shipping is the shipping context (ADR 0038), built before the order
 	// service that asks it; names gives staff names to its handlers.
-	shipping   *appshipping.Service
-	names      handler.ActorNames
+	shipping *appshipping.Service
+	names    handler.ActorNames
+	// ads is Anúncios na Meta (ADR 0043); nil unless META_ENABLED is on, and
+	// then every ads route answers 404.
+	ads        *appads.Service
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -166,6 +170,9 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 		return nil, err
 	}
 	if h.MelhorEnvioCallback, h.MelhorEnvioWebhook, err = buildMelhorEnvioIf(cfg, log, w.db, svc); err != nil {
+		return nil, err
+	}
+	if h.Ads, h.MetaCallback, err = buildAdsHandlersIf(cfg, log, svc.ads); err != nil {
 		return nil, err
 	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
@@ -426,7 +433,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	if err != nil {
 		return services{}, err
 	}
-	audit, err := buildAudit(cfg, base, auditContexts{
+	audit, ads, err := buildAuditAndAds(cfg, log, base, w, auditContexts{
 		users: users, tenancy: tenancySvc, orders: orders, catalog: catalog, suppliers: suppliers,
 		customers: customers, purchasing: purchasing, inventory: inventory,
 	})
@@ -434,6 +441,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	return services{
+		ads:      ads,
 		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,

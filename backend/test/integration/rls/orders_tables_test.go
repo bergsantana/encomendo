@@ -507,10 +507,11 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	// *_ciphertext and *_hash) and the charges, not their attempts (the fee
 	// is the owner's) nor the webhook inbox (ADR 0039). 0030 adds the
 	// shipping settings, connection (never its tokens or their key id),
-	// rules and shipments, not the tracking events (ADR 0038).
+	// rules and shipments, not the tracking events (ADR 0038). 0034 adds the
+	// Meta connection, never its token or key id (ADR 0043).
 	want := []string{
 		"attributes", "categories", "charges", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits",
-		"memberships", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
+		"memberships", "meta_connections", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
 		"purchase_line_costs", "purchase_lines", "shipments", "shipping_connections", "shipping_rules", "shipping_settings",
 		"stock_items", "stock_movements", "storefronts", "supplier_items", "supplier_orders", "suppliers", "tenant_settings",
 	}

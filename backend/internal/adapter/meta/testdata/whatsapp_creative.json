@@ -1,0 +1,26 @@
+{
+  "name": "Kit Natal",
+  "object_story_spec": {
+    "page_id": "100200300",
+    "link_data": {
+      "link": "https://api.whatsapp.com/send",
+      "message": "Monte o seu kit de Natal e receba em casa.",
+      "image_hash": "abc123hash",
+      "name": "Kit Natal",
+      "call_to_action": {
+        "type": "WHATSAPP_MESSAGE",
+        "value": {
+          "app_destination": "WHATSAPP"
+        }
+      },
+      "page_welcome_message": "{\"landing_screen_type\":\"welcome_message\",\"media_type\":\"text\",\"text_format\":{\"customer_action_type\":\"autofill_message\",\"message\":{\"autofill_message\":{\"content\":\"Olá! Vi o anúncio e quero saber mais.\"},\"text\":\"Olá! Como posso ajudar com o seu kit?\"}},\"type\":\"VISUAL_EDITOR\",\"version\":2}"
+    }
+  },
+  "degrees_of_freedom_spec": {
+    "creative_features_spec": {
+      "product_extensions": {
+        "enroll_status": "OPT_OUT"
+      }
+    }
+  }
+}

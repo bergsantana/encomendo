@@ -120,6 +120,17 @@ services:
       # Seals the clients' CPFs and CNPJs at rest (ADR 0042).
       PERSONAL_DATA_KEYS: ${PERSONAL_DATA_KEYS:?}
       PERSONAL_DATA_KEY_ID: ${PERSONAL_DATA_KEY_ID:-}
+      # Anúncios na Meta (ADR 0043): off until Meta's App Review passes. With
+      # META_ENABLED=true the API refuses to start without the app, the
+      # redirect URL and its own key ring (deploy/README.md, "Meta (ads)").
+      META_ENABLED: ${META_ENABLED:-false}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-}
+      META_API_VERSION: ${META_API_VERSION:-v27.0}
+      META_REDIRECT_URL: ${META_REDIRECT_URL:-https://${ADMIN_HOST}/api/v1/ads/meta/callback}
+      META_TOKEN_KEYS: ${META_TOKEN_KEYS:-}
+      META_TOKEN_KEY_ID: ${META_TOKEN_KEY_ID:-}
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       STORE_ORIGIN_TEMPLATE: ${STORE_ORIGIN_TEMPLATE:?}
       BASE_DOMAIN: ${BASE_DOMAIN:-}

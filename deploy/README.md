@@ -68,6 +68,15 @@ Shipping (ADR 0038) runs against `cmd/fakemelhorenvio`, an in-memory fake of Mel
 - The fake takes `FAKEME_ADDR`, `FAKEME_PUBLIC_URL`, `FAKEME_CLIENT_SECRET` (it signs the webhooks with it, so it must equal `MELHOR_ENVIO_CLIENT_SECRET`), `FAKEME_WEBHOOK_URL` and `FAKEME_BALANCE_CENTS` (the balance a label is paid from). Its state lives in memory and is lost when it restarts.
 - The shipping specs (`web/e2e/envio.spec.ts`, `web/e2e/phone-envio.spec.ts`, and the store's `store-frete.spec.ts` and `phone-store-frete.spec.ts`) need a stack started with `MELHOR_ENVIO_ENABLED=true` and `COMPOSE_PROFILES=shipping`. `envio.spec.ts` and its phone twin also need `E2E_FAKEME_URL` naming the fake's published port (`http://localhost:$FAKEME_PORT`). Set `OUTBOX_INTERVAL=5s` so the worker applies a webhook and hands the order over within seconds. Without `E2E_FAKEME_URL` they skip.
 
+### Ads locally (fake Meta)
+
+Anúncios na Meta (ADR 0043) runs against `cmd/fakemeta`, an in-memory fake of Meta: the Facebook Login for Business dialog with "Autorizar" and "Cancelar", the code exchange, `/me` with the `client_business_id`, the Pages, ad accounts (one in BRL, one in USD) and datasets of a new business per login, a Page's token and its `leadgen` subscription, the revoke, and a `/dev` page to take Meta down, hit its rate limit (code 80004) or revoke every token. It checks the app id, the configuration and every call's `appsecret_proof`. It is built from `fakemeta.dev.Dockerfile` and never goes into a production image or `docker-compose.prod.yml`.
+
+- `make dev-up` starts it whatever the profile; `make stack-up` starts it with the profile `ads` (`COMPOSE_PROFILES=ads`).
+- The api uses it only when `META_ENABLED=true`. Off is the default, and then nothing about Meta is read and every ads route answers 404.
+- The compose files point the api's `META_*` variables at the fake: Graph at `http://fakemeta:8085` inside the network, the dialog at `http://localhost:$FAKEMETA_PORT` (default 8085) for the browser. The redirect URI is the admin's, `http://localhost:5173/api/v1/ads/meta/callback` under `make dev-up`, which Vite proxies to the API.
+- The fake takes `FAKEMETA_ADDR`, `FAKEMETA_APP_ID`, `FAKEMETA_APP_SECRET` (it must equal `META_APP_SECRET`), `FAKEMETA_LOGIN_CONFIG_ID` and `FAKEMETA_TOKEN_LIFE` (seconds; 0, the default, issues tokens that do not expire). Its state lives in memory and is lost when it restarts.
+
 ### Shipping against the Melhor Envio sandbox
 
 `make dev-up-sandbox` is `make dev-up` with `deploy/docker-compose.sandbox.yml` on top. The api and worker call `https://sandbox.melhorenvio.com.br` instead of the fake.
@@ -139,6 +148,22 @@ SQL
 ```
 
 `encomendo_online_fn` is the same kind of role: it owns `store_takes_online`, which tells Minhas encomendas whether a store has an approved account, and reads only an account's `state` (no key, reference or token hash), so no policy opens an account row to the store page functions' role. Neither has a password. If `CREATE ROLE` says a role already exists, run only its `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
+
+### Meta (ads)
+
+Stores connect their own Meta business ("Conectar a Meta") to run Instagram and Facebook ads from Encomendo (ADR 0043). There is **one Encomendo app** at Meta, under Encomendo's verified business portfolio. Keep `META_ENABLED=false` in production until Meta's App Review grants the permissions the ADR lists.
+
+**The variables** (`deploy/.env.prod`; none is read while `META_ENABLED` is false, which is the default):
+
+| Variable | What it is |
+| --- | --- |
+| `META_ENABLED` | `true` turns Anúncios on |
+| `META_APP_ID`, `META_APP_SECRET` | The Meta app's id and secret. The secret signs every Graph call (`appsecret_proof`) and checks Meta's webhook signatures, so treat it like a password |
+| `META_LOGIN_CONFIG_ID` | The id of the Facebook Login for Business configuration that asks for the ads, Pages and leads permissions |
+| `META_API_VERSION` | The pinned Graph version, `v27.0` by default; bump it yearly |
+| `META_REDIRECT_URL` | Must be exactly `https://{ADMIN_HOST}/api/v1/ads/meta/callback` (the compose file defaults to it), and registered as a valid OAuth redirect URI in the app; the API refuses to start otherwise |
+| `META_GRAPH_BASE_URL`, `META_DIALOG_BASE_URL` | Leave unset in production (`https://graph.facebook.com`, `https://www.facebook.com`); only the dev fake sets them |
+| `META_TOKEN_KEYS`, `META_TOKEN_KEY_ID` | The key ring that seals each store's Meta token at rest, a ring of its own: `echo "META_TOKEN_KEYS=2026-12:$(openssl rand -base64 32)"`. The development key is refused outside development; rotate it like the shipping ring |
 
 ### Melhor Envio (shipping)
 

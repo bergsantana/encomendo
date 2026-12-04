@@ -74,10 +74,26 @@ func Catalogue() []Table {
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
+		{metaConnectionTable()},
 	} {
 		out = append(out, group...)
 	}
 	return out
+}
+
+// metaConnectionTable is "Conectar a Meta" (ADR 0043): the state and what
+// the Dono picked, by name. Who connected is the entry's actor. The token and
+// its key never reach the log (audit_row); the Meta ids stay in the row but
+// are never shown.
+func metaConnectionTable() Table {
+	return Table{Name: "meta_connections", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+		{Column: "state", Label: "Meta", Kind: KindText, Values: map[string]string{
+			"choosing": "Escolhendo a página e a conta", "connected": "Conectada", "needs_reconnect": "Precisa reconectar",
+		}},
+		{Column: "page_name", Label: "Página do Facebook", Kind: KindText},
+		{Column: "ad_account_name", Label: "Conta de anúncios", Kind: KindText},
+		{Column: "dataset_name", Label: "Conjunto de dados", Kind: KindText},
+	}}
 }
 
 // tableNamed returns the catalogue entry of a table, and false when the

@@ -58,6 +58,30 @@ x-melhorenvio-local: &melhorenvio-local
   SHIPPING_TOKEN_KEYS: dev:ZGV2LW9ubHktc2hpcHBpbmctdG9rZW4ta2V5LTMyYnk=
   SHIPPING_TOKEN_KEY_ID: dev
 
+# Anúncios na Meta against the fake Meta (ADR 0043), for local stacks and
+# the e2e only. META_ENABLED is off by default, and then the api reads none of
+# the rest and every ads route answers 404. To run it, set in .env:
+#   META_ENABLED=true
+#   COMPOSE_PROFILES=ads   (starts the fakemeta service; make dev-up starts it
+#                           whatever the profile)
+# The api calls the fake inside the network (META_GRAPH_BASE_URL); the Dono's
+# browser is sent to its login dialog at META_DIALOG_BASE_URL, the same fake
+# as the host sees it. The redirect URL is the admin's (ADMIN_ORIGIN plus the
+# callback path); docker-compose.dev.yml restates it for the Vite admin. The
+# app id, secret and configuration are fakes (the fake checks every call's
+# appsecret_proof with the secret), and the development sealing key is
+# refused outside development.
+x-meta-local: &meta-local
+  META_ENABLED: ${META_ENABLED:-false}
+  META_APP_ID: ${META_APP_ID:-1000000001}
+  META_APP_SECRET: ${META_APP_SECRET:-fakemeta-app-secret}
+  META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-2000000001}
+  META_GRAPH_BASE_URL: http://fakemeta:8085
+  META_DIALOG_BASE_URL: http://localhost:${FAKEMETA_PORT:-8085}
+  META_REDIRECT_URL: http://admin.localhost:${WEB_PORT:-8080}/api/v1/ads/meta/callback
+  META_TOKEN_KEYS: dev:ZGV2LW9ubHktbWV0YS1hZHMtdG9rZW4ta2V5LTMyYnk=
+  META_TOKEN_KEY_ID: dev
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -147,7 +171,7 @@ services:
       # Seals the clients' CPFs and CNPJs (ADR 0042); the development key is
       # refused outside development.
       PERSONAL_DATA_KEYS: dev:ZGV2LW9ubHktcGVyc29uYWwtZGF0YS1rZXktMzJieXQ=
-      <<: [*asaas-local, *melhorenvio-local]
+      <<: [*asaas-local, *melhorenvio-local, *meta-local]
     ports:
       - "${API_PORT:-8081}:8080"
     depends_on:
@@ -246,6 +270,26 @@ services:
       FAKEME_BALANCE_CENTS: ${FAKEME_BALANCE_CENTS:-50000}
     ports:
       - "${FAKEME_PORT:-8084}:8083" # API, OAuth and the /dev pages
+
+  # Fake Meta (ADR 0043): the Facebook Login for Business dialog (with
+  # "Autorizar" and "Cancelar"), the code exchange and the Graph calls of
+  # "Conectar a Meta", and a /dev page to break Meta, hit its rate limit or
+  # revoke every token. Built from fakemeta.dev.Dockerfile, never part of a
+  # production image, and only started with the "ads" profile
+  # (COMPOSE_PROFILES=ads). It has no authentication: never expose it. Its
+  # secret checks appsecret_proof, so it is the api's.
+  fakemeta:
+    profiles: [ads]
+    build:
+      context: ..
+      dockerfile: deploy/fakemeta.dev.Dockerfile
+    environment:
+      FAKEMETA_ADDR: ":8085"
+      FAKEMETA_APP_ID: ${META_APP_ID:-1000000001}
+      FAKEMETA_APP_SECRET: ${META_APP_SECRET:-fakemeta-app-secret}
+      FAKEMETA_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-2000000001}
+    ports:
+      - "${FAKEMETA_PORT:-8085}:8085" # Graph, the login dialog and the /dev page
 
   mailpit:
     image: axllent/mailpit:v1.34

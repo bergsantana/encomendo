@@ -2,15 +2,18 @@
 /**
  * SettingsView is Configurações, the owner's screen (`settings:write`): the
  * status list the store uses for new orders, the store defaults and, while
- * the server offers online payment, "Pagamento", and "Envio". The Admin
- * (`shipping:fee` alone) gets only "Remuneração por postagem" under "Envio"
- * (ADR 0040), and nothing here reads what the Admin may not. It only composes
- * the store's state; the API checks the permission on every call.
+ * the server offers online payment, "Pagamento", "Envio" and "Anúncios". The
+ * Admin (`shipping:fee` alone) gets only "Remuneração por postagem" under
+ * "Envio" (ADR 0040), and nothing here reads what the Admin may not. Every
+ * role that reads Anúncios (`ads:read`, ADR 0043) sees that section, with
+ * buttons for the Dono only. It only composes the store's state; the API
+ * checks the permission on every call.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted } from 'vue'
 
+import AdsSection from '../ads/AdsSection.vue'
 import DefaultsForm from '../components/DefaultsForm.vue'
 import PaymentSection from '../payment/PaymentSection.vue'
 import PostingFeeSection from '../shipping/PostingFeeSection.vue'
@@ -54,7 +57,10 @@ onMounted(() => {
   <section class="settings">
     <PageHeader title="Configurações" />
 
-    <PostingFeeSection v-if="!owner" />
+    <template v-if="!owner">
+      <PostingFeeSection v-if="session.can('shipping:fee')" />
+      <AdsSection v-if="session.can('ads:read')" />
+    </template>
 
     <template v-else>
       <p
@@ -114,6 +120,7 @@ onMounted(() => {
 
         <PaymentSection />
         <ShippingSection />
+        <AdsSection v-if="session.can('ads:read')" />
       </template>
     </template>
   </section>
