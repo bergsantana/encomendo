@@ -68,6 +68,37 @@ Shipping (ADR 0038) runs against `cmd/fakemelhorenvio`, an in-memory fake of Mel
 - The fake takes `FAKEME_ADDR`, `FAKEME_PUBLIC_URL`, `FAKEME_CLIENT_SECRET` (it signs the webhooks with it, so it must equal `MELHOR_ENVIO_CLIENT_SECRET`), `FAKEME_WEBHOOK_URL` and `FAKEME_BALANCE_CENTS` (the balance a label is paid from). Its state lives in memory and is lost when it restarts.
 - The shipping specs (`web/e2e/envio.spec.ts`, `web/e2e/phone-envio.spec.ts`, and the store's `store-frete.spec.ts` and `phone-store-frete.spec.ts`) need a stack started with `MELHOR_ENVIO_ENABLED=true` and `COMPOSE_PROFILES=shipping`. `envio.spec.ts` and its phone twin also need `E2E_FAKEME_URL` naming the fake's published port (`http://localhost:$FAKEME_PORT`). Set `OUTBOX_INTERVAL=5s` so the worker applies a webhook and hands the order over within seconds. Without `E2E_FAKEME_URL` they skip.
 
+### Shipping against the Melhor Envio sandbox
+
+`make dev-up-sandbox` is `make dev-up` with `deploy/docker-compose.sandbox.yml` on top. The api and worker call `https://sandbox.melhorenvio.com.br` instead of the fake.
+
+- **Credentials:** the sandbox app's client id and secret go in `.env` as `MELHOR_ENVIO_SANDBOX_CLIENT_ID` and `MELHOR_ENVIO_SANDBOX_CLIENT_SECRET`.
+- **The admin over https:** Melhor Envio accepts only https redirect URIs with a real domain and no port, so `admin-https` (Caddy with its own local CA, `deploy/sandbox/Caddyfile`) serves the admin at `https://admin.localtest.me` on port 443. Register the app with:
+  - test environment `https://admin.localtest.me`;
+  - redirect URI `https://admin.localtest.me/api/v1/shipping/melhor-envio/callback`.
+
+  Melhor Envio never calls that address; it sends the owner's browser there.
+  - `localtest.me` is public DNS whose every name answers 127.0.0.1, so the browser stays on this machine. Its owner could point it elsewhere, which is acceptable for sandbox data only: never use this setup with a production app.
+- **Trust the local CA once.** Its key stays in the `sandbox-caddy` volume, so the CA is the same on every run. From WSL, with the stack up (Chrome and Edge read the Windows store; restart the browser afterwards):
+
+  ```bash
+  docker compose --env-file .env -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml -f deploy/docker-compose.sandbox.yml \
+    cp admin-https:/data/caddy/pki/authorities/local/root.crt /tmp/encomendo-dev-ca.crt
+  powershell.exe -Command "Import-Certificate -FilePath '$(wslpath -w /tmp/encomendo-dev-ca.crt)' -CertStoreLocation Cert:\CurrentUser\Root"
+  ```
+
+  Remove it when you are done, because anyone holding that key can impersonate any site to your browser:
+
+  ```bash
+  powershell.exe -Command "Get-ChildItem Cert:\CurrentUser\Root | Where-Object Subject -like '*Caddy Local Authority*' | Remove-Item"
+  ```
+
+- **Tracking notices** reach the api through a Cloudflare quick tunnel (`sandbox-tunnel`) to `webhook-gate`, an nginx that passes `POST /api/v1/webhooks/melhor-envio` and answers 404 to everything else. The dev api runs with published development keys, so it is never exposed as a whole.
+  - The tunnel's address changes on every start. Find it with `... logs sandbox-tunnel | grep trycloudflare` and set `https://<it>/api/v1/webhooks/melhor-envio` as the app's webhook.
+- **Balance:** labels are paid from the sandbox account's balance, which the sandbox fills with fake money.
+- **Carriers:** the sandbox quoted only Correios (PAC, SEDEX, Mini Envios) for our test account, so the other carriers are not tried against it.
+- **Comparing with Melhor Envio's calculator:** Melhor Envio packs the cart's boxes itself (two 24×18×20 cm boxes of 0.5 kg go as one 24×36×20 cm box of 1 kg). Type that box, or each box as its own volume, into the calculator. A box with every side doubled holds eight, and is priced by its size.
+
 ## Production
 
 On the host (Docker with Compose v2), once:
