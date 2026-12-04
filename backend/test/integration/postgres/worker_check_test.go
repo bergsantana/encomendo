@@ -32,7 +32,7 @@ func workerChecker(t *testing.T, e *orderEnv) *appschedule.Checker {
 	defaults := apptenancy.NewDefaults(postgres.NewTenants(), e.tx)
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), e.tx, sharedfake.NewCache(clock))
 	alerts, err := apporder.NewAlertChecker(apporder.AlertDeps{
-		Repo: postgres.NewOrders(system.NewIDs()), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
+		Repo: postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
 		Store: inproc.NewOrderStore(defaults), Tx: e.tx, Clock: clock,
 	})
 	if err != nil {
@@ -106,7 +106,7 @@ func TestDailyCheck_MarksALateItemOnceInItsOwnStore(t *testing.T) {
 func TestDailyCheck_TablesNeedTheSystemScope(t *testing.T) {
 	e := newOrderEnv(t)
 	other := e.seed.Tenant(e.seed.User())
-	orders, checks, today := postgres.NewOrders(system.NewIDs()), postgres.NewDailyChecks(), shared.DateOf(time.Now(), nil)
+	orders, checks, today := postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)), postgres.NewDailyChecks(), shared.DateOf(time.Now(), nil)
 	methods := map[string]func(ctx context.Context) error{
 		"AlertMarks": func(ctx context.Context) error { _, err := orders.AlertMarks(ctx, e.tenant); return err },
 		"PutAlertMarks": func(ctx context.Context) error {

@@ -71,6 +71,10 @@ type Deps struct {
 	// Limiter bounds the store page's read-backs. Nil allows them all (the
 	// HTTP layer still rate-limits the route).
 	Limiter CheckLimiter
+	// OrderDocuments reads the CPF or CNPJ a store page order keeps, for
+	// "Usar o CPF/CNPJ informado no pedido" (ADR 0042). Nil refuses it as
+	// if the order had none.
+	OrderDocuments OrderDocuments
 	// FallbackRates is the configured card rates table (ADR 0039, answer
 	// 21), used when Asaas does not give the store's own. The composition
 	// converts the platform configuration into it.

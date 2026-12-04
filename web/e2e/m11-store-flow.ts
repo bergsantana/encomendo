@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { ownClientAddresses, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
-import { apiSession, createStore, expectNoSideScroll, expectThumbSized, signUp, unique } from './support'
+import { apiSession, createStore, expectNoSideScroll, expectThumbSized, fillDocument, signUp, unique, validCpf } from './support'
 
 // The milestone 11 store page flow (ADR 0038), shared by store-frete.spec.ts (desktop) and
 // phone-store-frete.spec.ts (390 x 844) against the real stack: the owner fills the Tabela de
@@ -88,6 +88,7 @@ export async function runFreteFlow(admin: Page, request: APIRequestContext, { ph
   await expect(shop.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
   await shop.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
   await shop.getByLabel('WhatsApp').fill('(92) 99123-4567')
+  await fillDocument(shop, validCpf)
   await shop.getByLabel('Entrega', { exact: true }).check()
   await expect(shop.getByLabel('CEP')).toHaveValue('69050-000')
   await shop.getByLabel('Rua').fill('Rua das Palmeiras')

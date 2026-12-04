@@ -757,3 +757,29 @@ func TestLog_NamesTheCallAndNothingElse(t *testing.T) {
 		}
 	}
 }
+
+// A recipient with a CNPJ (the order's own document, ADR 0042) goes as
+// company_document, a CPF as document; never both.
+func TestAddToCart_RecipientCNPJIsTheCompanyDocument(t *testing.T) {
+	t.Parallel()
+	srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request, _ int) { answer(w, 201, fixture(t, "cart_added.json")) })
+	c := newClient(t, srv.URL)
+	in := cartInput(t)
+	doc, err := shipping.RecipientDocumentOf(shipping.DocumentCNPJ, "12ABC34501DE35")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.To.Document = doc
+	if _, err := c.AddToCart(bg, token, in); err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		To map[string]string `json:"to"`
+	}
+	if err := json.Unmarshal(srv.requests()[0].Body, &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.To["company_document"] != "12ABC34501DE35" || req.To["document"] != "" {
+		t.Errorf("to = %v", req.To)
+	}
+}

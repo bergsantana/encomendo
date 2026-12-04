@@ -15,6 +15,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	domcustomer "github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
@@ -93,7 +94,7 @@ func TestInprocOrderItems_Contract(t *testing.T) {
 		parafuso := shared.ItemID(ids.NewID()) // a stock item with none on the shelf
 		cat.AddItem(orderfake.CatalogItem{ID: parafuso, Name: "Parafuso", Mode: catalog.ModeStock, Price: testkit.BRL(t, 500),
 			LeadDays: 5, Sourcing: order.Sourcing{Supplier: shared.SupplierID(ids.NewID()), SupplierName: "Ferragens Sul"}})
-		customer := apporder.CustomerFacts{ID: shared.CustomerID(ids.NewID()), Name: "João Pereira", Phone: "5592981234567"}
+		customer := apporder.CustomerFacts{ID: shared.CustomerID(ids.NewID()), Name: "João Pereira", Phone: "5592981234567", Document: contractDocument()}
 		customers.Add(customer)
 		as := func(t *testing.T, role shared.Role) context.Context {
 			return authz.WithPrincipal(context.Background(), testkit.Staff(t, tenant, role))
@@ -139,4 +140,13 @@ func TestInprocOrderItems_Contract(t *testing.T) {
 // idem is the n-th Idempotency-Key of a harness.
 func idem(n int) appshared.IdempotencyKey {
 	return appshared.IdempotencyKey{Key: "k" + strconv.Itoa(n), RequestHash: [32]byte{byte(n), byte(n >> 8)}}
+}
+
+// contractDocument is a customer's CPF (ADR 0042): Novo pedido copies it.
+func contractDocument() domcustomer.Document {
+	d, err := domcustomer.ParseDocument("document", "cpf", "52998224725")
+	if err != nil {
+		panic(err)
+	}
+	return d
 }

@@ -15,6 +15,7 @@ import {
   styles,
   type StyleCase,
 } from './store-styles-support'
+import { fillDocument, validCpf } from './support'
 
 // The three store styles (ADR 0036), against `vite preview` with the API mocked (e2e/store-mock.ts), in two
 // projects: `store` at desktop width and `store-phone` at 390 x 844 with touch. Each style is tried on the same
@@ -116,6 +117,7 @@ test.describe('the store styles, with the API mocked', () => {
         await page.getByRole('button', { name: 'Continuar' }).click()
         await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
         await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
+        await fillDocument(page, validCpf)
         await page.getByRole('button', { name: 'Fazer pedido' }).click()
 
         await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()

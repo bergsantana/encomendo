@@ -15,6 +15,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -202,7 +203,9 @@ func (r *Orders) ClientByToken(ctx context.Context, token shared.Secret) (appord
 	defer r.mu.Unlock()
 	for _, rec := range r.scopeRows(tenant) {
 		if rec.Tracking == token.Hash() {
-			return r.clientRecord(ctx, rec)
+			out, err := r.clientRecord(ctx, rec)
+			out.HasDocument = !rec.Document.IsZero()
+			return out, err
 		}
 	}
 	return apporder.ClientOrderRecord{}, apporder.ErrTrackingNotFound
@@ -512,28 +515,41 @@ func (c *Catalog) SourcingCalls() int {
 // store page scope, the store's customer with phone, its name kept, or a
 // new one. A customer Add stored belongs to every store, as the fake is
 // one store's; one this made belongs to the store that made it. The name
-// must be trimmed, 1 to 120 characters (22023 otherwise).
-func (f *Customers) ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error) {
+// must be trimmed, 1 to 120 characters (22023 otherwise). doc, required,
+// goes only to a customer this call creates, as store_customer_document
+// fills only a customer of its own transaction; for any other, differs says
+// doc is not the customer's document (a customer with none differs).
+func (f *Customers) ForStoreOrder(ctx context.Context, phone, name string, doc customer.Document) (shared.CustomerID, bool, error) {
 	scope := appshared.ScopeFrom(ctx)
 	if !scope.Store {
-		return shared.CustomerID{}, errNotStoreScope
+		return shared.CustomerID{}, false, errNotStoreScope
 	}
 	if n := strings.TrimSpace(name); !shared.ValidWhatsAppPhone(phone) || n == "" || n != name || utf8.RuneCountInString(n) > 120 {
-		return shared.CustomerID{}, errors.New("fake: store_customer: bad phone or name (22023)")
+		return shared.CustomerID{}, false, errors.New("fake: store_customer: bad phone or name (22023)")
+	}
+	if doc.IsZero() {
+		return shared.CustomerID{}, false, errors.New("fake: store_customer_document: no document (22023)")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.byID {
 		if store, made := f.storeOf[c.ID]; c.Phone == phone && (!made || store == scope.TenantID) {
-			return c.ID, nil
+			return c.ID, !c.Document.Equal(doc), nil
 		}
 	}
-	c := apporder.CustomerFacts{ID: shared.CustomerID(f.next()), Name: name, Phone: phone}
+	c := apporder.CustomerFacts{ID: shared.CustomerID(f.next()), Name: name, Phone: phone, Document: doc}
 	sharedfake.KeepOnRollback(ctx, &f.mu, f.byID, c.ID)
 	sharedfake.KeepOnRollback(ctx, &f.mu, f.storeOf, c.ID)
 	f.byID[c.ID] = c
 	f.storeOf[c.ID] = scope.TenantID
-	return c.ID, nil
+	return c.ID, false, nil
+}
+
+// DocumentOf returns the document the fake keeps for customer id.
+func (f *Customers) DocumentOf(id shared.CustomerID) customer.Document {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.byID[id].Document
 }
 
 func requireOrderWrite(ctx context.Context) error {

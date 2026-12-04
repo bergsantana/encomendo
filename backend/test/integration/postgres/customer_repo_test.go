@@ -52,7 +52,7 @@ func TestCustomerRepository_Contract(t *testing.T) {
 	s := env.Seeder(t)
 	customerports.RunRepositoryContract(t, func(*testing.T) customerports.Harness {
 		return customerports.Harness{
-			Customers: postgres.NewCustomers(),
+			Customers: postgres.NewCustomers(pgtest.DocumentBox(t)),
 			Tx:        tx,
 			NewID:     pgtest.NewID,
 			NewTenant: func(*testing.T) shared.TenantID { return s.Tenant(s.User()) },
@@ -68,9 +68,10 @@ func TestCustomerRepository_Contract(t *testing.T) {
 func TestStoreCustomers_Contract(t *testing.T) {
 	tx := postgres.NewTxManager(openApp(t))
 	s := env.Seeder(t)
+	repo := postgres.NewCustomers(pgtest.DocumentBox(t))
 	customerports.RunStoreCustomerContract(t, func(*testing.T) customerports.StoreHarness {
 		return customerports.StoreHarness{
-			Customers: postgres.NewCustomers(),
+			Customers: repo,
 			Tx:        tx,
 			NewTenant: func(*testing.T) shared.TenantID { return s.Tenant(s.User()) },
 			NameOf: func(t *testing.T, tenant shared.TenantID, id shared.CustomerID) (string, bool) {
@@ -99,14 +100,40 @@ func TestStoreCustomers_Contract(t *testing.T) {
 				s.Member(tenant, u, shared.RoleStaff)
 				return u
 			},
-			AddStaffCustomer: func(t *testing.T, tenant shared.TenantID, phone, name string) shared.CustomerID {
+			AddStaffCustomer: func(t *testing.T, tenant shared.TenantID, phone, name string, doc customer.Document) shared.CustomerID {
 				t.Helper()
 				id := pgtest.NewID()
-				if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO customers (tenant_id, id, name, whatsapp_phone)
-					VALUES ($1, $2, $3, $4)`, tenant.String(), id.String(), name, phone); err != nil {
+				if doc.IsZero() {
+					if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO customers (tenant_id, id, name, whatsapp_phone)
+						VALUES ($1, $2, $3, $4)`, tenant.String(), id.String(), name, phone); err != nil {
+						t.Fatal(err)
+					}
+					return shared.CustomerID(id)
+				}
+				c, err := customer.Restore(customer.Record{Tenant: tenant, ID: shared.CustomerID(id), Name: name, Phone: phone, Document: doc, Version: 1})
+				if err != nil {
 					t.Fatal(err)
 				}
-				return shared.CustomerID(id)
+				if err := tx.WithinTx(appshared.WithScope(t.Context(), staffOf(t, s, tenant)), func(ctx context.Context) error {
+					return repo.Insert(ctx, c)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return c.ID()
+			},
+			DocumentOf: func(t *testing.T, tenant shared.TenantID, id shared.CustomerID) customer.Document {
+				t.Helper()
+				var doc customer.Document
+				if err := tx.WithinTx(appshared.WithScope(t.Context(), staffOf(t, s, tenant)), func(ctx context.Context) error {
+					c, err := repo.ByID(ctx, tenant, id)
+					if err == nil {
+						doc = c.Document()
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return doc
 			},
 		}
 	})
@@ -128,7 +155,7 @@ func newCustomerEnv(t *testing.T) *customerEnv {
 	tenant := s.Tenant(s.User())
 	return &customerEnv{
 		t: t, seed: s, tx: postgres.NewTxManager(openApp(t)), tenant: tenant,
-		scope: appshared.Scope{TenantID: tenant, UserID: shared.UserID(pgtest.NewID())}, repo: postgres.NewCustomers(),
+		scope: appshared.Scope{TenantID: tenant, UserID: shared.UserID(pgtest.NewID())}, repo: postgres.NewCustomers(pgtest.DocumentBox(t)),
 	}
 }
 
@@ -148,7 +175,7 @@ func (e *customerEnv) add(name string, addresses ...customer.AddressSpec) *custo
 	e.t.Helper()
 	e.n++
 	c, err := customer.New(e.tenant, shared.CustomerID(pgtest.NewID()), customer.Spec{
-		Name: name, Phone: fmt.Sprintf("559299%07d", e.n), Addresses: addresses,
+		Name: name, Phone: fmt.Sprintf("559299%07d", e.n), Document: pgDocSpec, Addresses: addresses,
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -167,7 +194,7 @@ func addressSpec(label string) customer.AddressSpec {
 func TestCustomersRepository_PhoneConflictNamesTheUniqueKey(t *testing.T) {
 	e := newCustomerEnv(t)
 	first := e.add("Ana")
-	dup, err := customer.New(e.tenant, shared.CustomerID(pgtest.NewID()), customer.Spec{Name: "Outra", Phone: first.Phone()})
+	dup, err := customer.New(e.tenant, shared.CustomerID(pgtest.NewID()), customer.Spec{Name: "Outra", Phone: first.Phone(), Document: pgDocSpec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +204,7 @@ func TestCustomersRepository_PhoneConflictNamesTheUniqueKey(t *testing.T) {
 		t.Errorf("duplicate number: %v, want ErrPhoneTaken wrapping the unique key violation", err)
 	}
 	// A taken id is a plain conflict: its key is the primary key, not the number's.
-	sameID, err := customer.New(e.tenant, first.ID(), customer.Spec{Name: "Outra", Phone: "5592988880000"})
+	sameID, err := customer.New(e.tenant, first.ID(), customer.Spec{Name: "Outra", Phone: "5592988880000", Document: pgDocSpec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +253,7 @@ func TestCustomersRepository_AddressesAreUpsertedNotRecreated(t *testing.T) {
 	})
 	work.Street = "Rua Nova"
 	fresh := addressSpec("Praia")
-	err := cur.Replace(customer.Spec{Name: "Ana", Phone: c.Phone(), Addresses: []customer.AddressSpec{work, fresh}}, 1)
+	err := cur.Replace(customer.Spec{Name: "Ana", Phone: c.Phone(), Document: pgDocSpec, Addresses: []customer.AddressSpec{work, fresh}}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +289,7 @@ func TestCustomersRepository_NeverWritesTheClientAccountLink(t *testing.T) {
 	if got.ClientAccountID() != account {
 		t.Fatalf("client account = %v, want the linked %v", got.ClientAccountID(), account)
 	}
-	if err := got.Replace(customer.Spec{Name: "Ana Maria", Phone: c.Phone()}, 1); err != nil {
+	if err := got.Replace(customer.Spec{Name: "Ana Maria", Phone: c.Phone(), Document: pgDocSpec}, 1); err != nil {
 		t.Fatal(err)
 	}
 	e.must(func(ctx context.Context) error { return e.repo.Update(ctx, got) })
@@ -355,3 +382,14 @@ func TestCustomersRepository_RLSHidesAnotherStoresCustomer(t *testing.T) {
 		return nil
 	})
 }
+
+// staffOf is a staff scope of tenant, with a new staff member.
+func staffOf(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID) appshared.Scope {
+	t.Helper()
+	u := s.User()
+	s.Member(tenant, u, shared.RoleStaff)
+	return appshared.Scope{TenantID: tenant, UserID: u}
+}
+
+// pgDocSpec is a CPF as typed (ADR 0042).
+var pgDocSpec = customer.DocumentSpec{Kind: "cpf", Value: "529.982.247-25"}

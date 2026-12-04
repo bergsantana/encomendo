@@ -6,6 +6,7 @@ import {
   type CreatedOrder,
   type Customer,
   type CustomerSummary,
+  type DocumentInput,
   getCustomer,
   getItem,
   getKit,
@@ -30,6 +31,7 @@ import {
   type TermsInput,
   type UF,
 } from '@encomendo/api'
+import { type DocumentDraft, documentError, documentInput, documentLine, emptyDocument } from '@encomendo/ui'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
@@ -117,8 +119,10 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   const loadError = ref<string | null>(null)
   const settings = shallowRef<TenantSettings | null>(null)
   const customer = shallowRef<Customer | null>(null)
-  /** newCustomer is the "Novo cliente" typed for this order: the API makes it (or finds it by WhatsApp) with the order. */
-  const newCustomer = shallowRef<{ name: string; phone: string } | null>(null)
+  /** newCustomer is the "Novo cliente" typed for this order, with its CPF or CNPJ: the API makes it (or finds it by WhatsApp) with the order. */
+  const newCustomer = shallowRef<{ name: string; phone: string; document: DocumentInput } | null>(null)
+  /** orderDocument is the CPF or CNPJ typed for a customer who has none yet; the order saves it on the customer too (ADR 0042). */
+  const orderDocument = ref<DocumentDraft>(emptyDocument())
   const draft = reactive<OrderDraft>(emptyOrderDraft())
   const kits = shallowRef<Record<string, Kit>>({})
   const items = shallowRef<Record<string, Item>>({})
@@ -151,6 +155,13 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   const customerResults = shallowRef<CustomerSummary[]>([])
   const customerSearching = ref(false)
   const customerForm = useForm()
+  /** needsDocument is true for a new order of an existing customer who has no CPF or CNPJ: the form asks it (ADR 0042). */
+  const needsDocument = computed(() => order.value === null && customer.value !== null && customer.value.document === undefined)
+  /** chosenDocument is the customer's document as a line, whole or masked as the API gave it, or null when there is none to show. */
+  const chosenDocument = computed(() => {
+    if (customer.value?.document !== undefined) return documentLine(customer.value.document)
+    return newCustomer.value === null ? null : documentLine({ ...newCustomer.value.document, masked: '' })
+  })
 
   const catalogResults = shallowRef<{ kits: KitSummary[]; items: ItemSummary[] }>({ kits: [], items: [] })
   const catalogSearching = ref(false)
@@ -250,6 +261,9 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     const own = Object.entries(form.fieldErrors.value).filter(([field]) => !field.startsWith('terms.'))
     return { ...fromApi, ...Object.fromEntries(own) }
   })
+
+  /** documentFieldError is what the check or the API said about the CPF or CNPJ: `document.value` for a customer found, `newCustomer.document.value` for a new one. */
+  const documentFieldError = computed(() => fieldErrors.value.document ?? fieldErrors.value['document.value'] ?? fieldErrors.value['newCustomer.document.value'] ?? null)
 
   /**
    * quoteBody is what the quote is asked for, or null while the form cannot
@@ -506,6 +520,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   function useCustomer(chosen: Customer): void {
     customer.value = chosen
     newCustomer.value = null
+    orderDocument.value = emptyDocument()
     draft.terms.addressId = ''
     customerResults.value = []
     customerForm.clear()
@@ -525,18 +540,19 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   function clearCustomer(): void {
     customer.value = null
     newCustomer.value = null
+    orderDocument.value = emptyDocument()
     draft.terms.addressId = ''
   }
 
   /**
-   * useNewCustomer takes the "Novo cliente" (Nome and WhatsApp) for the order
-   * after checking them. Nothing is saved yet: the order's save makes the
-   * customer, or finds the one that has this WhatsApp, in the same
+   * useNewCustomer takes the "Novo cliente" (Nome, WhatsApp and CPF ou CNPJ)
+   * for the order after checking them. Nothing is saved yet: the order's save
+   * makes the customer, or finds the one that has this WhatsApp, in the same
    * transaction (`newCustomer`).
    */
-  function useNewCustomer(name: string, phone: string): boolean {
-    const typed = { ...emptyDraft(), name, phone }
-    const wrong = customerChecks(typed).filter(([field, value, , isValid = (text: string) => text !== '']) => ['name', 'phone'].includes(field) && !isValid(value))
+  function useNewCustomer(name: string, phone: string, document: DocumentDraft): boolean {
+    const typed = { ...emptyDraft(), name, phone, document }
+    const wrong = customerChecks(typed).filter(([field, value, , isValid = (text: string) => text !== '']) => ['name', 'phone', 'document'].includes(field) && !isValid(value))
     customerForm.clear()
     if (wrong.length > 0) {
       customerForm.fieldErrors.value = Object.fromEntries(wrong.map(([field, , message]) => [field, message]))
@@ -544,7 +560,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       return false
     }
     customer.value = null
-    newCustomer.value = { name: name.trim(), phone: whatsappDigits(phone) }
+    newCustomer.value = { name: name.trim(), phone: whatsappDigits(phone), document: documentInput(document) }
     draft.terms.addressId = ''
     customerResults.value = []
     return true
@@ -560,6 +576,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     hasOpenCharge.value = false
     customer.value = null
     newCustomer.value = null
+    orderDocument.value = emptyDocument()
     Object.assign(draft, emptyOrderDraft())
     quote.value = null
     quoting.value = false
@@ -590,7 +607,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   }
 
   function snapshot(): string {
-    return JSON.stringify({ customer: customer.value?.id ?? null, newCustomer: newCustomer.value, lines: draft.lines.map((line) => [line.kind, line.catalogId, line.quantity, line.swaps, line.choices]), terms: draft.terms, pick: pick.value?.optionId ?? null, approved: draft.customerApproved })
+    return JSON.stringify({ customer: customer.value?.id ?? null, newCustomer: newCustomer.value, document: orderDocument.value, lines: draft.lines.map((line) => [line.kind, line.catalogId, line.quantity, line.swaps, line.choices]), terms: draft.terms, pick: pick.value?.optionId ?? null, approved: draft.customerApproved })
   }
 
   /** stop cancels the quote still waiting or in flight, for when the form is left. */
@@ -684,6 +701,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   function saveChecks(): FieldCheck[] {
     const checks: FieldCheck[] = [['lines', String(draft.lines.length), 'Adicione ao menos um item ou kit.', (count) => count !== '0']]
     if (order.value === null) checks.unshift(['customer', customer.value?.id ?? newCustomer.value?.phone ?? '', 'Informe o cliente do pedido.'])
+    if (needsDocument.value) checks.push(['document', orderDocument.value.value, documentError(orderDocument.value) ?? '', () => documentError(orderDocument.value) === null])
     for (const line of draft.lines) {
       if (line.kind === 'item') checks.push([`quantity.${line.key}`, line.quantity, 'Use uma quantidade de 1 a 99.', (text) => wholeQuantity(text) !== null])
       for (const missing of missingOptions(line)) checks.push([missing.field, '', `Escolha ${missing.name}.`])
@@ -711,7 +729,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       changed.value = await changeOrder(api, current.id, { lines, terms, customerApproved: draft.customerApproved, version: current.version })
       return
     }
-    const who = customer.value === null ? { newCustomer: newCustomer.value ?? undefined } : { customerId: customer.value.id }
+    const who = customer.value === null ? { newCustomer: newCustomer.value ?? undefined } : { customerId: customer.value.id, ...(needsDocument.value ? { document: documentInput(orderDocument.value) } : {}) }
     const body = { ...who, lines, terms, sendToCustomer }
     created.value = await createOrder(api, body, keyFor(body))
     saveKey = null
@@ -803,6 +821,10 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     needsApproval,
     canManage,
     newCustomer,
+    orderDocument,
+    needsDocument,
+    chosenDocument,
+    documentFieldError,
     saving: form.submitting,
     formError: form.error,
     fieldErrors,

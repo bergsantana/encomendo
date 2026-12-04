@@ -7,6 +7,7 @@ import (
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -22,8 +23,12 @@ type CreatedView struct {
 	WhatsAppURL string
 }
 
-// msgCustomer is the design document's refusal (Novo pedido, Cliente).
-const msgCustomer = "Informe o cliente do pedido."
+// The design document's refusals (Novo pedido, Cliente; ADR 0042).
+const (
+	msgCustomer        = "Informe o cliente do pedido."
+	msgDocumentKept    = "Este cliente já tem documento. Altere em Clientes." //nolint:misspell // "Clientes" is the pt-BR name of the customer screen, not English
+	msgDocumentWithNew = "Informe o documento no novo cliente."
+)
 
 // Create makes an order ("Novo pedido", order:write; a discount, deposit or
 // days other than the defaults need order:manage). The order takes the
@@ -165,6 +170,7 @@ func (s *Service) build(ctx context.Context, in CreateInput, c CustomerFacts, w 
 	o, err := order.New(order.NewSpec{
 		Tenant: by.TenantID(), ID: shared.OrderID(s.d.IDs.NewID()), Number: number, Customer: c.ID,
 		Workflow: wf, Lines: lines, Terms: terms, Tracking: token.Hash(), By: by, Now: now, Today: today,
+		Document: c.Document,
 	})
 	if err != nil {
 		return nil, shared.Secret{}, nil, err
@@ -241,13 +247,45 @@ func firstOf(wf workflow.Workflow, p workflow.Phase) (workflow.Status, bool) {
 }
 
 // customerFor finds the order's customer: by id, or by the new customer's
-// WhatsApp number, made when the store has none with it.
+// WhatsApp number, made when the store has none with it. Either way the
+// customer answered has a CPF or CNPJ, which the order copies (ADR 0042).
 func (s *Service) customerFor(ctx context.Context, in CreateInput) (CustomerFacts, error) {
 	switch {
 	case !in.Customer.IsZero() && in.New == nil:
-		return s.d.Customers.Get(ctx, in.Customer)
+		c, err := s.d.Customers.Get(ctx, in.Customer)
+		if err != nil {
+			return CustomerFacts{}, err
+		}
+		return s.withDocument(ctx, c, in.Document)
 	case in.Customer.IsZero() && in.New != nil:
-		return s.d.Customers.FindOrCreate(ctx, in.New.Name, in.New.Phone)
+		if in.Document != nil {
+			return CustomerFacts{}, shared.NewValidationError(shared.FieldError{Field: "document", Message: msgDocumentWithNew})
+		}
+		doc, err := customer.ParseDocument("newCustomer.document", in.New.Document.Kind, in.New.Document.Value)
+		if err != nil {
+			return CustomerFacts{}, err
+		}
+		return s.d.Customers.FindOrCreate(ctx, in.New.Name, in.New.Phone, doc)
 	}
 	return CustomerFacts{}, shared.NewValidationError(shared.FieldError{Field: "customerId", Message: msgCustomer})
+}
+
+// withDocument makes sure c has a CPF or CNPJ (ADR 0042). A customer who has
+// one keeps it, and a document sent for them is refused: it changes only on
+// the customer screen (customer:write). A customer without one needs in, which
+// is saved on them too.
+func (s *Service) withDocument(ctx context.Context, c CustomerFacts, in *DocumentInput) (CustomerFacts, error) {
+	switch {
+	case !c.Document.IsZero() && in != nil:
+		return CustomerFacts{}, shared.NewValidationError(shared.FieldError{Field: "document", Message: msgDocumentKept})
+	case !c.Document.IsZero():
+		return c, nil
+	case in == nil:
+		return CustomerFacts{}, shared.NewValidationError(shared.FieldError{Field: "document", Message: customer.MsgDocumentRequired})
+	}
+	doc, err := customer.ParseDocument("document", in.Kind, in.Value)
+	if err != nil {
+		return CustomerFacts{}, err
+	}
+	return s.d.Customers.FillDocument(ctx, c.ID, doc)
 }

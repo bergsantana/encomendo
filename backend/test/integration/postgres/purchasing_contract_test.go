@@ -84,7 +84,7 @@ func TestPurchasingRepository_Contract(t *testing.T) {
 	tx := postgres.NewTxManager(openApp(t))
 	s := env.Seeder(t)
 	w := &purchasingWorld{
-		seed: s, tx: tx, orders: postgres.NewOrders(system.NewIDs()), wf: defaultWorkflow(t, tx),
+		seed: s, tx: tx, orders: postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)), wf: defaultWorkflow(t, tx),
 		staff: map[shared.TenantID]shared.UserID{}, customers: map[shared.TenantID]shared.CustomerID{},
 	}
 	repo := postgres.NewPurchasing()

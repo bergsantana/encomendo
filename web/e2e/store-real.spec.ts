@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { runStoreFlow } from './m7-store-flow'
 import { ownClientAddresses, publishStorePage, storeOrigin } from './m7-support'
 import { seedSwapKit } from './m7-swap'
-import { apiSession, createStore, mailpitUrl, signUp, unique } from './support'
+import { apiSession, createStore, fillDocument, mailpitUrl, signUp, unique, validCpf } from './support'
 
 // The milestone 7 "Done when" flow against the real stack at desktop width
 // (see admin.spec.ts for how to run it, and m7-store-flow.ts for the flow): a
@@ -67,6 +67,7 @@ test.describe('the store page against the real stack', () => {
     await shop.getByRole('button', { name: 'Continuar' }).click()
     await shop.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
     await shop.getByLabel('WhatsApp').fill('(92) 99123-4567')
+    await fillDocument(shop, validCpf)
     await shop.getByRole('button', { name: 'Fazer pedido' }).click()
     await expect(shop.getByRole('heading', { name: 'Pedido P-0001 feito!' })).toBeVisible()
 

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { ids, mockStore } from './store-mock'
-import { expectNoSideScroll, expectThumbSized } from './support'
+import { expectNoSideScroll, expectThumbSized, fillDocument, validCpf } from './support'
 
 // The store page's order flow, against `vite preview` with the API mocked
 // (e2e/store-mock.ts), in two projects: `store` at desktop width and
@@ -44,9 +44,11 @@ test.describe('the store page, with the API mocked', () => {
     await page.getByRole('button', { name: 'Fazer pedido' }).click()
     await expect(page.getByText('Informe seu nome.')).toBeVisible()
     await expect(page.getByText('Informe seu WhatsApp.')).toBeVisible()
+    await expect(page.getByText('Informe o CPF ou o CNPJ.')).toBeVisible()
 
     await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
     await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
+    await fillDocument(page, validCpf)
     await page.getByLabel('E-mail').fill('ana@example.com')
     await page.getByLabel('Entrega').check()
     await page.getByLabel('CEP').fill('69000-000')
@@ -55,7 +57,8 @@ test.describe('the store page, with the API mocked', () => {
     await page.getByLabel('Cidade').fill('Manaus')
     await page.getByLabel('UF').selectOption('AM')
     await expectNoSideScroll(page)
-    await expectThumbSized(48, page.getByLabel('Nome', { exact: true }), page.getByLabel('WhatsApp'), page.getByLabel('CEP'), page.getByLabel('Entrega'), page.getByRole('button', { name: 'Fazer pedido' }))
+    const documentPair = page.getByRole('group', { name: 'CPF ou CNPJ' })
+    await expectThumbSized(48, page.getByLabel('Nome', { exact: true }), page.getByLabel('WhatsApp'), documentPair.getByRole('radio', { name: 'CPF', exact: true }), documentPair.getByRole('radio', { name: 'CNPJ', exact: true }), documentPair.getByRole('textbox', { name: 'CPF', exact: true }), page.getByLabel('CEP'), page.getByLabel('Entrega'), page.getByRole('button', { name: 'Fazer pedido' }))
     await page.getByRole('button', { name: 'Fazer pedido' }).click()
 
     await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
@@ -71,7 +74,7 @@ test.describe('the store page, with the API mocked', () => {
     expect(order?.key).toBeTruthy()
     expect(order?.body).toMatchObject({
       handover: 'delivery',
-      contact: { name: 'Ana Souza', phone: '5592991234567', email: 'ana@example.com' },
+      contact: { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@example.com' },
       address: { cep: '69000000', street: 'Rua A', city: 'Manaus', state: 'AM' },
       expected: { totalCents: 16000, readyBy: '2026-12-12' },
     })

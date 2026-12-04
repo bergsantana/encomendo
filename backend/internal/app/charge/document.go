@@ -1,6 +1,10 @@
 package charge
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
 
 // digitsOf keeps the digits of text.
 func digitsOf(text string) string {
@@ -55,4 +59,27 @@ func mod11(sum int) byte {
 		return '0'
 	}
 	return byte('0' + 11 - r)
+}
+
+// payerDocument reads a payer's CPF or CNPJ as typed: punctuation dropped
+// and a CNPJ's letters kept, upper-cased (IN RFB 2229/2024), as
+// domain/customer reads it (ADR 0042). ok is false for anything else.
+func payerDocument(text string) (string, bool) {
+	if d, ok := shared.TaxIDChars(text, 11, false); ok && shared.ValidCPF(d) {
+		return d, true
+	}
+	if d, ok := shared.TaxIDChars(text, 14, true); ok && shared.ValidCNPJ(d) {
+		return d, true
+	}
+	return "", false
+}
+
+// payerChars is the payer's document as Asaas takes it: payerDocument's
+// characters, or the digits of text when it is not one (validatePayer
+// refused that case before any call).
+func payerChars(text string) string {
+	if d, ok := payerDocument(text); ok {
+		return d
+	}
+	return digitsOf(text)
 }

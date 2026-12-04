@@ -27,6 +27,8 @@ const props = defineProps<{
   token: string | null
   /** payerName prefills "Nome de quem paga" with the order's contact name, when the page knows it. */
   payerName?: string
+  /** orderDocument says the order keeps the CPF or CNPJ typed on Finalizar (`StoreTracking.orderDocument`): the payer may use it (ADR 0042). */
+  orderDocument?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -45,6 +47,8 @@ const stage = ref<Stage | null>(null)
 const name = ref(props.payerName ?? '')
 // Memory only, while the client pays: never in the store, a storage or a URL.
 const cpf = ref('')
+// "Usar o CPF/CNPJ informado no pedido" starts checked whenever the order has a document.
+const useOrderDocument = ref(props.orderDocument === true)
 const installments = ref(1)
 const localErrors = ref<PayerErrors>({})
 const copied = ref(false)
@@ -63,6 +67,24 @@ watch(
     if (name.value === '' && next !== undefined) name.value = next
   },
 )
+
+watch(
+  () => props.orderDocument,
+  (has) => {
+    useOrderDocument.value = has === true
+  },
+)
+
+// The server found no document on the order after all: the CPF field comes back to be typed.
+watch(
+  () => store.fieldErrors.cpf,
+  (refused) => {
+    if (refused !== undefined) useOrderDocument.value = false
+  },
+)
+
+/** usingOrderDocument is true while the order's own document pays: the CPF field is hidden and none is sent. */
+const usingOrderDocument = computed(() => props.orderDocument === true && useOrderDocument.value)
 
 const due = computed(() => store.payment?.due ?? null)
 const lines = computed<StoreInstallmentLine[]>(() => store.payment?.installments ?? [])
@@ -138,12 +160,12 @@ function dismiss(): void {
 
 async function payWithPix(): Promise<void> {
   if (props.token === null) return
-  localErrors.value = payerErrors(name.value, cpf.value)
+  localErrors.value = payerErrors(name.value, cpf.value, usingOrderDocument.value)
   if (Object.keys(localErrors.value).length > 0) {
     form.value?.focusFirst(localErrors.value)
     return
   }
-  const shown = await store.payWithPix(props.token, { name: name.value, cpf: digitsOf(cpf.value) })
+  const shown = await store.payWithPix(props.token, { name: name.value, cpf: digitsOf(cpf.value), useOrderDocument: usingOrderDocument.value })
   if (shown) {
     stage.value = 'pix'
     await focusHeading()
@@ -168,7 +190,7 @@ async function focusRefusal(): Promise<void> {
 
 async function regenerate(): Promise<void> {
   if (props.token === null) return
-  if (payerErrors(name.value, cpf.value).cpf !== undefined) {
+  if (payerErrors(name.value, cpf.value, usingOrderDocument.value).cpf !== undefined) {
     // The CPF was never kept past the call: ask for it again.
     await open('pix-form')
     return
@@ -178,12 +200,12 @@ async function regenerate(): Promise<void> {
 
 async function payWithCard(): Promise<void> {
   if (props.token === null) return
-  localErrors.value = payerErrors(name.value, cpf.value)
+  localErrors.value = payerErrors(name.value, cpf.value, usingOrderDocument.value)
   if (Object.keys(localErrors.value).length > 0) {
     form.value?.focusFirst(localErrors.value)
     return
   }
-  const made = await store.payWithCard(props.token, { name: name.value, cpf: digitsOf(cpf.value) }, installments.value)
+  const made = await store.payWithCard(props.token, { name: name.value, cpf: digitsOf(cpf.value), useOrderDocument: usingOrderDocument.value }, installments.value)
   if (made === null) {
     await focusRefusal()
     return
@@ -315,6 +337,8 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         ref="form"
         v-model:name="name"
         v-model:cpf="cpf"
+        v-model:use-order-document="useOrderDocument"
+        :offer-order-document="orderDocument === true"
         :errors="errors"
         :busy="store.busy !== null"
         submit-label="Pagar com Pix"
@@ -327,6 +351,8 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         ref="form"
         v-model:name="name"
         v-model:cpf="cpf"
+        v-model:use-order-document="useOrderDocument"
+        :offer-order-document="orderDocument === true"
         :errors="errors"
         :busy="store.busy !== null"
         submit-label="Continuar para o pagamento"

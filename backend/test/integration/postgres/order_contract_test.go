@@ -145,7 +145,7 @@ func TestOrderRepository_Contract(t *testing.T) {
 	tx := postgres.NewTxManager(openApp(t))
 	s := env.Seeder(t)
 	wf := defaultWorkflow(t, tx)
-	orders := postgres.NewOrders(system.NewIDs())
+	orders := postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t))
 	orderports.RunRepositoryContract(t, func(*testing.T) orderports.Harness {
 		return orderports.Harness{
 			Orders:    orders,

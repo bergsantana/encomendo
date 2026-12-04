@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Locator, type Page } from '@playwr
 
 import { placeStoreOrder, statusAfterDeposit } from './m8-support'
 import { ownClientAddresses, pixKey, stackPort, storeOrigin } from './m7-support'
-import { openedLink, watchWhatsapp, type Api } from './support'
+import { fillDocument, openedLink, validCpf, watchWhatsapp, type Api } from './support'
 import { approveOnFake, orderId, openPix, ownPaymentAddress, payOnFake, paymentBlock, paymentStore, shot, testCpf, type Size } from './m10-payments-support'
 
 // The milestone 10 flows (ADR 0039), shared by payments.spec.ts (desktop) and
@@ -243,6 +243,8 @@ export async function cardFlow(admin: Page, request: APIRequestContext, size: Si
   const threeWords = `3x de ${brl(three.installment.cents)} (total ${brl(three.total.cents)})`
   await block.getByLabel(threeWords).check()
   await block.getByLabel('Nome de quem paga').fill('Rafael Lima')
+  // Unchecked, the payer's own CPF comes back and works as before (ADR 0042); the Pix flow uses the order's document.
+  await block.getByLabel('Usar o CPF/CNPJ informado no pedido').uncheck()
   await block.getByLabel('CPF de quem paga').fill(testCpf)
   await shot(shop, size, 'cartao-parcelas')
   await block.getByRole('button', { name: 'Continuar para o pagamento' }).click()
@@ -325,6 +327,7 @@ async function orderLoose(shop: Page, slug: string, names: string[], sinal: stri
   await expect(shop.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
   await shop.getByLabel('Nome', { exact: true }).fill(client.name)
   await shop.getByLabel('WhatsApp').fill(client.phone)
+  await fillDocument(shop, validCpf)
   await shop.getByRole('button', { name: 'Fazer pedido' }).click()
   const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })
   await expect(heading).toBeVisible()

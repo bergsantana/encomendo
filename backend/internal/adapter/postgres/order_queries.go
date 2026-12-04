@@ -20,7 +20,7 @@ import (
 // ByID returns the stored order, or apporder.ErrNotFound. In a scope with no
 // staff user (a store page scope, a client account) the sourcing comes back
 // empty, because RLS shows those scopes none of it.
-func (*Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (order.Record, error) {
+func (r *Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (order.Record, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return order.Record{}, err
@@ -33,7 +33,7 @@ func (*Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.Order
 	if len(heads) == 0 {
 		return order.Record{}, apporder.ErrNotFound
 	}
-	recs, err := loadRecords(ctx, db, tenant, heads)
+	recs, err := r.loadRecords(ctx, db, tenant, heads)
 	if err != nil {
 		return order.Record{}, err
 	}
@@ -44,7 +44,7 @@ func (*Orders) ByID(ctx context.Context, tenant shared.TenantID, id shared.Order
 // loadRecords reads the rest of all of them with one query per table. Heads
 // come back in the order of ids, each once; an id the store has no order for
 // is left out (RLS hides another store's, so it is absent too).
-func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.OrderID) ([]order.Record, error) {
+func (r *Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.OrderID) ([]order.Record, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -65,7 +65,7 @@ func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.O
 		return nil, wrap("read orders", err)
 	}
 	sort.Slice(heads, func(i, j int) bool { return rank[heads[i].ID] < rank[heads[j].ID] })
-	return loadRecords(ctx, db, tenant, heads)
+	return r.loadRecords(ctx, db, tenant, heads)
 }
 
 // loadRecords reads the lines, items, sourcing and payments of heads, all of
@@ -73,7 +73,7 @@ func (*Orders) ByIDs(ctx context.Context, tenant shared.TenantID, ids []shared.O
 // order of heads. The sourcing is read only in a staff scope or the
 // worker's system scope (ADR 0039: the system records Asaas payments and
 // releases orders, and its save must write the sourcing back as stored).
-func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads []models.Order) ([]order.Record, error) {
+func (r *Orders) loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads []models.Order) ([]order.Record, error) {
 	if len(heads) == 0 {
 		return nil, nil
 	}
@@ -123,13 +123,16 @@ func loadRecords(ctx context.Context, db *gorm.DB, tenant shared.TenantID, heads
 	}
 	rows := groupRows(heads, lines, items, sourcing, progress, payments)
 	out := make([]order.Record, 0, len(heads))
-	for _, r := range rows {
-		r.SourcingRead = readSourcing
-		rec, err := r.ToRecord()
+	for _, row := range rows {
+		row.SourcingRead = readSourcing
+		rec, err := row.ToRecord()
 		if err != nil {
 			// %s, not %w: a broken stored row is a bug (500), and the decode
 			// errors match shared.ErrInvalid, which would answer it as bad input.
-			return nil, fmt.Errorf("stored order %s is invalid: %s", r.Order.ID, err.Error())
+			return nil, fmt.Errorf("stored order %s is invalid: %s", row.Order.ID, err.Error())
+		}
+		if err := r.openOrderDocument(&rec, row.Order); err != nil {
+			return nil, err
 		}
 		rec.ProgressUnread = !readProgress
 		out = append(out, rec)
@@ -174,7 +177,7 @@ func groupRows(heads []models.Order, lines []models.OrderLine, items []models.Or
 // List returns one page of the store's orders that match f, by (delivery
 // date, id), with the cursor of the next page when more rows exist. f.Alert
 // is not applied: it is the service's.
-func (*Orders) List(ctx context.Context, tenant shared.TenantID, f apporder.ListFilter, p shared.PageRequest) (shared.Page[order.Record], error) {
+func (r *Orders) List(ctx context.Context, tenant shared.TenantID, f apporder.ListFilter, p shared.PageRequest) (shared.Page[order.Record], error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return shared.Page[order.Record]{}, err
@@ -198,7 +201,7 @@ func (*Orders) List(ctx context.Context, tenant shared.TenantID, f apporder.List
 		last := heads[limit-1]
 		next = orderPosition{date: last.DeliveryDate, id: last.ID}.cursor()
 	}
-	recs, err := loadRecords(ctx, db, tenant, heads)
+	recs, err := r.loadRecords(ctx, db, tenant, heads)
 	if err != nil {
 		return shared.Page[order.Record]{}, err
 	}
@@ -297,7 +300,7 @@ func parseOrderCursor(c string) (orderPosition, error) {
 // when it entered its current status: the time of the latest history entry
 // that moved it into that status, else its creation. The history is staff-only,
 // so outside a staff scope every order counts from its creation.
-func (*Orders) Active(ctx context.Context, tenant shared.TenantID, limit int) ([]apporder.ActiveOrder, error) {
+func (r *Orders) Active(ctx context.Context, tenant shared.TenantID, limit int) ([]apporder.ActiveOrder, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
@@ -311,7 +314,7 @@ func (*Orders) Active(ctx context.Context, tenant shared.TenantID, limit int) ([
 	if err != nil {
 		return nil, wrap("list active orders", err)
 	}
-	recs, err := loadRecords(ctx, db, tenant, heads)
+	recs, err := r.loadRecords(ctx, db, tenant, heads)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +472,7 @@ func (*Orders) Payments(ctx context.Context, tenant shared.TenantID, from, to ti
 
 // HandedOver returns the orders handed over in [from, to) by hand-over time,
 // at most apporder.HandedOverCap of them.
-func (*Orders) HandedOver(ctx context.Context, tenant shared.TenantID, from, to time.Time) ([]order.Record, error) {
+func (r *Orders) HandedOver(ctx context.Context, tenant shared.TenantID, from, to time.Time) ([]order.Record, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
@@ -480,7 +483,7 @@ func (*Orders) HandedOver(ctx context.Context, tenant shared.TenantID, from, to 
 	if err != nil {
 		return nil, wrap("list handed over orders", err)
 	}
-	return loadRecords(ctx, db, tenant, heads)
+	return r.loadRecords(ctx, db, tenant, heads)
 }
 
 // StaffNames implements apporder.Repository: the users' names, read from

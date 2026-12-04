@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
  * CustomerDetails is the customer as labelled lines, for the roles that may
- * read customers but not change them (`customer:write`).
+ * read customers but not change them (`customer:write`). The CPF or CNPJ shows
+ * as the API gave it: whole with `customer:document`, masked otherwise; nothing
+ * for a customer who has none yet (ADR 0042).
  */
 import type { Address, Customer } from '@encomendo/api'
+import { documentLine } from '@encomendo/ui'
 
 import { formatWhatsapp } from '../../../phone'
 
@@ -29,6 +32,10 @@ function oneLine(address: Address): string {
     <div>
       <dt>WhatsApp</dt>
       <dd>{{ formatWhatsapp(customer.phone) }}</dd>
+    </div>
+    <div v-if="customer.document">
+      <dt>Documento</dt>
+      <dd>{{ documentLine(customer.document) }}</dd>
     </div>
     <div>
       <dt>E-mail</dt>

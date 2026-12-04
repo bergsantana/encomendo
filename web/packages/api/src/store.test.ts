@@ -82,7 +82,7 @@ const quote: StoreQuote = {
 const orderBody: StoreOrderRequest = {
   lines: [{ itemId, quantity: 2 }],
   handover: 'pickup',
-  contact: { name: 'Ana Souza', phone: '92991234567' },
+  contact: { name: 'Ana Souza', phone: '92991234567', document: { kind: 'cpf', value: '52998224725' } },
   expected: { totalCents: 90000, readyBy: '2026-12-12' },
 }
 
@@ -349,9 +349,9 @@ describe('the payment block of the tracking page', () => {
   it('posts the payer for a Pix with no Idempotency-Key and no Authorization', async () => {
     const seen = record('post', '/track/tok/payment/pix', { chargeId: 'c1' })
 
-    await payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', chargeId: 'c1' })
+    await payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', useOrderDocument: false, chargeId: 'c1' })
 
-    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', chargeId: 'c1' })
+    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', useOrderDocument: false, chargeId: 'c1' })
     expect(first(seen).key).toBeNull()
     expect(first(seen).authorization).toBeNull()
   })
@@ -359,10 +359,10 @@ describe('the payment block of the tracking page', () => {
   it('posts the payer and the installments for a card', async () => {
     const seen = record('post', '/track/tok/payment/card', { invoiceUrl: 'https://asaas.test/i/1' })
 
-    await expect(payStoreOrderWithCard(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', installments: 3 })).resolves.toEqual({
+    await expect(payStoreOrderWithCard(client, 'tok', { name: 'Ana Souza', cpf: '52998224725', useOrderDocument: false, installments: 3 })).resolves.toEqual({
       invoiceUrl: 'https://asaas.test/i/1',
     })
-    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', installments: 3 })
+    expect(first(seen).body).toEqual({ name: 'Ana Souza', cpf: '52998224725', useOrderDocument: false, installments: 3 })
   })
 
   it('posts an empty body to check', async () => {
@@ -381,6 +381,6 @@ describe('the payment block of the tracking page', () => {
     )
 
     await expect(checkStorePayment(client, 'tok')).rejects.toMatchObject({ status: 429, retryAfterSeconds: 30 })
-    await expect(payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '1' })).rejects.toMatchObject({ status: 503, code: 'provider_unavailable' })
+    await expect(payStoreOrderWithPix(client, 'tok', { name: 'Ana Souza', cpf: '1', useOrderDocument: false })).rejects.toMatchObject({ status: 503, code: 'provider_unavailable' })
   })
 })

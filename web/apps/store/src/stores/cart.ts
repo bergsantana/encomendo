@@ -39,8 +39,10 @@ export interface Confirmation {
   email: string
   /** signedIn says the order went to a client account when it was placed. */
   signedIn: boolean
-  /** name is the contact name typed on Finalizar, to prefill "Nome de quem paga". Never the CPF: that is never kept. */
+  /** name is the contact name typed on Finalizar, to prefill "Nome de quem paga". Never the CPF or CNPJ: Finalizar sends it and nothing keeps it or answers it back (ADR 0042). */
   name?: string
+  /** orderDocument says the order keeps the CPF or CNPJ typed on Finalizar, so the payment step may offer "Usar o CPF/CNPJ informado no pedido". A flag only, never the document. */
+  orderDocument?: boolean
   /** handover is how the order was to be received; absent in a confirmation kept before the frete existed. */
   handover?: Handover
 }
@@ -372,7 +374,8 @@ export const useCartStore = defineStore('cart', () => {
   }
 
   function confirmationOf(placed: StorePlacedOrder, email: string, name: string): Confirmation {
-    return { placed, email, signedIn: clientSession.current() !== null, name, handover: handover.value }
+    return { placed, email, signedIn: clientSession.current() !== null, name, // Finalizar requires the document and the order keeps it (ADR 0042), so every order placed here has one.
+      orderDocument: true, handover: handover.value }
   }
 
   /** refreshShippingOptions asks the options again after the server refused a frete: the list on screen may carry old prices. */
@@ -463,9 +466,9 @@ function lineIndexes(failure: ApiError): number[] {
   return [...new Set(indexes)].sort((a, b) => a - b)
 }
 
-/** fieldsOf maps the API's field names to the form's: "contact.phone" is the field "phone", "address.cep" stays. */
+/** fieldsOf maps the API's field names to the form's: "contact.phone" is the field "phone", "contact.document.value" is "document", "address.cep" stays. */
 function fieldsOf(failure: ApiError): Record<string, string> {
   const fields: Record<string, string> = {}
-  for (const issue of failure.fieldIssues) fields[issue.field.replace(/^contact\./, '')] ??= issue.message
+  for (const issue of failure.fieldIssues) fields[issue.field.replace(/^contact\./, '').replace(/^document\.(value|kind)$/, 'document')] ??= issue.message
   return fields
 }

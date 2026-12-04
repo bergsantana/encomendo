@@ -58,10 +58,13 @@ type RefundRequest struct {
 // Payer is who pays on the store page. Name is "Nome de quem paga" (the web
 // fills it from the order's contact). The CPF or CNPJ goes only to Asaas: it
 // is never stored, logged, put in an error or in an event.
+// UseOrderDocument is "Usar o CPF/CNPJ informado no pedido" (ADR 0042): the
+// order's own document goes to Asaas instead, and CPFCNPJ must be empty.
 type Payer struct {
-	Name    string
-	CPFCNPJ Secret
-	Email   string
+	Name             string
+	CPFCNPJ          Secret
+	Email            string
+	UseOrderDocument bool
 }
 
 // PixInput is "Pagar com Pix" for the order with a tracking token.

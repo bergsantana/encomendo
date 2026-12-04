@@ -159,7 +159,7 @@ func TestChange_KeepsTheOrdersOwnAddressCopy(t *testing.T) {
 		in.Terms = apporder.TermsInput{Handover: order.HandoverDelivery, Address: addr}
 	}).Order
 	// The customer's address is removed; the order still delivers there.
-	h.customers.Add(apporder.CustomerFacts{ID: h.joao.ID, Name: h.joao.Name, Phone: h.joao.Phone})
+	h.customers.Add(apporder.CustomerFacts{ID: h.joao.ID, Name: h.joao.Name, Phone: h.joao.Phone, Document: h.joao.Document})
 	got, err := h.svc.Change(h.staff(t), apporder.ChangeInput{Order: v.ID, Version: v.Version,
 		Lines: []apporder.LineRequest{{Item: h.banco, Quantity: 2}}, Terms: apporder.TermsInput{Handover: order.HandoverDelivery, Address: addr}})
 	if err != nil || got.Order.Terms.Address == nil || got.Order.Terms.Address.City != "Manaus" {

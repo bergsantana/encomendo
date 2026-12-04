@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockPedidosEnvio, orderUrl } from './pedidos-envio-mock'
-import { expectNoSideScroll, expectSheetFits, expectThumbSized } from './support'
+import { expectNoSideScroll, expectSheetFits, expectThumbSized, fillDocument } from './support'
 
 // "Envio" on the order screen and "Calcular frete" in Novo pedido at phone size
 // (ADR 0029), in the `phone` project of playwright.config.ts: 390 x 844, touch.
@@ -89,3 +89,50 @@ test.describe('Envio at phone size, with the API mocked', () => {
     await expectThumbSized(48, page.getByRole('button', { name: 'Calcular frete' }), page.getByLabel('Frete', { exact: true }))
   })
 })
+
+test.describe('the CPF or CNPJ of the client at phone size, with the API mocked (ADR 0042)', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('Novo pedido asks a customer without a document, one control under the other, 48 px tall, nothing sideways', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { role: 'admin', customerHasDocument: false })
+    await page.goto('/pedidos/novo')
+
+    await page.getByLabel('Buscar cliente').fill('Joã')
+    await page.getByRole('button', { name: /João Pereira/ }).click()
+    const pair = page.getByRole('group', { name: 'CPF ou CNPJ' })
+    await expect(pair).toBeVisible()
+    await expect(pair.getByText('Este cliente ainda não tem CPF ou CNPJ.')).toBeVisible()
+    await expectThumbSized(48, pair.getByRole('radio', { name: 'CPF', exact: true }), pair.getByRole('radio', { name: 'CNPJ', exact: true }), pair.getByRole('textbox', { name: 'CPF', exact: true }))
+    await expectNoSideScroll(page)
+
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Farol LED/ }).click()
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await expect(pair.getByText('Informe o CPF ou o CNPJ.')).toBeVisible()
+    await expectNoSideScroll(page)
+
+    await fillDocument(page, '529.982.247-25')
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await expect(page.getByText('Pedido P-0231 criado.')).toBeVisible()
+    expect(mock.creates.at(-1)).toMatchObject({ document: { kind: 'cpf', value: '52998224725' } })
+  })
+
+  test('a new customer asks Nome, WhatsApp and CPF ou CNPJ', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'admin' })
+    await page.goto('/pedidos/novo')
+    await page.getByRole('button', { name: 'Novo cliente' }).click()
+    const pair = page.getByRole('group', { name: 'CPF ou CNPJ' })
+    await expect(pair).toBeVisible()
+    await expectThumbSized(48, page.getByLabel('Nome', { exact: true }), page.getByLabel('WhatsApp', { exact: true }), pair.getByRole('radio', { name: 'CNPJ', exact: true }))
+    await expectNoSideScroll(page)
+  })
+
+  test('the order screen shows the document and the note of another one', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'admin', orderDocument: 'differs' })
+    await page.goto(orderUrl)
+    await expect(page.getByText('CPF 529.982.247-25')).toBeVisible()
+    await expect(page.getByText('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')).toBeVisible()
+    await expectNoSideScroll(page)
+  })
+})
+

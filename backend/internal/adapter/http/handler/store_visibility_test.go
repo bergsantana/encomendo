@@ -70,6 +70,11 @@ var clientRefusedShipping = []string{
 	"melhorenvio", "serviceref", "lease", "invoicekey",
 }
 
+// allowedDocumentNames hold "document" on purpose: StoreTracking's
+// orderDocument says only that the order keeps the CPF or CNPJ its client
+// typed, so the payment step can offer it, never which (ADR 0042).
+var allowedDocumentNames = map[string]bool{"StoreTracking.orderDocument": true}
+
 // No client type reaches a field named with a refused word of shipping.
 func TestStoreDTOs_NoShippingInternals(t *testing.T) {
 	t.Parallel()
@@ -78,6 +83,9 @@ func TestStoreDTOs_NoShippingInternals(t *testing.T) {
 		seen := map[reflect.Type]bool{}
 		walkType(reflect.TypeOf(root), seen, func(owner reflect.Type, f reflect.StructField) {
 			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			if allowedDocumentNames[owner.Name()+"."+name] && f.Type.Kind() == reflect.Bool {
+				return
+			}
 			for _, word := range clientRefusedShipping {
 				if strings.Contains(strings.ToLower(f.Name), word) || strings.Contains(strings.ToLower(name), word) {
 					t.Errorf("%T reaches %s.%s (json %q), which names %q", root, owner.Name(), f.Name, name, word)

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { statusAfterDeposit } from './m8-support'
-import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, mailpitUrl, moveOrderTo, noClientData, openedLink, openMenu, orderAction, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoSideScroll, expectNoWhatsappRequests, expectSheetFits, expectThumbSized, fillDocument, mailpitUrl, moveOrderTo, noClientData, openedLink, openMenu, orderAction, seedCatalog, signUp, unique, validCpf, watchWhatsapp } from './support'
 
 // The milestone 4 screens at phone size (ADR 0029), in the `phone` project of
 // playwright.config.ts: 390 x 844, touch. The main path of pedidos.spec.ts runs
@@ -73,9 +73,10 @@ test.describe('against the real stack', () => {
     await expectThumbSized(48, page.getByRole('button', { name: 'Novo cliente' }).first())
     await page.getByRole('button', { name: 'Novo cliente' }).first().click()
     const customerSheet = await expectSheetFits(page, 'Novo cliente')
-    await expectThumbSized(48, customerSheet.getByLabel('Nome', { exact: true }), customerSheet.getByLabel('WhatsApp', { exact: true }), customerSheet.getByRole('button', { name: 'Adicionar endereço' }))
+    await expectThumbSized(48, customerSheet.getByLabel('Nome', { exact: true }), customerSheet.getByLabel('WhatsApp', { exact: true }), customerSheet.getByRole('radio', { name: 'CPF', exact: true }), customerSheet.getByRole('radio', { name: 'CNPJ', exact: true }), customerSheet.getByRole('textbox', { name: 'CPF', exact: true }), customerSheet.getByRole('button', { name: 'Adicionar endereço' }))
     await customerSheet.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
     await customerSheet.getByLabel('WhatsApp', { exact: true }).fill('(92) 99123-4567')
+    await fillDocument(customerSheet, validCpf)
     await customerSheet.getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Cliente salvo.' })).toBeVisible()
     await expectNoSideScroll(page)
@@ -251,7 +252,7 @@ test.describe('against the real stack', () => {
     await expectThumbSized(48, page.getByLabel('Buscar por nome ou WhatsApp'))
 
     // A second order, made through the API and left unpaid, so Financeiro has a balance owed to list.
-    await api.send('POST', '/api/v1/admin/orders', { newCustomer: { name: 'Marina Alves', phone: '5592991234568' }, lines: [{ kitId: catalog.kitId }], terms: { handover: 'pickup', freightCents: 0 } }, { 'idempotency-key': `${owner.slug}-saldo` })
+    await api.send('POST', '/api/v1/admin/orders', { newCustomer: { name: 'Marina Alves', phone: '5592991234568', document: { kind: 'cpf', value: '52998224725' } }, lines: [{ kitId: catalog.kitId }], terms: { handover: 'pickup', freightCents: 0 } }, { 'idempotency-key': `${owner.slug}-saldo` })
 
     // Financeiro: the owner's period, what was received and what is owed.
     await goTo(page, 'Financeiro', 'Financeiro')

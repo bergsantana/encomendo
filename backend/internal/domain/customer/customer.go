@@ -21,53 +21,67 @@ const (
 // Nothing in it is trusted until one of them has checked it.
 type Spec struct {
 	Name, Phone, Email, Notes string
+	Document                  DocumentSpec
 	Addresses                 []AddressSpec
 }
+
+// DocumentSpec is the CPF or CNPJ as typed: the kind the person chose and
+// the value (ADR 0042).
+type DocumentSpec struct{ Kind, Value string }
 
 // Customer is one person the store sells to, with the WhatsApp number its
 // messages go to and the addresses it takes orders to
 // (docs/product/design-document.md, customers section). It never holds another
 // store's data about the same person.
 type Customer struct {
-	tenant        shared.TenantID
-	id            shared.CustomerID
-	name          string
-	phone         string
-	email         identity.Email
-	notes         string
-	addresses     []Address
-	clientAccount shared.ClientAccountID
-	version       int
+	tenant   shared.TenantID
+	id       shared.CustomerID
+	name     string
+	phone    string
+	email    identity.Email
+	notes    string
+	document Document
+	// documentChanged says the document was given or replaced since the
+	// customer was made or read, so a repository seals and stamps it again;
+	// an unchanged document keeps its stored seal and date (ADR 0042).
+	documentChanged bool
+	addresses       []Address
+	clientAccount   shared.ClientAccountID
+	version         int
 }
 
 // fields is a Spec after it passed every check: trimmed and safe to store.
 type fields struct {
 	name, phone, notes string
 	email              identity.Email
+	document           Document
 	addresses          []Address
 }
 
-// New returns a customer at version 1. Text is trimmed. It returns a
-// ValidationError listing every invalid field ("name", "phone", "email",
-// "notes", "addresses" and "addresses[i].field", where field is "id" for an
-// address id used twice) and ErrInvalidCustomer for a zero tenant, customer
-// or address id.
+// New returns a customer at version 1. Text is trimmed. The CPF or CNPJ is
+// required (ADR 0042). It returns a ValidationError listing every invalid
+// field ("name", "phone", "email", "notes", "document", "document.kind",
+// "document.value", "addresses" and "addresses[i].field", where field is
+// "id" for an address id used twice) and ErrInvalidCustomer for a zero
+// tenant, customer or address id.
 func New(tenant shared.TenantID, id shared.CustomerID, s Spec) (*Customer, error) {
 	if tenant.IsZero() || id.IsZero() {
 		return nil, fmt.Errorf("new customer %v: %w", id, ErrInvalidCustomer)
 	}
-	f, err := check(s)
+	f, err := check(s, true)
 	if err != nil {
 		return nil, err
 	}
 	return &Customer{
 		tenant: tenant, id: id, name: f.name, phone: f.phone, email: f.email,
-		notes: f.notes, addresses: f.addresses, version: 1,
+		notes: f.notes, document: f.document, documentChanged: !f.document.IsZero(), addresses: f.addresses, version: 1,
 	}, nil
 }
 
 // check validates and normalizes s. Every invalid field is reported at once.
-func check(s Spec) (fields, error) {
+// withDocument false skips the document: a stored customer saved before
+// ADR 0042 may have none, and Restore sets it apart.
+func check(s Spec, withDocument bool) (fields, error) {
 	f := fields{
 		name:  strings.TrimSpace(s.Name),
 		phone: s.Phone,
@@ -77,6 +91,11 @@ func check(s Spec) (fields, error) {
 	email, emailErr := parseEmail(s.Email)
 	f.email = email
 	errs = append(errs, emailErr)
+	if withDocument {
+		doc, docErr := ParseDocument(fieldDocument, s.Document.Kind, s.Document.Value)
+		f.document = doc
+		errs = append(errs, docErr)
+	}
 
 	addresses, addrErrs, err := checkAddresses(s.Addresses)
 	if err != nil {
@@ -188,6 +207,7 @@ type Record struct {
 	Phone           string
 	Email           string
 	Notes           string
+	Document        Document // the zero Document for a customer saved before ADR 0042
 	Addresses       []Address
 	ClientAccountID shared.ClientAccountID
 	Version         int
@@ -204,13 +224,18 @@ func Restore(r Record) (*Customer, error) {
 	for i, a := range r.Addresses {
 		specs[i] = AddressSpec(a)
 	}
-	c, err := New(r.Tenant, r.ID, Spec{
-		Name: r.Name, Phone: r.Phone, Email: r.Email, Notes: r.Notes, Addresses: specs,
-	})
+	if r.Tenant.IsZero() || r.ID.IsZero() {
+		return nil, fmt.Errorf("restore customer %v: %w", r.ID, ErrInvalidCustomer)
+	}
+	f, err := check(Spec{Name: r.Name, Phone: r.Phone, Email: r.Email, Notes: r.Notes, Addresses: specs}, false)
 	if err != nil {
-		// The cause is text only: wrapping New's ValidationError would make a
+		// The cause is text only: wrapping the ValidationError would make a
 		// bad stored row match shared.ErrInvalid and answer 400, not 500.
 		return nil, fmt.Errorf("restore customer %v: %w: %s", r.ID, ErrInvalidCustomer, err.Error())
+	}
+	c := &Customer{
+		tenant: r.Tenant, id: r.ID, name: f.name, phone: f.phone, email: f.email,
+		notes: f.notes, document: r.Document, addresses: f.addresses,
 	}
 	c.clientAccount = r.ClientAccountID
 	c.version = r.Version
@@ -227,13 +252,37 @@ func (c *Customer) Replace(s Spec, expectedVersion int) error {
 	if expectedVersion != c.version {
 		return shared.ErrVersionConflict
 	}
-	f, err := check(s)
+	f, err := check(s, true)
 	if err != nil {
 		return err
 	}
-	c.name, c.phone, c.email, c.notes, c.addresses = f.name, f.phone, f.email, f.notes, f.addresses
+	if !f.document.Equal(c.document) {
+		c.documentChanged = true
+	}
+	c.name, c.phone, c.email, c.notes, c.document, c.addresses = f.name, f.phone, f.email, f.notes, f.document, f.addresses
 	return nil
 }
+
+// FillDocument gives the customer d when it has none, and reports whether
+// it did. A customer that has one keeps it: only Replace, on the customer
+// screen (customer:write), changes a document, so an order never does
+// (ADR 0042). It returns ErrInvalidCustomer for the zero Document, a bug.
+// The version is raised by the repository's update.
+func (c *Customer) FillDocument(d Document) (bool, error) {
+	if d.IsZero() {
+		return false, fmt.Errorf("fill the document of customer %v: %w", c.id, ErrInvalidCustomer)
+	}
+	if !c.document.IsZero() {
+		return false, nil
+	}
+	c.document, c.documentChanged = d, true
+	return true, nil
+}
+
+// DocumentChanged reports whether the document was given or replaced since
+// the customer was made or restored: a repository then seals it again and
+// stamps when it was set. An unchanged document keeps its stored seal.
+func (c *Customer) DocumentChanged() bool { return c.documentChanged }
 
 // AddAddress adds one address to the customer, after the ones it has, and
 // returns it as stored (trimmed). Unlike Replace it never edits or removes
@@ -273,6 +322,10 @@ func (c *Customer) Email() identity.Email { return c.email }
 
 // Notes returns the store's notes about the customer, trimmed.
 func (c *Customer) Notes() string { return c.notes }
+
+// Document returns the customer's CPF or CNPJ, or the zero Document for a
+// customer saved before ADR 0042 who has not given one yet.
+func (c *Customer) Document() Document { return c.document }
 
 // Addresses returns a copy of the customer's addresses, in the order they
 // were given.

@@ -80,7 +80,8 @@ func (h *Orders) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	key, err := idempotencyKey(r, body)
+	// The client's CPF or CNPJ never enters the stored hash (ADR 0042).
+	key, err := idempotencyKey(r, dto.CreateOrderHashBody(body))
 	if err != nil {
 		respond.Error(w, r, h.log, err)
 		return

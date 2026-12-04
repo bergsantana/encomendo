@@ -19,6 +19,7 @@ var roundTripCases = []contractCase{
 	{"a cancelled order keeps the status it left", roundTripCancelled},
 	{"a handed over order", roundTripHandedOver},
 	{"a store page order: no user, its contact, sourcing pending", roundTripStoreOrder},
+	{"an order keeps its own CPF or CNPJ", roundTripDocument},
 	{"an unknown order is not found", byIDUnknown},
 	{"another store's order is not found", byIDOtherStore},
 	{"ByIDs reads whole orders in the order asked, each once", byIDsRoundTrip},
@@ -162,5 +163,21 @@ func byIDsEmpty(t *testing.T, h Harness) {
 	s := h.newStore(t)
 	if got := h.records(t, s, nil); len(got) != 0 {
 		t.Errorf("ByIDs(nil) = %d orders, want none", len(got))
+	}
+}
+
+// The order's own document reads back as stored (ADR 0042), and an order
+// without one reads back without one.
+func roundTripDocument(t *testing.T, h Harness) {
+	s := h.newStore(t)
+	doc := contractDocument(t, "cnpj", "12.ABC.345/01DE-35")
+	o := h.insert(t, s, withDocument(doc, false))
+	got := h.record(t, s, o.ID())
+	sameRecord(t, got, o.Record())
+	if !got.Document.Equal(doc) || got.DocumentDiffers {
+		t.Errorf("document = %s, differs %v", got.Document.Masked(), got.DocumentDiffers)
+	}
+	if bare := h.record(t, s, h.insert(t, s).ID()); !bare.Document.IsZero() {
+		t.Errorf("an order without one reads back with %s", bare.Document.Masked())
 	}
 }

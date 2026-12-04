@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { ownClientAddresses, publishStorePage, storeOrigin } from './m7-support'
-import { apiSession, createStore, expectNoSideScroll, expectSheetFits, expectThumbSized, moveOrderTo, seedBoughtItem, signUp, unique, type Api } from './support'
+import { apiSession, createStore, expectNoSideScroll, expectSheetFits, expectThumbSized, fillDocument, moveOrderTo, seedBoughtItem, signUp, unique, validCpf, type Api } from './support'
 
 // The milestone 11 management flow (ADR 0038), shared by envio.spec.ts (desktop) and
 // phone-envio.spec.ts (390 x 844) against the real stack with the fake Melhor Envio
@@ -81,6 +81,7 @@ async function placeStoreOrder(shop: Page, slug: string, item: string, option: s
   await expect(shop.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
   await shop.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
   await shop.getByLabel('WhatsApp').fill('(92) 99123-4567')
+  await fillDocument(shop, validCpf)
   await shop.getByLabel('Entrega', { exact: true }).check()
   await expect(shop.getByLabel('CEP')).toHaveValue('69050-000')
   await shop.getByLabel('Rua').fill('Rua das Palmeiras')
@@ -268,6 +269,7 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   await api.send('POST', '/api/v1/admin/customers', {
     name: 'Joana Pereira',
     phone: '5592991230000',
+    document: { kind: 'cpf', value: '52998224725' },
     addresses: [{ label: 'Casa', cep: '69057000', street: 'Rua das Palmeiras', number: '120', city: 'Manaus', state: 'AM' }],
   })
 

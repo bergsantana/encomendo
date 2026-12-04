@@ -11,6 +11,7 @@ import (
 
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -277,4 +278,47 @@ func (*StoreCharges) AddAttempt(ctx context.Context, token shared.Secret, a appc
 		return false, nil
 	}
 	return ok, wrap("record the attempt", err)
+}
+
+// StoreOrderDocuments implements appcharge.OrderDocuments over
+// store_order_document (0032, ADR 0042): the sealed CPF or CNPJ of the store
+// page order with a tracking token, opened with box. It never writes.
+type StoreOrderDocuments struct{ box DocumentBox }
+
+// NewStoreOrderDocuments returns the reader, opening documents with box
+// (PERSONAL_DATA_KEYS).
+func NewStoreOrderDocuments(box DocumentBox) *StoreOrderDocuments {
+	return &StoreOrderDocuments{box: box}
+}
+
+// OrderDocument implements appcharge.OrderDocuments in a store page scope;
+// ok is false for an unknown token and an order without a document.
+func (d *StoreOrderDocuments) OrderDocument(ctx context.Context, token shared.Secret) (customer.Document, bool, error) {
+	db, err := conn(ctx)
+	if err != nil {
+		return customer.Document{}, false, err
+	}
+	if !hasStore(ctx) {
+		return customer.Document{}, false, errStoreScope
+	}
+	var rows []struct {
+		OrderID    string  `gorm:"column:order_id"`
+		Kind       *string `gorm:"column:document_kind"`
+		Ciphertext []byte  `gorm:"column:document_ciphertext"`
+		KeyID      *string `gorm:"column:document_key_id"`
+	}
+	err = db.Raw(`SELECT order_id::text AS order_id, document_kind, document_ciphertext, document_key_id
+		FROM store_order_document(?)`, token.Reveal()).Scan(&rows).Error
+	if err != nil {
+		return customer.Document{}, false, wrap("read the order's document for the store page", err)
+	}
+	if len(rows) == 0 {
+		return customer.Document{}, false, nil
+	}
+	r := rows[0]
+	doc, err := openDocument(d.box, "order", txScope(ctx).TenantID, r.OrderID, documentRow{Kind: r.Kind, Ciphertext: r.Ciphertext, KeyID: r.KeyID})
+	if err != nil {
+		return customer.Document{}, false, err
+	}
+	return doc, !doc.IsZero(), nil
 }

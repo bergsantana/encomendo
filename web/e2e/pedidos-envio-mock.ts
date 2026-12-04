@@ -23,7 +23,8 @@ const statuses = [
 ]
 const workflow = { id: id(1), version: 1, name: 'Encomenda com montagem', statuses }
 
-const joao = { id: id(101), name: 'João Pereira', phone: '5592991234567', email: 'joao@example.com', notes: '', version: 1, addresses: [{ id: id(111), label: 'Casa', cep: '69057000', street: 'Rua das Palmeiras', number: '120', complement: '', district: 'Adrianópolis', city: 'Manaus', state: 'AM' }] }
+const cpf = { kind: 'cpf', masked: '***.982.247-**', value: '52998224725' }
+const joao = { id: id(101), name: 'João Pereira', phone: '5592991234567', email: 'joao@example.com', notes: '', version: 1, document: cpf, addresses: [{ id: id(111), label: 'Casa', cep: '69057000', street: 'Rua das Palmeiras', number: '120', complement: '', district: 'Adrianópolis', city: 'Manaus', state: 'AM' }] }
 const farolId = id(504)
 const farol = { id: farolId, name: 'Farol LED', description: '', categoryId: null, sourcingMode: 'to_order', price: brl(12000), priceOnRequest: false, productionDays: null, readyDays: 10, mainSupplier: null, backupSupplier: null, attributeValueIds: [], options: [], photos: [], published: true, archived: false, version: 1, asksDeposit: true }
 
@@ -39,6 +40,10 @@ export interface Options {
   connection?: 'none' | 'connected' | 'needs_reconnect'
   /** needsDocument makes the first purchase ask for the recipient's CPF. */
   needsDocument?: boolean
+  /** customerHasDocument is false for a customer saved before ADR 0042: Novo pedido then asks the CPF or CNPJ. It is true by default. */
+  customerHasDocument?: boolean
+  /** orderDocument gives the order its own CPF, so "Comprar etiqueta" never asks; `differs` adds the note of a store page order that typed another. */
+  orderDocument?: false | 'same' | 'differs'
   /** shipments are the packages the order starts with. */
   shipments?: Record<string, unknown>[]
   /** supplierTracking is the supplier's code on the pedido de compra, when it has one. */
@@ -65,7 +70,8 @@ const problem = (route: Route, status: number, code: string, title: string, extr
 export async function mockPedidosEnvio(page: Page, options: Options = {}): Promise<Mock> {
   const role = options.role ?? 'admin'
   const mock: Mock = { labels: [], codes: [], advances: [], shippingQuotes: [], creates: [], inTransit: [], supplierCodes: [] }
-  const current = statuses.find((candidate) => candidate.key === (options.statusKey ?? 'pronto')) ?? statuses[2]
+  // A copy: "Marcar como entregue" rewrites it, and the next spec in this worker must not start delivered.
+  const current = { ...(statuses.find((candidate) => candidate.key === (options.statusKey ?? 'pronto')) ?? statuses[2]) }
   let shipments = options.shipments ?? []
   // The Dono's own figures, as the server sends them (ADR 0040): the "Remuneração por postagem" of a Melhor Envio
   // frete, and "Ganho no frete" once a label not cancelled exists. Fixed numbers: the screen only shows them.
@@ -74,7 +80,11 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
     ...(options.carrierFreight === false ? {} : { postingFee: brl(530) }),
     ...(shipments.some((shipment) => shipment.kind === 'label' && shipment.state !== 'cancelled') ? { freightEarned: brl(610) } : {}),
   })
-  let askedDocument = options.needsDocument === true
+  // An order with its own document never asks for the recipient's CPF (ADR 0042).
+  let askedDocument = options.needsDocument === true && !options.orderDocument
+  // The customer as the API answers it: whole to the Dono and the Admin, none for one saved before ADR 0042.
+  // An undefined document is left out of the JSON answer.
+  const customer = options.customerHasDocument === false ? { ...joao, document: undefined } : joao
   let version = 1
   const orderId = id(201)
   const itemId = id(301)
@@ -83,6 +93,7 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
     id: orderId,
     number: 'P-0231',
     customer: { id: joao.id, name: joao.name, phone: joao.phone, whatsappUrl: `https://wa.me/${joao.phone}` },
+    ...(options.orderDocument === undefined || options.orderDocument === false ? {} : { document: cpf, ...(options.orderDocument === 'differs' ? { documentDiffers: true } : {}) }),
     status: current,
     workflow,
     moves: statuses.filter((status) => status.key !== current?.key),
@@ -221,7 +232,7 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
       return route.fulfill({ status: 201, json: { order: order(), trackingUrl: 'https://altarpm.encomendo.com.br/p/t' } })
     }
     if (path === '/customers') return route.fulfill({ json: { items: [{ id: joao.id, name: joao.name, phone: joao.phone, orders: 1 }] } })
-    if (path === `/customers/${joao.id}`) return route.fulfill({ json: joao })
+    if (path === `/customers/${joao.id}`) return route.fulfill({ json: customer })
     if (path === '/catalog/items') return route.fulfill({ json: { items: [{ id: farolId, name: farol.name, categoryId: null, sourcingMode: 'to_order', price: brl(12000), priceOnRequest: false, readyDays: 10, mainSupplierName: null, published: true, archived: false, cover: null, version: 1 }] } })
     if (path === `/catalog/items/${farolId}`) return route.fulfill({ json: farol })
     if (path === '/catalog/kits') return route.fulfill({ json: { items: [] } })

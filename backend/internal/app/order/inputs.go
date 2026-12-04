@@ -64,7 +64,14 @@ type TermsInput struct {
 
 // NewCustomer is a customer made inside "Novo pedido": the store's customer
 // with that WhatsApp number is used instead, when there is one.
-type NewCustomer struct{ Name, Phone string }
+type NewCustomer struct {
+	Name, Phone string
+	Document    DocumentInput // required (ADR 0042)
+}
+
+// DocumentInput is a CPF or CNPJ as typed: the kind the person chose and
+// the value (ADR 0042). The zero value is "not sent".
+type DocumentInput struct{ Kind, Value string }
 
 // QuoteInput asks what an order would be, without saving it. With Order
 // set it quotes a change to that order.
@@ -76,7 +83,11 @@ type QuoteInput struct {
 
 // CreateInput makes an order. Exactly one of Customer and New is set.
 type CreateInput struct {
-	Customer       shared.CustomerID
+	Customer shared.CustomerID
+	// Document is the CPF or CNPJ for an existing customer who has none
+	// (ADR 0042): required then, refused when the customer has one or with
+	// New, which carries its own.
+	Document       *DocumentInput
 	New            *NewCustomer
 	Lines          []LineRequest
 	Terms          TermsInput

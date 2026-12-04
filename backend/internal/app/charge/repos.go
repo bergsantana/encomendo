@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -264,6 +265,16 @@ type Reports interface {
 	// (months with no payment left out), newest first, with months cut in
 	// zone. Only the owner's use case calls it.
 	MonthFees(ctx context.Context, tenant shared.TenantID, since time.Time, zone *time.Location) ([]MonthFee, error)
+}
+
+// OrderDocuments reads the CPF or CNPJ a store page order keeps (ADR 0042),
+// by the order's plain tracking token, in a store page scope: the
+// store_order_document function of 0032, opened by the server
+// (PERSONAL_DATA_KEYS). ok is false for a token that names no order of the
+// store, and for an order without a document. The document goes to Asaas
+// only, as a typed CPF does.
+type OrderDocuments interface {
+	OrderDocument(ctx context.Context, token shared.Secret) (doc customer.Document, ok bool, err error)
 }
 
 // OrderDue is what an order still asks, read from the order context.

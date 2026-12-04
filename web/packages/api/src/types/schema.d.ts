@@ -4129,7 +4129,7 @@ export interface components {
          * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
          * @enum {string}
          */
-        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
+        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:document" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie
@@ -4893,6 +4893,41 @@ export interface components {
             city: string;
             state: components["schemas"]["UF"];
         };
+        /**
+         * @description Which document the client chose to give (ADR 0042).
+         * @enum {string}
+         */
+        DocumentKind: "cpf" | "cnpj";
+        /**
+         * @description The client's CPF or CNPJ (ADR 0042), with or without punctuation. A
+         *     CPF has 11 digits with valid check digits; a CNPJ has 14 characters,
+         *     the first 12 may be letters (IN RFB 2229/2024), with valid check
+         *     digits. A value that fails is `400 invalid` on `document.value`:
+         *     "Confira o CPF." or "Confira o CNPJ.". It is stored encrypted and
+         *     never logged.
+         */
+        DocumentInput: {
+            kind: components["schemas"]["DocumentKind"];
+            value: string;
+        };
+        /**
+         * @description A stored CPF or CNPJ, as a staff member may see it (ADR 0042):
+         *     `masked` for everyone, `value` only with `customer:document` (owner,
+         *     admin). Never in a store page, tracking or client area answer.
+         */
+        Document: {
+            kind: components["schemas"]["DocumentKind"];
+            /**
+             * @description A CPF shows its middle six digits ("***.456.789-**"); a CNPJ its middle characters ("**.345.678/0001-**").
+             * @example ***.456.789-**
+             */
+            masked: string;
+            /**
+             * @description The characters, without punctuation. Only with `customer:document`.
+             * @example 12345678909
+             */
+            value?: string;
+        };
         /** @description A customer of this store. Never shared with another store, even for the same person. */
         Customer: {
             id: components["schemas"]["Uuid"];
@@ -4902,11 +4937,17 @@ export interface components {
             /** Format: email */
             email: string | null;
             notes: string;
+            /** @description Absent for a customer saved before ADR 0042 who has not given one yet. */
+            document?: components["schemas"]["Document"];
             addresses: components["schemas"]["Address"][];
             version: number;
         };
-        /** @description Unknown fields are refused (`400 invalid`). */
+        /**
+         * @description Unknown fields are refused (`400 invalid`). `document` is required
+         *     on create and on every save (ADR 0042): "Informe o CPF ou o CNPJ.".
+         */
         CustomerInput: {
+            document: components["schemas"]["DocumentInput"];
             name: string;
             phone: components["schemas"]["CustomerPhone"];
             email?: components["schemas"]["Email"] | null;
@@ -4933,8 +4974,13 @@ export interface components {
             /** @description Absent on the last page. */
             nextCursor?: string;
         };
-        /** @description A customer made inside "Novo pedido". An existing customer with this number is used instead, unchanged. */
+        /**
+         * @description A customer made inside "Novo pedido". An existing customer with this
+         *     number is used instead, unchanged, except that its document is
+         *     filled when it had none (ADR 0042).
+         */
         NewCustomer: {
+            document: components["schemas"]["DocumentInput"];
             name: string;
             phone: components["schemas"]["CustomerPhone"];
         };
@@ -5264,6 +5310,15 @@ export interface components {
         /** @description Exactly one of `customerId` and `newCustomer`. */
         CreateOrderRequest: {
             customerId?: components["schemas"]["Uuid"];
+            /**
+             * @description With `customerId`, for a customer who has no document yet
+             *     (ADR 0042): required then ("Informe o CPF ou o CNPJ."), and it is
+             *     saved on the customer too. Refused when the customer already has
+             *     one ("Este cliente já tem documento. Altere em Clientes."); the
+             *     order takes the customer's. Refused with `newCustomer`, which
+             *     carries its own.
+             */
+            document?: components["schemas"]["DocumentInput"];
             newCustomer?: components["schemas"]["NewCustomer"];
             lines: components["schemas"]["LineRequest"][];
             terms: components["schemas"]["TermsInput"];
@@ -5482,6 +5537,19 @@ export interface components {
                  */
                 whatsappUrl: string;
             };
+            /**
+             * @description The order's own copy of the client's CPF or CNPJ (ADR 0042), the
+             *     one its label and payments use. Absent for an order made before
+             *     ADR 0042.
+             */
+            document?: components["schemas"]["Document"];
+            /**
+             * @description A store page order whose typed document is not the customer's
+             *     stored one, a customer without one included (the customer's
+             *     stays): "O documento deste pedido não é o do cadastro do cliente.
+             *     Confira em Clientes." Present only with `customer:document`.
+             */
+            documentDiffers?: boolean;
             status: components["schemas"]["OrderStatus"];
             /** @description The workflow at the version the order was made with. */
             workflow: components["schemas"]["StatusWorkflow"];
@@ -6721,6 +6789,13 @@ export interface components {
             contact: {
                 name: components["schemas"]["PersonName"];
                 phone: components["schemas"]["CustomerPhone"];
+                /**
+                 * @description "CPF ou CNPJ", required (ADR 0042). The order keeps it. Only a
+                 *     customer this order creates gets it: a store page order never
+                 *     changes what the store knows of an existing customer. Nothing
+                 *     answers it back.
+                 */
+                document: components["schemas"]["DocumentInput"];
                 email?: components["schemas"]["Email"];
                 /** @description "Observação para a loja". Staff see it; it is never in an email. */
                 note?: string;
@@ -6834,6 +6909,12 @@ export interface components {
              * @description "Falar com a loja", naming the order. Never the stored customer's name.
              */
             whatsappUrl?: string;
+            /**
+             * @description True when the order keeps the CPF or CNPJ the client typed at
+             *     Finalizar (ADR 0042): the payment step offers "Usar o CPF/CNPJ
+             *     informado no pedido". The document itself is never answered.
+             */
+            orderDocument?: boolean;
             /** @description Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum: the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039). */
             payViaLink?: boolean;
         };
@@ -7661,21 +7742,31 @@ export interface components {
             card: components["schemas"]["StoreCard"] | null;
         };
         /**
-         * @description "Nome de quem paga" and "CPF de quem paga". The CPF or CNPJ goes only
-         *     to Asaas, to generate the payment: Encomendo does not keep it, and no
+         * @description "Nome de quem paga" and "CPF de quem paga". Exactly one of `cpf` and
+         *     `useOrderDocument: true` (ADR 0042). A typed CPF or CNPJ goes only to
+         *     Asaas, to generate the payment: Encomendo does not keep it, and no
          *     answer, log line or error repeats it.
          */
         StorePayerRequest: {
+            /**
+             * @description Absent means false. "Usar o CPF/CNPJ informado no pedido": Asaas gets the order's own
+             *     document (`StoreTracking.orderDocument`). `400 invalid` on
+             *     `useOrderDocument` when the order has none.
+             */
+            useOrderDocument?: boolean;
             name: string;
-            cpf: string;
+            /** @description Required unless `useOrderDocument` is true. */
+            cpf?: string;
             email?: string;
             /** @description The store's Cobrança being paid, from `due.chargeId`. Left out, the page pays what the order asks now. */
             chargeId?: components["schemas"]["Uuid"];
         };
         /** @description `StorePayerRequest` and the number of installments. */
         StoreCardRequest: {
+            /** @description As in `StorePayerRequest`; absent means false. */
+            useOrderDocument?: boolean;
             name: string;
-            cpf: string;
+            cpf?: string;
             email?: string;
             chargeId?: components["schemas"]["Uuid"];
             installments: number;
@@ -8007,7 +8098,12 @@ export interface components {
             whatsappUrl?: string;
         };
         BuyLabelRequest: {
-            /** @description The recipient's CPF, when the carrier needs it. Sent to Melhor Envio only; never stored, logged or answered. */
+            /**
+             * @description The recipient's CPF, for an order without its own document (made
+             *     before ADR 0042) when the carrier needs it. An order with a
+             *     document sends that one and ignores this field. Sent to Melhor
+             *     Envio only; never stored, logged or answered.
+             */
             recipientDocument?: string;
             /** @description "Chave da nota fiscal", 44 digits. Without it, a declaração de conteúdo. */
             invoiceKey?: string;

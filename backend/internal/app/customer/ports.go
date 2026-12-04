@@ -25,6 +25,9 @@ type UseCases interface {
 	// Update replaces a customer (customer:write); ErrPhoneTaken for a
 	// number another customer uses.
 	Update(ctx context.Context, in UpdateInput) (View, error)
+	// FillDocument gives a customer without a CPF or CNPJ the one of a new
+	// order (order:write), and never replaces one (ADR 0042).
+	FillDocument(ctx context.Context, id shared.CustomerID, d customer.Document) (View, error)
 }
 
 // Repository is the driven port that stores customers and their addresses

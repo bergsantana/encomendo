@@ -37,7 +37,7 @@ func TestOrders_RefuseLinesOnRequest(t *testing.T) {
 		_, err = h.svc.Storefront().Quote(h.page(), apporder.StoreQuoteInput{Lines: lines, Handover: order.HandoverPickup})
 		wantOnRequestRefusal(t, name+": store quote", err)
 		_, err = h.svc.Storefront().Place(h.page(), apporder.StorePlaceInput{
-			Lines: lines, Handover: order.HandoverPickup, Contact: apporder.ContactInput{Name: "Ana", Phone: "5592988887777"},
+			Lines: lines, Handover: order.HandoverPickup, Contact: apporder.ContactInput{Document: typedCPF, Name: "Ana", Phone: "5592988887777"},
 			Expected: apporder.ExpectedQuote{TotalCents: 1, ReadyBy: testkit.Date(t, "2026-12-11")}, Idempotency: h.key(),
 		})
 		wantOnRequestRefusal(t, name+": store order", err)

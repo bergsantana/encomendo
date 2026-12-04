@@ -144,6 +144,9 @@ services:
       STORAGE_ACCESS_KEY: encomendo
       STORAGE_SECRET_KEY: encomendo_minio_dev # local only
       STORAGE_USE_SSL: "false" # local MinIO only
+      # Seals the clients' CPFs and CNPJs (ADR 0042); the development key is
+      # refused outside development.
+      PERSONAL_DATA_KEYS: dev:ZGV2LW9ubHktcGVyc29uYWwtZGF0YS1rZXktMzJieXQ=
       <<: [*asaas-local, *melhorenvio-local]
     ports:
       - "${API_PORT:-8081}:8080"
@@ -182,6 +185,8 @@ services:
       # accounts' daily refresh, with ASAAS_ENABLED on.
       # The Melhor Envio side (ADR 0038): the applied events, the poll and the
       # token refresh, with MELHOR_ENVIO_ENABLED on.
+      # The orders' documents for labels and payments (ADR 0042).
+      PERSONAL_DATA_KEYS: dev:ZGV2LW9ubHktcGVyc29uYWwtZGF0YS1rZXktMzJieXQ=
       <<: [*asaas-local, *melhorenvio-local]
     depends_on:
       migrate:

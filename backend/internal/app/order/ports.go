@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
@@ -265,9 +266,14 @@ type Catalog interface {
 type Customers interface {
 	// Get returns the customer, or an error matching shared.ErrNotFound.
 	Get(ctx context.Context, id shared.CustomerID) (CustomerFacts, error)
-	// FindOrCreate returns the store's customer with phone, unchanged, or
-	// creates one with name and phone.
-	FindOrCreate(ctx context.Context, name, phone string) (CustomerFacts, error)
+	// FindOrCreate returns the store's customer with phone, unchanged but
+	// for its document, filled with doc when it had none, or creates one with
+	// name, phone and doc (ADR 0042). doc is required.
+	FindOrCreate(ctx context.Context, name, phone string, doc customer.Document) (CustomerFacts, error)
+	// FillDocument gives the customer doc when it has none, and answers the
+	// customer as it is now: a customer with one keeps it (only the customer
+	// screen changes a document, ADR 0042). It needs order:write.
+	FillDocument(ctx context.Context, id shared.CustomerID, doc customer.Document) (CustomerFacts, error)
 	// AddAddress adds a to the customer's addresses, in the caller's
 	// transaction, and returns it as stored, with its new id (a's own id is
 	// ignored). It needs only order:write, like FindOrCreate, and never edits
@@ -280,15 +286,20 @@ type Customers interface {
 	// of a new one named name, in a store page scope (store_customer). It
 	// never changes a stored name and answers nothing else of the customer:
 	// on the store page a phone proves nothing (ADR 0033). The id never
-	// reaches the client.
-	ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error)
+	// reaches the client. doc, the CPF or CNPJ the client typed, is given to
+	// a customer that had none; differs reports that the customer keeps
+	// another one (ADR 0042).
+	ForStoreOrder(ctx context.Context, phone, name string, doc customer.Document) (id shared.CustomerID, differs bool, err error)
 }
 
-// CustomerFacts is what an order needs of its customer.
+// CustomerFacts is what an order needs of its customer. Document is the
+// customer's CPF or CNPJ, the zero Document for none; a new order copies it,
+// and no order view answers it from here.
 type CustomerFacts struct {
 	ID        shared.CustomerID
 	Name      string
 	Phone     string
+	Document  customer.Document
 	Addresses []order.DeliveryAddress
 }
 

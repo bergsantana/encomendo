@@ -43,7 +43,7 @@ func newStoreWorld(t *testing.T) *storeWorld {
 	user := seedNamedUser(t, s, "Ana Souza")
 	tenant := s.Tenant(user)
 	return &storeWorld{
-		seed: s, tx: postgres.NewTxManager(db), gorm: db.Gorm(), orders: postgres.NewOrders(system.NewIDs()),
+		seed: s, tx: postgres.NewTxManager(db), gorm: db.Gorm(), orders: postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)),
 		tenant: tenant, user: user, customer: seedCustomer(t, s, tenant, "Cliente de teste"),
 	}
 }
@@ -346,6 +346,11 @@ func checkClientRead(t *testing.T, q string, views []string) {
 	t.Helper()
 	if strings.HasPrefix(q, "SELECT set_config(") {
 		return // the TxManager's scope, before any read
+	}
+	// ClientByToken asks whether the order keeps a document, never which
+	// (store_order_document, ADR 0042): only a boolean leaves the database.
+	if strings.HasPrefix(q, "SELECT EXISTS (SELECT 1 FROM store_order_document(") {
+		return
 	}
 	tables := fromTables.FindAllStringSubmatch(q, -1)
 	if len(tables) == 0 && !strings.HasPrefix(q, "SELECT store_order_by_token(") {

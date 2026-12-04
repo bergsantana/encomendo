@@ -209,7 +209,7 @@ var (
 // developmentKeys are the keys the repository publishes for local stacks.
 // Every ring refuses all of them outside development and test, so a
 // development key of one ring never seals another's secrets in production.
-var developmentKeys = []string{DevPaymentAccountKey, DevShippingTokenKey}
+var developmentKeys = []string{DevPaymentAccountKey, DevShippingTokenKey, DevPersonalDataKey}
 
 // keyRing reads a key ring ("id:base64,id:base64", 32 bytes each) and the
 // id that seals; the id may be left out when there is one key. The

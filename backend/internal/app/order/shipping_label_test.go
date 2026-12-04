@@ -66,8 +66,13 @@ func TestBuyLabel_BuildsTheRequestFromTheOrder(t *testing.T) {
 		t.Errorf("choice = %+v", r.Choice)
 	}
 	to := r.Recipient
-	if to.Name != "João Pereira" || to.Phone != "5592981234567" || to.Address.PostalCode != "69057000" || to.Address.City != "Manaus" || to.Address.State != "AM" || !to.Document.IsZero() {
+	if to.Name != "João Pereira" || to.Phone != "5592981234567" || to.Address.PostalCode != "69057000" || to.Address.City != "Manaus" || to.Address.State != "AM" {
 		t.Errorf("recipient = %+v", to)
+	}
+	// The order's own document goes with every label, whatever the carrier
+	// (ADR 0042).
+	if to.Document.Kind() != shipping.DocumentCPF || to.Document.Reveal() != "52998224725" {
+		t.Errorf("recipient document = %s", to.Document.Kind())
 	}
 	if len(r.Parcels) != 1 || r.Parcels[0].Ref != "item:"+h.banco.String() || r.Parcels[0].Package == nil || r.Parcels[0].Value.Cents() != 100_000 {
 		t.Errorf("parcels = %+v", r.Parcels)
@@ -117,9 +122,12 @@ func TestBuyLabel_NotReadyOrNoMelhorEnvioChoice(t *testing.T) {
 	}
 }
 
+// An order made before ADR 0042 has no document of its own: the dialog's
+// CPF is then asked when the carrier needs it.
 func TestBuyLabel_DocumentAndInvoiceKey(t *testing.T) {
 	t.Parallel()
 	h, v := labelHarness(t, shipping.CarrierJadlog) // Jadlog asks for the recipient's CPF
+	h.repo.DropDocument(h.store, v.ID)
 	ctx := h.admin(t)
 	buy := func(doc, key string) error {
 		_, err := h.svc.BuyLabel(ctx, apporder.LabelInput{Order: v.ID, RecipientDocument: doc, InvoiceKey: key, Idempotency: h.key()})
@@ -149,6 +157,7 @@ func TestBuyLabel_DocumentAndInvoiceKey(t *testing.T) {
 
 	// A carrier that does not ask for it never gets one.
 	h2, v2 := labelHarness(t, shipping.CarrierCorreios)
+	h2.repo.DropDocument(h2.store, v2.ID)
 	if _, err := h2.svc.BuyLabel(h2.admin(t), apporder.LabelInput{Order: v2.ID, RecipientDocument: validCPF, Idempotency: h2.key()}); err != nil {
 		t.Fatal(err)
 	}
@@ -377,5 +386,24 @@ func TestHandOverByCarrier_UnconfirmedOnlyNotesThePost(t *testing.T) {
 	// The system's scope is still required.
 	if err := sys.HandOverByCarrier(h.staff(t), h.store, ready.ID, ref, false); err == nil {
 		t.Error("a staff caller noted a post as the system")
+	}
+}
+
+// The order's own CNPJ goes as the recipient's, and a typed CPF is ignored
+// when the order has a document (ADR 0042).
+func TestBuyLabel_SendsTheOrdersOwnDocument(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	opt := h.meOption(t, "3", shipping.CarrierJadlog, "Serviço", 2_500, 2)
+	h.offer(t, shipping.ProviderOK, opt)
+	h.joao.Document = mustDocument("cnpj", "12ABC34501DE35")
+	h.customers.Add(h.joao)
+	v := h.readyForDelivery(t, opt)
+	if _, err := h.svc.BuyLabel(h.admin(t), apporder.LabelInput{Order: v.ID, RecipientDocument: validCPF, Idempotency: h.key()}); err != nil {
+		t.Fatal(err)
+	}
+	got := h.shipping.LabelRequests()[0].Recipient.Document
+	if got.Kind() != shipping.DocumentCNPJ || got.Reveal() != "12ABC34501DE35" {
+		t.Errorf("recipient document = %s, want the order's CNPJ", got.Kind())
 	}
 }

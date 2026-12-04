@@ -72,7 +72,20 @@ func newOrdersStore(t *testing.T) *ordersStore {
 	email := unique("cliente") + "@teste.encomendo.local"
 	customer := must(t, call(t, "POST", "/api/v1/admin/customers", map[string]any{
 		"name": "João Pereira", "phone": "5592981234567", "email": email, "notes": "", "addresses": []any{},
+		"document": e2eDocument,
 	}, owner.access), 201, "create customer")
+	// The CPF or CNPJ is required at every entry point (ADR 0042).
+	if a := call(t, "POST", "/api/v1/admin/customers", map[string]any{
+		"name": "Sem Documento", "phone": "5592981234500", "notes": "", "addresses": []any{},
+	}, owner.access); a.Status != 400 || !hasFieldError(a, "document") {
+		t.Errorf("a customer without a document = %d %v, want 400 on document", a.Status, a.Body)
+	}
+	if a := callWith(t, "POST", "/api/v1/admin/orders", map[string]any{
+		"newCustomer": map[string]any{"name": "Nova", "phone": "5592970000077"},
+		"lines":       []any{map[string]any{"itemId": item.str("id"), "quantity": 1}}, "terms": map[string]any{"handover": "pickup"},
+	}, owner.access, map[string]string{"Idempotency-Key": unique("no-doc")}); a.Status != 400 || !hasFieldError(a, "newCustomer.document") {
+		t.Errorf("a new customer without a document = %d %v, want 400 on newCustomer.document", a.Status, a.Body)
+	}
 	return &ordersStore{owner: owner, item: item.str("id"), made: made.str("id"), customer: customer.str("id"), email: email}
 }
 

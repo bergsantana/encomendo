@@ -138,6 +138,7 @@ async function copyKey(key: string): Promise<void> {
     />
     <PaymentPanel
       :token="order.cancelled ? null : (paymentToken ?? null)"
+      :order-document="tracking.orderDocument"
       @paid="emit('paid')"
     />
     <p

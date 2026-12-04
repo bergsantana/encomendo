@@ -13,6 +13,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -93,13 +94,15 @@ func TestOrderCatalog_SourcingMapsSuppliersBackupAndCost(t *testing.T) {
 
 type storeCustomers struct {
 	phone, name string
+	doc         customer.Document
 	id          shared.CustomerID
+	differs     bool
 	err         error
 }
 
-func (s *storeCustomers) ForStoreOrder(_ context.Context, phone, name string) (shared.CustomerID, error) {
-	s.phone, s.name = phone, name
-	return s.id, s.err
+func (s *storeCustomers) ForStoreOrder(_ context.Context, phone, name string, doc customer.Document) (shared.CustomerID, bool, error) {
+	s.phone, s.name, s.doc = phone, name, doc
+	return s.id, s.differs, s.err
 }
 
 // TestOrderCustomers_ForStoreOrderGoesThroughTheStoreFinder: the store page
@@ -111,24 +114,25 @@ func TestOrderCustomers_ForStoreOrderGoesThroughTheStoreFinder(t *testing.T) {
 	customers := customerfake.NewStore()
 	base := inproc.NewOrderCustomers(appcustomer.NewService(customers, sharedfake.NewTxManager(), ids))
 
-	if _, err := base.ForStoreOrder(context.Background(), "5592981234567", "João"); err == nil {
+	doc := testDocument(t, "cpf", "52998224725")
+	if _, _, err := base.ForStoreOrder(context.Background(), "5592981234567", "João", doc); err == nil {
 		t.Error("ForStoreOrder without a finder answered")
 	}
 
 	want := shared.CustomerID(ids.NewID())
-	finder := &storeCustomers{id: want}
+	finder := &storeCustomers{id: want, differs: true}
 	port := base.WithStoreCustomers(finder)
-	got, err := port.ForStoreOrder(context.Background(), "5592981234567", "João")
-	if err != nil || got != want || finder.phone != "5592981234567" || finder.name != "João" {
-		t.Errorf("ForStoreOrder = %v, %v (finder saw %q %q)", got, err, finder.phone, finder.name)
+	got, differs, err := port.ForStoreOrder(context.Background(), "5592981234567", "João", doc)
+	if err != nil || got != want || !differs || finder.phone != "5592981234567" || finder.name != "João" || !finder.doc.Equal(doc) {
+		t.Errorf("ForStoreOrder = %v, %v, %v (finder saw %q %q)", got, differs, err, finder.phone, finder.name)
 	}
 
 	finder.err = errBoom
-	if _, err := port.ForStoreOrder(context.Background(), "5592981234567", "João"); !errors.Is(err, errBoom) {
+	if _, _, err := port.ForStoreOrder(context.Background(), "5592981234567", "João", doc); !errors.Is(err, errBoom) {
 		t.Errorf("err = %v, want the finder's error", err)
 	}
 	// WithStoreCustomers copies: the port it was called on stays without one.
-	if _, err := base.ForStoreOrder(context.Background(), "5592981234567", "João"); err == nil {
+	if _, _, err := base.ForStoreOrder(context.Background(), "5592981234567", "João", doc); err == nil {
 		t.Error("WithStoreCustomers changed the receiver")
 	}
 }

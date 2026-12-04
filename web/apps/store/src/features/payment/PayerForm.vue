@@ -5,17 +5,23 @@
  * slot. The CPF goes only to Asaas, to generate the payment: this form keeps it
  * in memory while the client pays, and nothing writes it to a store, a storage
  * or a URL. The mask and the check-digit rule are a courtesy; the server and
- * Asaas decide.
+ * Asaas decide. When the order keeps the client's own CPF or CNPJ
+ * (`offerOrderDocument`, ADR 0042), "Usar o CPF/CNPJ informado no pedido"
+ * starts checked and hides the CPF field; unchecked, the field is back.
  */
-import { BaseButton, BaseInput } from '@encomendo/ui'
+import { BaseButton, BaseInput, maskCpf } from '@encomendo/ui'
 import { useId, useTemplateRef } from 'vue'
 
-import { maskCpf, type PayerErrors } from './payer'
+import type { PayerErrors } from './payer'
 
 const name = defineModel<string>('name', { required: true })
 const cpf = defineModel<string>('cpf', { required: true })
+/** useOrderDocument is the checkbox "Usar o CPF/CNPJ informado no pedido". */
+const useOrderDocument = defineModel<boolean>('useOrderDocument', { default: false })
 
 defineProps<{
+  /** offerOrderDocument draws the checkbox: the order keeps the document typed on Finalizar. */
+  offerOrderDocument?: boolean
   errors: PayerErrors
   submitLabel: string
   busy?: boolean
@@ -57,7 +63,18 @@ defineExpose({
       autocomplete="name"
       :error="errors.name"
     />
+    <label
+      v-if="offerOrderDocument"
+      class="enc-check payer__check"
+    >
+      <input
+        v-model="useOrderDocument"
+        type="checkbox"
+      >
+      Usar o CPF/CNPJ informado no pedido
+    </label>
     <BaseInput
+      v-if="!(offerOrderDocument && useOrderDocument)"
       ref="cpfField"
       v-model="cpf"
       label="CPF de quem paga"
@@ -98,6 +115,13 @@ defineExpose({
 .payer {
   display: grid;
   gap: 12px;
+}
+.payer__check {
+  min-height: var(--enc-control-height, 48px);
+}
+.payer__check input {
+  width: 24px;
+  height: 24px;
 }
 .payer__hint {
   margin: 0;

@@ -22,6 +22,7 @@ afterAll(() => server.close())
 const client = createHttpClient({ baseUrl: base, session: { accessToken: () => 'access-1', refresh: async () => false, scope: () => 'ana@alta' } })
 
 const customerId = '0190f3c4-5e1a-7b2c-8d3e-0000000000c1'
+const cpf = { kind: 'cpf' as const, value: '52998224725' }
 const customer = { id: customerId, name: 'João Pereira', phone: '5592991234567', email: null, notes: '', addresses: [], version: 1 }
 
 function problem(status: number, code: string): Response {
@@ -59,7 +60,7 @@ describe('customers', () => {
         return HttpResponse.json(customer, { status: 201 })
       }),
     )
-    const input = { name: 'João Pereira', phone: '5592991234567', addresses: [{ label: 'Casa', cep: '69057000', street: 'Rua A', city: 'Manaus', state: 'AM' as const }] }
+    const input = { name: 'João Pereira', phone: '5592991234567', document: cpf, addresses: [{ label: 'Casa', cep: '69057000', street: 'Rua A', city: 'Manaus', state: 'AM' as const }] }
 
     await expect(createCustomer(client, input)).resolves.toEqual(customer)
     expect(body).toEqual(input)
@@ -74,18 +75,18 @@ describe('customers', () => {
       }),
     )
 
-    await expect(updateCustomer(client, customerId, { name: 'João P.', phone: '5592991234567', addresses: [], version: 1 })).resolves.toMatchObject({ version: 2 })
-    expect(body).toEqual({ name: 'João P.', phone: '5592991234567', addresses: [], version: 1 })
+    await expect(updateCustomer(client, customerId, { name: 'João P.', phone: '5592991234567', document: cpf, addresses: [], version: 1 })).resolves.toMatchObject({ version: 2 })
+    expect(body).toEqual({ name: 'João P.', phone: '5592991234567', document: cpf, addresses: [], version: 1 })
   })
 
   it('reports phone_taken, version_conflict, not_found and invalid fields', async () => {
     server.use(http.post(`${base}/api/v1/admin/customers`, () => problem(409, 'phone_taken')))
-    const taken = await createCustomer(client, { name: 'x', phone: '5592991234567', addresses: [] }).catch((error: unknown) => error)
+    const taken = await createCustomer(client, { name: 'x', phone: '5592991234567', document: cpf, addresses: [] }).catch((error: unknown) => error)
     expect(taken).toBeInstanceOf(ApiError)
     expect(taken).toMatchObject({ status: 409, code: 'phone_taken' })
 
     server.use(http.put(`${base}/api/v1/admin/customers/${customerId}`, () => problem(409, 'version_conflict')))
-    await expect(updateCustomer(client, customerId, { name: 'x', phone: '5592991234567', addresses: [], version: 1 })).rejects.toMatchObject({ code: 'version_conflict' })
+    await expect(updateCustomer(client, customerId, { name: 'x', phone: '5592991234567', document: cpf, addresses: [], version: 1 })).rejects.toMatchObject({ code: 'version_conflict' })
 
     server.use(http.get(`${base}/api/v1/admin/customers/${customerId}`, () => problem(404, 'not_found')))
     await expect(getCustomer(client, customerId)).rejects.toMatchObject({ status: 404, code: 'not_found' })
@@ -98,6 +99,6 @@ describe('customers', () => {
         ),
       ),
     )
-    await expect(createCustomer(client, { name: 'x', phone: '1', addresses: [] })).rejects.toMatchObject({ fieldIssues: [{ field: 'email', message: 'Confira o e-mail.' }] })
+    await expect(createCustomer(client, { name: 'x', phone: '1', document: cpf, addresses: [] })).rejects.toMatchObject({ fieldIssues: [{ field: 'email', message: 'Confira o e-mail.' }] })
   })
 })

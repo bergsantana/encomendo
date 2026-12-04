@@ -33,7 +33,7 @@ func fakeHarness(t *testing.T) Harness {
 		Workflow: wf,
 		NewCustomer: func(_ *testing.T, _ shared.TenantID, name string) shared.CustomerID {
 			id := shared.CustomerID(ids.NewID())
-			customers.Add(apporder.CustomerFacts{ID: id, Name: name})
+			customers.Add(apporder.CustomerFacts{ID: id, Name: name, Document: contractDocument(t, "cpf", "52998224725")})
 			return id
 		},
 		NewUser: func(_ *testing.T, name string) shared.UserID {

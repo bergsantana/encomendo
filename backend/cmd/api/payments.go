@@ -70,7 +70,7 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 		return nil, err
 	}
 	system, err := apporder.NewSystem(apporder.SystemDeps{
-		Repo: postgres.NewOrders(base.ids), Catalog: inproc.NewOrderCatalog(c.catalog), Stock: inproc.NewStockReserver(c.stock),
+		Repo: postgres.NewOrders(base.ids, base.docs), Catalog: inproc.NewOrderCatalog(c.catalog), Stock: inproc.NewStockReserver(c.stock),
 		Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows), Store: inproc.NewOrderStore(c.tenancy),
 		Tx: base.tx, Events: postgres.NewOutbox(), Clock: base.clock, IDs: base.ids,
 	})
@@ -88,6 +88,7 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 		Actors:  inproc.NewProductionMembers(c.tenancy),
 		Secrets: base.secrets, Idempotency: postgres.NewIdempotency(), Tx: base.tx, Clock: base.clock, IDs: base.ids,
 		Events: postgres.NewOutbox(), Cache: base.cache, Limiter: checks, FallbackRates: rates,
+		OrderDocuments: postgres.NewStoreOrderDocuments(base.docs),
 		WebhookBaseURL: cfg.WebhookBaseURL, StoreOrigin: origins.Origin, FeeWalletID: cfg.WalletID,
 	})
 }

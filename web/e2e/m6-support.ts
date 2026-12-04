@@ -136,7 +136,7 @@ export async function placeOrderOf(api: Api, lines: OrderLine[], key: string, de
   const created = await api.send<{ order: { id: string; number: string; version: number; deliveryDate: string; depositOwed: { cents: number } } }>(
     'POST',
     '/api/v1/admin/orders',
-    { newCustomer: { name: 'Rafael Lima', phone: '5592991234567' }, lines, terms: { handover: 'pickup', freightCents: 0 } },
+    { newCustomer: { name: 'Rafael Lima', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' } }, lines, terms: { handover: 'pickup', freightCents: 0 } },
     { 'idempotency-key': `${key}-order` },
   )
   const { order } = created

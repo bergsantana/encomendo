@@ -203,6 +203,11 @@ type Order struct {
 	Contact             *PlacedContact    `json:"contact,omitempty"`
 	ClientLinked        bool              `json:"clientLinked"`
 	SourcingPending     bool              `json:"sourcingPending"`
+	// Document is the order's own CPF or CNPJ (ADR 0042): masked, whole for
+	// the Dono and the Admin; absent for an order made before.
+	// DocumentDiffers is present only for them.
+	Document        *Document `json:"document,omitempty"`
+	DocumentDiffers *bool     `json:"documentDiffers,omitempty"`
 	// Shipping is the frete option the order took, null for none, and
 	// CarrierPostedAt when the carrier posted an order not yet handed over
 	// (ADR 0038).
@@ -246,6 +251,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		AssemblyDays: v.Terms.AssemblyDays, SafetyMarginDays: v.Terms.SafetyMarginDays,
 		Editable: v.Editable, CancelReason: v.CancelReason, CreatedAt: v.CreatedAt.UTC(), Version: v.Version,
 		Origin: v.Origin, Contact: newPlacedContact(v.Contact), ClientLinked: v.ClientLinked, SourcingPending: v.SourcingPending,
+		Document: NewDocument(v.Document, v.DocumentWhole), DocumentDiffers: documentDiffers(v),
 		Shipping: newOrderShippingChoice(v.Shipping), CarrierPostedAt: timeOrNil(timeValue(v.CarrierPostedAt)),
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),
 	}
@@ -544,4 +550,14 @@ func timeValue(t *time.Time) time.Time {
 		return time.Time{}
 	}
 	return *t
+}
+
+// documentDiffers is the order's "outro documento" mark for a caller who may
+// read the document whole, and absent for anyone else (ADR 0042).
+func documentDiffers(v apporder.View) *bool {
+	if !v.DocumentWhole || v.Document.IsZero() {
+		return nil
+	}
+	d := v.DocumentDiffers
+	return &d
 }

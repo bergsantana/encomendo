@@ -84,6 +84,14 @@ type Order struct {
 	// grant covers the column (ADR 0038). GORM skips a field it may not
 	// write when it builds an update from a map, so the tag must allow it.
 	CarrierPostedAt *time.Time `gorm:"column:carrier_posted_at;<-:update"`
+	// The order's own CPF or CNPJ (0032, ADR 0042), written once with the
+	// order (<-:create: encomendo_app has no UPDATE grant on them, and
+	// OrderUpdate leaves them out). The repository seals and opens the
+	// document; OrderRowsFromRecord leaves the sealed columns empty.
+	DocumentKind       *string `gorm:"column:document_kind;<-:create"`
+	DocumentCiphertext []byte  `gorm:"column:document_ciphertext;<-:create"`
+	DocumentKeyID      *string `gorm:"column:document_key_id;<-:create"`
+	DocumentDiffers    bool    `gorm:"column:document_differs;<-:create"`
 }
 
 // TableName returns orders.
@@ -298,6 +306,7 @@ func orderFromRecord(r order.Record) (Order, error) {
 		CreatedAt: r.CreatedAt.UTC(), Origin: string(originOf(r.Origin)),
 	}
 	m.CarrierPostedAt = timeOrNil(r.CarrierPostedAt)
+	m.DocumentDiffers = r.DocumentDiffers
 	m.setShipping(r.Terms.Shipping)
 	contact, err := marshalContact(r.Contact)
 	if err != nil {

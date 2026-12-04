@@ -151,6 +151,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     <PaymentPanel
       :token="token"
       :payer-name="confirmation?.name"
+      :order-document="confirmation?.orderDocument"
     />
     <PaymentBlock
       v-if="payment.manual && !placed.noDepositDue"

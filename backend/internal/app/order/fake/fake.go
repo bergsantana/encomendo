@@ -278,6 +278,17 @@ func (r *Orders) Stored(tenant shared.TenantID, id shared.OrderID) (order.Record
 	return rec, ok
 }
 
+// DropDocument removes an order's own CPF or CNPJ, so a test holds an order
+// made before ADR 0042, which keeps none.
+func (r *Orders) DropDocument(tenant shared.TenantID, id shared.OrderID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := orderKey{tenant, id}
+	rec := r.rows[k]
+	rec.Document, rec.DocumentDiffers = customer.Document{}, false
+	r.rows[k] = rec
+}
+
 // Written returns the history written for an order, oldest first, for
 // assertions; History is the repository query.
 func (r *Orders) Written(tenant shared.TenantID, id shared.OrderID) []order.HistoryEntry {
@@ -556,23 +567,57 @@ func (f *Customers) Get(ctx context.Context, id shared.CustomerID) (apporder.Cus
 	return c, nil
 }
 
-// FindOrCreate implements apporder.Customers. A customer it creates goes
-// away when the caller's transaction fails, as in Postgres.
-func (f *Customers) FindOrCreate(ctx context.Context, name, phone string) (apporder.CustomerFacts, error) {
+// FindOrCreate implements apporder.Customers. A customer it creates, or the
+// document it fills, goes away when the caller's transaction fails, as in
+// Postgres. doc is required (shared.ErrInvalid otherwise), as app/customer
+// requires one on create.
+func (f *Customers) FindOrCreate(ctx context.Context, name, phone string, doc customer.Document) (apporder.CustomerFacts, error) {
 	if err := refuseStore(ctx); err != nil {
 		return apporder.CustomerFacts{}, err
+	}
+	if doc.IsZero() {
+		return apporder.CustomerFacts{}, fmt.Errorf("fake: a customer without a document: %w", shared.ErrInvalid)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.byID {
 		if c.Phone == phone {
-			return c, nil
+			return f.fill(ctx, c, doc), nil
 		}
 	}
-	c := apporder.CustomerFacts{ID: shared.CustomerID(f.next()), Name: name, Phone: phone}
+	c := apporder.CustomerFacts{ID: shared.CustomerID(f.next()), Name: name, Phone: phone, Document: doc}
 	sharedfake.KeepOnRollback(ctx, &f.mu, f.byID, c.ID)
 	f.byID[c.ID] = c
 	return c, nil
+}
+
+// FillDocument implements apporder.Customers: doc for a customer without
+// one, kept until the caller's transaction fails.
+func (f *Customers) FillDocument(ctx context.Context, id shared.CustomerID, doc customer.Document) (apporder.CustomerFacts, error) {
+	if err := refuseStore(ctx); err != nil {
+		return apporder.CustomerFacts{}, err
+	}
+	if doc.IsZero() {
+		return apporder.CustomerFacts{}, fmt.Errorf("fake: fill no document: %w", shared.ErrInvalid)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byID[id]
+	if !ok {
+		return apporder.CustomerFacts{}, fmt.Errorf("fake: customer %s: %w", id, shared.ErrNotFound)
+	}
+	return f.fill(ctx, c, doc), nil
+}
+
+// fill gives c doc when it has none; f.mu is held.
+func (f *Customers) fill(ctx context.Context, c apporder.CustomerFacts, doc customer.Document) apporder.CustomerFacts {
+	if !c.Document.IsZero() {
+		return c
+	}
+	sharedfake.KeepOnRollback(ctx, &f.mu, f.byID, c.ID)
+	c.Document = doc
+	f.byID[c.ID] = c
+	return c
 }
 
 // AddAddress implements apporder.Customers with the real checks of

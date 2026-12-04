@@ -42,8 +42,11 @@ type StoreAddressRequest struct {
 type StoreContactRequest struct {
 	Name  *string `json:"name"`
 	Phone *string `json:"phone"`
-	Email string  `json:"email"`
-	Note  string  `json:"note"`
+	// Document is "CPF ou CNPJ" (ADR 0042); a missing one is the use case's
+	// "Informe o CPF ou o CNPJ." on contact.document.
+	Document *DocumentRequest `json:"document"`
+	Email    string           `json:"email"`
+	Note     string           `json:"note"`
 }
 
 // StoreExpectedRequest is the total and the date of the quote the client
@@ -104,6 +107,7 @@ func (r StoreOrderRequest) Input(key appshared.IdempotencyKey) (apporder.StorePl
 	} else {
 		in.Contact = apporder.ContactInput{
 			Name: need(&f, c.Name, "contact.name"), Phone: need(&f, c.Phone, "contact.phone"), Email: c.Email, Note: c.Note,
+			Document: orderDocument(c.Document),
 		}
 	}
 	in.Expected = expectedInput(&f, r.Expected)
@@ -124,4 +128,10 @@ func expectedInput(f *fields, e *StoreExpectedRequest) apporder.ExpectedQuote {
 		out.ReadyBy = d
 	}
 	return out
+}
+
+// StoreOrderHashBody is POST /store/orders' body as its idempotency hash
+// sees it: without the client's document (ADR 0042).
+func StoreOrderHashBody(body []byte) []byte {
+	return HashBodyWithout(body, []string{"contact", "document"})
 }

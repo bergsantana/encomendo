@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
@@ -129,6 +130,19 @@ func ShippingChoice(t testing.TB, priceCents int64, cep, linesKey string) shippi
 // author, the client's contact "Ana Cliente", and no sourcing snapshot.
 func (b *OrderBuilder) FromStore() *OrderBuilder {
 	b.store = true
+	return b
+}
+
+// WithDocument gives the order its own CPF or CNPJ (ADR 0042), typed as a
+// person would; differs marks a store page order whose customer already had
+// another one.
+func (b *OrderBuilder) WithDocument(t testing.TB, kind, value string, differs bool) *OrderBuilder {
+	t.Helper()
+	d, err := customer.ParseDocument("document", kind, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.spec.Document, b.spec.DocumentDiffers = d, differs
 	return b
 }
 

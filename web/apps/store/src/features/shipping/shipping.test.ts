@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { clientSession } from '../../api'
 import { useCartStore } from '../../stores/cart'
-import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveSession, serveStore, settle } from '../../testing/app'
+import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveSession, serveStore, settle, typeDocument } from '../../testing/app'
 import {
   asOrder,
   clientSessionOf,
@@ -431,6 +431,7 @@ describe('Frete in Finalizar', () => {
     await waitFor(() => expect(say(opened.wrapper)).toContain('Sinal para confirmar'))
     await field(opened.wrapper, 'Nome').setValue('Ana')
     await field(opened.wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(opened.wrapper, '52998224725')
     await field(opened.wrapper, 'Rua').setValue('Rua A')
     await field(opened.wrapper, 'Cidade').setValue('Manaus')
     await opened.wrapper.get('select').setValue('AM')
@@ -445,8 +446,8 @@ describe('Frete in Finalizar', () => {
     expect(seen.shippings[0]?.body).toMatchObject({ cep: '69050000' })
     expect(say(wrapper)).toContain('Chega em até 1 dia útil depois de enviado')
     expect(wrapper.findAll('input[type="radio"][name]').filter((radio) => radio.attributes('value')?.startsWith('me-') || radio.attributes('value')?.startsWith('rule-'))).toHaveLength(2)
-    // The store page never asks for a CPF.
-    expect(say(wrapper)).not.toContain('CPF')
+    // Finalizar asks the client's own CPF or CNPJ (ADR 0042), but never the CPF "de quem recebe": the label takes the order's document.
+    expect(say(wrapper)).not.toContain('CPF de quem')
   })
 
   it('refuses to send until an option is chosen, then sends its id and never a price', async () => {

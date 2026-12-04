@@ -29,6 +29,7 @@ const (
 	fieldEmail     = "email"
 	fieldNotes     = "notes"
 	fieldAddresses = "addresses"
+	fieldDocument  = "document"
 
 	fieldID         = "id"
 	fieldLabel      = "label"

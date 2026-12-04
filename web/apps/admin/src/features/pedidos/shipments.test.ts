@@ -248,6 +248,21 @@ describe('the buy dialog', () => {
     expect(state.calls.label?.[0]?.body).toEqual({ recipientDocument: '52998224725' })
   })
 
+  it('never asks for the recipient\'s CPF when the order keeps its own document, even for a carrier that needs one', async () => {
+    const state = ready()
+    state.order = { ...state.order, document: { kind: 'cpf', masked: '***.982.247-**', value: '52998224725' }, shipping: sedexChoice({ needsRecipientDocument: true }) }
+    const { wrapper } = await openOrder(state)
+
+    await button(envio(wrapper), 'Comprar etiqueta').trigger('click')
+    const dialog = wrapper.get('[role=dialog]')
+    expect(dialog.findAll('label').map((l) => l.text())).not.toContain('CPF de quem recebe')
+    expect(dialog.text()).not.toContain('Esta transportadora pede o CPF de quem recebe.')
+    await button(dialog, 'Comprar etiqueta').trigger('click')
+    await flushPromises()
+
+    expect(state.calls.label?.[0]?.body).toEqual({})
+  })
+
   it('asks for the recipient\'s CPF only when the carrier does, after the API says so', async () => {
     const state = ready()
     let first = true

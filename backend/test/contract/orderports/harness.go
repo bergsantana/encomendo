@@ -9,6 +9,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
@@ -146,18 +147,26 @@ type build struct {
 	rich      bool             // a kit with swaps, options, a backup supplier, delivery
 	lines     []order.LineSpec // when set, the order's lines, in place of the default
 	tracking  *shared.SecretHash
-	days      *[2]int          // assembly days and safety margin, in place of 3 and 2
-	choice    *shipping.Choice // the quoted frete option the order took (ADR 0038): a delivery
+	days      *[2]int           // assembly days and safety margin, in place of 3 and 2
+	choice    *shipping.Choice  // the quoted frete option the order took (ADR 0038): a delivery
+	document  customer.Document // the order's own CPF or CNPJ (ADR 0042)
+	differs   bool              // a store page order's "not the customer's" mark
 }
 
 // buildOpt changes a build.
 type buildOpt func(*build)
 
 func withCustomer(id shared.CustomerID) buildOpt { return func(b *build) { b.customer = id } }
-func withLead(days int) buildOpt                 { return func(b *build) { b.lead = days } }
-func fromStore() buildOpt                        { return func(b *build) { b.fromStore = true } }
-func rich() buildOpt                             { return func(b *build) { b.rich = true } }
-func withLines(l ...order.LineSpec) buildOpt     { return func(b *build) { b.lines = l } }
+
+// withDocument gives the order its own CPF or CNPJ and, for a store page
+// order, the mark that it is not the customer's (ADR 0042).
+func withDocument(d customer.Document, differs bool) buildOpt {
+	return func(b *build) { b.document, b.differs = d, differs }
+}
+func withLead(days int) buildOpt             { return func(b *build) { b.lead = days } }
+func fromStore() buildOpt                    { return func(b *build) { b.fromStore = true } }
+func rich() buildOpt                         { return func(b *build) { b.rich = true } }
+func withLines(l ...order.LineSpec) buildOpt { return func(b *build) { b.lines = l } }
 
 // withChoice makes the order a delivery that took the quoted option c, its
 // frete the option's price.
@@ -279,6 +288,7 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 	spec := order.NewSpec{
 		Tenant: s.id, ID: id, Number: n, Customer: b.customer, Workflow: h.Workflow, Lines: lines, Terms: terms,
 		Tracking: tracking, By: s.principal(t), Now: b.now, Today: today(b.now),
+		Document: b.document, DocumentDiffers: b.differs,
 	}
 	if b.fromStore {
 		asStoreOrder(t, &spec)
@@ -405,4 +415,14 @@ func (h Harness) mustUpdate(t *testing.T, s store, o *order.Order) {
 	if err := h.update(s, o); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// contractDocument is a valid document of the suite (ADR 0042).
+func contractDocument(t *testing.T, kind, value string) customer.Document {
+	t.Helper()
+	d, err := customer.ParseDocument("document", kind, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }

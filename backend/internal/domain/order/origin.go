@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
@@ -153,3 +154,13 @@ func (o *Order) Contact() (PlacedContact, bool) {
 	}
 	return *o.contact, true
 }
+
+// Document returns the order's own copy of the client's CPF or CNPJ, the one
+// its label and payments use (ADR 0042), or the zero Document for an order
+// made before it, and for a quote.
+func (o *Order) Document() customer.Document { return o.document }
+
+// DocumentDiffers reports a store page order whose typed CPF or CNPJ is not
+// the customer's (a customer without one included), which the admin's order
+// screen notes. The customer's document stays as it was (ADR 0042).
+func (o *Order) DocumentDiffers() bool { return o.documentDiffers }

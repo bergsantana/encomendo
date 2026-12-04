@@ -90,7 +90,7 @@ func sees(scope appshared.Scope, tenant shared.TenantID) bool {
 func record(c *customer.Customer, clientAccount shared.ClientAccountID) customer.Record {
 	return customer.Record{
 		Tenant: c.TenantID(), ID: c.ID(), Name: c.Name(), Phone: c.Phone(), Email: c.Email().String(),
-		Notes: c.Notes(), Addresses: c.Addresses(), ClientAccountID: clientAccount, Version: c.Version(),
+		Notes: c.Notes(), Document: c.Document(), Addresses: c.Addresses(), ClientAccountID: clientAccount, Version: c.Version(),
 	}
 }
 

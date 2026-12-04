@@ -62,7 +62,7 @@ func newOrderWorld(t *testing.T) *orderWorld {
 	t.Helper()
 	tx := postgres.NewTxManager(openApp(t))
 	return &orderWorld{
-		seed: env.Seeder(t), tx: tx, orders: postgres.NewOrders(system.NewIDs()), wf: defaultWorkflow(t, tx),
+		seed: env.Seeder(t), tx: tx, orders: postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)), wf: defaultWorkflow(t, tx),
 		staff: map[shared.TenantID]shared.UserID{}, customers: map[shared.TenantID]shared.CustomerID{},
 	}
 }

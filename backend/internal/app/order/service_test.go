@@ -102,6 +102,7 @@ func (h *harness) seedCatalog(t *testing.T) {
 			Backup: &order.BackupSource{Supplier: shared.SupplierID(h.ids.NewID()), Name: "Couros Rio", LeadDays: 6, Cost: &backupCost}},
 	})
 	h.joao = apporder.CustomerFacts{ID: shared.CustomerID(h.ids.NewID()), Name: "João Pereira", Phone: "5592981234567",
+		Document:  joaoDocument,
 		Addresses: []order.DeliveryAddress{{ID: shared.AddressID(h.ids.NewID()), Label: "Casa", CEP: "69057000", Street: "Rua A", City: "Manaus", State: "AM"}}}
 	h.customers.Add(h.joao)
 }
@@ -295,7 +296,7 @@ func TestCreate_NewCustomerFoundByPhone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	v := h.create(h.staff(t), t, func(in *apporder.CreateInput) {
-		in.Customer, in.New = shared.CustomerID{}, &apporder.NewCustomer{Name: "Outro nome", Phone: h.joao.Phone}
+		in.Customer, in.New = shared.CustomerID{}, &apporder.NewCustomer{Name: "Outro nome", Phone: h.joao.Phone, Document: typedCPF}
 	})
 	if v.Order.Customer.ID != h.joao.ID || v.Order.Customer.Name != "João Pereira" {
 		t.Errorf("customer = %+v, want João, unchanged", v.Order.Customer)
@@ -762,8 +763,10 @@ var clientRefused = []string{
 }
 
 // clientAllowed are the client fields that hold a refused word on purpose:
-// the ready-by date, and the placing client's own link and typed email.
-var clientAllowed = map[string]bool{"ReadyBy": true, "TrackingURL": true, "ContactEmail": true}
+// the ready-by date, the placing client's own link and typed email, and
+// OrderDocument, a boolean that says the order keeps the client's own CPF or
+// CNPJ, never which (ADR 0042).
+var clientAllowed = map[string]bool{"ReadyBy": true, "TrackingURL": true, "ContactEmail": true, "OrderDocument": true}
 
 // walkFields fails for any field of rt, at any depth, whose name holds a
 // refused word. Money and CivilDate end the walk.

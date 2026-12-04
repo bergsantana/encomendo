@@ -19,10 +19,15 @@ import type { PayerErrors } from './payer'
 /** PaymentStatus is where the payment block stands: not asked yet, being read, the manual PIX key flow, or online payment (ADR 0039). */
 export type PaymentStatus = 'idle' | 'loading' | 'manual' | 'online'
 
-/** PayerInput is what the payment step typed: the name, and the CPF without its mask. The CPF is never kept past the call. */
+/**
+ * PayerInput is what the payment step typed: the name, and the CPF without its
+ * mask. The CPF is never kept past the call. With `useOrderDocument` the CPF
+ * is left out and Asaas gets the order's own document (ADR 0042).
+ */
 export interface PayerInput {
   name: string
   cpf: string
+  useOrderDocument: boolean
 }
 
 /** CheckOutcome is what one poll found: the payment is on the order, or how long to wait before asking again. */
@@ -45,8 +50,16 @@ const payErrorWords: Partial<Record<string, string>> = {
   amount_changed: 'O valor do pedido mudou. Confira e tente de novo.',
 }
 
-/** fieldWords are the pt-BR messages of the two payer fields, whatever the server's own wording. */
-const fieldWords: Record<string, keyof PayerErrors> = { name: 'name', cpf: 'cpf' }
+/**
+ * fieldWords are the pt-BR messages of the payer fields, whatever the server's
+ * own wording. A refused `useOrderDocument` (the order has none after all) asks
+ * for the CPF the client types, which the panel shows again.
+ */
+const fieldWords: Record<string, [keyof PayerErrors, string]> = {
+  name: ['name', 'Informe o nome de quem paga.'],
+  cpf: ['cpf', 'Confira o CPF.'],
+  useOrderDocument: ['cpf', 'Informe o CPF de quem paga.'],
+}
 
 /**
  * usePaymentStore backs the online payment block of the confirmation, the
@@ -125,7 +138,8 @@ export const usePaymentStore = defineStore('payment', () => {
 
   function body(payer: PayerInput): StorePayerRequest {
     const chargeId = payment.value?.due?.chargeId
-    return { name: payer.name.trim(), cpf: payer.cpf, ...(chargeId === undefined ? {} : { chargeId }) }
+    // Exactly one of the typed CPF and the order's own document goes (StorePayerRequest).
+    return { name: payer.name.trim(), useOrderDocument: payer.useOrderDocument, ...(payer.useOrderDocument ? {} : { cpf: payer.cpf }), ...(chargeId === undefined ? {} : { chargeId }) }
   }
 
   /** refuse words a failed payment call and, when the block is no longer valid, reads it again. */
@@ -135,7 +149,7 @@ export const usePaymentStore = defineStore('payment', () => {
       for (const issue of failure.fieldIssues) {
         const field = fieldWords[issue.field]
         if (field === undefined) continue
-        fieldErrors.value = { ...fieldErrors.value, [field]: field === 'cpf' ? 'Confira o CPF.' : 'Informe o nome de quem paga.' }
+        fieldErrors.value = { ...fieldErrors.value, [field[0]]: field[1] }
       }
       if (Object.keys(fieldErrors.value).length === 0) error.value = failure.fieldIssues[0]?.message ?? failure.title
       return

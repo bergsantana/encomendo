@@ -24,6 +24,7 @@ func minimalEnv() map[string]string {
 		"STORAGE_BUCKET":        "encomendo-photos",
 		"STORAGE_ACCESS_KEY":    "encomendo",
 		"STORAGE_SECRET_KEY":    "a-local-secret",
+		"PERSONAL_DATA_KEYS":    DevPersonalDataKey,
 	}
 }
 
@@ -40,6 +41,7 @@ func productionEnv() map[string]string {
 	e["STORAGE_ENDPOINT"] = "0123abcd.r2.cloudflarestorage.com"
 	e["STORAGE_REGION"] = "auto"
 	e["GOOGLE_CLIENT_ID"] = "1234-abc.apps.googleusercontent.com"
+	e["PERSONAL_DATA_KEYS"] = "2026-12:q0Fcl2nSQ0n6X3zW1T8Vq0Fcl2nSQ0n6X3zW1T8Vq0E="
 	return e
 }
 
@@ -368,7 +370,7 @@ func TestLoadWorker(t *testing.T) {
 	base := map[string]string{
 		"DATABASE_URL": "postgres://app@db/encomendo", "PLATFORM_DATABASE_URL": "postgres://platform@db/encomendo",
 		"REDIS_URL": "redis://redis:6379/0", "SMTP_ADDR": "mailpit:1025", "SMTP_FROM": "naoresponda@encomendo.com.br",
-		"SMTP_REQUIRE_TLS": "false", "ADMIN_ORIGIN": "http://localhost:5173",
+		"SMTP_REQUIRE_TLS": "false", "ADMIN_ORIGIN": "http://localhost:5173", "PERSONAL_DATA_KEYS": DevPersonalDataKey,
 	}
 	with := func(extra map[string]string) map[string]string {
 		out := map[string]string{}

@@ -296,7 +296,7 @@ func TestCreateAndChange_StateMustMatchTheCEP(t *testing.T) {
 	h := newHarness(t)
 	good := h.joao.Addresses[0]
 	bad := order.DeliveryAddress{ID: shared.AddressID(h.ids.NewID()), Label: "Outra", CEP: "69057000", Street: "Rua B", City: "São Paulo", State: "SP"}
-	c := apporder.CustomerFacts{ID: shared.CustomerID(h.ids.NewID()), Name: "Ana Lima", Phone: "5592981230000", Addresses: []order.DeliveryAddress{good, bad}}
+	c := apporder.CustomerFacts{ID: shared.CustomerID(h.ids.NewID()), Name: "Ana Lima", Phone: "5592981230000", Document: joaoDocument, Addresses: []order.DeliveryAddress{good, bad}}
 	h.customers.Add(c)
 	to := func(addr shared.AddressID) apporder.TermsInput {
 		return apporder.TermsInput{Handover: order.HandoverDelivery, Address: addr}

@@ -47,7 +47,7 @@ func newOrderEnv(t *testing.T) *orderEnv {
 	user := s.User()
 	tenant := s.Tenant(user)
 	return &orderEnv{
-		t: t, seed: s, tx: tx, repo: postgres.NewOrders(system.NewIDs()), wf: defaultWorkflow(t, tx),
+		t: t, seed: s, tx: tx, repo: postgres.NewOrders(system.NewIDs(), pgtest.DocumentBox(t)), wf: defaultWorkflow(t, tx),
 		tenant: tenant, user: user, customer: seedCustomer(t, s, tenant, "Cliente de teste"),
 	}
 }

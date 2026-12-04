@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { statusAfterDeposit } from './m8-support'
-import { apiSession, createStore, expectNoWhatsappRequests, latestEmail, mailpitUrl, moveOrderTo, noClientData, openedLink, password, seedCatalog, signUp, unique, watchWhatsapp } from './support'
+import { apiSession, createStore, expectNoWhatsappRequests, fillDocument, latestEmail, mailpitUrl, moveOrderTo, noClientData, openedLink, password, seedCatalog, signUp, unique, validCpf, watchWhatsapp } from './support'
 
 // Pedidos against the real stack (see admin.spec.ts for how to run it): an
 // owner chooses the store's status list, sells a kit to a new customer,
@@ -57,6 +57,7 @@ test.describe('Pedidos against the real stack', () => {
     await page.getByRole('button', { name: 'Novo cliente' }).first().click()
     await page.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
     await page.getByLabel('WhatsApp', { exact: true }).fill('(92) 99123-4567')
+    await fillDocument(page, validCpf)
     await page.getByRole('button', { name: 'Salvar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Cliente salvo.' })).toBeVisible()
 

@@ -301,7 +301,7 @@ export async function placeOrder(api: Api, itemId: string, key: string, deposit:
   const created = await api.send<{ order: { id: string; number: string; version: number; depositOwed: { cents: number } } }>(
     'POST',
     '/api/v1/admin/orders',
-    { newCustomer: { name: 'Rafael Lima', phone: '5592991234567' }, lines: [{ itemId, quantity: 1 }], terms: { handover: 'pickup', freightCents: 0 } },
+    { newCustomer: { name: 'Rafael Lima', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' } }, lines: [{ itemId, quantity: 1 }], terms: { handover: 'pickup', freightCents: 0 } },
     { 'idempotency-key': `${key}-order` },
   )
   const { order } = created
@@ -327,6 +327,22 @@ export async function expectThumbSized(min: number, ...controls: Locator[]): Pro
     expect(height.height, height.html).toBeGreaterThanOrEqual(min)
   }
 }
+
+/**
+ * fillDocument fills the client's "CPF ou CNPJ" (ADR 0042) inside `scope`: it
+ * chooses the kind, then types the value into the field of that kind. The
+ * choice is a radio pair in a group named "CPF ou CNPJ", and the field is named
+ * after the choice.
+ */
+export async function fillDocument(scope: Page | Locator, value: string, kind: 'cpf' | 'cnpj' = 'cpf'): Promise<void> {
+  const word = kind === 'cpf' ? 'CPF' : 'CNPJ'
+  const pair = scope.getByRole('group', { name: 'CPF ou CNPJ' })
+  await pair.getByRole('radio', { name: word, exact: true }).check()
+  await pair.getByRole('textbox', { name: word, exact: true }).fill(value)
+}
+
+/** validCpf is a valid CPF for the specs, with the mask a person types. */
+export const validCpf = '529.982.247-25'
 
 /**
  * expectNoSideScroll fails when the page is wider than the screen: a phone must

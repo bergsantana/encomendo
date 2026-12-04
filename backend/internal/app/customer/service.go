@@ -53,7 +53,7 @@ func (s *Service) Get(ctx context.Context, id shared.CustomerID) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return s.read(ctx, func(ctx context.Context) (*customer.Customer, error) {
+	return s.read(ctx, by, func(ctx context.Context) (*customer.Customer, error) {
 		c, err := s.repo.ByID(ctx, by.TenantID(), id)
 		if err != nil {
 			return nil, fmt.Errorf("load customer %s: %w", id, err)
@@ -70,7 +70,7 @@ func (s *Service) ByPhone(ctx context.Context, phone string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return s.read(ctx, func(ctx context.Context) (*customer.Customer, error) {
+	return s.read(ctx, by, func(ctx context.Context) (*customer.Customer, error) {
 		c, err := s.repo.ByPhone(ctx, by.TenantID(), phone)
 		if err != nil {
 			return nil, fmt.Errorf("find customer by phone: %w", err)
@@ -79,8 +79,8 @@ func (s *Service) ByPhone(ctx context.Context, phone string) (View, error) {
 	})
 }
 
-// read runs load in a transaction and returns its customer as a view.
-func (s *Service) read(ctx context.Context, load func(ctx context.Context) (*customer.Customer, error)) (View, error) {
+// read runs load in a transaction and returns its customer as by may see it.
+func (s *Service) read(ctx context.Context, by shared.Principal, load func(ctx context.Context) (*customer.Customer, error)) (View, error) {
 	var c *customer.Customer
 	err := s.tx.WithinTx(ctx, func(ctx context.Context) error {
 		loaded, err := load(ctx)
@@ -90,13 +90,14 @@ func (s *Service) read(ctx context.Context, load func(ctx context.Context) (*cus
 	if err != nil {
 		return View{}, err
 	}
-	return viewOf(c, c.Version()), nil
+	return viewOf(c, c.Version(), by.Role()), nil
 }
 
 // Create adds a customer to the caller's store at version 1 (order:write:
-// Novo pedido creates customers). Every address gets a new id. It returns a
-// ValidationError listing every invalid field, and ErrPhoneTaken when another
-// customer of the store has the number.
+// Novo pedido creates customers). Every address gets a new id, and the CPF
+// or CNPJ is required (ADR 0042). It returns a ValidationError listing every
+// invalid field, and ErrPhoneTaken when another customer of the store has the
+// number.
 func (s *Service) Create(ctx context.Context, in CreateInput) (View, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
@@ -117,7 +118,45 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return viewOf(c, c.Version()), nil
+	return viewOf(c, c.Version(), by.Role()), nil
+}
+
+// FillDocument gives the customer d when it has none, for a new order
+// (order:write: Novo pedido asks the document of a customer saved before
+// ADR 0042), and stores the next version. A customer that has one keeps it:
+// only Update (customer:write) changes a document. It answers the customer
+// as it is now, so the caller reads which document it holds. It returns
+// customer.ErrNotFound for an unknown customer and shared.ErrVersionConflict
+// when another write got there first.
+func (s *Service) FillDocument(ctx context.Context, id shared.CustomerID, d customer.Document) (View, error) {
+	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	if err != nil {
+		return View{}, err
+	}
+	var c *customer.Customer
+	filled := false
+	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		loaded, err := s.repo.ByID(ctx, by.TenantID(), id)
+		if err != nil {
+			return fmt.Errorf("load customer %s: %w", id, err)
+		}
+		c = loaded
+		if filled, err = c.FillDocument(d); err != nil || !filled {
+			return err
+		}
+		if err := s.repo.Update(ctx, c); err != nil { // optimistic lock on version
+			return fmt.Errorf("save customer %s: %w", id, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return View{}, err
+	}
+	version := c.Version()
+	if filled {
+		version++ // the repository stored the next version
+	}
+	return viewOf(c, version, by.Role()), nil
 }
 
 // AddAddress adds spec to the customer as a new address with a new id (spec's
@@ -152,9 +191,9 @@ func (s *Service) AddAddress(ctx context.Context, id shared.CustomerID, spec cus
 	return AddressView(added), nil
 }
 
-// Update replaces a customer's fields and addresses (customer:write). An
-// address keeps its id only when the customer already has it; any other
-// gets a new one. It returns customer.ErrNotFound for an unknown customer,
+// Update replaces a customer's fields and addresses (customer:write), the
+// CPF or CNPJ included and required (ADR 0042). An address keeps its id only
+// when the customer already has it; any other gets a new one. It returns customer.ErrNotFound for an unknown customer,
 // shared.ErrVersionConflict when in.Version is not the stored version,
 // ErrPhoneTaken when another customer has the number, and a ValidationError
 // listing every invalid field. A stale version wins over invalid values: the
@@ -187,7 +226,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return viewOf(c, c.Version()+1), nil // the repository stored the next version
+	return viewOf(c, c.Version()+1, by.Role()), nil // the repository stored the next version
 }
 
 // withIDs returns a copy of specs in which an address keeps its id when keep

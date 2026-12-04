@@ -367,7 +367,7 @@ func (s *spHarness) call(t *testing.T, q spRequest) *httptest.ResponseRecorder {
 func spPath(id fmt.Stringer, format string) string { return fmt.Sprintf(format, id) }
 
 const spOrderBody = `{"lines":[{"itemId":"01936d1e-8b5a-7c2e-9f3a-000000000301","quantity":1}],"handover":"pickup",` +
-	`"contact":{"name":"Maria Souza","phone":"5592988887777","email":"maria@example.com","note":"Sem pressa"},` +
+	`"contact":{"name":"Maria Souza","phone":"5592988887777","email":"maria@example.com","note":"Sem pressa","document":{"kind":"cpf","value":"529.982.247-25"}},` +
 	`"expected":{"totalCents":195000,"readyBy":"2026-12-28"}}`
 
 func TestStorePage_Published(t *testing.T) {

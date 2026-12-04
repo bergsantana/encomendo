@@ -149,6 +149,11 @@ func offences(path string, typ reflect.Type, seen map[reflect.Type]bool) []strin
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
 		here := path + "." + f.Name
+		// A boolean that the order keeps its client's own CPF or CNPJ, never
+		// which: the tracking page's (ADR 0042).
+		if f.Name == "OrderDocument" && f.Type.Kind() == reflect.Bool {
+			continue
+		}
 		name := strings.ToLower(f.Name + " " + f.Tag.Get("json"))
 		for _, word := range forbidden {
 			if strings.Contains(name, word) {

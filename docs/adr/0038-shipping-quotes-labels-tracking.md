@@ -196,3 +196,7 @@ Clients see the carrier, the service, the frete charged, the carrier days, their
 | Etiqueta, Comprar etiqueta | a Melhor Envio label behind a `shipping.Shipment` (`shipping:buy`, owner and admin) |
 | Código de rastreio, Transportadora | `shipping.Shipment` tracking code and `shipping.Carrier`; never "tracking", which is the client's order link |
 | Postado, Saiu para entrega, Entregue, Não entregue | `shipping.TrackingEvent` kinds |
+
+## Amended by ADR 0042 (2026-12-04)
+
+Answer 11 changes: the client gives a CPF or CNPJ at Finalizar, in Novo pedido and in Clientes, and the order keeps its own sealed copy. A label sends that copy as the recipient's document, with every label and in the declaração de conteúdo. "Comprar etiqueta" asks for a CPF only for an order made before ADR 0042, when the carrier needs it.

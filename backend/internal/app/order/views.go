@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/schedule"
@@ -156,6 +157,15 @@ type View struct {
 	// page order no one on the team has saved yet, whose items carry no
 	// supplier or cost until then (ADR 0033).
 	SourcingPending bool
+	// Document is the order's own CPF or CNPJ (ADR 0042), the zero Document
+	// for an order made before; it prints redacted. DocumentWhole says the
+	// caller may read it whole (identity.SeesDocument: Dono and Admin);
+	// anyone else's answer carries the masked form only. DocumentDiffers, the
+	// note that the order's document is not the customer's registered one,
+	// is set only for a caller who may read it whole.
+	Document        customer.Document
+	DocumentWhole   bool
+	DocumentDiffers bool
 }
 
 // ContactView is a store page order's typed contact, for staff.
@@ -201,7 +211,9 @@ func toView(o *order.Order, c CustomerFacts, staff map[shared.UserID]string, r r
 		ArrivalLimit: o.ArrivalLimit(), Editable: o.Editable(), CreatedAt: o.CreatedAt(), Version: o.Version(),
 		Origin: o.Origin(), Contact: contactView(o, c), ClientLinked: !o.ClientAccount().IsZero(),
 		SourcingPending: o.HasPendingSourcing(),
+		Document:        o.Document(), DocumentWhole: identity.SeesDocument(by.Role()),
 	}
+	v.DocumentDiffers = v.DocumentWhole && o.DocumentDiffers()
 	v.Shipping = shippingChoiceView(o)
 	if at, ok := o.CarrierPostedAt(); ok {
 		v.CarrierPostedAt = &at

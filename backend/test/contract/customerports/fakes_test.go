@@ -8,6 +8,7 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	orderfake "github.com/bergsantana/encomendo/backend/internal/app/order/fake"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -41,10 +42,13 @@ func TestFakeStoreCustomers_Contract(t *testing.T) {
 				return customers.NameIn(tenant, id)
 			},
 			NewUser: func(*testing.T, shared.TenantID) shared.UserID { return shared.UserID(ids.NewID()) },
-			AddStaffCustomer: func(_ *testing.T, tenant shared.TenantID, phone, name string) shared.CustomerID {
+			AddStaffCustomer: func(_ *testing.T, tenant shared.TenantID, phone, name string, doc customer.Document) shared.CustomerID {
 				id := shared.CustomerID(ids.NewID())
-				customers.AddIn(tenant, apporder.CustomerFacts{ID: id, Name: name, Phone: phone})
+				customers.AddIn(tenant, apporder.CustomerFacts{ID: id, Name: name, Phone: phone, Document: doc})
 				return id
+			},
+			DocumentOf: func(_ *testing.T, _ shared.TenantID, id shared.CustomerID) customer.Document {
+				return customers.DocumentOf(id)
 			},
 		}
 	})

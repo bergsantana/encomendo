@@ -257,7 +257,7 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 	placing := map[string]any{
 		"lines": cart, "handover": "delivery", "shippingOptionId": me["id"],
 		"address":  map[string]any{"cep": "69057000", "street": "Rua A", "number": "10", "district": "Centro", "city": "Manaus", "state": "AM"},
-		"contact":  map[string]any{"name": "Maria Souza", "phone": "5592988887777", "email": email},
+		"contact":  map[string]any{"name": "Maria Souza", "phone": "5592988887777", "email": email, "document": e2eDocument},
 		"expected": map[string]any{"totalCents": total, "readyBy": quoted.str("readyBy")},
 	}
 	if a, _ := siteCall(t, "POST", s.slug, "/api/v1/store/orders", withState(placing, "SP"), "", "", map[string]string{"Idempotency-Key": "uf-" + email}); a.Status != 400 {

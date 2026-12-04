@@ -34,6 +34,10 @@ const {
   settings,
   customer,
   newCustomer,
+  orderDocument,
+  needsDocument,
+  chosenDocument,
+  documentFieldError,
   draft,
   kits,
   items,
@@ -295,7 +299,11 @@ function quotedLine(index: number) {
       </div>
 
       <CustomerPicker
+        v-model:document="orderDocument"
         :chosen="customer ?? newCustomer"
+        :chosen-document="chosenDocument"
+        :asks-document="needsDocument"
+        :document-error="documentFieldError"
         :locked="changing"
         :results="customerResults"
         :searching="customerSearching"
@@ -305,7 +313,7 @@ function quotedLine(index: number) {
         @search="store.searchCustomers($event)"
         @choose="store.chooseCustomer($event)"
         @clear="store.clearCustomer()"
-        @create="(name, phone) => store.useNewCustomer(name, phone)"
+        @create="(name, phone, document) => store.useNewCustomer(name, phone, document)"
       />
 
       <section

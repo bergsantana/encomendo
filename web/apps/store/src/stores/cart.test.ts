@@ -22,7 +22,7 @@ beforeEach(() => setActivePinia(createPinia()))
 
 const mirror = { id: ids.item, name: 'Espelho retrovisor' }
 const cape = { id: ids.itemWithOption, name: 'Capa de banco' }
-const contact = { name: 'Ana Souza', phone: '5592991234567' }
+const contact = { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf' as const, value: '52998224725' } }
 
 /** serveQuotes answers every quote with `answer` and records the bodies. */
 function serveQuotes(answer: (lines: number) => StoreQuote = () => quoteOf()): Seen[] {

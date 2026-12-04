@@ -8276,6 +8276,7 @@ components:
         - audit:read
         - catalog:read
         - catalog:write
+        - customer:document
         - customer:write
         - finance:read
         - inventory:adjust
@@ -9803,6 +9804,48 @@ components:
           maxLength: 100
         state:
           $ref: "#/components/schemas/UF"
+    DocumentKind:
+      type: string
+      enum: [cpf, cnpj]
+      description: Which document the client chose to give (ADR 0042).
+    DocumentInput:
+      type: object
+      additionalProperties: false
+      required: [kind, value]
+      description: |
+        The client's CPF or CNPJ (ADR 0042), with or without punctuation. A
+        CPF has 11 digits with valid check digits; a CNPJ has 14 characters,
+        the first 12 may be letters (IN RFB 2229/2024), with valid check
+        digits. A value that fails is `400 invalid` on `document.value`:
+        "Confira o CPF." or "Confira o CNPJ.". It is stored encrypted and
+        never logged.
+      properties:
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        value:
+          type: string
+          minLength: 1
+          maxLength: 20
+          writeOnly: true
+    Document:
+      type: object
+      additionalProperties: false
+      required: [kind, masked]
+      description: |
+        A stored CPF or CNPJ, as a staff member may see it (ADR 0042):
+        `masked` for everyone, `value` only with `customer:document` (owner,
+        admin). Never in a store page, tracking or client area answer.
+      properties:
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        masked:
+          type: string
+          example: "***.456.789-**"
+          description: 'A CPF shows its middle six digits ("***.456.789-**"); a CNPJ its middle characters ("**.345.678/0001-**").'
+        value:
+          type: string
+          example: "12345678909"
+          description: The characters, without punctuation. Only with `customer:document`.
     Customer:
       type: object
       required: [id, name, phone, email, notes, addresses, version]
@@ -9820,6 +9863,9 @@ components:
           format: email
         notes:
           type: string
+        document:
+          $ref: "#/components/schemas/Document"
+          description: Absent for a customer saved before ADR 0042 who has not given one yet.
         addresses:
           type: array
           items:
@@ -9829,9 +9875,13 @@ components:
           minimum: 1
     CustomerInput:
       type: object
-      description: Unknown fields are refused (`400 invalid`).
-      required: [name, phone, addresses]
+      description: |
+        Unknown fields are refused (`400 invalid`). `document` is required
+        on create and on every save (ADR 0042): "Informe o CPF ou o CNPJ.".
+      required: [name, phone, document, addresses]
       properties:
+        document:
+          $ref: "#/components/schemas/DocumentInput"
         name:
           type: string
           minLength: 1
@@ -9891,9 +9941,14 @@ components:
     NewCustomer:
       type: object
       additionalProperties: false
-      required: [name, phone]
-      description: A customer made inside "Novo pedido". An existing customer with this number is used instead, unchanged.
+      required: [name, phone, document]
+      description: |
+        A customer made inside "Novo pedido". An existing customer with this
+        number is used instead, unchanged, except that its document is
+        filled when it had none (ADR 0042).
       properties:
+        document:
+          $ref: "#/components/schemas/DocumentInput"
         name:
           type: string
           minLength: 1
@@ -10411,6 +10466,15 @@ components:
       properties:
         customerId:
           $ref: "#/components/schemas/Uuid"
+        document:
+          $ref: "#/components/schemas/DocumentInput"
+          description: |
+            With `customerId`, for a customer who has no document yet
+            (ADR 0042): required then ("Informe o CPF ou o CNPJ."), and it is
+            saved on the customer too. Refused when the customer already has
+            one ("Este cliente já tem documento. Altere em Clientes."); the
+            order takes the customer's. Refused with `newCustomer`, which
+            carries its own.
         newCustomer:
           $ref: "#/components/schemas/NewCustomer"
         lines:
@@ -10831,6 +10895,19 @@ components:
                 no text, for "Abrir conversa no WhatsApp". Clients never
                 build wa.me links themselves.
               example: https://wa.me/5592981234567
+        document:
+          $ref: "#/components/schemas/Document"
+          description: |
+            The order's own copy of the client's CPF or CNPJ (ADR 0042), the
+            one its label and payments use. Absent for an order made before
+            ADR 0042.
+        documentDiffers:
+          type: boolean
+          description: |
+            A store page order whose typed document is not the customer's
+            stored one, a customer without one included (the customer's
+            stays): "O documento deste pedido não é o do cadastro do cliente.
+            Confira em Clientes." Present only with `customer:document`.
         status:
           $ref: "#/components/schemas/OrderStatus"
         workflow:
@@ -13233,12 +13310,19 @@ components:
         contact:
           type: object
           additionalProperties: false
-          required: [name, phone]
+          required: [name, phone, document]
           properties:
             name:
               $ref: "#/components/schemas/PersonName"
             phone:
               $ref: "#/components/schemas/CustomerPhone"
+            document:
+              $ref: "#/components/schemas/DocumentInput"
+              description: |
+                "CPF ou CNPJ", required (ADR 0042). The order keeps it. Only a
+                customer this order creates gets it: a store page order never
+                changes what the store knows of an existing customer. Nothing
+                answers it back.
             email:
               $ref: "#/components/schemas/Email"
             note:
@@ -13417,6 +13501,12 @@ components:
           type: string
           format: uri
           description: '"Falar com a loja", naming the order. Never the stored customer''s name.'
+        orderDocument:
+          type: boolean
+          description: |
+            True when the order keeps the CPF or CNPJ the client typed at
+            Finalizar (ADR 0042): the payment step offers "Usar o CPF/CNPJ
+            informado no pedido". The document itself is never answered.
         payViaLink:
           type: boolean
           description: |
@@ -14970,12 +15060,19 @@ components:
     StorePayerRequest:
       type: object
       additionalProperties: false
-      required: [name, cpf]
+      required: [name]
       description: |
-        "Nome de quem paga" and "CPF de quem paga". The CPF or CNPJ goes only
-        to Asaas, to generate the payment: Encomendo does not keep it, and no
+        "Nome de quem paga" and "CPF de quem paga". Exactly one of `cpf` and
+        `useOrderDocument: true` (ADR 0042). A typed CPF or CNPJ goes only to
+        Asaas, to generate the payment: Encomendo does not keep it, and no
         answer, log line or error repeats it.
       properties:
+        useOrderDocument:
+          type: boolean
+          description: |
+            Absent means false. "Usar o CPF/CNPJ informado no pedido": Asaas gets the order's own
+            document (`StoreTracking.orderDocument`). `400 invalid` on
+            `useOrderDocument` when the order has none.
         name:
           type: string
           minLength: 2
@@ -14984,6 +15081,7 @@ components:
           type: string
           maxLength: 20
           writeOnly: true
+          description: Required unless `useOrderDocument` is true.
         email:
           type: string
           maxLength: 254
@@ -14993,9 +15091,12 @@ components:
     StoreCardRequest:
       type: object
       additionalProperties: false
-      required: [name, cpf, installments]
+      required: [name, installments]
       description: '`StorePayerRequest` and the number of installments.'
       properties:
+        useOrderDocument:
+          type: boolean
+          description: As in `StorePayerRequest`; absent means false.
         name:
           type: string
           minLength: 2
@@ -15643,7 +15744,11 @@ components:
           type: string
           maxLength: 20
           writeOnly: true
-          description: The recipient's CPF, when the carrier needs it. Sent to Melhor Envio only; never stored, logged or answered.
+          description: |
+            The recipient's CPF, for an order without its own document (made
+            before ADR 0042) when the carrier needs it. An order with a
+            document sends that one and ignores this field. Sent to Melhor
+            Envio only; never stored, logged or answered.
         invoiceKey:
           type: string
           maxLength: 60

@@ -231,7 +231,7 @@ var storeOperations = []storeOperation{
 	{"GET", "/api/v1/store/catalog", "", "store-page", true, false},
 	{"GET", "/api/v1/store/kits/" + sampleID, "", "store-page", true, false},
 	{"POST", "/api/v1/store/quote", `{"lines":[{"itemId":"` + sampleID + `","quantity":1}],"handover":"pickup"}`, "store-quote", true, false},
-	{"POST", "/api/v1/store/orders", `{"lines":[{"itemId":"` + sampleID + `","quantity":1}],"handover":"pickup","contact":{"name":"Maria","phone":"5592988887777"},"expected":{"totalCents":1,"readyBy":"2026-12-28"}}`, "store-order", true, false},
+	{"POST", "/api/v1/store/orders", `{"lines":[{"itemId":"` + sampleID + `","quantity":1}],"handover":"pickup","contact":{"name":"Maria","phone":"5592988887777","document":{"kind":"cpf","value":"52998224725"}},"expected":{"totalCents":1,"readyBy":"2026-12-28"}}`, "store-order", true, false},
 	{"GET", "/api/v1/store/track/" + sampleToken, "", "store-tracking", true, true},
 	{"POST", "/api/v1/store/track/" + sampleToken + "/claim", `{}`, "store-tracking", true, true},
 	{"GET", "/api/v1/store/photos/" + sampleID, "", "store-photo", false, false},
