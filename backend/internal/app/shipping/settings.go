@@ -30,7 +30,8 @@ func (s *Service) Settings(ctx context.Context) (SettingsView, error) {
 // version lock. It needs settings:write and returns a ValidationError on
 // "origin.<field>" for a bad sender, shared.ErrVersionConflict for a stale
 // screen. Cached quotes are dropped after the commit: the origin CEP and the
-// switch change a quote.
+// switch change a quote. The "Remuneração por postagem" is kept as it was:
+// SavePostingFee sets it.
 func (s *Service) SaveSettings(ctx context.Context, in SaveSettingsInput) (SettingsView, error) {
 	by, err := authz.Require(ctx, identity.PermSettingsWrite)
 	if err != nil {
@@ -44,7 +45,7 @@ func (s *Service) SaveSettings(ctx context.Context, in SaveSettingsInput) (Setti
 		}
 		origin = &o
 	}
-	view, err := s.saveSettings(ctx, in.Version, func(st *shipping.Settings) error {
+	view, err := s.saveSettings(ctx, in.Version, s.d.Settings.SaveOrigin, func(st *shipping.Settings) error {
 		st.SetOrigin(origin)
 		st.SetDeclareValue(in.DeclareValue)
 		return nil
@@ -56,6 +57,54 @@ func (s *Service) SaveSettings(ctx context.Context, in SaveSettingsInput) (Setti
 	return view, nil
 }
 
+// PostingFee reads the "Remuneração por postagem" and the settings' version
+// (ADR 0040). It needs shipping:fee (Dono and Admin) and gives nothing else
+// of the settings.
+func (s *Service) PostingFee(ctx context.Context) (PostingFeeView, error) {
+	if _, err := authz.Require(ctx, identity.PermShippingFee); err != nil {
+		return PostingFeeView{}, err
+	}
+	var view PostingFeeView
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		st, err := s.d.Settings.Get(ctx)
+		if err != nil {
+			return fmt.Errorf("read shipping settings: %w", err)
+		}
+		view = PostingFeeView{PostingFee: st.PostingFee(), Version: st.Version()}
+		return nil
+	})
+	return view, err
+}
+
+// SavePostingFee sets the "Remuneração por postagem" with the settings'
+// version lock (ADR 0040). It needs shipping:fee (Dono and Admin) and returns
+// a ValidationError on "postingFee.<field>" for a bad fee,
+// shared.ErrVersionConflict for a stale form. Cached quotes are kept: they
+// hold Melhor Envio's own prices and Quote adds the fee on every read, so the
+// new fee shows on the next quote.
+func (s *Service) SavePostingFee(ctx context.Context, in SavePostingFeeInput) (PostingFeeView, error) {
+	if _, err := authz.Require(ctx, identity.PermShippingFee); err != nil {
+		return PostingFeeView{}, err
+	}
+	fee, err := shipping.NewPostingFee(in.PostingFee)
+	if err != nil {
+		return PostingFeeView{}, err
+	}
+	var view PostingFeeView
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		st, err := s.updateSettings(ctx, in.Version, s.d.Settings.SavePostingFee, func(st *shipping.Settings) error {
+			st.SetPostingFee(fee)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		view = PostingFeeView{PostingFee: st.PostingFee(), Version: st.Version()}
+		return nil
+	})
+	return view, err
+}
+
 // SaveRules replaces the Tabela de frete whole, with the version lock. It
 // needs settings:write and returns the ValidationError of the first rules
 // that break the table's checks (field "rules[i].<field>"). Cached quotes are
@@ -65,7 +114,7 @@ func (s *Service) SaveRules(ctx context.Context, in SaveRulesInput) (SettingsVie
 	if err != nil {
 		return SettingsView{}, err
 	}
-	view, err := s.saveSettings(ctx, in.Version, func(st *shipping.Settings) error {
+	view, err := s.saveSettings(ctx, in.Version, s.d.Settings.Save, func(st *shipping.Settings) error {
 		return st.ReplaceRules(in.Rules, func() shared.ShippingRuleID { return shared.ShippingRuleID(s.d.IDs.NewID()) })
 	})
 	if err != nil {
@@ -75,28 +124,46 @@ func (s *Service) SaveRules(ctx context.Context, in SaveRulesInput) (SettingsVie
 	return view, nil
 }
 
-// saveSettings reads the settings, checks the screen's version, applies
-// change, saves and returns the view as stored, in one transaction.
-func (s *Service) saveSettings(ctx context.Context, version int, change func(*shipping.Settings) error) (SettingsView, error) {
+// saveSettings applies change, writes it with save under the version lock
+// and returns the view as stored, in one transaction.
+func (s *Service) saveSettings(ctx context.Context, version int, save settingsWrite, change func(*shipping.Settings) error) (SettingsView, error) {
 	var view SettingsView
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		st, err := s.d.Settings.Get(ctx)
-		if err != nil {
-			return fmt.Errorf("read shipping settings: %w", err)
-		}
-		if err := st.CheckVersion(version); err != nil {
+		if _, err := s.updateSettings(ctx, version, save, change); err != nil {
 			return err
 		}
-		if err := change(st); err != nil {
-			return err
-		}
-		if err := s.d.Settings.Save(ctx, st); err != nil {
-			return fmt.Errorf("save shipping settings: %w", err)
-		}
+		var err error
 		view, err = s.settingsView(ctx)
 		return err
 	})
 	return view, err
+}
+
+// settingsWrite is one of SettingsRepo's saves: the whole settings, or only
+// the part a form changes.
+type settingsWrite func(ctx context.Context, s *shipping.Settings) error
+
+// updateSettings reads the settings, checks the form's version, applies
+// change, writes it with save and returns the settings as stored. Call it
+// inside a transaction.
+func (s *Service) updateSettings(ctx context.Context, version int, save settingsWrite, change func(*shipping.Settings) error) (*shipping.Settings, error) {
+	st, err := s.d.Settings.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read shipping settings: %w", err)
+	}
+	if err := st.CheckVersion(version); err != nil {
+		return nil, err
+	}
+	if err := change(st); err != nil {
+		return nil, err
+	}
+	if err := save(ctx, st); err != nil {
+		return nil, fmt.Errorf("save shipping settings: %w", err)
+	}
+	if st, err = s.d.Settings.Get(ctx); err != nil {
+		return nil, fmt.Errorf("read shipping settings: %w", err)
+	}
+	return st, nil
 }
 
 // settingsView builds the view from what is stored. Call it inside a
@@ -111,7 +178,7 @@ func (s *Service) settingsView(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, fmt.Errorf("read the connection: %w", err)
 	}
 	v := SettingsView{
-		DeclareValue: st.DeclareValue(), Rules: st.Rules(), Version: st.Version(),
+		DeclareValue: st.DeclareValue(), PostingFee: st.PostingFee(), Rules: st.Rules(), Version: st.Version(),
 		Connection: s.summarize(c, found, s.d.Clock.Now()),
 	}
 	if o, ok := st.Origin(); ok {

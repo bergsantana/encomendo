@@ -27,7 +27,7 @@ export interface OriginDraft {
   state: string
 }
 
-/** ShippingDraft is the whole "Endereço de envio" form: the sender and "Declarar o valor dos produtos". */
+/** ShippingDraft is the whole form saved by "Salvar": the sender and "Declarar o valor dos produtos". */
 export interface ShippingDraft {
   origin: OriginDraft
   declareValue: boolean

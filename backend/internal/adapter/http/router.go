@@ -432,7 +432,8 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 }
 
 // shippingRoutes are the shipping operations of the contract that the
-// shipping handlers serve (ADR 0038): Configurações › Envio, the Melhor Envio
+// shipping handlers serve (ADR 0038): Configurações › Envio and its
+// "Remuneração por postagem" (ADR 0040), the Melhor Envio
 // connection and the order's shipments. The frete calculator, the typed code,
 // the label purchase and the shipment's message are the order handlers', and
 // the supplier's code the purchasing handlers'.
@@ -443,6 +444,8 @@ func shippingRoutes(s *handler.Shipping) map[string]http.HandlerFunc {
 		"GET " + base + "/settings":                   s.GetSettings,
 		"PUT " + base + "/settings":                   s.SaveSettings,
 		"PUT " + base + "/rules":                      s.SaveRules,
+		"GET " + base + "/posting-fee":                s.GetPostingFee,
+		"PUT " + base + "/posting-fee":                s.SavePostingFee,
 		"GET " + base + "/connection":                 s.GetConnection,
 		"POST " + base + "/melhor-envio/connect":      s.StartConnection,
 		"DELETE " + base + "/melhor-envio/connection": s.Disconnect,

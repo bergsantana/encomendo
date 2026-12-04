@@ -5,6 +5,7 @@ import (
 	"time"
 
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	appshipping "github.com/bergsantana/encomendo/backend/internal/app/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/app/shipping/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -25,7 +26,21 @@ func TestFakeRepositories_Contract(t *testing.T) {
 			NewStore: func(*testing.T) Store {
 				return Store{Tenant: shared.TenantID(ids.NewID()), User: shared.UserID(ids.NewID())}
 			},
-			NewOrder: func(*testing.T, shared.TenantID) shared.OrderID { return shared.OrderID(ids.NewID()) },
+			// The fake knows no orders: a new one is registered with no
+			// choice and a frete of zero, as Postgres holds it.
+			NewOrder: func(t *testing.T, tenant shared.TenantID) shared.OrderID {
+				order := shared.OrderID(ids.NewID())
+				store.SetOrderFreight(tenant, order, appshipping.OrderFreight{Freight: brl(t, 0), PostingFee: brl(t, 0)})
+				return order
+			},
+			Freights: store.Freights(),
+			ChooseMelhorEnvio: func(t *testing.T, tenant shared.TenantID, order shared.OrderID, freightCents int64, feeCents *int64) {
+				f := appshipping.OrderFreight{Freight: brl(t, freightCents)}
+				if feeCents != nil {
+					f.PostingFee = brl(t, *feeCents)
+				}
+				store.SetOrderFreight(tenant, order, f)
+			},
 			LinkClient: func(_ *testing.T, _ shared.TenantID, order shared.OrderID) shared.ClientAccountID {
 				account := shared.ClientAccountID(ids.NewID())
 				store.LinkClientOrder(order, account)

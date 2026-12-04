@@ -15,43 +15,102 @@ import (
 // OrderShipments lists the order's shipments with the carrier's page for
 // each code, and where the Melhor Envio link stands. It needs order:read.
 // The label's cost, and their total, are in the view only for a role that
-// SeesCosts (the owner): costs are internal (rule 7).
+// SeesCosts (the owner): costs are internal (rule 7). So are the
+// "Remuneração por postagem" of the order's frete and the "Ganho no frete"
+// (ADR 0040), read for the owner only.
 func (s *Service) OrderShipments(ctx context.Context, order shared.OrderID) (OrderShipmentsView, error) {
 	by, err := authz.Require(ctx, identity.PermOrderRead)
 	if err != nil {
 		return OrderShipmentsView{}, err
 	}
-	var (
-		list  []*shipping.Shipment
-		conn  *shipping.Connection
-		found bool
-	)
-	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		var err error
-		if list, err = s.d.Shipments.ByOrder(ctx, order); err != nil {
-			return fmt.Errorf("read shipments of order %s: %w", order, err)
-		}
-		conn, found, err = s.d.Connections.Get(ctx)
-		return err
-	})
+	owner := identity.SeesCosts(by.Role())
+	facts, err := s.orderShipmentFacts(ctx, order, owner)
 	if err != nil {
 		return OrderShipmentsView{}, err
 	}
-	view := OrderShipmentsView{Connection: s.summarize(conn, found, s.d.Clock.Now())}
-	owner := identity.SeesCosts(by.Role())
-	var total int64
-	for _, sh := range list {
-		v := shipmentView(sh, owner)
-		view.Shipments = append(view.Shipments, v)
-		if c, ok := sh.LabelCost(); owner && ok && sh.State() != shipping.StateCancelled {
-			total += c.Cents()
+	view := OrderShipmentsView{Connection: s.summarize(facts.conn, facts.connected, s.d.Clock.Now())}
+	for _, sh := range facts.list {
+		view.Shipments = append(view.Shipments, shipmentView(sh, owner))
+	}
+	if !owner {
+		return view, nil
+	}
+	total, labels := liveLabelCost(facts.list)
+	view.LabelCostTotal = &total
+	if facts.known {
+		if view.PostingFee, view.FreightEarned, err = earnings(facts.freight, total, labels); err != nil {
+			return OrderShipmentsView{}, fmt.Errorf("the frete of order %s: %w", order, err)
 		}
 	}
-	if owner {
-		sum, _ := shared.NewMoney(total, shipping.Currency) // Currency is a valid code
-		view.LabelCostTotal = &sum
-	}
 	return view, nil
+}
+
+// shipmentFacts is what OrderShipments reads in its one transaction.
+type shipmentFacts struct {
+	list      []*shipping.Shipment
+	conn      *shipping.Connection
+	connected bool
+	freight   OrderFreight
+	known     bool
+}
+
+// orderShipmentFacts reads the order's shipments, the connection and, for
+// the owner only, the order's frete and posting fee.
+func (s *Service) orderShipmentFacts(ctx context.Context, order shared.OrderID, owner bool) (shipmentFacts, error) {
+	var f shipmentFacts
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		if f.list, err = s.d.Shipments.ByOrder(ctx, order); err != nil {
+			return fmt.Errorf("read shipments of order %s: %w", order, err)
+		}
+		if f.conn, f.connected, err = s.d.Connections.Get(ctx); err != nil {
+			return err
+		}
+		if !owner {
+			return nil
+		}
+		if f.freight, f.known, err = s.d.Freights.Freight(ctx, order); err != nil {
+			return fmt.Errorf("read the frete of order %s: %w", order, err)
+		}
+		return nil
+	})
+	return f, err
+}
+
+// liveLabelCost sums the cost of the labels not cancelled, and says whether
+// any of them reached Melhor Envio (has a cost).
+func liveLabelCost(list []*shipping.Shipment) (shared.Money, bool) {
+	var total int64
+	var live bool
+	for _, sh := range list {
+		if c, ok := sh.LabelCost(); ok && sh.State() != shipping.StateCancelled {
+			total += c.Cents()
+			live = true
+		}
+	}
+	sum, _ := shared.NewMoney(total, shipping.Currency) // Currency is a valid code
+	return sum, live
+}
+
+// earnings are the owner's figures of ADR 0040: the posting fee of the
+// order's Melhor Envio frete (nil when zero), and "Ganho no frete", the
+// frete less the live labels, nil until a label exists. The backend computes
+// it; the screens only show it. It returns shared.ErrCurrencyMismatch for a
+// frete in another currency than the labels': no order with a Melhor Envio
+// label has one, so it is a broken row, never a nil figure.
+func earnings(f OrderFreight, labels shared.Money, anyLabel bool) (fee, earned *shared.Money, err error) {
+	if f.PostingFee.Cents() > 0 {
+		v := f.PostingFee
+		fee = &v
+	}
+	if !anyLabel {
+		return fee, nil, nil
+	}
+	e, err := f.Freight.Sub(labels)
+	if err != nil {
+		return nil, nil, fmt.Errorf("frete less the labels: %w", err)
+	}
+	return fee, &e, nil
 }
 
 // shipmentView builds the staff view of a shipment. Only the owner gets the

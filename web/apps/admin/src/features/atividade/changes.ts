@@ -9,9 +9,10 @@ const empty = 'vazio'
  * formatValue writes one side of a change as a person reads it: "vazio" for
  * an absent, null or blank value, "Sim" or "Não" for a yes-or-no, money from
  * integer cents with the row's currency (BRL when none), dates as dd/mm/aaaa,
- * date and time as dd/mm/aaaa hh:mm in the store's time zone, a list joined
- * with commas. Anything else is shown as plain text: it can be what a client
- * typed on the store page, so it is never read as HTML.
+ * date and time as dd/mm/aaaa hh:mm in the store's time zone, a percent from
+ * hundredths of a percent ("12,5%"), a list joined with commas. Anything
+ * else is shown as plain text: it can be what a client typed on the store
+ * page, so it is never read as HTML.
  */
 export function formatValue(change: Pick<AuditChange, 'kind' | 'currency'>, value: AuditValue | undefined, timeZone?: string): string {
   if (value === undefined || value === null || value === '') return empty
@@ -27,9 +28,20 @@ export function formatValue(change: Pick<AuditChange, 'kind' | 'currency'>, valu
       return typeof value === 'string' ? formatInstant(value, timeZone) : String(value)
     case 'number':
       return typeof value === 'number' ? new Intl.NumberFormat('pt-BR').format(value) : String(value)
+    case 'percent':
+      return typeof value === 'number' && Number.isInteger(value) ? formatBasisPoints(value) : String(value)
     default:
       return String(value)
   }
+}
+
+/** formatBasisPoints writes hundredths of a percent as pt-BR, from integers only: 1250 is "12,5%", 1000 is "10%". */
+function formatBasisPoints(bp: number): string {
+  const sign = bp < 0 ? '-' : ''
+  const abs = Math.abs(bp)
+  const whole = Math.trunc(abs / 100)
+  const hundredths = String(abs % 100).padStart(2, '0').replace(/0+$/, '')
+  return hundredths === '' ? `${sign}${whole}%` : `${sign}${whole},${hundredths}%`
 }
 
 function formatInstant(iso: string, timeZone: string | undefined): string {

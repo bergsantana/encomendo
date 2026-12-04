@@ -75,6 +75,11 @@ type Order struct {
 	ShippingPostalCode  *string    `gorm:"column:shipping_postal_code"`
 	ShippingQuotedAt    *time.Time `gorm:"column:shipping_quoted_at"`
 	ShippingLinesKey    *string    `gorm:"column:shipping_lines_key"`
+	// ShippingFeeCents is the "Remuneração por postagem" inside the chosen
+	// option's price (0031, ADR 0040): set with the choice, zero for a table
+	// option, null without a choice (and on a choice made before 0031, read
+	// as zero). It is a cost field: the owner's only.
+	ShippingFeeCents *int64 `gorm:"column:shipping_fee_cents"`
 	// CarrierPostedAt is written by an update only (<-:update): no INSERT
 	// grant covers the column (ADR 0038). GORM skips a field it may not
 	// write when it builds an update from a map, so the tag must allow it.
@@ -104,8 +109,8 @@ func OrderUpdate(m Order, version int) map[string]any {
 		"shipping_service_name": nilable(m.ShippingServiceName), "shipping_price_cents": nilable(m.ShippingPriceCents),
 		"shipping_days": nilable(m.ShippingDays), "shipping_postal_code": nilable(m.ShippingPostalCode),
 		"shipping_quoted_at": nilable(m.ShippingQuotedAt), "shipping_lines_key": nilable(m.ShippingLinesKey),
-		"carrier_posted_at": nilable(m.CarrierPostedAt),
-		"version":           version, "updated_at": gorm.Expr("now()"),
+		"shipping_fee_cents": nilable(m.ShippingFeeCents), "carrier_posted_at": nilable(m.CarrierPostedAt),
+		"version": version, "updated_at": gorm.Expr("now()"),
 	}
 }
 
@@ -526,11 +531,11 @@ func (m *Order) setShipping(c *shipping.Choice) {
 	}
 	o := c.Option
 	source, service, name := string(o.Source), o.Service, o.ServiceName
-	cents, days, cep, key := o.Price.Cents(), o.Days, c.PostalCode, c.LinesKey
+	cents, days, cep, key, fee := o.Price.Cents(), o.Days, c.PostalCode, c.LinesKey, o.Fee.Cents()
 	quoted := c.QuotedAt.UTC()
 	m.ShippingSource, m.ShippingService, m.ShippingServiceName = &source, &service, &name
 	m.ShippingPriceCents, m.ShippingDays, m.ShippingPostalCode = &cents, &days, &cep
-	m.ShippingQuotedAt, m.ShippingLinesKey = &quoted, &key
+	m.ShippingQuotedAt, m.ShippingLinesKey, m.ShippingFeeCents = &quoted, &key, &fee
 	if o.Carrier != "" {
 		carrier := string(o.Carrier)
 		m.ShippingCarrier = &carrier
@@ -552,9 +557,17 @@ func (m Order) choice() (*shipping.Choice, error) {
 	if err != nil {
 		return nil, err
 	}
+	var feeCents int64
+	if m.ShippingFeeCents != nil {
+		feeCents = *m.ShippingFeeCents
+	}
+	fee, err := shared.NewMoney(feeCents, shipping.Currency)
+	if err != nil {
+		return nil, err
+	}
 	o := shipping.Option{
 		Source: shipping.Source(*m.ShippingSource), Service: *m.ShippingService, ServiceName: *m.ShippingServiceName,
-		Price: price, Days: *m.ShippingDays,
+		Price: price, Fee: fee, Days: *m.ShippingDays,
 	}
 	switch o.Source {
 	case shipping.SourceMelhorEnvio:

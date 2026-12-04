@@ -1,11 +1,14 @@
 import {
   ApiError,
   disconnectMelhorEnvio,
+  getPostingFee,
   getShippingConnection,
   getShippingSettings,
+  savePostingFee as savePostingFeeCall,
   saveShippingRules,
   saveShippingSettings,
   type ShippingConnection,
+  type ShippingPostingFee,
   type ShippingSettings,
   startMelhorEnvioConnection,
 } from '@encomendo/api'
@@ -18,6 +21,7 @@ import { errorMessage } from '../../../errorMessage'
 import { useSessionStore } from '../../../stores/session'
 import { goToAuthorization } from './authorize'
 import { originChecks, originField, type ShippingDraft, toSettingsRequest } from './originForm'
+import { postingFeeChecks, type PostingFeeDraft, postingFeeField, toPostingFeeRequest } from './postingFeeForm'
 import { type RuleDraft, rulesChecks, toRulesRequest } from './rulesForm'
 
 const fixTheFields = 'Confira os campos destacados.'
@@ -33,6 +37,13 @@ const unavailable = 'Não foi possível falar com o Melhor Envio agora. Tente de
  * nothing is worked out here. The account and the balance are read only for
  * the role that connects (`shipping:connect`) and only while the server's
  * switch is on, so a server with Melhor Envio off never sees a 404 from here.
+ *
+ * "Remuneração por postagem" (ADR 0040) is its own form with its own save
+ * (`shipping:fee`, the Dono and the Admin). It shares the settings' one
+ * version: each save hands the new version to the other forms, so none of
+ * them meets a false conflict. The Dono reads the fee with the settings
+ * (`open`); the Admin, who never reads the sender, reads it alone
+ * (`openPostingFee`).
  */
 export const useShippingSettingsStore = defineStore('shippingSettings', () => {
   const session = useSessionStore()
@@ -43,10 +54,15 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
   /** originKey and rulesKey change when a form must start over from the settings, after a read or its own save; a save of one never discards what is typed in the other. */
   const originKey = ref(0)
   const rulesKey = ref(0)
+  /** postingFee is the fee and the settings' version, from the settings (the Dono) or read alone (the Admin). */
+  const postingFee = shallowRef<ShippingPostingFee | null>(null)
+  const postingFeeKey = ref(0)
   const origin = useForm()
   const rules = useForm()
+  const fee = useForm()
   const originNotice = ref<string | null>(null)
   const rulesNotice = ref<string | null>(null)
+  const feeNotice = ref<string | null>(null)
   /** conflict is set when a save met a newer version: "Recarregar" is offered. */
   const conflict = ref(false)
   const connectionNotice = ref<string | null>(null)
@@ -66,8 +82,10 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
   function forgetMessages(): void {
     origin.clear()
     rules.clear()
+    fee.clear()
     originNotice.value = null
     rulesNotice.value = null
+    feeNotice.value = null
     conflict.value = false
     connectionNotice.value = null
     connectionError.value = null
@@ -84,15 +102,22 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
     }
   }
 
+  /** adopt keeps settings the API answered, and the fee and version in them for the fee form. */
+  function adopt(read: ShippingSettings): void {
+    settings.value = read
+    postingFee.value = { postingFee: read.postingFee, version: read.version }
+  }
+
   /** open reads the settings and, for a connected store, the account. It forgets the messages of an earlier visit. */
   async function open(): Promise<void> {
     loadError.value = null
     forgetMessages()
     try {
       const read = await getShippingSettings(api)
-      settings.value = read
+      adopt(read)
       originKey.value += 1
       rulesKey.value += 1
+      postingFeeKey.value += 1
       await readConnection(read)
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
@@ -100,12 +125,28 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
     }
   }
 
-  /** run saves through a form: its checks, its messages, and the version conflict. `key` is the form's, restarted from the answer. */
-  function run(form: ReturnType<typeof useForm>, checks: FieldCheck[], call: () => Promise<ShippingSettings>, done: string, notice: typeof originNotice, key: typeof originKey): Promise<boolean> {
+  /**
+   * openPostingFee reads the fee alone, for a role that sets it without
+   * reading the rest of Envio (`shipping:fee` without `settings:write`).
+   */
+  async function openPostingFee(): Promise<void> {
+    loadError.value = null
+    forgetMessages()
+    try {
+      postingFee.value = await getPostingFee(api)
+      postingFeeKey.value += 1
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      loadError.value = errorMessage(failure)
+    }
+  }
+
+  /** run saves through a form: its checks, its messages, and the version conflict. `key` is the form's, restarted from the answer `call` kept. */
+  function run(form: ReturnType<typeof useForm>, checks: FieldCheck[], call: () => Promise<void>, done: string, notice: typeof originNotice, key: typeof originKey): Promise<boolean> {
     forgetMessages()
     return form.attempt(checks, { byCode: { version_conflict: conflictMessage, invalid: fixTheFields } }, async () => {
       try {
-        settings.value = await call()
+        await call()
         key.value += 1
         notice.value = done
       } catch (failure) {
@@ -119,7 +160,7 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
   async function saveOrigin(draft: ShippingDraft): Promise<boolean> {
     const current = settings.value
     if (current === null) return false
-    const saved = await run(origin, originChecks(draft.origin), () => saveShippingSettings(api, toSettingsRequest(draft, current.version)), 'Endereço de envio salvo.', originNotice, originKey)
+    const saved = await run(origin, originChecks(draft.origin), async () => adopt(await saveShippingSettings(api, toSettingsRequest(draft, current.version))), 'Endereço de envio salvo.', originNotice, originKey)
     origin.fieldErrors.value = Object.fromEntries(Object.entries(origin.fieldErrors.value).map(([field, message]) => [originField(field), message]))
     if (saved) await readConnection(settings.value ?? current)
     return saved
@@ -129,7 +170,32 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
   async function saveRules(rows: readonly RuleDraft[]): Promise<boolean> {
     const current = settings.value
     if (current === null) return false
-    return run(rules, rulesChecks(rows), () => saveShippingRules(api, toRulesRequest(rows, current.version)), 'Tabela de frete salva.', rulesNotice, rulesKey)
+    return run(rules, rulesChecks(rows), async () => adopt(await saveShippingRules(api, toRulesRequest(rows, current.version))), 'Tabela de frete salva.', rulesNotice, rulesKey)
+  }
+
+  /**
+   * savePostingFee is "Salvar remuneração". It sends the version the screen
+   * holds now, which an origin or rules save may have moved, and hands the
+   * new one to the other forms without restarting what is typed in them. It
+   * resolves whether it was saved.
+   */
+  async function savePostingFee(draft: PostingFeeDraft): Promise<boolean> {
+    const current = postingFee.value
+    if (current === null) return false
+    const saved = await run(
+      fee,
+      postingFeeChecks(draft),
+      async () => {
+        const answer = await savePostingFeeCall(api, toPostingFeeRequest(draft, settings.value?.version ?? current.version))
+        postingFee.value = answer
+        if (settings.value !== null) settings.value = { ...settings.value, postingFee: answer.postingFee, version: answer.version }
+      },
+      'Remuneração por postagem salva.',
+      feeNotice,
+      postingFeeKey,
+    )
+    fee.fieldErrors.value = Object.fromEntries(Object.entries(fee.fieldErrors.value).map(([field, message]) => [postingFeeField(field), message]))
+    return saved
   }
 
   /**
@@ -160,7 +226,7 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
     disconnecting.value = true
     try {
       await disconnectMelhorEnvio(api)
-      settings.value = await getShippingSettings(api)
+      adopt(await getShippingSettings(api))
       connection.value = null
       connectionNotice.value = 'Melhor Envio desconectado.'
       return true
@@ -187,14 +253,22 @@ export const useShippingSettingsStore = defineStore('shippingSettings', () => {
     rulesError: rules.error,
     rulesFieldErrors: rules.fieldErrors,
     rulesNotice,
+    postingFee,
+    postingFeeKey,
+    feeSaving: fee.submitting,
+    feeError: fee.error,
+    feeFieldErrors: fee.fieldErrors,
+    feeNotice,
     conflict,
     connectionNotice,
     connectionError,
     connecting,
     disconnecting,
     open,
+    openPostingFee,
     saveOrigin,
     saveRules,
+    savePostingFee,
     connect,
     disconnect,
   }

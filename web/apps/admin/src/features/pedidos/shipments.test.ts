@@ -398,6 +398,47 @@ describe('each package', () => {
   })
 })
 
+describe('"Remuneração por postagem" and "Ganho no frete" (ADR 0040)', () => {
+  it('shows the fee and the frete earned as the API sent them, to the Dono', async () => {
+    const owner = deliveryState('pronto', {}, encomendaMontagem, true)
+    owner.shipments = shipmentsOf([shipmentOf({ labelCost: brl(2890) })], { labelCostTotal: brl(2890), postingFee: brl(530), freightEarned: brl(610) })
+    const { wrapper } = await openOrder(owner, 'owner')
+
+    const text = plain(envio(wrapper).text())
+    expect(text).toContain('Remuneração por postagem: R$ 5,30')
+    expect(text).toContain('Ganho no frete: R$ 6,10')
+  })
+
+  it('shows a frete earned below zero as the API sent it', async () => {
+    const owner = deliveryState('pronto', {}, encomendaMontagem, true)
+    owner.shipments = shipmentsOf([shipmentOf({ labelCost: brl(4000) })], { labelCostTotal: brl(4000), freightEarned: brl(-500) })
+    const { wrapper } = await openOrder(owner, 'owner')
+
+    const text = plain(envio(wrapper).text())
+    expect(text).toContain('Ganho no frete: -R$ 5,00')
+    expect(text).not.toContain('Remuneração por postagem')
+  })
+
+  it('shows only the fee before a label is bought', async () => {
+    const owner = deliveryState('pronto', {}, encomendaMontagem, true)
+    owner.shipments = shipmentsOf([], { labelCostTotal: brl(0), postingFee: brl(530) })
+    const { wrapper } = await openOrder(owner, 'owner')
+
+    const text = plain(envio(wrapper).text())
+    expect(text).toContain('Remuneração por postagem: R$ 5,30')
+    expect(text).not.toContain('Ganho no frete')
+  })
+
+  it('shows neither when the answer has neither, as every other role gets it', async () => {
+    const admin = deliveryState()
+    admin.shipments = shipmentsOf([shipmentOf()])
+    const { wrapper } = await openOrder(admin, 'admin')
+
+    expect(wrapper.text()).not.toContain('Remuneração por postagem')
+    expect(wrapper.text()).not.toContain('Ganho no frete')
+  })
+})
+
 describe('the actions of a package', () => {
   it('keeps two actions as buttons: a typed code can be sent on WhatsApp or removed', async () => {
     const state = deliveryState('entregue')

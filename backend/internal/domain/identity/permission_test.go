@@ -31,6 +31,7 @@ var wantGrants = map[Permission][]shared.Role{
 	PermPaymentAccount:   {shared.RoleOwner},
 	PermShippingConnect:  {shared.RoleOwner},
 	PermShippingBuy:      {shared.RoleOwner, shared.RoleAdmin},
+	PermShippingFee:      {shared.RoleOwner, shared.RoleAdmin},
 }
 
 var allRoles = []shared.Role{shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer}

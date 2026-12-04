@@ -28,6 +28,11 @@ type eventRow struct {
 
 type clientLink struct{ account shared.ClientAccountID }
 
+type freightRow struct {
+	tenant  shared.TenantID
+	freight appshipping.OrderFreight
+}
+
 // Store is the in-memory rows of the shipping context: settings with their
 // rules, the Melhor Envio connection, shipments and their events. Like
 // adapter/postgres it needs a fake transaction, keeps stores apart by the
@@ -43,6 +48,7 @@ type Store struct {
 	shipments map[shared.ShipmentID]shipping.ShipmentRecord
 	events    map[shared.ID]eventRow
 	links     map[shared.OrderID]clientLink
+	freights  map[shared.OrderID]freightRow
 	locks     []shared.TenantID
 	fail      error
 }
@@ -52,8 +58,17 @@ func NewStore(clock appshared.Clock, ids appshared.IDGenerator) *Store {
 	return &Store{
 		clock: clock, ids: ids, settings: map[shared.TenantID]shipping.SettingsRecord{},
 		conns: map[shared.TenantID]shipping.ConnectionRecord{}, shipments: map[shared.ShipmentID]shipping.ShipmentRecord{},
-		events: map[shared.ID]eventRow{}, links: map[shared.OrderID]clientLink{},
+		events: map[shared.ID]eventRow{}, links: map[shared.OrderID]clientLink{}, freights: map[shared.OrderID]freightRow{},
 	}
+}
+
+// SetOrderFreight gives the store's order a frete and a posting fee, as the
+// orders table holds them, for Freights to read. A zero-value PostingFee is
+// a null fee: Freights reads it as zero in the frete's currency.
+func (s *Store) SetOrderFreight(tenant shared.TenantID, order shared.OrderID, f appshipping.OrderFreight) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.freights[order] = freightRow{tenant: tenant, freight: f}
 }
 
 // Fail makes every later call return err; nil heals it.
@@ -123,6 +138,9 @@ func (s *Store) StoreRules() appshipping.StoreRules { return storeRules{s} }
 // ClientReads returns the client view of shipments over the store.
 func (s *Store) ClientReads() appshipping.ClientReads { return clientReads{s} }
 
+// Freights returns the orders' frete read over the store.
+func (s *Store) Freights() appshipping.OrderFreights { return freights{s} }
+
 // Inbox returns the webhook inbox over the store.
 func (s *Store) Inbox() appshipping.WebhookInbox { return inbox{s} }
 
@@ -147,6 +165,30 @@ func (r settingsRepo) Get(ctx context.Context) (*shipping.Settings, error) {
 // one plus one, a first save included, so a screen that read before it can
 // never save twice.
 func (r settingsRepo) Save(ctx context.Context, st *shipping.Settings) error {
+	return r.write(ctx, st, func(_, next shipping.SettingsRecord) shipping.SettingsRecord { return next })
+}
+
+// SaveOrigin implements appshipping.SettingsRepo: the sender and the switch
+// only, the rules and the fee kept as stored.
+func (r settingsRepo) SaveOrigin(ctx context.Context, st *shipping.Settings) error {
+	return r.write(ctx, st, func(stored, next shipping.SettingsRecord) shipping.SettingsRecord {
+		stored.Origin, stored.DeclareValue = next.Origin, next.DeclareValue
+		return stored
+	})
+}
+
+// SavePostingFee implements appshipping.SettingsRepo: the fee only.
+func (r settingsRepo) SavePostingFee(ctx context.Context, st *shipping.Settings) error {
+	return r.write(ctx, st, func(stored, next shipping.SettingsRecord) shipping.SettingsRecord {
+		stored.PostingFee = next.PostingFee
+		return stored
+	})
+}
+
+// write stores merge(stored, st's record) at the next version, under the
+// version lock. A store with no row yet starts from the defaults, as a first
+// insert does: a narrow save brings only its own part.
+func (r settingsRepo) write(ctx context.Context, st *shipping.Settings, merge func(stored, next shipping.SettingsRecord) shipping.SettingsRecord) error {
 	tenant, err := r.s.staffTenant(ctx)
 	if err != nil {
 		return err
@@ -156,16 +198,17 @@ func (r settingsRepo) Save(ctx context.Context, st *shipping.Settings) error {
 	}
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
-	stored := 1
-	if cur, ok := r.s.settings[tenant]; ok {
-		stored = cur.Version
+	next := st.Record()
+	cur, ok := r.s.settings[tenant]
+	if !ok {
+		cur = shipping.NewSettings(tenant).Record()
 	}
-	if st.Version() != stored {
+	if st.Version() != cur.Version {
 		return shared.ErrVersionConflict
 	}
 	sharedfake.KeepOnRollback(ctx, &r.s.mu, r.s.settings, tenant)
-	rec := st.Record()
-	rec.Version++
+	rec := merge(cur, next)
+	rec.Version = cur.Version + 1
 	r.s.settings[tenant] = rec
 	return nil
 }
@@ -517,8 +560,8 @@ func (r eventsRepo) Drop(ctx context.Context, ids []shared.ID) error {
 type storeSource struct{ s *Store }
 
 // Get implements appshipping.StoreSource as store_shipping_source() does: the
-// origin CEP and the switch, and the sealed access token only while the
-// connection is connected and unexpired (L2).
+// origin CEP, the switch and the posting fee, and the sealed access token
+// only while the connection is connected and unexpired (L2).
 func (r storeSource) Get(ctx context.Context) (appshipping.StoreSourceFacts, error) {
 	tenant, err := r.s.storeTenant(ctx)
 	if err != nil {
@@ -528,7 +571,7 @@ func (r storeSource) Get(ctx context.Context) (appshipping.StoreSourceFacts, err
 	defer r.s.mu.Unlock()
 	facts := appshipping.StoreSourceFacts{DeclareValue: true}
 	if st, ok := r.s.settings[tenant]; ok {
-		facts.DeclareValue = st.DeclareValue
+		facts.DeclareValue, facts.PostingFee = st.DeclareValue, st.PostingFee
 		if st.Origin != nil {
 			facts.OriginPostalCode = st.Origin.PostalCode
 		}
@@ -537,6 +580,34 @@ func (r storeSource) Get(ctx context.Context) (appshipping.StoreSourceFacts, err
 		facts.Connected, facts.Access, facts.AccessExpires = true, c.Access, c.AccessExpires
 	}
 	return facts, nil
+}
+
+type freights struct{ s *Store }
+
+// Freight implements appshipping.OrderFreights: staff and system scopes
+// only, and only the scope's own orders.
+func (r freights) Freight(ctx context.Context, order shared.OrderID) (appshipping.OrderFreight, bool, error) {
+	tenant, err := r.s.staffTenant(ctx)
+	if err != nil {
+		return appshipping.OrderFreight{}, false, err
+	}
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	row, ok := r.s.freights[order]
+	if !ok || row.tenant != tenant {
+		return appshipping.OrderFreight{}, false, nil
+	}
+	f := row.freight
+	if f.PostingFee.Currency() == "" {
+		// As orders: a choice without a fee (or none) reads as zero, in the
+		// order's currency.
+		zero, err := shared.ZeroMoney(f.Freight.Currency())
+		if err != nil {
+			return appshipping.OrderFreight{}, false, err
+		}
+		f.PostingFee = zero
+	}
+	return f, true, nil
 }
 
 type storeRules struct{ s *Store }

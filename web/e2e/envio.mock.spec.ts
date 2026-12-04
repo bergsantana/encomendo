@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { authorizeUrl, localRule, mockEnvio } from './envio-mock'
+import { authorizeUrl, localRule, mockEnvio, rulesOf } from './envio-mock'
 
 // Configurações › Envio and "Peso e medidas" of Catálogo at desktop size, against
 // `vite preview` with the API mocked (e2e/envio-mock.ts, written from
@@ -91,6 +91,60 @@ test.describe('Envio with the API mocked', () => {
     expect(mock.settings).toEqual([{ origin: expect.objectContaining({ document: '52998224725', phone: '92991234567', postalCode: '69050000', state: 'AM' }), declareValue: true, version: 1 }])
   })
 
+  test('"Remuneração por postagem" saves 12,5% and R$ 2,00 on its own, shares the version with the sender, and reads back after a reload', async ({ page }) => {
+    const mock = await mockEnvio(page)
+    await page.goto('/configuracoes')
+    const envio = page.getByRole('region', { name: 'Envio' })
+    const fee = envio.getByRole('group', { name: 'Remuneração por postagem' })
+
+    await expect(fee.getByText('Somada a cada opção do Melhor Envio que o cliente vê. O cliente vê só o frete final. A Tabela de frete não muda.')).toBeVisible()
+    await fee.getByLabel('Porcentagem sobre o frete').fill('12,345')
+    await fee.getByLabel('Valor fixo por envio').fill('2,00')
+    await envio.getByRole('button', { name: 'Salvar remuneração' }).click()
+    await expect(fee.getByText('Use uma porcentagem de 0 a 100, com até duas casas decimais.')).toBeVisible()
+    expect(mock.postingFees).toEqual([])
+
+    await fee.getByLabel('Porcentagem sobre o frete').fill('12,5')
+    await envio.getByRole('button', { name: 'Salvar remuneração' }).click()
+    await expect(envio.getByText('Remuneração por postagem salva.')).toBeVisible()
+    expect(mock.postingFees).toEqual([{ postingFee: { basisPoints: 1250, fixedCents: 200 }, version: 1 }])
+    expect(mock.settings).toEqual([])
+
+    // The sender saves next with the version the fee moved, and the fee after it with the sender's.
+    await envio.getByLabel('Declarar o valor dos produtos').uncheck()
+    await envio.getByRole('button', { name: 'Salvar', exact: true }).click()
+    await expect(envio.getByText('Endereço de envio salvo.')).toBeVisible()
+    expect(mock.settings).toEqual([{ origin: null, declareValue: false, version: 2 }])
+    await envio.getByRole('button', { name: 'Salvar remuneração' }).click()
+    await expect(envio.getByText('Remuneração por postagem salva.')).toBeVisible()
+    expect(mock.postingFees.map((sent) => sent.version)).toEqual([1, 3])
+
+    await page.reload()
+    await expect(fee.getByLabel('Porcentagem sobre o frete')).toHaveValue('12,5')
+    await expect(fee.getByLabel('Valor fixo por envio')).toHaveValue('2,00')
+  })
+
+  test('the Admin opens Configurações from the menu and sees only "Remuneração por postagem", which saves', async ({ page }) => {
+    const mock = await mockEnvio(page, { role: 'admin' })
+    mock.state.postingFee = { basisPoints: 1000, fixed: { cents: 200, currency: 'BRL' } }
+    mock.state.version = 4
+    await page.goto('/hoje')
+    await page.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Configurações', exact: true }).click()
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    const fee = envio.getByRole('group', { name: 'Remuneração por postagem' })
+    await expect(fee.getByLabel('Porcentagem sobre o frete')).toHaveValue('10')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Envio'])
+    await expect(page.getByText('Lista de status')).toHaveCount(0)
+    await expect(envio.getByLabel('CPF ou CNPJ')).toHaveCount(0)
+    await expect(envio.getByRole('button', { name: 'Salvar tabela' })).toHaveCount(0)
+
+    await fee.getByLabel('Valor fixo por envio').fill('3,50')
+    await envio.getByRole('button', { name: 'Salvar remuneração' }).click()
+    await expect(envio.getByText('Remuneração por postagem salva.')).toBeVisible()
+    expect(mock.postingFees).toEqual([{ postingFee: { basisPoints: 1000, fixedCents: 350 }, version: 4 }])
+  })
+
   test('"Tabela de frete": a rule by UF and one by CEP range, saved in order', async ({ page }) => {
     const mock = await mockEnvio(page)
     await page.goto('/configuracoes')
@@ -98,7 +152,7 @@ test.describe('Envio with the API mocked', () => {
     await expect(envio.getByText('Nenhuma regra ainda.')).toBeVisible()
 
     // A rule's group is named by its own name, which changes as it is typed: rows are found by position.
-    const rules = envio.locator('fieldset')
+    const rules = rulesOf(envio)
     await envio.getByRole('button', { name: 'Adicionar regra' }).click()
     const first = rules.nth(0)
     await first.getByLabel('Nome da regra').fill('Sudeste')

@@ -88,8 +88,12 @@ type Option struct {
 	CarrierName string // Melhor Envio's company name ("Correios")
 	ServiceName string // "PAC", "SEDEX", or the rule label ("Entrega local")
 	Price       shared.Money
-	Days        int  // business days after it is sent: the top of Melhor Envio's custom range, or the rule's
-	Free        bool // a table rule's "Grátis acima de" applied
+	// Fee is the store's "Remuneração por postagem" inside Price (ADR 0040):
+	// zero for a table option and for Melhor Envio's own answer, which the
+	// quote then adds the fee to. Staff data, never sent to a client.
+	Fee  shared.Money
+	Days int  // business days after it is sent: the top of Melhor Envio's custom range, or the rule's
+	Free bool // a table rule's "Grátis acima de" applied
 	// Packed is Melhor Envio's packing of the cart for this service, for the
 	// label; empty for a table option. Never sent to a client.
 	Packed []Volume

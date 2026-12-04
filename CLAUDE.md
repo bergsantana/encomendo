@@ -139,6 +139,7 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Receber pelo Asaas, Conta de recebimento | `charge.Account`: the store's Asaas subaccount, states `awaiting_documents` / `under_review` / `approved` / `rejected`; owner only, `identity.PermPaymentAccount` (`payment:account`) (ADR 0039) |
 | Cobrança; Cobrar pelo Asaas | `charge.Charge`: one online request for an amount of an order, paid on Encomendo's page by Pix or card; each Pix code or card try is a `charge.Attempt` (one Asaas payment); never called "pagamento", which is the `order.Payment` a paid attempt produces (ADR 0039) |
 | Taxa do Encomendo | `charge.Fee`: 1% of what the client pays, split to Encomendo's wallet, owner only (ADR 0039) |
+| Remuneração por postagem; Ganho no frete | `shipping.PostingFee` (percent in basis points + fixed), applied to Melhor Envio options only; set with `identity.PermShippingFee` (`shipping:fee`, owner and admin) on its own form; owner sees it per order, with the frete less the labels (ADR 0040) |
 | Juros do parcelamento: a loja paga / o cliente paga; Acréscimo do cartão | `charge.InstallmentCost` (`store` / `client`); the card cost part of an `order.Payment`, never counted towards the order (ADR 0039) |
 | Antecipação automática do cartão | anticipation on `charge.Account`, set on Asaas by the owner (ADR 0039) |
 | A devolver, Devolver pelo Asaas, Contestada | a charge paid after its amount stopped fitting the balance; the refund (`order:override`); a chargeback (ADR 0039) |

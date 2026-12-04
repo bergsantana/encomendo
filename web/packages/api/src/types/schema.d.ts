@@ -3583,9 +3583,43 @@ export interface paths {
          *     (quotes by Melhor Envio and labels then stop). `version` is the
          *     settings', from `getShippingSettings`; a stale one is `409
          *     version_conflict`. A field error names `origin.<field>`. The quote
-         *     cache of the store is cleared.
+         *     cache of the store is cleared. The "Remuneração por postagem" is
+         *     kept as it was: `savePostingFee` sets it.
          */
         put: operations["saveShippingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/shipping/posting-fee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Remuneração por postagem", with the settings' version.
+         * @description Needs `shipping:fee` (Dono, Admin; ADR 0040). Answers the fee and
+         *     the version of the store's shipping settings, nothing else of them:
+         *     the Admin never reads the sender's CPF or CNPJ. A store that never
+         *     saved answers no fee and version 1.
+         */
+        get: operations["getPostingFee"];
+        /**
+         * Sets the "Remuneração por postagem".
+         * @description Needs `shipping:fee` (Dono, Admin; ADR 0040). `version` is the
+         *     shipping settings', from `getPostingFee` or `getShippingSettings`:
+         *     the fee shares it with the origin and the Tabela de frete, so a
+         *     stale one is `409 version_conflict`. Field errors name
+         *     `postingFee.basisPoints` and `postingFee.fixedCents`. The quote
+         *     cache is kept: it holds the carriers' own prices and the server adds
+         *     the fee on every quote, so the new fee shows on the next one.
+         */
+        put: operations["savePostingFee"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4092,10 +4126,10 @@ export interface components {
          */
         InvitableRole: "admin" | "staff" | "viewer";
         /**
-         * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038).
+         * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
          * @enum {string}
          */
-        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect";
+        Permission: "audit:read" | "catalog:read" | "catalog:write" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie
@@ -5039,8 +5073,11 @@ export interface components {
              *     Configurações does ("Dias de {Montagem}").
              */
             label: string;
-            /** @enum {string} */
-            kind: "text" | "money" | "date" | "datetime" | "number" | "bool" | "list";
+            /**
+             * @description `percent` is an integer in hundredths of a percent: 1250 is 12,5% (ADR 0040).
+             * @enum {string}
+             */
+            kind: "text" | "money" | "date" | "datetime" | "number" | "percent" | "bool" | "list";
             /** @description Absent on an insert. */
             from?: components["schemas"]["AuditValue"];
             /** @description Absent on a delete. */
@@ -7758,6 +7795,7 @@ export interface components {
             origin?: components["schemas"]["ShippingOrigin"] | null;
             /** @description "Declarar o valor dos produtos"; on by default. */
             declareValue: boolean;
+            postingFee: components["schemas"]["PostingFee"];
             rules: components["schemas"]["ShippingRule"][];
             version: number;
             /** @description The server's `MELHOR_ENVIO_ENABLED`. Off, there is no "Conectar Melhor Envio". */
@@ -7765,6 +7803,39 @@ export interface components {
             connection: {
                 state: components["schemas"]["ShippingConnectionState"];
             };
+        };
+        /**
+         * @description "Remuneração por postagem" (ADR 0040): the store's pay for posting a
+         *     package, added by the server to every Melhor Envio option a quote
+         *     shows, never to a Tabela de frete option. The client sees only the
+         *     final frete. Staff data: never in a store page, tracking or client
+         *     area answer. Zero in both fields is no fee, the default.
+         */
+        PostingFee: {
+            /** @description "Porcentagem sobre o frete", in hundredths of a percent: 1000 is 10%, 1250 is 12,5%. The fee is the carrier's price times this, rounded half up to the cent, plus `fixed`. */
+            basisPoints: number;
+            /** @description "Valor fixo por envio", from R$ 0,00 to R$ 100,00. */
+            fixed: components["schemas"]["Money"];
+        };
+        /** @description "Remuneração por postagem", as `PostingFee`. Errors name `postingFee.basisPoints` and `postingFee.fixedCents`. */
+        PostingFeeInput: {
+            /** @description Hundredths of a percent, 0 to 10000 (0% to 100%). */
+            basisPoints: number;
+            /**
+             * Format: int64
+             * @description Cents of BRL, 0 to 10000 (R$ 100,00).
+             */
+            fixedCents: number;
+        };
+        /** @description The "Remuneração por postagem" form, with the shipping settings' version and nothing else of them. */
+        ShippingPostingFee: {
+            postingFee: components["schemas"]["PostingFee"];
+            version: number;
+        };
+        SavePostingFeeRequest: {
+            postingFee: components["schemas"]["PostingFeeInput"];
+            /** @description The shipping settings'. */
+            version: number;
         };
         SaveShippingSettingsRequest: {
             origin: components["schemas"]["ShippingOriginInput"] | null;
@@ -7916,6 +7987,10 @@ export interface components {
             melhorEnvioEnabled: boolean;
             /** @description Dono only; the labels not cancelled. */
             labelCostTotal?: components["schemas"]["Money"];
+            /** @description Dono only (ADR 0040). The "Remuneração por postagem" inside the order's Melhor Envio frete, as it was quoted; absent when the order has no Melhor Envio frete or the fee was zero. */
+            postingFee?: components["schemas"]["Money"];
+            /** @description Dono only (ADR 0040). "Ganho no frete": the order's frete less the cost of its labels not cancelled, computed by the server; absent until a label reached Melhor Envio. Negative when the labels cost more than the frete. */
+            freightEarned?: components["schemas"]["Money"];
         };
         TrackingCodeRequest: {
             tracking: components["schemas"]["TrackingInput"];
@@ -14042,6 +14117,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ShippingSettings"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getPostingFee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingPostingFee"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    savePostingFee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePostingFeeRequest"];
+            };
+        };
+        responses: {
+            /** @description The fee as saved, with the new version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippingPostingFee"];
                 };
             };
             400: components["responses"]["Invalid"];

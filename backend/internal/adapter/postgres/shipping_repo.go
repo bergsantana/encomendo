@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
 	appshipping "github.com/bergsantana/encomendo/backend/internal/app/shipping"
@@ -111,37 +113,74 @@ func readRules(db *gorm.DB, tenant shared.TenantID) ([]shipping.RuleInput, error
 // shared.ErrVersionConflict. The rules are deleted and inserted again in the
 // same transaction.
 func (*ShippingSettings) Save(ctx context.Context, s *shipping.Settings) error {
-	db, tenant, err := shippingScope(ctx)
+	db, tenant, rec, err := settingsWrite(ctx, s)
 	if err != nil {
 		return err
 	}
-	if err := storeOwned(s.Tenant(), tenant, "shipping settings"); err != nil {
-		return err
-	}
-	rec := s.Record()
 	row := models.ShippingSettingsFromRecord(rec, rec.Version+1)
-	if err := writeSettings(db, tenant, rec.Version, row); err != nil {
+	if err := writeSettings(db, tenant, rec.Version, row.Columns()); err != nil {
 		return err
 	}
 	return replaceRules(db, tenant, rec.Rules)
 }
 
-// writeSettings updates the row at version, or inserts it when the store has
-// none and the settings were read as new (version 1).
-func writeSettings(db *gorm.DB, tenant shared.TenantID, version int, row models.ShippingSettings) error {
-	res := db.Table("shipping_settings").Where("tenant_id = ? AND version = ?", tenant.String(), version).Updates(row.Update(row.Version))
+// SaveOrigin implements appshipping.SettingsRepo: the sender's columns and
+// the switch only, with Save's version lock. The rules are not touched, so a
+// sender's save writes no shipping_rules row and the audit log has none.
+func (*ShippingSettings) SaveOrigin(ctx context.Context, s *shipping.Settings) error {
+	db, tenant, rec, err := settingsWrite(ctx, s)
+	if err != nil {
+		return err
+	}
+	return writeSettings(db, tenant, rec.Version, models.ShippingSettingsFromRecord(rec, rec.Version+1).OriginColumns())
+}
+
+// SavePostingFee implements appshipping.SettingsRepo: the two fee columns
+// only (0031, ADR 0040), with Save's version lock. Nothing an Admin cannot
+// edit is written, so the audit log shows the fee change alone.
+func (*ShippingSettings) SavePostingFee(ctx context.Context, s *shipping.Settings) error {
+	db, tenant, rec, err := settingsWrite(ctx, s)
+	if err != nil {
+		return err
+	}
+	return writeSettings(db, tenant, rec.Version, models.ShippingSettingsFromRecord(rec, rec.Version+1).FeeColumns())
+}
+
+// settingsWrite checks the scope and that the settings are its store's.
+func settingsWrite(ctx context.Context, s *shipping.Settings) (*gorm.DB, shared.TenantID, shipping.SettingsRecord, error) {
+	db, tenant, err := shippingScope(ctx)
+	if err != nil {
+		return nil, shared.TenantID{}, shipping.SettingsRecord{}, err
+	}
+	if err := storeOwned(s.Tenant(), tenant, "shipping settings"); err != nil {
+		return nil, shared.TenantID{}, shipping.SettingsRecord{}, err
+	}
+	return db, tenant, s.Record(), nil
+}
+
+// writeSettings writes cols at version+1 when the row is at version, or
+// inserts the row with cols (every other column at its default) when the
+// store has none and the settings were read as new (version 1). Any other
+// case is shared.ErrVersionConflict, and so is the loser of two first saves
+// at once: the insert does nothing on the existing row, never a 500.
+func writeSettings(db *gorm.DB, tenant shared.TenantID, version int, cols map[string]any) error {
+	upd := maps.Clone(cols)
+	upd["version"], upd["updated_at"] = version+1, gorm.Expr("now()")
+	res := db.Table("shipping_settings").Where("tenant_id = ? AND version = ?", tenant.String(), version).Updates(upd)
 	ok, err := affected(res, "update the shipping settings")
 	if err != nil || ok {
 		return err
 	}
-	var n int64
-	if err := db.Table("shipping_settings").Where("tenant_id = ?", tenant.String()).Count(&n).Error; err != nil {
-		return wrap("check the shipping settings", err)
-	}
-	if n > 0 || version != 1 {
+	if version != 1 {
 		return shared.ErrVersionConflict
 	}
-	return wrap("insert the shipping settings", db.Create(&row).Error)
+	ins := maps.Clone(cols)
+	ins["tenant_id"], ins["version"] = tenant.String(), version+1
+	res = db.Table("shipping_settings").Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}}, DoNothing: true}).Create(ins)
+	if ok, err = affected(res, "insert the shipping settings"); err != nil || ok {
+		return err
+	}
+	return shared.ErrVersionConflict
 }
 
 // replaceRules deletes the store's rules and inserts the given ones in order.

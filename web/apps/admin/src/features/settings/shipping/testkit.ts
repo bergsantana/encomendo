@@ -48,7 +48,7 @@ export const sudeste: ShippingRule = {
 
 /** shippingSettings is what a store that never saved reads, with the server's switch off; override what a test is about. */
 export function shippingSettings(overrides: Partial<ShippingSettings> = {}): ShippingSettings {
-  return { origin: null, declareValue: true, rules: [], version: 1, melhorEnvioEnabled: false, connection: { state: 'none' }, ...overrides }
+  return { origin: null, declareValue: true, postingFee: { basisPoints: 0, fixed: brl(0) }, rules: [], version: 1, melhorEnvioEnabled: false, connection: { state: 'none' }, ...overrides }
 }
 
 /** connected is the account of a connected store, with its balance. */

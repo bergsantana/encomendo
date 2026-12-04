@@ -26,9 +26,17 @@ export type ShippingRule = Schemas['ShippingRule']
 export type ShippingRuleInput = Schemas['ShippingRuleInput']
 /** ShippingConnectionState is `none`, `connected` or `needs_reconnect`. */
 export type ShippingConnectionState = Schemas['ShippingConnectionState']
-/** ShippingSettings is Configurações › Envio: the origin, "Declarar o valor dos produtos", the rules and the Melhor Envio state. */
+/** ShippingSettings is Configurações › Envio: the origin, "Declarar o valor dos produtos", "Remuneração por postagem", the rules and the Melhor Envio state. */
 export type ShippingSettings = Schemas['ShippingSettings']
-/** SaveShippingSettingsRequest is the body of "Salvar" on "Endereço de envio". */
+/** PostingFee is "Remuneração por postagem" (ADR 0040): a percent in hundredths (`basisPoints`) plus a fixed amount, added by the server to every Melhor Envio option. Staff data only. */
+export type PostingFee = Schemas['PostingFee']
+/** PostingFeeInput is "Remuneração por postagem" as it is saved: `basisPoints` and `fixedCents`, both integers. */
+export type PostingFeeInput = Schemas['PostingFeeInput']
+/** ShippingPostingFee is the "Remuneração por postagem" form: the fee and the shipping settings' version, nothing else of them. */
+export type ShippingPostingFee = Schemas['ShippingPostingFee']
+/** SavePostingFeeRequest is the body of "Salvar remuneração": the fee and the shipping settings' version. */
+export type SavePostingFeeRequest = Schemas['SavePostingFeeRequest']
+/** SaveShippingSettingsRequest is the body of "Salvar" on "Endereço de envio": the origin and the switch. */
 export type SaveShippingSettingsRequest = Schemas['SaveShippingSettingsRequest']
 /** SaveShippingRulesRequest is the body of "Salvar tabela". */
 export type SaveShippingRulesRequest = Schemas['SaveShippingRulesRequest']
@@ -56,7 +64,7 @@ export type ShipmentEventKind = Schemas['ShipmentEventKind']
 export type ShipmentEvent = Schemas['ShipmentEvent']
 /** Shipment is one package of an order on its way. `labelCost` is the Dono's only. */
 export type Shipment = Schemas['Shipment']
-/** OrderShipments is the order's Envio block. */
+/** OrderShipments is the order's Envio block. `labelCostTotal`, `postingFee` and `freightEarned` ("Ganho no frete") are the Dono's only. */
 export type OrderShipments = Schemas['OrderShipments']
 /** TrackingCodeRequest is the body of "Informar código de rastreio". */
 export type TrackingCodeRequest = Schemas['TrackingCodeRequest']
@@ -93,6 +101,25 @@ export function getShippingSettings(client: HttpClient): Promise<ShippingSetting
  */
 export function saveShippingSettings(client: HttpClient, body: SaveShippingSettingsRequest): Promise<ShippingSettings> {
   return client.put<ShippingSettings>(`${admin}/shipping/settings`, body)
+}
+
+/**
+ * getPostingFee calls GET …/shipping/posting-fee (`shipping:fee`, the Dono
+ * and the Admin): the "Remuneração por postagem" and the shipping settings'
+ * version, nothing else of the settings.
+ */
+export function getPostingFee(client: HttpClient): Promise<ShippingPostingFee> {
+  return client.get<ShippingPostingFee>(`${admin}/shipping/posting-fee`)
+}
+
+/**
+ * savePostingFee calls PUT …/shipping/posting-fee: "Salvar remuneração". The
+ * version is the shipping settings', shared with the origin and the rules, so
+ * a stale one is `409 version_conflict`; field errors name
+ * `postingFee.basisPoints` and `postingFee.fixedCents`.
+ */
+export function savePostingFee(client: HttpClient, body: SavePostingFeeRequest): Promise<ShippingPostingFee> {
+  return client.put<ShippingPostingFee>(`${admin}/shipping/posting-fee`, body)
 }
 
 /** saveShippingRules calls PUT …/shipping/rules: "Salvar tabela" replaces every rule at once, in order. Field errors name `rules[i].<field>`. */

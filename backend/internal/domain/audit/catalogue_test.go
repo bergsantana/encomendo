@@ -75,7 +75,9 @@ func TestCatalogue_FlagsEveryCostColumn(t *testing.T) {
 // cost, paid or margin: data only the owner sees. The account's email of the
 // Melhor Envio link belongs to the owner's connection (code design section
 // 11, M5). Step 11.4's schema test applies the same exception.
-var ownerOnly = map[string]bool{"shipping_connections.account_email": true}
+// The posting fee inside an order's frete is the store's pay, internal like a
+// cost (ADR 0040).
+var ownerOnly = map[string]bool{"shipping_connections.account_email": true, "orders.shipping_fee_cents": true}
 
 // looksLikeCost is the rule step 8.5's schema test applies to every column
 // of an audited table: a cost, a price paid or a profit margin. "Margem de
@@ -104,7 +106,7 @@ func TestCatalogue_LabelsUseNoNicheWord(t *testing.T) {
 
 func (k FieldKind) valid() bool {
 	switch k {
-	case KindText, KindMoney, KindDate, KindDateTime, KindNumber, KindBool:
+	case KindText, KindMoney, KindDate, KindDateTime, KindNumber, KindBool, KindPercent:
 		return true
 	}
 	return false

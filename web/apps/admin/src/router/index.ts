@@ -161,7 +161,8 @@ export const routes: RouteRecordRaw[] = [
         path: 'configuracoes',
         name: 'settings',
         component: () => import('../features/settings/views/SettingsView.vue'),
-        meta: { permission: 'settings:write' },
+        // The Dono's screen; the Admin opens it for "Remuneração por postagem" alone (ADR 0040).
+        meta: { anyPermission: ['settings:write', 'shipping:fee'] },
       },
     ],
   },

@@ -120,8 +120,17 @@ type SettingsRepo interface {
 	Get(ctx context.Context) (*shipping.Settings, error)
 	// Save upserts the settings and replaces the rules whole. A version
 	// that is not the stored one is shared.ErrVersionConflict; the stored
-	// version rises by one.
+	// version rises by one. Two first saves of a store at once: one wins,
+	// the other is shared.ErrVersionConflict.
 	Save(ctx context.Context, s *shipping.Settings) error
+	// SaveOrigin saves only the sender and "Declarar o valor dos produtos",
+	// as Save does, and leaves the rules and the posting fee as stored, so
+	// a sender's save never rewrites (or audits) the Tabela de frete.
+	SaveOrigin(ctx context.Context, s *shipping.Settings) error
+	// SavePostingFee saves only the "Remuneração por postagem", as Save
+	// does, and leaves the sender, the switch and the rules as stored: an
+	// Admin's fee save touches nothing else the Admin cannot edit (ADR 0040).
+	SavePostingFee(ctx context.Context, s *shipping.Settings) error
 }
 
 // Connections keeps the store's Melhor Envio link (shipping_connections).
@@ -187,9 +196,10 @@ type PendingEvent struct {
 }
 
 // StoreSource reads store_shipping_source() in a store page scope: the
-// origin CEP, the "Declarar" switch and, only when the connection is
-// connected and unexpired (L2), the sealed access token. It is the only way
-// the store page reaches anything of the connection.
+// origin CEP, the "Declarar" switch, the "Remuneração por postagem" and, only
+// when the connection is connected and unexpired (L2), the sealed access
+// token. It is the only way the store page reaches anything of the
+// connection.
 type StoreSource interface {
 	Get(ctx context.Context) (StoreSourceFacts, error)
 }
@@ -200,9 +210,28 @@ type StoreSource interface {
 type StoreSourceFacts struct {
 	OriginPostalCode string
 	DeclareValue     bool
-	Connected        bool
-	Access           shipping.Sealed
-	AccessExpires    time.Time
+	// PostingFee is added to the Melhor Envio options; the store page never
+	// shows it apart from the price (ADR 0040).
+	PostingFee    shipping.PostingFee
+	Connected     bool
+	Access        shipping.Sealed
+	AccessExpires time.Time
+}
+
+// OrderFreights reads what the owner's view of an order's shipments needs
+// of the order itself (adapter/postgres over orders, in a staff scope): its
+// frete and the "Remuneração por postagem" inside it (ADR 0040).
+type OrderFreights interface {
+	// Freight returns the order's frete and posting fee, and false for an
+	// order the scope cannot see.
+	Freight(ctx context.Context, order shared.OrderID) (OrderFreight, bool, error)
+}
+
+// OrderFreight is an order's frete and the posting fee of its Melhor Envio
+// choice: zero without one, or with a table or typed frete.
+type OrderFreight struct {
+	Freight    shared.Money
+	PostingFee shared.Money
 }
 
 // StoreRules reads shipping_rules in a store page scope (the fence's

@@ -13,6 +13,14 @@ type SaveSettingsInput struct {
 	Version      int
 }
 
+// SavePostingFeeInput is the "Remuneração por postagem" form (ADR 0040): a
+// zero PostingFee is none. Version is the settings' version the form read;
+// the fee shares it with the origin and the table.
+type SavePostingFeeInput struct {
+	PostingFee shipping.PostingFeeInput
+	Version    int
+}
+
 // SaveRulesInput is the Tabela de frete as the screen sends it, whole. A
 // rule that keeps its id keeps the option it makes. Version is the one the
 // screen read.

@@ -7,15 +7,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadPage } from '../../../pageLoad'
 import { button, closeApps, field, openApp } from '../../../testing/app'
 import { authSession, problem } from '../../../testing/fixtures'
-import { encomendaMontagem, settingsUsing, workflows } from '../../../testing/orders'
+import { brl, encomendaMontagem, settingsUsing, workflows } from '../../../testing/orders'
 import { todayHandler } from '../../../testing/today'
 import { waitFor } from '../../../testing/waits'
 import { goToAuthorization } from './authorize'
 import { connected, origin, shippingSettings } from './testkit'
 
-// Configurações › Envio (ADR 0038): the Melhor Envio link in its states, and
-// "Endereço de envio" with "Declarar o valor dos produtos". The rules have
-// their own file, rules.test.ts.
+// Configurações › Envio (ADR 0038): the Melhor Envio link in its states,
+// "Endereço de envio" with "Declarar o valor dos produtos", and "Remuneração
+// por postagem" (ADR 0040), its own form for the Dono and, alone, for the
+// Admin. The rules have their own file, rules.test.ts.
 
 vi.mock('../../../pageLoad', () => ({ loadPage: vi.fn() }))
 vi.mock('./authorize', () => ({ goToAuthorization: vi.fn(() => true) }))
@@ -432,5 +433,276 @@ describe('Endereço de envio', () => {
     const fresh = originForm(wrapper)
     expect((field(fresh, 'Nome de quem envia').element as HTMLInputElement).value).toBe('Alta RPM Acessórios')
     expect(fresh.find('[role=alert]').exists()).toBe(false)
+  })
+})
+
+const feeForm = (wrapper: VueWrapper) => {
+  const found = section(wrapper).findAll('form').find((form) => form.find('legend').exists() && form.get('legend').text() === 'Remuneração por postagem')
+  if (found === undefined) throw new Error('no fee form')
+  return found
+}
+
+const fee = (basisPoints: number, cents: number, version: number) => ({ postingFee: { basisPoints, fixed: brl(cents) }, version })
+
+function invalidFee(): Response {
+  return HttpResponse.json(
+    {
+      status: 400,
+      code: 'invalid',
+      title: 'Dados inválidos',
+      errors: [
+        { field: 'postingFee.basisPoints', message: 'Use de 0% a 100%.' },
+        { field: 'postingFee.fixedCents', message: 'Use até R$ 100,00.' },
+      ],
+    },
+    { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+  )
+}
+
+describe('Remuneração por postagem, for the Dono', () => {
+  it('is its own form after the sender, with its legend, its help and its own save', async () => {
+    const { wrapper } = await openEnvio(shippingSettings())
+
+    const form = feeForm(wrapper)
+    const fieldset = form.get('fieldset')
+    expect(fieldset.get('legend').text()).toBe('Remuneração por postagem')
+    expect(form.get(`#${fieldset.attributes('aria-describedby')}`).text()).toBe('Somada a cada opção do Melhor Envio que o cliente vê. O cliente vê só o frete final. A Tabela de frete não muda.')
+    expect((field(form, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('')
+    expect((field(form, 'Valor fixo por envio').element as HTMLInputElement).value).toBe('')
+    expect(button(form, 'Salvar remuneração').exists()).toBe(true)
+    expect(section(wrapper).findAll('form').map((found) => found.element).indexOf(form.element)).toBe(1)
+    expect(originForm(wrapper).text()).not.toContain('Porcentagem sobre o frete')
+  })
+
+  it('opens with the saved fee', async () => {
+    const { wrapper } = await openEnvio(shippingSettings({ postingFee: { basisPoints: 1250, fixed: brl(200) } }))
+
+    const form = feeForm(wrapper)
+    expect((field(form, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('12,5')
+    expect((field(form, 'Valor fixo por envio').element as HTMLInputElement).value).toBe('2,00')
+  })
+
+  it('saves "12,5" % and R$ 2,00 as integers on its own route, with the settings\' version', async () => {
+    const bodies: unknown[] = []
+    const { wrapper } = await openEnvio(shippingSettings({ version: 3 }))
+    server.use(
+      http.put('*/api/v1/admin/shipping/posting-fee', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json(fee(1250, 200, 4))
+      }),
+    )
+    const form = feeForm(wrapper)
+
+    await field(form, 'Porcentagem sobre o frete').setValue('12,5')
+    await field(form, 'Valor fixo por envio').setValue('2,00')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(bodies).toEqual([{ postingFee: { basisPoints: 1250, fixedCents: 200 }, version: 3 }])
+    expect(feeForm(wrapper).get('[role=status]').text()).toBe('Remuneração por postagem salva.')
+    const saved = feeForm(wrapper)
+    expect((field(saved, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('12,5')
+    expect((field(saved, 'Valor fixo por envio').element as HTMLInputElement).value).toBe('2,00')
+  })
+
+  it('shares the settings\' one version with the sender, each way, so neither meets a false conflict', async () => {
+    const settingsBodies: { version: number }[] = []
+    const feeBodies: { version: number }[] = []
+    const { wrapper } = await openEnvio(shippingSettings({ version: 3 }))
+    server.use(
+      http.put('*/api/v1/admin/shipping/posting-fee', async ({ request }) => {
+        const body = (await request.json()) as { version: number }
+        feeBodies.push(body)
+        return HttpResponse.json(fee(1000, 0, body.version + 1))
+      }),
+      http.put('*/api/v1/admin/shipping/settings', async ({ request }) => {
+        const body = (await request.json()) as { version: number }
+        settingsBodies.push(body)
+        return HttpResponse.json(shippingSettings({ declareValue: false, postingFee: { basisPoints: 1000, fixed: brl(0) }, version: body.version + 1 }))
+      }),
+    )
+
+    await field(feeForm(wrapper), 'Porcentagem sobre o frete').setValue('10')
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+    // What is typed in the sender's form is kept while the fee saves.
+    await field(originForm(wrapper), 'Declarar o valor dos produtos').setValue(false)
+    await originForm(wrapper).trigger('submit')
+    await flushPromises()
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+
+    expect(feeBodies.map((body) => body.version)).toEqual([3, 5])
+    expect(settingsBodies.map((body) => body.version)).toEqual([4])
+    expect(settingsBodies[0]).not.toHaveProperty('postingFee')
+  })
+
+  it('names a percent with three decimals or above 100, and a fixed amount above R$ 100,00, before calling the API', async () => {
+    let called = false
+    const { wrapper } = await openEnvio(shippingSettings())
+    server.use(
+      http.put('*/api/v1/admin/shipping/posting-fee', () => {
+        called = true
+        return HttpResponse.json(fee(0, 0, 2))
+      }),
+    )
+    const form = feeForm(wrapper)
+
+    for (const [percent, fixed] of [['12,345', '100,01'], ['100,5', 'dois reais']]) {
+      await field(form, 'Porcentagem sobre o frete').setValue(percent)
+      await field(form, 'Valor fixo por envio').setValue(fixed)
+      await form.trigger('submit')
+      await flushPromises()
+
+      expect(field(form, 'Porcentagem sobre o frete').attributes('aria-invalid')).toBe('true')
+      expect(form.text()).toContain('Use uma porcentagem de 0 a 100, com até duas casas decimais.')
+      expect(field(form, 'Valor fixo por envio').attributes('aria-invalid')).toBe('true')
+      expect(form.text()).toContain('Use um valor de R$ 0,00 a R$ 100,00.')
+    }
+    expect(called).toBe(false)
+  })
+
+  it('shows the server\'s refusal next to the fee field it names', async () => {
+    const { wrapper } = await openEnvio(shippingSettings())
+    server.use(http.put('*/api/v1/admin/shipping/posting-fee', () => invalidFee()))
+    const form = feeForm(wrapper)
+
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(field(form, 'Porcentagem sobre o frete').attributes('aria-invalid')).toBe('true')
+    expect(field(form, 'Valor fixo por envio').attributes('aria-invalid')).toBe('true')
+    expect(form.text()).toContain('Use de 0% a 100%.')
+    expect(form.text()).toContain('Use até R$ 100,00.')
+    expect(form.get('[role=alert]').text()).toContain('Confira os campos destacados.')
+  })
+
+  it('says someone else saved first, and "Recarregar" reads the settings again', async () => {
+    let reads = 0
+    const { wrapper } = await openEnvio(shippingSettings({ version: 1 }))
+    server.use(
+      http.get('*/api/v1/admin/shipping/settings', () => {
+        reads += 1
+        return HttpResponse.json(shippingSettings({ postingFee: { basisPoints: 500, fixed: brl(0) }, version: 6 }))
+      }),
+      http.put('*/api/v1/admin/shipping/posting-fee', () => problem(409, 'version_conflict', 'Conflito')),
+    )
+    const form = feeForm(wrapper)
+
+    await form.trigger('submit')
+    await flushPromises()
+    expect(form.get('[role=alert]').text()).toContain('Outra pessoa alterou o envio. Recarregue para ver a versão atual.')
+
+    await button(form, 'Recarregar').trigger('click')
+    await flushPromises()
+
+    expect(reads).toBe(1)
+    const fresh = feeForm(wrapper)
+    expect((field(fresh, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('5')
+    expect(fresh.find('[role=alert]').exists()).toBe(false)
+  })
+})
+
+describe('Remuneração por postagem, for the Admin', () => {
+  const adminPermissions: Permission[] = ['order:read', 'settings:read', 'shipping:buy', 'shipping:fee']
+
+  /** openAsAdmin opens Configurações as the Admin, who reads only the fee; any other read of the screen fails the test. */
+  async function openAsAdmin(answer: Response | ReturnType<typeof fee> = fee(1000, 200, 7)) {
+    const forbidden: string[] = []
+    signedInAs('admin', adminPermissions)
+    server.use(
+      http.get('*/api/v1/admin/shipping/posting-fee', () => (answer instanceof Response ? answer : HttpResponse.json(answer))),
+      // GET /admin/settings stays: every role reads it (settings:read) for the menu's Produção and Estoque.
+      ...['status-workflows', 'production/stages', 'shipping/settings', 'shipping/connection', 'payments/account'].map((path) =>
+        http.get(`*/api/v1/admin/${path}`, () => {
+          forbidden.push(path)
+          return problem(403, 'forbidden', 'Sem permissão')
+        }),
+      ),
+    )
+    const app = await openApp('/configuracoes')
+    await waitFor(() => expect(app.wrapper.text()).not.toContain('Carregando o envio…'))
+    await flushPromises()
+    return { ...app, forbidden }
+  }
+
+  it('finds Configurações in the menu and sees only "Envio" with the fee form', async () => {
+    const { wrapper, router, forbidden } = await openAsAdmin()
+
+    expect(router.currentRoute.value.name).toBe('settings')
+    expect(wrapper.findAll('a').map((a) => a.text())).toContain('Configurações')
+    expect(wrapper.get('h1').text()).toBe('Configurações')
+    expect(wrapper.findAll('h2').map((heading) => heading.text())).toEqual(['Envio'])
+    expect(wrapper.text()).not.toContain('Lista de status')
+    expect(wrapper.text()).not.toContain('Endereço de envio')
+    expect(wrapper.text()).not.toContain('CPF ou CNPJ')
+    expect(wrapper.text()).not.toContain('Salvar tabela')
+    expect(forbidden).toEqual([])
+    const form = feeForm(wrapper)
+    expect((field(form, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('10')
+    expect((field(form, 'Valor fixo por envio').element as HTMLInputElement).value).toBe('2,00')
+  })
+
+  it('saves the fee with the version it read, and keeps the new one for the next save', async () => {
+    const bodies: unknown[] = []
+    const { wrapper } = await openAsAdmin()
+    server.use(
+      http.put('*/api/v1/admin/shipping/posting-fee', async ({ request }) => {
+        const body = (await request.json()) as { version: number }
+        bodies.push(body)
+        return HttpResponse.json(fee(1250, 0, body.version + 1))
+      }),
+    )
+
+    await field(feeForm(wrapper), 'Porcentagem sobre o frete').setValue('12,5')
+    await field(feeForm(wrapper), 'Valor fixo por envio').setValue('')
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+
+    expect(bodies).toEqual([
+      { postingFee: { basisPoints: 1250, fixedCents: 0 }, version: 7 },
+      { postingFee: { basisPoints: 1250, fixedCents: 0 }, version: 8 },
+    ])
+    expect(feeForm(wrapper).get('[role=status]').text()).toBe('Remuneração por postagem salva.')
+  })
+
+  it('shows the server\'s field errors and a conflict, and "Recarregar" reads the fee again', async () => {
+    let reads = 0
+    const { wrapper } = await openAsAdmin()
+    server.use(http.put('*/api/v1/admin/shipping/posting-fee', () => invalidFee()))
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+    expect(feeForm(wrapper).text()).toContain('Use de 0% a 100%.')
+
+    server.use(
+      http.put('*/api/v1/admin/shipping/posting-fee', () => problem(409, 'version_conflict', 'Conflito')),
+      http.get('*/api/v1/admin/shipping/posting-fee', () => {
+        reads += 1
+        return HttpResponse.json(fee(300, 0, 9))
+      }),
+    )
+    await feeForm(wrapper).trigger('submit')
+    await flushPromises()
+    expect(feeForm(wrapper).get('[role=alert]').text()).toContain('Outra pessoa alterou o envio. Recarregue para ver a versão atual.')
+
+    await button(feeForm(wrapper), 'Recarregar').trigger('click')
+    await flushPromises()
+
+    expect(reads).toBe(1)
+    expect((field(feeForm(wrapper), 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('3')
+  })
+
+  it('says when the fee cannot be read, and "Tentar de novo" reads it again', async () => {
+    const { wrapper } = await openAsAdmin(problem(503, 'unavailable', 'Indisponível'))
+    const envio = section(wrapper)
+    expect(envio.get('[role=alert]').text()).not.toBe('')
+
+    server.use(http.get('*/api/v1/admin/shipping/posting-fee', () => HttpResponse.json(fee(0, 0, 1))))
+    await button(envio, 'Tentar de novo').trigger('click')
+    await flushPromises()
+
+    expect((field(feeForm(wrapper), 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('')
   })
 })

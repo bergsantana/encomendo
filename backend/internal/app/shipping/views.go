@@ -29,9 +29,18 @@ const (
 type SettingsView struct {
 	Origin       *shipping.Origin
 	DeclareValue bool
+	PostingFee   shipping.PostingFee
 	Rules        []shipping.Rule
 	Version      int
 	Connection   ConnectionSummary
+}
+
+// PostingFeeView is the "Remuneração por postagem" form (ADR 0040), with the
+// settings' version. It is all a role with shipping:fee and not
+// settings:write reads of the settings: never the sender's document.
+type PostingFeeView struct {
+	PostingFee shipping.PostingFee
+	Version    int
 }
 
 // ConnectionView is the owner's view of the Melhor Envio account. Balance is
@@ -58,11 +67,19 @@ type ShipmentView struct {
 }
 
 // OrderShipmentsView is the order's shipments and where the connection
-// stands. LabelCostTotal is the owner's only.
+// stands. LabelCostTotal, PostingFee and FreightEarned are the owner's only
+// (rule 7, ADR 0040).
 type OrderShipmentsView struct {
 	Shipments      []ShipmentView
 	Connection     ConnectionSummary
 	LabelCostTotal *shared.Money
+	// PostingFee is the "Remuneração por postagem" inside the order's Melhor
+	// Envio frete, as quoted; nil when the order has none or it was zero.
+	PostingFee *shared.Money
+	// FreightEarned is "Ganho no frete": the order's frete less the cost of
+	// its live labels, nil until a label reached Melhor Envio. Negative when
+	// the labels cost more than the frete.
+	FreightEarned *shared.Money
 }
 
 // ClientShipment is what a client sees of a package: the carrier, the code,

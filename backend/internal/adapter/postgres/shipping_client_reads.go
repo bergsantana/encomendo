@@ -13,9 +13,10 @@ import (
 
 // ShippingStoreSource implements appshipping.StoreSource through
 // store_shipping_source() (0030), the one way the store page reaches the
-// store's origin CEP, "Declarar o valor dos produtos" and Melhor Envio
-// access token. The function answers a store page scope only and returns the
-// token only while the connection is connected and unexpired.
+// store's origin CEP, "Declarar o valor dos produtos", the "Remuneração por
+// postagem" (0031) and Melhor Envio access token. The function answers a
+// store page scope only and returns the token only while the connection is
+// connected and unexpired.
 type ShippingStoreSource struct{}
 
 var _ appshipping.StoreSource = (*ShippingStoreSource)(nil)
@@ -26,6 +27,8 @@ func NewShippingStoreSource() *ShippingStoreSource { return &ShippingStoreSource
 type storeSourceRow struct {
 	OriginPostalCode      *string    `gorm:"column:origin_postal_code"`
 	DeclareValue          bool       `gorm:"column:declare_value"`
+	PostingFeeBP          int        `gorm:"column:posting_fee_basis_points"`
+	PostingFeeFixed       int64      `gorm:"column:posting_fee_fixed_cents"`
 	ConnectionState       *string    `gorm:"column:connection_state"`
 	AccessTokenCiphertext []byte     `gorm:"column:access_token_ciphertext"`
 	TokenKeyID            *string    `gorm:"column:token_key_id"`
@@ -33,7 +36,8 @@ type storeSourceRow struct {
 }
 
 // Get implements appshipping.StoreSource. A store with neither settings nor a
-// connection has the defaults: no CEP, the switch on, not connected.
+// connection has the defaults: no CEP, the switch on, no posting fee, not
+// connected.
 func (*ShippingStoreSource) Get(ctx context.Context) (appshipping.StoreSourceFacts, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -43,7 +47,8 @@ func (*ShippingStoreSource) Get(ctx context.Context) (appshipping.StoreSourceFac
 		return appshipping.StoreSourceFacts{}, errShippingStoreScope
 	}
 	var rows []storeSourceRow
-	err = db.Raw(`SELECT origin_postal_code, declare_value, connection_state, access_token_ciphertext, token_key_id, access_expires_at
+	err = db.Raw(`SELECT origin_postal_code, declare_value, posting_fee_basis_points, posting_fee_fixed_cents,
+		connection_state, access_token_ciphertext, token_key_id, access_expires_at
 		FROM store_shipping_source()`).Scan(&rows).Error
 	if err != nil {
 		return appshipping.StoreSourceFacts{}, wrap("read the store's shipping source", err)
@@ -54,6 +59,9 @@ func (*ShippingStoreSource) Get(ctx context.Context) (appshipping.StoreSourceFac
 	}
 	r := rows[0]
 	facts.DeclareValue = r.DeclareValue
+	if facts.PostingFee, err = shipping.NewPostingFee(shipping.PostingFeeInput{BasisPoints: r.PostingFeeBP, FixedCents: r.PostingFeeFixed}); err != nil {
+		return appshipping.StoreSourceFacts{}, fmt.Errorf("the store's posting fee: %w", err)
+	}
 	if r.OriginPostalCode != nil {
 		facts.OriginPostalCode = *r.OriginPostalCode
 	}

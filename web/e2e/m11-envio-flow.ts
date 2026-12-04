@@ -162,7 +162,8 @@ async function fillSender(admin: Page): Promise<void> {
 async function addLocalRule(admin: Page): Promise<void> {
   const envio = admin.getByRole('region', { name: 'Envio' })
   await envio.getByRole('button', { name: 'Adicionar regra' }).click()
-  const rule = envio.locator('fieldset').first()
+  // The first fieldset of the section is "Remuneração por postagem"; the rule rows sit in the "Tabela de frete" form.
+  const rule = envio.locator('form').filter({ has: admin.getByRole('heading', { name: 'Tabela de frete' }) }).locator('fieldset').first()
   await rule.getByLabel('Nome da regra').fill('Entrega local')
   await rule.getByLabel('Região').selectOption('all')
   await rule.getByLabel('Frete', { exact: true }).fill('15')

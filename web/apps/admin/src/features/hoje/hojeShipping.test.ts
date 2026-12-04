@@ -24,7 +24,7 @@ afterEach(closeApps)
 const owner: Permission[] = ['order:read', 'order:write', 'settings:read', 'settings:write', 'shipping:connect']
 
 function shipping(state: 'none' | 'connected' | 'needs_reconnect', enabled = true): ShippingSettings {
-  return { origin: null, declareValue: true, rules: [], version: 1, melhorEnvioEnabled: enabled, connection: { state } }
+  return { origin: null, declareValue: true, postingFee: { basisPoints: 0, fixed: { cents: 0, currency: 'BRL' } }, rules: [], version: 1, melhorEnvioEnabled: enabled, connection: { state } }
 }
 
 async function openHoje(role: 'owner' | 'admin' | 'staff', permissions: Permission[], today: Today = emptyToday, settings: ShippingSettings | null = null) {

@@ -16,7 +16,7 @@ const label = { id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state
 test.describe('Envio at phone size, with the API mocked', () => {
   test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
 
-  test('the Envio block fits: the code, its actions, the events and the cost, one under the other', async ({ page }) => {
+  test('the Envio block fits: the code, its actions, the events, the cost and the Dono\'s frete figures, one under the other', async ({ page }) => {
     await mockPedidosEnvio(page, { role: 'owner', statusKey: 'entregue', shipments: [label] })
     await page.goto(orderUrl)
 
@@ -24,6 +24,8 @@ test.describe('Envio at phone size, with the API mocked', () => {
     await expect(envio.getByText('Código de rastreio:')).toBeVisible()
     await expect(envio.getByText('Postado em 03/12/2026')).toBeVisible()
     await expect(envio.getByText('Custo da etiqueta: R$ 28,90')).toBeVisible()
+    await expect(envio.getByText('Remuneração por postagem: R$ 5,30')).toBeVisible()
+    await expect(envio.getByText('Ganho no frete: R$ 6,10')).toBeVisible()
     await envio.scrollIntoViewIfNeeded()
     await expectNoSideScroll(page)
     await expectThumbSized(48, envio.getByRole('button', { name: 'Copiar código' }), envio.getByRole('link', { name: 'Abrir site da transportadora' }), envio.getByRole('button', { name: 'Informar código de rastreio' }))

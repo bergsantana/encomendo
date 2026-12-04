@@ -8,12 +8,14 @@ import {
   buyShippingLabel,
   cancelShippingLabel,
   disconnectMelhorEnvio,
+  getPostingFee,
   getShippingConnection,
   getShippingSettings,
   listOrderShipments,
   printShippingLabel,
   quoteOrderShipping,
   removeOrderTrackingCode,
+  savePostingFee,
   saveShippingRules,
   saveShippingSettings,
   sendShipmentMessage,
@@ -31,7 +33,7 @@ const client = createHttpClient({ baseUrl: base, session: { accessToken: () => '
 
 const orderId = '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c8d01'
 const shipmentId = '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c8d02'
-const settings = { origin: null, declareValue: true, rules: [], version: 1, melhorEnvioEnabled: true, connection: { state: 'none' } }
+const settings = { origin: null, declareValue: true, postingFee: { basisPoints: 0, fixed: { cents: 0, currency: 'BRL' } }, rules: [], version: 1, melhorEnvioEnabled: true, connection: { state: 'none' } }
 
 function problem(status: number, code: string, extra: Record<string, unknown> = {}): Response {
   return HttpResponse.json({ status, code, title: 'Problema', ...extra }, { status, headers: { 'Content-Type': 'application/problem+json' } })
@@ -58,6 +60,25 @@ describe('shipping settings', () => {
     expect(seen.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /api/v1/admin/shipping/settings', 'PUT /api/v1/admin/shipping/settings', 'PUT /api/v1/admin/shipping/rules'])
     expect(seen[1]?.body).toEqual({ origin: null, declareValue: false, version: 1 })
     expect(seen[2]?.body).toEqual({ rules: [{ label: 'Entrega local', region: 'all', priceCents: 1500, days: 2 }], version: 1 })
+  })
+
+  it('reads and saves "Remuneração por postagem" on its own route, with the settings\' version', async () => {
+    const seen: { method: string; body: unknown }[] = []
+    const fee = { postingFee: { basisPoints: 1250, fixed: { cents: 200, currency: 'BRL' } }, version: 3 }
+    server.use(
+      http.all(`${base}/api/v1/admin/shipping/posting-fee`, async ({ request }) => {
+        seen.push({ method: request.method, body: await request.json().catch(() => null) })
+        return HttpResponse.json(request.method === 'PUT' ? { ...fee, version: 4 } : fee)
+      }),
+    )
+
+    await expect(getPostingFee(client)).resolves.toEqual(fee)
+    await expect(savePostingFee(client, { postingFee: { basisPoints: 1250, fixedCents: 200 }, version: 3 })).resolves.toMatchObject({ version: 4 })
+
+    expect(seen).toEqual([
+      { method: 'GET', body: null },
+      { method: 'PUT', body: { postingFee: { basisPoints: 1250, fixedCents: 200 }, version: 3 } },
+    ])
   })
 
   it('names the field of a refusal the way the form needs it', async () => {

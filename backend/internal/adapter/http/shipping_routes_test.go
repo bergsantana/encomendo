@@ -15,6 +15,8 @@ var shippingAdminPaths = []struct{ method, path string }{
 	{"GET", "/api/v1/admin/shipping/settings"},
 	{"PUT", "/api/v1/admin/shipping/settings"},
 	{"PUT", "/api/v1/admin/shipping/rules"},
+	{"GET", "/api/v1/admin/shipping/posting-fee"},
+	{"PUT", "/api/v1/admin/shipping/posting-fee"},
 	{"GET", "/api/v1/admin/shipping/connection"},
 	{"POST", "/api/v1/admin/shipping/melhor-envio/connect"},
 	{"DELETE", "/api/v1/admin/shipping/melhor-envio/connection"},
@@ -38,6 +40,14 @@ func (u shippingReached) Settings(context.Context) (appshipping.SettingsView, er
 
 func (u shippingReached) SaveSettings(context.Context, appshipping.SaveSettingsInput) (appshipping.SettingsView, error) {
 	return appshipping.SettingsView{}, u.hit()
+}
+
+func (u shippingReached) PostingFee(context.Context) (appshipping.PostingFeeView, error) {
+	return appshipping.PostingFeeView{}, u.hit()
+}
+
+func (u shippingReached) SavePostingFee(context.Context, appshipping.SavePostingFeeInput) (appshipping.PostingFeeView, error) {
+	return appshipping.PostingFeeView{}, u.hit()
 }
 
 func (u shippingReached) SaveRules(context.Context, appshipping.SaveRulesInput) (appshipping.SettingsView, error) {
@@ -81,6 +91,8 @@ func newShippingBody(method, path string) string {
 	switch {
 	case method == "PUT" && path == "/api/v1/admin/shipping/settings":
 		return `{"origin":null,"declareValue":true,"version":1}`
+	case method == "PUT" && path == "/api/v1/admin/shipping/posting-fee":
+		return `{"postingFee":{"basisPoints":0,"fixedCents":0},"version":1}`
 	case method == "PUT" && path == "/api/v1/admin/shipping/rules":
 		return `{"rules":[],"version":1}`
 	case path == "/api/v1/admin/shipping/melhor-envio/connect":

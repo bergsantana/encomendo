@@ -20,6 +20,14 @@ declare module 'vue-router' {
      * requiresAuth, and it only hides UI: the API checks the permission again.
      */
     permission?: Permission
+    /**
+     * anyPermission hides the screen from roles that have none of these. A
+     * screen with parts for different roles uses it: Configurações is the
+     * Dono's (`settings:write`), and the Admin reaches only its "Remuneração
+     * por postagem" (`shipping:fee`, ADR 0040). Like `permission`, it implies
+     * requiresAuth and only hides UI.
+     */
+    anyPermission?: Permission[]
     /** guestOnly sends a signed-in member to the home screen, as login does. */
     guestOnly?: boolean
     /** hideBottomNav leaves out the phone's bottom navigation bar: the screen has its own sticky bottom bar. */
@@ -55,7 +63,7 @@ export interface AuthGuardRoutes {
  * createAuthGuard returns a navigation guard that first restores the session
  * from the refresh cookie (once per page load, so a reload of a deep link
  * keeps the page), then checks `guestOnly`, `requiresAuth`, `requiresStore`
- * and `permission` on every matched route record, not on the merged
+ * `permission` and `anyPermission` on every matched route record, not on the merged
  * `to.meta`, so a child can never drop its parent's requirement.
  */
 export function createAuthGuard(routes: AuthGuardRoutes): NavigationGuard {
@@ -66,11 +74,13 @@ export function createAuthGuard(routes: AuthGuardRoutes): NavigationGuard {
     if (needs(to, 'guestOnly')) return session.isSignedIn ? (safeRedirect(to.query.redirect) ?? { name: routes.home }) : true
 
     const permissions = to.matched.flatMap((record) => record.meta.permission ?? [])
+    const anyOf = to.matched.flatMap((record) => (record.meta.anyPermission === undefined ? [] : [record.meta.anyPermission]))
     const back = { redirect: pathWithoutFragment(to.fullPath) }
 
-    if ((permissions.length > 0 || needs(to, 'requiresAuth')) && !session.isSignedIn) return { name: routes.login, query: back }
+    if ((permissions.length > 0 || anyOf.length > 0 || needs(to, 'requiresAuth')) && !session.isSignedIn) return { name: routes.login, query: back }
     if (needs(to, 'requiresStore') && (session.tenant === null || session.tenantSuspended)) return { name: routes.storePicker, query: back }
     if (!permissions.every((permission) => session.can(permission))) return { name: routes.home }
+    if (!anyOf.every((list) => list.some((permission) => session.can(permission)))) return { name: routes.home }
     return true
   }
 }

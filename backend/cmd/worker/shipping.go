@@ -214,10 +214,12 @@ func buildShipping(cfg config.Shipping, p workerPorts, cache *redis.Client, log 
 	if err != nil {
 		return nil, err
 	}
+	// NewService takes every port, Freights included, though the worker never
+	// reads an order's frete: it only applies events, polls and refreshes.
 	return appshipping.NewService(appshipping.Deps{
 		Provider: provider, Vault: vault, Settings: postgres.NewShippingSettings(), Connections: postgres.NewShippingConnections(),
 		Shipments: postgres.NewShippingShipments(p.ids), Events: postgres.NewShippingEvents(p.ids),
-		StoreSource: postgres.NewShippingStoreSource(), StoreRules: postgres.NewShippingStoreRules(),
+		StoreSource: postgres.NewShippingStoreSource(), StoreRules: postgres.NewShippingStoreRules(), Freights: postgres.NewShippingFreights(),
 		ClientReads: postgres.NewShippingClientReads(), OAuth: redis.NewOAuthStates(cache), Budget: budget,
 		Access: noStaffAccess{}, Secrets: auth.NewSecrets(), Tx: p.tx, Clock: p.clock, IDs: p.ids,
 		Publisher: postgres.NewOutbox(), Cache: p.cache,

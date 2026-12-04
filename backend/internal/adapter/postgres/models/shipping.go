@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -13,9 +14,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
 )
 
-// ShippingSettings maps shipping_settings (0030): the origin and "Declarar o
-// valor dos produtos". The origin columns are all null or all set, the
-// complement apart. created_at and updated_at take their database defaults.
+// ShippingSettings maps shipping_settings (0030): the origin, "Declarar o
+// valor dos produtos" and (0031) the "Remuneração por postagem". The origin
+// columns are all null or all set, the complement apart. created_at and
+// updated_at take their database defaults.
 type ShippingSettings struct {
 	TenantID           string  `gorm:"column:tenant_id"`
 	OriginName         *string `gorm:"column:origin_name"`
@@ -31,6 +33,8 @@ type ShippingSettings struct {
 	OriginCity         *string `gorm:"column:origin_city"`
 	OriginState        *string `gorm:"column:origin_state"`
 	DeclareValue       bool    `gorm:"column:declare_value"`
+	PostingFeeBP       int     `gorm:"column:posting_fee_basis_points"`
+	PostingFeeFixed    int64   `gorm:"column:posting_fee_fixed_cents"`
 	Version            int     `gorm:"column:version"`
 }
 
@@ -40,7 +44,11 @@ func (ShippingSettings) TableName() string { return "shipping_settings" }
 // ShippingSettingsFromRecord returns the row of the settings with the given
 // stored version.
 func ShippingSettingsFromRecord(r shipping.SettingsRecord, version int) ShippingSettings {
-	m := ShippingSettings{TenantID: r.Tenant.String(), DeclareValue: r.DeclareValue, Version: version}
+	fee := r.PostingFee.Input()
+	m := ShippingSettings{
+		TenantID: r.Tenant.String(), DeclareValue: r.DeclareValue, Version: version,
+		PostingFeeBP: fee.BasisPoints, PostingFeeFixed: fee.FixedCents,
+	}
 	if o := r.Origin; o != nil {
 		kind := string(o.DocumentKind)
 		m.OriginName, m.OriginDocumentKind, m.OriginDocument = &o.Name, &kind, &o.Document
@@ -51,9 +59,9 @@ func ShippingSettingsFromRecord(r shipping.SettingsRecord, version int) Shipping
 	return m
 }
 
-// Update returns the columns of shipping_settings an update may change (the
-// ones 0030 grants), with the new version.
-func (m ShippingSettings) Update(version int) map[string]any {
+// OriginColumns returns the sender's columns and "Declarar o valor dos
+// produtos", as an update or an insert writes them.
+func (m ShippingSettings) OriginColumns() map[string]any {
 	return map[string]any{
 		"origin_name": nilable(m.OriginName), "origin_document_kind": nilable(m.OriginDocumentKind),
 		"origin_document": nilable(m.OriginDocument), "origin_phone": nilable(m.OriginPhone),
@@ -61,8 +69,21 @@ func (m ShippingSettings) Update(version int) map[string]any {
 		"origin_street": nilable(m.OriginStreet), "origin_number": nilable(m.OriginNumber),
 		"origin_complement": nilable(m.OriginComplement), "origin_district": nilable(m.OriginDistrict),
 		"origin_city": nilable(m.OriginCity), "origin_state": nilable(m.OriginState),
-		"declare_value": m.DeclareValue, "version": version, "updated_at": gorm.Expr("now()"),
+		"declare_value": m.DeclareValue,
 	}
+}
+
+// FeeColumns returns the "Remuneração por postagem" columns (0031).
+func (m ShippingSettings) FeeColumns() map[string]any {
+	return map[string]any{"posting_fee_basis_points": m.PostingFeeBP, "posting_fee_fixed_cents": m.PostingFeeFixed}
+}
+
+// Columns returns every column of shipping_settings a save writes besides
+// the tenant, the version and the times: the ones 0030 and 0031 grant.
+func (m ShippingSettings) Columns() map[string]any {
+	cols := m.OriginColumns()
+	maps.Copy(cols, m.FeeColumns())
+	return cols
 }
 
 // ToRecord returns the stored settings without their rules.
@@ -71,7 +92,11 @@ func (m ShippingSettings) ToRecord() (shipping.SettingsRecord, error) {
 	if err != nil {
 		return shipping.SettingsRecord{}, err
 	}
-	r := shipping.SettingsRecord{Tenant: tenant, DeclareValue: m.DeclareValue, Version: m.Version}
+	fee, err := shipping.NewPostingFee(shipping.PostingFeeInput{BasisPoints: m.PostingFeeBP, FixedCents: m.PostingFeeFixed})
+	if err != nil {
+		return shipping.SettingsRecord{}, fmt.Errorf("settings of store %s posting fee: %w", m.TenantID, err)
+	}
+	r := shipping.SettingsRecord{Tenant: tenant, DeclareValue: m.DeclareValue, PostingFee: fee, Version: m.Version}
 	if m.OriginName == nil {
 		return r, nil
 	}

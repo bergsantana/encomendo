@@ -60,7 +60,7 @@ func newWorldWith(t *testing.T, edit func(*appshipping.Deps)) *world {
 	w.deps = appshipping.Deps{
 		Provider: w.provider, Vault: fake.Vault{}, Settings: w.store.Settings(), Connections: w.store.Connections(),
 		Shipments: w.store.Shipments(), Events: w.store.Events(), StoreSource: w.store.StoreSource(),
-		StoreRules: w.store.StoreRules(), ClientReads: w.store.ClientReads(), OAuth: w.oauth, Budget: w.budget,
+		StoreRules: w.store.StoreRules(), ClientReads: w.store.ClientReads(), Freights: w.store.Freights(), OAuth: w.oauth, Budget: w.budget,
 		Access: w.access, Secrets: w.secrets, Tx: w.tx, Clock: clock, IDs: ids, Publisher: w.events, Cache: w.cache,
 		QuoteTimeout: 30 * time.Millisecond,
 	}

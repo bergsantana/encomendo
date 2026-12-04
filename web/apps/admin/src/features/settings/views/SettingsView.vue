@@ -2,17 +2,21 @@
 /**
  * SettingsView is Configurações, the owner's screen (`settings:write`): the
  * status list the store uses for new orders, the store defaults and, while
- * the server offers online payment, "Pagamento", and "Envio". It only composes the store's
- * state; the API checks the permission on every call.
+ * the server offers online payment, "Pagamento", and "Envio". The Admin
+ * (`shipping:fee` alone) gets only "Remuneração por postagem" under "Envio"
+ * (ADR 0040), and nothing here reads what the Admin may not. It only composes
+ * the store's state; the API checks the permission on every call.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 
 import DefaultsForm from '../components/DefaultsForm.vue'
 import PaymentSection from '../payment/PaymentSection.vue'
+import PostingFeeSection from '../shipping/PostingFeeSection.vue'
 import ShippingSection from '../shipping/ShippingSection.vue'
 import WorkflowChoice from '../components/WorkflowChoice.vue'
+import { useSessionStore } from '../../../stores/session'
 import { useSettingsStore } from '../store'
 
 const store = useSettingsStore()
@@ -37,70 +41,80 @@ const {
   defaultsConflict,
 } = storeToRefs(store)
 
-onMounted(() => store.open())
+/** owner is the role that reads and changes the whole screen; any other role here sets only the fee. */
+const session = useSessionStore()
+const owner = computed(() => session.can('settings:write'))
+
+onMounted(() => {
+  if (owner.value) void store.open()
+})
 </script>
 
 <template>
   <section class="settings">
     <PageHeader title="Configurações" />
 
-    <p
-      v-if="loadError"
-      role="alert"
-    >
-      {{ loadError }}
-    </p>
-    <BaseButton
-      v-if="loadError"
-      @click="store.open()"
-    >
-      Tentar de novo
-    </BaseButton>
-    <p
-      v-else-if="settings === null"
-      class="muted"
-    >
-      Carregando as configurações…
-    </p>
+    <PostingFeeSection v-if="!owner" />
 
-    <template v-if="settings !== null">
-      <WorkflowChoice
-        :workflows="workflows"
-        :current-id="settings.statusWorkflow.id"
-        :current-version="settings.statusWorkflow.version"
-        :choosing-id="choosingId"
-        :notice="workflowNotice"
-        :error="workflowError"
-        :conflict="workflowConflict"
-        @choose="store.chooseWorkflow($event)"
-        @reload="store.reload()"
-      />
-
+    <template v-else>
       <p
-        v-if="defaultsNotice"
-        role="status"
-        class="notice"
+        v-if="loadError"
+        role="alert"
       >
-        {{ defaultsNotice }}
+        {{ loadError }}
       </p>
-      <DefaultsForm
-        :key="formKey"
-        :settings="settings"
-        :stages="stages"
-        :stage-issues="stageIssues"
-        :stages-error="stagesError"
-        :stages-notice="stagesNotice"
-        :stages-conflict="stagesConflict"
-        :saving="saving"
-        :error="defaultsError"
-        :field-errors="defaultsFieldErrors"
-        :conflict="defaultsConflict"
-        @save="(draft, rows) => store.saveDefaults(draft, rows)"
-        @reload="store.reload()"
-      />
+      <BaseButton
+        v-if="loadError"
+        @click="store.open()"
+      >
+        Tentar de novo
+      </BaseButton>
+      <p
+        v-else-if="settings === null"
+        class="muted"
+      >
+        Carregando as configurações…
+      </p>
 
-      <PaymentSection />
-      <ShippingSection />
+      <template v-if="settings !== null">
+        <WorkflowChoice
+          :workflows="workflows"
+          :current-id="settings.statusWorkflow.id"
+          :current-version="settings.statusWorkflow.version"
+          :choosing-id="choosingId"
+          :notice="workflowNotice"
+          :error="workflowError"
+          :conflict="workflowConflict"
+          @choose="store.chooseWorkflow($event)"
+          @reload="store.reload()"
+        />
+
+        <p
+          v-if="defaultsNotice"
+          role="status"
+          class="notice"
+        >
+          {{ defaultsNotice }}
+        </p>
+        <DefaultsForm
+          :key="formKey"
+          :settings="settings"
+          :stages="stages"
+          :stage-issues="stageIssues"
+          :stages-error="stagesError"
+          :stages-notice="stagesNotice"
+          :stages-conflict="stagesConflict"
+          :saving="saving"
+          :error="defaultsError"
+          :field-errors="defaultsFieldErrors"
+          :conflict="defaultsConflict"
+          @save="(draft, rows) => store.saveDefaults(draft, rows)"
+          @reload="store.reload()"
+        />
+
+        <PaymentSection />
+        <ShippingSection />
+      </template>
     </template>
   </section>
 </template>

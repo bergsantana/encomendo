@@ -271,7 +271,7 @@ func render(f Field, raw json.RawMessage) (json.RawMessage, bool) {
 			s = name
 		}
 		return marshal(s)
-	case KindMoney, KindNumber:
+	case KindMoney, KindNumber, KindPercent:
 		n, ok := v.(float64)
 		if !ok || n != float64(int64(n)) {
 			return nil, false

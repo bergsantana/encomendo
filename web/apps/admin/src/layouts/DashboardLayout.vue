@@ -45,6 +45,8 @@ interface MenuItem {
   alsoOn?: string[]
   /** permission hides the entry from roles without it; the route and the API check it again. */
   permission?: Permission
+  /** anyPermission hides the entry from roles with none of these: Configurações is the Dono's, and the Admin's for "Remuneração por postagem". */
+  anyPermission?: Permission[]
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
   unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
@@ -68,7 +70,7 @@ const items: MenuItem[] = [
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
   { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
-  { label: 'Configurações', to: { name: 'settings' }, permission: 'settings:write' },
+  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee'] },
 ]
 
 const session = useSessionStore()
@@ -79,6 +81,7 @@ const menu = computed(() =>
   items.filter(
     (item) =>
       (item.permission === undefined || session.can(item.permission)) &&
+      (item.anyPermission === undefined || item.anyPermission.some((permission) => session.can(permission))) &&
       (item.unless === undefined || !session.can(item.unless)) &&
       (item.feature !== 'stock' || stockEnabled.value) &&
       (item.feature !== 'production' || productionEnabled.value),
