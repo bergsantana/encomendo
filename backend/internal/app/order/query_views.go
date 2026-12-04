@@ -104,6 +104,11 @@ type HistoryView struct {
 	Carrier      shipping.Carrier
 	CarrierName  string
 	TrackingCode string
+	// CarrierEvent is the carrier's word a system move answers, posted or
+	// delivered, and WithoutTracking marks a hand-over of a carrier order
+	// that no delivered event confirmed (ADR 0041).
+	CarrierEvent    order.CarrierEvent
+	WithoutTracking bool
 }
 
 // toHistoryView maps a stored history row; itemName is the name of the
@@ -116,6 +121,7 @@ func toHistoryView(row HistoryRow, itemName string) HistoryView {
 		Payment: e.Payment, PaymentKind: e.PaymentKind, PaymentMethod: e.PaymentMethod, Online: e.Online, Installments: e.Installments,
 		OldDate: e.OldDate, NewDate: e.NewDate, Reason: e.Reason, CustomerApproved: e.CustomerApproved, Ref: e.Ref,
 		Carrier: e.Carrier, CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
+		CarrierEvent: e.CarrierEvent, WithoutTracking: e.WithoutTracking,
 	}
 	if !e.By.IsZero() {
 		v.By = &ActorView{ID: e.By, Name: row.ByName}

@@ -325,7 +325,7 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   await admin.goto('/configuracoes')
   await expect(admin.getByRole('region', { name: 'Envio' }).getByText(/Saldo no Melhor Envio: R\$\s(4\d\d|3\d\d),\d\d/)).toBeVisible()
 
-  // A signed webhook says the label was posted: the worker applies it and the order is handed over by the system.
+  // A signed webhook says the label was posted: the worker applies it and the order goes to Enviado, moved by the system (ADR 0041).
   const trackingCode = 'AA123456789BR'
   await playEvent(request, labelId, 'posted', trackingCode)
   await admin.goto(`/pedidos/${id}`)
@@ -334,13 +334,13 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
     await expect(admin.getByRole('region', { name: 'Envio' }).getByText(trackingCode).first()).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 45_000 })
   await expect(admin.getByRole('region', { name: 'Envio' }).getByText('Postado', { exact: false }).first()).toBeVisible()
-  // The event is applied first and the hand-over follows on the next round of the relay.
+  // The event is applied first and the move to Enviado follows on the next round of the relay.
   await expect(async () => {
     await admin.reload()
     await admin.getByRole('button', { name: 'Histórico', exact: true }).click()
-    await expect(admin.getByText(/O sistema moveu para Entregue: postado pela transportadora \(Correios AA123456789BR\)/)).toBeVisible({ timeout: 2_000 })
+    await expect(admin.getByText(/O sistema moveu para Enviado: postado pela transportadora \(Correios AA123456789BR\)/)).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 45_000 })
-  await expect(admin.getByText('Entregue', { exact: true }).first()).toBeVisible()
+  await expect(admin.getByText('Enviado', { exact: true }).first()).toBeVisible()
   if (phone) await expectNoSideScroll(admin)
 
   // The client's link: the carrier, the code and the events, and nothing internal.
@@ -355,6 +355,12 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   await expect(async () => {
     await shop.reload()
     await expect(shop.getByText(/Entregue em/)).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 45_000 })
+  // The delivered event hands the order over, as the system, once the next round of the relay applies it (ADR 0041).
+  await expect(async () => {
+    await admin.goto(`/pedidos/${id}`)
+    await admin.getByRole('button', { name: 'Histórico', exact: true }).click()
+    await expect(admin.getByText('O sistema moveu para Entregue: entregue pela transportadora')).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 45_000 })
   if (phone) await expectNoSideScroll(shop)
   await shop.waitForLoadState('networkidle')

@@ -35,8 +35,12 @@
 // read from the quote cache or quoted again and checked against the price the
 // screen saw (*ShippingQuoteChangedError); the sinal is a percent of the
 // order without its frete (order.DepositBase). Staff type a tracking code on
-// the hand-over or later, buy a Melhor Envio label with shipping:buy, and the
-// worker hands an order over when the carrier posts it (System.HandOverByCarrier).
+// the hand-over or later, buy a Melhor Envio label with shipping:buy. A
+// carrier order (a Melhor Envio frete) passes through phase shipped
+// ("Enviado"; ADR 0041): the worker ships it when the carrier posts its labels
+// (System.ShipByCarrier) and hands it over when the carrier delivers them
+// (System.DeliverByCarrier); a typed code ships it too, and staff read its
+// tracking through the port for the guards (moveFor).
 // The store page quotes and places with an option id only: the server prices
 // it. Everything here reaches the shipping context through the Shipping port
 // (adapter/inproc), never its service.

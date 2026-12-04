@@ -9,7 +9,9 @@
  * three. States, events, costs and the reasons' facts are the API's; this only
  * words them. The Dono also reads "Remuneração por postagem" and "Ganho no
  * frete" (ADR 0040), which only the Dono's answer carries and the server
- * computes. Nothing here is shown to a client.
+ * computes. A carrier order in Pronto with no code yet says what moves it to
+ * Enviado (ADR 0041), with the word of the store's own status. Nothing here is
+ * shown to a client.
  */
 import type { Order, OrderShipments, Shipment, ShipmentState } from '@encomendo/api'
 import { ActionMenu, BaseButton, IconAlertTriangle, IconBan, IconCircleCheck, IconClock, PageSection } from '@encomendo/ui'
@@ -62,6 +64,21 @@ const tags: Readonly<Record<ShipmentState, { icon: typeof IconClock; tone: 'read
 const list = computed(() => props.shipments?.shipments ?? [])
 const open = computed(() => props.order.status.phase !== 'cancelled')
 const labelBought = computed(() => list.value.some((shipment) => shipment.kind === 'label' && shipment.state !== 'cancelled'))
+/** hasCode is true when a live shipment of the order has a tracking code: a posted label's or a typed one. */
+const hasCode = computed(() => list.value.some((shipment) => shipment.state !== 'cancelled' && shipment.tracking !== undefined))
+/**
+ * shippedHint says how a carrier order in Pronto reaches Enviado (ADR 0041),
+ * using the label of the first status of phase shipped in the order's own
+ * workflow; null when the order is not waiting for a code, or its workflow
+ * (an old version) has no such status. It waits for the shipments to be read,
+ * so it never shows over a code that is on its way.
+ */
+const shippedHint = computed<string | null>(() => {
+  if (props.order.status.phase !== 'ready' || props.order.shipping?.source !== 'melhor_envio') return null
+  if (props.shipments === null || hasCode.value) return null
+  const shipped = props.order.workflow.statuses.find((status) => status.phase === 'shipped')
+  return shipped === undefined ? null : `Informe o código de rastreio ou compre a etiqueta para marcar como ${shipped.label}.`
+})
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 
 /**
@@ -136,6 +153,13 @@ const nameOf = (shipment: Shipment): string => optionName({ carrierName: shipmen
       class="muted"
     >
       {{ buyReason }}
+    </p>
+
+    <p
+      v-if="shippedHint"
+      class="muted"
+    >
+      {{ shippedHint }}
     </p>
 
     <div v-if="order.shipping">

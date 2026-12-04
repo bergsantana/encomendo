@@ -19,9 +19,14 @@ import { itemStatusLabel } from './labels'
  * milestone 10 kinds have the system's words: "Pedido sem sinal: liberado
  * pelo sistema" and "O sistema registrou a devolução de {valor} (Asaas)".
  *
- * A `carrier_posted` entry carries no status (the order did not move), so
- * "mas o pedido ainda está em {status}" takes the order's current one, given
- * as `currentStatus`.
+ * A `carrier_posted` or `carrier_delivered` entry carries no status (the
+ * order did not move), so "mas o pedido ainda está em {status}" takes the
+ * order's current one, given as `currentStatus`.
+ *
+ * The system's `status` entry with a carrier (ADR 0038, ADR 0041) says what the
+ * carrier did from its `carrierEvent`: `delivered` reads "entregue", `posted`
+ * or none (an older entry) reads "postado". A hand-over an owner or admin confirmed
+ * with no delivered event says so (`withoutTracking`).
  */
 export function historyText(entry: HistoryEntry, items: Order['items'], currentStatus = ''): string {
   const who = entry.by?.name ?? 'O sistema'
@@ -36,8 +41,8 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
     case 'client_deleted':
       return 'O cliente excluiu a conta'
     case 'status':
-      // A move the system made when the carrier posted the label (ADR 0038).
-      if ((entry.by ?? null) === null && entry.carrier !== undefined) return `${who} moveu para ${entry.to?.label ?? ''}: postado pela transportadora (${entry.carrierName ?? ''} ${entry.trackingCode ?? ''})`.trim()
+      if (entry.withoutTracking === true) return `${who} marcou como entregue sem a confirmação do rastreio`
+      if ((entry.by ?? null) === null && entry.carrier !== undefined) return `${who} moveu para ${entry.to?.label ?? ''}: ${carrierDid(entry)} pela transportadora${carrierSuffix(entry)}`.trim()
       return `${who} moveu para ${entry.to?.label ?? ''}`.trim()
     case 'item':
       return purchasingMove(who, entry, items) ?? boardOrStockMove(who, entry, items) ?? `${who} marcou ${entry.itemName ?? 'um item'}${itemMove(entry, items)}`
@@ -64,12 +69,29 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
     case 'tracking_code':
       return `${who} informou o código de rastreio ${entry.trackingCode ?? ''} (${entry.carrierName ?? ''})`
     case 'carrier_posted':
-      return `Postado pela transportadora (${entry.carrierName ?? ''} ${entry.trackingCode ?? ''}), mas o pedido ainda está em ${currentStatus}`.trim()
+      return `Postado pela transportadora${carrierSuffix(entry)}, mas o pedido ainda está em ${currentStatus}`.trim()
+    case 'carrier_delivered':
+      return `Entregue pela transportadora${carrierSuffix(entry)}, mas o pedido ainda está em ${currentStatus}`.trim()
     case 'promised_date':
       return `${who} informou o prazo do fornecedor de ${entry.itemName ?? 'um item'}: ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}`
     default:
       return stockOrProduction(who, entry, entry.kind)
   }
+}
+
+/**
+ * carrierDid is what the carrier did for the system to move the order, from
+ * the entry's `carrierEvent` (ADR 0041). An entry with none is one written
+ * before `carrierEvent` existed, when only a post moved an order: posted.
+ */
+function carrierDid(entry: HistoryEntry): string {
+  return entry.carrierEvent === 'delivered' ? 'entregue' : 'postado'
+}
+
+/** carrierSuffix is " (Correios AA123456789BR)", the carrier and code the entry carries, or nothing when it has none. */
+function carrierSuffix(entry: HistoryEntry): string {
+  const text = [entry.carrierName, entry.trackingCode].filter((part) => part !== undefined && part !== '').join(' ')
+  return text === '' ? '' : ` (${text})`
 }
 
 /**

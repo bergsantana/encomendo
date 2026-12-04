@@ -257,7 +257,15 @@ export const useOrderStore = defineStore('order', () => {
     if (guard === 'deposit_unpaid') return 'O sinal ainda não foi pago. Registre o sinal ou libere o pedido sem ele.'
     if (guard === 'items_not_ready') return 'Nem todos os itens chegaram e foram conferidos.'
     if (guard === 'balance_unpaid') return `Falta receber o saldo de ${formatMoney(current.balanceDue.cents, current.balanceDue.currency)}.`
+    // ADR 0041: Enviado needs a tracking code; Entregue needs the tracking to say delivered.
+    if (guard === 'tracking_code_missing') return 'Informe o código de rastreio ou compre a etiqueta antes.'
+    if (guard === 'not_delivered') return 'O rastreio ainda não confirmou a entrega.'
     return null
+  }
+
+  /** shippedLabel is the word of the status the refused move aimed at, which is the order's own shipped status. */
+  function shippedLabel(current: Order, to: string): string {
+    return current.workflow.statuses.find((candidate) => candidate.key === to)?.label ?? 'este status'
   }
 
   /**
@@ -294,6 +302,7 @@ export const useOrderStore = defineStore('order', () => {
       shipmentErrors.value = Object.fromEntries(Object.entries(issuesByField(failure)).filter(([field]) => field.startsWith('shipment.')).map(([field, message]) => [trackingField(field), message]))
       if (failure.code === 'guard_failed') guardMessage.value = guardText(failure.guard, current) ?? errorMessage(failure)
       else if (failure.code === 'invalid_transition') guardMessage.value = `Este pedido não pode ir para ${status?.label ?? 'este status'}.`
+      else if (failure.code === 'shipped_not_applicable') guardMessage.value = `Só pedidos com frete por transportadora passam por ${shippedLabel(current, to)}.`
       else if (Object.keys(shipmentErrors.value).length > 0) error.value = 'Confira os campos destacados.'
       else error.value = errorMessage(failure, { version_conflict: conflictMessage })
       return false

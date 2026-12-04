@@ -190,6 +190,21 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     })
   }
 
+  test('an order in transit shows the store\'s Enviado step as the current one, with its shipment, and nothing sideways', async ({ page }) => {
+    await mockStore(page)
+    await mockFrete(page, { shipments: [posted], inTransit: true })
+    const answers = watchAnswers(page)
+    await page.goto('/p/tok_abc123')
+
+    const current = page.locator('[aria-current="step"]')
+    await expect(current).toContainText('Enviado')
+    await expect(current).toContainText('Agora')
+    await expect(page.locator('ol li')).toHaveCount(4)
+    await expect(page.getByText('Código de rastreio: AA123456789BR')).toBeVisible()
+    await expectNoSideScroll(page)
+    expect(answers.join('\n')).not.toMatch(internal)
+  })
+
   test('a label prepared and not yet posted says so, with no code', async ({ page }) => {
     await mockStore(page)
     await mockFrete(page, { shipments: [{ carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', state: 'prepared', events: [] }] })

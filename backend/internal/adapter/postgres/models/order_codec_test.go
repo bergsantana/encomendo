@@ -29,6 +29,8 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 	d2, _ := shared.ParseCivilDate("2027-01-05")
 	from := workflow.Status{Key: "purchasing", Label: "Compras", ClientLabel: "Pedido confirmado", Phase: workflow.PhaseSourcing}
 	to := workflow.Status{Key: "ready", Label: "Pronto", ClientLabel: "Pronto", Phase: workflow.PhaseReady}
+	shippedStatus := workflow.Status{Key: "shipped", Label: "Enviado", ClientLabel: "Enviado", Phase: workflow.PhaseShipped}
+	handed := workflow.Status{Key: "delivered", Label: "Entregue", ClientLabel: "Entregue", Phase: workflow.PhaseHandedOver}
 	by := shared.UserID(id(1))
 	item := shared.OrderItemID(id(2))
 	pay := shared.PaymentID(id(3))
@@ -61,6 +63,14 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 		// posted an order staff had not handed over.
 		{Kind: order.HistoryTrackingCode, By: by, At: at, To: to, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
 		{Kind: order.HistoryCarrierPosted, At: at, To: from, Carrier: shipping.CarrierOther, CarrierName: "Transportadora Sol", TrackingCode: "SOL-1234"},
+		// ADR 0041: the system's moves for the carrier's post and delivery,
+		// the delivery it could not hand over, and a hand-over by hand.
+		{Kind: order.HistoryStatus, At: at, From: to, To: shippedStatus, Carrier: shipping.CarrierCorreios, CarrierName: "Correios",
+			TrackingCode: "AA123456789BR", CarrierEvent: order.CarrierEventPosted},
+		{Kind: order.HistoryStatus, At: at, From: shippedStatus, To: handed, Handover: order.HandoverDelivery, Carrier: shipping.CarrierCorreios,
+			CarrierName: "Correios", TrackingCode: "AA123456789BR", CarrierEvent: order.CarrierEventDelivered},
+		{Kind: order.HistoryCarrierDelivered, At: at, To: shippedStatus, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
+		{Kind: order.HistoryStatus, By: by, At: at, From: shippedStatus, To: handed, Handover: order.HandoverDelivery, WithoutTracking: true},
 	}
 	for _, e := range entries {
 		t.Run(string(e.Kind), func(t *testing.T) {
@@ -77,5 +87,28 @@ func TestOrderHistory_EveryKindRoundTrips(t *testing.T) {
 				t.Errorf("round trip\n got %+v\nwant %+v", got, e)
 			}
 		})
+	}
+}
+
+// A status entry the system wrote for a carrier before ADR 0041 stored no
+// event: a post then handed the order over, so it reads posted, never
+// "entregue pela transportadora". A staff move with a carrier keeps none.
+func TestOrderHistory_AnOldCarrierMoveReadsPosted(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 3, 14, 30, 0, 0, time.UTC)
+	old := []byte(`{"from":{"key":"ready","label":"Pronto","clientLabel":"Pronto","phase":"ready"},` +
+		`"to":{"key":"delivered","label":"Entregue","clientLabel":"Entregue","phase":"handed_over"},` +
+		`"handover":"delivery","carrier":"correios","carrierName":"Correios","trackingCode":"AA123456789BR"}`)
+	got, err := models.OrderHistoryRead{ID: "x", Kind: "status", At: at, Detail: old}.ToEntry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CarrierEvent != order.CarrierEventPosted || got.To.Phase != workflow.PhaseHandedOver {
+		t.Errorf("old system move = %+v, want carrierEvent posted", got)
+	}
+	by := id(1).String()
+	staff, err := models.OrderHistoryRead{ID: "y", Kind: "status", ByUser: &by, At: at, Detail: old}.ToEntry()
+	if err != nil || staff.CarrierEvent != "" {
+		t.Errorf("a staff move = %+v, %v; want no carrier event", staff, err)
 	}
 }

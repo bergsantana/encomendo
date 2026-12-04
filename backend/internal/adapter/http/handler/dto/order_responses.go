@@ -502,10 +502,14 @@ type HistoryEntry struct {
 	CustomerApproved bool                `json:"customerApproved,omitempty"`
 	Ref              string              `json:"ref,omitempty"`
 	// Carrier, CarrierName and TrackingCode are a typed code's, and a
-	// carrier's post (ADR 0038).
+	// carrier's post or delivery (ADR 0038, ADR 0041).
 	Carrier      shipping.Carrier `json:"carrier,omitempty"`
 	CarrierName  string           `json:"carrierName,omitempty"`
 	TrackingCode string           `json:"trackingCode,omitempty"`
+	// CarrierEvent is the carrier's word a system move answers, and
+	// WithoutTracking a hand-over by hand of a carrier order (ADR 0041).
+	CarrierEvent    order.CarrierEvent `json:"carrierEvent,omitempty"`
+	WithoutTracking bool               `json:"withoutTracking,omitempty"`
 }
 
 // NewHistoryEntry maps one event of an order's history.
@@ -515,6 +519,7 @@ func NewHistoryEntry(h apporder.HistoryView) HistoryEntry {
 		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount, Online: h.Online, Installments: h.Installments,
 		OldDate: datePtr(h.OldDate), NewDate: datePtr(h.NewDate), Reason: h.Reason, CustomerApproved: h.CustomerApproved,
 		Ref: h.Ref, Carrier: h.Carrier, CarrierName: h.CarrierName, TrackingCode: h.TrackingCode,
+		CarrierEvent: h.CarrierEvent, WithoutTracking: h.WithoutTracking,
 	}
 	if h.By != nil {
 		out.By = &Actor{ID: h.By.ID, Name: h.By.Name}

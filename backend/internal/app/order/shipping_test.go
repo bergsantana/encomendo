@@ -513,6 +513,10 @@ func TestDeposit_OpenOrderAfterDeploy(t *testing.T) {
 	}
 }
 
+// "Marcar como entregue" with a typed code: the code is checked before the
+// move, and counts as the order's code. On a carrier order only the owner or
+// an admin hand over with no delivered tracking (ADR 0041), so the admin
+// does here.
 func TestAdvance_HandOverWithTypedCode(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -522,13 +526,13 @@ func TestAdvance_HandOverWithTypedCode(t *testing.T) {
 	v := h.payBy(h.staff(t), t, ready, order.PaymentBalance, ready.BalanceDue.Cents(), order.MethodPix)
 	delivery := order.HandoverDelivery
 
-	if _, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
+	if _, err := h.svc.Advance(h.admin(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
 		Shipment: &apporder.TrackingInput{Carrier: "correios", Code: "AA12"}}); !hasField(err, "shipment.trackingCode") {
 		t.Errorf("bad code: err = %v, want shipment.trackingCode", err)
 	}
 	pickup := order.HandoverPickup
 	for name, hv := range map[string]*order.Handover{"pickup": &pickup, "none": nil} {
-		_, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: hv, Version: v.Version,
+		_, err := h.svc.Advance(h.admin(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: hv, Version: v.Version,
 			Shipment: &apporder.TrackingInput{Carrier: "correios", Code: "AA123456789BR"}})
 		if !hasField(err, "shipment") {
 			t.Errorf("%s: err = %v, want shipment", name, err)
@@ -537,7 +541,7 @@ func TestAdvance_HandOverWithTypedCode(t *testing.T) {
 	if len(h.shipping.TypedCodes()) != 0 {
 		t.Fatal("a refused move recorded a code")
 	}
-	done, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
+	done, err := h.svc.Advance(h.admin(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
 		Shipment: &apporder.TrackingInput{Carrier: "correios", Code: "aa123456789br"}})
 	if err != nil {
 		t.Fatal(err)

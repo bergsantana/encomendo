@@ -2,7 +2,6 @@ package order_test
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -109,13 +108,16 @@ func TestBuyLabel_NotReadyOrNoMelhorEnvioChoice(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrLabelNotAllowed", name, err)
 		}
 	}
-	// Handed over: no longer ready.
+	// Shipped with a typed code (ADR 0041): no longer ready.
 	ready := h.readyForDelivery(t, sedex)
-	done := h.payBy(ctx, t, ready, order.PaymentBalance, ready.BalanceDue.Cents(), order.MethodPix)
-	delivery := order.HandoverDelivery
-	done = h.advance(ctx, t, done, "delivered", &delivery)
-	if err := buy(done); !errors.Is(err, apporder.ErrLabelNotAllowed) {
-		t.Errorf("handed over: err = %v", err)
+	shipped, err := h.svc.AddTrackingCode(ctx, apporder.TrackingCodeInput{
+		Order: ready.ID, Version: ready.Version, Tracking: apporder.TrackingInput{Carrier: "correios", Code: "AA123456789BR"},
+	})
+	if err != nil || shipped.Order.Status.Key != "shipped" {
+		t.Fatalf("the typed code: %+v, %v", shipped.Order.Status, err)
+	}
+	if err := buy(shipped.Order); !errors.Is(err, apporder.ErrLabelNotAllowed) {
+		t.Errorf("shipped: err = %v", err)
 	}
 	if n := len(h.shipping.LabelRequests()); n != 0 {
 		t.Errorf("%d refused orders reached the shipping context", n)
@@ -212,180 +214,6 @@ func TestBuyLabel_ShippingErrorsPassThrough(t *testing.T) {
 	h.shipping.LabelErr = boom
 	if _, err := h.svc.BuyLabel(h.admin(t), apporder.LabelInput{Order: v.ID, Idempotency: h.key()}); !errors.Is(err, boom) {
 		t.Errorf("err = %v, want the shipping context's", err)
-	}
-}
-
-func TestHandOverByCarrier_System(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	sedex := h.meOption(t, "3", shipping.CarrierCorreios, "SEDEX", 2_500, 2)
-	h.offer(t, shipping.ProviderOK, sedex)
-	ref, err := shipping.NewTrackingRef("correios", "", "AA123456789BR")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sys, ctx := h.orderSystem(t), asSystem(t, h.store)
-
-	// The balance is paid: the system hands the order over, as "O sistema".
-	paid := h.readyForDelivery(t, sedex)
-	paid = h.payBy(h.staff(t), t, paid, order.PaymentBalance, paid.BalanceDue.Cents(), order.MethodPix)
-	before := len(h.events.Names())
-	if err := sys.HandOverByCarrier(ctx, h.store, paid.ID, ref, true); err != nil {
-		t.Fatal(err)
-	}
-	got, err := h.svc.Get(h.staff(t), paid.ID)
-	if err != nil || got.Status.Phase != "handed_over" || got.CarrierPostedAt != nil {
-		t.Fatalf("handed over: status %+v posted %v err %v", got.Status, got.CarrierPostedAt, err)
-	}
-	if ev := h.newEvents(before); !slices.Contains(ev, "order.advanced") {
-		t.Errorf("events = %v, want order.advanced", ev)
-	}
-	page, err := h.svc.History(h.staff(t), paid.ID, shared.PageRequest{})
-	if err != nil || page.Items[0].Kind != order.HistoryStatus || page.Items[0].By != nil || page.Items[0].TrackingCode != "AA123456789BR" {
-		t.Errorf("history = %+v %v, want the system's move with the code", page.Items, err)
-	}
-	// A redelivery changes nothing.
-	again := len(h.events.Names())
-	if err := sys.HandOverByCarrier(ctx, h.store, paid.ID, ref, true); err != nil || len(h.newEvents(again)) != 0 {
-		t.Errorf("redelivery: %v, events %v", err, h.newEvents(again))
-	}
-
-	// The balance is still due: it is only noted, and Hoje shows it once.
-	due := h.readyForDelivery(t, sedex)
-	if err := sys.HandOverByCarrier(ctx, h.store, due.ID, ref, true); err != nil {
-		t.Fatal(err)
-	}
-	noted, err := h.svc.Get(h.staff(t), due.ID)
-	if err != nil || noted.Status.Key != due.Status.Key || noted.CarrierPostedAt == nil {
-		t.Fatalf("noted: status %+v posted %v err %v", noted.Status, noted.CarrierPostedAt, err)
-	}
-	entries, _ := h.svc.History(h.staff(t), due.ID, shared.PageRequest{})
-	count := func() int {
-		n := 0
-		for _, e := range entries.Items {
-			if e.Kind == order.HistoryCarrierPosted {
-				n++
-			}
-		}
-		return n
-	}
-	if count() != 1 {
-		t.Fatalf("carrier_posted entries = %d", count())
-	}
-	if err := sys.HandOverByCarrier(ctx, h.store, due.ID, ref, true); err != nil {
-		t.Fatal(err)
-	}
-	if entries, _ = h.svc.History(h.staff(t), due.ID, shared.PageRequest{}); count() != 1 {
-		t.Errorf("a second post wrote a second entry (%d)", count())
-	}
-	var need *apporder.NeedView
-	today := h.needs(t)
-	for i := range today.NeedsYou {
-		if today.NeedsYou[i].Kind == apporder.NeedCarrierPosted {
-			need = &today.NeedsYou[i]
-		}
-	}
-	if need == nil || need.Order.ID != due.ID || need.Days != 0 {
-		t.Fatalf("needs = %+v, want carrier_posted for the order", today.NeedsYou)
-	}
-	// Staff move it, and the entry leaves Hoje.
-	pay := h.payBy(h.staff(t), t, noted, order.PaymentBalance, noted.BalanceDue.Cents(), order.MethodPix)
-	delivery := order.HandoverDelivery
-	h.advance(h.staff(t), t, pay, "delivered", &delivery)
-	for _, n := range h.needs(t).NeedsYou {
-		if n.Kind == apporder.NeedCarrierPosted {
-			t.Errorf("a handed-over order is still in Hoje: %+v", n)
-		}
-	}
-}
-
-func TestHandOverByCarrier_UnconfirmedPickupAndForeignCallers(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	sedex := h.meOption(t, "3", shipping.CarrierCorreios, "SEDEX", 2_500, 2)
-	h.offer(t, shipping.ProviderOK, sedex)
-	ref, _ := shipping.NewTrackingRef("correios", "", "AA123456789BR")
-	sys, ctx := h.orderSystem(t), asSystem(t, h.store)
-
-	ready := h.readyForDelivery(t, sedex)
-	ready = h.payBy(h.staff(t), t, ready, order.PaymentBalance, ready.BalanceDue.Cents(), order.MethodPix)
-	// Melhor Envio did not confirm: the order never moves on that word.
-	if err := sys.HandOverByCarrier(ctx, h.store, ready.ID, ref, false); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := h.svc.Get(h.staff(t), ready.ID); got.Status.Key != ready.Status.Key {
-		t.Errorf("an unconfirmed post moved the order to %s", got.Status.Key)
-	}
-	// A pickup has no label: nothing happens, and the event is not poisoned.
-	pickup := h.released(h.staff(t), t, nil)
-	if err := sys.HandOverByCarrier(ctx, h.store, pickup.ID, ref, true); err != nil {
-		t.Errorf("pickup: %v", err)
-	}
-	// Only the store's own system principal.
-	if err := sys.HandOverByCarrier(h.staff(t), h.store, ready.ID, ref, true); err == nil {
-		t.Error("a staff caller handed an order over as the system")
-	}
-	if err := sys.HandOverByCarrier(asSystem(t, shared.TenantID(h.ids.NewID())), h.store, ready.ID, ref, true); err == nil {
-		t.Error("another store's system handed an order over")
-	}
-}
-
-func TestHandOverByCarrier_UnconfirmedOnlyNotesThePost(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	sedex := h.meOption(t, "3", shipping.CarrierCorreios, "SEDEX", 2_500, 2)
-	h.offer(t, shipping.ProviderOK, sedex)
-	ref, _ := shipping.NewTrackingRef("correios", "", "AA123456789BR")
-	sys, ctx := h.orderSystem(t), asSystem(t, h.store)
-
-	// Everything is settled, so a confirmed post would move the order; an
-	// unconfirmed one only notes it, once, and publishes no move.
-	ready := h.readyForDelivery(t, sedex)
-	ready = h.payBy(h.staff(t), t, ready, order.PaymentBalance, ready.BalanceDue.Cents(), order.MethodPix)
-	before := len(h.events.Names())
-	if err := sys.HandOverByCarrier(ctx, h.store, ready.ID, ref, false); err != nil {
-		t.Fatal(err)
-	}
-	got, err := h.svc.Get(h.staff(t), ready.ID)
-	if err != nil || got.Status.Key != ready.Status.Key || got.CarrierPostedAt == nil {
-		t.Fatalf("noted: status %+v posted %v err %v", got.Status, got.CarrierPostedAt, err)
-	}
-	if ev := h.newEvents(before); slices.Contains(ev, "order.advanced") {
-		t.Errorf("an unconfirmed post published a move: %v", ev)
-	}
-	carrierPosted := func() int {
-		page, _ := h.svc.History(h.staff(t), ready.ID, shared.PageRequest{})
-		n := 0
-		for _, e := range page.Items {
-			if e.Kind == order.HistoryCarrierPosted {
-				n++
-			}
-		}
-		return n
-	}
-	if n := carrierPosted(); n != 1 {
-		t.Fatalf("carrier_posted entries = %d, want 1", n)
-	}
-	// A redelivery writes nothing.
-	again := len(h.events.Names())
-	if err := sys.HandOverByCarrier(ctx, h.store, ready.ID, ref, false); err != nil || len(h.newEvents(again)) != 0 || carrierPosted() != 1 {
-		t.Errorf("redelivery: %v, events %v, entries %d", err, h.newEvents(again), carrierPosted())
-	}
-	// The confirmed post that follows still moves the order.
-	if err := sys.HandOverByCarrier(ctx, h.store, ready.ID, ref, true); err != nil {
-		t.Fatal(err)
-	}
-	if moved, _ := h.svc.Get(h.staff(t), ready.ID); moved.Status.Phase != "handed_over" {
-		t.Errorf("a confirmed post after the note left the order in %+v", moved.Status)
-	}
-	// A pickup has no label: nothing is noted and the event is not poisoned.
-	pickup := h.released(h.staff(t), t, nil)
-	if err := sys.HandOverByCarrier(ctx, h.store, pickup.ID, ref, false); err != nil {
-		t.Errorf("pickup: %v", err)
-	}
-	// The system's scope is still required.
-	if err := sys.HandOverByCarrier(h.staff(t), h.store, ready.ID, ref, false); err == nil {
-		t.Error("a staff caller noted a post as the system")
 	}
 }
 

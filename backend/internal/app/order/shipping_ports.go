@@ -37,6 +37,10 @@ type Shipping interface {
 	// ClientShipments reads the client view of the order's shipments, in a
 	// store page or client scope. It has no field for a label cost.
 	ClientShipments(ctx context.Context, order shared.OrderID) ([]ClientShipmentRecord, error)
+	// Tracking reads what the order's shipments say of its trip (ADR 0041):
+	// the order's CarrierFacts, an undelivered label, a code typed with no
+	// label (order:read).
+	Tracking(ctx context.Context, order shared.OrderID) (shipping.OrderTracking, error)
 }
 
 // ShippingRequest is a quote: the cart, the destination CEP (8 digits) and

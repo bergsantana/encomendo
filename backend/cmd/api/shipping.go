@@ -31,8 +31,9 @@ type shippingSide struct {
 
 // buildShipping wires the shipping context. It is built before the order
 // service, which asks it through inproc.OrderShipping: app/order depends on
-// app/shipping, never the reverse (a label posted reaches the order as the
-// outbox event shipping.shipment_posted, handled by cmd/worker).
+// app/shipping, never the reverse (a label posted or delivered reaches the
+// order as the outbox event shipping.shipment_posted or
+// shipping.shipment_delivered, handled by cmd/worker; ADR 0041).
 //
 // With MELHOR_ENVIO_ENABLED off there is no provider and no token key: the
 // Tabela de frete and typed tracking codes work, every call that needs Melhor

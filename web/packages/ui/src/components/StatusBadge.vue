@@ -2,7 +2,9 @@
 /**
  * StatusBadge shows an order or item status as icon + word, the only way
  * status is ever shown. The word comes from the store's status workflow; the
- * color and icon come from the phase.
+ * color and icon come from the phase. Phase `shipped` (Enviado, ADR 0041)
+ * takes the color of `ready` but its own truck icon, so the two never look
+ * alike.
  */
 import {
   IconBan,
@@ -10,6 +12,7 @@ import {
   IconClipboardList,
   IconPackageExport,
   IconTool,
+  IconTruck,
   IconTruckDelivery,
 } from '@tabler/icons-vue'
 import { computed } from 'vue'
@@ -31,8 +34,11 @@ const icons: Record<StatusTone, unknown> = {
   neutral: IconBan,
 }
 
+/** phaseIcons are the phases whose icon differs from their tone's. */
+const phaseIcons: Partial<Record<Phase, unknown>> = { shipped: IconTruck }
+
 const tone = computed(() => toneForPhase(props.phase))
-const icon = computed(() => icons[tone.value])
+const icon = computed(() => phaseIcons[props.phase] ?? icons[tone.value])
 </script>
 
 <template>

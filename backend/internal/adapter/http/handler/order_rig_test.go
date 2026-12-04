@@ -337,6 +337,7 @@ func (u *orderCases) History(_ context.Context, id shared.OrderID, p shared.Page
 	u.record([]any{id, p})
 	amount := ctMoney(63500)
 	by := &apporder.ActorView{ID: orUser, Name: "Maria"}
+	shipped := apporder.StatusView{Key: "enviado", Label: "Enviado", ClientLabel: "Enviado", Phase: workflow.PhaseShipped}
 	rows := []apporder.HistoryView{
 		{Kind: order.HistoryPayment, At: ctWhen, By: by, Payment: orPayment, PaymentKind: order.PaymentDeposit, PaymentMethod: order.MethodPix, Amount: &amount},
 		{Kind: order.HistoryDate, At: ctWhen, By: by, OldDate: orDate(25), NewDate: orDate(28), Reason: "Atraso do fornecedor"},
@@ -345,6 +346,12 @@ func (u *orderCases) History(_ context.Context, id shared.OrderID, p shared.Page
 		{Kind: order.HistoryChanged, At: ctWhen, CustomerApproved: true},
 		{Kind: order.HistoryTrackingCode, At: ctWhen, By: by, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
 		{Kind: order.HistoryCarrierPosted, At: ctWhen, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
+		// ADR 0041: the system's move on a delivery, the delivery it could
+		// not hand over, and a hand-over by hand.
+		{Kind: order.HistoryStatus, At: ctWhen, From: &shipped, To: &orStatuses()[4], Handover: order.HandoverDelivery,
+			Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR", CarrierEvent: order.CarrierEventDelivered},
+		{Kind: order.HistoryCarrierDelivered, At: ctWhen, To: &shipped, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
+		{Kind: order.HistoryStatus, At: ctWhen, By: by, From: &shipped, To: &orStatuses()[4], Handover: order.HandoverDelivery, WithoutTracking: true},
 	}
 	return shared.Page[apporder.HistoryView]{Items: rows}, u.err
 }
@@ -358,6 +365,9 @@ func (u *orderCases) Today(context.Context) (apporder.TodayView, error) {
 		NeedsYou: []apporder.NeedView{
 			{Kind: apporder.NeedLate, Order: orSummary(), Item: "Banco de couro", Days: 2},
 			{Kind: apporder.NeedRefundDue, Order: orSummary(), Amount: &refund},
+			{Kind: apporder.NeedCarrierUndelivered, Order: orSummary()},
+			{Kind: apporder.NeedCarrierDelivered, Order: orSummary(), Days: 1},
+			{Kind: apporder.NeedShippedLong, Order: orSummary(), Days: 9},
 		},
 		Upcoming: []apporder.SummaryView{orSummary()},
 	}, u.err

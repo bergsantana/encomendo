@@ -27,16 +27,17 @@ type orderReleaser interface {
 	ReleaseWithoutDeposit(ctx context.Context, tenant shared.TenantID, id shared.OrderID) error
 }
 
-// carrierHandover hands an order over when Melhor Envio posted its label
-// (apporder's System.HandOverByCarrier, ADR 0038).
-type carrierHandover interface {
-	HandOverByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef, confirmed bool) error
+// carrierMoves ship an order when Melhor Envio posted its labels and hand it
+// over when it delivered them (apporder's System, ADR 0041).
+type carrierMoves interface {
+	ShipByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef, confirmed bool) error
+	DeliverByCarrier(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef) error
 }
 
 // orderWrites is what the relay's order handlers ask of apporder.System.
 type orderWrites interface {
 	orderReleaser
-	carrierHandover
+	carrierMoves
 }
 
 // chargeFollowUps are the charge context's answers to the outbox
@@ -50,15 +51,16 @@ type chargeFollowUps interface {
 // handlers are the outbox's consumers, by event name (ADR 0034). An event
 // with no entry here is marked published unread. The release of an order
 // with no sinal due runs whatever ASAAS_ENABLED says, since the optional
-// sinal needs no Asaas (ADR 0039 section 12), and so does the hand-over by
-// a carrier whatever MELHOR_ENVIO_ENABLED says: a label bought before the
-// switch went off still posts (ADR 0038). The charge follow-ups run only
-// when charges is not nil, that is with Asaas on.
+// sinal needs no Asaas (ADR 0039 section 12), and so do the carrier's moves
+// whatever MELHOR_ENVIO_ENABLED says: a label bought before the switch went
+// off still posts and is still delivered (ADR 0038, ADR 0041). The charge
+// follow-ups run only when charges is not nil, that is with Asaas on.
 func handlers(notices storeOrderNotifier, orders orderWrites, charges chargeFollowUps) map[string]relay.Handler {
 	h := map[string]relay.Handler{
 		"order.created":                orderCreated(notices),
 		"order.placed_without_deposit": orderEvent("order.placed_without_deposit", orders.ReleaseWithoutDeposit),
 		"shipping.shipment_posted":     shipmentPosted(orders),
+		"shipping.shipment_delivered":  shipmentDelivered(orders),
 	}
 	if charges == nil {
 		return h
@@ -132,12 +134,12 @@ func orderEvent(name string, do func(ctx context.Context, tenant shared.TenantID
 	}
 }
 
-// shipmentPosted hands the order over, or notes the post, when Melhor Envio
-// posted a label of the store. The store is the relay's scope, never a field
-// of the payload; the carrier and code come from the shipment itself, which
-// the shipping context validated when it stored them, so a code the carrier
-// has not given yet (empty) is still a post.
-func shipmentPosted(orders carrierHandover) relay.Handler {
+// shipmentPosted ships the order, or notes the post, when Melhor Envio
+// posted the labels of an order of the store. The store is the relay's
+// scope, never a field of the payload; the carrier and code come from the
+// shipment itself, which the shipping context validated when it stored them,
+// so a code the carrier has not given yet (empty) is still a post.
+func shipmentPosted(orders carrierMoves) relay.Handler {
 	return func(ctx context.Context, payload json.RawMessage) error {
 		tenant, err := scopeStore(ctx)
 		if err != nil {
@@ -150,12 +152,37 @@ func shipmentPosted(orders carrierHandover) relay.Handler {
 		if e.Order.IsZero() {
 			return errors.New("shipping.shipment_posted names no order")
 		}
-		var ref shipping.TrackingRef
-		if e.Carrier != "" {
-			ref = shipping.RestoreTrackingRef(e.Carrier, e.CarrierName, e.Code)
-		}
-		return orders.HandOverByCarrier(ctx, tenant, e.Order, ref, e.Confirmed)
+		return orders.ShipByCarrier(ctx, tenant, e.Order, trackingRef(e.Carrier, e.CarrierName, e.Code), e.Confirmed)
 	}
+}
+
+// shipmentDelivered hands the order over, or notes the delivery, when Melhor
+// Envio confirmed every label of an order of the store delivered (ADR 0041).
+// The store is the relay's scope, as for a post.
+func shipmentDelivered(orders carrierMoves) relay.Handler {
+	return func(ctx context.Context, payload json.RawMessage) error {
+		tenant, err := scopeStore(ctx)
+		if err != nil {
+			return err
+		}
+		var e appshipping.ShipmentDelivered
+		if err := json.Unmarshal(payload, &e); err != nil {
+			return fmt.Errorf("decode shipping.shipment_delivered: %w", err)
+		}
+		if e.Order.IsZero() {
+			return errors.New("shipping.shipment_delivered names no order")
+		}
+		return orders.DeliverByCarrier(ctx, tenant, e.Order, trackingRef(e.Carrier, e.CarrierName, e.Code))
+	}
+}
+
+// trackingRef is the carrier and code an event carries, the zero ref for
+// none.
+func trackingRef(carrier shipping.Carrier, name, code string) shipping.TrackingRef {
+	if carrier == "" {
+		return shipping.TrackingRef{}
+	}
+	return shipping.RestoreTrackingRef(carrier, name, code)
 }
 
 // paymentSeen reads back the payment the store page's check saw paid, the

@@ -31,7 +31,7 @@ const (
 		delivery_date, handover, currency, subtotal_cents, freight_cents, discount_cents, deposit_percent,
 		deposit_confirmed_cents, linked, created_at, store_name, store_slug, store_logo_key, store_pickup_address,
 		store_pix_kind, store_pix_value, store_pix_receiver, store_whatsapp_phone, store_pays_online,
-		shipping_carrier_name, shipping_service_name, shipping_days`
+		shipping_carrier_name, shipping_service_name, shipping_days, ships_by_carrier`
 	clientItemColumns    = `order_id, line_id, line_position, kit_name, position, name, quantity, options, client_state`
 	clientPaymentColumns = `order_id, kind, currency, amount_cents`
 )
@@ -72,6 +72,9 @@ type clientOrderRow struct {
 	ShippingCarrierName *string `gorm:"column:shipping_carrier_name"`
 	ShippingServiceName *string `gorm:"column:shipping_service_name"`
 	ShippingDays        *int    `gorm:"column:shipping_days"`
+	// ShipsByCarrier: the frete is a Melhor Envio option, so the order
+	// passes through "Enviado" (0033, ADR 0041).
+	ShipsByCarrier bool `gorm:"column:ships_by_carrier"`
 }
 
 // clientItemRow is one row of client_order_items.
@@ -241,6 +244,7 @@ func (h clientOrderRow) record(items []clientItemRow, payments []clientPaymentRo
 		Handover: order.Handover(h.Handover), DepositPercent: h.DepositPercent,
 		DepositConfirmedCents: h.DepositConfirmedCents, Linked: h.Linked, CreatedAt: h.CreatedAt.UTC(),
 		ShippingCarrierName: deref(h.ShippingCarrierName), ShippingServiceName: deref(h.ShippingServiceName), ShippingDays: h.ShippingDays,
+		ShipsByCarrier: h.ShipsByCarrier,
 		Store: apporder.ClientStore{
 			Name: h.StoreName, Slug: h.StoreSlug, LogoKey: deref(h.StoreLogoKey), PickupAddress: deref(h.StorePickupAddress),
 			WhatsApp: deref(h.StoreWhatsApp), PaysOnline: h.StorePaysOnline,

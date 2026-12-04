@@ -19,3 +19,7 @@ Encomendo serves many niches. A motorcycle shop, a bakery and a furniture worksh
 
 - Every preset needs tests for its allowed and forbidden moves.
 - Letting stores rename statuses or build their own lists is an open question (`docs/architecture.md` section 12). The data model already allows it.
+
+## Amended by ADR 0041 (2026-12-04)
+
+A new optional phase, `shipped` ("Enviado"), sits between `ready` and `handed_over`. It applies only to a carrier order (a delivery whose frete is a Melhor Envio option); every other order skips it. Each of the four presets gets a new version with an "Enviado" status before its handed-over status. Stores move to the new version, and orders keep the version they were made with.

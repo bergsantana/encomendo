@@ -270,7 +270,7 @@ func TestShipment_ApplyEvent(t *testing.T) {
 			t.Errorf("a repeat = %+v, %v, %d events", again, err, len(s.Events()))
 		}
 		got, err = s.ApplyEvent(event(t, EventDelivered, 4))
-		if err != nil || got != (Applied{Recorded: true}) || s.State() != StateDelivered || !s.DeliveredAt().Equal(testNow.Add(96*time.Hour)) || !s.Final() {
+		if err != nil || got != (Applied{Recorded: true, BecameDelivered: true}) || s.State() != StateDelivered || !s.DeliveredAt().Equal(testNow.Add(96*time.Hour)) || !s.Final() {
 			t.Errorf("delivered = %+v, %v, state %s", got, err, s.State())
 		}
 	})
@@ -286,11 +286,11 @@ func TestShipment_ApplyEvent(t *testing.T) {
 	t.Run("out of order events keep the state forward", func(t *testing.T) {
 		t.Parallel()
 		s := atState(t, StateGenerated)
-		if got, _ := s.ApplyEvent(event(t, EventDelivered, 4)); !got.BecamePosted || s.State() != StateDelivered {
+		if got, _ := s.ApplyEvent(event(t, EventDelivered, 4)); !got.BecamePosted || !got.BecameDelivered || s.State() != StateDelivered {
 			t.Fatalf("a delivery before the posted event = %+v, state %s", got, s.State())
 		}
 		got, _ := s.ApplyEvent(event(t, EventPosted, 1))
-		if got.BecamePosted || !got.Recorded || s.State() != StateDelivered {
+		if got.BecamePosted || got.BecameDelivered || !got.Recorded || s.State() != StateDelivered {
 			t.Errorf("a late posted event = %+v, state %s", got, s.State())
 		}
 		if got, _ := s.ApplyEvent(event(t, EventOutForDelivery, 3)); got.BecamePosted || s.State() != StateDelivered {
@@ -307,8 +307,11 @@ func TestShipment_ApplyEvent(t *testing.T) {
 		if !s.Final() {
 			t.Error("undelivered is not final")
 		}
-		if _, err := s.ApplyEvent(event(t, EventDelivered, 6)); err != nil || s.State() != StateDelivered {
-			t.Errorf("delivered after undelivered: state %s, %v", s.State(), err)
+		if got, err := s.ApplyEvent(event(t, EventDelivered, 6)); err != nil || !got.BecameDelivered || s.State() != StateDelivered {
+			t.Errorf("delivered after undelivered: %+v, state %s, %v", got, s.State(), err)
+		}
+		if got, _ := s.ApplyEvent(event(t, EventDelivered, 8)); !got.Recorded || got.BecameDelivered {
+			t.Errorf("a second delivery at another time: %+v, want recorded and not delivered again", got)
 		}
 		if got, _ := s.ApplyEvent(event(t, EventUndelivered, 7)); !got.Recorded || s.State() != StateDelivered {
 			t.Errorf("undelivered after delivered: %+v, state %s", got, s.State())
@@ -620,5 +623,35 @@ func TestRecipientDocumentOf(t *testing.T) {
 	}
 	if p, _ := ParseRecipientDocument("529.982.247-25"); p.Kind() != DocumentCPF {
 		t.Error("a typed CPF has no kind")
+	}
+}
+
+// TestTrackOrder reads an order's trip from its shipments (ADR 0041): a
+// cancelled label counts for nothing, every live label must be delivered,
+// and a typed code alone is "typed".
+func TestTrackOrder(t *testing.T) {
+	t.Parallel()
+
+	typed := func() *Shipment { return newTyped(t) }
+	tests := []struct {
+		name string
+		list []*Shipment
+		want OrderTracking
+	}{
+		{"none", nil, OrderTracking{}},
+		{"a label not posted", []*Shipment{atState(t, StateGenerated)}, OrderTracking{}},
+		{"a label posted", []*Shipment{atState(t, StatePosted)}, OrderTracking{HasCode: true}},
+		{"a label delivered", []*Shipment{atState(t, StateDelivered)}, OrderTracking{HasCode: true, Delivered: true}},
+		{"one of two delivered", []*Shipment{atState(t, StateDelivered), atState(t, StatePosted)}, OrderTracking{HasCode: true}},
+		{"a cancelled label is not waited for", []*Shipment{atState(t, StateDelivered), atState(t, StateCancelled)}, OrderTracking{HasCode: true, Delivered: true}},
+		{"undelivered", []*Shipment{atState(t, StateUndelivered)}, OrderTracking{HasCode: true, Undelivered: true}},
+		{"typed", []*Shipment{typed()}, OrderTracking{HasCode: true, Typed: true}},
+		{"typed and a live label", []*Shipment{typed(), atState(t, StatePosted)}, OrderTracking{HasCode: true}},
+		{"typed and a cancelled label", []*Shipment{typed(), atState(t, StateCancelled)}, OrderTracking{HasCode: true, Typed: true}},
+	}
+	for _, tt := range tests {
+		if got := TrackOrder(tt.list); got != tt.want {
+			t.Errorf("%s: TrackOrder = %+v, want %+v", tt.name, got, tt.want)
+		}
 	}
 }

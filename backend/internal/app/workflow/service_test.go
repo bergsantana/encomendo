@@ -3,6 +3,7 @@ package workflow_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -37,7 +38,9 @@ func newHarness(t *testing.T) *harness {
 		repo: fake.NewRepository(), cache: sharedfake.NewCache(clock), clock: clock, tx: sharedfake.NewTxManager(),
 		tenant: shared.TenantID(ids.NewID()), user: shared.UserID(ids.NewID()),
 	}
-	for _, w := range testkit.Presets(t) {
+	// Every seeded version, as Postgres holds them: 1 and, with "Enviado",
+	// 2 (ADR 0041).
+	for _, w := range testkit.AllPresets(t) {
 		h.repo.Add(w, w.Key() == testkit.PresetEncomendaMontagem)
 	}
 	h.svc = appworkflow.NewService(h.repo, h.tx, h.cache)
@@ -87,11 +90,11 @@ func TestPresets_ListsTheLatestVersionOfEachPresetByKey(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	first := testkit.Preset(t, testkit.PresetProntaEntrega)
-	v2, err := workflow.New(first.ID(), 2, first.Key(), "Pronta entrega 2", first.Statuses())
+	next, err := workflow.New(first.ID(), first.Version()+1, first.Key(), "Pronta entrega nova", first.Statuses())
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.repo.Add(v2, false)
+	h.repo.Add(next, false)
 
 	got, err := h.svc.Presets(h.as(t, shared.RoleViewer))
 	if err != nil {
@@ -107,8 +110,8 @@ func TestPresets_ListsTheLatestVersionOfEachPresetByKey(t *testing.T) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
 	last := got[3]
-	if last.Version != 2 || last.Name != "Pronta entrega 2" || len(last.Statuses) != 5 {
-		t.Errorf("pronta_entrega = v%d %q with %d statuses, want its version 2", last.Version, last.Name, len(last.Statuses))
+	if last.Version != next.Version() || last.Name != "Pronta entrega nova" || len(last.Statuses) != len(first.Statuses()) {
+		t.Errorf("pronta_entrega = v%d %q with %d statuses, want its version %d", last.Version, last.Name, len(last.Statuses), next.Version())
 	}
 	if s := got[0].Statuses[2]; s.Key != "purchasing" || s.Phase != workflow.PhaseSourcing || s.ClientLabel != "Pedido confirmado" {
 		t.Errorf("third status of encomenda_montagem = %+v", s)
@@ -179,28 +182,28 @@ func TestGet_ReturnsADomainWorkflowAndCachesIt(t *testing.T) {
 	h := newHarness(t)
 	want := testkit.Preset(t, testkit.PresetProducaoPropria)
 
-	got, err := h.svc.Get(context.Background(), want.ID(), 1)
+	got, err := h.svc.Get(context.Background(), want.ID(), want.Version())
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := h.svc.Get(context.Background(), want.ID(), 1)
+	again, err := h.svc.Get(context.Background(), want.ID(), want.Version())
 
 	if err != nil || !slices.Equal(got.Statuses(), want.Statuses()) || !slices.Equal(again.Statuses(), want.Statuses()) {
 		t.Errorf("Get = %+v, %+v, %v; want the seeded statuses", got.Statuses(), again.Statuses(), err)
 	}
-	if again.ID() != want.ID() || again.Version() != 1 || again.Key() != want.Key() || again.Name() != want.Name() {
+	if again.ID() != want.ID() || again.Version() != want.Version() || again.Key() != want.Key() || again.Name() != want.Name() {
 		t.Errorf("cached workflow = %s v%d %s %q", again.ID(), again.Version(), again.Key(), again.Name())
 	}
 	if n := h.repo.Calls("ByVersion"); n != 1 {
 		t.Errorf("ByVersion called %d times, want 1", n)
 	}
-	key, err := appshared.GlobalKey("workflow", want.ID().String(), "1")
+	key, err := appshared.GlobalKey("workflow", want.ID().String(), fmt.Sprint(want.Version()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var stored appworkflow.View
 	if hit, err := h.cache.Get(context.Background(), key, &stored); err != nil || !hit {
-		t.Errorf("g:workflow:{id}:1 not cached: %v, %v", hit, err)
+		t.Errorf("g:workflow:{id}:%d not cached: %v, %v", want.Version(), hit, err)
 	}
 }
 

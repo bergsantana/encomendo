@@ -19,6 +19,7 @@ const statuses = [
   { key: 'rascunho', label: 'Rascunho', clientLabel: 'Pedido recebido', phase: 'draft' },
   { key: 'montagem', label: 'Em montagem', clientLabel: 'Montando o seu pedido', phase: 'assembling' },
   { key: 'pronto', label: 'Pronto', clientLabel: 'Pronto para receber', phase: 'ready' },
+  { key: 'enviado', label: 'Enviado', clientLabel: 'Enviado', phase: 'shipped' },
   { key: 'entregue', label: 'Entregue', clientLabel: 'Entregue', phase: 'handed_over' },
 ]
 const workflow = { id: id(1), version: 1, name: 'Encomenda com montagem', statuses }
@@ -33,8 +34,8 @@ const correios = { carrier: 'correios', carrierName: 'Correios', trackingCode: '
 /** Options changes what the mock starts with. */
 export interface Options {
   role?: 'owner' | 'admin' | 'staff'
-  /** statusKey is where the order is: `pronto` (ready, can buy a label) or `entregue`. */
-  statusKey?: 'montagem' | 'pronto' | 'entregue'
+  /** statusKey is where the order is: `pronto` (ready, can buy a label), `enviado` (ADR 0041) or `entregue`. */
+  statusKey?: 'montagem' | 'pronto' | 'enviado' | 'entregue'
   /** carrierFreight makes the order's frete a Melhor Envio option, which "Comprar etiqueta" needs. */
   carrierFreight?: boolean
   connection?: 'none' | 'connected' | 'needs_reconnect'
@@ -46,6 +47,8 @@ export interface Options {
   orderDocument?: false | 'same' | 'differs'
   /** shipments are the packages the order starts with. */
   shipments?: Record<string, unknown>[]
+  /** needs are the carrier entries of Hoje's "Precisa de você" (ADR 0041), on the order the mock serves. */
+  needs?: ('carrier_delivered' | 'carrier_undelivered' | 'shipped_long')[]
   /** supplierTracking is the supplier's code on the pedido de compra, when it has one. */
   supplierTracking?: boolean
 }
@@ -89,6 +92,13 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
   const orderId = id(201)
   const itemId = id(301)
 
+  // What the API leaves in `moves` (ADR 0041): only a carrier order passes through Enviado, and a carrier order is handed over
+  // by hand only by a role that manages orders; the tracking of a typed code never says delivered.
+  const carrier = options.carrierFreight !== false
+  const moves = () =>
+    statuses.filter((status) => status.key !== current?.key && (carrier || status.phase !== 'shipped') && (!carrier || status.phase !== 'handed_over' || role !== 'staff'))
+  const hasCode = () => shipments.some((shipment) => shipment.state !== 'cancelled' && shipment.tracking !== undefined)
+
   const order = () => ({
     id: orderId,
     number: 'P-0231',
@@ -96,7 +106,7 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
     ...(options.orderDocument === undefined || options.orderDocument === false ? {} : { document: cpf, ...(options.orderDocument === 'differs' ? { documentDiffers: true } : {}) }),
     status: current,
     workflow,
-    moves: statuses.filter((status) => status.key !== current?.key),
+    moves: moves(),
     lines: [{ id: id(401), kit: null, price: brl(12000), itemIds: [itemId] }],
     items: [{ id: itemId, lineId: id(401), catalogItemId: farolId, name: 'Farol LED', sourcingMode: 'to_order', quantity: 1, unitPrice: brl(12000), options: [], status: 'received', check: 'ok', expectedDate: '2026-12-05', arrivedOn: '2026-12-04', arrived: true, alerts: [], nextMoves: [] }],
     handover: 'delivery',
@@ -125,6 +135,9 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
     version,
     ...(options.carrierFreight === false ? {} : { shipping: { source: 'melhor_envio', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', price: brl(3500), days: 2, postalCode: '69057000', quotedAt: '2026-12-03T12:00:00Z', stale: false } }),
   })
+
+  /** summary is the order as a row of Hoje and Pedidos. */
+  const summary = () => ({ id: orderId, number: 'P-0231', customer: { id: joao.id, name: joao.name }, status: current, itemsReady: 1, itemsTotal: 1, deliveryDate: '2026-12-12', total: brl(15500), balanceDue: brl(9500), alerts: [] })
 
   const purchase = () => ({
     id: id(5001),
@@ -169,7 +182,7 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
       return route.fulfill({ json: { stockEnabled: false, productionEnabled: false, purchaseBeforeDeposit: false, depositPercent: 50, assemblyDays: 3, safetyMarginDays: 2, whatsappPhone: null, timeZone: 'America/Manaus', currency: 'BRL', statusWorkflow: workflow, version: 1 } })
     }
     if (path === '/store-words') return route.fulfill({ json: { item: 'item', items: 'Itens', assembly: 'Montagem', fits: null, fitsQuestion: null } })
-    if (path === '/today') return route.fulfill({ json: { truncated: false, today: '2026-12-03', counts: { active: 1, awaitingDeposit: 0, withAlert: 0, dueIn7Days: 1 }, needsYou: [], upcoming: [] } })
+    if (path === '/today') return route.fulfill({ json: { truncated: false, today: '2026-12-03', counts: { active: 1, awaitingDeposit: 0, withAlert: 0, dueIn7Days: 1 }, needsYou: (options.needs ?? []).map((kind) => ({ kind, order: summary(), ...(kind === 'carrier_undelivered' ? {} : { days: kind === 'shipped_long' ? 9 : 1 }) })), upcoming: [] } })
     if (path === '/purchasing/today') return route.fulfill({ json: { toSend: 0, needs: [] } })
     if (path === `/orders/${orderId}` && method === 'GET') return route.fulfill({ json: order() })
     if (path === `/orders/${orderId}/history`) return route.fulfill({ json: { items: [] } })
@@ -178,11 +191,14 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
     if (path === `/orders/${orderId}/advance`) {
       const sent = body()
       mock.advances.push(sent)
+      const target = statuses.find((candidate) => candidate.key === sent.to)
+      if (target === undefined) return problem(route, 409, 'invalid_transition', 'Este pedido não pode ir para este status.')
+      if (target.phase === 'shipped' && !carrier) return problem(route, 409, 'shipped_not_applicable', 'Só pedidos com frete por transportadora passam por Enviado.')
+      if (target.phase === 'shipped' && !hasCode()) return problem(route, 409, 'guard_failed', 'O pedido não pode avançar ainda.', { guard: 'tracking_code_missing' })
       version += 1
-      const handed = statuses[3]
-      if (handed !== undefined) Object.assign(current ?? {}, handed)
+      Object.assign(current ?? {}, target)
       if (sent.shipment !== undefined) shipments = [{ id: id(902), kind: 'typed', state: 'posted', carrier: (sent.shipment as { carrier: string }).carrier, carrierName: 'Correios', events: [], createdAt: '2026-12-03T14:00:00Z', tracking: correios }]
-      return route.fulfill({ json: { ...order(), moves: [] } })
+      return route.fulfill({ json: order() })
     }
     if (path === `/orders/${orderId}/shipments` && method === 'GET') return route.fulfill({ json: { shipments, connection: options.connection ?? 'connected', melhorEnvioEnabled: true, ...(role === 'owner' ? ownerShipping() : {}) } })
     if (path === `/orders/${orderId}/shipments` && method === 'POST') {
@@ -191,6 +207,9 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
       version += 1
       const added = { id: id(902), kind: 'typed', state: 'posted', carrier: 'correios', carrierName: 'Correios', events: [], createdAt: '2026-12-03T14:00:00Z', tracking: correios }
       shipments = [...shipments, added]
+      // A typed code on a carrier order in Pronto moves it to Enviado, as the caller (ADR 0041, answer 6).
+      const shipped = statuses.find((candidate) => candidate.phase === 'shipped')
+      if (carrier && current?.phase === 'ready' && shipped !== undefined) Object.assign(current, shipped)
       return route.fulfill({ status: 201, json: { order: order(), shipment: added } })
     }
     if (path === `/orders/${orderId}/shipments/label`) {

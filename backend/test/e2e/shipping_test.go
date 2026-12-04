@@ -326,11 +326,22 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 	// pay twice: the same call is a replay, not a new purchase.
 
 	// The carrier posts: the fake signs and posts its webhook, the worker
-	// confirms it with Melhor Envio and hands the order over.
+	// confirms it with Melhor Envio and moves the order to "Enviado".
+	var labels []string
 	for providerID := range fakeLabels(t) {
 		if !before[providerID] {
+			labels = append(labels, providerID)
 			postFakeEvent(t, providerID, "posted")
 		}
+	}
+	waitFor(t, "the order shipped by the carrier", func() bool {
+		o = s.order(t, id)
+		st, _ := o["status"].(map[string]any)
+		return st["phase"] == "shipped"
+	})
+	// The carrier delivers: the worker confirms it and hands the order over.
+	for _, providerID := range labels {
+		postFakeEvent(t, providerID, "delivered")
 	}
 	waitFor(t, "the order handed over by the carrier", func() bool {
 		o = s.order(t, id)
@@ -338,21 +349,22 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 		return st["phase"] == "handed_over"
 	})
 	hist := must(t, call(t, "GET", "/api/v1/admin/orders/"+id+"/history", nil, s.owner.access), 200, "history")
-	bySystem := false
+	events := map[string]bool{}
 	for _, e := range hist.Body["items"].([]any) {
 		h := e.(map[string]any)
 		if h["kind"] == "status" && h["by"] == nil && h["carrier"] != nil {
-			bySystem = true
+			event, _ := h["carrierEvent"].(string)
+			events[event] = true
 		}
 	}
-	if !bySystem {
-		t.Errorf("history = %v, want a move by the system naming the carrier", hist.Body["items"])
+	if !events["posted"] || !events["delivered"] {
+		t.Errorf("history = %v, want the system's moves on the post and the delivery, naming the carrier", hist.Body["items"])
 	}
 	list2 := must(t, call(t, "GET", "/api/v1/admin/orders/"+id+"/shipments", nil, s.owner.access), 200, "shipments")
 	posted := list2.Body["shipments"].([]any)[0].(map[string]any)
 	tracking, _ := posted["tracking"].(map[string]any)
-	if posted["state"] != "posted" || tracking["trackingCode"] == nil {
-		t.Errorf("shipment after the post = %v, want posted with a code", posted)
+	if posted["state"] != "delivered" || tracking["trackingCode"] == nil {
+		t.Errorf("shipment after the delivery = %v, want delivered with a code", posted)
 	}
 	if a := call(t, "POST", "/api/v1/admin/orders/"+id+"/shipments/"+label["id"].(string)+"/cancel", map[string]any{}, s.owner.access); a.Status != 409 || a.str("code") != "shipment_state" {
 		t.Errorf("cancelling a posted label = %d %v, want 409 shipment_state", a.Status, a.Body)
@@ -362,8 +374,8 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 	track, raw := siteCall(t, "GET", s.slug, "/api/v1/store/track/"+token, nil, "", "", nil)
 	must(t, track, 200, "track")
 	ships, _ := track.Body["order"].(map[string]any)["shipments"].([]any)
-	if len(ships) != 1 || ships[0].(map[string]any)["state"] != "posted" || ships[0].(map[string]any)["tracking"] == nil {
-		t.Errorf("tracking = %s, want one posted package with its code", raw)
+	if len(ships) != 1 || ships[0].(map[string]any)["state"] != "delivered" || ships[0].(map[string]any)["tracking"] == nil {
+		t.Errorf("tracking = %s, want one delivered package with its code", raw)
 	}
 	for _, internal := range []string{"labelCost", "providerOrderId", "protocol", "12345678909", "01310100", "Avenida Paulista", "recipientDocument", "529982247"} {
 		if strings.Contains(string(raw), internal) {

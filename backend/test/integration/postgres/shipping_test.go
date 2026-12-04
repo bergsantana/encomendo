@@ -22,6 +22,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shipping"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 	"github.com/bergsantana/encomendo/backend/test/contract/shippingports"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
@@ -433,14 +434,19 @@ func TestOrders_ShippingChoiceRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
-	res, err := loaded.HandOverByCarrier(ref, testkit.DateOf(at), at)
+	res, err := loaded.ShipByCarrier(ref, testkit.DateOf(at), at)
 	if err != nil || !res.Noted {
-		t.Fatalf("HandOverByCarrier = %+v, %v, want the posting noted", res, err)
+		t.Fatalf("ShipByCarrier = %+v, %v, want the posting noted", res, err)
+	}
+	// And delivers it while its sinal is unpaid (ADR 0041, 0033).
+	delivered := at.Add(48 * time.Hour)
+	if res, err := loaded.DeliverByCarrier(ref, testkit.DateOf(delivered), delivered); err != nil || !res.Noted {
+		t.Fatalf("DeliverByCarrier = %+v, %v, want the delivery noted", res, err)
 	}
 	e.save(loaded)
 	back := e.byID(o.ID())
-	if !back.CarrierPostedAt.Equal(at) || !reflect.DeepEqual(back.Terms.Shipping, want) {
-		t.Errorf("after the posting: posted at %v, choice %+v", back.CarrierPostedAt, back.Terms.Shipping)
+	if !back.CarrierPostedAt.Equal(at) || !back.CarrierDeliveredAt.Equal(delivered) || !reflect.DeepEqual(back.Terms.Shipping, want) {
+		t.Errorf("after the posting: posted at %v, delivered at %v, choice %+v", back.CarrierPostedAt, back.CarrierDeliveredAt, back.Terms.Shipping)
 	}
 	var history []order.HistoryEntry
 	e.must(e.staff(), func(ctx context.Context) error {
@@ -454,14 +460,17 @@ func TestOrders_ShippingChoiceRoundTrips(t *testing.T) {
 		}
 		return err
 	})
-	var posted bool
+	var posted, deliveredNote bool
 	for _, h := range history {
-		if h.Kind == order.HistoryCarrierPosted {
+		switch h.Kind {
+		case order.HistoryCarrierPosted:
 			posted = h.Carrier == shipping.CarrierCorreios && h.TrackingCode == "AA123456789BR" && h.By.IsZero()
+		case order.HistoryCarrierDelivered:
+			deliveredNote = h.Carrier == shipping.CarrierCorreios && h.TrackingCode == "AA123456789BR" && h.By.IsZero()
 		}
 	}
-	if !posted {
-		t.Errorf("history has no carrier_posted entry with the carrier and code: %+v", history)
+	if !posted || !deliveredNote {
+		t.Errorf("history has no carrier_posted and carrier_delivered entries with the carrier and code: %+v", history)
 	}
 
 	// An order with no choice leaves the columns null.
@@ -744,4 +753,91 @@ func (e *orderEnv) reloadSupplierOrder(repo *postgres.Purchasing, id shared.Supp
 		return err
 	})
 	return so
+}
+
+// TestOrders_CarrierMovesRoundTripTheirEvent: the system's move to Enviado
+// on a post, and to Entregue on a delivery, keep their carrier event in the
+// history's detail (ADR 0041, 0033), and an owner's hand-over by hand keeps
+// withoutTracking.
+func TestOrders_CarrierMovesRoundTripTheirEvent(t *testing.T) {
+	e := newOrderEnv(t)
+	var o *order.Order
+	e.must(e.staff(), func(ctx context.Context) error {
+		n, err := e.repo.NextNumber(ctx, e.tenant)
+		if err != nil {
+			return err
+		}
+		spec := testkit.NewOrder().WithItem(testkit.ItemOpts{LeadDays: 5, Cost: ptr(int64(6000))}).WithFreight(0).Spec(t)
+		c := meChoice(t, 2890, spec.Terms.Address.CEP, order.LinesKey(spec.Lines))
+		spec.Terms.Shipping, spec.Terms.Freight, spec.Terms.DepositPercent = &c, c.Option.Price, 0
+		spec.Tenant, spec.Customer, spec.Workflow, spec.Number = e.tenant, e.customer, e.wf, n
+		spec.Tracking, spec.By = shared.SecretHash(pgtest.RandomHash()), e.principal()
+		if o, err = order.New(spec); err != nil {
+			return err
+		}
+		return e.repo.Insert(ctx, o)
+	})
+	// Ready, its item checked, released with no sinal due.
+	rec := e.byID(o.ID())
+	for _, st := range e.wf.Statuses() {
+		if st.Phase == workflow.PhaseReady {
+			rec.StatusKey = st.Key
+		}
+	}
+	ok := order.CheckOK
+	rec.Lines[0].Items[0].Status, rec.Lines[0].Items[0].Check = order.ItemReceived, &ok
+	rec.ReleaseDate = testkit.DateOf(time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC))
+	unpaid, err := order.Restore(rec, e.wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Payments = []order.PaymentRecord{{
+		ID: shared.PaymentID(pgtest.NewID()), Kind: order.PaymentBalance, Amount: unpaid.BalanceDue(), Method: order.MethodPix,
+		By: e.principal().UserID(), At: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+	}}
+	ready, err := order.Restore(rec, e.wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.save(ready)
+
+	ref, err := shipping.NewTrackingRef("correios", "", "AA123456789BR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	shippedOrder := e.load(o.ID())
+	if res, err := shippedOrder.ShipByCarrier(ref, testkit.DateOf(at), at); err != nil || !res.Moved {
+		t.Fatalf("ShipByCarrier = %+v, %v, want a move", res, err)
+	}
+	e.save(shippedOrder)
+	shipped := e.load(o.ID())
+	if shipped.Phase() != workflow.PhaseShipped {
+		t.Fatalf("phase after the post = %s", shipped.Phase())
+	}
+	if res, err := shipped.DeliverByCarrier(ref, testkit.DateOf(at.Add(48*time.Hour)), at.Add(48*time.Hour)); err != nil || !res.Moved {
+		t.Fatalf("DeliverByCarrier = %+v, %v, want a move (no balance is due)", res, err)
+	}
+	e.save(shipped)
+
+	var events []order.CarrierEvent
+	e.must(e.staff(), func(ctx context.Context) error {
+		p, err := shared.NewPageRequest("", 50)
+		if err != nil {
+			return err
+		}
+		page, err := e.repo.History(ctx, e.tenant, o.ID(), p)
+		for _, row := range page.Items {
+			if row.Entry.Kind == order.HistoryStatus && row.Entry.Carrier != "" {
+				events = append(events, row.Entry.CarrierEvent)
+			}
+		}
+		return err
+	})
+	if !slices.Equal(events, []order.CarrierEvent{order.CarrierEventDelivered, order.CarrierEventPosted}) {
+		t.Errorf("carrier events, newest first = %v, want delivered then posted", events)
+	}
+	if e.byID(o.ID()).HandedOverAs != order.HandoverDelivery {
+		t.Error("the order was not handed over as a delivery")
+	}
 }

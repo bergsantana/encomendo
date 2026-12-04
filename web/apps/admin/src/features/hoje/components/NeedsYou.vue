@@ -73,6 +73,14 @@ function sentence(need: GroupedNeed): string {
     case 'carrier_posted':
       // ADR 0038: "Pedido P-0231 postado, mas ainda em {status}"; the row already names the order.
       return `Postado, mas ainda em ${need.order.status.label}.`
+    case 'carrier_delivered':
+      // ADR 0041: the tracking said delivered but the order could not be handed over (usually the balance).
+      return `Entregue pela transportadora, mas ainda em ${need.order.status.label}.`
+    case 'carrier_undelivered':
+      return 'Não entregue pela transportadora.'
+    case 'shipped_long':
+      // The days are the server's: a typed code in Enviado for longer than the carrier's days plus 5 (ADR 0041). The status word is the store's own (rule 9).
+      return `${need.order.status.label} há ${formatDays(need.days ?? 0)}: confira a entrega.`
   }
 }
 

@@ -112,10 +112,37 @@ func TestValidate_CancelledPhase(t *testing.T) {
 func TestValidate_UnknownPhase(t *testing.T) {
 	t.Parallel()
 	s := valid()
-	s[2].Phase = "shipped"
+	s[2].Phase = "shipping"
 	wantRule(t, Validate(s), errUnknownPhase)
 	s[2].Phase = ""
 	wantRule(t, Validate(s), errUnknownPhase)
+}
+
+// TestValidate_ShippedIsOptional: "Enviado" (ADR 0041) may sit between
+// ready and handed_over, twice if a store wants, or be left out; it never
+// comes before ready nor after handed_over.
+func TestValidate_ShippedIsOptional(t *testing.T) {
+	t.Parallel()
+	if err := Validate(valid()); err != nil {
+		t.Fatalf("a list without shipped: %v", err)
+	}
+	with := func(at int, keys ...string) []Status {
+		s := valid()
+		var added []Status
+		for _, k := range keys {
+			added = append(added, st(k, "Enviado", "Enviado", PhaseShipped))
+		}
+		return append(s[:at:at], append(added, s[at:]...)...)
+	}
+	last := len(valid()) - 1
+	if err := Validate(with(last, "shipped")); err != nil {
+		t.Errorf("shipped before handed_over: %v", err)
+	}
+	if err := Validate(with(last, "shipped", "in_transit")); err != nil {
+		t.Errorf("two shipped statuses: %v", err)
+	}
+	wantRule(t, Validate(with(last-1, "shipped")), errPhaseGoesBack)
+	wantRule(t, Validate(append(valid(), st("shipped", "Enviado", "Enviado", PhaseShipped))), errLastNotHandedOver)
 }
 
 func TestValidate_PhaseGoesBack(t *testing.T) {

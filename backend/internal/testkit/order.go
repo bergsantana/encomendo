@@ -75,9 +75,11 @@ type OrderBuilder struct {
 	lines   []order.LineSpec
 	termsFn func(*order.Terms)
 	store   bool
-	// freight is a typed frete (WithFreight); quoted a quoted one (WithShipping).
+	// freight is a typed frete (WithFreight); quoted a quoted one
+	// (WithShipping), from Melhor Envio when carrier (WithCarrier).
 	freight *int64
 	quoted  *int64
+	carrier bool
 }
 
 // SaoPauloCEP is a CEP of the state SaoPauloUF, the default delivery address.
@@ -108,6 +110,30 @@ func (b *OrderBuilder) WithFreight(cents int64) *OrderBuilder {
 func (b *OrderBuilder) WithShipping(priceCents int64) *OrderBuilder {
 	b.quoted = &priceCents
 	return b
+}
+
+// WithCarrier makes the order a carrier order (ADR 0041): a delivery to the
+// default address whose frete is a quoted Melhor Envio option (Correios
+// SEDEX, 3 days) of priceCents, snapshotted for the order's final lines.
+func (b *OrderBuilder) WithCarrier(priceCents int64) *OrderBuilder {
+	b.quoted, b.carrier = &priceCents, true
+	return b
+}
+
+// CarrierChoice returns the choice of a Melhor Envio option (Correios SEDEX,
+// 3 days) priced priceCents, quoted for cep at 2026-12-01 for the lines
+// whose key is linesKey.
+func CarrierChoice(t testing.TB, priceCents int64, cep, linesKey string) shipping.Choice {
+	t.Helper()
+	opt := shipping.Option{
+		ID: shipping.MelhorEnvioOptionID("2"), Source: shipping.SourceMelhorEnvio, Service: "2",
+		Carrier: shipping.CarrierCorreios, CarrierName: "Correios", ServiceName: "SEDEX", Price: BRL(t, priceCents), Days: 3,
+	}
+	c, err := shipping.NewChoice(opt, cep, time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), linesKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 // ShippingChoice returns the choice of a table option priced priceCents,
@@ -159,9 +185,15 @@ func NewOrder() *OrderBuilder {
 	}
 }
 
-// WithPreset uses the launch preset with key.
+// WithPreset uses the launch preset with key, at its latest version.
 func (b *OrderBuilder) WithPreset(key string) *OrderBuilder {
 	b.wf = func(t testing.TB) workflow.Workflow { return Preset(t, key) }
+	return b
+}
+
+// WithWorkflow uses wf, such as a preset at version 1 (LegacyPreset).
+func (b *OrderBuilder) WithWorkflow(wf workflow.Workflow) *OrderBuilder {
+	b.wf = func(testing.TB) workflow.Workflow { return wf }
 	return b
 }
 
@@ -250,7 +282,11 @@ func (b *OrderBuilder) applyFreight(t testing.TB, s *order.NewSpec) {
 		s.Terms.Freight = BRL(t, *b.freight)
 	}
 	if b.quoted != nil {
-		c := ShippingChoice(t, *b.quoted, s.Terms.Address.CEP, order.LinesKey(s.Lines))
+		choice := ShippingChoice
+		if b.carrier {
+			choice = CarrierChoice
+		}
+		c := choice(t, *b.quoted, s.Terms.Address.CEP, order.LinesKey(s.Lines))
 		s.Terms.Shipping, s.Terms.Freight = &c, c.Option.Price
 	}
 }

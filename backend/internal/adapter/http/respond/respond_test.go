@@ -33,6 +33,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/purchasing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -138,6 +139,9 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"storage down", fmt.Errorf("storage: %w", shared.ErrUnavailable), 503, CodeNotReady},
 		{"invalid transition", fmt.Errorf("advance: %w", order.ErrInvalidTransition), 409, CodeInvalidTransition},
 		{"guard failed", fmt.Errorf("advance: %w", &order.GuardError{Guard: order.GuardBalanceUnpaid}), 409, CodeGuardFailed},
+		{"no tracking code", fmt.Errorf("advance: %w", &order.GuardError{Guard: order.GuardTrackingCodeMissing}), 409, CodeGuardFailed},
+		{"not delivered", &order.GuardError{Guard: order.GuardNotDelivered}, 409, CodeGuardFailed},
+		{"shipped not applicable", fmt.Errorf("advance: %w", &order.ShippedNotApplicableError{}), 409, CodeShippedNotApplicable},
 		{"not editable", order.ErrNotEditable, 409, CodeOrderNotEditable},
 		{"closed", order.ErrOrderClosed, 409, CodeOrderClosed},
 		{"approval required", order.ErrApprovalRequired, 400, CodeApprovalRequired},
@@ -542,5 +546,20 @@ func TestError_StageInUseNamesTheStageAndKeepsTheFieldMessage(t *testing.T) {
 	}
 	if len(p.Errors) != 1 || p.Errors[0].Field != "stages" || !strings.Contains(p.Errors[0].Message, "Corte") {
 		t.Errorf("errors = %+v, want the owner's message on stages", p.Errors)
+	}
+}
+
+// ADR 0041's refusals: the shipped status is named by its own label, and
+// each carrier guard has its pt-BR title.
+func TestProblem_ShippedRefusalsNameTheirWords(t *testing.T) {
+	t.Parallel()
+	p := problemFor(&order.ShippedNotApplicableError{Status: workflow.Status{Key: "despachado", Label: "Despachado"}})
+	if p.Code != CodeShippedNotApplicable || p.Title != "Só pedidos com frete por transportadora passam por Despachado." {
+		t.Errorf("problem = %+v", p)
+	}
+	for _, g := range []order.Guard{order.GuardTrackingCodeMissing, order.GuardNotDelivered} {
+		if p := problemFor(&order.GuardError{Guard: g}); p.Guard != string(g) || p.Title == "" {
+			t.Errorf("%s: problem = %+v, want the guard and a title", g, p)
+		}
 	}
 }

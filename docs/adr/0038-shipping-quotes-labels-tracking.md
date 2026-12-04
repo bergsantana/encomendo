@@ -200,3 +200,7 @@ Clients see the carrier, the service, the frete charged, the carrier days, their
 ## Amended by ADR 0042 (2026-12-04)
 
 Answer 11 changes: the client gives a CPF or CNPJ at Finalizar, in Novo pedido and in Clientes, and the order keeps its own sealed copy. A label sends that copy as the recipient's document, with every label and in the declaração de conteúdo. "Comprar etiqueta" asks for a CPF only for an order made before ADR 0042, when the carrier needs it.
+
+## Amended by ADR 0041 (2026-12-04)
+
+Answer 13 changes: a posted label moves a carrier order to the new phase `shipped` ("Enviado"), not to `handed_over`. The order is handed over when Melhor Envio confirms the delivery (`shipping.shipment_delivered`), or by hand by an owner or admin. A typed code moves a carrier order in Pronto to Enviado.

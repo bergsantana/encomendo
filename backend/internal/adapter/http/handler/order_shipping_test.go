@@ -176,11 +176,28 @@ func TestOrderShipping_HistoryCarriesTheCarrier(t *testing.T) {
 		e := it.(map[string]any)
 		kinds[e["kind"].(string)] = e
 	}
-	for _, kind := range []string{"tracking_code", "carrier_posted"} {
+	for _, kind := range []string{"tracking_code", "carrier_posted", "carrier_delivered"} {
 		e := kinds[kind]
 		if e == nil || e["carrier"] != "correios" || e["trackingCode"] != "AA123456789BR" {
 			t.Errorf("%s entry = %v", kind, e)
 		}
+	}
+	// ADR 0041: the system's delivery names its event, and a hand-over by
+	// hand says no tracking confirmed it; other entries carry neither.
+	var system, byHand int
+	for _, it := range items {
+		e := it.(map[string]any)
+		switch {
+		case e["carrierEvent"] == "delivered" && e["by"] == nil && e["withoutTracking"] == nil:
+			system++
+		case e["withoutTracking"] == true && e["by"] != nil && e["carrierEvent"] == nil:
+			byHand++
+		case e["carrierEvent"] != nil || e["withoutTracking"] != nil:
+			t.Errorf("entry %v carries a carrier event or withoutTracking", e)
+		}
+	}
+	if system != 1 || byHand != 1 {
+		t.Errorf("history = %v, want one system delivery and one hand-over by hand", items)
 	}
 }
 

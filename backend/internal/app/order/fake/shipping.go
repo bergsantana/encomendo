@@ -61,9 +61,9 @@ type Shipping struct {
 	QuoteErr error
 	// LabelErr, when set, is returned by BuyLabel.
 	LabelErr error
-	// TypedErr, when set, is returned by RecordTyped, and ClientErr by
-	// ClientShipments.
-	TypedErr, ClientErr error
+	// TypedErr, when set, is returned by RecordTyped, ClientErr by
+	// ClientShipments and TrackingErr by Tracking.
+	TypedErr, ClientErr, TrackingErr error
 
 	quotes    []apporder.ShippingRequest
 	typed     []Typed
@@ -253,4 +253,39 @@ func (f *Shipping) ClientShipments(ctx context.Context, id shared.OrderID) ([]ap
 		return nil, f.ClientErr
 	}
 	return slices.Clone(f.clients[id]), nil
+}
+
+// SetShipmentState moves a stored shipment to state, as the carrier's events
+// would: posted gives a label a code, delivered every one before.
+func (f *Shipping) SetShipmentState(id shared.ShipmentID, state shipping.ShipmentState) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rec := f.shipments[id]
+	rec.State = state
+	f.shipments[id] = rec
+}
+
+// Tracking implements apporder.Shipping: shipping.TrackOrder over the
+// order's stored shipments, as the real context reads them (order:read).
+func (f *Shipping) Tracking(ctx context.Context, id shared.OrderID) (shipping.OrderTracking, error) {
+	if _, err := authz.Require(ctx, identity.PermOrderRead); err != nil {
+		return shipping.OrderTracking{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.TrackingErr != nil {
+		return shipping.OrderTracking{}, f.TrackingErr
+	}
+	var list []*shipping.Shipment
+	for _, rec := range f.shipments {
+		if rec.Order != id {
+			continue
+		}
+		s, err := shipping.RestoreShipment(rec)
+		if err != nil {
+			return shipping.OrderTracking{}, fmt.Errorf("fake shipping: restore shipment %s: %w", rec.ID, err)
+		}
+		list = append(list, s)
+	}
+	return shipping.TrackOrder(list), nil
 }

@@ -147,10 +147,12 @@ func TestExplain_SupplierOrderCarrier(t *testing.T) {
 
 func TestExplain_OrderQuotedFreightAndPackage(t *testing.T) {
 	t.Parallel()
-	before := data(t, "number", 231, "currency", "BRL", "shipping_service_name", nil, "shipping_price_cents", nil, "carrier_posted_at", nil)
-	after := data(t, "number", 231, "currency", "BRL", "shipping_service_name", "PAC", "shipping_price_cents", 2_490, "carrier_posted_at", "2026-12-05T10:00:00Z")
+	before := data(t, "number", 231, "currency", "BRL", "shipping_service_name", nil, "shipping_price_cents", nil, "carrier_posted_at", nil,
+		"carrier_delivered_at", nil)
+	after := data(t, "number", 231, "currency", "BRL", "shipping_service_name", "PAC", "shipping_price_cents", 2_490, "carrier_posted_at", "2026-12-05T10:00:00Z",
+		"carrier_delivered_at", "2026-12-08T10:00:00Z")
 	got := Explain([]Row{row(1, 10, "orders", RowUpdate, before, after)}, admin)
-	if len(got) != 1 || len(got[0].Changes) != 3 {
+	if len(got) != 1 || len(got[0].Changes) != 4 {
 		t.Fatalf("entries = %+v", got)
 	}
 	pkgBefore := data(t, "name", "Banco", "package_weight_g", nil)

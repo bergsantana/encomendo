@@ -98,6 +98,19 @@ describe('Minhas encomendas', () => {
     expect(wrapper.text()).not.toContain('Filtrar por loja')
   })
 
+  it.each(['Enviado', 'A caminho de você'])('shows an order in transit on its card as "%s"', async (step) => {
+    serveStore(server)
+    serveSession(server)
+    serveOrders({ '': { items: [orderSummary({ step, deliveryDate: undefined, balanceDue: money(0) })] } })
+    const { wrapper } = await openStore('/minhas-encomendas')
+    await settle()
+
+    const card = say(wrapper.get('a.card'))
+    expect(card).toContain(step)
+    expect(card).toContain('P-0231')
+    expect(card).not.toContain('Falta')
+  })
+
   it('says what to do when there is no order yet', async () => {
     serveStore(server)
     serveSession(server)

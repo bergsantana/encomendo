@@ -1205,6 +1205,32 @@ These texts replace what the screens above said of a CPF: "The store page never 
 - **Comprar etiqueta:** the label takes the order's document; "CPF de quem recebe" appears only on an order made before this change, when the carrier needs it.
 - **Atividade:** "CPF/CNPJ alterado", always masked.
 
+## Enviado: delivered only when the tracking says so (ADR 0041)
+
+These texts change what Milestone 11 said: a posted label no longer hands the order over.
+
+- **Which orders:** only an order delivered with a carrier frete (a Melhor Envio option) passes through **Enviado**. A pickup, or a delivery with a frete from the store's Tabela (own delivery, motoboy), goes from Pronto to Entregue as before.
+- **The status word comes from the store's list** ("Enviado" in every preset). Its badge has Pronto's colour and a truck icon, with the word.
+- **Into Enviado:**
+  - when the carrier posts the label (Histórico: "O sistema moveu para {status}: postado pela transportadora"; an entry from before this change, when a post handed the order over, still reads "postado");
+  - when staff save "Informar código de rastreio" on an order in Pronto: the order moves at once, as the person who typed it;
+  - or by choosing the status.
+  - Without a code: "Informe o código de rastreio ou compre a etiqueta antes." In the Envio panel: "Informe o código de rastreio ou compre a etiqueta para marcar como {status}."
+- **Into Entregue:**
+  - when Melhor Envio confirms the delivery (Histórico: "O sistema moveu para {status}: entregue pela transportadora");
+  - by hand, only for the Dono and the Admin (Histórico: "{Nome} marcou como entregue sem a confirmação do rastreio" when no delivered event exists). A Funcionário gets "O rastreio ainda não confirmou a entrega."
+  - The balance must be paid, as always.
+- **A move to Enviado on another order:** "Só pedidos com frete por transportadora passam por {status}."
+- **Hoje, "Precisa de você":**
+  - "{P-0231} {cliente} Postado, mas ainda em {status}." (unchanged);
+  - "{P-0231} {cliente} Entregue pela transportadora, mas ainda em {status}." (usually the balance; Histórico: "Entregue pela transportadora, mas o pedido ainda está em {status}");
+  - "{P-0231} {cliente} Não entregue pela transportadora.";
+  - "{P-0231} {cliente} {status} há {n} dias: confira a entrega." (a typed code, more than the carrier's days + 5; {status} is the store's word, "Enviado" in every preset).
+  - Action "Abrir pedido".
+- **Pedidos:** "Ativos" includes Enviado. "Entregues" is the handed-over phase only.
+- **Store page, Acompanhar pedido and Minhas encomendas:** Enviado is a step of the order's steps, with its client label ("Enviado"), and the Envio block of Milestone 11. The client answer carries no phase, so the store page draws no truck badge.
+- **Estoque:** the units reserved for the order leave the stock when it enters Enviado (or Entregue, for an order that skips Enviado).
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

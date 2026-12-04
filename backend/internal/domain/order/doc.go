@@ -9,8 +9,9 @@
 //   - Advance checks the guard of every phase a move enters: leaving
 //     awaiting_deposit needs the deposit paid or the owner's release;
 //     entering assembling (or ready, in a workflow without assembling)
-//     needs every item arrived and checked; entering handed_over needs the
-//     balance paid and how the order was handed over.
+//     needs every item arrived and checked; entering shipped needs a
+//     tracking code; entering handed_over needs the balance paid, how the
+//     order was handed over and, for a carrier order, the delivery.
 //   - Each item keeps a snapshot of what was sold (name, price, sourcing
 //     mode, chosen options, lead days), so later catalog edits never change
 //     a past order. What the client may see (ItemSnapshot) and what only
@@ -27,8 +28,12 @@
 //   - A frete may come from a quoted shipping option, snapshotted with where
 //     and when it was quoted and for which lines; a store page order's frete
 //     is always that option's price, and an address's UF is its CEP's.
-//     The carrier's posted label hands a delivery over as the system only
-//     when a staff member could (HandOverByCarrier; ADR 0038).
+//   - A carrier order (a delivery whose frete is a Melhor Envio option)
+//     passes through phase shipped ("Enviado") and is handed over only once
+//     the tracking says delivered or the owner or an admin confirms it; any
+//     other order skips shipped (ADR 0041). The carrier's confirmed post
+//     ships it, and its confirmed delivery hands it over, as the system,
+//     only when a staff member could (ShipByCarrier, DeliverByCarrier).
 //   - An order with no sinal due (a 0% deposit) is released by the system
 //     once it reaches awaiting_deposit: inline in a staff write, or by the
 //     worker for a store page order (ReleaseWithoutDeposit; ADR 0039

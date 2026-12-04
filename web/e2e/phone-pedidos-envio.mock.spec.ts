@@ -58,6 +58,7 @@ test.describe('Envio at phone size, with the API mocked', () => {
     await mockPedidosEnvio(page)
     await page.goto(orderUrl)
 
+    await page.getByRole('button', { name: 'Outros status' }).click()
     await page.getByRole('button', { name: 'Mover para Entregue' }).click()
     const sheet = await expectSheetFits(page, 'Como o pedido foi entregue?', ['Mover para Entregue', 'Voltar'])
     await expectThumbSized(48, sheet.getByLabel('Transportadora'), sheet.getByLabel('Código de rastreio'), sheet.getByRole('button', { name: 'Mover para Entregue' }))
@@ -87,6 +88,44 @@ test.describe('Envio at phone size, with the API mocked', () => {
     await options.nth(2).getByRole('radio').check()
     await expect(page.getByText('Frete por Correios SEDEX')).toBeVisible()
     await expectThumbSized(48, page.getByRole('button', { name: 'Calcular frete' }), page.getByLabel('Frete', { exact: true }))
+  })
+})
+
+test.describe('"Enviado" at phone size, with the API mocked (ADR 0041)', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('the hint, the next step and the guard message fit, and the next step is a thumb-sized button', async ({ page }) => {
+    await mockPedidosEnvio(page)
+    await page.goto(orderUrl)
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByText('Informe o código de rastreio ou compre a etiqueta para marcar como Enviado.')).toBeVisible()
+    await expectThumbSized(48, page.getByRole('button', { name: 'Mover para Enviado' }))
+    await page.getByRole('button', { name: 'Mover para Enviado' }).click()
+    await expect(page.getByText('Informe o código de rastreio ou compre a etiqueta antes.')).toBeVisible()
+    await expectNoSideScroll(page)
+  })
+
+  test('an Enviado order shows its badge and the delivery confirmation, nothing sideways', async ({ page }) => {
+    await mockPedidosEnvio(page, { statusKey: 'enviado', shipments: [label] })
+    await page.goto(orderUrl)
+
+    await expect(page.locator('.header .enc-status-badge')).toHaveText('Enviado')
+    await expect(page.locator('.header .enc-status-badge svg.tabler-icon-truck')).toBeVisible()
+    await expectThumbSized(48, page.getByRole('button', { name: 'Mover para Entregue' }))
+    await expectNoSideScroll(page)
+  })
+
+  test('Hoje lists the carrier entries, one under the other, with a thumb-sized way in', async ({ page }) => {
+    await mockPedidosEnvio(page, { statusKey: 'enviado', needs: ['carrier_delivered', 'carrier_undelivered', 'shipped_long'] })
+    await page.goto('/hoje')
+
+    const needs = page.locator('#needs-you-list li')
+    await expect(needs).toHaveCount(3)
+    await expect(needs.nth(0)).toContainText('Entregue pela transportadora, mas ainda em Enviado.')
+    await expect(needs.nth(2)).toContainText('Enviado há 9 dias: confira a entrega.')
+    await expectThumbSized(48, needs.nth(0).getByRole('link'), needs.nth(1).getByRole('link'))
+    await expectNoSideScroll(page)
   })
 })
 

@@ -54,11 +54,34 @@ func TestWorkflowSeed_LoadsThroughValidateAndMatchesTheTestkit(t *testing.T) {
 			continue
 		}
 		w := got[i]
-		if w.ID().String() != spec.ID || w.Version() != 1 || w.Name() != spec.Name {
-			t.Errorf("%s = id %s v%d %q, want id %s v1 %q", spec.Key, w.ID(), w.Version(), w.Name(), spec.ID, spec.Name)
+		if w.ID().String() != spec.ID || w.Version() != spec.Version || w.Name() != spec.Name {
+			t.Errorf("%s = id %s v%d %q, want id %s v%d %q", spec.Key, w.ID(), w.Version(), w.Name(), spec.ID, spec.Version, spec.Name)
 		}
 		if !slices.Equal(w.Statuses(), spec.Statuses) {
 			t.Errorf("%s statuses differ from testkit.PresetSpecs:\n seed %+v\n kit  %+v", spec.Key, w.Statuses(), spec.Statuses)
+		}
+	}
+}
+
+// TestWorkflowSeed_KeepsVersion1 reads version 1 of every preset, which the
+// orders made before 0033 keep (ADR 0004), and compares it with
+// testkit.LegacyPresetSpecs.
+func TestWorkflowSeed_KeepsVersion1(t *testing.T) {
+	t.Parallel()
+	tx := postgres.NewTxManager(openApp(t))
+	repo := postgres.NewWorkflows()
+	for _, want := range testkit.LegacyPresets(t) {
+		var got workflow.Workflow
+		err := tx.WithinTx(context.Background(), func(ctx context.Context) error {
+			var err error
+			got, err = repo.ByVersion(ctx, want.ID(), 1)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("%s v1: %v", want.Key(), err)
+		}
+		if got.Name() != want.Name() || !slices.Equal(got.Statuses(), want.Statuses()) {
+			t.Errorf("%s v1 = %q %+v, want %+v", want.Key(), got.Name(), got.Statuses(), want.Statuses())
 		}
 	}
 }

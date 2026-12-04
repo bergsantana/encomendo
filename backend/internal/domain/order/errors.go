@@ -82,7 +82,27 @@ var (
 	// *shared.ValidationError on "amountCents", so it matches
 	// shared.ErrInvalid.
 	ErrRefundExceedsPayment = errors.New("order: refund above what the payment counts")
+	// ErrShippedNotApplicable means a move to a status of phase shipped was
+	// asked of an order that does not ship by a carrier: only a delivery
+	// whose frete is a Melhor Envio option passes through it (ADR 0041). The
+	// error is a *ShippedNotApplicableError naming the status.
+	ErrShippedNotApplicable = errors.New("order: only a carrier order is shipped")
 )
+
+// ShippedNotApplicableError is ErrShippedNotApplicable with the status the
+// move asked for, whose label the refusal names ("Só pedidos com frete por
+// transportadora passam por {status}.").
+type ShippedNotApplicableError struct {
+	Status workflow.Status
+}
+
+// Error names the status.
+func (e *ShippedNotApplicableError) Error() string {
+	return ErrShippedNotApplicable.Error() + ": status " + string(e.Status.Key)
+}
+
+// Unwrap makes errors.Is(err, ErrShippedNotApplicable) true.
+func (e *ShippedNotApplicableError) Unwrap() error { return ErrShippedNotApplicable }
 
 // Guard names a phase guard of Advance. The values are part of the API
 // contract (Problem.guard).
@@ -98,6 +118,14 @@ const (
 	GuardItemsNotReady Guard = "items_not_ready"
 	// GuardBalanceUnpaid: entering handed_over needs nothing left to pay.
 	GuardBalanceUnpaid Guard = "balance_unpaid"
+	// GuardTrackingCodeMissing: a carrier order enters shipped only with a
+	// tracking code, a label the carrier posted or a code staff typed (ADR
+	// 0041).
+	GuardTrackingCodeMissing Guard = "tracking_code_missing"
+	// GuardNotDelivered: a carrier order enters handed_over only once the
+	// tracking said every label delivered, or when the caller may confirm
+	// it by hand (order:manage; ADR 0041 answers 2 and 4).
+	GuardNotDelivered Guard = "not_delivered"
 )
 
 // GuardError is the error Advance returns when a guard does not hold.

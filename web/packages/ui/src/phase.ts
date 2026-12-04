@@ -10,6 +10,7 @@ export const phases = [
   'sourcing',
   'assembling',
   'ready',
+  'shipped',
   'handed_over',
   'cancelled',
 ] as const
@@ -26,6 +27,8 @@ const toneByPhase: Record<Phase, StatusTone> = {
   sourcing: 'waiting',
   assembling: 'assembly',
   ready: 'ready',
+  // Enviado (ADR 0041) shares Pronto's tone: the truck icon and the status's own word tell them apart.
+  shipped: 'ready',
   handed_over: 'delivered',
   cancelled: 'neutral',
 }

@@ -366,7 +366,7 @@ func TestHandlers_AsaasOffLeavesTheReleaseAndTheCarrierHandOverOnly(t *testing.T
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	if want := []string{"order.created", "order.placed_without_deposit", "shipping.shipment_posted"}; !slices.Equal(names, want) {
+	if want := []string{"order.created", "order.placed_without_deposit", "shipping.shipment_delivered", "shipping.shipment_posted"}; !slices.Equal(names, want) {
 		t.Errorf("handlers with Asaas off = %v, want %v", names, want)
 	}
 	on := handlers(&notifier{}, newReleaser(), newRecorder())

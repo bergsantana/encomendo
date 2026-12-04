@@ -53,12 +53,14 @@ func placeStockDelivery(t *testing.T, w *storeWorld) (*order.Order, string) {
 	return o, stock
 }
 
-// TestSystem_CarrierHandoverConsumesTheReservedStock: when Melhor Envio
-// confirms a label posted, the worker hands over, in the store's system
-// scope, a paid delivery order whose stock item is reserved; the
-// reservation becomes a consumption movement written by no one, on
-// Postgres as encomendo_app (0030). It failed on RLS before: stock
-// movements were staff-only, so the outbox event retried forever.
+// TestSystem_CarrierHandoverConsumesTheReservedStock: a post of a delivery
+// that does not ship by a carrier (no Melhor Envio frete here) is only
+// noted (ADR 0041); when Melhor Envio confirms the delivery, the worker
+// hands over, in the store's system scope, a paid delivery order whose stock
+// item is reserved; the reservation becomes a consumption movement written
+// by no one, on Postgres as encomendo_app (0030, 0033). It failed on RLS
+// before: stock movements were staff-only, so the outbox event retried
+// forever.
 func TestSystem_CarrierHandoverConsumesTheReservedStock(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
@@ -94,7 +96,13 @@ func TestSystem_CarrierHandoverConsumesTheReservedStock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := y.HandOverByCarrier(ctx, w.tenant, placed.ID(), ref, true); err != nil {
+	if err := y.ShipByCarrier(ctx, w.tenant, placed.ID(), ref, true); err != nil {
+		t.Fatalf("the carrier's post: %v", err)
+	}
+	if activeOf() != 1 {
+		t.Fatalf("active reservations after a post that only noted = %d, want the stock item still held", activeOf())
+	}
+	if err := y.DeliverByCarrier(ctx, w.tenant, placed.ID(), ref); err != nil {
 		t.Fatalf("hand over by the carrier: %v", err)
 	}
 	var handedOver bool

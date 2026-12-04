@@ -328,7 +328,7 @@ func TestRecord_RestoreRoundTrip_KeepsCancelledFrom(t *testing.T) {
 	if _, err := pay(t, o, order.PaymentDeposit, 100_000, "2026-12-01"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Advance("purchasing", nil, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
+	if _, err := o.Advance("purchasing", order.Move{}, owner(t, o), date(t, "2026-12-01"), day1); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.Cancel("desistiu", owner(t, o), day1); err != nil {

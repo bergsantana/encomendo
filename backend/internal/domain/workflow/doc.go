@@ -4,8 +4,10 @@
 //
 // Rules it enforces:
 //   - The phases are fixed in code: draft, awaiting_deposit, confirmed,
-//     sourcing, assembling, ready, handed_over, plus cancelled. Every rule
-//     about orders hangs on a Phase, never on a status key or label.
+//     sourcing, assembling, ready, shipped, handed_over, plus cancelled.
+//     Every rule about orders hangs on a Phase, never on a status key or
+//     label. Confirmed and shipped are optional; only an order that ships by
+//     a carrier passes through shipped, which the order decides (ADR 0041).
 //   - A workflow is an ordered list of statuses, each mapped to one phase.
 //     Phases never go back along the list, the list starts at draft and ends
 //     at handed_over, and it holds awaiting_deposit and ready too.

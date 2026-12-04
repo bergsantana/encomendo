@@ -228,10 +228,15 @@ const voidedPayment = computed(() => order.value?.payments.find((payment) => pay
 const defectItem = computed(() => order.value?.items.find((item) => item.id === target.value))
 const movingTo = computed(() => order.value?.moves.find((move) => move.key === target.value))
 
-/** advance asks how the order was handed over before the move that hands it over; every other move goes at once. */
+/**
+ * advance asks how the order was handed over before the move that hands it
+ * over; every other move goes at once. An order in Enviado is a carrier order
+ * (ADR 0041): its delivery is confirmed at once, with no question.
+ */
 async function advance(move: Order['moves'][number]): Promise<void> {
-  if (move.phase === 'handed_over') show('handover', move.key)
-  else await store.advance(move.key)
+  if (move.phase !== 'handed_over') await store.advance(move.key)
+  else if (order.value?.status.phase === 'shipped') await store.advance(move.key, 'delivery')
+  else show('handover', move.key)
 }
 
 async function handOver(handover: Handover, shipment: TrackingInput | undefined): Promise<void> {

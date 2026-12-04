@@ -399,7 +399,7 @@ func TestAdvance_TypedCodeFailureRollsTheMoveBack(t *testing.T) {
 	v := h.payBy(h.staff(t), t, ready, order.PaymentBalance, ready.BalanceDue.Cents(), order.MethodPix)
 	h.shipping.TypedErr = errors.New("boom")
 	delivery := order.HandoverDelivery
-	_, err := h.svc.Advance(h.staff(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
+	_, err := h.svc.Advance(h.admin(t), apporder.AdvanceInput{Order: v.ID, To: "delivered", Handover: &delivery, Version: v.Version,
 		Shipment: &apporder.TrackingInput{Carrier: "correios", Code: "AA123456789BR"}})
 	if !errors.Is(err, h.shipping.TypedErr) {
 		t.Fatalf("err = %v", err)

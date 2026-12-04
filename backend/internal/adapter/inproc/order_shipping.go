@@ -80,3 +80,9 @@ func (o *OrderShipping) ClientShipments(ctx context.Context, order shared.OrderI
 	}
 	return out, nil
 }
+
+// Tracking reads what the order's shipments say of its trip (order:read
+// there).
+func (o *OrderShipping) Tracking(ctx context.Context, order shared.OrderID) (shipping.OrderTracking, error) {
+	return o.shipping.Tracking(ctx, order)
+}

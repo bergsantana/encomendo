@@ -45,6 +45,22 @@ export const prontaEntrega: StatusWorkflow = {
   ],
 }
 
+/**
+ * withShipped is a workflow at its next version with an "Enviado" status of
+ * phase `shipped` (ADR 0041) right before the handed-over one; the word is the
+ * store's own.
+ */
+export function withShipped(workflow: StatusWorkflow, status: { key: string; label: string; clientLabel: string }): StatusWorkflow {
+  const at = workflow.statuses.findIndex((candidate) => candidate.phase === 'handed_over')
+  return { ...workflow, version: workflow.version + 1, statuses: [...workflow.statuses.slice(0, at), { ...status, phase: 'shipped' }, ...workflow.statuses.slice(at)] }
+}
+
+/** encomendaEnviado is "Encomenda com montagem" at the version with the shipped phase, as "Enviado". */
+export const encomendaEnviado = withShipped(encomendaMontagem, { key: 'enviado', label: 'Enviado', clientLabel: 'Enviado' })
+
+/** prontaEntregaEnviado is "Pronta entrega" with other words for the shipped phase: "A caminho". */
+export const prontaEntregaEnviado = withShipped(prontaEntrega, { key: 'a_caminho', label: 'A caminho', clientLabel: 'A caminho de você' })
+
 /** workflows are the presets the API lists, in order. */
 export const workflows: StatusWorkflow[] = [encomendaMontagem, prontaEntrega]
 
@@ -205,6 +221,7 @@ export const problemCodes = {
   version_conflict: [409, 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'],
   conflict: [409, 'Esta ação ainda está sendo processada.'],
   invalid_transition: [409, 'Este pedido não pode ir para este status.'],
+  shipped_not_applicable: [409, 'Só pedidos com frete por transportadora passam por este status.'],
   guard_failed: [409, 'O pedido não pode avançar ainda.'],
   order_not_editable: [409, 'Este pedido já está em montagem e não pode mais ser alterado.'],
   order_closed: [409, 'Este pedido já foi entregue ou cancelado.'],

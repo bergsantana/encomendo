@@ -276,6 +276,7 @@ func orderTables() []Table {
 			// internal like a cost (ADR 0040): the owner's only.
 			{Column: "shipping_fee_cents", Label: "Remuneração por postagem", Kind: KindMoney, Cost: true},
 			{Column: "carrier_posted_at", Label: "Postado pela transportadora", Kind: KindDateTime},
+			{Column: "carrier_delivered_at", Label: "Entregue pela transportadora", Kind: KindDateTime},
 			// The order's own CPF or CNPJ (ADR 0042), written once with it:
 			// its kind says one was given, and is never shown.
 			{Column: "document_kind", Label: "CPF ou CNPJ", Kind: KindText, Opaque: &Opaque{Set: "informado", Changed: "alterado"}},
