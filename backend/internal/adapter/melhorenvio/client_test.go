@@ -214,6 +214,35 @@ func TestCalculate_SendsIntegersAsDecimalsAndTheDeclaredValuePerUnit(t *testing.
 	}
 }
 
+// Melhor Envio answers a quote for one service (services "2") with that
+// option alone, an object instead of a list; a label buys exactly one service.
+func TestCalculate_ReadsTheSingleOptionOfAOneServiceQuote(t *testing.T) {
+	t.Parallel()
+	body := `{"id":2,"name":"SEDEX","price":"60.07","custom_price":"60.07","custom_delivery_time":6,
+	 "packages":[{"price":"60.07","format":"box","dimensions":{"height":18,"width":20,"length":24},"weight":"0.50","insurance_value":"1.00","products":[{"id":"kit:a","quantity":1}]}],
+	 "company":{"id":1,"name":"Correios"}}`
+	srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request, _ int) { answer(w, 200, []byte(body)) })
+	in := calcInput(t)
+	in.ServiceID = "2"
+	got, err := newClient(t, srv.URL).Calculate(bg, token, in)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Calculate = %+v, %v; want the one option", got, err)
+	}
+	if o := got[0]; o.Service != "2" || o.Price.Cents() != 6007 || len(o.Packed) != 1 || o.Packed[0].Products[0].Ref != "kit:a" {
+		t.Errorf("option = %+v", o)
+	}
+}
+
+func TestCalculate_RefusesAnAnswerThatIsNeitherAListNorAnOption(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{`"ok"`, `null`, `42`} {
+		srv := newRecorder(t, func(w http.ResponseWriter, _ *http.Request, _ int) { answer(w, 200, []byte(body)) })
+		if _, err := newClient(t, srv.URL).Calculate(bg, token, calcInput(t)); !errors.Is(err, appshipping.ErrProviderUnavailable) {
+			t.Errorf("answer %s: err = %v, want ErrProviderUnavailable", body, err)
+		}
+	}
+}
+
 func TestCalculate_DropsWhatItCannotUse(t *testing.T) {
 	t.Parallel()
 	body := `[

@@ -114,7 +114,8 @@ func (r *replay) balanceOf(w http.ResponseWriter, _ *http.Request) {
 	answer(w, 200, fmt.Appendf(nil, `{"balance":%s,"reserve":0,"limit":0}`, melhorenvio.FormatReais(r.balance)))
 }
 
-// calculate answers calculate.json, filtered by the services asked for.
+// calculate answers calculate.json, filtered by the services asked for: a
+// list, or the one option when one service is asked.
 func (r *replay) calculate(w http.ResponseWriter, req *http.Request) {
 	var in struct {
 		Services string `json:"services"`
@@ -134,7 +135,13 @@ func (r *replay) calculate(w http.ResponseWriter, req *http.Request) {
 			out = append(out, raw)
 		}
 	}
-	b, _ := json.Marshal(out) // raw messages
+	// One service asked is answered with that option alone, as Melhor Envio does.
+	var b []byte
+	if in.Services != "" && !strings.Contains(in.Services, ",") && len(out) == 1 {
+		b = out[0]
+	} else {
+		b, _ = json.Marshal(out) // raw messages
+	}
 	answer(w, 200, b)
 }
 
