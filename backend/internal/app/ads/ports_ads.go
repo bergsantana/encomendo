@@ -74,6 +74,9 @@ type StoreFacts struct {
 	Location  *time.Location
 	// Cover is nil when the page has no cover photo.
 	Cover *PhotoFile
+	// WhatsApp is the store's number (Configurações), "" without one. The
+	// privacy notice Encomendo serves shows it (ADR 0043, phase 3).
+	WhatsApp string
 }
 
 // Store reads the store (adapter/inproc over app/portal, app/tenancy and
@@ -103,4 +106,25 @@ type Photos interface {
 // (adapter/inproc.AuditNames). An id with no account is left out.
 type Names interface {
 	Members(ctx context.Context, ids []shared.UserID) (map[shared.UserID]string, error)
+}
+
+// StoredSettings is the store's ads settings row: its own privacy link, ""
+// for none, and the row's version, 0 when it was never saved.
+type StoredSettings struct {
+	PrivacyURL string
+	Version    int
+}
+
+// Settings keeps the store's ads settings (ads_settings, 0036), apart from
+// the Meta connection so connecting and disconnecting never touch them. It
+// serves a staff or system scope of a store, inside a transaction.
+type Settings interface {
+	// Get returns the row, or the zero StoredSettings when the store never
+	// saved one.
+	Get(ctx context.Context) (StoredSettings, error)
+	// Save stores privacyURL ("" for none). Version 0 inserts the row as
+	// version 1, and a row already there is shared.ErrVersionConflict;
+	// version n updates the row still at n to n+1, and any other row is
+	// shared.ErrVersionConflict.
+	Save(ctx context.Context, privacyURL string, version int) error
 }

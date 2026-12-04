@@ -292,3 +292,21 @@ const (
 // ad account's time zone, in pages of up to 100 rows; with
 // date_preset=maximum and no increment it gives one row for the whole life,
 // whose reach is unique people, or none before any delivery.
+
+// Check 26: reading a lead back, and the leadgen webhook.
+//
+// Assumed: GET /{leadgen_id}?fields=created_time,ad_id,form_id,field_data,
+// custom_disclaimer_responses with the Page's own token (read with the
+// business token, as check 16) answers created_time as
+// "2006-01-02T15:04:05-0700", field_data[] of {name, values[]} with the
+// fixed questions named full_name (or first_name and last_name),
+// phone_number and email, and custom_disclaimer_responses[] of
+// {checkbox_key, is_checked}, is_checked a boolean or "1". A lead Meta no
+// longer holds answers code 100, subcode 33. Meta keeps a lead about 90
+// days, so the worker reads it at once and gives up on an event older than
+// that. The webhook posts {"object": "page", "entry": [{"id": page,
+// "changes": [{"field": "leadgen", "value": {"leadgen_id", "page_id",
+// "form_id", "ad_id", "adgroup_id", "created_time"}}]}]}, ids as strings or
+// numbers and created_time in Unix seconds, signed as check 11. Confirm with
+// a real form on the user's own Page, including a lead read from a Page the
+// token no longer reaches.

@@ -3,7 +3,7 @@
  * DashboardLayout is the management shell: menu on the left, page on the
  * right. Menu order follows the product: Hoje · Pedidos · Compras (or Receber
  * itens, for a role that receives but does not buy) · Produção ·
- * Estoque · Catálogo · Clientes · Financeiro · Página da loja · Anúncios. Each feature adds its entry
+ * Estoque · Catálogo · Clientes · Interessados · Financeiro · Página da loja · Anúncios. Each feature adds its entry
  * when it ships; Produção and Estoque show only when the tenant turns them on, and Anúncios
  * only while Meta is on in the server.
  * Equipe comes after them, for the roles that manage the team, then
@@ -67,6 +67,8 @@ const items: MenuItem[] = [
   { label: 'Estoque', to: { name: 'stock' }, permission: 'order:read', feature: 'stock' },
   { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read' },
   { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read' },
+  // Every role reads the Interessados; the screens hide the actions from roles without order:write. Hidden while Meta is off on the server.
+  { label: 'Interessados', to: { name: 'leads' }, alsoOn: ['lead'], permission: 'order:read', feature: 'ads' },
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   // Every role reads the ads; the screens hide the buttons from roles without ads:manage. Hidden while Meta is off on the server.

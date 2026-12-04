@@ -35,6 +35,7 @@ import (
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
+	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	appproduction "github.com/bergsantana/encomendo/backend/internal/app/production"
@@ -144,7 +145,10 @@ type services struct {
 	names    handler.ActorNames
 	// ads is Anúncios na Meta (ADR 0043); nil unless META_ENABLED is on, and
 	// then every ads route answers 404.
-	ads        *appads.Service
+	ads *appads.Service
+	// leads is Interessados and the privacy notice (ADR 0043, phase 3); nil
+	// unless META_ENABLED is on.
+	leads      *appleads.Service
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -172,7 +176,7 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	if h.MelhorEnvioCallback, h.MelhorEnvioWebhook, err = buildMelhorEnvioIf(cfg, log, w.db, svc); err != nil {
 		return nil, err
 	}
-	if h.Ads, h.MetaCallback, err = buildAdsHandlersIf(cfg, log, svc.ads); err != nil {
+	if err := buildMetaHandlersIf(cfg, log, w.db, svc, &h); err != nil {
 		return nil, err
 	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
@@ -271,7 +275,7 @@ func buildHandlers(cfg config.Config, log *slog.Logger, svc services) (apihttp.H
 	if orderH.Audit, err = handler.NewAudit(handler.AuditDeps{UseCases: svc.audit, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
-	if orderH.Membership, err = handler.NewMembership(handler.MembershipDeps{UseCases: svc.tenancy, Log: log}); err != nil {
+	if orderH.Membership, err = handler.NewMembership(handler.MembershipDeps{UseCases: svc.tenancy, Leads: cfg.Meta.Enabled, Log: log}); err != nil {
 		return apihttp.Handlers{}, err
 	}
 	if err = buildPaymentHandlers(log, svc, &orderH); err != nil {
@@ -414,10 +418,12 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	suppliers, catalog := buildCatalog(photos, base, tenancySvc)
-	customers := appcustomer.NewService(postgres.NewCustomers(w.docs), tx, ids)
-	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, orderContexts{
-		tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows,
-	})
+	customers, leads, err := buildCustomersAndLeads(cfg, base, users, tenancySvc)
+	if err != nil {
+		return services{}, err
+	}
+	oc := orderContexts{tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows, leads: orderLeads(leads)}
+	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, oc)
 	if err != nil {
 		return services{}, err
 	}
@@ -440,8 +446,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	return services{
-		ads:      ads,
-		identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
+		ads: ads, leads: leads, identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
 		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names,
@@ -586,6 +591,9 @@ type orderContexts struct {
 	// shipping is the order's port to the shipping context, built first
 	// (ADR 0038).
 	shipping apporder.Shipping
+	// leads is "Criar pedido"'s port to the leads context, nil with
+	// META_ENABLED off (ADR 0043, phase 3).
+	leads apporder.Leads
 }
 
 // buildOrders wires the order context. Tracking links are made from the
@@ -601,7 +609,7 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers(base.docs)), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
-		Clock: base.clock, IDs: base.ids,
+		Clock: base.clock, IDs: base.ids, Leads: c.leads,
 	})
 }
 

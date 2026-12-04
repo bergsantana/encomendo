@@ -290,6 +290,8 @@ services:
       FAKEMETA_APP_ID: ${META_APP_ID:-1000000001}
       FAKEMETA_APP_SECRET: ${META_APP_SECRET:-fakemeta-app-secret}
       FAKEMETA_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-2000000001}
+      # Where "Enviar formulário de teste" posts the signed leadgen webhook.
+      FAKEMETA_WEBHOOK_URL: http://api:8080/api/v1/webhooks/meta
     ports:
       - "${FAKEMETA_PORT:-8085}:8085" # Graph, the login dialog and the /dev page
 

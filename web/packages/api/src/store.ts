@@ -265,3 +265,16 @@ export function payStoreOrderWithCard(client: HttpClient, token: string, request
 export function checkStorePayment(client: HttpClient, token: string, options: StoreCallOptions = {}): Promise<StorePaymentCheck> {
   return client.post<StorePaymentCheck>(`${store}/track/${encodeURIComponent(token)}/payment/check`, {}, callOptions(options))
 }
+
+/** StorePrivacy is what the store's privacy notice fills in: the store's name, its CNPJ when it has one, WhatsApp, e-mail, the text's date and the retention. */
+export type StorePrivacy = Schemas['StorePrivacy']
+
+/**
+ * getStorePrivacy calls GET /api/v1/store/privacy: the data Encomendo's approved
+ * notice (`/privacidade`) fills in. It answers for an unpublished store too,
+ * because a Meta form may link to the notice while the page is off the air; a
+ * Host that names no store throws `store_not_found`. Anonymous, never signed in.
+ */
+export function getStorePrivacy(client: HttpClient, options: StoreCallOptions = {}): Promise<StorePrivacy> {
+  return client.get<StorePrivacy>(`${store}/privacy`, callOptions(options))
+}

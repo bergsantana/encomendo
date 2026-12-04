@@ -18,6 +18,9 @@ import { vi } from 'vitest'
  * off every payment route answers 404, and the default here is that, so a
  * screen that asks for the payment account, Hoje's attention list or an
  * order's charges meets a store without the feature unless a test turns it on.
+ *
+ * Hoje also reads the count of new Interessados (ADR 0043); the default answer
+ * is the one of a server with Meta off, `newCount` 0.
  */
 vi.mock('msw/node', async (importOriginal) => {
   const original = await importOriginal<typeof MswNode>()
@@ -28,5 +31,7 @@ vi.mock('msw/node', async (importOriginal) => {
     http.get('*/api/v1/admin/payments/attention', off),
     http.get('*/api/v1/admin/orders/:orderId/charges', off),
   ]
-  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, ...handlers) }
+  // Hoje reads the count of new Interessados (ADR 0043); a server with Meta off answers 0, and that is the default here.
+  const leadsToday = http.get('*/api/v1/admin/leads/today', () => HttpResponse.json({ newCount: 0 }))
+  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, leadsToday, ...handlers) }
 })

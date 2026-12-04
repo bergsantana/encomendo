@@ -6,6 +6,7 @@ import SummaryView from './features/checkout/views/SummaryView.vue'
 import KitView from './features/kits/views/KitView.vue'
 import LoginView from './features/login/views/LoginView.vue'
 import OrderView from './features/minhas-encomendas/views/OrderView.vue'
+import PrivacyView from './features/privacidade/views/PrivacyView.vue'
 import OrdersView from './features/minhas-encomendas/views/OrdersView.vue'
 import MontePage from './features/monte-o-seu/views/MontePage.vue'
 import TrackingView from './features/tracking/views/TrackingView.vue'
@@ -19,6 +20,8 @@ declare module 'vue-router' {
     cartBar?: boolean
     /** anyStatus lets the screen open while the page is unpublished or the store is unknown to the page route (tracking, the confirmation). */
     anyStatus?: boolean
+    /** plainHeader leaves the cart and the section links out of the store header: the privacy notice has no cart. */
+    plainHeader?: boolean
   }
 }
 
@@ -55,6 +58,8 @@ export function createStoreRouter(site: Site, history: RouterHistory = createWeb
       { path: '/finalizar', name: 'finalizar', component: CheckoutView },
       { path: '/pedido-feito', name: 'pedido-feito', component: ConfirmationView, meta: { anyStatus: true } },
       { path: '/p/:token', name: 'acompanhar', component: TrackingView, meta: { anyStatus: true } },
+      // Encomendo's approved notice for the store (ADR 0043): it opens while the page is off the air, with no cart.
+      { path: '/privacidade', name: 'privacidade', component: PrivacyView, meta: { anyStatus: true, plainHeader: true } },
       { path: '/entrar', name: 'entrar', component: LoginView, meta: { anyStatus: true } },
       { path: '/minhas-encomendas', name: 'minhas-encomendas', component: OrdersView, meta: { anyStatus: true } },
       { path: '/minhas-encomendas/:id', name: 'minhas-encomenda', component: OrderView, meta: { anyStatus: true } },

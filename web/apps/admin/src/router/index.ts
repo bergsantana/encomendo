@@ -127,6 +127,19 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'order:read' },
       },
       {
+        // Every role reads Interessados; `order:write` shows "Novo interessado" and the actions. Hidden while Meta is off on the server (ADR 0043).
+        path: 'interessados',
+        name: 'leads',
+        component: () => import('../features/interessados/views/InteressadosView.vue'),
+        meta: { permission: 'order:read' },
+      },
+      {
+        path: 'interessados/:leadId',
+        name: 'lead',
+        component: () => import('../features/interessados/views/InteressadoView.vue'),
+        meta: { permission: 'order:read' },
+      },
+      {
         path: 'financeiro',
         name: 'finance',
         component: () => import('../features/financeiro/views/FinanceiroView.vue'),

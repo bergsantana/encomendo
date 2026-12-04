@@ -250,6 +250,33 @@ type Locator interface {
 	SearchCities(ctx context.Context, access Secret, query string, limit int) ([]City, error)
 }
 
+// LeadField is one answer of a lead form as Meta returns it (field_data):
+// Name is the question's key and Values the answers, usually one.
+type LeadField struct {
+	Name   string
+	Values []string
+}
+
+// MetaLead is a lead as Meta holds it: who sent which form of which ad, and
+// what they typed.
+type MetaLead struct {
+	FormID    string
+	MetaAdID  string
+	CreatedAt time.Time
+	Fields    []LeadField
+	// OptIn is the answer to the opt-in checkbox ("Quero receber novidades
+	// da loja pelo WhatsApp"), nil when the form had none.
+	OptIn *bool
+}
+
+// LeadReader reads a lead back from Meta (Graph: GET /{leadgen_id} with the
+// Page's own token, which it reads with access). A lead Meta no longer holds
+// is an error matching shared.ErrNotFound; the other errors are the
+// Connector's.
+type LeadReader interface {
+	FetchLead(ctx context.Context, access Secret, pageID, leadgenID string) (MetaLead, error)
+}
+
 // Graph is every Meta call the ads context makes. adapter/meta implements
 // it; use cases depend on the smaller interfaces.
 type Graph interface {
@@ -257,6 +284,7 @@ type Graph interface {
 	Publisher
 	Reporter
 	Locator
+	LeadReader
 }
 
 // ConversionEvent is one thing that happened on an order of a store whose

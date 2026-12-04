@@ -359,6 +359,9 @@ func problemFor(err error) Problem {
 		if p, ok := adsProblemFor(err); ok {
 			return p
 		}
+		if p, ok := leadsProblemFor(err); ok {
+			return p
+		}
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

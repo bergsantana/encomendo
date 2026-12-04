@@ -155,8 +155,8 @@ func TestNewMembership_StoreOrderSwitchFollowsTheRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !owner.NotifiesStoreOrders() {
-		t.Error("a new owner starts with the store order email off")
+	if !owner.NotifiesStoreOrders() || !owner.NotifiesNewLeads() {
+		t.Error("a new owner starts with an email switch off")
 	}
 	for _, role := range []shared.Role{shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer} {
 		sp := spec(t)
@@ -169,8 +169,8 @@ func TestNewMembership_StoreOrderSwitchFollowsTheRole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.NotifiesStoreOrders() {
-			t.Errorf("a new %s starts with the store order email on, want off", role)
+		if m.NotifiesStoreOrders() || m.NotifiesNewLeads() {
+			t.Errorf("a new %s starts with an email switch on, want off", role)
 		}
 	}
 }
@@ -198,6 +198,22 @@ func TestMembership_SetStoreOrderNotices_OnlyTheMemberSetsIt(t *testing.T) {
 	}
 	if m.NotifiesStoreOrders() {
 		t.Error("another member's call turned the switch on")
+	}
+}
+
+func TestMembership_SetNewLeadNotices(t *testing.T) {
+	t.Parallel()
+
+	m := member(t, shared.RoleStaff)
+	if err := m.SetNewLeadNotices(m.UserID(), true); err != nil || !m.NotifiesNewLeads() || m.NotifiesStoreOrders() {
+		t.Errorf("own switch on: err %v, leads %v, orders %v", err, m.NotifiesNewLeads(), m.NotifiesStoreOrders())
+	}
+	if err := m.SetNewLeadNotices(ownerID, false); !errors.Is(err, shared.ErrForbidden) || !m.NotifiesNewLeads() {
+		t.Errorf("another member's call: err %v, on %v", err, m.NotifiesNewLeads())
+	}
+	r, err := RestoreMembership(MembershipRecord{Tenant: tenantID, User: staffID, Role: shared.RoleStaff, Version: 1, JoinedAt: t0, NewLeadNotices: true})
+	if err != nil || !r.NotifiesNewLeads() || r.NotifiesStoreOrders() {
+		t.Errorf("restored: %v, leads %v", err, r.NotifiesNewLeads())
 	}
 }
 

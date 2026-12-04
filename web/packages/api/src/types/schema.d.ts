@@ -371,7 +371,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * "Avisos por e-mail": turn the store page order email on or off for the caller.
+         * "Avisos por e-mail": turn the store page order email (and, with Meta on, the new Interessado email) on or off for the caller.
          * @description Any role, for the caller's own membership in the selected store only.
          *     `version` is the membership's, from `getMyMembership`; a stale one is
          *     `409 version_conflict`.
@@ -1178,6 +1178,16 @@ export interface paths {
          *     order moves to the status after the first and `whatsappUrl` opens
          *     WhatsApp with the summary for the customer; nothing is sent by the
          *     server.
+         *
+         *     **"Criar pedido" from an Interessado (ADR 0043):** with `leadId`, the
+         *     order is made and the Interessado moves to "Virou pedido" in the
+         *     same transaction, remembering this order; its history gets
+         *     "Virou pedido P-0231". An Interessado already "Virou pedido" is left
+         *     as it was, with its first order. `400` on `leadId` when it names no
+         *     Interessado of the store ("Este interessado não foi encontrado.") or
+         *     one whose data were erased ("Os dados deste interessado foram
+         *     apagados."). Served from step 14 of the Meta plan; refused (`400`)
+         *     while `META_ENABLED` is off.
          *
          *     A retry with the same key and body answers `201` with the order as
          *     it is now, and no `trackingUrl`; the same key with another body is
@@ -2626,6 +2636,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the store's privacy notice (`/privacidade`) needs, to fill Encomendo's approved text.
+         * @description Public; the store comes from the Host. The store app renders
+         *     `docs/product/privacy-notice.md` word for word and fills its
+         *     placeholders from this answer; the text itself is the app's, never
+         *     the store's (ADR 0043). The page's top (name or logo, colours, and
+         *     "Voltar para a loja" when `published`) comes from `getStorePage`.
+         *     Answered for a published and an unpublished
+         *     store alike, because a Meta form may link to it while the page is
+         *     off the air; a suspended store or an unknown Host is `404
+         *     store_not_found`. Served only with `META_ENABLED` on (`404`
+         *     otherwise), for every store, connected to Meta or not.
+         *
+         *     It carries only what the notice shows: the store's name, its CNPJ
+         *     when the Dono's "Endereço de envio" document is a CNPJ (a CPF is a
+         *     person's and never shown), the store's WhatsApp, the footer's
+         *     e-mail when there is one, and the text's version date. Never a
+         *     supplier, a cost, the Meta connection or an Interessado (rule 7).
+         *     Cached for 5 minutes and never dropped early: a change of the
+         *     WhatsApp, the footer e-mail or the "Endereço de envio" shows within
+         *     that time. Limited with the store page (`store-page`).
+         */
+        get: operations["getStorePrivacy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/client/email-code": {
         parameters: {
             query?: never;
@@ -3936,7 +3984,13 @@ export interface paths {
          *       boas-vindas é longa demais." / "A mensagem de boas-vindas é só
          *       para anúncios de WhatsApp.").
          *     - `leadForm`: `lead_form` only ("O formulário é só para anúncios de
-         *       formulário.").
+         *       formulário."). The form's privacy link is the store's own
+         *       (`getAdsSettings.privacyUrl`) or, without one, the store's notice at
+         *       `https://{slug}.encomendo.com.br/privacidade`, which shows the
+         *       store's WhatsApp: a store with neither its own link nor a WhatsApp
+         *       number is refused ("O aviso de privacidade mostra o WhatsApp da
+         *       loja. Informe o WhatsApp em Configurações ou o link da sua
+         *       política em Configurações › Anúncios."). From phase 3, step 13.
          *     - `dailyBudget`: given ("Informe o orçamento por dia."), in BRL ("O
          *       orçamento deve ser em reais.") and not below
          *       Meta's minimum, read live: "O orçamento mínimo por dia é R$
@@ -4161,6 +4215,280 @@ export interface paths {
          */
         put: operations["changeAdBudget"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ads/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configurações › Anúncios › "Link da sua política de privacidade".
+         * @description Needs `ads:read`. Answers the store's own privacy link, if any, and
+         *     the address of the notice Encomendo serves for the store, which the
+         *     lead forms use when there is no own link (ADR 0043). Works with the
+         *     Meta connection in any state. `404` when `META_ENABLED` is off.
+         */
+        get: operations["getAdsSettings"];
+        /**
+         * Saves or removes the store's own privacy link.
+         * @description Needs `ads:connect` (Dono). `privacyUrl` is an `https` address
+         *     ("Use um link que comece com https://.", "O link é longo demais.",
+         *     `400` on `privacyUrl`); `null` removes it, and the forms go back to
+         *     Encomendo's notice. The link is fixed in a Meta form when the form
+         *     is made, so it applies to the next "Formulário" ads only; the ads
+         *     already at Meta keep the link they were made with. `409
+         *     version_conflict` when someone saved first ("As configurações de
+         *     anúncios mudaram. Recarregue e tente de novo."). `404` when
+         *     `META_ENABLED` is off.
+         */
+        put: operations["saveAdsSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meta's check of the webhook address, when the app's webhook is set up.
+         * @description Public: Meta calls it, with no session and on no store host. With
+         *     `hub.mode=subscribe` and `hub.verify_token` equal to
+         *     `META_WEBHOOK_VERIFY_TOKEN` (compared in constant time), the answer
+         *     is `hub.challenge` as plain text. Anything else is `403`. `404` when
+         *     `META_ENABLED` is off.
+         */
+        get: operations["verifyMetaWebhook"];
+        put?: never;
+        /**
+         * Meta posts the Pages' new form contacts (`leadgen`).
+         * @description Public: Meta calls it, with no session and on no store host (ADR
+         *     0043). `X-Hub-Signature-256` is `sha256=` and the hex HMAC-SHA256 of
+         *     the raw body under the app secret (`META_APP_SECRET`); it is checked
+         *     in constant time before the body is read for anything else.
+         *
+         *     Each `leadgen` change (`object: page`) is stored as an event, once
+         *     per store and `leadgen_id`, by a definer function that finds the
+         *     store from the change's `page_id` among the connected Pages (one
+         *     Page per store); the body's other fields never choose a store. The
+         *     event holds Meta's ids only, never a person's data. The worker then
+         *     reads the contact from Meta (`GET /{leadgen_id}`) with the store's
+         *     token, at once, because Meta keeps it a limited time, and makes or
+         *     updates the Interessado.
+         *
+         *     The answer comes before any call to Meta. A Page that is no store's,
+         *     a change of another field and another `object` are answered `200`
+         *     and dropped (WhatsApp's fields come in phase 5). One body may carry
+         *     changes of several Pages; each is stored for its own store. No
+         *     answer carries a body. Limits are per address (`meta-webhook`, 3000
+         *     a minute), counted before the body is read. `404` when
+         *     `META_ENABLED` is off.
+         */
+        post: operations["receiveMetaWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Interessados": the store's list, latest activity first.
+         * @description Needs `order:read` (every role). Ordered by the latest activity (a
+         *     form, a status change, a note), newest first, so an Interessado
+         *     who fills a form again comes back to the top. An Interessado whose
+         *     data were erased is never listed. `q` matches the start of a word of
+         *     the name, ignoring case and accents, or digits of the WhatsApp
+         *     number. `adId` keeps those with a form from that ad. Staff data,
+         *     never on the store page (rule 7). `404` when `META_ENABLED` is off.
+         */
+        get: operations["listLeads"];
+        put?: never;
+        /**
+         * "Novo interessado": staff add one by hand.
+         * @description Needs `order:write`. For a contact that came by a direct on
+         *     Instagram, a WhatsApp message or the counter; its source is
+         *     "Cadastrado pela equipe" and it starts "Novo". It sends no e-mail
+         *     and makes no Hoje entry of its own beyond the count of "Novo".
+         *     Retention is the same as a form's (erased 12 months after the last
+         *     activity unless it became an order).
+         *
+         *     `400` on a field:
+         *     - `name`: "Informe o nome." / "O nome é longo demais." (120)
+         *     - `phone`: "Informe o WhatsApp." / "Confira o número: use DDD e 8 ou
+         *       9 dígitos." It is kept as 55 + DDD + number.
+         *     - `email`: "Confira o e-mail."
+         *     - `note`: "Use uma observação de até 1000 caracteres."
+         *
+         *     `409 phone_taken` when an Interessado of the store has this WhatsApp
+         *     ("Já existe um interessado com este WhatsApp."), with `references`
+         *     naming it, so the screen can open it. A customer with the same
+         *     number does not stop it. `404` when `META_ENABLED` is off.
+         */
+        post: operations["createLead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hoje's "Novos interessados" entry.
+         * @description Needs `order:write`; the admin calls it beside `getToday` only for
+         *     roles that have it (a Visualizador cannot act on it). The count of
+         *     Interessados in "Novo", whoever made them. With `META_ENABLED` off,
+         *     `newCount` 0 (not an error), so Hoje can always call it.
+         */
+        get: operations["getLeadsToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads/{leadId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One Interessado, with its history.
+         * @description Needs `order:read` (every role). An Interessado whose data were
+         *     erased still answers, with `anonymized` and none of the person's
+         *     data, so an old link or e-mail opens to "Os dados deste interessado
+         *     foram apagados.". `404` for no Interessado of the store, and when
+         *     `META_ENABLED` is off.
+         */
+        get: operations["getLead"];
+        /**
+         * "Corrigir dados": the name and the e-mail.
+         * @description Needs `order:write`. The person may ask the store to correct their
+         *     data (LGPD, art. 18; the privacy notice promises it). The WhatsApp
+         *     number is the Interessado's identity in the store and is not
+         *     changed here: a new number is a new Interessado. A later form from
+         *     the person sets the name and e-mail again from what they typed.
+         *     `400` as in `createLead`; `409 version_conflict` ("Este interessado
+         *     mudou. Recarregue e tente de novo."); `409 lead_anonymized`. `404`
+         *     when `META_ENABLED` is off.
+         */
+        put: operations["updateLead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads/{leadId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changes an Interessado's status ("Em conversa", "Virou pedido", "Perdido").
+         * @description Needs `order:write`. The moves staff may make:
+         *
+         *     - "Novo" → "Em conversa", "Virou pedido" or "Perdido";
+         *     - "Em conversa" → "Virou pedido" or "Perdido";
+         *     - "Perdido" → "Em conversa".
+         *
+         *     "Novo" is never chosen by hand: only a new form brings a "Perdido"
+         *     back to "Novo". "Virou pedido" by hand is for an order made without
+         *     "Criar pedido"; it remembers no order, and it is final. Moving to
+         *     the status it already has changes nothing and answers `200`.
+         *
+         *     `409 invalid_transition`: "Este interessado já virou pedido e não
+         *     muda mais de status." or "Um interessado perdido volta primeiro para
+         *     Em conversa."; `409 version_conflict`; `409 lead_anonymized`. `404`
+         *     when `META_ENABLED` is off.
+         */
+        post: operations["moveLead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads/{leadId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Adicionar observação" to an Interessado's history.
+         * @description Needs `order:write`. A note is never changed or removed; it counts
+         *     as activity, so it moves the erasure date. It takes no `version`:
+         *     two notes at once are both kept. `400` on `text`: "Escreva a
+         *     observação." / "Use uma observação de até 1000 caracteres."; `409
+         *     lead_anonymized`. `404` when `META_ENABLED` is off.
+         */
+        post: operations["addLeadNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leads/{leadId}/anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Apagar dados": erases the person's data now, at their request.
+         * @description Needs `order:manage` (Dono, Admin). The privacy notice promises
+         *     that the person may ask the store to erase their data (LGPD, art.
+         *     18). It does what the daily job does after 12 months, at once and
+         *     for any status: the name, WhatsApp, e-mail, answers and the notes'
+         *     text are erased; the status, the dates, the source ad and the link
+         *     to an order stay, for counting. It cannot be undone. Orders and
+         *     customers are not touched. The same WhatsApp may later come back as
+         *     a new Interessado. An Interessado already erased answers `200` as
+         *     it is. `409 version_conflict`. `404` when `META_ENABLED` is off.
+         */
+        post: operations["anonymizeLead"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4549,7 +4877,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -4560,7 +4888,9 @@ export interface components {
              *     With `stock_moved`, the items de estoque that moved. With
              *     `stage_in_use`, the stage that still holds jobs, with its name.
              *     With `provider_refused` or `provider_unavailable` on `createAd`,
-             *     the draft kept, with its name (ADR 0043).
+             *     the draft kept, with its name (ADR 0043). With `phone_taken` on
+             *     `createLead`, the Interessado who already has the number, with
+             *     its name.
              */
             references?: components["schemas"]["Reference"][];
             /**
@@ -5541,10 +5871,19 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description "Avisar quando chegar um pedido pela página da loja". On by default for the Dono only. */
             notifyStoreOrders: boolean;
+            /**
+             * @description "Avisar quando chegar um novo interessado" (ADR 0043). Present
+             *     only while `META_ENABLED` is on. A new membership starts as its
+             *     `notifyStoreOrders` does (on for the Dono only); a membership made
+             *     before it starts with the value of its `notifyStoreOrders`.
+             */
+            notifyNewLeads?: boolean;
             version: number;
         };
         StoreOrderNoticesInput: {
             storeOrders: boolean;
+            /** @description "Avisar quando chegar um novo interessado". Left out, the stored value stays, so an app that does not know it changes nothing. */
+            newLeads?: boolean;
             version: number;
         };
         /** @enum {string} */
@@ -5580,8 +5919,13 @@ export interface components {
              */
             kind: "system" | "store" | "client" | "anonymous";
         };
-        /** @enum {string} */
-        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront" | "ad";
+        /**
+         * @description `lead` is an Interessado (ADR 0043, phase 3), under the area
+         *     `anuncios`: an entry never names the person, whose name, WhatsApp
+         *     and e-mail never reach the log, so the screen shows the kind's word.
+         * @enum {string}
+         */
+        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront" | "ad" | "lead";
         /** @description What the write was about. The web builds the sentence from the kind, with its fixed article. */
         AuditSubject: {
             kind: components["schemas"]["AuditSubjectKind"];
@@ -5830,6 +6174,13 @@ export interface components {
              * @default false
              */
             sendToCustomer: boolean;
+            /**
+             * @description "Criar pedido" from an Interessado (ADR 0043): the order marks it
+             *     "Virou pedido". Its name and WhatsApp only prefill the screen;
+             *     the customer still comes from `customerId` or `newCustomer`,
+             *     with its CPF or CNPJ (ADR 0042).
+             */
+            leadId?: components["schemas"]["Uuid"];
         };
         CreatedOrder: {
             order: components["schemas"]["Order"];
@@ -8587,7 +8938,10 @@ export interface components {
          *     0043): name and WhatsApp phone always; email when `asksEmail`; the
          *     opt-in question "Quero receber novidades da loja pelo WhatsApp",
          *     never pre-checked, when `asksOptIn`. The form's privacy link and its
-         *     thank-you link to the store page are the server's.
+         *     thank-you link to the store page are the server's: the privacy link
+         *     is the store's own (`AdsSettings.privacyUrl`) when it set one, else
+         *     `AdsSettings.privacyPageUrl`, fixed when the form is made at Meta.
+         *     Each answer reaches Interessados (ADR 0043, phase 3).
          */
         AdLeadForm: {
             /** @default false */
@@ -8810,6 +9164,265 @@ export interface components {
             /** @description The smallest daily budget, in centavos of BRL, read from Meta. */
             minimum: components["schemas"]["Money"];
             plan?: components["schemas"]["AdBudgetPlan"];
+        };
+        /** @description Configurações › Anúncios, "Link da sua política de privacidade" (ADR 0043). */
+        AdsSettings: {
+            /** @description The store's own privacy link. Absent when the store uses Encomendo's notice. */
+            privacyUrl?: components["schemas"]["ExternalUrl"];
+            /**
+             * Format: uri
+             * @description The notice Encomendo serves for the store, `https://{slug}.encomendo.com.br/privacidade`. Always present, so the screen can show it.
+             */
+            privacyPageUrl: string;
+            /**
+             * Format: uri
+             * @description The link the next "Formulário" ads will carry, `privacyUrl` when set, else `privacyPageUrl`.
+             */
+            formPrivacyUrl: string;
+            /**
+             * @description True when the store has no WhatsApp number, which Encomendo's
+             *     notice shows: without its own link, the store cannot make a
+             *     "Formulário" ad until it adds one in Configurações.
+             */
+            privacyPageNeedsWhatsapp: boolean;
+            /** @description 0 when never saved. Send it back on save. */
+            version: number;
+        };
+        AdsSettingsInput: {
+            /** @description The store's own link, or `null` to use Encomendo's notice. */
+            privacyUrl: components["schemas"]["ExternalUrl"] | null;
+            version: number;
+        };
+        /**
+         * @description Meta's webhook body, as far as Encomendo reads it. A `leadgen`
+         *     change names the contact by ids only; its data is read from Meta
+         *     by the worker. Unknown fields are kept out of the stored event.
+         */
+        MetaWebhookNotification: {
+            /** @example page */
+            object: string;
+            entry: ({
+                /** @description The Page's id for `object` `page`. */
+                id: string;
+                time?: number;
+                changes?: ({
+                    /** @example leadgen */
+                    field: string;
+                    value?: {
+                        leadgen_id?: string;
+                        page_id?: string;
+                        form_id?: string;
+                        ad_id?: string;
+                        adgroup_id?: string;
+                        created_time?: number;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                })[];
+            } & {
+                [key: string]: unknown;
+            })[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description Where the store is with the person (ADR 0043): `new` "Novo",
+         *     `talking` "Em conversa", `converted` "Virou pedido" (final),
+         *     `lost` "Perdido". A new form brings a `lost` back to `new`.
+         * @enum {string}
+         */
+        LeadStatus: "new" | "talking" | "converted" | "lost";
+        /**
+         * @description Where the Interessado first came from. `meta_form`: a Meta form,
+         *     "Formulário do anúncio {nome}" with `ad` when the ad was made in
+         *     Encomendo, "Formulário da Meta" without it (an ad made in Meta's
+         *     Ads Manager on the same Page). `staff`: "Cadastrado pela equipe".
+         */
+        LeadSource: {
+            /** @enum {string} */
+            kind: "meta_form" | "staff";
+            ad?: components["schemas"]["Reference"];
+        };
+        /**
+         * @description The WhatsApp number, digits only, 55 + DDD + number. One Interessado per number in a store.
+         * @example 5592991234567
+         */
+        LeadPhone: string;
+        /** @description One row of "Interessados". Staff data; never on the store page (rule 7). */
+        LeadSummary: {
+            id: components["schemas"]["Uuid"];
+            status: components["schemas"]["LeadStatus"];
+            /** @description Its data were erased; `name`, `phone` and `whatsappUrl` are absent. Never true in `listLeads`. */
+            anonymized: boolean;
+            name?: string;
+            phone?: components["schemas"]["LeadPhone"];
+            /**
+             * Format: uri
+             * @description "Chamar no WhatsApp": a `wa.me` link (rule 8) with "Olá,
+             *     {primeiro nome}! Aqui é da {loja}. Recebemos o seu contato pelo
+             *     nosso anúncio. Como podemos ajudar?" for a form, or "Olá,
+             *     {primeiro nome}! Aqui é da {loja}. Como podemos ajudar?" for one
+             *     added by staff. The server sends nothing.
+             */
+            whatsappUrl?: string;
+            source: components["schemas"]["LeadSource"];
+            /**
+             * Format: date-time
+             * @description The latest form, status change, note or correction; the list's order.
+             */
+            lastActivityAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            version: number;
+        };
+        LeadPage: {
+            items: components["schemas"]["LeadSummary"][];
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+        };
+        LeadAnswer: {
+            /** @description Meta's field key, as sent (`full_name`, `phone_number`, `email`, or a custom question's). */
+            key: string;
+            /** @description "Nome", "WhatsApp", "E-mail" for the fixed questions; a custom question as the form names it, else its key. */
+            label: string;
+            value: string;
+        };
+        /** @enum {string} */
+        LeadEntryKind: "form" | "created" | "status" | "note" | "edited" | "anonymized";
+        /**
+         * @description One event of the Interessado's history, newest first. Fields beyond
+         *     `kind`, `at` and `by` appear when the kind has them; `by` absent is
+         *     "O sistema" (or the person, for `form`).
+         *
+         *     - `form`: "Preencheu o formulário" (of `ad`, or "da Meta"), with
+         *       `answers` and, when the form asked it, `optIn` ("Quer receber
+         *       novidades pelo WhatsApp: Sim/Não"). `at` is when Meta says the
+         *       person sent it.
+         *     - `created`: "{Nome} cadastrou o interessado".
+         *     - `status`: "{Nome} mudou para {status}" with `from` and `to`; with
+         *       `order`, "Virou pedido P-0231"; without `by`, "Voltou para Novo:
+         *       preencheu o formulário de novo".
+         *     - `note`: the note's `text`, by `by`.
+         *     - `edited`: "{Nome} corrigiu os dados".
+         *     - `anonymized`: "Os dados foram apagados" (`by` absent: after 12
+         *       months; present: at the person's request).
+         *
+         *     Once the data are erased, `answers`, `optIn` and `text` are absent
+         *     from every entry.
+         */
+        LeadEntry: {
+            kind: components["schemas"]["LeadEntryKind"];
+            /** Format: date-time */
+            at: string;
+            by?: components["schemas"]["Actor"];
+            ad?: components["schemas"]["Reference"];
+            answers?: components["schemas"]["LeadAnswer"][];
+            optIn?: boolean;
+            from?: components["schemas"]["LeadStatus"];
+            to?: components["schemas"]["LeadStatus"];
+            order?: components["schemas"]["OrderRef"];
+            text?: string;
+        };
+        /** @description One Interessado with its history (ADR 0043). Staff data; never on the store page (rule 7). */
+        Lead: {
+            id: components["schemas"]["Uuid"];
+            status: components["schemas"]["LeadStatus"];
+            /** @description Its data were erased ("Os dados deste interessado foram apagados."); `name`, `phone`, `email`, `whatsappUrl` and `customer` are absent. */
+            anonymized: boolean;
+            name?: string;
+            phone?: components["schemas"]["LeadPhone"];
+            email?: components["schemas"]["Email"];
+            /**
+             * Format: uri
+             * @description As in `LeadSummary`.
+             */
+            whatsappUrl?: string;
+            source: components["schemas"]["LeadSource"];
+            /** @description A customer of the store with the same WhatsApp ("Já é cliente: {nome}"), so "Criar pedido" can pick it. */
+            customer?: components["schemas"]["Reference"];
+            /** @description The order "Criar pedido" made ("Virou pedido P-0231"). Absent for a "Virou pedido" set by hand. */
+            order?: components["schemas"]["OrderRef"];
+            /**
+             * @description When the daily job will erase the data, 12 months after
+             *     `lastActivityAt` ("Sem pedido, os dados são apagados em
+             *     {data}."). Absent for "Virou pedido", which is kept, and once
+             *     erased.
+             */
+            anonymizesOn?: components["schemas"]["CivilDate"];
+            /**
+             * Format: date-time
+             * @description When the data were erased. Only with `anonymized`.
+             */
+            anonymizedAt?: string;
+            /** @description The newest 100 events, newest first. */
+            entries: components["schemas"]["LeadEntry"][];
+            /** @description The history has more than the 100 shown ("Mostrando os 100 eventos mais recentes."). */
+            entriesTruncated: boolean;
+            /** Format: date-time */
+            lastActivityAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            version: number;
+        };
+        /** @description "Novo interessado". The rules and texts are `createLead`'s. */
+        NewLeadRequest: {
+            name: string;
+            /** @description As typed; the server keeps 55 + DDD + number. */
+            phone: string;
+            email?: string;
+            /** @description The first note of the history, such as "Veio pelo direct do Instagram". */
+            note?: string;
+        };
+        UpdateLeadRequest: {
+            name: string;
+            /** @description `null` or "" removes it. */
+            email: string | null;
+            version: number;
+        };
+        LeadStatusRequest: {
+            /**
+             * @description "Novo" is never chosen by hand.
+             * @enum {string}
+             */
+            status: "talking" | "converted" | "lost";
+            version: number;
+        };
+        LeadNoteRequest: {
+            text: string;
+        };
+        LeadsToday: {
+            /**
+             * @description Interessados in "Novo". One Hoje entry when above 0: "{n} novos
+             *     interessados esperando contato." ("1 novo interessado esperando
+             *     contato."), action "Ver", which opens Interessados on "Novo".
+             */
+            newCount: number;
+        };
+        /**
+         * @description What the store's privacy notice fills in (ADR 0043,
+         *     `docs/product/privacy-notice.md`). Nothing else of the store: no
+         *     Meta connection, no Interessado, no internal setting (rule 7).
+         */
+        StorePrivacy: {
+            /** @description {nome da loja}. */
+            storeName: string;
+            /** @description {CNPJ}, without punctuation: the Dono's "Endereço de envio" document, only when it is a CNPJ. Absent otherwise, and the line drops it. */
+            cnpj?: string;
+            /** @description {WhatsApp da loja}, digits only. Absent only when the store removed its number after; the line is then left out. */
+            whatsapp?: string;
+            /**
+             * Format: uri
+             * @description The `wa.me` link of `whatsapp`, with no message.
+             */
+            whatsappUrl?: string;
+            /** @description {e-mail da loja}: the e-mail of Página da loja › Rodapé, when typed. Absent otherwise, and the line is left out. */
+            email?: components["schemas"]["Email"];
+            /** @description {data}: the date of the approved text's version (2026-12-04), not of the store's data. */
+            updatedOn: components["schemas"]["CivilDate"];
+            /** @description {12 meses}: how long an Interessado with no order is kept after the last contact. */
+            retentionMonths: number;
         };
         /** @description Dono only. Never a token. */
         ShippingConnection: {
@@ -9737,6 +10350,29 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /**
+         * @description The Interessado's state refuses the call (ADR 0043):
+         *
+         *     - `version_conflict`: someone saved first ("Este interessado mudou.
+         *       Recarregue e tente de novo.").
+         *     - `invalid_transition`: the status does not allow the move; `title`
+         *       says why ("Este interessado já virou pedido e não muda mais de
+         *       status.", "Um interessado perdido volta primeiro para Em
+         *       conversa.").
+         *     - `lead_anonymized`: its data were erased ("Os dados deste
+         *       interessado foram apagados."); nothing more can be changed.
+         *     - `phone_taken`: another Interessado of the store has this WhatsApp
+         *       ("Já existe um interessado com este WhatsApp."); `references`
+         *       names it.
+         */
+        LeadConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description `provider_unavailable`: Melhor Envio did not answer. `title` is "Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes." Wait `Retry-After` seconds. */
         ShippingUnavailable: {
             headers: {
@@ -9825,6 +10461,14 @@ export interface components {
         AdResultsFrom: components["schemas"]["CivilDate"];
         /** @description Last day of the results, included; at most 90 days after `from`. */
         AdResultsTo: components["schemas"]["CivilDate"];
+        /** @description An Interessado of the store (ADR 0043). */
+        LeadId: components["schemas"]["Uuid"];
+        /** @description Only Interessados in this status. Omit for all. */
+        LeadStatusFilter: components["schemas"]["LeadStatus"];
+        /** @description The start of a word of the name, ignoring case and accents, or digits of the WhatsApp number (at least 4). */
+        LeadSearch: string;
+        /** @description Only Interessados with a form from this ad of the store ("Ver interessados" on the ad's page). */
+        LeadAdFilter: components["schemas"]["Uuid"];
     };
     requestBodies: never;
     headers: {
@@ -13907,6 +14551,29 @@ export interface operations {
             429: components["responses"]["ClientRateLimited"];
         };
     };
+    getStorePrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notice's data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorePrivacy"];
+                };
+            };
+            404: components["responses"]["StoreNotFound"];
+            429: components["responses"]["ClientRateLimited"];
+            "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
     requestClientEmailCode: {
         parameters: {
             query?: never;
@@ -15837,6 +16504,419 @@ export interface operations {
             422: components["responses"]["MetaRefused"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["MetaUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getAdsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings (`version` 0 when never saved). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdsSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    saveAdsSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdsSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings, saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdsSettings"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    verifyMetaWebhook: {
+        parameters: {
+            query?: {
+                "hub.mode"?: string;
+                /** @description The secret Encomendo typed in the Meta app's webhook settings. */
+                "hub.verify_token"?: string;
+                "hub.challenge"?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge, echoed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not a subscribe, or the token is wrong. No body. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Meta is off on this server. No body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    receiveMetaWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `sha256=` and the hex HMAC-SHA256 of the raw body under the app secret. A missing or wrong one is `401`. */
+                "X-Hub-Signature-256"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Meta's notification, at most 1 MB. Only `object` and, per entry, the changes' `field` and `value` ids are read. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetaWebhookNotification"];
+            };
+        };
+        responses: {
+            /** @description Stored, a repeat, a change nobody acts on, or a Page of no store. No body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is no Meta notification. No body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The signature is missing or wrong. No body. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Meta is off on this server. No body. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 1 MB. No body. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description The event could not be stored; Meta delivers it again. No body. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listLeads: {
+        parameters: {
+            query?: {
+                /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Only Interessados in this status. Omit for all. */
+                status?: components["parameters"]["LeadStatusFilter"];
+                /** @description The start of a word of the name, ignoring case and accents, or digits of the WhatsApp number (at least 4). */
+                q?: components["parameters"]["LeadSearch"];
+                /** @description Only Interessados with a form from this ad of the store ("Ver interessados" on the ad's page). */
+                adId?: components["parameters"]["LeadAdFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of Interessados. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadPage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    createLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLeadRequest"];
+            };
+        };
+        responses: {
+            /** @description The new Interessado. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["LeadConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getLeadsToday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadsToday"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An Interessado of the store (ADR 0043). */
+                leadId: components["parameters"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Interessado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    updateLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An Interessado of the store (ADR 0043). */
+                leadId: components["parameters"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLeadRequest"];
+            };
+        };
+        responses: {
+            /** @description The Interessado, corrected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["LeadConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    moveLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An Interessado of the store (ADR 0043). */
+                leadId: components["parameters"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description The Interessado in its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["LeadConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    addLeadNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An Interessado of the store (ADR 0043). */
+                leadId: components["parameters"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The Interessado with the note in its history. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["LeadConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    anonymizeLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An Interessado of the store (ADR 0043). */
+                leadId: components["parameters"]["LeadId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionRequest"];
+            };
+        };
+        responses: {
+            /** @description The Interessado, erased. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["LeadConflict"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

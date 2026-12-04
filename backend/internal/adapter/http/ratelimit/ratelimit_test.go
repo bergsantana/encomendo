@@ -155,6 +155,8 @@ func TestRules_MatchTheADR(t *testing.T) {
 		// Shipping (ADR 0038, step 11.9).
 		"store-freight ip 60 10m0s", "shipping-webhook ip 3000 1m0s", "shipping-callback ip 30 10m0s",
 		"meta-callback ip 30 10m0s",
+		// Meta's webhook (ADR 0043, phase 3).
+		"meta-webhook ip 3000 1m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {

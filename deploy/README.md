@@ -149,6 +149,22 @@ SQL
 
 `encomendo_online_fn` is the same kind of role: it owns `store_takes_online`, which tells Minhas encomendas whether a store has an approved account, and reads only an account's `state` (no key, reference or token hash), so no policy opens an account row to the store page functions' role. Neither has a password. If `CREATE ROLE` says a role already exists, run only its `GRANT`. A local development volume made before milestone 10 needs the same, or `make dev-down` with its volume removed.
 
+### The Meta webhook function's role
+
+Phase 3 of ADR 0043 adds `encomendo_meta_fn`, one more role nobody logs in as. It owns `meta_webhook_event`, the `SECURITY DEFINER` function the public Meta webhook calls in migration `0037_leads`, and reads only which store connected a Page (`meta_connections.page_id`), never a token. `encomendo_owner` is granted it `WITH INHERIT FALSE`, as the other function roles.
+
+A new data volume gets it from `init-prod.sh`. A database created before that release needs it once, by hand, **before** deploying the release with `0037`, or `migrate` stops there:
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_meta_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_meta_fn TO encomendo_owner WITH INHERIT FALSE;
+SQL
+```
+
+If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before it needs the same, or `make dev-down` with its volume removed.
+
 ### Meta (ads)
 
 Stores connect their own Meta business ("Conectar a Meta") to run Instagram and Facebook ads from Encomendo (ADR 0043). There is **one Encomendo app** at Meta, under Encomendo's verified business portfolio. Keep `META_ENABLED=false` in production until Meta's App Review grants the permissions the ADR lists.
@@ -163,7 +179,10 @@ Stores connect their own Meta business ("Conectar a Meta") to run Instagram and 
 | `META_API_VERSION` | The pinned Graph version, `v27.0` by default; bump it yearly |
 | `META_REDIRECT_URL` | Must be exactly `https://{ADMIN_HOST}/api/v1/ads/meta/callback` (the compose file defaults to it), and registered as a valid OAuth redirect URI in the app; the API refuses to start otherwise |
 | `META_GRAPH_BASE_URL`, `META_DIALOG_BASE_URL` | Leave unset in production (`https://graph.facebook.com`, `https://www.facebook.com`); only the dev fake sets them |
+| `META_WEBHOOK_VERIFY_TOKEN` | A random secret of at least 16 characters (`openssl rand -hex 24`), typed in the Meta app's Webhooks settings as the "Verify token". The API answers Meta's check of the address only with it; the development value is refused outside development |
 | `META_TOKEN_KEYS`, `META_TOKEN_KEY_ID` | The key ring that seals each store's Meta token at rest, a ring of its own: `echo "META_TOKEN_KEYS=2026-12:$(openssl rand -base64 32)"`. The development key is refused outside development; rotate it like the shipping ring |
+
+**The webhook** (Interessados, phase 3). In the Meta app's Webhooks product, subscribe the **Page** object's `leadgen` field with the callback `https://api.{BASE_DOMAIN}/api/v1/webhooks/meta` and the verify token above. Meta signs each delivery with the app secret (`X-Hub-Signature-256`); the API stores the ids only and the worker reads each contact back from Meta with the store's own token.
 
 ### Melhor Envio (shipping)
 

@@ -24,7 +24,10 @@ type Deps struct {
 	// Shipping is the shipping context (ADR 0038). Nil means it is not
 	// wired: a quote has no option, no label can be bought and a typed code
 	// is only noted in the history.
-	Shipping    Shipping
+	Shipping Shipping
+	// Leads is the leads context (ADR 0043). Nil means META_ENABLED is off:
+	// a new order that names an Interessado is refused on "leadId".
+	Leads       Leads
 	Repo        Repository
 	Catalog     Catalog
 	Customers   Customers

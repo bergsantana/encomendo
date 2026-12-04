@@ -93,6 +93,9 @@ type CreateInput struct {
 	Terms          TermsInput
 	SendToCustomer bool // "Salvar e enviar ao cliente"
 	Idempotency    appshared.IdempotencyKey
+	// Lead is the Interessado of "Criar pedido" (ADR 0043), zero for none:
+	// the order marks it "Virou pedido" in the same transaction.
+	Lead shared.ID
 }
 
 // ChangeInput replaces an order's lines and terms.

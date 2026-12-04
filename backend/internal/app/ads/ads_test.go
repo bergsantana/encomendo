@@ -634,7 +634,9 @@ func TestAdUseCases_Authorize(t *testing.T) {
 			t.Errorf("%s Get: %v", name, err)
 		}
 	}
-	off := newWorldWith(t, func(d *appads.Deps) { d.Connector, d.Publisher, d.Reporter, d.Locator = nil, nil, nil, nil })
+	off := newWorldWith(t, func(d *appads.Deps) {
+		d.Connector, d.Publisher, d.Reporter, d.Locator, d.Leads = nil, nil, nil, nil, nil
+	})
 	ctx := off.as(off.owner)
 	_, err := off.svc.List(ctx, appads.ListFilter{}, mustPage(t, 5))
 	isErr(t, err, appads.ErrMetaOff)

@@ -244,3 +244,55 @@ In Encomendo the thing advertised is the store page and its catalog: an item, a 
   - Meta's exact error subcode for the hourly budget limit;
   - reading old ads after the Dono switches to another ad account (the worker logs an error and changes nothing).
 
+### Phase 3 and later: the user's answers (2026-12-04)
+
+- **The privacy notice** (`docs/product/privacy-notice.md`) was approved by the user's lawyer as written.
+- **Retention:** an Interessado that never became an order is **anonymised** 12 months after its last update, by a daily job. The name, phone, email and answers are erased; the source ad, the dates and the status stay for counting.
+- **One Interessado per phone per store.** A new form from the same WhatsApp joins its history, and a Perdido goes back to Novo.
+- **A new Interessado** shows in Hoje ("Precisa de você") and sends an email to the members with "Avisos por e-mail" on, as a store page order does.
+- **"Novo interessado":** staff with `order:write` can add one by hand (a direct on Instagram, WhatsApp, the counter), with the source "Cadastrado pela equipe". The same retention applies.
+- **WhatsApp campaigns** (phase 5): a person who received a campaign in the last 7 days is left out of the next one, and the screen says how many were skipped.
+- **Terms of use for the stores**, with the LGPD operator clause, are drafted in parallel for the lawyer (`docs/product/store-terms.md`). They are not shown in the app until the user approves them.
+
+### Phase 3, decided while writing the contract (2026-12-04)
+
+- **Reading and changing:** `order:read` reads Interessados (every role); `order:write` adds, corrects, moves and notes them, and makes "Criar pedido". **"Apagar dados" needs `order:manage`** (Dono, Admin): it cannot be undone. The routes, like the rest of Meta, answer `404` while `META_ENABLED` is off, manual Interessados included.
+- **"Apagar dados" exists** because the approved notice promises erasure on request (LGPD, art. 18). It does at once what the 12-month job does, for any status. **"Corrigir dados"** (name and e-mail) exists for the same reason; the WhatsApp is the Interessado's identity in the store and never changes.
+- **What erasure removes:** the name, WhatsApp, e-mail, the forms' answers and opt-in, and the notes' text. The status, dates, source ad and order link stay. The audit log never holds the personal fields, so the erasure leaves no copy there. An erased number may come back later as a new Interessado.
+- **"Virou pedido" is never erased by the job**, since the person is then a customer. Staff may still erase it on request.
+- **A new form:** it joins the Interessado with that WhatsApp and sets the name, and the e-mail when given, to what the person typed. Only a "Perdido" goes back to "Novo" (the user's answer); "Novo", "Em conversa" and "Virou pedido" keep their status and come back to the top of the list, which is ordered by the latest activity.
+- **Moves:** staff never choose "Novo". "Perdido" goes back to "Em conversa" by hand, or to "Virou pedido" through "Criar pedido". "Virou pedido" by hand is allowed (an order made without "Criar pedido"), is final, and links no order.
+- **"Criar pedido"** is `leadId` on `CreateOrderRequest`: the order and the move to "Virou pedido" are one transaction. An Interessado already "Virou pedido" keeps its first order. An erased or unknown one is `400` on `leadId`. The customer still comes from `customerId` or `newCustomer`, with its CPF or CNPJ.
+- **"Chamar no WhatsApp"** is a server-built `wa.me` link (rule 8) and never changes the status: the server cannot know a message was sent. The page offers "Marcar como Em conversa" after it.
+- **Hoje** gets one entry with the count of "Novo", from its own `getLeadsToday` (`order:write`, like `getPurchasingToday`), not a `NeedKind`, because a need is an order's.
+- **The staff e-mail** goes only when an Interessado arrives by a form or a form brings a "Perdido" back to "Novo", never for one staff added. It never carries the person's data, like the store order e-mail. **It has its own switch**, "Avisar quando chegar um novo interessado", so a store that runs a form ad does not flood a member who wanted only order e-mails; existing members start with the value of their store order switch.
+- **A form of an ad made outside Encomendo** on the same Page still makes an Interessado, as "Formulário da Meta" with no source ad: the Page's `leadgen` subscription delivers every form of the Page.
+- **The opt-in answer** is kept with the form's entry in phase 3; phase 5 opens `campaigns.Consent` from those entries.
+- **One webhook route** for every Meta object, `/api/v1/webhooks/meta`; fields other than `leadgen` are answered `200` and dropped until phase 5. The body may be 1 MB, because Meta batches up to 1000 changes.
+- **The privacy notice's data** come from a public store route, `getStorePrivacy`, served for unpublished stores too and for every store while `META_ENABLED` is on. The CNPJ is the "Endereço de envio" document only when its kind is CNPJ; a CPF is never shown. The e-mail is the one in Página da loja › Rodapé. The store page does not link to the notice until phase 4's measuring notice.
+- **The store's own privacy link** lives in its own settings row (`ads_settings`), not on the Meta connection, so connecting and disconnecting never touch it. It is fixed in a Meta form when the form is made: a change applies to the next "Formulário" ads only. Without its own link, a store needs a WhatsApp number to make a "Formulário" ad, because the notice shows it.
+- **The problem code `lead_anonymized`** refuses a change to an erased Interessado; a manual Interessado with a WhatsApp already taken is `409 phone_taken` with the existing one in `references`.
+
+### Phase 3, decided while building
+
+- **The schema:**
+  - Migration 0036 adds `ads_settings` and `store_privacy()`. It also adds two generated columns, `shipping_settings.origin_cnpj` and `storefronts.footer_email`; the store-function role reads only these, so no store function can ever read a CPF or the whole footer.
+  - Migration 0037 adds `meta_events`, `meta_webhook_event()` (owned by the new role `encomendo_meta_fn`, created outside migrations), `leads` (one per phone among leads not erased), `lead_entries` (erase-only trigger) and `memberships.notify_new_leads`.
+  - `audit_row()` now leaves out the columns its trigger names, so leads are audited without name, phone or email.
+- **Where `FetchLead` lives:** in `app/ads`, so no Meta token ever reaches `app/leads`.
+- **The daily erasure** runs whether or not `META_ENABLED` is on. Atividade gets one entry per erased lead, by "O sistema", with no name.
+- **Forms from Meta:**
+  - the name falls back to the first name plus the last name;
+  - an invalid email is dropped from the lead but kept in the answers;
+  - an overlong name or answer is cut;
+  - a form with no name, or a phone that is not a Brazilian WhatsApp, marks its event failed.
+  - A refused read of a lead (other than "no longer exists") waits up to 90 days, like a connection problem.
+- **The webhook:**
+  - the challenge is echoed only when it is letters, digits, `-` or `_`;
+  - `META_WEBHOOK_VERIFY_TOKEN` is required outside development, with at least 16 characters;
+  - rate rule `meta-webhook`, 3000 a minute.
+- **Order numbers on leads:** the lead and its entries keep the order number beside the order id, so "P-0231" shows without reading another context.
+- **The privacy page:**
+  - It is public for every store that isn't suspended, so a CNPJ entered for shipping labels shows there. The approved notice names the store's CNPJ, so this is intended.
+  - It is not linked from the store page until phase 4.
+

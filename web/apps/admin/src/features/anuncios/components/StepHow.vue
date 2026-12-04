@@ -82,6 +82,9 @@ defineProps<{
 
     <template v-else>
       <p>O formulário pede nome e WhatsApp.</p>
+      <p class="muted">
+        O formulário leva ao aviso de privacidade da loja.
+      </p>
       <label class="enc-check">
         <input
           v-model="draft.asksEmail"

@@ -64,6 +64,10 @@ export type MetaCity = Schemas['MetaCity']
 export type MetaCities = Schemas['MetaCities']
 /** MinimumBudget is the smallest daily budget Meta takes and, when the dates are given, the planned total. */
 export type MinimumBudget = Schemas['MinimumBudget']
+/** AdsSettings is Configurações › Anúncios › "Link da sua política de privacidade": the store's own link, Encomendo's notice and the link the next forms carry. */
+export type AdsSettings = Schemas['AdsSettings']
+/** AdsSettingsInput is the body of "Salvar" on the privacy link: the link, or `null` for Encomendo's notice, and the settings' `version`. */
+export type AdsSettingsInput = Schemas['AdsSettingsInput']
 
 /** AdListFilter picks a page of the list: after `cursor`, only ads in `status`. */
 export interface AdListFilter {
@@ -209,4 +213,24 @@ export function endAd(client: HttpClient, adId: string, version: number): Promis
  */
 export function changeAdBudget(client: HttpClient, adId: string, dailyBudget: Ad['dailyBudget'], version: number): Promise<Ad> {
   return client.put<Ad>(`${adPath(adId)}/budget`, { dailyBudget, version })
+}
+
+/**
+ * getAdsSettings calls GET …/ads/settings (`ads:read`): the store's own privacy
+ * link, if any, the notice Encomendo serves for it and the link the next
+ * "Formulário" ads will carry. It works in any connection state; `404` while the
+ * server's `META_ENABLED` switch is off.
+ */
+export function getAdsSettings(client: HttpClient): Promise<AdsSettings> {
+  return client.get<AdsSettings>(`${ads}/settings`)
+}
+
+/**
+ * saveAdsSettings calls PUT …/ads/settings ("Salvar", `ads:connect`, the Dono).
+ * `privacyUrl` is an `https` address, or `null` to go back to Encomendo's
+ * notice; a bad one is a 400 on `privacyUrl`, and a stale `version` is `409
+ * version_conflict`. The link applies to the next "Formulário" ads only.
+ */
+export function saveAdsSettings(client: HttpClient, body: AdsSettingsInput): Promise<AdsSettings> {
+  return client.put<AdsSettings>(`${ads}/settings`, body)
 }

@@ -28,6 +28,10 @@ type adsUseCases struct {
 	got     appads.CallbackInput
 	calls   int
 
+	// The settings' answer and what Save was asked.
+	settings appads.SettingsView
+	saved    appads.SettingsInput
+
 	// The ad use cases' answers and what they were asked.
 	ad        appads.AdView
 	page      shared.Page[appads.AdSummary]
@@ -70,6 +74,17 @@ func (u *adsUseCases) Choose(_ context.Context, in appads.ChooseInput) (appads.C
 }
 
 func (u *adsUseCases) Disconnect(context.Context) error { u.calls++; return u.err }
+
+func (u *adsUseCases) Settings(context.Context) (appads.SettingsView, error) {
+	u.calls++
+	return u.settings, u.err
+}
+
+func (u *adsUseCases) SaveSettings(_ context.Context, in appads.SettingsInput) (appads.SettingsView, error) {
+	u.calls++
+	u.saved = in
+	return u.settings, u.err
+}
 
 func newAds(t *testing.T, uc *adsUseCases, plain bool) *handler.Ads {
 	t.Helper()

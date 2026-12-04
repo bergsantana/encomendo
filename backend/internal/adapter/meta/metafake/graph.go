@@ -89,10 +89,14 @@ func (s *Server) datasets(w http.ResponseWriter, r *http.Request, t *token) {
 	page(w, r, items)
 }
 
-// object is GET /{version}/{id}: a Page (with its token when
-// fields=access_token), an ad account's status, an ad's review, or any
-// other object the fake made.
+// object is GET /{version}/{id}: a lead (with its Page's token), a Page
+// (with its token when fields=access_token), an ad account's status, an
+// ad's review, a lead form's privacy link, or any other object the fake
+// made.
 func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
+	if s.readLead(w, r.PathValue("id"), t) {
+		return
+	}
 	b := businessOf(w, t)
 	if b == nil {
 		return
@@ -109,7 +113,11 @@ func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
 			s.readAd(w, o)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"id": o.ID, "status": o.Status})
+		out := map[string]any{"id": o.ID, "status": o.Status}
+		if o.Kind == "leadform" {
+			out["privacy_policy"] = map[string]string{"url": o.PrivacyURL}
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	i := slices.IndexFunc(b.pages, func(p asset) bool { return p.ID == id })

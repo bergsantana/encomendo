@@ -62,7 +62,10 @@ type InviteMemberInput struct {
 // /api/v1/admin/me/notifications), with the version read.
 type SetNotificationsInput struct {
 	StoreOrders bool
-	Version     int
+	// NewLeads is "Avisar quando chegar um novo interessado"; nil keeps the
+	// stored value, so an app that does not know it changes nothing.
+	NewLeads *bool
+	Version  int
 }
 
 // TenantView is a store (the Tenant schema).
@@ -113,7 +116,9 @@ type MyMembershipView struct {
 	StoreName         string
 	Role              shared.Role
 	NotifyStoreOrders bool
-	Version           int
+	// NotifyNewLeads is the new Interessado switch (ADR 0043).
+	NotifyNewLeads bool
+	Version        int
 }
 
 // InvitationView is a pending invitation (the Invitation schema). The link

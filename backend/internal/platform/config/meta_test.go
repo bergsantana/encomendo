@@ -31,6 +31,7 @@ func metaProd(mutate func(map[string]string)) map[string]string {
 	}
 	e["META_GRAPH_BASE_URL"], e["META_DIALOG_BASE_URL"] = "", ""
 	e["META_REDIRECT_URL"] = "https://admin.encomendo.com.br" + MetaCallbackPath
+	e["META_WEBHOOK_VERIFY_TOKEN"] = "a-production-verify-token"
 	mutate(e)
 	return e
 }
@@ -63,6 +64,18 @@ func TestLoad_MetaOn(t *testing.T) {
 	}
 	if m.TokenKeys.CurrentID() != "k1" || len(m.TokenKeys.Keys()["k1"]) != 32 {
 		t.Errorf("keys = %v", m.TokenKeys)
+	}
+}
+
+func TestLoad_MetaWebhookVerifyToken(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(env(metaEnv()))
+	if err != nil || cfg.Meta.WebhookVerifyToken.Value() != DevMetaWebhookVerifyToken {
+		t.Errorf("local default = %q, %v", cfg.Meta.WebhookVerifyToken.Value(), err)
+	}
+	cfg, err = Load(env(metaProd(func(map[string]string) {})))
+	if err != nil || cfg.Meta.WebhookVerifyToken.Value() != "a-production-verify-token" {
+		t.Errorf("production = %q, %v", cfg.Meta.WebhookVerifyToken.Value(), err)
 	}
 }
 
@@ -114,6 +127,15 @@ func TestLoad_MetaOnRefuses(t *testing.T) {
 		"production meta dev key": {metaProd(func(e map[string]string) { e["META_TOKEN_KEYS"] = DevMetaTokenKey }), "development key"},
 		"production shipping dev key": {
 			metaProd(func(e map[string]string) { e["META_TOKEN_KEYS"] = DevShippingTokenKey }), "development key",
+		},
+		"production no verify token": {
+			metaProd(func(e map[string]string) { delete(e, "META_WEBHOOK_VERIFY_TOKEN") }), "META_WEBHOOK_VERIFY_TOKEN must be set",
+		},
+		"production short verify token": {
+			metaProd(func(e map[string]string) { e["META_WEBHOOK_VERIFY_TOKEN"] = "short" }), "at least 16 characters",
+		},
+		"production dev verify token": {
+			metaProd(func(e map[string]string) { e["META_WEBHOOK_VERIFY_TOKEN"] = DevMetaWebhookVerifyToken }), "development value",
 		},
 	}
 	for name, tt := range tests {

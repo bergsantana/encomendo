@@ -83,7 +83,9 @@ func TestMetaConnections_TheSystemReadsItsOwnStoreOnly(t *testing.T) {
 // TestMetaConnections_ColumnGrants: encomendo_app never rewrites the store
 // or the creation time of a row, and no other role holds any grant on the
 // table but the worker's store list, which reads the store and the state
-// (0035): no store function, no webhook function and no list reads a token.
+// (0035), and the Meta webhook's function, which reads the store and the
+// Page (0037): no store function, no webhook function and no list reads a
+// token.
 func TestMetaConnections_ColumnGrants(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -97,7 +99,8 @@ func TestMetaConnections_ColumnGrants(t *testing.T) {
 	others := tableNames(t, db, `SELECT DISTINCT grantee || ' ' || privilege_type || ' ' || column_name
 		FROM information_schema.column_privileges
 		WHERE table_name = 'meta_connections' AND grantee NOT IN ('encomendo_app', 'encomendo_owner') ORDER BY 1`)
-	want := []string{"encomendo_platform SELECT state", "encomendo_platform SELECT tenant_id"}
+	want := []string{"encomendo_meta_fn SELECT page_id", "encomendo_meta_fn SELECT tenant_id",
+		"encomendo_platform SELECT state", "encomendo_platform SELECT tenant_id"}
 	if !slices.Equal(others, want) {
 		t.Errorf("other roles hold grants on meta_connections: %v, want %v", others, want)
 	}

@@ -485,12 +485,13 @@ func TestFence_StoreAndSystemTogetherGetNoRelayRights(t *testing.T) {
 }
 
 // TestMemberships_UpdatableColumns pins what encomendo_app may update on a
-// membership: the role (team management) and, since 0023, the switch.
+// membership: the role (team management) and, since 0023 and 0037, the two
+// e-mail switches.
 func TestMemberships_UpdatableColumns(t *testing.T) {
 	t.Parallel()
 	got := tableNames(t, env.Seeder(t).DB(), `SELECT column_name FROM information_schema.column_privileges
 		WHERE table_name = 'memberships' AND grantee = 'encomendo_app' AND privilege_type = 'UPDATE'`)
-	if want := []string{"notify_store_orders", "role", "updated_at", "version"}; !slices.Equal(got, want) {
+	if want := []string{"notify_new_leads", "notify_store_orders", "role", "updated_at", "version"}; !slices.Equal(got, want) {
 		t.Errorf("encomendo_app updates %v of memberships, want %v", got, want)
 	}
 }

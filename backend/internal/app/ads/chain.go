@@ -86,7 +86,7 @@ func (r *chainRun) leadForm(ctx context.Context) error {
 	}
 	origin := strings.TrimRight(strings.Replace(r.s.d.StoreTemplate, "{slug}", r.facts.store.Slug, 1), "/")
 	id, err := r.s.d.Publisher.CreateLeadForm(ctx, r.l.access, r.l.conn.Choice().Page.ID, LeadForm{
-		Name: r.ad.Name(), PrivacyURL: origin + "/privacidade", ThankYouURL: origin + "/",
+		Name: r.ad.Name(), PrivacyURL: r.facts.privacyURL, ThankYouURL: origin + "/",
 		AsksEmail: form.AsksEmail, AsksOptIn: form.AsksOptIn, OptInText: OptInText,
 	}, NewKey(r.ad.ID(), StepLeadForm))
 	if err != nil {

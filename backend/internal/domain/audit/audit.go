@@ -125,6 +125,8 @@ const (
 	SubjectProductionStages SubjectKind = "production_stages"
 	SubjectStorefront       SubjectKind = "storefront"
 	SubjectAd               SubjectKind = "ad"
+	// SubjectLead is an Interessado (ADR 0043, phase 3).
+	SubjectLead SubjectKind = "lead"
 )
 
 // Row is one audit_log row as the repository reads it. Old is absent on an

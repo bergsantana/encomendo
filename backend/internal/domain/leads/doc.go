@@ -1,23 +1,30 @@
-// Package leads is the list of "Interessados": people who filled in a Meta
-// lead form and whom the store may call on WhatsApp. It owns the Lead (name,
-// WhatsApp phone, optional email, the form's answers in order, the ad it
-// came from) and its Status (ADR 0043).
+// Package leads is the list of "Interessados" (ADR 0043, phase 3): people
+// who filled in one of the store's Meta lead forms, or whom staff added by
+// hand. It owns the Lead, its Status and its history of Entries.
 //
 // The rules it enforces:
 //
-//   - A lead is not a customer. A customer needs a CPF or CNPJ (ADR 0042); a
-//     lead has a name and a phone only, and becomes a customer when staff
-//     make an order for it.
-//   - The phone is stored as digits with the country code, in the shape
-//     shared.ValidWhatsAppPhone accepts, so every lead works in a wa.me
-//     link. NormalizePhone turns what Meta sends into that shape.
-//   - The form's answers keep Meta's order and are bounded in number and
-//     length: the store reads them as written.
-//   - A lead moves new, talking, converted or lost. Converted is final.
-//     Lost is final except that the person may start talking again.
-//   - A lead is idempotent by its Meta leadgen id: Source carries it, and
-//     the repository keeps one lead per id.
+//   - One Interessado per WhatsApp number in a store, among those whose
+//     data were not erased. A new form from the same number joins the same
+//     Lead's history (JoinForm): it sets the name, and the e-mail when one
+//     was given, to what the person typed, and only a "Perdido" goes back
+//     to "Novo".
+//   - A lead is not a customer. A customer needs a CPF or CNPJ (ADR 0042);
+//     a lead becomes one only through "Criar pedido" (Convert).
+//   - The phone is digits with the country code (NormalizePhone), the shape
+//     shared.ValidWhatsAppPhone accepts, so every lead works in a wa.me link.
+//     It is the lead's identity and never changes.
+//   - Staff moves (Move): "Novo" to "Em conversa", "Virou pedido" or
+//     "Perdido"; "Em conversa" to "Virou pedido" or "Perdido"; "Perdido" to
+//     "Em conversa". Staff never choose "Novo". "Virou pedido" is final.
+//   - Erasure (Anonymize) removes the name, the phone, the e-mail, the
+//     forms' answers and opt-in and the notes' text; the status, the dates,
+//     the source ad and the order link stay, for counting. Nothing changes an
+//     erased lead again. The daily job erases a lead RetentionMonths after
+//     its last activity unless it is "Virou pedido" (DueForErasure).
+//   - The history is append-only: each change adds an Entry, and an Entry is
+//     never changed except by the erasure.
 //
 // The package imports only domain/shared. A lead is staff data and never
-// reaches the store page.
+// reaches the store page, tracking or Minhas encomendas (rule 7).
 package leads

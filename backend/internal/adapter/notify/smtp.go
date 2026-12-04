@@ -20,6 +20,7 @@ import (
 	"time"
 
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
@@ -187,6 +188,17 @@ O convite vale até %s. Se você não esperava este convite, ignore este e-mail.
 // returns an ErrDelivery, whose text never carries the address. The subject
 // and body come complete from app/order and carry no client data.
 func (s *SMTP) SendStoreOrderNotice(ctx context.Context, n apporder.StoreOrderNotice) error {
+	msg := s.compose(n.To.String(), n.Subject, n.Body)
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	return s.deliver(ctx, n.To.String(), msg)
+}
+
+// SendLeadNotice sends the staff email about a new Interessado before it
+// returns (ADR 0043), as SendStoreOrderNotice does: the outbox relay retries
+// a failure, the error never carries the address, and the subject and body
+// come complete from app/leads with none of the person's data.
+func (s *SMTP) SendLeadNotice(ctx context.Context, n appleads.LeadNotice) error {
 	msg := s.compose(n.To.String(), n.Subject, n.Body)
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()

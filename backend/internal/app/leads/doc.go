@@ -1,16 +1,29 @@
-// Package leads is the application layer of the leads context (ADR 0043):
-// the "Interessados" list, fed by Meta's lead forms and worked by staff with
-// order:write.
+// Package leads is the application layer of the leads context (ADR 0043,
+// phase 3): "Interessados", fed by the store's Meta lead forms and by staff,
+// and the data of the store's privacy notice.
 //
-// Phase 0 holds only the driven port that reads a lead back from Meta
-// (ports.go). The webhook inbox, the worker that makes an Interessado, the
-// repository and the use cases come with phase 3.
+// Who may do what (docs/api/openapi.yaml, tag leads):
 //
-// Rules this package states for its adapters and callers:
+//   - order:read (every role) reads the list and one Interessado;
+//   - order:write adds, corrects, moves and notes them, reads Hoje's count,
+//     and makes "Criar pedido" (ConvertForOrder, called by app/order in the
+//     order's own transaction);
+//   - order:manage (Dono, Admin) erases one at the person's request;
+//   - the worker's system scope applies the stored webhook events
+//     (ApplyEvents) and erases the leads past RetentionMonths
+//     (AnonymizeDue); StaffNotices sends the new Interessado e-mail;
+//   - the store page reads the privacy notice's data (Privacy).
 //
-//   - The webhook only says a lead exists (leadgen_id, page_id, form_id,
-//     ad_id). The worker reads the lead from Meta at once, because Meta keeps
-//     leads for a limited time, and trusts nothing in the webhook body.
-//   - A lead is idempotent by its leadgen id.
-//   - Interessados are staff data and never reach the store page.
+// The rules it states for its adapters and callers:
+//
+//   - The webhook only says a lead exists (its ids). The worker reads the
+//     lead back from Meta at once, through Forms, and trusts nothing else
+//     in the webhook body. An event is applied once per leadgen id.
+//   - No Meta token reaches this context: Forms is implemented by the ads
+//     context, which keeps the store's token.
+//   - Interessados are staff data and never reach the store page; the
+//     privacy notice carries the store's own public data only (rule 7). The
+//     staff e-mail never carries the person's data.
+//   - Erasure removes the person's data from the lead and its entries; the
+//     audit log never held them (0037).
 package leads

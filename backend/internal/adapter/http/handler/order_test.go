@@ -203,6 +203,7 @@ func TestOrders_ValidationNamesTheField(t *testing.T) {
 		{"new address without street", "POST", base + "/quote", `{"lines":` + orLines + `,"terms":{"handover":"delivery","newAddress":{"label":"Obra","cep":"69057000","city":"Manaus","state":"AM"}}}`, "terms.newAddress.street"},
 		{"bad order id", "POST", base + "/quote", `{"lines":` + orLines + `,"terms":` + orTerms + `,"orderId":"x"}`, "orderId"},
 		{"bad customer id", "POST", base, `{"customerId":"x","lines":` + orLines + `,"terms":` + orTerms + `}`, "customerId"},
+		{"bad lead id", "POST", base, `{"customerId":"` + orCustomer.String() + `","leadId":"x","lines":` + orLines + `,"terms":` + orTerms + `}`, "leadId"},
 		{"new customer without phone", "POST", base, `{"newCustomer":{"name":"Ana"},"lines":` + orLines + `,"terms":` + orTerms + `}`, "newCustomer.phone"},
 		{"no approval flag", "PUT", order, `{"lines":` + orLines + `,"terms":` + orTerms + `,"version":3}`, "customerApproved"},
 		{"no version", "POST", order + "/release", `{}`, "version"},
@@ -256,10 +257,11 @@ func TestOrders_CreateReachesTheUseCaseWhole(t *testing.T) {
 	t.Parallel()
 
 	h := newOrHandlers(t)
-	body := fmt.Sprintf(`{"newCustomer":{"name":"Ana","phone":"5592981234568"},"sendToCustomer":true,"lines":[`+
+	lead := mustID("01936d1e-8b5a-7c2e-9f3a-00000000a1e1")
+	body := fmt.Sprintf(`{"newCustomer":{"name":"Ana","phone":"5592981234568"},"sendToCustomer":true,"leadId":%q,"lines":[`+
 		`{"kitId":%q,"swaps":[{"itemId":%q,"withItemId":%q}],"options":[{"itemId":%q,"optionId":%q,"choiceId":%q}]},`+
 		`{"itemId":%q,"quantity":3}],"terms":{"handover":"delivery","addressId":%q,"freightCents":1500,"discountCents":500,"depositPercent":30,"assemblyDays":4,"safetyMarginDays":1}}`,
-		orKit, ctItem, ctItem, ctItem, ctOption, ctChoice, ctItem, orAddress)
+		lead, orKit, ctItem, ctItem, ctItem, ctOption, ctChoice, ctItem, orAddress)
 
 	rec := h.call(t, "POST", "/api/v1/admin/orders", body)
 
@@ -272,7 +274,7 @@ func TestOrders_CreateReachesTheUseCaseWhole(t *testing.T) {
 	}
 	discount, freight, deposit, assembly, margin := int64(500), int64(1500), 30, 4, 1
 	want := apporder.CreateInput{
-		New: &apporder.NewCustomer{Name: "Ana", Phone: "5592981234568"}, SendToCustomer: true,
+		New: &apporder.NewCustomer{Name: "Ana", Phone: "5592981234568"}, SendToCustomer: true, Lead: lead,
 		Lines: []apporder.LineRequest{
 			{
 				Kit: orKit, Swaps: []catalog.Swap{{Item: ctItem, With: ctItem}},

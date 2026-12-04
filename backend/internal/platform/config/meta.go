@@ -58,7 +58,21 @@ type Meta struct {
 	// TokenKeys seal the stores' Meta tokens at rest (adapter/secretbox), a
 	// ring apart from every other.
 	TokenKeys KeyRing
+	// WebhookVerifyToken is META_WEBHOOK_VERIFY_TOKEN, the secret typed in
+	// the Meta app's webhook settings and echoed back by Meta's check of the
+	// address (verifyMetaWebhook). Required, at least 16 characters, outside
+	// development and tests, where DevMetaWebhookVerifyToken stands in.
+	WebhookVerifyToken Secret
 }
+
+// DevMetaWebhookVerifyToken is the webhook's verify token on a local stack
+// and in tests, when META_WEBHOOK_VERIFY_TOKEN is unset. It is public, so it
+// is refused elsewhere.
+const DevMetaWebhookVerifyToken = "encomendo-dev-meta-webhook" //nolint:gosec // G101: a public development value on purpose, refused outside development by meta
+
+// minWebhookVerifyToken is the shortest verify token taken outside
+// development: anyone who knows it can make the address answer Meta's check.
+const minWebhookVerifyToken = 16
 
 var metaKeyVars = keyVars{keys: "META_TOKEN_KEYS", currentID: "META_TOKEN_KEY_ID"}
 
@@ -90,4 +104,18 @@ func (r *reader) meta(env Environment, adminOrigin string) Meta {
 	}
 	m.TokenKeys = r.keyRing(env, metaKeyVars)
 	return m
+}
+
+// webhookVerifyToken reads META_WEBHOOK_VERIFY_TOKEN for the API, which
+// serves the webhook; the worker never reads it: the development value
+// when unset on a local stack, required and long enough elsewhere, and never
+// the development value outside it.
+func (r *reader) webhookVerifyToken(env Environment) Secret {
+	token := r.str("META_WEBHOOK_VERIFY_TOKEN", "")
+	if token == "" && env.IsLocal() {
+		return Secret{value: DevMetaWebhookVerifyToken}
+	}
+	r.check(len(token) >= minWebhookVerifyToken, "META_WEBHOOK_VERIFY_TOKEN must be set, with at least %d characters", minWebhookVerifyToken)
+	r.check(env.IsLocal() || token != DevMetaWebhookVerifyToken, "META_WEBHOOK_VERIFY_TOKEN must not be the development value outside development")
+	return Secret{value: token}
 }

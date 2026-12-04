@@ -36,6 +36,7 @@ type object struct {
 	Creative          string // the creative of an ad
 	Deleted           bool
 	Review, Reason    string // ads only
+	PrivacyURL        string // lead forms only: the privacy_policy.url sent
 }
 
 // DayResult is one day of an ad's results in the fake, spend in centavos.

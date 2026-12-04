@@ -5,7 +5,9 @@
  * "Valores", and "Resumo", which is only what the quote answered. Saving a
  * new order ends in "Pedido P-0231 criado." with the tracking link and
  * "Enviar pelo WhatsApp"; changing a paid order asks for "O cliente aprovou a
- * mudança" first. Leaving with edits asks "Descartar as alterações?".
+ * mudança" first. Leaving with edits asks "Descartar as alterações?". With
+ * `?interessado={id}` ("Criar pedido" on an Interessado, ADR 0043) it says
+ * whom the order is for and starts "Novo cliente" with their name and WhatsApp.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
@@ -35,6 +37,9 @@ const {
   customer,
   newCustomer,
   orderDocument,
+  lead,
+  leadError,
+  prefill,
   needsDocument,
   chosenDocument,
   documentFieldError,
@@ -82,7 +87,7 @@ const orderId = (): string => String(route.params.orderId ?? '')
 
 async function start(): Promise<void> {
   if (changing.value) await store.startChange(orderId())
-  else await store.startNew()
+  else await store.startNew(typeof route.query.interessado === 'string' ? route.query.interessado : undefined)
 }
 
 onMounted(start)
@@ -298,9 +303,24 @@ function quotedLine(index: number) {
         </BaseButton>
       </div>
 
+      <p
+        v-if="lead"
+        class="notice"
+      >
+        Pedido para o interessado {{ lead.name }}.{{ lead.status === 'converted' ? '' : ' Ao salvar, ele passa para Virou pedido.' }}
+      </p>
+      <p
+        v-if="leadError"
+        role="alert"
+        class="error"
+      >
+        {{ leadError }}
+      </p>
+
       <CustomerPicker
         v-model:document="orderDocument"
         :chosen="customer ?? newCustomer"
+        :prefill="prefill"
         :chosen-document="chosenDocument"
         :asks-document="needsDocument"
         :document-error="documentFieldError"

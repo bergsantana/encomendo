@@ -234,6 +234,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	cfg.Shipping = r.shipping(env, cfg.Origins.Admin)
 	cfg.Meta = r.meta(env, cfg.Origins.Admin)
+	if cfg.Meta.Enabled {
+		cfg.Meta.WebhookVerifyToken = r.webhookVerifyToken(env)
+	}
 	r.check(env == EnvDevelopment || env == EnvTest || env == EnvProduction,
 		"APP_ENV must be development, test or production, got %q", env)
 	r.check(cfg.Database.MaxIdleConns <= cfg.Database.MaxOpenConns,

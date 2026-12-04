@@ -72,6 +72,14 @@ type Handlers struct {
 	// the callback is not registered.
 	Ads          *handler.Ads
 	MetaCallback *handler.MetaCallback
+	// Leads is "Interessados" under /api/v1/admin/leads, MetaWebhook Meta's
+	// webhook and StorePrivacy the store page's privacy notice (ADR 0043,
+	// phase 3). All nil unless META_ENABLED is on: the admin routes then
+	// answer 404 behind authn but getLeadsToday, which answers no entry, and
+	// the other two are not registered.
+	Leads        *handler.Leads
+	MetaWebhook  *handler.MetaWebhook
+	StorePrivacy *handler.StorePrivacy
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
@@ -79,7 +87,7 @@ func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
 		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil ||
-		h.Ads != nil
+		h.Ads != nil || h.Leads != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -195,7 +203,7 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		mountMe(routes, h.Me, h.ClientOrders, opts)
 	}
 	if h.Store != nil {
-		mountStore(routes, h.Store, h.StorePayments, opts)
+		mountStore(routes, h.Store, storeExtras{payments: h.StorePayments, privacy: h.StorePrivacy}, opts)
 	}
 	if h.hasAdmin() {
 		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
@@ -211,6 +219,9 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 	}
 	if h.MetaCallback != nil {
 		mountMetaCallback(routes, h.MetaCallback, opts)
+	}
+	if h.MetaWebhook != nil {
+		mountMetaWebhook(routes, h.MetaWebhook)
 	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
@@ -264,6 +275,17 @@ func mountMelhorEnvioCallback(routes *routeTable, h *handler.MelhorEnvioCallback
 func mountMetaCallback(routes *routeTable, h *handler.MetaCallback, opts RouterOptions) {
 	routes.handle("GET /api/v1/ads/meta/callback", []ratelimit.Rule{ratelimit.MetaCallbackByIP}, h,
 		middleware.Deadline(callbackDeadline), opts.RateLimits.ByIP(ratelimit.MetaCallbackByIP))
+}
+
+// mountMetaWebhook mounts Meta's webhook (ADR 0043, phase 3): Meta's check
+// of the address and its deliveries. Public, with no session and no store
+// host; its per-IP limit is counted by the handler itself before it reads
+// the body (ratelimit.MetaWebhookByIP), so only the deadline is in front of
+// it. It makes no call to Meta.
+func mountMetaWebhook(routes *routeTable, h *handler.MetaWebhook) {
+	rules := []ratelimit.Rule{ratelimit.MetaWebhookByIP}
+	routes.handle("GET /api/v1/webhooks/meta", rules, http.HandlerFunc(h.Verify), middleware.Deadline(webhookDeadline))
+	routes.handle("POST /api/v1/webhooks/meta", rules, http.HandlerFunc(h.Receive), middleware.Deadline(webhookDeadline))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -442,17 +464,63 @@ func adminRoutes(h Handlers) map[string]http.HandlerFunc {
 	if h.Shipping != nil {
 		maps.Copy(routes, shippingRoutes(h.Shipping))
 	}
-	if h.Payments != nil {
-		maps.Copy(routes, paymentRoutes(h.Payments))
-	} else {
-		maps.Copy(routes, paymentsOff())
-	}
-	if h.Ads != nil {
-		maps.Copy(routes, adsRoutes(h.Ads))
-	} else {
-		maps.Copy(routes, adsOff())
-	}
+	maps.Copy(routes, switchedRoutes(h))
 	return routes
+}
+
+// switchedRoutes are the admin routes of the groups a setting switches on
+// (ASAAS_ENABLED, META_ENABLED): their own routes when on, and the same
+// patterns answering 404 behind authn when off.
+func switchedRoutes(h Handlers) map[string]http.HandlerFunc {
+	routes := paymentsOff()
+	if h.Payments != nil {
+		routes = paymentRoutes(h.Payments)
+	}
+	ads := adsOff()
+	if h.Ads != nil {
+		ads = adsRoutes(h.Ads)
+	}
+	leads := leadsOff()
+	if h.Leads != nil {
+		leads = leadsRoutes(h.Leads)
+	}
+	maps.Copy(routes, ads)
+	maps.Copy(routes, leads)
+	return routes
+}
+
+// leadsRoutes are "Interessados" (ADR 0043, phase 3), served with
+// META_ENABLED on. Staff data only: none is mounted on the store page,
+// tracking or client area routes (rule 7).
+func leadsRoutes(l *handler.Leads) map[string]http.HandlerFunc {
+	const (
+		base = "/api/v1/admin/leads"
+		lead = base + "/{leadId}"
+	)
+	return map[string]http.HandlerFunc{
+		"GET " + base:                 l.List,
+		"POST " + base:                l.Create,
+		"GET " + base + "/today":      l.Today,
+		"GET " + lead:                 l.Get,
+		"PUT " + lead:                 l.Update,
+		"POST " + lead + "/status":    l.Move,
+		"POST " + lead + "/notes":     l.AddNote,
+		"POST " + lead + "/anonymize": l.Anonymize,
+	}
+}
+
+// leadsOff mounts every Interessados route with the router's 404 while
+// META_ENABLED is off, behind authn and the suspended-store check, but
+// Hoje's count, which answers no entry so Hoje can always ask
+// (getLeadsToday).
+func leadsOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := leadsRoutes(&handler.Leads{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	off["GET /api/v1/admin/leads/today"] = handler.NoLeadsToday
+	return off
 }
 
 // adsRoutes are the ads operations of the contract served under
@@ -482,6 +550,8 @@ func adsRoutes(a *handler.Ads) map[string]http.HandlerFunc {
 		"POST " + ad + "/resume":          a.ResumeAd,
 		"POST " + ad + "/end":             a.EndAd,
 		"PUT " + ad + "/budget":           a.ChangeAdBudget,
+		"GET " + base + "/settings":       a.GetSettings,
+		"PUT " + base + "/settings":       a.SaveSettings,
 	}
 }
 

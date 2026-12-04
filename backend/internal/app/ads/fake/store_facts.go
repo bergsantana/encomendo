@@ -59,7 +59,7 @@ type Store struct {
 var _ appads.Store = (*Store)(nil)
 
 // NewStore returns a published store "loja" in São Paulo's zone with a
-// cover photo and no city.
+// cover photo, a WhatsApp number and no city.
 func NewStore() *Store {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
@@ -67,6 +67,7 @@ func NewStore() *Store {
 	}
 	return &Store{facts: appads.StoreFacts{
 		Published: true, Slug: "loja", Location: loc, Cover: &appads.PhotoFile{ID: shared.PhotoID{0xc0}, Key: "t/x/portal/cover/c0"},
+		WhatsApp: "5511999998888",
 	}}
 }
 

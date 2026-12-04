@@ -19,6 +19,7 @@ import (
 	"time"
 
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -492,6 +493,33 @@ func TestSendStoreOrderNotice_SendsWhatItIsGiven(t *testing.T) {
 	subject, err := new(mime.WordDecoder).DecodeHeader(h.Get("Subject"))
 	if err != nil || subject != n.Subject || !strings.Contains(body, "A Loja recebeu o pedido P-0231 pela página da loja.") {
 		t.Errorf("subject %q (%v), body %q", subject, err, body)
+	}
+}
+
+func TestSendLeadNotice_SendsWhatItIsGivenAndHidesTheAddress(t *testing.T) {
+	t.Parallel()
+	srv := startServer(t, nil)
+	m := newMailer(t, srv.addr, slog.New(slog.DiscardHandler))
+	to, err := identity.ParseEmail("dona@loja.com.br")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := appleads.LeadNotice{To: to, Subject: "Novo interessado na Alta RPM", Body: "Chegou um novo interessado por um formulário da Meta.\n"}
+	if err := m.SendLeadNotice(t.Context(), n); err != nil {
+		t.Fatalf("SendLeadNotice: %v", err)
+	}
+	got := srv.received()
+	if len(got) != 1 || got[0].to != "dona@loja.com.br" {
+		t.Fatalf("received %+v; want one mail to the member", got)
+	}
+	h, body := parse(t, got[0].data)
+	subject, err := new(mime.WordDecoder).DecodeHeader(h.Get("Subject"))
+	if err != nil || subject != n.Subject || !strings.Contains(body, "Chegou um novo interessado") {
+		t.Errorf("subject %q (%v), body %q", subject, err, body)
+	}
+	err = newMailer(t, "127.0.0.1:1", slog.New(slog.DiscardHandler)).SendLeadNotice(t.Context(), n)
+	if !errors.Is(err, ErrDelivery) || strings.Contains(err.Error(), "dona@") {
+		t.Errorf("err = %v; want an ErrDelivery without the address", err)
 	}
 }
 

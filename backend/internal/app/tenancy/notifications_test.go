@@ -60,7 +60,7 @@ func TestMine_AnyRoleSeesItsOwnMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := apptenancy.MyMembershipView{Store: tm.store, StoreName: "Loja altarpm", Role: c.role, NotifyStoreOrders: c.on, Version: 1}
+			want := apptenancy.MyMembershipView{Store: tm.store, StoreName: "Loja altarpm", Role: c.role, NotifyStoreOrders: c.on, NotifyNewLeads: c.on, Version: 1}
 			if got != want {
 				t.Errorf("Mine = %+v, want %+v", got, want)
 			}
@@ -247,6 +247,41 @@ func TestStoreOrderAudience_OnlyMembersWithTheSwitchOn(t *testing.T) {
 	// The other store's audience is its own owner, never this store's members.
 	if o, err := h.notices(t).StoreOrderAudience(systemOf(t, other)); err != nil || o.StoreName != "Loja outra" || len(o.Recipients) != 1 {
 		t.Errorf("other store = %+v, %v", o, err)
+	}
+}
+
+func TestNewLeadAudience_ItsOwnSwitch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	on, off := true, false
+	// The staff member asks for Interessados only; the owner turns them off
+	// and keeps the store orders; nil leaves the admin's as stored.
+	steps := []struct {
+		user shared.UserID
+		role shared.Role
+		in   apptenancy.SetNotificationsInput
+	}{
+		{tm.staff, shared.RoleStaff, apptenancy.SetNotificationsInput{NewLeads: &on, Version: 1}},
+		{tm.owner, shared.RoleOwner, apptenancy.SetNotificationsInput{StoreOrders: true, NewLeads: &off, Version: 1}},
+		{tm.admin, shared.RoleAdmin, apptenancy.SetNotificationsInput{StoreOrders: true, Version: 1}},
+	}
+	for _, s := range steps {
+		got, err := h.svc.SetNotifications(tm.as(t, s.user, s.role), s.in)
+		if err != nil || (s.in.NewLeads != nil && got.NotifyNewLeads != *s.in.NewLeads) {
+			t.Fatalf("%s: %+v, %v", s.role, got, err)
+		}
+	}
+	leads, err := h.notices(t).NewLeadAudience(systemOf(t, tm.store))
+	if err != nil || !slices.Equal(emailsOf(leads), []string{"sta@ex.com"}) {
+		t.Errorf("new lead audience = %v, %v; want the staff member only", emailsOf(leads), err)
+	}
+	orders, err := h.notices(t).StoreOrderAudience(systemOf(t, tm.store))
+	if err != nil || slices.Contains(emailsOf(orders), "sta@ex.com") || !slices.Contains(emailsOf(orders), "altarpm@ex.com") {
+		t.Errorf("store order audience = %v, %v", emailsOf(orders), err)
+	}
+	if _, err := h.notices(t).NewLeadAudience(tm.as(t, tm.owner, shared.RoleOwner)); err == nil {
+		t.Error("a staff caller read the new lead audience")
 	}
 }
 

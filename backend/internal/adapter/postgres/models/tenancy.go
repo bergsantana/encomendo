@@ -119,6 +119,9 @@ type Membership struct {
 	CreatedAt time.Time `gorm:"column:created_at"`
 	// NotifyStoreOrders is the member's "Avisos por e-mail" switch (0023).
 	NotifyStoreOrders bool `gorm:"column:notify_store_orders"`
+	// NotifyNewLeads is the member's "Avisar quando chegar um novo
+	// interessado" switch (0037, ADR 0043).
+	NotifyNewLeads bool `gorm:"column:notify_new_leads"`
 }
 
 // TableName returns memberships.
@@ -129,6 +132,7 @@ func MembershipFromDomain(m *tenancy.Membership) Membership {
 	return Membership{
 		TenantID: m.TenantID().String(), UserID: m.UserID().String(), Role: string(m.Role()),
 		Version: m.Version(), CreatedAt: m.JoinedAt(), NotifyStoreOrders: m.NotifiesStoreOrders(),
+		NotifyNewLeads: m.NotifiesNewLeads(),
 	}
 }
 
@@ -144,7 +148,7 @@ func (m Membership) ToDomain() (*tenancy.Membership, error) {
 	}
 	return tenancy.RestoreMembership(tenancy.MembershipRecord{
 		Tenant: tenant, User: user, Role: shared.Role(m.Role), Version: m.Version, JoinedAt: m.CreatedAt.UTC(),
-		StoreOrderNotices: m.NotifyStoreOrders,
+		StoreOrderNotices: m.NotifyStoreOrders, NewLeadNotices: m.NotifyNewLeads,
 	})
 }
 

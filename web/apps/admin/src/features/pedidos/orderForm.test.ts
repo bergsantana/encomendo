@@ -10,6 +10,7 @@ import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, maria, orderAsOwner, orderProblem, settingsUsing, summaryOf } from '../../testing/orders'
 import { banco, bancoId, corOption, farol, farolId, guidaoAltoId, guidaoId, kit, kitId, quoteFor, serveCatalog, summaryOf as itemRow } from './testkit'
 import { waitFor } from '../../testing/waits'
+import { erased, lead, leadId } from '../interessados/testkit'
 
 vi.mock('../../pageLoad', () => ({ loadPage: vi.fn() }))
 
@@ -1280,5 +1281,141 @@ describe('the catalog listing', () => {
 
     expect(plain(wrapper.get('[role=dialog] ul button').text())).toContain(`${kit.name}R$ 700,00`)
     expect(wrapper.get('[role=dialog] h2').text()).toBe('Adicionar kit')
+  })
+})
+
+describe('"Criar pedido" from an Interessado (ADR 0043)', () => {
+  const path = `/pedidos/novo?interessado=${leadId}`
+  const serveLead = (answer: Response | ReturnType<typeof lead>) => server.use(http.get(`*/api/v1/admin/leads/${leadId}`, () => (answer instanceof Response ? answer : HttpResponse.json(answer))))
+
+  it('says whom the order is for and starts "Novo cliente" with their name and WhatsApp, asking for the CPF or CNPJ there', async () => {
+    serve()
+    serveLead(lead())
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido para o interessado Ana Souza. Ao salvar, ele passa para Virou pedido.'))
+
+    expect((field(wrapper, 'Nome').element as HTMLInputElement).value).toBe('Ana Souza')
+    expect((field(wrapper, 'WhatsApp').element as HTMLInputElement).value).toBe('(92) 99123-4567')
+    expect(wrapper.text()).toContain('CPF ou CNPJ')
+    expect(button(wrapper, 'Criar cliente').exists()).toBe(true)
+  })
+
+  it('sends the leadId with the order, and the customer typed with its document', async () => {
+    const calls = serve()
+    serveLead(lead())
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect((field(wrapper, 'Nome').element as HTMLInputElement).value).toBe('Ana Souza'))
+    await typeDocument(wrapper, '52998224725')
+    await button(wrapper, 'Criar cliente').trigger('click')
+    await addItem(wrapper)
+
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+
+    expect(calls.creates[0]?.body).toMatchObject({
+      leadId,
+      newCustomer: { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' } },
+    })
+  })
+
+  it('asks for the document before saving, as for any new customer', async () => {
+    const calls = serve()
+    serveLead(lead())
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect((field(wrapper, 'Nome').element as HTMLInputElement).value).toBe('Ana Souza'))
+
+    await button(wrapper, 'Criar cliente').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Informe o CPF ou o CNPJ.')
+    expect(calls.creates).toEqual([])
+  })
+
+  it('chooses the customer who has the same WhatsApp at once, and still sends the leadId', async () => {
+    const calls = serve()
+    serveLead(lead({ customer: { id: joao.id, name: joao.name } }))
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
+    await addItem(wrapper)
+
+    expect(wrapper.get('.chosen').text()).toContain('João Pereira')
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
+
+    expect(calls.creates[0]?.body).toMatchObject({ leadId, customerId: joao.id })
+  })
+
+  it('does not promise "Virou pedido" for one that already is', async () => {
+    serve()
+    serveLead(lead({ status: 'converted' }))
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Pedido para o interessado Ana Souza.'))
+
+    expect(wrapper.text()).not.toContain('Ao salvar, ele passa para Virou pedido.')
+  })
+
+  it('does not leave the form unsaved by the opening: no "Descartar as alterações?" for what it prefilled', async () => {
+    serve()
+    serveLead(lead())
+    const { wrapper, router } = await openForm(path)
+    await waitFor(() => expect((field(wrapper, 'Nome').element as HTMLInputElement).value).toBe('Ana Souza'))
+
+    await router.push({ name: 'orders' })
+    await flushPromises()
+
+    expect(router.currentRoute.value.name).toBe('orders')
+  })
+
+  it('says the Interessado\'s data were erased and makes the order without it', async () => {
+    const calls = serve()
+    serveLead(erased())
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Os dados deste interessado foram apagados.'))
+
+    expect((field(wrapper, 'Buscar cliente').element as HTMLInputElement).value).toBe('')
+    await chooseCustomer(wrapper)
+    await addItem(wrapper)
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
+
+    expect(calls.creates[0]?.body.leadId).toBeUndefined()
+  })
+
+  it('says the Interessado was not found', async () => {
+    serve()
+    serveLead(orderProblem('not_found'))
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Este interessado não foi encontrado.'))
+
+    expect(button(wrapper, 'Novo cliente').exists()).toBe(true)
+  })
+
+  it('shows what the server said about the leadId when saving', async () => {
+    serve({
+      createdAnswer: () =>
+        HttpResponse.json({ type: 'about:blank', title: 'Dados inválidos', status: 400, code: 'invalid', errors: [{ field: 'leadId', message: 'Os dados deste interessado foram apagados.' }] }, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+    })
+    serveLead(lead({ customer: { id: joao.id, name: joao.name } }))
+    const { wrapper } = await openForm(path)
+    await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
+    await addItem(wrapper)
+
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('p.error[role=alert]').text()).toBe('Os dados deste interessado foram apagados.')
+  })
+
+  it('is a plain Novo pedido without the address\'s `interessado`', async () => {
+    const calls = serve()
+    const { wrapper } = await openForm()
+    await chooseCustomer(wrapper)
+    await addItem(wrapper)
+
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
+
+    expect(wrapper.text()).not.toContain('Pedido para o interessado')
+    expect(calls.creates[0]?.body.leadId).toBeUndefined()
   })
 })

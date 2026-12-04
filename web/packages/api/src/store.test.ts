@@ -9,6 +9,7 @@ import {
   getStoreCatalog,
   getStoreKit,
   getStorePage,
+  getStorePrivacy,
   getStorePayment,
   getStoreTracking,
   payStoreOrderWithCard,
@@ -102,6 +103,16 @@ describe('public store reads', () => {
 
     expect(first(seen).url.search).toBe('')
     expect(seen[1]?.url.searchParams.get('fits')).toBe(fitsId)
+  })
+
+  it('reads the privacy notice data anonymously, for an unpublished store too', async () => {
+    refresh.mockClear()
+    const seen = record('get', '/privacy', { storeName: 'Alta RPM', updatedOn: '2026-12-04', retentionMonths: 12 })
+
+    await expect(getStorePrivacy(client)).resolves.toMatchObject({ storeName: 'Alta RPM', retentionMonths: 12 })
+
+    expect(first(seen).authorization).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
   })
 
   it('reads a kit by id', async () => {
