@@ -39,6 +39,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/notify"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
@@ -118,15 +119,19 @@ type workerDeps struct {
 // purges and, with Asaas on, the payment jobs over the application role's
 // connection, and the store lists over the platform role's.
 func buildWorker(d workerDeps) (worker, error) {
-	checker, err := buildChecker(d.db, d.cache, d.log)
+	docs, err := secretbox.New(d.cfg.PersonalDataKeys.Keys(), d.cfg.PersonalDataKeys.CurrentID())
+	if err != nil {
+		return worker{}, fmt.Errorf("personal data keys: %w", err)
+	}
+	checker, err := buildChecker(d.db, d.cache, docs, d.log)
 	if err != nil {
 		return worker{}, err
 	}
-	notices, err := buildNotices(d.db, d.cache, d.mail, d.cfg.AdminOrigin, d.log)
+	notices, err := buildNotices(d.db, d.cache, d.mail, docs, d.cfg.AdminOrigin, d.log)
 	if err != nil {
 		return worker{}, err
 	}
-	ports := newWorkerPorts(d.db, d.cache, d.log)
+	ports := newWorkerPorts(d.db, d.cache, docs, d.log)
 	orders, err := buildOrderSystem(ports)
 	if err != nil {
 		return worker{}, err
@@ -163,7 +168,7 @@ func buildWorker(d workerDeps) (worker, error) {
 
 // buildNotices wires the staff email of store page orders: the order read,
 // the store's opted-in members through tenancy, and the SMTP mailer.
-func buildNotices(db *postgres.DB, cache *redis.Client, mail *notify.SMTP, adminOrigin string, log *slog.Logger) (*apporder.StaffNotices, error) {
+func buildNotices(db *postgres.DB, cache *redis.Client, mail *notify.SMTP, docs postgres.DocumentBox, adminOrigin string, log *slog.Logger) (*apporder.StaffNotices, error) {
 	tx := postgres.NewTxManager(db)
 	defaults := apptenancy.NewDefaults(postgres.NewTenants(), tx)
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, redis.NewCache(cache, log))
@@ -175,7 +180,7 @@ func buildNotices(db *postgres.DB, cache *redis.Client, mail *notify.SMTP, admin
 		return nil, err
 	}
 	return apporder.NewStaffNotices(apporder.NoticeDeps{
-		Repo: postgres.NewOrders(system.NewIDs()), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
+		Repo: postgres.NewOrders(system.NewIDs(), docs), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
 		Audience: inproc.NewStaffRecipients(tenancy), Mail: mail, Tx: tx, AdminOrigin: adminOrigin,
 	})
 }
@@ -183,12 +188,12 @@ func buildNotices(db *postgres.DB, cache *redis.Client, mail *notify.SMTP, admin
 // buildChecker wires the daily check over the application role's
 // connection. It needs only the order repository, the workflow versions
 // and the store's defaults: none of them asks for a staff caller.
-func buildChecker(db *postgres.DB, cache *redis.Client, log *slog.Logger) (*appschedule.Checker, error) {
+func buildChecker(db *postgres.DB, cache *redis.Client, docs postgres.DocumentBox, log *slog.Logger) (*appschedule.Checker, error) {
 	tx, clock := postgres.NewTxManager(db), system.NewClock()
 	defaults := apptenancy.NewDefaults(postgres.NewTenants(), tx)
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, redis.NewCache(cache, log))
 	alerts, err := apporder.NewAlertChecker(apporder.AlertDeps{
-		Repo: postgres.NewOrders(system.NewIDs()), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
+		Repo: postgres.NewOrders(system.NewIDs(), docs), Workflows: inproc.NewOrderWorkflows(defaults, workflows),
 		Store: inproc.NewOrderStore(defaults), Tx: tx, Clock: clock,
 	})
 	if err != nil {

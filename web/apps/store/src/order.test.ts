@@ -5,7 +5,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { clientSession } from './api'
-import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveStore, settle } from './testing/app'
+import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveStore, settle, typeDocument } from './testing/app'
 import { asOrder, ids, looseItem, money, placedOrder, quoteOf, seatKit, storeCatalog, storePage } from './testing/fixtures'
 import { waitFor } from './testing/waits'
 
@@ -396,6 +396,7 @@ describe('Finalizar', () => {
 
     expect(say(wrapper)).toContain('Informe seu nome.')
     expect(say(wrapper)).toContain('Informe seu WhatsApp.')
+    expect(say(wrapper)).toContain('Informe o CPF ou o CNPJ.')
     expect(field(wrapper, 'Nome').attributes('aria-invalid')).toBe('true')
     expect(seen).toHaveLength(0)
 
@@ -408,10 +409,72 @@ describe('Finalizar', () => {
     expect(say(wrapper)).toContain('Confira o e-mail.')
   })
 
+  it('asks "CPF ou CNPJ" after the WhatsApp, as a choice of two and the field of the chosen one', async () => {
+    const { wrapper } = await openCheckout()
+
+    const pair = wrapper.findAll('fieldset').find((candidate) => candidate.find('legend').text() === 'CPF ou CNPJ')
+    expect(pair?.findAll('input[type="radio"]')).toHaveLength(2)
+    expect(pair?.text()).toContain('Para a nota, a etiqueta e o pagamento. A loja guarda com segurança.')
+    expect(pair?.findAll('label').map((label) => label.text())).toEqual(['CPF', 'CNPJ', 'CPF'])
+
+    await pair?.findAll('input[type="radio"]')[1]?.setValue(true)
+
+    expect(pair?.findAll('label').map((label) => label.text())).toEqual(['CPF', 'CNPJ', 'CNPJ'])
+  })
+
+  it('checks the document of the chosen kind before sending', async () => {
+    const { wrapper } = await openCheckout()
+    const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+    await field(wrapper, 'Nome').setValue('Ana')
+    await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '529.982.247-26')
+
+    await button(wrapper, 'Fazer pedido').trigger('click')
+    await settle()
+    expect(say(wrapper)).toContain('Confira o CPF.')
+
+    await typeDocument(wrapper, '11222333000182', 'cnpj')
+    await button(wrapper, 'Fazer pedido').trigger('click')
+    await settle()
+    expect(say(wrapper)).toContain('Confira o CNPJ.')
+    expect(seen).toHaveLength(0)
+  })
+
+  it('sends an alphanumeric CNPJ as its characters, and the page never shows the document back', async () => {
+    const { wrapper, router } = await openCheckout()
+    const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+    await field(wrapper, 'Nome').setValue('Oficina Ana')
+    await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '12abc34501de35', 'cnpj')
+
+    await button(wrapper, 'Fazer pedido').trigger('click')
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+
+    expect(asOrder(seen[0]?.body).contact).toMatchObject({ document: { kind: 'cnpj', value: '12ABC34501DE35' } })
+    await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+    expect(say(wrapper)).not.toMatch(/12\.?ABC|34501DE/)
+    expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage)).not.toMatch(/12ABC34501DE35|12\.ABC/)
+    expect(JSON.stringify(sessionStorage)).not.toMatch(/12ABC34501DE35|12\.ABC/)
+  })
+
+  it('shows the API message of a refused document under the field', async () => {
+    const { wrapper } = await openCheckout()
+    serveOrders(() => problem(400, 'invalid', { errors: [{ field: 'contact.document.value', message: 'Confira o CPF.' }] }))
+    await field(wrapper, 'Nome').setValue('Ana')
+    await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
+
+    await button(wrapper, 'Fazer pedido').trigger('click')
+
+    await waitFor(() => expect(say(wrapper)).toContain('Confira o CPF.'))
+    expect(say(wrapper)).toContain('Confira os campos destacados.')
+  })
+
   it('refuses a note over 500 characters', async () => {
     const { wrapper } = await openCheckout()
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('(92) 99123-4567')
+    await typeDocument(wrapper, '52998224725')
     await field(wrapper, 'Observação para a loja').setValue('x'.repeat(501))
 
     await button(wrapper, 'Fazer pedido').trigger('click')
@@ -425,6 +488,7 @@ describe('Finalizar', () => {
     const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
     await field(wrapper, 'Nome').setValue('  Ana Souza ')
     await field(wrapper, 'WhatsApp').setValue('(92) 99123-4567')
+    await typeDocument(wrapper, '52998224725')
     await field(wrapper, 'E-mail').setValue('ana@example.com')
     await field(wrapper, 'Observação para a loja').setValue('Entregar à tarde')
 
@@ -435,12 +499,17 @@ describe('Finalizar', () => {
     expect(asOrder(seen[0]?.body)).toEqual({
       lines: [{ itemId: ids.item, quantity: 1 }],
       handover: 'pickup',
-      contact: { name: 'Ana Souza', phone: '5592991234567', email: 'ana@example.com', note: 'Entregar à tarde' },
+      contact: { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@example.com', note: 'Entregar à tarde' },
       expected: { totalCents: 8000, readyBy: '2026-12-12' },
     })
     expect(seen[0]?.body).not.toHaveProperty('website')
     expect(seen[0]?.key).toBeTruthy()
     await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+    // The CPF is sent and forgotten: not in the tab's storage, not in the form's state, not on the confirmation.
+    const pinia = (wrapper.vm.$.appContext.config.globalProperties.$pinia as { state: { value: unknown } }).state.value
+    expect(JSON.stringify(pinia)).not.toMatch(/52998224725|529\.982\.247/)
+    expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage)).not.toMatch(/52998224725|529\.982\.247/)
+    expect(say(wrapper)).not.toMatch(/52998224725|529\.982\.247/)
   })
 
   it('hides the honeypot from people and assistive technology', async () => {
@@ -461,6 +530,7 @@ describe('Finalizar', () => {
     const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
     await settle()
@@ -501,6 +571,7 @@ describe('Finalizar', () => {
     }))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Enviando seu pedido…'))
@@ -511,6 +582,7 @@ describe('Finalizar', () => {
     serveOrders(() => problem(400, 'invalid', { errors: [{ field: 'contact.phone', message: 'Confira o número: use DDD e 8 ou 9 dígitos.' }] }))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Confira os campos destacados.'))
@@ -527,6 +599,7 @@ describe('Finalizar', () => {
     )
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.'))
@@ -544,6 +617,7 @@ describe('Finalizar', () => {
     server.use(http.post('*/api/v1/store/orders', () => problem(429, 'rate_limited', {}, { 'Retry-After': '45' })))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
 
@@ -555,6 +629,7 @@ describe('Finalizar', () => {
     serveOrders(() => problem(404, 'not_on_store', { errors: [{ field: 'lines[0]', message: 'Item indisponível.' }] }))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Fazer pedido').trigger('click')
 
@@ -573,10 +648,11 @@ describe('Finalizar', () => {
     expect(wrapper.findAll('label').some((label) => label.text() === 'E-mail')).toBe(false)
 
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(seen).toHaveLength(1))
 
-    expect(asOrder(seen[0]?.body).contact).toEqual({ name: 'Ana da Conta', phone: '5592991234567', email: 'ana@conta.com' })
+    expect(asOrder(seen[0]?.body).contact).toEqual({ name: 'Ana da Conta', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@conta.com' })
   })
 
   it('blocks "Fazer pedido" while the total cannot be updated, and sends nothing', async () => {
@@ -585,6 +661,7 @@ describe('Finalizar', () => {
     server.use(http.post('*/api/v1/store/quote', () => problem(503, 'unavailable')))
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
 
     await field(wrapper, 'Entrega').setValue(true)
     await waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))

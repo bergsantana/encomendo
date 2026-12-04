@@ -90,6 +90,7 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Entrega prevista (a promessa) / Previsto (a previsão) | The promise is `Order.Promise()` (the API calls it `deliveryDate`), moved only by `ChangeDeliveryDate`; the forecast is each `order.Item`'s expected date. An alert compares the forecast to the promise less assembly days (ADR 0030) |
 | Anular pagamento | `Order.VoidPayment`: a wrong payment is voided with a reason and never deleted; a voided payment does not count. Owner only |
 | Cadastrar cliente (tela Clientes) | `identity.PermCustomerWrite` (`customer:write`, owner and admin); creating a customer inside a new order needs only `order:write` |
+| CPF ou CNPJ (do cliente) | `customer.Document` (kind `cpf` / `cnpj`), sealed with `PERSONAL_DATA_KEYS` on the customer and as the order's own copy; whole only with `identity.PermCustomerDocument` (`customer:document`, owner and admin), masked otherwise, never on the store page after Finalizar (ADR 0042) |
 | Cancelar, alterar a data, alterar pedido pago, desconto | `identity.PermOrderManage` (`order:manage`, owner and admin) |
 | Liberar sem o sinal, anular pagamento | `identity.PermOrderOverride` (`order:override`, owner only) |
 | Item de estoque, variação; Separa o estoque | `inventory.StockItem`: a catalog item plus one choice per option marked "Separa o estoque" (`catalog.CustomizationOption.SplitsStock`); exists only once stocked (ADR 0032) |

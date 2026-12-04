@@ -23,6 +23,8 @@ type StorePayerRequest struct {
 	Name     string       `json:"name"`
 	CPF      documentText `json:"cpf"`
 	Email    string       `json:"email"`
+	// UseOrderDocument is "Usar o CPF/CNPJ informado no pedido" (ADR 0042).
+	UseOrderDocument bool `json:"useOrderDocument"`
 }
 
 // StoreCardRequest is POST .../payment/card: StorePayerRequest and the
@@ -34,7 +36,7 @@ type StoreCardRequest struct {
 
 func (r StorePayerRequest) input(token shared.Secret, f *fields) appcharge.PixInput {
 	in := appcharge.PixInput{
-		Token: token, Payer: appcharge.Payer{Name: r.Name, CPFCNPJ: r.CPF.secret, Email: r.Email},
+		Token: token, Payer: appcharge.Payer{Name: r.Name, CPFCNPJ: r.CPF.secret, Email: r.Email, UseOrderDocument: r.UseOrderDocument},
 	}
 	if r.ChargeID != nil {
 		in.Charge = parseID[shared.ChargeID](f, *r.ChargeID, "chargeId")

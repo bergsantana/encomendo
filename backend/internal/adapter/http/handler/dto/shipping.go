@@ -84,18 +84,25 @@ func (r BuyLabelRequest) Input(id shared.OrderID, key appshared.IdempotencyKey) 
 // A body that is not a JSON object is returned as it is: the decoder then
 // refuses it.
 func BuyLabelHashBody(body []byte) []byte {
+	return HashBodyWithout(body, []string{"recipientDocument"})
+}
+
+// HashBodyWithout returns body as an idempotency hash must see it: without
+// each key path of paths, such as ["contact", "document"], so no CPF or CNPJ
+// can be recovered from idempotency_keys.request_hash by trying documents
+// (ADR 0042). encoding/json matches keys without regard to case, so every
+// spelling of a key on the path is the same field to the decoder and leaves
+// the hash too. A path whose parent is not an object is left alone. body
+// comes back unchanged when nothing was removed, and when it is not a JSON
+// object: the decoder then refuses it.
+func HashBodyWithout(body []byte, paths ...[]string) []byte {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
 		return body
 	}
-	// encoding/json matches keys without regard to case, so every spelling of
-	// the key is the CPF to the decoder and has to leave the hash.
 	removed := false
-	for key := range fields {
-		if strings.EqualFold(key, "recipientDocument") {
-			delete(fields, key)
-			removed = true
-		}
+	for _, path := range paths {
+		removed = dropPath(fields, path) || removed
 	}
 	if !removed {
 		return body
@@ -105,6 +112,36 @@ func BuyLabelHashBody(body []byte) []byte {
 		return body
 	}
 	return out
+}
+
+// dropPath removes path from fields, matching each key without regard to
+// case, and reports whether it removed anything.
+func dropPath(fields map[string]json.RawMessage, path []string) bool {
+	if len(path) == 0 {
+		return false
+	}
+	removed := false
+	for key, raw := range fields {
+		if !strings.EqualFold(key, path[0]) {
+			continue
+		}
+		if len(path) == 1 {
+			delete(fields, key)
+			removed = true
+			continue
+		}
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(raw, &inner) != nil || inner == nil || !dropPath(inner, path[1:]) {
+			continue
+		}
+		out, err := json.Marshal(inner)
+		if err != nil {
+			continue
+		}
+		fields[key] = out
+		removed = true
+	}
+	return removed
 }
 
 // SupplierOrderTrackingRequest is PUT /supplier-orders/{id}/tracking.

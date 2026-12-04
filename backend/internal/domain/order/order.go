@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -52,6 +53,13 @@ type Order struct {
 	contact       *PlacedContact         // a store page order's typed contact; nil otherwise
 	clientAccount shared.ClientAccountID // the client account it is in; zero for none
 
+	// document is the order's own copy of the client's CPF or CNPJ, the one
+	// its label and payments use (ADR 0042); zero for an order made before.
+	// documentDiffers marks a store page order whose typed document is not
+	// the one its customer already had (the customer's stays).
+	document        customer.Document
+	documentDiffers bool
+
 	pending []HistoryEntry
 }
 
@@ -75,6 +83,13 @@ type NewSpec struct {
 	// save to take one (ADR 0033).
 	Origin  Origin
 	Contact *PlacedContact
+
+	// Document is the client's CPF or CNPJ the order keeps (ADR 0042). The
+	// use cases that make an order require it; a quote has none.
+	// DocumentDiffers is a store page order's mark that the customer already
+	// had another one.
+	Document        customer.Document
+	DocumentDiffers bool
 }
 
 // New makes an order at its workflow's first status (a draft), or, for a
@@ -111,6 +126,7 @@ func New(s NewSpec) (*Order, error) {
 		lines: lines, terms: cloneTerms(s.Terms), tracking: s.Tracking,
 		createdAt: s.Now, createdBy: s.By.UserID(), version: 1,
 		origin: s.origin(), contact: clonePtr(s.Contact),
+		document: s.Document, documentDiffers: s.DocumentDiffers && !s.Document.IsZero(),
 	}
 	if o.origin == OriginStore {
 		o.markSourcingPending()

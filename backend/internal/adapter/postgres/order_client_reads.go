@@ -113,7 +113,18 @@ func (*Orders) ClientByToken(ctx context.Context, token shared.Secret) (apporder
 	if errors.Is(err, apporder.ErrNotFound) {
 		return apporder.ClientOrderRecord{}, apporder.ErrTrackingNotFound
 	}
-	return rec, err
+	if err != nil {
+		return apporder.ClientOrderRecord{}, err
+	}
+	// Whether the order keeps a document, never which (ADR 0042).
+	db, err := conn(ctx)
+	if err != nil {
+		return apporder.ClientOrderRecord{}, err
+	}
+	if err := db.Raw(`SELECT EXISTS (SELECT 1 FROM store_order_document(?))`, token.Reveal()).Scan(&rec.HasDocument).Error; err != nil {
+		return apporder.ClientOrderRecord{}, wrap("read whether the order has a document", err)
+	}
+	return rec, nil
 }
 
 // ClientOrder implements apporder.Repository: the order as the client views

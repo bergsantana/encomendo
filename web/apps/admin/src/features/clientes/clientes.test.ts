@@ -5,7 +5,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { loadPage } from '../../pageLoad'
-import { button, closeApps, field, link, openApp } from '../../testing/app'
+import { button, closeApps, field, link, openApp, typeDocument } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { todayHandler } from '../../testing/today'
 import { encomendaMontagem, joao, maria, orderProblem, orderSummary, prontaEntrega, settingsUsing, summaryOf } from '../../testing/orders'
@@ -254,6 +254,7 @@ describe('a new customer', () => {
     await flushPromises()
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
   }
 
   it('is offered to roles that write customers, and opens an empty form', async () => {
@@ -281,7 +282,7 @@ describe('a new customer', () => {
     await wrapper.get('[role=dialog] form').trigger('submit')
     await flushPromises()
 
-    expect(body).toEqual({ name: 'Carla Dias', phone: '5592981112222', email: null, notes: '', addresses: [] })
+    expect(body).toEqual({ name: 'Carla Dias', phone: '5592981112222', document: { kind: 'cpf', value: '52998224725' }, email: null, notes: '', addresses: [] })
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(wrapper.get('[role=status]').text()).toBe('Cliente salvo.')
     await waitFor(() => expect(seen.lists.length).toBe(reads + 1))
@@ -304,6 +305,7 @@ describe('a new customer', () => {
     const text = wrapper.get('[role=dialog]').text()
     expect(text).toContain('Informe o nome do cliente.')
     expect(text).toContain('Informe o WhatsApp do cliente.')
+    expect(text).toContain('Informe o CPF ou o CNPJ.')
     expect(text).toContain('Confira os campos destacados.')
   })
 
@@ -324,6 +326,77 @@ describe('a new customer', () => {
     expect(text).toContain('Confira o número: use DDD e 8 ou 9 dígitos.')
     expect(text).toContain('Confira o e-mail.')
     expect(text).toContain('Use observações de até 2000 caracteres.')
+  })
+
+  it('asks "CPF ou CNPJ" after the WhatsApp as a choice of two, CPF first', async () => {
+    const { wrapper } = await openClientes()
+
+    await button(wrapper, 'Novo cliente').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('[role=dialog]')
+    const pair = dialog.findAll('fieldset').find((group) => group.find('legend').text() === 'CPF ou CNPJ')
+    expect(pair?.findAll('input[type="radio"]').map((radio) => radio.element.parentElement?.textContent?.trim())).toEqual(['CPF', 'CNPJ'])
+    const labels = dialog.findAll('label').map((label) => label.text())
+    expect(labels.indexOf('WhatsApp')).toBeLessThan(labels.indexOf('CPF'))
+    expect(labels.indexOf('CPF')).toBeLessThan(labels.indexOf('E-mail'))
+  })
+
+  it('refuses a document that fails its check, in the words of the chosen kind, before calling the API', async () => {
+    let called = false
+    server.use(http.post('*/api/v1/admin/customers', () => {
+      called = true
+      return HttpResponse.json(joao, { status: 201 })
+    }))
+    const { wrapper } = await openClientes()
+    await fillNew(wrapper)
+    const dialog = wrapper.get('[role=dialog]')
+
+    await typeDocument(dialog, '529.982.247-26')
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(dialog.text()).toContain('Confira o CPF.')
+
+    await typeDocument(dialog, '11.222.333/0001-82', 'cnpj')
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(dialog.text()).toContain('Confira o CNPJ.')
+    expect(called).toBe(false)
+  })
+
+  it('saves an alphanumeric CNPJ as its characters', async () => {
+    let body: unknown
+    server.use(http.post('*/api/v1/admin/customers', async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({ ...maria, name: 'Carla Dias' }, { status: 201 })
+    }))
+    const { wrapper } = await openClientes()
+    await fillNew(wrapper)
+    await typeDocument(wrapper.get('[role=dialog]'), '12abc34501de35', 'cnpj')
+
+    await wrapper.get('[role=dialog] form').trigger('submit')
+    await flushPromises()
+
+    expect(body).toMatchObject({ document: { kind: 'cnpj', value: '12ABC34501DE35' } })
+  })
+
+  it('shows what the API refuses on the document, next to the field', async () => {
+    server.use(
+      http.post('*/api/v1/admin/customers', () =>
+        HttpResponse.json(
+          { status: 400, code: 'invalid', title: 'Dados inválidos', errors: [{ field: 'document.value', message: 'Confira o CPF.' }] },
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    const { wrapper } = await openClientes()
+    await fillNew(wrapper)
+
+    await wrapper.get('[role=dialog] form').trigger('submit')
+    await flushPromises()
+
+    const pair = wrapper.get('[role=dialog]').findAll('fieldset').find((group) => group.find('legend').text() === 'CPF ou CNPJ')
+    expect(pair?.text()).toContain('Confira o CPF.')
   })
 
   it('says the WhatsApp is taken, next to the field', async () => {
@@ -380,10 +453,36 @@ describe('editing a customer', () => {
     expect((field(dialog, 'Nome').element as HTMLInputElement).value).toBe('João Pereira')
     expect((field(dialog, 'WhatsApp').element as HTMLInputElement).value).toBe('(92) 99123-4567')
     expect((field(dialog, 'E-mail').element as HTMLInputElement).value).toBe('joao@example.com')
+    expect((dialog.get('fieldset input[type="text"]').element as HTMLInputElement).value).toBe('529.982.247-25')
+    expect((dialog.findAll('fieldset input[type="radio"]')[0]?.element as HTMLInputElement).checked).toBe(true)
     expect((field(dialog, 'Observações').element as HTMLTextAreaElement).value).toBe('Prefere retirar na loja.')
     expect((field(dialog, 'Nome do endereço').element as HTMLInputElement).value).toBe('Casa')
     expect((field(dialog, 'Rua').element as HTMLInputElement).value).toBe('Rua das Palmeiras')
     expect((field(dialog, 'UF').element as HTMLSelectElement).value).toBe('AM')
+  })
+
+  it('asks the document again for a customer saved before ADR 0042, and sends it with the save', async () => {
+    const before: Customer = { ...maria, version: 1 }
+    serve({ rows: [mariaRow], customer: before })
+    let body: unknown
+    server.use(http.put(`*/api/v1/admin/customers/${before.id}`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json({ ...before, version: 2 })
+    }))
+    const { wrapper } = await openClientes('/clientes', 'Maria Souza')
+    const dialog = await openCustomer(wrapper, 'Maria Souza')
+    expect((dialog.get('fieldset input[type="text"]').element as HTMLInputElement).value).toBe('')
+
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(dialog.text()).toContain('Informe o CPF ou o CNPJ.')
+    expect(body).toBeUndefined()
+
+    await typeDocument(dialog, '11.222.333/0001-81', 'cnpj')
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(body).toMatchObject({ document: { kind: 'cnpj', value: '11222333000181' } })
   })
 
   it('opens from a pasted address, and a reload lands on the same customer', async () => {
@@ -421,6 +520,7 @@ describe('editing a customer', () => {
     expect(body).toEqual({
       name: 'João Pereira',
       phone: '5592991234567',
+      document: { kind: 'cpf', value: '52998224725' },
       email: 'joao@example.com',
       notes: 'Prefere entrega.',
       addresses: [
@@ -722,7 +822,12 @@ describe.each([
   ['staff', ['order:read', 'order:write']],
   ['viewer', ['order:read']],
 ] as const)('a %s, who cannot write customers', (role, permissions) => {
-  beforeEach(() => signedInAs(role, [...permissions]))
+  // Without `customer:document` the API gives the masked form only (ADR 0042).
+  const maskedJoao: Customer = { ...joao, document: { kind: 'cpf', masked: '***.982.247-**' } }
+  beforeEach(() => {
+    signedInAs(role, [...permissions])
+    serve({ customer: maskedJoao })
+  })
 
   it('reads the list without "Novo cliente"', async () => {
     const { wrapper } = await openClientes()
@@ -738,8 +843,10 @@ describe.each([
     expect(dialog.get('h2').text()).toBe('Cliente')
     expect(dialog.findAll('input, textarea, select')).toHaveLength(0)
     const lines = dialog.findAll('dt').map((term) => [term.text(), dialog.findAll('dt').indexOf(term)])
-    expect(lines.map(([term]) => term)).toEqual(['Nome', 'WhatsApp', 'E-mail', 'Observações', 'Endereços'])
+    expect(lines.map(([term]) => term)).toEqual(['Nome', 'WhatsApp', 'Documento', 'E-mail', 'Observações', 'Endereços'])
     const text = plain(dialog.text())
+    expect(text).toContain('CPF ***.982.247-**')
+    expect(text).not.toContain('52998224725')
     expect(text).toContain('João Pereira')
     expect(text).toContain('(92) 99123-4567')
     expect(text).toContain('joao@example.com')
@@ -748,6 +855,17 @@ describe.each([
     expect(text).toContain('P-0231')
     expect(button(dialog, 'Fechar').exists()).toBe(true)
     expect(dialog.findAll('button').map((b) => b.text())).not.toContain('Salvar')
+  })
+
+  it('shows a masked CNPJ the same way, and nothing for a customer with no document yet', async () => {
+    serve({ customer: { ...joao, document: { kind: 'cnpj', masked: '**.222.333/0001-**' } } })
+    const withCnpj = await openClientes()
+    expect(plain((await openCustomer(withCnpj.wrapper)).text())).toContain('CNPJ **.222.333/0001-**')
+
+    serve({ customer: { ...joao, document: undefined } })
+    const none = await openClientes()
+    const dialog = await openCustomer(none.wrapper)
+    expect(dialog.findAll('dt').map((term) => term.text())).not.toContain('Documento')
   })
 
   it('closes with "Fechar" and never calls the API to save', async () => {

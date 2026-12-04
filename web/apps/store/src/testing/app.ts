@@ -98,10 +98,10 @@ export function serveSession(server: SetupServer, session: ClientSession | null 
 }
 
 /** placedOrderKept saves a confirmation in this tab, as "Fazer pedido" leaves it. */
-export function placedOrderKept(placed: StorePlacedOrder, extra: { email?: string; signedIn?: boolean; name?: string } = {}): void {
+export function placedOrderKept(placed: StorePlacedOrder, extra: { email?: string; signedIn?: boolean; name?: string; orderDocument?: boolean } = {}): void {
   sessionStorage.setItem(
     'encomendo:store:altarpm:confirmation',
-    JSON.stringify({ placed, email: extra.email ?? 'ana@example.com', signedIn: extra.signedIn ?? false, ...(extra.name === undefined ? {} : { name: extra.name }) }),
+    JSON.stringify({ placed, email: extra.email ?? 'ana@example.com', signedIn: extra.signedIn ?? false, ...(extra.name === undefined ? {} : { name: extra.name }), ...(extra.orderDocument === undefined ? {} : { orderDocument: extra.orderDocument }) }),
   )
 }
 
@@ -136,6 +136,19 @@ export function field(wrapper: VueWrapper, label: string) {
   if (found === undefined) throw new Error(`no field labelled ${label}`)
   const id = found.attributes('for')
   return id === undefined ? found.get('input') : wrapper.get(`#${id}`)
+}
+
+/**
+ * typeDocument fills "CPF ou CNPJ" of Finalizar: it chooses the kind (CPF unless
+ * told) and types the value into the field of the chosen kind. The two choices
+ * and the field share the label words "CPF" / "CNPJ", so it works inside the pair.
+ */
+export async function typeDocument(wrapper: VueWrapper, value: string, kind: 'cpf' | 'cnpj' = 'cpf'): Promise<void> {
+  const pair = wrapper.findAll('fieldset').find((candidate) => candidate.find('legend').text() === 'CPF ou CNPJ')
+  if (pair === undefined) throw new Error('no field "CPF ou CNPJ"')
+  const radio = pair.findAll('input[type="radio"]')[kind === 'cpf' ? 0 : 1]
+  await radio?.setValue(true)
+  await pair.get('input[type="text"]').setValue(value)
 }
 
 /** link finds a link by its visible text. */

@@ -14,6 +14,7 @@ import (
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
@@ -35,13 +36,16 @@ func TestOrderCustomers_FindsByPhoneOrCreates(t *testing.T) {
 	ctx := staff(t, shared.UserID(ids.NewID()), tenant, shared.RoleStaff)
 	port := inproc.NewOrderCustomers(appcustomer.NewService(customerfake.NewStore(), sharedfake.NewTxManager(), ids))
 
-	made, err := port.FindOrCreate(ctx, "João Pereira", "5592981234567")
+	made, err := port.FindOrCreate(ctx, "João Pereira", "5592981234567", testDocument(t, "cpf", "52998224725"))
 	if err != nil || made.ID.IsZero() || made.Name != "João Pereira" {
 		t.Fatalf("create: %+v %v", made, err)
 	}
-	found, err := port.FindOrCreate(ctx, "Outro nome", "5592981234567")
-	if err != nil || found.ID != made.ID || found.Name != "João Pereira" {
-		t.Errorf("find by phone: %+v %v, want the same customer unchanged", found, err)
+	if made.Document.Reveal() != "52998224725" {
+		t.Errorf("a new customer's document = %s", made.Document.Masked())
+	}
+	found, err := port.FindOrCreate(ctx, "Outro nome", "5592981234567", testDocument(t, "cnpj", "11222333000181"))
+	if err != nil || found.ID != made.ID || found.Name != "João Pereira" || found.Document.Reveal() != "52998224725" {
+		t.Errorf("find by phone: %+v %v, want the same customer unchanged, its document kept", found, err)
 	}
 	got, err := port.Get(ctx, made.ID)
 	if err != nil || got.Phone != "5592981234567" {
@@ -55,7 +59,7 @@ func TestOrderCustomers_AddAddressNeedsOnlyOrderWriteAndGivesItsOwnID(t *testing
 	tenant := shared.TenantID(ids.NewID())
 	user := shared.UserID(ids.NewID())
 	port := inproc.NewOrderCustomers(appcustomer.NewService(customerfake.NewStore(), sharedfake.NewTxManager(), ids))
-	made, err := port.FindOrCreate(staff(t, user, tenant, shared.RoleStaff), "João Pereira", "5592981234567")
+	made, err := port.FindOrCreate(staff(t, user, tenant, shared.RoleStaff), "João Pereira", "5592981234567", testDocument(t, "cpf", "52998224725"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,5 +168,41 @@ func TestOrderStore_FactsWithTheStoresZone(t *testing.T) {
 	if f.Name != "Alta RPM" || f.Slug != "altarpm" || !f.AsksDeposit || f.DepositPercent != 50 || f.Location == nil || f.Location.String() != "America/Manaus" ||
 		!f.StockEnabled || !f.ProductionEnabled || f.WeeklyCapacity != 40 {
 		t.Errorf("facts = %+v", f)
+	}
+}
+
+func testDocument(t *testing.T, kind, value string) customer.Document {
+	t.Helper()
+	d, err := customer.ParseDocument("document", kind, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// A customer saved before ADR 0042 gets the document of its next order, and
+// keeps it after.
+func TestOrderCustomers_FillDocumentOnlyWhenNone(t *testing.T) {
+	t.Parallel()
+	ids := sharedfake.NewIDs(sharedfake.NewClock(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)))
+	tenant := shared.TenantID(ids.NewID())
+	ctx := staff(t, shared.UserID(ids.NewID()), tenant, shared.RoleStaff)
+	store := customerfake.NewStore()
+	legacy, err := customer.Restore(customer.Record{Tenant: tenant, ID: shared.CustomerID(ids.NewID()), Name: "Antigo", Phone: "5592981234500", Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := sharedfake.NewTxManager()
+	if err := tx.WithinTx(ctx, func(ctx context.Context) error { return store.Insert(ctx, legacy) }); err != nil {
+		t.Fatal(err)
+	}
+	port := inproc.NewOrderCustomers(appcustomer.NewService(store, tx, ids))
+	filled, err := port.FillDocument(ctx, legacy.ID(), testDocument(t, "cpf", "52998224725"))
+	if err != nil || filled.Document.Reveal() != "52998224725" {
+		t.Fatalf("fill: %+v %v", filled, err)
+	}
+	kept, err := port.FillDocument(ctx, legacy.ID(), testDocument(t, "cnpj", "11222333000181"))
+	if err != nil || kept.Document.Reveal() != "52998224725" {
+		t.Errorf("a second fill: %+v %v, want the first document kept", kept, err)
 	}
 }

@@ -600,3 +600,25 @@ func TestShipment_PostUnconfirmedIsKeptUntilConfirmed(t *testing.T) {
 		t.Error("a typed shipment noted an unconfirmed post")
 	}
 }
+
+func TestRecipientDocumentOf(t *testing.T) {
+	t.Parallel()
+	d, err := RecipientDocumentOf(DocumentCNPJ, "12ABC34501DE35")
+	if err != nil || d.Kind() != DocumentCNPJ || d.Reveal() != "12ABC34501DE35" {
+		t.Fatalf("CNPJ = %s, %v", d.Kind(), err)
+	}
+	if d, err := RecipientDocumentOf(DocumentCPF, "52998224725"); err != nil || d.Kind() != DocumentCPF {
+		t.Fatalf("CPF = %s, %v", d.Kind(), err)
+	}
+	for _, bad := range []struct {
+		kind  DocumentKind
+		chars string
+	}{{DocumentCPF, "12ABC34501DE35"}, {DocumentCNPJ, "52998224725"}, {"rg", "1"}, {DocumentCPF, "52998224726"}} {
+		if _, err := RecipientDocumentOf(bad.kind, bad.chars); !errors.Is(err, ErrInvalidDocument) {
+			t.Errorf("%s %s: err = %v", bad.kind, bad.chars, err)
+		}
+	}
+	if p, _ := ParseRecipientDocument("529.982.247-25"); p.Kind() != DocumentCPF {
+		t.Error("a typed CPF has no kind")
+	}
+}

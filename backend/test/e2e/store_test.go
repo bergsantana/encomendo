@@ -202,7 +202,9 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	placing := func(expectedTotal float64) map[string]any {
 		return map[string]any{
 			"lines": cart, "handover": "pickup",
-			"contact":  map[string]any{"name": "Maria Souza", "phone": "5592988887777", "email": email, "note": "Sem pressa"},
+			"contact": map[string]any{
+				"name": "Maria Souza", "phone": "5592988887777", "email": email, "note": "Sem pressa", "document": e2eDocument,
+			},
 			"expected": map[string]any{"totalCents": expectedTotal, "readyBy": quote.str("readyBy")},
 		}
 	}
@@ -212,6 +214,11 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	}
 	if a := place(placing(total+100), "stale-"+email); a.Status != 409 || a.str("code") != "store_quote_changed" || a.Body["quote"] == nil {
 		t.Errorf("a stale quote = %d %v", a.Status, a.Body)
+	}
+	noDocument := placing(total)
+	noDocument["contact"] = map[string]any{"name": "Maria Souza", "phone": "5592988887777", "email": email}
+	if a := place(noDocument, "no-doc-"+email); a.Status != 400 || !hasFieldError(a, "contact.document") {
+		t.Errorf("an order without a document = %d %v, want 400 on contact.document", a.Status, a.Body)
 	}
 	bot := placing(total)
 	bot["website"] = "http://spam.example"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -12,7 +13,7 @@ import (
 // store_customer function in a store page scope (ADR 0033). It is declared
 // here so inproc never imports an adapter; cmd/api passes the repository.
 type StoreCustomers interface {
-	ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error)
+	ForStoreOrder(ctx context.Context, phone, name string, doc customer.Document) (shared.CustomerID, bool, error)
 }
 
 // errNoStoreCustomers is what ForStoreOrder answers on an OrderCustomers
@@ -33,10 +34,11 @@ func (c *OrderCustomers) WithStoreCustomers(store StoreCustomers) *OrderCustomer
 // not go through app/customer: the store page has no user and the customer
 // tables are staff-only (0021), so the store_customer function is the only
 // way in. It returns the id of the store's customer with phone, or of a new
-// one named name, and nothing else of the customer.
-func (c *OrderCustomers) ForStoreOrder(ctx context.Context, phone, name string) (shared.CustomerID, error) {
+// one named name, and nothing else of the customer; doc goes to a customer
+// without one, and differs says the customer keeps another (ADR 0042).
+func (c *OrderCustomers) ForStoreOrder(ctx context.Context, phone, name string, doc customer.Document) (shared.CustomerID, bool, error) {
 	if c.store == nil {
-		return shared.CustomerID{}, errNoStoreCustomers
+		return shared.CustomerID{}, false, errNoStoreCustomers
 	}
-	return c.store.ForStoreOrder(ctx, phone, name)
+	return c.store.ForStoreOrder(ctx, phone, name, doc)
 }

@@ -3,12 +3,13 @@
  * CheckoutView is Finalizar at `/finalizar`: who the client is, how they
  * receive the order, a note for the store, the summary again and "Fazer
  * pedido". A delivery asks the CEP first and shows its frete options to
- * choose from (ADR 0038); the page never asks for a CPF. No login is needed.
+ * choose from (ADR 0038). It asks the client's CPF or CNPJ, required, and
+ * never shows it back once the order is placed (ADR 0042). No login is needed.
  * The page sends the total and the date the client saw; when the server says
  * they moved, the summary shows the new ones and the client sends again.
  */
 import { OrderSummary, ShippingCalculator } from '@encomendo/storefront'
-import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
+import { BaseButton, BaseInput, BaseSelect, DocumentField } from '@encomendo/ui'
 import { computed, nextTick, onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -97,6 +98,12 @@ async function send(): Promise<void> {
           inputmode="tel"
           hint="Com DDD, como (92) 99123-4567. A loja fala com você por ele."
           :error="errors.phone"
+        />
+        <DocumentField
+          v-model="draft.document"
+          legend="CPF ou CNPJ"
+          hint="Para a nota, a etiqueta e o pagamento. A loja guarda com segurança."
+          :error="errors.document ?? null"
         />
         <p
           v-if="checkout.accountEmail"
@@ -311,11 +318,11 @@ async function send(): Promise<void> {
   padding: 0 4px;
   font-weight: 600;
 }
-/* The store page's targets are 48 px at every width, radios included. */
-.checkout .enc-check {
+/* The store page's targets are 48 px at every width, radios included; :deep reaches the pair inside DocumentField. */
+.checkout :deep(.enc-check) {
   min-height: var(--enc-control-height);
 }
-.checkout .enc-check input {
+.checkout :deep(.enc-check input) {
   width: 24px;
   height: 24px;
 }

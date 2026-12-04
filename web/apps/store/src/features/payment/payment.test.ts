@@ -102,6 +102,82 @@ async function payWithPix(wrapper: VueWrapper): Promise<void> {
 const anotherTracking = (overrides = {}) =>
   storeTracking({ awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(8000), depositDue: money(4000), ...overrides })
 
+describe('using the order\'s own CPF or CNPJ (ADR 0042)', () => {
+  const withDocument = () => storeTracking({ awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(8000), depositDue: money(4000) }, { orderDocument: true })
+  const useDocument = 'Usar o CPF/CNPJ informado no pedido'
+
+  it('offers the choice checked, hides the CPF field and sends useOrderDocument for Pix', async () => {
+    const calls = serveOrder({ tracking: withDocument })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+
+    expect((field(wrapper, useDocument).element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.findAll('label').some((label) => label.text() === 'CPF de quem paga')).toBe(false)
+    await field(wrapper, 'Nome de quem paga').setValue('Ana Souza')
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await settle()
+
+    expect(calls.pix).toEqual([{ name: 'Ana Souza', useOrderDocument: true }])
+  })
+
+  it('sends it for a card too, with the installments', async () => {
+    const calls = serveOrder({ tracking: withDocument })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    await button(wrapper, 'Pagar com cartão').trigger('click')
+    await field(wrapper, 'Nome de quem paga').setValue('Ana Souza')
+    await button(wrapper, 'Continuar para o pagamento').trigger('click')
+    await settle()
+
+    expect(calls.card).toEqual([{ name: 'Ana Souza', useOrderDocument: true, installments: 1 }])
+  })
+
+  it('brings the CPF field back when it is unchecked, and then works as before', async () => {
+    const calls = serveOrder({ tracking: withDocument })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+
+    await field(wrapper, useDocument).setValue(false)
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await settle()
+    expect(say(wrapper)).toContain('Confira o CPF.')
+    expect(calls.pix).toHaveLength(0)
+
+    await fillPayer(wrapper)
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await settle()
+
+    expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, useOrderDocument: false }])
+  })
+
+  it('asks for the CPF when the server finds no document on the order after all', async () => {
+    serveOrder({ tracking: withDocument, pix: () => problem(400, 'invalid', { errors: [{ field: 'useOrderDocument', message: 'Este pedido não tem documento.' }] }) })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await field(wrapper, 'Nome de quem paga').setValue('Ana Souza')
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await settle()
+
+    expect(say(wrapper)).toContain('Informe o CPF de quem paga.')
+    expect(wrapper.findAll('label').some((label) => label.text() === 'CPF de quem paga')).toBe(true)
+  })
+
+  it('offers nothing when the order keeps no document', async () => {
+    serveOrder()
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+
+    expect(say(wrapper)).not.toContain(useDocument)
+    expect(wrapper.findAll('label').some((label) => label.text() === 'CPF de quem paga')).toBe(true)
+  })
+})
+
 describe('the payment block of Acompanhar pedido', () => {
   it('asks to pay the sinal with Pix or card, and not the PIX key, when the account is approved', async () => {
     serveOrder()
@@ -189,7 +265,7 @@ describe('the payment block of Acompanhar pedido', () => {
     expect(say(wrapper)).toContain('A loja pediu o pagamento do sinal: R$ 40,00')
 
     await payWithPix(wrapper)
-    expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, chargeId }])
+    expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, useOrderDocument: false, chargeId }])
   })
 
   it('offers "Pagar o pedido agora" when nothing is awaited, and "Pagar depois" closes the block', async () => {
@@ -296,7 +372,7 @@ describe('paying with Pix', () => {
 
     await payWithPix(wrapper)
 
-    expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits }])
+    expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, useOrderDocument: false }])
     expect(wrapper.get('img[alt="QR Code do Pix"]').attributes('src')).toMatch(/^data:image\/png;base64,/)
     expect(say(wrapper)).toMatch(/Este código vale até \d{2}:30\./)
     expect(say(wrapper)).toContain('Esperando o pagamento…')
@@ -484,7 +560,7 @@ describe('paying with card', () => {
     await button(wrapper, 'Continuar para o pagamento').trigger('click')
     await settle()
 
-    expect(calls.card).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, installments: 3 }])
+    expect(calls.card).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, useOrderDocument: false, installments: 3 }])
     expect(leave).toHaveBeenCalledWith('https://sandbox.asaas.com/i/abc123')
     expect(openInNewTab).not.toHaveBeenCalled()
   })
@@ -701,6 +777,21 @@ describe('the CPF', () => {
 })
 
 describe('Pedido feito', () => {
+  it('offers the order\'s own document right after Finalizar, and sends no CPF when it is used', async () => {
+    placedOrderKept(placedOrder({ pix: undefined }), { orderDocument: true })
+    const calls = serveOrder()
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    expect((field(wrapper, 'Usar o CPF/CNPJ informado no pedido').element as HTMLInputElement).checked).toBe(true)
+    await field(wrapper, 'Nome de quem paga').setValue('Ana Souza')
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await settle()
+
+    expect(calls.pix).toEqual([{ name: 'Ana Souza', useOrderDocument: true }])
+  })
+
   it('keeps the PIX key block when the store has a key, and asks nothing of the payment route', async () => {
     placedOrderKept(placedOrder())
     const calls = serveOrder()

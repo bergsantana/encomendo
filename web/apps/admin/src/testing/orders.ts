@@ -80,6 +80,7 @@ export const joao: Customer = {
   phone: '5592991234567',
   email: 'joao@example.com',
   notes: 'Prefere retirar na loja.',
+  document: { kind: 'cpf', masked: '***.982.247-**', value: '52998224725' },
   addresses: [
     {
       id: id(111),

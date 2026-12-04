@@ -43,6 +43,7 @@ type world struct {
 	limiter  *fake.Limiter
 	secrets  *sharedfake.Secrets
 	tx       *sharedfake.TxManager
+	docs     *fake.OrderDocuments
 	svc      *appcharge.Service
 	// names are the team members the events name.
 	names actorNames
@@ -58,6 +59,7 @@ func newWorld(t *testing.T) *world {
 		t: t, clock: clock, ids: ids, tenant: shared.TenantID(ids.NewID()),
 		ledger: fake.NewLedger().WithClock(clock), provider: fake.NewProvider(clock), orders: fake.NewOrders(ids),
 		names: actorNames{}, events: sharedfake.NewEvents(), cache: sharedfake.NewCache(clock), limiter: fake.NewLimiter(2), secrets: sharedfake.NewSecrets(), tx: sharedfake.NewTxManager(),
+		docs: fake.NewOrderDocuments(),
 	}
 	rates, err := charge.NewRates([]charge.RateBand{{UpTo: 1, BasisPoints: 299}, {UpTo: 6, BasisPoints: 349}, {UpTo: 12, BasisPoints: 399}}, 49)
 	if err != nil {
@@ -69,7 +71,8 @@ func newWorld(t *testing.T) *world {
 		Store:  fake.Store{Value: appcharge.StoreFacts{Slug: "motopecas", Zone: storeZone}},
 		Actors: w.names, Secrets: w.secrets, Idempotency: sharedfake.NewIdempotency(clock), Tx: w.tx, Clock: clock, IDs: ids,
 		Events: w.events, Cache: w.cache, Limiter: w.limiter, FallbackRates: rates, WebhookBaseURL: "https://api.encomendo.test",
-		StoreOrigin: func(slug string) string { return "https://" + slug + ".encomendo.test" }, FeeWalletID: "wallet-encomendo",
+		OrderDocuments: w.docs,
+		StoreOrigin:    func(slug string) string { return "https://" + slug + ".encomendo.test" }, FeeWalletID: "wallet-encomendo",
 	})
 	if err != nil {
 		t.Fatal(err)

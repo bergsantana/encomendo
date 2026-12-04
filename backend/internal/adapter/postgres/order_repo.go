@@ -28,6 +28,7 @@ import (
 // drops values, so it never reaches a log.
 type Orders struct {
 	ids appshared.IDGenerator
+	box DocumentBox
 }
 
 var _ apporder.Repository = (*Orders)(nil)
@@ -36,7 +37,32 @@ var _ apporder.Repository = (*Orders)(nil)
 // ids: the generator's ids keep their order, so entries written in one
 // transaction with the same time still read back in the order they were
 // made.
-func NewOrders(ids appshared.IDGenerator) *Orders { return &Orders{ids: ids} }
+func NewOrders(ids appshared.IDGenerator, box DocumentBox) *Orders {
+	return &Orders{ids: ids, box: box}
+}
+
+// sealOrderDocument fills the sealed document columns of a new order's row
+// (ADR 0042): bound to the order, so it opens on no other row.
+func (r *Orders) sealOrderDocument(m *models.Order, o *order.Order) error {
+	doc, err := sealDocument(r.box, "order", o.TenantID(), m.ID, o.Document())
+	if err != nil {
+		return err
+	}
+	m.DocumentKind, m.DocumentCiphertext, m.DocumentKeyID = doc.Kind, doc.Ciphertext, doc.KeyID
+	return nil
+}
+
+// openOrderDocument puts the order's document, opened, in its record.
+func (r *Orders) openOrderDocument(rec *order.Record, m models.Order) error {
+	doc, err := openDocument(r.box, "order", rec.Tenant, m.ID, documentRow{
+		Kind: m.DocumentKind, Ciphertext: m.DocumentCiphertext, KeyID: m.DocumentKeyID,
+	})
+	if err != nil {
+		return err
+	}
+	rec.Document, rec.DocumentDiffers = doc, m.DocumentDiffers
+	return nil
+}
 
 // NextNumber takes the store's next order number. The counter row is made on
 // first use; the UPDATE locks it until the caller's transaction ends, so two
@@ -79,6 +105,9 @@ func (r *Orders) Insert(ctx context.Context, o *order.Order) error {
 	rows, err := models.OrderRowsFromRecord(o.Record())
 	if err != nil {
 		return fmt.Errorf("encode order %s: %w", o.ID(), err)
+	}
+	if err := r.sealOrderDocument(&rows.Order, o); err != nil {
+		return err
 	}
 	if err := db.Create(&rows.Order).Error; err != nil {
 		return wrap("insert order", err)

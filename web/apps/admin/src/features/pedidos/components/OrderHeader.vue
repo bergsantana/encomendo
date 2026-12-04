@@ -3,11 +3,14 @@
  * OrderHeader is "Pedido P-0231": the screen's title with the number in the
  * code face, the status badge (the words of the order's own workflow, the
  * color of its phase), the customer with the WhatsApp number and "Abrir
- * conversa no WhatsApp", and "Criado em {data}". Its `actions` slot holds the
- * order's "Mais ações" menu.
+ * conversa no WhatsApp", the order's own CPF or CNPJ under it (the whole value
+ * for the roles the API gives it to, the masked one for the rest; nothing for an
+ * order made before ADR 0042) with the note when a store page order typed
+ * another document than the customer's, and "Criado em {data}". Its `actions`
+ * slot holds the order's "Mais ações" menu.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
+import { BaseButton, documentLine, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
 
 import { formatDate } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
@@ -52,6 +55,15 @@ const emit = defineEmits<{
             Abrir conversa no WhatsApp
           </BaseButton>
         </p>
+        <p v-if="order.document">
+          {{ documentLine(order.document) }}
+        </p>
+        <p
+          v-if="order.documentDiffers"
+          class="differs"
+        >
+          O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.
+        </p>
         <p>Criado em {{ formatDate(order.createdAt, timeZone) }}</p>
       </div>
       <template
@@ -82,6 +94,10 @@ p {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--enc-space-1) var(--enc-space-3);
+}
+.differs {
+  color: var(--enc-ink);
+  font-weight: 600;
 }
 .customer strong {
   color: var(--enc-ink);

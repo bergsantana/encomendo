@@ -26,6 +26,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/migrations"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -195,4 +196,16 @@ func deployDir() (string, error) {
 		return "", fmt.Errorf("locate pgtest source")
 	}
 	return filepath.Abs(filepath.Join(filepath.Dir(file), "../../../../deploy/postgres"))
+}
+
+// DocumentBox is the box the repositories seal the clients' documents with
+// in the integration tests (ADR 0042): adapter/secretbox under a fixed key,
+// as PERSONAL_DATA_KEYS would give.
+func DocumentBox(t testing.TB) *secretbox.Box {
+	t.Helper()
+	box, err := secretbox.New(map[string][]byte{"test": []byte("integration-tests-document-key32")}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
 }

@@ -147,7 +147,7 @@ func TestCreate_NewAddressForANewCustomerGoesToThatCustomer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	v := h.create(h.staff(t), t, func(in *apporder.CreateInput) {
-		in.Customer, in.New = shared.CustomerID{}, &apporder.NewCustomer{Name: "Maria", Phone: "5592981230000"}
+		in.Customer, in.New = shared.CustomerID{}, &apporder.NewCustomer{Name: "Maria", Phone: "5592981230000", Document: typedCPF}
 		in.Terms = apporder.TermsInput{Handover: order.HandoverDelivery, NewAddress: goodNewAddress()}
 	}).Order
 	got, err := h.customers.Get(h.staff(t), v.Customer.ID)

@@ -23,7 +23,7 @@ const day = 24 * time.Hour
 var firstPage shared.PageRequest
 
 func (h *harness) addCustomer(name, phone string) apporder.CustomerFacts {
-	c := apporder.CustomerFacts{ID: shared.CustomerID(h.ids.NewID()), Name: name, Phone: phone}
+	c := apporder.CustomerFacts{ID: shared.CustomerID(h.ids.NewID()), Name: name, Phone: phone, Document: joaoDocument}
 	h.customers.Add(c)
 	return c
 }

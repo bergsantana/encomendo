@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockPedidosEnvio, orderUrl } from './pedidos-envio-mock'
+import { fillDocument } from './support'
 
 // "Envio" on the order screen and "Calcular frete" in Novo pedido at desktop
 // size, against `vite preview` with the API mocked (e2e/pedidos-envio-mock.ts,
@@ -141,3 +142,58 @@ test.describe('"Calcular frete" in Novo pedido with the API mocked', () => {
     expect(mock.creates.at(-1)?.terms).toMatchObject({ freightCents: 3000, shippingOptionId: 'me:sedex', shippingPriceCents: 3500 })
   })
 })
+
+test.describe('the CPF or CNPJ of the client with the API mocked (ADR 0042)', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  test('a customer with a document shows it read-only, and the order is saved with no document of its own', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { role: 'admin' })
+    await page.goto('/pedidos/novo')
+
+    await page.getByLabel('Buscar cliente').fill('Joã')
+    await page.getByRole('button', { name: /João Pereira/ }).click()
+    await expect(page.getByText('CPF 529.982.247-25')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'CPF ou CNPJ' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Farol LED/ }).click()
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+
+    await expect(page.getByText('Pedido P-0231 criado.')).toBeVisible()
+    expect(mock.creates.at(-1)).toMatchObject({ customerId: expect.any(String) })
+    expect(mock.creates.at(-1)).not.toHaveProperty('document')
+  })
+
+  test('a customer without one is asked for it, with the hint, and the order carries it', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { role: 'admin', customerHasDocument: false })
+    await page.goto('/pedidos/novo')
+
+    await page.getByLabel('Buscar cliente').fill('Joã')
+    await page.getByRole('button', { name: /João Pereira/ }).click()
+    await expect(page.getByText('Este cliente ainda não tem CPF ou CNPJ.')).toBeVisible()
+    await page.getByRole('button', { name: 'Adicionar item' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /Farol LED/ }).click()
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await expect(page.getByText('Informe o CPF ou o CNPJ.')).toBeVisible()
+    expect(mock.creates).toHaveLength(0)
+
+    await fillDocument(page, '11.222.333/0001-81', 'cnpj')
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+    await expect(page.getByText('Pedido P-0231 criado.')).toBeVisible()
+    expect(mock.creates.at(-1)).toMatchObject({ document: { kind: 'cnpj', value: '11222333000181' } })
+  })
+
+  test('the order shows its document and the note of another one, and the label never asks the CPF', async ({ page }) => {
+    const mock = await mockPedidosEnvio(page, { role: 'admin', needsDocument: true, orderDocument: 'differs' })
+    await page.goto(orderUrl)
+
+    await expect(page.getByText('CPF 529.982.247-25')).toBeVisible()
+    await expect(page.getByText('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')).toBeVisible()
+    await page.getByRole('region', { name: 'Envio' }).getByRole('button', { name: 'Comprar etiqueta' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Comprar etiqueta' })
+    await expect(dialog.getByLabel('CPF de quem recebe')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Comprar etiqueta' }).click()
+    await expect(dialog.getByText('Etiqueta comprada.')).toBeVisible()
+    expect(mock.labels.at(-1)).not.toHaveProperty('recipientDocument')
+  })
+})
+

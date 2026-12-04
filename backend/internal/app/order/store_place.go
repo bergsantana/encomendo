@@ -36,7 +36,8 @@ type StorePlaceInput struct {
 // ContactInput is what the client typed in "Seus dados".
 type ContactInput struct {
 	Name, Phone, Email string
-	Note               string // "Observação para a loja"
+	Note               string        // "Observação para a loja"
+	Document           DocumentInput // "CPF ou CNPJ", required (ADR 0042)
 }
 
 // ExpectedQuote is the total and the ready-by date of the quote the client
@@ -130,11 +131,12 @@ func (f *Storefront) Place(ctx context.Context, in StorePlaceInput) (StorePlaced
 
 // placing is what Place checked before its transaction.
 type placing struct {
-	caller  authz.StoreCaller
-	key     appshared.IdempotencyKey
-	contact order.PlacedContact
-	phone   string
-	address *order.DeliveryAddress
+	caller   authz.StoreCaller
+	key      appshared.IdempotencyKey
+	contact  order.PlacedContact
+	phone    string
+	document customer.Document
+	address  *order.DeliveryAddress
 }
 
 // checkPlace checks what the client typed: every field error at once.
@@ -149,12 +151,14 @@ func (s *Service) checkPlace(in StorePlaceInput) (placing, error) {
 	case !shared.ValidWhatsAppPhone(phone):
 		errs = append(errs, shared.NewValidationError(shared.FieldError{Field: "contact.phone", Message: msgStorePhoneBad}))
 	}
+	doc, err := customer.ParseDocument("contact.document", in.Contact.Document.Kind, in.Contact.Document.Value)
+	errs = append(errs, err)
 	addr, err := s.storeAddress(in)
 	errs = append(errs, err)
 	if err := shared.MergeValidation(errs...); err != nil {
 		return placing{}, err
 	}
-	return placing{contact: contact, phone: phone, address: addr}, nil
+	return placing{contact: contact, phone: phone, document: doc, address: addr}, nil
 }
 
 // storeAddress checks the delivery address as the customer's address
@@ -309,8 +313,9 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 		return nil, shared.Secret{}, nil, err
 	}
 	// Matched by phone only; the stored name stays, and nothing of the
-	// customer comes back (ADR 0033).
-	cust, err := s.d.Customers.ForStoreOrder(ctx, p.phone, p.contact.Name.String())
+	// customer comes back (ADR 0033). The customer gets the typed document
+	// only when it had none; the order always keeps the typed one (ADR 0042).
+	cust, differs, err := s.d.Customers.ForStoreOrder(ctx, p.phone, p.contact.Name.String(), p.document)
 	if err != nil {
 		return nil, shared.Secret{}, nil, fmt.Errorf("customer of the store page order: %w", err)
 	}
@@ -325,7 +330,7 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 	contact := p.contact
 	o, onShelf, err := s.newStoreOrder(ctx, storeDraft{
 		tenant: p.caller.Tenant, lines: lines, terms: terms, customer: cust,
-		number: number, tracking: token.Hash(), contact: &contact,
+		number: number, tracking: token.Hash(), contact: &contact, document: p.document, differs: differs,
 	}, w)
 	return o, token, onShelf, err
 }

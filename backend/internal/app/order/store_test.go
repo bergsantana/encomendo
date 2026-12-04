@@ -83,7 +83,7 @@ func (h *harness) placeIn(ctx context.Context, t *testing.T, lines []apporder.Li
 	q := h.quote(ctx, t, lines)
 	in := apporder.StorePlaceInput{
 		Lines: lines, Handover: order.HandoverPickup,
-		Contact:  apporder.ContactInput{Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com", Note: "Sem pressa"},
+		Contact:  apporder.ContactInput{Document: typedCPF, Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com", Note: "Sem pressa"},
 		Expected: apporder.ExpectedQuote{TotalCents: q.Total.Cents(), ReadyBy: q.ReadyBy}, Idempotency: h.key(),
 	}
 	if edit != nil {
@@ -266,7 +266,7 @@ func TestPlace_UnpublishedItemRefused(t *testing.T) {
 		t.Errorf("Quote error = %v, want not on the store page", err)
 	}
 	in := apporder.StorePlaceInput{
-		Lines: lines, Handover: order.HandoverPickup, Contact: apporder.ContactInput{Name: "Ana", Phone: "5592988887777"},
+		Lines: lines, Handover: order.HandoverPickup, Contact: apporder.ContactInput{Document: typedCPF, Name: "Ana", Phone: "5592988887777"},
 		Expected: apporder.ExpectedQuote{TotalCents: 80_000, ReadyBy: testkit.Date(t, "2026-12-11")}, Idempotency: h.key(),
 	}
 	if _, err := h.svc.Storefront().Place(h.page(), in); !errors.Is(err, fake.ErrNotOnStore) {
@@ -463,7 +463,7 @@ func TestPlace_DeliveryAddressAndContactChecks(t *testing.T) {
 	h := storeHarness(t)
 	in := h.placeIn(h.page(), t, h.cart(1), func(in *apporder.StorePlaceInput) {
 		in.Handover = order.HandoverDelivery
-		in.Contact = apporder.ContactInput{Name: " ", Phone: "123", Email: "nope"}
+		in.Contact = apporder.ContactInput{Document: typedCPF, Name: " ", Phone: "123", Email: "nope"}
 		in.Address = &order.DeliveryAddress{CEP: "1", Street: "Rua B", City: "Manaus", State: "AM"}
 	})
 	_, err := h.svc.Storefront().Place(h.page(), in)

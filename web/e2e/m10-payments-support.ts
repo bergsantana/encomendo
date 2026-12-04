@@ -102,7 +102,9 @@ export function pixPaymentId(payload: string): string {
 export async function openPix(page: Page, block: Locator): Promise<string> {
   await block.getByRole('button', { name: 'Pagar com Pix' }).click()
   await block.getByLabel('Nome de quem paga').fill('Rafael Lima')
-  await block.getByLabel('CPF de quem paga').fill(testCpf)
+  // The order keeps the CPF typed on Finalizar (ADR 0042): the payer uses it, so no CPF is typed here.
+  await expect(block.getByLabel('Usar o CPF/CNPJ informado no pedido')).toBeChecked()
+  await expect(block.getByLabel('CPF de quem paga')).toHaveCount(0)
   const answer = page.waitForResponse((response) => response.request().method() === 'POST' && /\/payment\/pix$/.test(new URL(response.url()).pathname))
   await block.getByRole('button', { name: 'Pagar com Pix' }).click()
   const response = await answer

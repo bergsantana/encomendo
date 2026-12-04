@@ -183,18 +183,35 @@ func (c *OrderCustomers) Get(ctx context.Context, id shared.CustomerID) (apporde
 // store page must answer no facts (name, addresses) of a customer matched
 // only by phone, and use no stored address (docs/plans/m4-code-design.md
 // section 8).
-func (c *OrderCustomers) FindOrCreate(ctx context.Context, name, phone string) (apporder.CustomerFacts, error) {
+//
+// doc, the CPF or CNPJ typed in Novo pedido, goes to a new customer, and to
+// a found one only when it had none (ADR 0042).
+func (c *OrderCustomers) FindOrCreate(ctx context.Context, name, phone string, doc customer.Document) (apporder.CustomerFacts, error) {
 	v, err := c.customers.ByPhone(ctx, phone)
 	if err == nil {
-		return customerFacts(v), nil
+		return c.FillDocument(ctx, v.ID, doc)
 	}
 	if !errors.Is(err, customer.ErrNotFound) {
 		return apporder.CustomerFacts{}, fmt.Errorf("find customer by phone: %w", err)
 	}
-	v, err = c.customers.Create(ctx, appcustomer.CreateInput{Spec: customer.Spec{Name: name, Phone: phone}})
+	spec := customer.Spec{Name: name, Phone: phone, Document: customer.DocumentSpec{Kind: string(doc.Kind()), Value: doc.Reveal()}}
+	v, err = c.customers.Create(ctx, appcustomer.CreateInput{Spec: spec})
 	if errors.Is(err, appcustomer.ErrPhoneTaken) {
 		v, err = c.customers.ByPhone(ctx, phone)
+		if err == nil {
+			return c.FillDocument(ctx, v.ID, doc)
+		}
 	}
+	if err != nil {
+		return apporder.CustomerFacts{}, err
+	}
+	return customerFacts(v), nil
+}
+
+// FillDocument gives the customer doc when it has none, through the
+// customer use case (order:write), and answers the customer as it is now.
+func (c *OrderCustomers) FillDocument(ctx context.Context, id shared.CustomerID, doc customer.Document) (apporder.CustomerFacts, error) {
+	v, err := c.customers.FillDocument(ctx, id, doc)
 	if err != nil {
 		return apporder.CustomerFacts{}, err
 	}
@@ -213,7 +230,7 @@ func (c *OrderCustomers) AddAddress(ctx context.Context, id shared.CustomerID, a
 }
 
 func customerFacts(v appcustomer.View) apporder.CustomerFacts {
-	f := apporder.CustomerFacts{ID: v.ID, Name: v.Name, Phone: v.Phone}
+	f := apporder.CustomerFacts{ID: v.ID, Name: v.Name, Phone: v.Phone, Document: v.Document}
 	for _, a := range v.Addresses {
 		f.Addresses = append(f.Addresses, order.DeliveryAddress{
 			ID: a.ID, Label: a.Label, CEP: a.CEP, Street: a.Street, Number: a.Number,

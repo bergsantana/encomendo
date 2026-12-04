@@ -7,6 +7,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/app/charge/fake"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	domcustomer "github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -32,6 +33,27 @@ func TestFakeRepositories_Contract(t *testing.T) {
 			},
 			Deliver: func(t *testing.T, s Store, providerEventID, body string) bool {
 				return ledger.Deliver(s.Tenant, ids.NewID(), providerEventID, "PAYMENT_RECEIVED", []byte(body), clock.Now())
+			},
+		}
+	})
+}
+
+// The fake OrderDocuments passes the suite Postgres runs over
+// store_order_document (ADR 0042).
+func TestFakeOrderDocuments_Contract(t *testing.T) {
+	RunOrderDocumentsContract(t, func(*testing.T) DocumentsHarness {
+		ids := sharedfake.NewIDs(sharedfake.NewClock(time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)))
+		docs := fake.NewOrderDocuments()
+		return DocumentsHarness{
+			Documents: docs, Tx: sharedfake.NewTxManager(),
+			NewStore: func(*testing.T) Store {
+				return Store{Tenant: shared.TenantID(ids.NewID()), User: shared.UserID(ids.NewID())}
+			},
+			NewStoreOrder: func(_ *testing.T, tenant shared.TenantID, doc domcustomer.Document) shared.Secret {
+				id := ids.NewID()
+				token := shared.Secret(sha256.Sum256(id[:]))
+				docs.Add(tenant, token, doc)
+				return token
 			},
 		}
 	})

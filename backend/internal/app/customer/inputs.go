@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
+	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -23,14 +24,22 @@ type AddressView struct {
 
 // View is a customer with its addresses (the Customer schema). Version is
 // the one an update must send back.
+//
+// Document is the customer's CPF or CNPJ, the zero Document for none
+// (ADR 0042). It prints redacted. DocumentWhole says the caller may read it
+// whole (identity.SeesDocument: Dono and Admin): an answer to anyone else
+// carries only Document.Masked(). The order flow (adapter/inproc) copies the
+// Document itself into a new order whoever the caller is; it never answers it.
 type View struct {
-	ID        shared.CustomerID
-	Name      string
-	Phone     string
-	Email     string
-	Notes     string
-	Addresses []AddressView
-	Version   int
+	ID            shared.CustomerID
+	Name          string
+	Phone         string
+	Email         string
+	Notes         string
+	Document      customer.Document
+	DocumentWhole bool
+	Addresses     []AddressView
+	Version       int
 }
 
 // Summary is one row of the customer list: what the screen shows without
@@ -92,10 +101,12 @@ type UpdateInput struct {
 	Version int
 }
 
-func viewOf(c *customer.Customer, version int) View {
+// viewOf is c as role may see it, at version.
+func viewOf(c *customer.Customer, version int, role shared.Role) View {
 	addresses := c.Addresses()
 	v := View{
 		ID: c.ID(), Name: c.Name(), Phone: c.Phone(), Email: c.Email().String(), Notes: c.Notes(),
+		Document: c.Document(), DocumentWhole: identity.SeesDocument(role),
 		Addresses: make([]AddressView, 0, len(addresses)), Version: version,
 	}
 	for _, a := range addresses {

@@ -72,7 +72,7 @@ func (h Harness) address(label string) customer.AddressSpec {
 func (h Harness) build(t *testing.T, tn tenant, name, phone string, addresses ...customer.AddressSpec) *customer.Customer {
 	t.Helper()
 	c, err := customer.New(tn.id, shared.CustomerID(h.NewID()), customer.Spec{
-		Name: name, Phone: phone, Email: "Pessoa@Example.com", Notes: "Prefere à tarde.", Addresses: addresses,
+		Name: name, Phone: phone, Email: "Pessoa@Example.com", Notes: "Prefere à tarde.", Document: specCPF, Addresses: addresses,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,10 @@ func labels(c *customer.Customer) []string {
 }
 
 func specOf(c *customer.Customer, addresses ...customer.AddressSpec) customer.Spec {
-	return customer.Spec{Name: c.Name(), Phone: c.Phone(), Email: c.Email().String(), Notes: c.Notes(), Addresses: addresses}
+	return customer.Spec{
+		Name: c.Name(), Phone: c.Phone(), Email: c.Email().String(), Notes: c.Notes(), Addresses: addresses,
+		Document: customer.DocumentSpec{Kind: string(c.Document().Kind()), Value: c.Document().Reveal()},
+	}
 }
 
 // RunRepositoryContract checks the customer repository: reading back what
@@ -168,6 +171,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("rows cannot be written into another store", func(t *testing.T) { writesStayInScope(t, newHarness(t)) })
 	t.Run("a scope with no user sees no customer", func(t *testing.T) { noUserScope(t, newHarness(t)) })
 	t.Run("needs a transaction", func(t *testing.T) { needsTx(t, newHarness(t)) })
+	t.Run("the document reads back, changes and may be absent", func(t *testing.T) { documentRoundTrip(t, newHarness(t)) })
 }
 
 func insertAndGet(t *testing.T, h Harness) {
@@ -185,7 +189,7 @@ func insertAndGet(t *testing.T, h Harness) {
 	if addrs := got.Addresses(); len(addrs) != 2 || addrs[0] != (customer.Address(home)) || addrs[1] != (customer.Address(work)) {
 		t.Errorf("addresses = %+v, want Casa then Trabalho, as given", addrs)
 	}
-	bare, err := customer.New(tn.id, shared.CustomerID(h.NewID()), customer.Spec{Name: "Sem", Phone: newPhone()})
+	bare, err := customer.New(tn.id, shared.CustomerID(h.NewID()), customer.Spec{Name: "Sem", Phone: newPhone(), Document: specCPF})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +239,7 @@ func updateOptimistic(t *testing.T, h Harness) {
 	c := h.add(t, tn, "Ana")
 	cur, stale := h.load(t, tn, c.ID()), h.load(t, tn, c.ID())
 	newPhoneNumber := newPhone()
-	err := h.replace(tn, cur, customer.Spec{Name: "Ana Maria", Phone: newPhoneNumber, Email: "", Notes: "", Addresses: nil})
+	err := h.replace(tn, cur, customer.Spec{Name: "Ana Maria", Phone: newPhoneNumber, Email: "", Notes: "", Document: specCPF, Addresses: nil})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -264,7 +268,7 @@ func updateUnknown(t *testing.T, h Harness) {
 func insertDuplicate(t *testing.T, h Harness) {
 	a, b := h.newTenant(t), h.newTenant(t)
 	c := h.add(t, a, "Alfa")
-	again, err := customer.New(a.id, c.ID(), customer.Spec{Name: "Outra", Phone: newPhone()})
+	again, err := customer.New(a.id, c.ID(), customer.Spec{Name: "Outra", Phone: newPhone(), Document: specCPF})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +278,7 @@ func insertDuplicate(t *testing.T, h Harness) {
 	}
 	// The key sees every store's rows: another store reusing the id is the
 	// same conflict, never a leak of whose it is.
-	foreign, err := customer.New(b.id, c.ID(), customer.Spec{Name: "Alheia", Phone: newPhone()})
+	foreign, err := customer.New(b.id, c.ID(), customer.Spec{Name: "Alheia", Phone: newPhone(), Document: specCPF})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +302,7 @@ func phoneTaken(t *testing.T, h Harness) {
 		t.Errorf("insert with a number in use: %v, want ErrPhoneTaken", err)
 	}
 	cur := h.load(t, a, second.ID())
-	err = h.replace(a, cur, customer.Spec{Name: "Bia", Phone: first.Phone()})
+	err = h.replace(a, cur, customer.Spec{Name: "Bia", Phone: first.Phone(), Document: specCPF})
 	if !errors.Is(err, appcustomer.ErrPhoneTaken) {
 		t.Errorf("update to a number in use: %v, want ErrPhoneTaken", err)
 	}
@@ -417,7 +421,7 @@ func rollbackUpdate(t *testing.T, h Harness) {
 		if err != nil {
 			return err
 		}
-		if err := cur.Replace(customer.Spec{Name: "Renomeada", Phone: newPhone(), Addresses: []customer.AddressSpec{h.address("Nova")}}, 1); err != nil {
+		if err := cur.Replace(customer.Spec{Name: "Renomeada", Phone: newPhone(), Document: specCPF, Addresses: []customer.AddressSpec{h.address("Nova")}}, 1); err != nil {
 			return err
 		}
 		if err := h.Customers.Update(ctx, cur); err != nil {
@@ -604,7 +608,7 @@ func listCursorSurvives(t *testing.T, h Harness) {
 		return nil
 	})
 	cur := h.load(t, tn, alfa.ID()) // the row the cursor names is renamed after the page was read
-	if err := h.replace(tn, cur, customer.Spec{Name: "Alfb", Phone: cur.Phone()}); err != nil {
+	if err := h.replace(tn, cur, customer.Spec{Name: "Alfb", Phone: cur.Phone(), Document: specCPF}); err != nil {
 		t.Fatal(err)
 	}
 	h.in(t, tn.scope(), func(ctx context.Context) error {
@@ -813,5 +817,45 @@ func needsTx(t *testing.T, h Harness) {
 	_, err = h.Customers.List(context.Background(), tn.id, appcustomer.ListFilter{}, page(t, "", 1))
 	if !errors.Is(err, appshared.ErrNoTransaction) {
 		t.Errorf("a list outside a transaction: %v, want ErrNoTransaction", err)
+	}
+}
+
+// specCPF is the suite's CPF as typed (ADR 0042).
+var specCPF = customer.DocumentSpec{Kind: "cpf", Value: "529.982.247-25"}
+
+// documentRoundTrip: the document reads back as stored, a save replaces it,
+// and a customer saved before ADR 0042 reads back without one and gets one
+// filled.
+func documentRoundTrip(t *testing.T, h Harness) {
+	tn := h.newTenant(t)
+	c := h.add(t, tn, "Doc Pereira")
+	if got := h.load(t, tn, c.ID()); got.Document().Kind() != customer.DocumentCPF || got.Document().Reveal() != "52998224725" {
+		t.Fatalf("document read back as %s %s", got.Document().Kind(), got.Document().Masked())
+	}
+	cur := h.load(t, tn, c.ID())
+	spec := specOf(cur)
+	spec.Document = customer.DocumentSpec{Kind: "cnpj", Value: "12.ABC.345/01DE-35"}
+	if err := h.replace(tn, cur, spec); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.load(t, tn, c.ID()); got.Document().Kind() != customer.DocumentCNPJ || got.Document().Reveal() != "12ABC34501DE35" {
+		t.Errorf("after a save the document is %s %s", got.Document().Kind(), got.Document().Masked())
+	}
+	legacy, err := customer.Restore(customer.Record{Tenant: tn.id, ID: shared.CustomerID(h.NewID()), Name: "Antigo", Phone: newPhone(), Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.in(t, tn.scope(), func(ctx context.Context) error { return h.Customers.Insert(ctx, legacy) })
+	got := h.load(t, tn, legacy.ID())
+	if !got.Document().IsZero() {
+		t.Fatalf("a customer saved without one reads back with %s", got.Document().Masked())
+	}
+	doc, _ := customer.ParseDocument("document", "cpf", "52998224725")
+	if filled, err := got.FillDocument(doc); err != nil || !filled {
+		t.Fatal(filled, err)
+	}
+	h.in(t, tn.scope(), func(ctx context.Context) error { return h.Customers.Update(ctx, got) })
+	if back := h.load(t, tn, legacy.ID()); !back.Document().Equal(doc) || back.Version() != 2 {
+		t.Errorf("filled document read back as %s, version %d", back.Document().Masked(), back.Version())
 	}
 }

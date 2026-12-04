@@ -44,7 +44,7 @@ func (h *harness) deliveryIn(t *testing.T, id shipping.OptionID) apporder.StoreP
 	addr := manaus
 	return apporder.StorePlaceInput{
 		Lines: h.cart(1), Handover: order.HandoverDelivery, Address: &addr, ShippingOption: id,
-		Contact:  apporder.ContactInput{Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com"},
+		Contact:  apporder.ContactInput{Document: typedCPF, Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com"},
 		Expected: apporder.ExpectedQuote{TotalCents: q.Total.Cents(), ReadyBy: q.ReadyBy}, Idempotency: h.key(),
 	}
 }

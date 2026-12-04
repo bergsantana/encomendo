@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -49,6 +50,14 @@ type Record struct {
 	Origin        Origin                 // empty restores as OriginAdmin
 	Contact       *PlacedContact         // a store page order's; nil otherwise
 	ClientAccount shared.ClientAccountID // zero when in no account
+
+	// Document is the order's own CPF or CNPJ (ADR 0042), zero for none;
+	// DocumentDiffers its store page mark. The repository opens the document
+	// whenever it reads the order record, whatever the scope; the store page
+	// and the client area read the client views instead, which carry neither,
+	// and only the staff views answer it, masked by role.
+	Document        customer.Document
+	DocumentDiffers bool
 
 	// ProgressUnread says the scope that read the record cannot see the
 	// items' progress (a store page or a client; ADR 0032), so every item's
@@ -116,6 +125,7 @@ func (o *Order) Record() Record {
 		CancelledAt: o.cancelledAt, CancelReason: o.cancelReason, CarrierPostedAt: o.carrierPostedAt,
 		Tracking: o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
 		Origin: o.origin, Contact: clonePtr(o.contact), ClientAccount: o.clientAccount,
+		Document: o.document, DocumentDiffers: o.documentDiffers,
 	}
 	if o.Phase() == workflow.PhaseCancelled {
 		r.StatusKey = o.lastStatus().Key
@@ -184,6 +194,7 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 		handedOverAs: r.HandedOverAs, handedOverAt: r.HandedOverAt, carrierPostedAt: r.CarrierPostedAt,
 		tracking: r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
 		origin: origin, contact: clonePtr(r.Contact), clientAccount: r.ClientAccount,
+		document: r.Document, documentDiffers: r.DocumentDiffers && !r.Document.IsZero(),
 	}
 	if !r.CancelledAt.IsZero() {
 		o.cancelledFrom, o.status = status, workflow.Cancelled

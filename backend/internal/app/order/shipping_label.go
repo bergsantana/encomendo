@@ -97,7 +97,7 @@ func (s *Service) labelRequest(ctx context.Context, by shared.Principal, in Labe
 	if err != nil {
 		return shipping.LabelRequest{}, err
 	}
-	doc, key, err := labelPapers(choice, in)
+	doc, key, err := labelPapers(o, choice, in)
 	if err != nil {
 		return shipping.LabelRequest{}, err
 	}
@@ -136,14 +136,21 @@ func labelChoice(o *order.Order) (*shipping.Choice, error) {
 	return t.Shipping, nil
 }
 
-// labelPapers checks the recipient's CPF and the invoice key typed in the
-// dialog. The CPF is read only when the chosen carrier asks for it; one typed
-// for a carrier that does not is dropped, so it travels nowhere it is not
-// needed.
-func labelPapers(choice *shipping.Choice, in LabelInput) (shipping.Document, string, error) {
+// labelPapers returns the recipient's document and the invoice key. The
+// document is the order's own CPF or CNPJ, sent with every label (ADR 0042);
+// in.RecipientDocument is read only for an order made before it that has
+// none, and then only when the carrier needs one.
+func labelPapers(o *order.Order, choice *shipping.Choice, in LabelInput) (shipping.Document, string, error) {
 	var errs []error
 	var doc shipping.Document
-	if choice.Option.Carrier.NeedsRecipientDocument() {
+	switch own := o.Document(); {
+	case !own.IsZero():
+		d, err := shipping.RecipientDocumentOf(shipping.DocumentKind(own.Kind()), own.Reveal())
+		if err != nil {
+			return shipping.Document{}, "", fmt.Errorf("the document of order %s: %w", o.ID(), err)
+		}
+		doc = d
+	case choice.Option.Carrier.NeedsRecipientDocument():
 		if strings.TrimSpace(in.RecipientDocument) == "" {
 			errs = append(errs, shared.NewValidationError(shared.FieldError{Field: "recipientDocument", Message: msgDocumentNeeded}))
 		} else {

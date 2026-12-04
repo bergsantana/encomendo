@@ -25,10 +25,14 @@ type Recipient struct {
 // Address is where a package goes.
 type Address struct{ PostalCode, Street, Number, Complement, District, City, State string }
 
-// Document is a CPF that prints "[redacted]" in every format (String,
-// GoString, Format, MarshalText, MarshalJSON), like shared.Secret, so no
-// log line (slog formats through these) or JSON body carries it. The zero Document is "none".
-type Document struct{ digits string }
+// Document is the recipient's CPF or CNPJ, and prints "[redacted]" in every
+// format (String, GoString, Format, MarshalText, MarshalJSON), like
+// shared.Secret, so no log line (slog formats through these) or JSON body
+// carries it. The zero Document is "none".
+type Document struct {
+	digits string
+	kind   DocumentKind
+}
 
 // ParseRecipientDocument checks a CPF typed with or without punctuation and
 // returns the Document. It returns a ValidationError on "recipientDocument",
@@ -38,12 +42,29 @@ func ParseRecipientDocument(s string) (Document, error) {
 	if !shared.ValidCPF(d) {
 		return Document{}, fieldError("recipientDocument", msgRecipientDocument)
 	}
-	return Document{digits: d}, nil
+	return Document{digits: d, kind: DocumentCPF}, nil
 }
 
-// Reveal returns the CPF's 11 digits. Call it only where it is sent to Melhor
-// Envio.
+// RecipientDocumentOf is the order's own CPF or CNPJ as a recipient's
+// (ADR 0042): chars as the customer domain checked them. It returns
+// ErrInvalidDocument for a kind or characters that are not a valid CPF or
+// CNPJ, which is a bug of the caller.
+func RecipientDocumentOf(kind DocumentKind, chars string) (Document, error) {
+	switch {
+	case kind == DocumentCPF && shared.ValidCPF(chars):
+	case kind == DocumentCNPJ && shared.ValidCNPJ(chars):
+	default:
+		return Document{}, ErrInvalidDocument
+	}
+	return Document{digits: chars, kind: kind}, nil
+}
+
+// Reveal returns the document's characters: a CPF's 11 digits or a CNPJ's
+// 14. Call it only where it is sent to Melhor Envio.
 func (d Document) Reveal() string { return d.digits }
+
+// Kind is cpf or cnpj, "" for none.
+func (d Document) Kind() DocumentKind { return d.kind }
 
 // IsZero reports whether there is no document.
 func (d Document) IsZero() bool { return d.digits == "" }

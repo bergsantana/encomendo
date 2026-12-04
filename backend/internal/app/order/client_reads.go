@@ -50,6 +50,10 @@ type ClientOrderRecord struct {
 	ShippingDays                             *int
 	Linked                                   bool // in a client account (never whose)
 	CreatedAt                                time.Time
+	// HasDocument says the order keeps the CPF or CNPJ the client typed
+	// (ADR 0042); set only by ClientByToken, for the payment step. Never the
+	// document itself.
+	HasDocument bool
 }
 
 // ClientStore is the store an order belongs to, as the client views join
@@ -160,6 +164,10 @@ type ClientOrderView struct {
 	// shown and the client pays on the order's link that the store sent.
 	// Minhas encomendas has no payment block of its own (ADR 0039).
 	PayViaLink bool
+	// OrderDocument is the tracking page's: the order keeps the CPF or CNPJ
+	// the client typed, so the payment step offers "Usar o CPF/CNPJ
+	// informado no pedido" (ADR 0042). Never the document.
+	OrderDocument bool
 }
 
 // TrackingStep is one status of the order's workflow by its client label:
@@ -460,6 +468,7 @@ func (s *Service) clientView(ctx context.Context, rec ClientOrderRecord) (Client
 		return ClientOrderView{}, fmt.Errorf("workflow of order %s: %w", rec.ID, err)
 	}
 	v, err := NewClientOrderView(rec, wf)
+	v.OrderDocument = rec.HasDocument
 	if err != nil || s.d.Shipping == nil {
 		return v, err
 	}

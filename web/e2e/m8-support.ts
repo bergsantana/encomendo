@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page, test } from '@playwright/test'
 
 import { ownClientAddresses, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
-import { apiSession, createStore, latestEmail, password, placeOrder, signUp, unique, type Api } from './support'
+import { apiSession, createStore, fillDocument, latestEmail, password, placeOrder, signUp, unique, validCpf, type Api } from './support'
 
 // Helpers the milestone 8 real-stack flows share (atividade.spec.ts,
 // conta.spec.ts, store-delete-account.spec.ts and their phone twins): team
@@ -204,6 +204,7 @@ export async function placeStoreOrder(shop: Page, slug: string, client: { name: 
   await shop.getByRole('button', { name: 'Continuar' }).click()
   await shop.getByLabel('Nome', { exact: true }).fill(client.name)
   await shop.getByLabel('WhatsApp').fill(client.phone)
+  await fillDocument(shop, validCpf)
   if (client.email !== undefined) await shop.getByLabel('E-mail').fill(client.email)
   await shop.getByRole('button', { name: 'Fazer pedido' }).click()
   const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })

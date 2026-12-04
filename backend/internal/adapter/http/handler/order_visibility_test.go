@@ -16,6 +16,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
@@ -67,7 +68,11 @@ func newVisRig(t *testing.T) *visRig {
 		},
 	})
 	r.joao = shared.CustomerID(ids.NewID())
-	customers.Add(apporder.CustomerFacts{ID: r.joao, Name: "João Pereira", Phone: "5592981234567"})
+	joaoDoc, err := customer.ParseDocument("document", "cpf", "52998224725")
+	if err != nil {
+		t.Fatal(err)
+	}
+	customers.Add(apporder.CustomerFacts{ID: r.joao, Name: "João Pereira", Phone: "5592981234567", Document: joaoDoc})
 	if r.o, err = handler.NewOrders(handler.OrdersDeps{UseCases: svc, Log: discardLog()}); err != nil {
 		t.Fatal(err)
 	}
@@ -452,5 +457,34 @@ func TestOrders_HandlerDropsCostsForEveryoneButTheOwner(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The order's own document (ADR 0042) through the real use case: the Dono
+// and the Admin get it whole, the Funcionário and the Visualizador masked,
+// and only the first two the "not the customer's" mark.
+func TestOrders_DocumentByRole(t *testing.T) {
+	t.Parallel()
+	r := newVisRig(t)
+	path, _, _ := r.fresh()
+	for role, whole := range map[shared.Role]bool{
+		shared.RoleOwner: true, shared.RoleAdmin: true, shared.RoleStaff: false, shared.RoleViewer: false,
+	} {
+		status, out := r.do(role, "GET", path, nil, "")
+		if status != 200 {
+			t.Fatalf("%s: %d %v", role, status, out)
+		}
+		o := orderOf(out)
+		doc, _ := o["document"].(map[string]any)
+		if doc == nil || doc["kind"] != "cpf" || doc["masked"] != "***.982.247-**" {
+			t.Errorf("%s: document = %v", role, o["document"])
+			continue
+		}
+		if value, has := doc["value"]; has != whole || (whole && value != "52998224725") {
+			t.Errorf("%s: value %v (present %v), want present %v", role, value, has, whole)
+		}
+		if _, has := o["documentDiffers"]; has != whole {
+			t.Errorf("%s: documentDiffers present %v, want %v", role, has, whole)
+		}
 	}
 }

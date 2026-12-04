@@ -228,7 +228,10 @@ func TestStoreSurface_RealServicesWithFakes(t *testing.T) {
 	total := q["total"].(map[string]any)["cents"].(float64)
 	body, err := json.Marshal(map[string]any{
 		"lines": []any{map[string]any{"itemId": s.item.String(), "quantity": 1}}, "handover": "pickup",
-		"contact":  map[string]any{"name": "Maria Souza", "phone": "5592988887777", "email": "maria@example.com"},
+		"contact": map[string]any{
+			"name": "Maria Souza", "phone": "5592988887777", "email": "maria@example.com",
+			"document": map[string]any{"kind": "cpf", "value": "529.982.247-25"},
+		},
 		"expected": map[string]any{"totalCents": total, "readyBy": q["readyBy"]},
 	})
 	if err != nil {

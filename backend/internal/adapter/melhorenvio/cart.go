@@ -89,12 +89,20 @@ func senderOf(o shipping.Origin) cartPerson {
 	return p
 }
 
+// recipientOf is the label's recipient. A CNPJ goes as company_document,
+// as the sender's does; a CPF, or none, as document (ADR 0042).
 func recipientOf(r shipping.Recipient) cartPerson {
-	return cartPerson{
-		Name: r.Name, Phone: shared.Digits(r.Phone), Email: r.Email, Document: r.Document.Reveal(),
+	p := cartPerson{
+		Name: r.Name, Phone: shared.Digits(r.Phone), Email: r.Email,
 		Address: r.Address.Street, Complement: r.Address.Complement, Number: r.Address.Number, District: r.Address.District,
 		City: r.Address.City, CountryID: "BR", PostalCode: r.Address.PostalCode, StateAbbr: r.Address.State,
 	}
+	if r.Document.Kind() == shipping.DocumentCNPJ {
+		p.CompanyDocument = r.Document.Reveal()
+	} else {
+		p.Document = r.Document.Reveal()
+	}
+	return p
 }
 
 // tagsOf is the tag that finds the item again (the shipment id) and, for the

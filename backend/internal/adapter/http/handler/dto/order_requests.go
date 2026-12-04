@@ -146,14 +146,25 @@ func (r QuoteRequest) Input() (apporder.QuoteInput, error) {
 
 // NewCustomerRequest is the NewCustomer schema.
 type NewCustomerRequest struct {
-	Name  *string `json:"name"`
-	Phone *string `json:"phone"`
+	Name     *string          `json:"name"`
+	Phone    *string          `json:"phone"`
+	Document *DocumentRequest `json:"document"`
+}
+
+// orderDocument is a DocumentRequest as the order use case reads it; the
+// zero DocumentInput for a nil one, which the use case reports.
+func orderDocument(r *DocumentRequest) apporder.DocumentInput {
+	if r == nil {
+		return apporder.DocumentInput{}
+	}
+	return apporder.DocumentInput{Kind: r.Kind, Value: r.Value}
 }
 
 // CreateOrderRequest is POST /orders. The Idempotency-Key is a header the
 // handler reads; it is added by WithKey.
 type CreateOrderRequest struct {
 	CustomerID     *string             `json:"customerId"`
+	Document       *DocumentRequest    `json:"document"`
 	NewCustomer    *NewCustomerRequest `json:"newCustomer"`
 	Lines          []LineRequest       `json:"lines"`
 	Terms          *TermsRequest       `json:"terms"`
@@ -172,8 +183,15 @@ func (r CreateOrderRequest) Input(key appshared.IdempotencyKey) (apporder.Create
 	if r.CustomerID != nil {
 		in.Customer = parseID[shared.CustomerID](&f, *r.CustomerID, "customerId")
 	}
+	if r.Document != nil {
+		d := orderDocument(r.Document)
+		in.Document = &d
+	}
 	if c := r.NewCustomer; c != nil {
-		in.New = &apporder.NewCustomer{Name: need(&f, c.Name, "newCustomer.name"), Phone: need(&f, c.Phone, "newCustomer.phone")}
+		in.New = &apporder.NewCustomer{
+			Name: need(&f, c.Name, "newCustomer.name"), Phone: need(&f, c.Phone, "newCustomer.phone"),
+			Document: orderDocument(c.Document),
+		}
 	}
 	return in, f.err()
 }
@@ -326,4 +344,10 @@ func (r CancelRequest) Input(id shared.OrderID) (apporder.CancelInput, error) {
 	var f fields
 	in := apporder.CancelInput{Order: id, Reason: need(&f, r.Reason, "reason"), Version: needVersion(&f, r.Version)}
 	return in, f.err()
+}
+
+// CreateOrderHashBody is POST /orders' body as its idempotency hash sees it:
+// without the document or the new customer's (ADR 0042).
+func CreateOrderHashBody(body []byte) []byte {
+	return HashBodyWithout(body, []string{"document"}, []string{"newCustomer", "document"})
 }

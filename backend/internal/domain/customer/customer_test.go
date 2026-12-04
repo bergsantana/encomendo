@@ -27,10 +27,13 @@ func goodAddress(id shared.AddressID) AddressSpec {
 	}
 }
 
+// goodDocument is a valid CPF, typed with its punctuation.
+var goodDocument = DocumentSpec{Kind: "cpf", Value: "529.982.247-25"}
+
 func goodSpec() Spec {
 	return Spec{
 		Name: "João Pereira", Phone: goodPhone, Email: "joao@example.com", Notes: "Prefere à tarde.",
-		Addresses: []AddressSpec{goodAddress(homeID)},
+		Document: goodDocument, Addresses: []AddressSpec{goodAddress(homeID)},
 	}
 }
 
@@ -84,7 +87,7 @@ func TestNew(t *testing.T) {
 func TestNew_NoOptionalParts(t *testing.T) {
 	t.Parallel()
 
-	c, err := New(tenantID, customerID, Spec{Name: "Ana", Phone: goodPhone})
+	c, err := New(tenantID, customerID, Spec{Name: "Ana", Phone: goodPhone, Document: goodDocument})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,10 +311,13 @@ func TestReplace(t *testing.T) {
 	}
 	next := Spec{
 		Name: "Maria", Phone: "559232341234", Notes: "Nova",
-		Addresses: []AddressSpec{goodAddress(workID)},
+		Document: DocumentSpec{Kind: "cnpj", Value: "11.222.333/0001-81"}, Addresses: []AddressSpec{goodAddress(workID)},
 	}
 	if err := c.Replace(next, 1); err != nil {
 		t.Fatal(err)
+	}
+	if c.Document().Kind() != DocumentCNPJ || c.Document().Reveal() != "11222333000181" {
+		t.Errorf("after Replace the document is %s %s", c.Document().Kind(), c.Document().Masked())
 	}
 	if c.Name() != "Maria" || c.Phone() != "559232341234" || c.Notes() != "Nova" || !c.Email().IsZero() {
 		t.Errorf("after Replace: %q %q %q %q", c.Name(), c.Phone(), c.Notes(), c.Email())
@@ -334,7 +340,7 @@ func TestReplace_StaleVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Replace(Spec{Name: "Maria", Phone: goodPhone}, 2)
+	err = c.Replace(Spec{Name: "Maria", Phone: goodPhone, Document: goodDocument}, 2)
 	if !errors.Is(err, shared.ErrVersionConflict) || !errors.Is(err, shared.ErrConflict) {
 		t.Fatalf("error = %v, want ErrVersionConflict", err)
 	}
@@ -350,7 +356,7 @@ func TestReplace_InvalidChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Replace(Spec{Name: "Maria", Phone: "123"}, 1)
+	err = c.Replace(Spec{Name: "Maria", Phone: "123", Document: goodDocument}, 1)
 	assertField(t, err, "phone", msgPhoneInvalid)
 	if c.Name() != "João Pereira" || c.Phone() != goodPhone || len(c.Addresses()) != 1 {
 		t.Errorf("a refused Replace changed the customer: %q %q %d", c.Name(), c.Phone(), len(c.Addresses()))
@@ -520,4 +526,94 @@ func FuzzName(f *testing.F) {
 			t.Fatalf("FirstName(%q) = %q", got, first)
 		}
 	})
+}
+
+// The CPF or CNPJ is required on create and on every save (ADR 0042).
+func TestNewAndReplace_RequireADocument(t *testing.T) {
+	t.Parallel()
+	s := goodSpec()
+	s.Document = DocumentSpec{}
+	if _, err := New(tenantID, customerID, s); fieldsOf(t, err)["document"] != "Informe o CPF ou o CNPJ." {
+		t.Errorf("New without a document = %v", err)
+	}
+	s.Document = DocumentSpec{Kind: "cpf", Value: "52998224726"}
+	if _, err := New(tenantID, customerID, s); fieldsOf(t, err)["document.value"] != "Confira o CPF." {
+		t.Errorf("New with a bad CPF = %v", err)
+	}
+	c, err := New(tenantID, customerID, goodSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Document().Reveal() != "52998224725" {
+		t.Errorf("document = %s", c.Document().Masked())
+	}
+	s = goodSpec()
+	s.Document = DocumentSpec{}
+	if err := c.Replace(s, 1); fieldsOf(t, err)["document"] == "" {
+		t.Errorf("Replace without a document = %v", err)
+	}
+	if c.Document().Reveal() != "52998224725" {
+		t.Error("a refused Replace changed the document")
+	}
+}
+
+// A customer saved before ADR 0042 has no document, and still loads.
+func TestRestore_KeepsADocumentOrNone(t *testing.T) {
+	t.Parallel()
+	bare, err := Restore(Record{Tenant: tenantID, ID: customerID, Name: "Ana", Phone: goodPhone, Version: 3})
+	if err != nil || !bare.Document().IsZero() || bare.Version() != 3 {
+		t.Fatalf("Restore without a document = %v, %v", bare, err)
+	}
+	doc, _ := ParseDocument("document", "cnpj", "12ABC34501DE35")
+	c, err := Restore(Record{Tenant: tenantID, ID: customerID, Name: "Ana", Phone: goodPhone, Document: doc, Version: 1})
+	if err != nil || !c.Document().Equal(doc) {
+		t.Fatalf("Restore with a document = %v", err)
+	}
+}
+
+// An order fills a missing document and never replaces one (ADR 0042).
+func TestFillDocument_OnlyWhenNone(t *testing.T) {
+	t.Parallel()
+	c, err := Restore(Record{Tenant: tenantID, ID: customerID, Name: "Ana", Phone: goodPhone, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := ParseDocument("document", "cpf", "52998224725")
+	other, _ := ParseDocument("document", "cnpj", "11222333000181")
+	if filled, err := c.FillDocument(first); !filled || err != nil || !c.Document().Equal(first) {
+		t.Fatalf("FillDocument on none = %v, %v", filled, err)
+	}
+	if filled, err := c.FillDocument(other); filled || err != nil || !c.Document().Equal(first) {
+		t.Fatalf("FillDocument over one = %v, %v; the first must stay", filled, err)
+	}
+	if _, err := c.FillDocument(Document{}); !errors.Is(err, ErrInvalidCustomer) {
+		t.Errorf("FillDocument(zero) = %v, want ErrInvalidCustomer", err)
+	}
+}
+
+// A repository re-seals the document only when it changed (ADR 0042).
+func TestDocumentChanged(t *testing.T) {
+	t.Parallel()
+	c, err := New(tenantID, customerID, goodSpec())
+	if err != nil || !c.DocumentChanged() {
+		t.Fatalf("a new customer's document is unchanged: %v", err)
+	}
+	r, err := Restore(Record{Tenant: tenantID, ID: customerID, Name: "Ana", Phone: goodPhone, Document: c.Document(), Version: 1})
+	if err != nil || r.DocumentChanged() {
+		t.Fatalf("a restored customer's document changed: %v", err)
+	}
+	same := goodSpec()
+	same.Document = DocumentSpec{Kind: "cpf", Value: "52998224725"}
+	if err := r.Replace(same, 1); err != nil || r.DocumentChanged() {
+		t.Errorf("the same document, typed otherwise, counts as a change: %v", err)
+	}
+	other := goodSpec()
+	other.Document = DocumentSpec{Kind: "cnpj", Value: "11222333000181"}
+	if err := r.Replace(other, 1); err != nil || !r.DocumentChanged() {
+		t.Errorf("another document is not a change: %v", err)
+	}
+	bare, _ := Restore(Record{Tenant: tenantID, ID: customerID, Name: "Ana", Phone: goodPhone, Version: 1})
+	if filled, _ := bare.FillDocument(c.Document()); !filled || !bare.DocumentChanged() {
+		t.Error("a filled document is not a change")
+	}
 }

@@ -1,6 +1,7 @@
 package shipping
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -44,6 +45,9 @@ var (
 	// ErrNothingPacked means a Melhor Envio option carries no packed volume,
 	// so no label can be planned for it. It matches shared.ErrInvalid.
 	ErrNothingPacked = fmt.Errorf("shipping: the option has no packed volume: %w", shared.ErrInvalid)
+	// ErrInvalidDocument means a recipient's document from an order is not a
+	// valid CPF or CNPJ of its kind: a bug, the order's copy was checked.
+	ErrInvalidDocument = errors.New("shipping: the recipient's document is not a valid CPF or CNPJ")
 )
 
 // fieldError returns a ValidationError on one field.

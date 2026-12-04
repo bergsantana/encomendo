@@ -175,7 +175,7 @@ func TestCreate_RefusalLeavesNoCustomerAndNoNumber(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	before := h.customers.Count()
-	_, err := h.svc.Create(h.staff(t), apporder.CreateInput{New: &apporder.NewCustomer{Name: "Nova", Phone: "5592970000000"},
+	_, err := h.svc.Create(h.staff(t), apporder.CreateInput{New: &apporder.NewCustomer{Name: "Nova", Phone: "5592970000000", Document: typedCPF},
 		Lines: []apporder.LineRequest{{Item: shared.ItemID(h.ids.NewID()), Quantity: 1}}, Terms: apporder.TermsInput{Handover: order.HandoverPickup}, Idempotency: h.key()})
 	if err == nil {
 		t.Fatal("create with an unknown item succeeded")

@@ -1,4 +1,5 @@
 import type { StoreAddressInput, UF } from '@encomendo/api'
+import { type DocumentDraft, documentError, documentInput, emptyDocument } from '@encomendo/ui'
 
 import { isWhatsappNumber, whatsappDigits } from '../../phone'
 import type { Handover, PlaceInput } from '../../stores/cart'
@@ -7,6 +8,8 @@ import type { Handover, PlaceInput } from '../../stores/cart'
 export interface Draft {
   name: string
   phone: string
+  /** document is the client's CPF or CNPJ, required (ADR 0042). It is never shown back once the order is placed. */
+  document: DocumentDraft
   email: string
   note: string
   cep: string
@@ -31,7 +34,7 @@ export function isUF(value: string): value is UF {
 
 /** emptyDraft is the form before anything is typed. */
 export function emptyDraft(): Draft {
-  return { name: '', phone: '', email: '', note: '', cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' }
+  return { name: '', phone: '', document: emptyDocument(), email: '', note: '', cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' }
 }
 
 const emailShape = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -40,7 +43,7 @@ const emailShape = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  * checkoutErrors are the checks run before the call, in the words of the
  * design document (Finalizar, Errors); the API checks the same rules again
  * and its field messages replace these. The key is the field's name in the
- * form: "name", "phone", "email", "note" and "address.cep" and so on. The
+ * form: "name", "phone", "document", "email", "note" and "address.cep" and so on. The
  * address is only checked for a delivery.
  */
 export function checkoutErrors(draft: Draft, handover: Handover, askEmail: boolean): Record<string, string> {
@@ -53,6 +56,8 @@ export function checkoutErrors(draft: Draft, handover: Handover, askEmail: boole
   check('name', name.length > 120, 'Use um nome de até 120 caracteres.')
   check('phone', draft.phone.trim() === '', 'Informe seu WhatsApp.')
   check('phone', draft.phone.trim() !== '' && !isWhatsappNumber(draft.phone), 'Confira o número: use DDD e 8 ou 9 dígitos.')
+  const documentMessage = documentError(draft.document)
+  check('document', documentMessage !== null, documentMessage ?? '')
   check('email', askEmail && draft.email.trim() !== '' && !emailShape.test(draft.email.trim()), 'Confira o e-mail.')
   check('note', draft.note.length > 500, 'Use uma observação de até 500 caracteres.')
   if (handover === 'delivery') addressErrors(draft, check)
@@ -97,6 +102,7 @@ export function toPlaceInput(draft: Draft, handover: Handover, email: string, we
     contact: {
       name: draft.name.trim(),
       phone: whatsappDigits(draft.phone),
+      document: documentInput(draft.document),
       ...(email === '' ? {} : { email }),
       ...(note === '' ? {} : { note }),
     },

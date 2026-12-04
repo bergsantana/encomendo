@@ -226,6 +226,9 @@ export type {
   CustomerListRequest,
   CustomerPage,
   CustomerSummary,
+  Document,
+  DocumentInput,
+  DocumentKind,
   ReplaceCustomerRequest,
   UF,
 } from './customers'

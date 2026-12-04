@@ -303,7 +303,7 @@ func TestStoreOrderPlaced_TheTextHasNoClientData(t *testing.T) {
 	in := h.placeIn(ctx, t, h.cart(1), func(in *apporder.StorePlaceInput) {
 		in.Handover = order.HandoverDelivery
 		in.Address = &order.DeliveryAddress{CEP: "69057000", Street: "Rua das Palmeiras", Number: "12", Complement: "Casa azul", District: "Centro", City: "Manaus", State: "AM"}
-		in.Contact = apporder.ContactInput{Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com", Note: "Sem pressa, toco a campainha"}
+		in.Contact = apporder.ContactInput{Document: typedCPF, Name: "Maria Souza", Phone: "5592999990000", Email: "maria@example.com", Note: "Sem pressa, toco a campainha"}
 	})
 	v, err := h.svc.Storefront().Place(ctx, in)
 	if err != nil {

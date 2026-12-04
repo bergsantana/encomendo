@@ -2,19 +2,30 @@
 /**
  * CustomerPicker is "Cliente" on the order form: "Buscar cliente" (a name or
  * a WhatsApp number) with the matches to choose from, or "Novo cliente" with
- * "Nome" and "WhatsApp" (made with the order, so "Criar cliente" only takes
- * the two fields for it). Once chosen it shows the customer and "Trocar
- * cliente". On a change the customer is fixed and only shown.
+ * "Nome", "WhatsApp" and "CPF ou CNPJ" (made with the order, so "Criar
+ * cliente" only takes the three fields for it). Once chosen it shows the
+ * customer, their document (whole or masked as the API gave it) and "Trocar
+ * cliente"; a customer who has no document yet gets the field, with its hint
+ * (ADR 0042). On a change the customer is fixed and only shown.
  */
 import type { CustomerSummary } from '@encomendo/api'
-import { BaseButton, BaseInput } from '@encomendo/ui'
+import { BaseButton, BaseInput, type DocumentDraft, DocumentField, emptyDocument } from '@encomendo/ui'
 import { onBeforeUnmount, reactive, ref, useId } from 'vue'
 
 import { formatWhatsapp } from '../../../phone'
 
+/** ownDocument is the CPF or CNPJ typed for a found customer who has none. */
+const ownDocument = defineModel<DocumentDraft>('document', { required: true })
+
 defineProps<{
   /** chosen is the customer on the order (found, or typed under "Novo cliente"), or null. */
   chosen: { name: string; phone: string } | null
+  /** chosenDocument is the chosen customer's document as a line ("CPF 123.456.789-09", or masked), or null when there is none to show. */
+  chosenDocument: string | null
+  /** asksDocument is true for a found customer who has none: the field shows under them, with its hint. */
+  asksDocument: boolean
+  /** documentError is the message next to the CPF or CNPJ, from the checks or the API. */
+  documentError: string | null
   /** locked is true on "Alterar pedido": the order keeps its customer. */
   locked: boolean
   results: readonly CustomerSummary[]
@@ -30,13 +41,13 @@ const emit = defineEmits<{
   search: [text: string]
   choose: [customerId: string]
   clear: []
-  create: [name: string, phone: string]
+  create: [name: string, phone: string, document: DocumentDraft]
 }>()
 
 const searchId = useId()
 const typed = ref('')
 const adding = ref(false)
-const fresh = reactive({ name: '', phone: '' })
+const fresh = reactive<{ name: string; phone: string; document: DocumentDraft }>({ name: '', phone: '', document: emptyDocument() })
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function onSearch(event: Event): void {
@@ -51,12 +62,13 @@ function startOver(): void {
   adding.value = false
   fresh.name = ''
   fresh.phone = ''
+  fresh.document = emptyDocument()
   typed.value = ''
   emit('clear')
 }
 
 function create(): void {
-  emit('create', fresh.name, fresh.phone)
+  emit('create', fresh.name, fresh.phone, fresh.document)
 }
 
 function searchNow(): void {
@@ -76,21 +88,39 @@ onBeforeUnmount(() => clearTimeout(timer))
       Cliente
     </h2>
 
-    <div
-      v-if="chosen !== null"
-      class="chosen"
-    >
-      <p>
-        <strong>{{ chosen.name }}</strong>
-        <span class="muted">{{ formatWhatsapp(chosen.phone) }}</span>
-      </p>
-      <BaseButton
-        v-if="!locked"
-        @click="startOver"
+    <template v-if="chosen !== null">
+      <div class="chosen">
+        <p>
+          <strong>{{ chosen.name }}</strong>
+          <span class="muted">{{ formatWhatsapp(chosen.phone) }}</span>
+        </p>
+        <BaseButton
+          v-if="!locked"
+          @click="startOver"
+        >
+          Trocar cliente
+        </BaseButton>
+      </div>
+      <p
+        v-if="chosenDocument !== null"
+        class="muted-line"
       >
-        Trocar cliente
-      </BaseButton>
-    </div>
+        {{ chosenDocument }}
+      </p>
+      <DocumentField
+        v-if="asksDocument"
+        v-model="ownDocument"
+        hint="Este cliente ainda não tem CPF ou CNPJ."
+        :error="documentError"
+      />
+      <p
+        v-else-if="documentError"
+        role="alert"
+        class="error"
+      >
+        {{ documentError }}
+      </p>
+    </template>
 
     <template v-else>
       <p
@@ -168,6 +198,10 @@ onBeforeUnmount(() => clearTimeout(timer))
           :error="fieldErrors.phone ?? null"
           @keydown.enter.prevent="create"
         />
+        <DocumentField
+          v-model="fresh.document"
+          :error="fieldErrors.document ?? null"
+        />
         <div class="buttons">
           <BaseButton @click="create">
             Criar cliente
@@ -204,6 +238,9 @@ h2 {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+}
+.muted-line {
+  color: var(--enc-ink-secondary);
 }
 .muted {
   margin-left: 8px;

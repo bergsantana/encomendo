@@ -231,6 +231,10 @@ func (u customersReached) Update(context.Context, appcustomer.UpdateInput) (appc
 	return appcustomer.View{}, u.hit()
 }
 
+func (u customersReached) FillDocument(context.Context, shared.CustomerID, customer.Document) (appcustomer.View, error) {
+	return appcustomer.View{}, u.hit()
+}
+
 // workflowsReached is an appworkflow.UseCases that counts and refuses.
 type workflowsReached struct{ n *int }
 

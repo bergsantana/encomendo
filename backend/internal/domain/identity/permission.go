@@ -30,9 +30,13 @@ const (
 	PermOrderOverride Permission = "order:override"
 	// PermCustomerWrite edits customers on the customer screen. Creating
 	// one inside a new order needs only PermOrderWrite (ADR 0030).
-	PermCustomerWrite  Permission = "customer:write"
-	PermPurchaseWrite  Permission = "purchase:write"
-	PermReceivingWrite Permission = "receiving:write"
+	PermCustomerWrite Permission = "customer:write"
+	// PermCustomerDocument reads a customer's or an order's CPF or CNPJ
+	// whole: Dono and Admin (ADR 0042). Every other role reads it masked;
+	// nothing here grants a write, which stays customer:write.
+	PermCustomerDocument Permission = "customer:document"
+	PermPurchaseWrite    Permission = "purchase:write"
+	PermReceivingWrite   Permission = "receiving:write"
 	// PermCatalogRead lets every role read the catalog and the store's
 	// suppliers. Costs and margins are not part of it: SeesCosts decides
 	// those (ADR 0025).
@@ -89,15 +93,15 @@ func grantsOf(role shared.Role) []Permission {
 	switch role {
 	case shared.RoleOwner:
 		return []Permission{
-			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
-			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
+			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite, PermFinanceRead,
+			PermInventoryAdjust, PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
 			PermSettingsRead, PermSettingsWrite, PermShippingBuy, PermShippingConnect, PermShippingFee,
 		}
 	case shared.RoleAdmin:
 		return []Permission{
-			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
-			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
+			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite, PermInventoryAdjust,
+			PermMembersManage, PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
 			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead, PermShippingBuy, PermShippingFee,
 		}
 	case shared.RoleStaff:
@@ -132,6 +136,13 @@ func PermissionsOf(role shared.Role) []Permission {
 // other role is refused.
 func SeesCosts(role shared.Role) bool {
 	return role == shared.RoleOwner
+}
+
+// SeesDocument reports whether role reads a client's CPF or CNPJ whole
+// (PermCustomerDocument: Dono and Admin, ADR 0042). Every other role's view
+// carries only the masked form.
+func SeesDocument(role shared.Role) bool {
+	return Allows(role, PermCustomerDocument)
 }
 
 // AllPermissions returns every permission, sorted. The owner holds them all.

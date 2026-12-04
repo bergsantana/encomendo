@@ -9,9 +9,11 @@ import {
   expectNoSideScroll,
   expectNoWhatsappRequests,
   expectThumbSized,
+  fillDocument,
   mailpitUrl,
   signUp,
   unique,
+  validCpf,
   watchWhatsapp,
 } from './support'
 
@@ -223,6 +225,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await expect(shop.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
   await shop.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
   await shop.getByLabel('WhatsApp').fill('(92) 99123-4567')
+  await fillDocument(shop, validCpf)
   await shop.getByLabel('E-mail').fill(client.email)
   await sized()
   if (phone) await expectThumbSized(48, shop.getByLabel('Nome', { exact: true }), shop.getByLabel('WhatsApp'), shop.getByLabel('E-mail'), shop.getByRole('button', { name: 'Fazer pedido' }))

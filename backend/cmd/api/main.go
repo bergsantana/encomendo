@@ -24,6 +24,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/notify"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/storage"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
@@ -95,7 +96,11 @@ func run() error {
 	// or a code in flight is lost at shutdown (ADRs 0011 and 0033).
 	defer mail.Wait()
 
-	router, err := buildRouter(cfg, log, wiring{db: db, cache: cache, mail: mail})
+	docs, err := secretbox.New(cfg.PersonalDataKeys.Keys(), cfg.PersonalDataKeys.CurrentID())
+	if err != nil {
+		return fmt.Errorf("personal data keys: %w", err)
+	}
+	router, err := buildRouter(cfg, log, wiring{db: db, cache: cache, mail: mail, docs: docs})
 	if err != nil {
 		return err
 	}
@@ -108,6 +113,8 @@ type wiring struct {
 	db    *postgres.DB
 	cache *redis.Client
 	mail  *notify.SMTP
+	// docs seals the clients' CPFs and CNPJs (PERSONAL_DATA_KEYS, ADR 0042).
+	docs postgres.DocumentBox
 }
 
 // services are the use cases and the adapters the handlers stand on.
@@ -379,7 +386,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	tx := postgres.NewTxManager(w.db)
-	base := basePorts{tx: tx, ids: ids, cache: redis.NewCache(w.cache, log), clock: clock, secrets: secrets}
+	base := basePorts{tx: tx, ids: ids, cache: redis.NewCache(w.cache, log), clock: clock, secrets: secrets, docs: w.docs}
 	users := postgres.NewUsers()
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, base.cache)
 	tenancyDeps := buildTenancyDeps(cfg, w, base, users, workflows)
@@ -400,7 +407,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	suppliers, catalog := buildCatalog(photos, base, tenancySvc)
-	customers := appcustomer.NewService(postgres.NewCustomers(), tx, ids)
+	customers := appcustomer.NewService(postgres.NewCustomers(w.docs), tx, ids)
 	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, orderContexts{
 		tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows,
 	})
@@ -555,6 +562,8 @@ type basePorts struct {
 	cache   appshared.Cache
 	clock   appshared.Clock
 	secrets appshared.SecretGenerator
+	// docs seals the clients' CPFs and CNPJs (PERSONAL_DATA_KEYS, ADR 0042).
+	docs postgres.DocumentBox
 }
 
 // orderContexts are the services the order context reads through inproc
@@ -581,8 +590,8 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 		return nil, err
 	}
 	return apporder.NewService(apporder.Deps{
-		Repo: postgres.NewOrders(base.ids), Catalog: inproc.NewOrderCatalog(c.catalog),
-		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers()), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
+		Repo: postgres.NewOrders(base.ids, base.docs), Catalog: inproc.NewOrderCatalog(c.catalog),
+		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers(base.docs)), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids,

@@ -296,7 +296,7 @@ func (f *Storefront) PayPix(ctx context.Context, in PixInput) (PixView, error) {
 		}
 		return PixView{}, err
 	}
-	created, err := s.createAtProvider(ctx, p, in.Payer, "")
+	created, err := s.createAtProvider(ctx, p, p.payer, "")
 	if err != nil {
 		return PixView{}, err
 	}
@@ -347,7 +347,7 @@ func (f *Storefront) PayCard(ctx context.Context, in CardInput) (CardView, error
 	if err != nil {
 		return CardView{}, err
 	}
-	created, err := s.createAtProvider(ctx, p, in.Payer, site)
+	created, err := s.createAtProvider(ctx, p, p.payer, site)
 	if err != nil {
 		return CardView{}, err
 	}
@@ -392,6 +392,7 @@ func (s *Service) reuseCard(ctx context.Context, p *prepared) (CardView, bool) {
 // prepared is a store page payment checked and ready for the provider.
 type prepared struct {
 	target
+	payer    Payer // the payer as Asaas gets it: the order's document when asked
 	charge   *StoreCharge
 	secret   Secret
 	attempt  shared.ChargeAttemptID
@@ -413,7 +414,7 @@ func (s *Service) prepare(ctx context.Context, in PixInput, method charge.Method
 	if err := validatePayer(in.Payer); err != nil {
 		return nil, err
 	}
-	p := &prepared{method: method, installs: installments, token: in.Token}
+	p := &prepared{method: method, installs: installments, token: in.Token, payer: in.Payer}
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		t, found, err := s.target(ctx, caller.Tenant, in.Token, in.Charge)
 		if err != nil {
@@ -426,6 +427,9 @@ func (s *Service) prepare(ctx context.Context, in PixInput, method charge.Method
 			return refuse(charge.ErrBelowMinimum, "amount", belowMinimumMessage())
 		}
 		p.target = t
+		if err := s.orderDocument(ctx, p); err != nil {
+			return err
+		}
 		return s.cobranca(ctx, p)
 	})
 	if err != nil {
@@ -509,11 +513,43 @@ func validatePayer(p Payer) error {
 	if n := utf8.RuneCountInString(strings.TrimSpace(p.Name)); n < 2 || n > 100 {
 		errs = append(errs, invalid("name", "Informe o nome de quem paga."))
 	}
-	doc := digitsOf(p.CPFCNPJ.Reveal())
-	if !validCPF(doc) && !validCNPJ(doc) {
+	_, valid := payerDocument(p.CPFCNPJ.Reveal())
+	switch {
+	case p.UseOrderDocument && strings.TrimSpace(p.CPFCNPJ.Reveal()) != "":
+		errs = append(errs, invalid("cpf", msgBothDocuments))
+	case p.UseOrderDocument:
+	case !valid:
 		errs = append(errs, invalid("cpf", MsgCheckCPF))
 	}
 	return shared.MergeValidation(errs...)
+}
+
+// The payment step's words for the order's own document (ADR 0042).
+const (
+	msgBothDocuments   = "Use o documento do pedido ou informe outro CPF, não os dois."
+	msgNoOrderDocument = "Este pedido não tem CPF ou CNPJ. Informe o de quem paga."
+)
+
+// orderDocument puts the order's own CPF or CNPJ in p.payer when the payer
+// asked for it ("Usar o CPF/CNPJ informado no pedido", ADR 0042). An order
+// without one, or no reader wired, is a ValidationError on
+// "useOrderDocument".
+func (s *Service) orderDocument(ctx context.Context, p *prepared) error {
+	if !p.payer.UseOrderDocument {
+		return nil
+	}
+	if s.d.OrderDocuments == nil {
+		return invalid("useOrderDocument", msgNoOrderDocument)
+	}
+	doc, ok, err := s.d.OrderDocuments.OrderDocument(ctx, p.token)
+	if err != nil {
+		return fmt.Errorf("read the order's document: %w", err)
+	}
+	if !ok {
+		return invalid("useOrderDocument", msgNoOrderDocument)
+	}
+	p.payer.CPFCNPJ = NewSecret(doc.Reveal())
+	return nil
 }
 
 // createAtProvider creates the Asaas customer and payment of an attempt, in
@@ -527,7 +563,7 @@ func (s *Service) createAtProvider(ctx context.Context, p *prepared, payer Payer
 		p.price = price
 	}
 	customer, err := s.d.Provider.CreateCustomer(ctx, p.secret, CustomerInput{
-		Name: strings.TrimSpace(payer.Name), CPFCNPJ: NewSecret(digitsOf(payer.CPFCNPJ.Reveal())), Email: strings.TrimSpace(payer.Email),
+		Name: strings.TrimSpace(payer.Name), CPFCNPJ: NewSecret(payerChars(payer.CPFCNPJ.Reveal())), Email: strings.TrimSpace(payer.Email),
 	})
 	if errors.Is(err, ErrProviderRefused) {
 		// Asaas refused the payer, almost always the document. Its reasons

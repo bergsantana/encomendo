@@ -645,11 +645,14 @@ type StoreTracking struct {
 	WhatsAppURL string      `json:"whatsappUrl,omitempty"`
 	// PayViaLink is Minhas encomendas' only: pay on the link the store sent.
 	PayViaLink bool `json:"payViaLink,omitempty"`
+	// OrderDocument says the order keeps the CPF or CNPJ typed at
+	// Finalizar (ADR 0042), never which.
+	OrderDocument bool `json:"orderDocument,omitempty"`
 }
 
 // NewStoreTracking maps the tracking page's view.
 func (u StoreOrigins) NewStoreTracking(v storefront.TrackingView) StoreTracking {
-	return StoreTracking{Order: u.NewClientOrder(v.Order), Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL}
+	return StoreTracking{Order: u.NewClientOrder(v.Order), Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, OrderDocument: v.Order.OrderDocument}
 }
 
 // NewClientAreaOrder maps one order of Minhas encomendas: the same shape

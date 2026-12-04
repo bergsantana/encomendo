@@ -280,3 +280,18 @@ func suspend(t *testing.T, store string) {
 		t.Fatalf("suspending %s changed %d rows (%v), want 1", store, n, err)
 	}
 }
+
+// e2eDocument is the client's CPF every customer and order of the suite
+// gives (ADR 0042).
+var e2eDocument = map[string]any{"kind": "cpf", "value": "52998224725"}
+
+// hasFieldError reports whether a's problem lists an error on field.
+func hasFieldError(a answer, field string) bool {
+	list, _ := a.Body["errors"].([]any)
+	for _, e := range list {
+		if m, _ := e.(map[string]any); m["field"] == field {
+			return true
+		}
+	}
+	return false
+}

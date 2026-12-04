@@ -14,6 +14,12 @@ export type ReplaceCustomerRequest = Schemas['ReplaceCustomerRequest']
 export type CustomerSummary = Schemas['CustomerSummary']
 /** CustomerPage is one page of customers, by name. */
 export type CustomerPage = Schemas['CustomerPage']
+/** Document is a stored CPF or CNPJ as staff read it: `masked` always, `value` only with `customer:document` (ADR 0042). */
+export type Document = Schemas['Document']
+/** DocumentInput is a CPF or CNPJ in a request: its kind and its characters, with or without punctuation. */
+export type DocumentInput = Schemas['DocumentInput']
+/** DocumentKind says which one the client gave: `cpf` or `cnpj`. */
+export type DocumentKind = Schemas['DocumentKind']
 /** Address is one of a customer's addresses. */
 export type Address = Schemas['Address']
 /** AddressInput is an address in a save: with its `id` it is kept, without it a new one is made. */

@@ -68,7 +68,7 @@ func address(label string) customer.AddressSpec {
 }
 
 func spec(name, phone string, addresses ...customer.AddressSpec) customer.Spec {
-	return customer.Spec{Name: name, Phone: phone, Email: "a@example.com", Notes: "Prefere à tarde.", Addresses: addresses}
+	return customer.Spec{Name: name, Phone: phone, Email: "a@example.com", Notes: "Prefere à tarde.", Document: testDoc, Addresses: addresses}
 }
 
 // create adds a customer through the use case as the owner.
@@ -165,7 +165,7 @@ func TestCreate(t *testing.T) {
 	ctx := h.owner(t)
 
 	v, err := h.svc.Create(ctx, appcustomer.CreateInput{Spec: customer.Spec{
-		Name: "  João Pereira ", Phone: phone, Email: "joao@example.com", Notes: " nota ",
+		Name: "  João Pereira ", Phone: phone, Email: "joao@example.com", Notes: " nota ", Document: testDoc,
 		Addresses: []customer.AddressSpec{address("Casa"), address("Trabalho")},
 	}})
 	if err != nil {
@@ -245,7 +245,7 @@ func TestUpdate(t *testing.T) {
 	added.ID = other
 	got, err := h.svc.Update(ctx, appcustomer.UpdateInput{
 		ID: v.ID, Version: 1,
-		Spec: customer.Spec{Name: "Ana Maria", Phone: phone2, Email: "", Notes: "", Addresses: []customer.AddressSpec{keepHome, added}},
+		Spec: customer.Spec{Name: "Ana Maria", Phone: phone2, Email: "", Notes: "", Document: testDoc, Addresses: []customer.AddressSpec{keepHome, added}},
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -491,4 +491,78 @@ func TestWritesRollBack(t *testing.T) {
 	if read, _ := h.svc.Get(h.owner(t), v.ID); read.Name != "Ana" || read.Version != 1 {
 		t.Errorf("stored = %+v, want it unchanged", read)
 	}
+}
+
+// testDoc is a valid CPF as typed (ADR 0042).
+var testDoc = customer.DocumentSpec{Kind: "cpf", Value: "529.982.247-25"}
+
+// The document is whole for the Dono and the Admin and masked for everyone
+// else's view (ADR 0042); the domain value travels for the order flow.
+func TestViews_DocumentWholeOnlyForOwnerAndAdmin(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	v, err := h.svc.Create(h.owner(t), appcustomer.CreateInput{Spec: spec("Ana", phone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.DocumentWhole || v.Document.Reveal() != "52998224725" {
+		t.Errorf("owner view: whole %v, %s", v.DocumentWhole, v.Document.Masked())
+	}
+	for _, role := range []shared.Role{shared.RoleStaff, shared.RoleViewer} {
+		got, err := h.svc.Get(h.as(t, h.store1, role), v.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DocumentWhole || got.Document.Masked() != "***.982.247-**" {
+			t.Errorf("%s view: whole %v, masked %q", role, got.DocumentWhole, got.Document.Masked())
+		}
+	}
+	if got, _ := h.svc.Get(h.as(t, h.store1, shared.RoleAdmin), v.ID); !got.DocumentWhole {
+		t.Error("the admin's view is not whole")
+	}
+}
+
+func TestCreateAndUpdate_RequireADocument(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := spec("Ana", phone)
+	s.Document = customer.DocumentSpec{}
+	if _, err := h.svc.Create(h.owner(t), appcustomer.CreateInput{Spec: s}); fieldOf(err) != "document" {
+		t.Errorf("Create without a document = %v", err)
+	}
+	v, err := h.svc.Create(h.owner(t), appcustomer.CreateInput{Spec: spec("Ana", phone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Update(h.owner(t), appcustomer.UpdateInput{ID: v.ID, Spec: s, Version: v.Version}); fieldOf(err) != "document" {
+		t.Errorf("Update without a document = %v", err)
+	}
+}
+
+// FillDocument gives a customer saved before ADR 0042 the order's document
+// (order:write) and never replaces one.
+func TestFillDocument(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	v, err := h.svc.Create(h.owner(t), appcustomer.CreateInput{Spec: spec("Ana", phone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := customer.ParseDocument("document", "cnpj", "11222333000181")
+	got, err := h.svc.FillDocument(h.as(t, h.store1, shared.RoleStaff), v.ID, other)
+	if err != nil || got.Document.Reveal() != "52998224725" || got.Version != v.Version {
+		t.Errorf("FillDocument over one = %s v%d, %v; want the first kept, no new version", got.Document.Masked(), got.Version, err)
+	}
+	if _, err := h.svc.FillDocument(h.as(t, h.store1, shared.RoleViewer), v.ID, other); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a viewer's FillDocument = %v, want ErrForbidden", err)
+	}
+}
+
+// fieldOf is the first field of a ValidationError, or "" for anything else.
+func fieldOf(err error) string {
+	var ve *shared.ValidationError
+	if !errors.As(err, &ve) || len(ve.Fields) == 0 {
+		return ""
+	}
+	return ve.Fields[0].Field
 }

@@ -25,7 +25,7 @@ var (
 	// orCreateBody and orChangeBody pass the handlers' checks.
 	orCreateBody = fmt.Sprintf(`{"customerId":%q,"lines":%s,"terms":%s,"sendToCustomer":true}`, orCustomer.String(), orLines, orTerms)
 	orChangeBody = fmt.Sprintf(`{"lines":%s,"terms":%s,"customerApproved":true,"version":3}`, orLines, orTerms)
-	orCustomerIn = fmt.Sprintf(`{"name":"João Pereira","phone":"5592981234567","email":null,"notes":"","addresses":[`+
+	orCustomerIn = fmt.Sprintf(`{"name":"João Pereira","phone":"5592981234567","email":null,"notes":"","document":{"kind":"cpf","value":"529.982.247-25"},"addresses":[`+
 		`{"id":%q,"label":"Casa","cep":"69057000","street":"Rua A","number":"10","complement":"","district":"Centro","city":"Manaus","state":"AM"}]}`,
 		orAddress.String())
 )

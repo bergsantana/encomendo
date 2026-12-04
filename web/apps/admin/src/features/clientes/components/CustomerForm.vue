@@ -7,7 +7,7 @@
  * hands it to the store on "Salvar".
  */
 import type { Customer, OrderSummary } from '@encomendo/api'
-import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
+import { BaseButton, BaseDialog, BaseInput, DocumentField } from '@encomendo/ui'
 import { reactive, useId } from 'vue'
 
 import { type CustomerDraft, draftOf, emptyAddress, maxAddresses } from '../customerForm'
@@ -88,6 +88,10 @@ function removeAddress(index: number): void {
         inputmode="tel"
         autocomplete="off"
         :error="fieldErrors.phone ?? null"
+      />
+      <DocumentField
+        v-model="draft.document"
+        :error="fieldErrors.document ?? fieldErrors['document.value'] ?? null"
       />
       <BaseInput
         v-model="draft.email"

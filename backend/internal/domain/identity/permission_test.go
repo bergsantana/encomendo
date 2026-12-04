@@ -32,6 +32,7 @@ var wantGrants = map[Permission][]shared.Role{
 	PermShippingConnect:  {shared.RoleOwner},
 	PermShippingBuy:      {shared.RoleOwner, shared.RoleAdmin},
 	PermShippingFee:      {shared.RoleOwner, shared.RoleAdmin},
+	PermCustomerDocument: {shared.RoleOwner, shared.RoleAdmin},
 }
 
 var allRoles = []shared.Role{shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer}
@@ -161,6 +162,17 @@ func TestGrantsOf_WritersAlsoWriteOrders(t *testing.T) {
 			if Allows(role, perm) && !Allows(role, PermOrderWrite) {
 				t.Errorf("%s holds %s but not %s", role, perm, PermOrderWrite)
 			}
+		}
+	}
+}
+
+func TestSeesDocument_OwnerAndAdminOnly(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[shared.Role]bool{
+		shared.RoleOwner: true, shared.RoleAdmin: true, shared.RoleStaff: false, shared.RoleViewer: false, "": false,
+	} {
+		if got := SeesDocument(role); got != want {
+			t.Errorf("SeesDocument(%q) = %v, want %v", role, got, want)
 		}
 	}
 }

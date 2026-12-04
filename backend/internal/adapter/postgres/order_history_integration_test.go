@@ -28,7 +28,7 @@ func TestOrders_AppendHistory_StorePageScopeWritesButReadsNothing(t *testing.T) 
 	user := s.User()
 	tenant := s.Tenant(user)
 	tx := NewTxManager(openApp(t, 4))
-	repo := NewOrders(system.NewIDs())
+	repo := NewOrders(system.NewIDs(), pgtest.DocumentBox(t))
 
 	customer := pgtest.NewID()
 	_, err := s.DB().ExecContext(t.Context(),

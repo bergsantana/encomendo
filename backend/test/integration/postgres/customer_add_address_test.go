@@ -74,7 +74,7 @@ func TestOrderCustomers_AddAddressStopsAtTen(t *testing.T) {
 		specs[i] = addressSpec("Endereço")
 	}
 	c := e.add("Bia", specs...)
-	port := inproc.NewOrderCustomers(appcustomer.NewService(postgres.NewCustomers(), e.tx, pgIDs{}))
+	port := inproc.NewOrderCustomers(appcustomer.NewService(postgres.NewCustomers(pgtest.DocumentBox(t)), e.tx, pgIDs{}))
 	p, err := shared.NewBackofficePrincipal(e.seed.User(), e.tenant, shared.RoleStaff)
 	if err != nil {
 		t.Fatal(err)

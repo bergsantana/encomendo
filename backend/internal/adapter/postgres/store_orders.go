@@ -54,6 +54,9 @@ func (r *Orders) InsertFromStore(ctx context.Context, o *order.Order) error {
 	if len(rows.Sourcing) > 0 || len(rows.Progress) > 0 || len(rows.Payments) > 0 {
 		return fmt.Errorf("insert store page order %s: %w", o.ID(), errStoreParts)
 	}
+	if err := r.sealOrderDocument(&rows.Order, o); err != nil {
+		return err
+	}
 	if err := db.Create(&rows.Order).Error; err != nil {
 		return wrap("insert store page order", err)
 	}

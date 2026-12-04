@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -291,6 +292,10 @@ type storeDraft struct {
 	number   order.Number
 	tracking shared.SecretHash
 	contact  *order.PlacedContact
+	// document is the CPF or CNPJ the client typed (ADR 0042); differs says
+	// the customer keeps another one.
+	document customer.Document
+	differs  bool
 }
 
 // newStoreOrder makes the store page order of d on the store's current
@@ -305,7 +310,7 @@ func (s *Service) newStoreOrder(ctx context.Context, d storeDraft, w writeCtx) (
 	o, err := order.New(order.NewSpec{
 		Tenant: d.tenant, ID: shared.OrderID(s.d.IDs.NewID()), Number: d.number, Customer: d.customer,
 		Workflow: wf, Lines: d.lines, Terms: d.terms, Tracking: d.tracking, Now: w.now, Today: w.today,
-		Origin: order.OriginStore, Contact: d.contact,
+		Origin: order.OriginStore, Contact: d.contact, Document: d.document, DocumentDiffers: d.differs,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
  * LabelDialog is "Comprar etiqueta" (the Dono and the Admin, ADR 0038): the
- * service the order took and who it goes to, "CPF de quem recebe" only when the
- * carrier asks for it (the API says so on the first try, and the CPF is then
- * typed and goes only to Melhor Envio), and the optional "Chave da nota
- * fiscal". After the purchase it says so and offers "Imprimir etiqueta" for
+ * service the order took and who it goes to, and the optional "Chave da nota
+ * fiscal". The label takes the order's own CPF or CNPJ (ADR 0042), so "CPF de
+ * quem recebe" shows only for an order made before that, which has none, and
+ * only when the carrier asks for it (the API says so on the first try, and the
+ * CPF is then typed and goes only to Melhor Envio). After the purchase it says so and offers "Imprimir etiqueta" for
  * each label (a cart Melhor Envio packed in more boxes makes one label per
  * volume). The cost and the balance are the Dono's business; they are not here.
  */
@@ -39,8 +40,8 @@ const emit = defineEmits<{
 }>()
 
 const recipientDocument = ref('')
-/** asksDocument is true when the CPF field shows: the carrier of the order's choice needs it, or the API said so after a try. */
-const asksDocument = computed(() => props.needsDocument || props.order.shipping?.needsRecipientDocument === true)
+/** asksDocument is true when the CPF field shows: the order has no document of its own, and the carrier of its choice needs one or the API said so after a try. */
+const asksDocument = computed(() => props.order.document === undefined && (props.needsDocument || props.order.shipping?.needsRecipientDocument === true))
 const invoiceKey = ref('')
 const local = useForm()
 

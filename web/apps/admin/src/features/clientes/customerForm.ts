@@ -1,4 +1,5 @@
 import type { AddressInput, Customer, CustomerInput, UF } from '@encomendo/api'
+import { type DocumentDraft, documentDraftOf, documentError, documentInput, emptyDocument } from '@encomendo/ui'
 
 import type { FieldCheck } from '../../composables/useForm'
 import { formatWhatsapp, isWhatsappNumber, whatsappDigits } from '../../phone'
@@ -21,6 +22,8 @@ export interface AddressDraft {
 export interface CustomerDraft {
   name: string
   phone: string
+  /** document is the CPF or CNPJ, required on every save (ADR 0042); the whole value as the API gave it to the roles that may read it. */
+  document: DocumentDraft
   email: string
   notes: string
   addresses: AddressDraft[]
@@ -46,7 +49,7 @@ export function emptyAddress(): AddressDraft {
 
 /** emptyDraft is the form of "Novo cliente". */
 export function emptyDraft(): CustomerDraft {
-  return { name: '', phone: '', email: '', notes: '', addresses: [] }
+  return { name: '', phone: '', document: emptyDocument(), email: '', notes: '', addresses: [] }
 }
 
 /** draftOf is the form for a customer being edited, or the empty one of "Novo cliente". */
@@ -59,6 +62,7 @@ export function draftFromCustomer(customer: Customer): CustomerDraft {
   return {
     name: customer.name,
     phone: formatWhatsapp(customer.phone),
+    document: documentDraftOf(customer.document),
     email: customer.email ?? '',
     notes: customer.notes,
     addresses: customer.addresses.map((address) => ({
@@ -115,6 +119,7 @@ export function customerChecks(draft: CustomerDraft): FieldCheck[] {
     ['name', draft.name.trim(), 'Use um nome de até 120 caracteres.', (name) => name.length <= 120],
     ['phone', draft.phone.trim(), 'Informe o WhatsApp do cliente.'],
     ['phone', draft.phone, 'Confira o número: use DDD e 8 ou 9 dígitos.', (phone) => phone.trim() === '' || isWhatsappNumber(phone)],
+    ['document', draft.document.value, documentError(draft.document) ?? '', () => documentError(draft.document) === null],
     ['email', draft.email.trim(), 'Confira o e-mail.', (email) => email === '' || emailShape.test(email)],
     ['notes', draft.notes, 'Use observações de até 2000 caracteres.', (notes) => notes.length <= 2000],
     ['addresses', String(draft.addresses.length), 'Use até 10 endereços.', (count) => Number(count) <= maxAddresses],
@@ -143,6 +148,7 @@ export function toCustomerInput(draft: CustomerDraft): CustomerInput {
   return {
     name: draft.name.trim(),
     phone: whatsappDigits(draft.phone),
+    document: documentInput(draft.document),
     email: draft.email.trim() === '' ? null : draft.email.trim(),
     notes: draft.notes.trim(),
     addresses: draft.addresses.map(toAddressInput),

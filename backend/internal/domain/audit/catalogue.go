@@ -219,6 +219,11 @@ func customerTables() []Table {
 			{Column: "whatsapp_phone", Label: "WhatsApp", Kind: KindText},
 			{Column: "email", Label: "E-mail", Kind: KindText},
 			{Column: "notes", Label: "Observações", Kind: KindText},
+			// The client's CPF or CNPJ (ADR 0042): the entry says it was given
+			// or changed, never which, for every role. It reads the date the
+			// repository stamps on a change; audit_row drops the sealed bytes
+			// and the key id, and no column holds the document in the clear.
+			{Column: "document_set_at", Label: "CPF ou CNPJ", Kind: KindText, Opaque: &Opaque{Set: "informado", Changed: "alterado"}},
 		}},
 		{Name: "customer_addresses", Area: AreaCustomers, Subject: SubjectCustomer, Parents: []Parent{{"customer_id", SubjectCustomer}},
 			Part: prefixed("Endereço", "label"), Fields: []Field{
@@ -271,6 +276,9 @@ func orderTables() []Table {
 			// internal like a cost (ADR 0040): the owner's only.
 			{Column: "shipping_fee_cents", Label: "Remuneração por postagem", Kind: KindMoney, Cost: true},
 			{Column: "carrier_posted_at", Label: "Postado pela transportadora", Kind: KindDateTime},
+			// The order's own CPF or CNPJ (ADR 0042), written once with it:
+			// its kind says one was given, and is never shown.
+			{Column: "document_kind", Label: "CPF ou CNPJ", Kind: KindText, Opaque: &Opaque{Set: "informado", Changed: "alterado"}},
 		}},
 		{Name: "order_lines", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
 			Part: lineName, Fields: []Field{

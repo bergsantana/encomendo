@@ -35,6 +35,42 @@ func newOrderAddress(a *order.DeliveryAddress) *Address {
 	}
 }
 
+// Document is the Document schema: a stored CPF or CNPJ (ADR 0042), masked
+// for everyone and whole (Value) only when the use case said the caller may
+// read it (identity.SeesDocument). Never in a store page, tracking or client
+// area answer.
+type Document struct {
+	Kind   customer.DocumentKind `json:"kind"`
+	Masked string                `json:"masked"`
+	Value  string                `json:"value,omitempty"`
+}
+
+// NewDocument maps d, nil for none. whole puts the characters in Value.
+func NewDocument(d customer.Document, whole bool) *Document {
+	if d.IsZero() {
+		return nil
+	}
+	out := &Document{Kind: d.Kind(), Masked: d.Masked()}
+	if whole {
+		out.Value = d.Reveal()
+	}
+	return out
+}
+
+// DocumentRequest is the DocumentInput schema: a CPF or CNPJ as typed.
+type DocumentRequest struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// spec is the request as the customer domain reads it; nil is "not sent".
+func (r *DocumentRequest) spec() customer.DocumentSpec {
+	if r == nil {
+		return customer.DocumentSpec{}
+	}
+	return customer.DocumentSpec{Kind: r.Kind, Value: r.Value}
+}
+
 // Customer is the Customer schema. A customer with no e-mail answers null.
 type Customer struct {
 	ID        shared.CustomerID `json:"id"`
@@ -42,6 +78,7 @@ type Customer struct {
 	Phone     string            `json:"phone"`
 	Email     *string           `json:"email"`
 	Notes     string            `json:"notes"`
+	Document  *Document         `json:"document,omitempty"`
 	Addresses []Address         `json:"addresses"`
 	Version   int               `json:"version"`
 }
@@ -50,7 +87,7 @@ type Customer struct {
 func NewCustomer(v appcustomer.View) Customer {
 	c := Customer{
 		ID: v.ID, Name: v.Name, Phone: v.Phone, Notes: v.Notes, Version: v.Version,
-		Addresses: make([]Address, 0, len(v.Addresses)),
+		Document: NewDocument(v.Document, v.DocumentWhole), Addresses: make([]Address, 0, len(v.Addresses)),
 	}
 	if v.Email != "" {
 		email := v.Email
@@ -102,11 +139,14 @@ type CustomerRequest struct {
 	Phone     *string          `json:"phone"`
 	Email     Optional[string] `json:"email"`
 	Notes     string           `json:"notes"`
+	Document  *DocumentRequest `json:"document"`
 	Addresses []AddressRequest `json:"addresses"`
 }
 
+// spec reads the request. A missing document is left to the domain, which
+// answers "Informe o CPF ou o CNPJ." on "document" (ADR 0042).
 func (r CustomerRequest) spec(f *fields) customer.Spec {
-	s := customer.Spec{Name: need(f, r.Name, "name"), Phone: need(f, r.Phone, "phone"), Notes: r.Notes}
+	s := customer.Spec{Name: need(f, r.Name, "name"), Phone: need(f, r.Phone, "phone"), Notes: r.Notes, Document: r.Document.spec()}
 	if email, ok := nullable(r.Email); ok {
 		s.Email = email
 	}

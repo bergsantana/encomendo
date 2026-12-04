@@ -38,6 +38,9 @@ type Config struct {
 	Payments Payments
 	// Shipping is the Melhor Envio integration (ADR 0038), off by default.
 	Shipping Shipping
+	// PersonalDataKeys seal the clients' CPFs and CNPJs at rest
+	// (adapter/secretbox, ADR 0042), a ring apart from every other.
+	PersonalDataKeys KeyRing
 	// TrustedProxies are the proxies whose X-Forwarded-For the API reads
 	// (ADR 0021): exact addresses in production, the private ranges by
 	// default in development and test.
@@ -224,6 +227,8 @@ func Load(getenv func(string) string) (Config, error) {
 		Storage:        r.storage(env),
 		Payments:       r.payments(env),
 		TrustedProxies: r.proxies(env),
+
+		PersonalDataKeys: r.personalData(env),
 	}
 	cfg.Shipping = r.shipping(env, cfg.Origins.Admin)
 	r.check(env == EnvDevelopment || env == EnvTest || env == EnvProduction,
@@ -261,6 +266,9 @@ type Worker struct {
 	// Shipping is the Melhor Envio integration (ADR 0038): the worker applies
 	// tracking events, polls labels and refreshes tokens when it is on.
 	Shipping Shipping
+	// PersonalDataKeys open the orders' documents for the labels and the
+	// payments the worker makes (ADR 0042).
+	PersonalDataKeys KeyRing
 }
 
 // LoadWorker reads the configuration of cmd/worker.
@@ -279,6 +287,7 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 		Redis: Redis{URL: r.required("REDIS_URL")}, Interval: r.duration("WORKER_INTERVAL", time.Hour),
 		OutboxInterval: r.duration("OUTBOX_INTERVAL", 30*time.Second),
 		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"), Payments: r.payments(env),
+		PersonalDataKeys: r.personalData(env),
 	}
 	cfg.Shipping = r.shipping(env, cfg.AdminOrigin)
 	r.check(cfg.Interval >= time.Minute, "WORKER_INTERVAL must be at least 1m, got %s", cfg.Interval)

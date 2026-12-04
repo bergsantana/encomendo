@@ -117,6 +117,9 @@ services:
       AUTH_VERIFY_SEEDS: ${AUTH_VERIFY_SEEDS:-}
       AUTH_ISSUER: https://${API_HOST}
       AUTH_RESET_CODE_KEY: ${AUTH_RESET_CODE_KEY:?}
+      # Seals the clients' CPFs and CNPJs at rest (ADR 0042).
+      PERSONAL_DATA_KEYS: ${PERSONAL_DATA_KEYS:?}
+      PERSONAL_DATA_KEY_ID: ${PERSONAL_DATA_KEY_ID:-}
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       STORE_ORIGIN_TEMPLATE: ${STORE_ORIGIN_TEMPLATE:?}
       BASE_DOMAIN: ${BASE_DOMAIN:-}
@@ -160,6 +163,9 @@ services:
       # through the same SMTP server as the API.
       APP_ENV: production
       ADMIN_ORIGIN: https://${ADMIN_HOST}
+      # Opens the orders' documents for labels and payments (ADR 0042).
+      PERSONAL_DATA_KEYS: ${PERSONAL_DATA_KEYS:?}
+      PERSONAL_DATA_KEY_ID: ${PERSONAL_DATA_KEY_ID:-}
       SMTP_ADDR: ${SMTP_ADDR:?}
       SMTP_FROM: ${SMTP_FROM:?}
       SMTP_USERNAME: ${SMTP_USERNAME:-}

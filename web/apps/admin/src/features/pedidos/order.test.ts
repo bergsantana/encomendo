@@ -73,6 +73,35 @@ beforeEach(() => {
   signedInAs('owner')
 })
 
+describe('the order\'s CPF or CNPJ (ADR 0042)', () => {
+  const whole = { kind: 'cpf', masked: '***.982.247-**', value: '52998224725' } as const
+
+  it('shows the whole document under the customer when the API gave it', async () => {
+    const { wrapper } = await openOrder(asOwner('aguardando_sinal', { document: whole }))
+
+    expect(wrapper.get('.context').text()).toContain('CPF 529.982.247-25')
+    expect(wrapper.text()).not.toContain('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')
+  })
+
+  it('shows the masked document to a role that may not read it whole, and never the value', async () => {
+    const { wrapper } = await openOrder(asAdmin('aguardando_sinal', { document: { kind: 'cnpj', masked: '**.222.333/0001-**' } }), 'staff')
+
+    expect(wrapper.get('.context').text()).toContain('CNPJ **.222.333/0001-**')
+  })
+
+  it('says a store page order typed another document than the customer\'s', async () => {
+    const { wrapper } = await openOrder(asOwner('aguardando_sinal', { document: whole, documentDiffers: true }))
+
+    expect(wrapper.get('.context').text()).toContain('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')
+  })
+
+  it('shows nothing for an order made before the document was asked', async () => {
+    const { wrapper } = await openOrder(asOwner())
+
+    expect(wrapper.get('.context').text()).not.toMatch(/CPF|CNPJ/)
+  })
+})
+
 describe('the route', () => {
   it('opens by its name and parameter, and a role that reads orders sees it', async () => {
     const { router } = await openOrder(asAdmin(), 'viewer')

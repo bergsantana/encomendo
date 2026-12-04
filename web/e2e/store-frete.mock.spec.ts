@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { mockFrete, posted } from './store-frete-mock'
 import { ids, mockStore } from './store-mock'
-import { expectNoSideScroll, expectThumbSized } from './support'
+import { expectNoSideScroll, expectThumbSized, fillDocument, validCpf } from './support'
 
 // "Calcular frete", the frete at Finalizar and Envio on Acompanhar pedido (milestone 11,
 // ADR 0038), against `vite preview` with the API mocked (e2e/store-frete-mock.ts), in two
@@ -76,6 +76,7 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await expect(page.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
     await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
     await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
+    await fillDocument(page, validCpf)
     await page.getByLabel('Entrega').check()
     await page.getByLabel('CEP').fill('69050-000')
     await page.getByLabel('Rua').fill('Rua A')
@@ -86,11 +87,11 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await expect(entrega).toBeVisible()
     await expectThumbSized(48, entrega, page.getByRole('radio', { name: /Correios SEDEX/ }))
     await expectNoSideScroll(page)
-    // Nothing is sent without a choice, and the page never asks for a CPF.
+    // Nothing is sent without a choice, and the page never asks for the CPF of whoever receives: the label takes the order's document.
     await page.getByRole('button', { name: 'Fazer pedido' }).click()
     await expect(page.getByText('Escolha uma opção de frete.')).toBeVisible()
     expect(frete.orders).toHaveLength(0)
-    await expect(page.getByText('CPF')).toHaveCount(0)
+    await expect(page.getByText('CPF de quem')).toHaveCount(0)
 
     await page.getByRole('radio', { name: /Correios SEDEX/ }).check()
     await expect(page.getByText('Frete (Correios SEDEX): R$ 35,90')).toBeVisible()
@@ -127,6 +128,7 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await page.getByRole('button', { name: 'Continuar' }).click()
     await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
     await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
+    await fillDocument(page, validCpf)
     await page.getByLabel('Entrega').check()
     await page.getByLabel('CEP').fill('69050-000')
     await page.getByLabel('Rua').fill('Rua A')

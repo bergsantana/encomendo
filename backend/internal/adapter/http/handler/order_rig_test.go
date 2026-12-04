@@ -137,6 +137,7 @@ func orSummary() apporder.SummaryView {
 func orCustomerView() appcustomer.View {
 	return appcustomer.View{
 		ID: orCustomer, Name: "João Pereira", Phone: "5592981234567", Email: "joao@example.com", Notes: "Prefere WhatsApp",
+		Document: orDocument, DocumentWhole: true,
 		Addresses: []appcustomer.AddressView{{
 			ID: orAddress, Label: "Casa", CEP: "69057000", Street: "Rua A", Number: "10", District: "Centro", City: "Manaus", State: "AM",
 		}},
@@ -428,6 +429,12 @@ func (u *customerCases) Update(_ context.Context, in appcustomer.UpdateInput) (a
 	return orCustomerView(), u.err
 }
 
+func (u *customerCases) FillDocument(_ context.Context, id shared.CustomerID, d customer.Document) (appcustomer.View, error) {
+	u.calls++
+	u.got = []any{id, d}
+	return orCustomerView(), u.err
+}
+
 // workflowCases is a fake appworkflow.UseCases.
 type workflowCases struct {
 	err   error
@@ -563,3 +570,12 @@ func orKeyFor(method, path string) map[string]string {
 	}
 	return nil
 }
+
+// orDocument is the rig customer's CPF (ADR 0042).
+var orDocument = func() customer.Document {
+	d, err := customer.ParseDocument("document", "cpf", "52998224725")
+	if err != nil {
+		panic(err)
+	}
+	return d
+}()

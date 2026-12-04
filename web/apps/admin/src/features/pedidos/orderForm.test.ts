@@ -5,7 +5,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { loadPage } from '../../pageLoad'
-import { button, closeApps, field, link, openApp } from '../../testing/app'
+import { button, closeApps, field, link, openApp, typeDocument } from '../../testing/app'
 import { authSession, gate } from '../../testing/fixtures'
 import { brl, encomendaMontagem, joao, maria, orderAsOwner, orderProblem, settingsUsing, summaryOf } from '../../testing/orders'
 import { banco, bancoId, corOption, farol, farolId, guidaoAltoId, guidaoId, kit, kitId, quoteFor, serveCatalog, summaryOf as itemRow } from './testkit'
@@ -197,6 +197,7 @@ describe('the customer', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Criar cliente').trigger('click')
     await waitFor(() => expect(wrapper.text()).toContain('Trocar cliente'))
 
@@ -211,6 +212,7 @@ describe('the customer', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Criar cliente').trigger('click')
     await addItem(wrapper)
 
@@ -218,7 +220,7 @@ describe('the customer', () => {
     await waitFor(() => expect(wrapper.text()).toContain('Pedido P-0231 criado.'))
 
     expect(calls.creates[0]?.body).toEqual({
-      newCustomer: { name: 'Carla Dias', phone: '5592981112222' },
+      newCustomer: { name: 'Carla Dias', phone: '5592981112222', document: { kind: 'cpf', value: '52998224725' } },
       lines: [{ itemId: farolId, quantity: 1 }],
       terms: { handover: 'pickup' },
       sendToCustomer: false,
@@ -234,6 +236,7 @@ describe('the customer', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Criar cliente').trigger('click')
     await addItem(wrapper)
     await button(wrapper, 'Salvar rascunho').trigger('click')
@@ -250,6 +253,7 @@ describe('the customer', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
 
     await button(wrapper, 'Criar cliente').trigger('click')
     await flushPromises()
@@ -295,6 +299,7 @@ describe('the customer', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Criar cliente').trigger('click')
 
     await button(wrapper, 'Trocar cliente').trigger('click')
@@ -314,6 +319,7 @@ describe('the customer', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Informe o nome do cliente.')
     expect(wrapper.text()).toContain('Informe o WhatsApp do cliente.')
+    expect(wrapper.text()).toContain('Informe o CPF ou o CNPJ.')
 
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('123')
@@ -321,6 +327,102 @@ describe('the customer', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Confira o número: use DDD e 8 ou 9 dígitos.')
     expect(wrapper.find('.chosen').exists()).toBe(false)
+  })
+
+  it('shows the document of a customer found, whole for the owner and masked for the staff, read-only', async () => {
+    serve()
+    const owner = await openForm()
+    await chooseCustomer(owner.wrapper)
+    expect(owner.wrapper.get('.picker').text()).toContain('CPF 529.982.247-25')
+    expect(owner.wrapper.get('.picker').findAll('fieldset')).toHaveLength(0)
+
+    signedInAs('staff', staff)
+    serve({ customers: [{ ...joao, document: { kind: 'cpf', masked: '***.982.247-**' } }, maria] })
+    const staffForm = await openForm()
+    await chooseCustomer(staffForm.wrapper)
+
+    expect(staffForm.wrapper.get('.picker').text()).toContain('CPF ***.982.247-**')
+    expect(staffForm.wrapper.get('.picker').text()).not.toContain('52998224725')
+    expect(staffForm.wrapper.get('.picker').findAll('input[type="text"]')).toHaveLength(0)
+  })
+
+  it('replaces the search with the customer once one is chosen, whether or not they have a document', async () => {
+    serve()
+    const { wrapper } = await openForm()
+    await chooseCustomer(wrapper)
+    expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Buscar cliente')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Novo cliente')
+
+    await button(wrapper, 'Trocar cliente').trigger('click')
+    await chooseCustomer(wrapper, 'Maria Souza')
+    expect(wrapper.findAll('label').map((label) => label.text())).not.toContain('Buscar cliente')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Novo cliente')
+  })
+
+  it('asks the document of a customer who has none, with its hint, and sends it with the order', async () => {
+    const calls = serve()
+    const { wrapper } = await openForm()
+    await chooseCustomer(wrapper, 'Maria Souza')
+    const picker = wrapper.get('.picker')
+
+    expect(picker.text()).toContain('Este cliente ainda não tem CPF ou CNPJ.')
+    await addItem(wrapper)
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await flushPromises()
+    expect(picker.text()).toContain('Informe o CPF ou o CNPJ.')
+    expect(calls.creates).toEqual([])
+
+    await typeDocument(picker, '11.222.333/0001-81', 'cnpj')
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
+
+    expect(calls.creates[0]?.body).toMatchObject({ customerId: maria.id, document: { kind: 'cnpj', value: '11222333000181' } })
+  })
+
+  it('sends no document for a customer who has one', async () => {
+    const calls = serve()
+    const { wrapper } = await openForm()
+    await chooseCustomer(wrapper)
+    await addItem(wrapper)
+
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
+
+    expect(calls.creates[0]?.body).not.toHaveProperty('document')
+  })
+
+  it('shows what the API said about the document next to the field', async () => {
+    serve({ createdAnswer: () => orderProblem('invalid', { errors: [{ field: 'document.value', message: 'Confira o CNPJ.' }] }) })
+    const { wrapper } = await openForm()
+    await chooseCustomer(wrapper, 'Maria Souza')
+    await typeDocument(wrapper.get('.picker'), '11.222.333/0001-81', 'cnpj')
+    await addItem(wrapper)
+
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(wrapper.get('.picker').text()).toContain('Confira o CNPJ.'))
+  })
+
+  it('takes the CNPJ of a new customer with letters, and checks it before "Criar cliente"', async () => {
+    const calls = serve()
+    const { wrapper } = await openForm()
+    await button(wrapper, 'Novo cliente').trigger('click')
+    await field(wrapper, 'Nome').setValue('Oficina Dias')
+    await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '12.ABC.345/01DE-36', 'cnpj')
+
+    await button(wrapper, 'Criar cliente').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Confira o CNPJ.')
+    expect(wrapper.find('.chosen').exists()).toBe(false)
+
+    await typeDocument(wrapper, '12abc34501de35', 'cnpj')
+    await button(wrapper, 'Criar cliente').trigger('click')
+    await waitFor(() => expect(wrapper.text()).toContain('CNPJ 12.ABC.345/01DE-35'))
+    await addItem(wrapper)
+    await button(wrapper, 'Salvar rascunho').trigger('click')
+    await waitFor(() => expect(calls.creates).toHaveLength(1))
+
+    expect(calls.creates[0]?.body.newCustomer).toEqual({ name: 'Oficina Dias', phone: '5592981112222', document: { kind: 'cnpj', value: '12ABC34501DE35' } })
   })
 
   it('asks "Informe o cliente do pedido." when saving without one', async () => {
@@ -778,6 +880,7 @@ describe('delivery and pickup', () => {
     await button(wrapper, 'Novo cliente').trigger('click')
     await field(wrapper, 'Nome').setValue('Carla Dias')
     await field(wrapper, 'WhatsApp').setValue('(92) 98111-2222')
+    await typeDocument(wrapper, '52998224725')
     await button(wrapper, 'Criar cliente').trigger('click')
     await field(wrapper, 'Entrega').setValue(true)
 

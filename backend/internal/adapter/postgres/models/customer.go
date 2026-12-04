@@ -13,15 +13,23 @@ import (
 // ClientAccountID is read-only (<-:false): encomendo_app has no INSERT or
 // UPDATE grant on client_account_id (0012), and no repository writes it.
 // Leaving it out of every write also keeps a repository from unlinking one.
+//
+// The Document columns hold the CPF or CNPJ sealed (0032, ADR 0042): the
+// repository writes them, and document_set_at, only when the document
+// changed, and opens them back; CustomerFromDomain leaves them empty, because
+// sealing needs the key.
 type Customer struct {
-	TenantID        string  `gorm:"column:tenant_id"`
-	ID              string  `gorm:"column:id;primaryKey"`
-	Name            string  `gorm:"column:name"`
-	WhatsAppPhone   string  `gorm:"column:whatsapp_phone"`
-	Email           *string `gorm:"column:email"`
-	Notes           string  `gorm:"column:notes"`
-	ClientAccountID *string `gorm:"column:client_account_id;<-:false"`
-	Version         int     `gorm:"column:version"`
+	TenantID           string  `gorm:"column:tenant_id"`
+	ID                 string  `gorm:"column:id;primaryKey"`
+	Name               string  `gorm:"column:name"`
+	WhatsAppPhone      string  `gorm:"column:whatsapp_phone"`
+	Email              *string `gorm:"column:email"`
+	Notes              string  `gorm:"column:notes"`
+	DocumentKind       *string `gorm:"column:document_kind"`
+	DocumentCiphertext []byte  `gorm:"column:document_ciphertext"`
+	DocumentKeyID      *string `gorm:"column:document_key_id"`
+	ClientAccountID    *string `gorm:"column:client_account_id;<-:false"`
+	Version            int     `gorm:"column:version"`
 }
 
 // TableName returns customers.
@@ -41,9 +49,10 @@ func CustomerFromDomain(c *customer.Customer) Customer {
 	return m
 }
 
-// ToDomain rebuilds the customer from its row and its address rows, which
-// must be in position order.
-func (m Customer) ToDomain(addresses []CustomerAddress) (*customer.Customer, error) {
+// ToDomain rebuilds the customer from its row, its address rows, which must
+// be in position order, and its document, already opened (the zero Document
+// for none).
+func (m Customer) ToDomain(addresses []CustomerAddress, document customer.Document) (*customer.Customer, error) {
 	tenant, err := parseID[shared.TenantID](m.TenantID)
 	if err != nil {
 		return nil, err
@@ -54,7 +63,7 @@ func (m Customer) ToDomain(addresses []CustomerAddress) (*customer.Customer, err
 	}
 	r := customer.Record{
 		Tenant: tenant, ID: id, Name: m.Name, Phone: m.WhatsAppPhone, Notes: m.Notes,
-		Addresses: make([]customer.Address, 0, len(addresses)), Version: m.Version,
+		Document: document, Addresses: make([]customer.Address, 0, len(addresses)), Version: m.Version,
 	}
 	if m.Email != nil {
 		r.Email = *m.Email

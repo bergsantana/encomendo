@@ -23,6 +23,7 @@ var storeCases = []contractCase{
 	{"a store page order keeps a kit's own days", storeKitDays},
 	{"only a store page scope of the order's store inserts one", storeInsertScopes},
 	{"tracking finds the store's order by its token only", storeTracking},
+	{"a store page order keeps its document and mark; tracking says only that it has one", storeDocument},
 	{"claims: the first account wins, and the entry is written once", storeClaims},
 	{"unlink takes the order out of that account only, in a staff scope", storeUnlink},
 	{"Update never writes the client account", storeUpdateKeepsTheAccount},
@@ -514,4 +515,25 @@ func storeStartedUnits(t *testing.T, h Harness) {
 func quantity(it order.ItemSpec, n int) order.ItemSpec {
 	it.Snapshot.Quantity = n
 	return it
+}
+
+// A store page order keeps the typed document and the "not the customer's"
+// mark, read back whole in a staff scope; the tracking read says only whether
+// it has one (ADR 0042).
+func storeDocument(t *testing.T, h Harness) {
+	s := h.newStore(t)
+	doc := contractDocument(t, "cpf", "529.982.247-25")
+	o, tok := h.place(t, s, withDocument(doc, true))
+	got := h.record(t, s, o.ID())
+	sameRecord(t, got, o.Record())
+	if !got.Document.Equal(doc) || !got.DocumentDiffers {
+		t.Errorf("stored document = %s, differs %v; want the typed one, marked", got.Document.Masked(), got.DocumentDiffers)
+	}
+	if tracked, err := h.tracked(s.page(), tok); err != nil || !tracked.HasDocument {
+		t.Errorf("tracking an order with a document: %v, %v", tracked.HasDocument, err)
+	}
+	_, bare := h.place(t, s)
+	if tracked, err := h.tracked(s.page(), bare); err != nil || tracked.HasDocument {
+		t.Errorf("tracking an order without one: %v, %v", tracked.HasDocument, err)
+	}
 }

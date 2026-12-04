@@ -142,7 +142,8 @@ func (s *Store) Place(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	key, err := idempotencyKey(r, body)
+	// The client's CPF or CNPJ never enters the stored hash (ADR 0042).
+	key, err := idempotencyKey(r, dto.StoreOrderHashBody(body))
 	if err != nil {
 		respond.StoreError(w, r, s.log, err)
 		return
