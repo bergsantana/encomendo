@@ -66,6 +66,22 @@ func TestShippingRepositories_Contract(t *testing.T) {
 				w.seed.LinkOrder(tenant, o.String(), account)
 				return account
 			},
+			Freights: postgres.NewShippingFreights(),
+			ChooseMelhorEnvio: func(t *testing.T, tenant shared.TenantID, o shared.OrderID, freightCents int64, feeCents *int64) {
+				t.Helper()
+				// Past RLS: the order becomes a delivery with a whole Melhor
+				// Envio choice (orders_shipping_whole), as a quote would make it.
+				_, err := w.seed.DB().ExecContext(t.Context(), `UPDATE orders SET handover = 'delivery',
+					delivery_address_id = gen_random_uuid(), delivery_address = '{"cep": "69057000"}', freight_cents = $3,
+					shipping_source = 'melhor_envio', shipping_service = '2', shipping_carrier = 'correios',
+					shipping_carrier_name = 'Correios', shipping_service_name = 'SEDEX', shipping_price_cents = $3,
+					shipping_days = 3, shipping_postal_code = '69057000', shipping_quoted_at = now(),
+					shipping_lines_key = repeat('a', 64), shipping_fee_cents = $4
+					WHERE tenant_id = $1 AND id = $2`, tenant.String(), o.String(), freightCents, feeCents)
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
 		}
 	})
 }

@@ -32,6 +32,8 @@ func shOps() []shOp {
 		{"GET " + base + "/settings", "", 200},
 		{"PUT " + base + "/settings", `{"origin":` + shOriginBody + `,"declareValue":true,"version":2}`, 200},
 		{"PUT " + base + "/rules", shRulesBody(), 200},
+		{"GET " + base + "/posting-fee", "", 200},
+		{"PUT " + base + "/posting-fee", `{"postingFee":{"basisPoints":1250,"fixedCents":200},"version":2}`, 200},
 		{"GET " + base + "/connection", "", 200},
 		{"POST " + base + "/melhor-envio/connect", `{}`, 200},
 		{"DELETE " + base + "/melhor-envio/connection", "", 204},
@@ -106,6 +108,12 @@ func TestShipments_LabelCostOwnerOnly(t *testing.T) {
 			_, hasTotal := b["labelCostTotal"]
 			if hasCost != c.costs || hasTotal != c.costs {
 				t.Errorf("labelCost %v, labelCostTotal %v, want both %v: %v", hasCost, hasTotal, c.costs, b)
+			}
+			// ADR 0040: the posting fee and "Ganho no frete" are the owner's too.
+			_, hasFee := b["postingFee"]
+			_, hasEarned := b["freightEarned"]
+			if hasFee != c.costs || hasEarned != c.costs {
+				t.Errorf("postingFee %v, freightEarned %v, want both %v: %v", hasFee, hasEarned, c.costs, b)
 			}
 			for _, secret := range []string{"providerOrderId", "protocol", "9a8b7c", "ORD-1"} {
 				if strings.Contains(fmt.Sprint(b), secret) {
@@ -336,5 +344,66 @@ func TestProblem_ShippingQuoteChangedCarriesTheOptions(t *testing.T) {
 	}
 	if _, ok := body(t, rec)["quote"]; ok {
 		t.Error("a staff 409 carries the store page's quote key")
+	}
+}
+
+// "Remuneração por postagem" (ADR 0040) has its own route: the fee is
+// required, zero for none, its fields reach the use case as sent for the
+// domain to check, and the answer is the fee and the settings' version, with
+// nothing else of the settings. The settings' own save no longer takes it.
+func TestShipping_SavePostingFee(t *testing.T) {
+	t.Parallel()
+
+	const path = "/api/v1/admin/shipping/posting-fee"
+	h := newShHandlers(t)
+	rec := h.call(t, shared.RoleAdmin, "PUT", path, `{"postingFee":{"basisPoints":1250,"fixedCents":200},"version":2}`)
+	if rec.Code != 200 {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	in, _ := h.uc.got.(appshipping.SavePostingFeeInput)
+	if in.PostingFee != (shipping.PostingFeeInput{BasisPoints: 1250, FixedCents: 200}) || in.Version != 2 {
+		t.Errorf("input = %+v", in)
+	}
+	b := body(t, rec)
+	fee, _ := b["postingFee"].(map[string]any)
+	fixed, _ := fee["fixed"].(map[string]any)
+	if fee["basisPoints"] != float64(1250) || fixed["cents"] != float64(200) || fixed["currency"] != "BRL" || b["version"] != float64(2) || len(b) != 2 {
+		t.Errorf("answer = %v, want the fee and the version only", b)
+	}
+	if got := body(t, newShHandlers(t).call(t, shared.RoleAdmin, "GET", path, "")); len(got) != 2 || got["origin"] != nil {
+		t.Errorf("GET answer = %v, want the fee and the version only", got)
+	}
+
+	for name, c := range map[string]struct{ body, field string }{
+		"no fee":         {`{"version":2}`, `"postingFee"`},
+		"a null fee":     {`{"postingFee":null,"version":2}`, `"postingFee"`},
+		"no percent":     {`{"postingFee":{"fixedCents":0},"version":2}`, `"postingFee.basisPoints"`},
+		"no fixed":       {`{"postingFee":{"basisPoints":0},"version":2}`, `"postingFee.fixedCents"`},
+		"no version":     {`{"postingFee":{"basisPoints":0,"fixedCents":0}}`, `"version"`},
+		"a decimal":      {`{"postingFee":{"basisPoints":12.5,"fixedCents":0},"version":2}`, ""},
+		"an extra field": {`{"postingFee":{"basisPoints":0,"fixedCents":0,"percent":10},"version":2}`, ""},
+		"an origin":      {`{"origin":null,"postingFee":{"basisPoints":0,"fixedCents":0},"version":2}`, ""},
+	} {
+		h = newShHandlers(t)
+		rec := h.call(t, shared.RoleOwner, "PUT", path, c.body)
+		if rec.Code != http.StatusBadRequest || h.uc.calls != 0 {
+			t.Errorf("%s answered %d with %d calls, want 400 and none", name, rec.Code, h.uc.calls)
+		}
+		if c.field != "" && !strings.Contains(rec.Body.String(), c.field) {
+			t.Errorf("%s: %s names no %s", name, rec.Body.String(), c.field)
+		}
+	}
+	h = newShHandlers(t)
+	if rec := h.call(t, shared.RoleOwner, "PUT", "/api/v1/admin/shipping/settings",
+		`{"origin":null,"declareValue":true,"postingFee":{"basisPoints":0,"fixedCents":0},"version":2}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("the settings' save took a fee: %d", rec.Code)
+	}
+
+	// The domain's field errors come back as they are.
+	h = newShHandlers(t)
+	h.uc.err = shared.NewValidationError(shared.FieldError{Field: "postingFee.fixedCents", Message: "Use um valor de R$ 0,00 a R$ 100,00."})
+	rec = h.call(t, shared.RoleOwner, "PUT", path, `{"postingFee":{"basisPoints":0,"fixedCents":10001},"version":2}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "postingFee.fixedCents") {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
 	}
 }

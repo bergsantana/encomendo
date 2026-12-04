@@ -7,13 +7,15 @@ import (
 )
 
 // Settings is a store's shipping settings: the origin, "Declarar o valor dos
-// produtos" (on by default) and the "Tabela de frete". One version covers all
-// three; the screen saves the origin and the switch together, and the table
-// on its own (ADR 0038). The repository raises the version on every save.
+// produtos" (on by default), the "Remuneração por postagem" (none by default,
+// ADR 0040) and the "Tabela de frete". One version covers them all; the
+// screen saves the origin, the switch and the fee together, and the table on
+// its own (ADR 0038). The repository raises the version on every save.
 type Settings struct {
 	tenant       shared.TenantID
 	origin       *Origin
 	declareValue bool
+	postingFee   PostingFee
 	rules        []Rule
 	version      int
 }
@@ -23,12 +25,14 @@ type SettingsRecord struct {
 	Tenant       shared.TenantID
 	Origin       *Origin
 	DeclareValue bool
+	PostingFee   PostingFee
 	Rules        []RuleInput // with their ids, trusted as stored
 	Version      int
 }
 
 // NewSettings returns the settings of a store that has set nothing: no
-// origin, "Declarar o valor dos produtos" on, no rules, version 1.
+// origin, "Declarar o valor dos produtos" on, no posting fee, no rules,
+// version 1.
 func NewSettings(tenant shared.TenantID) *Settings {
 	return &Settings{tenant: tenant, declareValue: true, version: 1}
 }
@@ -52,7 +56,7 @@ func RestoreSettings(r SettingsRecord) (*Settings, error) {
 		rule.id = in.ID
 		rules = append(rules, rule)
 	}
-	s := &Settings{tenant: r.Tenant, declareValue: r.DeclareValue, rules: rules, version: r.Version}
+	s := &Settings{tenant: r.Tenant, declareValue: r.DeclareValue, postingFee: r.PostingFee, rules: rules, version: r.Version}
 	if r.Origin != nil {
 		o := *r.Origin
 		s.origin = &o
@@ -83,6 +87,10 @@ func (s *Settings) SetOrigin(o *Origin) {
 
 // SetDeclareValue turns "Declarar o valor dos produtos" on or off.
 func (s *Settings) SetDeclareValue(on bool) { s.declareValue = on }
+
+// SetPostingFee sets the "Remuneração por postagem"; the zero PostingFee is
+// none.
+func (s *Settings) SetPostingFee(f PostingFee) { s.postingFee = f }
 
 // ReplaceRules validates every rule (see buildRules for the messages) and
 // replaces the table, keeping the order. A rule whose id is one of the
@@ -115,6 +123,9 @@ func (s *Settings) Origin() (Origin, bool) {
 // DeclareValue reports whether products declare their value.
 func (s *Settings) DeclareValue() bool { return s.declareValue }
 
+// PostingFee returns the "Remuneração por postagem", zero for none.
+func (s *Settings) PostingFee() PostingFee { return s.postingFee }
+
 // Rules returns the table in order, a copy.
 func (s *Settings) Rules() []Rule { return append([]Rule(nil), s.rules...) }
 
@@ -132,7 +143,7 @@ func (s *Settings) Version() int { return s.version }
 
 // Record returns the stored form.
 func (s *Settings) Record() SettingsRecord {
-	r := SettingsRecord{Tenant: s.tenant, DeclareValue: s.declareValue, Version: s.version}
+	r := SettingsRecord{Tenant: s.tenant, DeclareValue: s.declareValue, PostingFee: s.postingFee, Version: s.version}
 	if s.origin != nil {
 		o := *s.origin
 		r.Origin = &o

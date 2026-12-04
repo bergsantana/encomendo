@@ -160,3 +160,44 @@ func TestExplain_OrderQuotedFreightAndPackage(t *testing.T) {
 		t.Errorf("item entries = %+v", items)
 	}
 }
+
+// ADR 0040: the store's "Remuneração por postagem" is a setting the owner and
+// the admin read, the percent shown as basis points of kind percent; the fee
+// inside an order's frete is the owner's alone.
+func TestExplain_PostingFeeSettingsForOwnerAndAdmin(t *testing.T) {
+	t.Parallel()
+	before := data(t, "posting_fee_basis_points", 0, "posting_fee_fixed_cents", 0, "declare_value", true)
+	after := data(t, "posting_fee_basis_points", 1250, "posting_fee_fixed_cents", 200, "declare_value", true)
+	rows := []Row{row(1, 10, "shipping_settings", RowUpdate, before, after)}
+	for name, v := range map[string]Viewer{"owner": owner, "admin": admin} {
+		got := Explain(rows, v)
+		if len(got) != 1 || len(got[0].Changes) != 2 {
+			t.Fatalf("%s entries = %+v", name, got)
+		}
+		pct, fixed := got[0].Changes[0], got[0].Changes[1]
+		if pct.Field != "posting_fee_basis_points" || pct.Kind != KindPercent || string(pct.From) != "0" || string(pct.To) != "1250" ||
+			pct.Label != "Remuneração por postagem (porcentagem)" {
+			t.Errorf("%s percent change = %+v", name, pct)
+		}
+		if fixed.Field != "posting_fee_fixed_cents" || fixed.Kind != KindMoney || string(fixed.To) != "200" || fixed.Currency != "BRL" {
+			t.Errorf("%s fixed change = %+v", name, fixed)
+		}
+	}
+}
+
+func TestExplain_OrderPostingFeeIsTheOwnersAlone(t *testing.T) {
+	t.Parallel()
+	before := data(t, "number", 231, "currency", "BRL", "freight_cents", 0, "shipping_price_cents", nil, "shipping_fee_cents", nil)
+	after := data(t, "number", 231, "currency", "BRL", "freight_cents", 3_500, "shipping_price_cents", 3_500, "shipping_fee_cents", 500)
+	rows := []Row{row(1, 10, "orders", RowUpdate, before, after)}
+	if f := strings.Join(fields(Explain(rows, owner)[0]), " "); !strings.Contains(f, "orders.shipping_fee_cents") {
+		t.Errorf("the owner reads %s", f)
+	}
+	for _, e := range Explain(rows, admin) {
+		for _, c := range e.Changes {
+			if c.Field == "shipping_fee_cents" {
+				t.Errorf("the admin reads the posting fee of an order: %+v", c)
+			}
+		}
+	}
+}

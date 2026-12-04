@@ -72,6 +72,14 @@ describe('a value by kind', () => {
     expect(formatValue({ kind: 'number' }, 1500)).toBe('1.500')
   })
 
+  it('writes a percent from hundredths of a percent', () => {
+    expect(formatValue({ kind: 'percent' }, 1250)).toBe('12,5%')
+    expect(formatValue({ kind: 'percent' }, 1000)).toBe('10%')
+    expect(formatValue({ kind: 'percent' }, 1234)).toBe('12,34%')
+    expect(formatValue({ kind: 'percent' }, 5)).toBe('0,05%')
+    expect(formatValue({ kind: 'percent' }, 0)).toBe('0%')
+  })
+
   it('joins a list, and an empty one is "vazio"', () => {
     expect(formatValue({ kind: 'list' }, ['CB 500X', 'XRE 300'])).toBe('CB 500X, XRE 300')
     expect(formatValue({ kind: 'list' }, [])).toBe('vazio')

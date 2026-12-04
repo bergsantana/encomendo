@@ -2,7 +2,8 @@
 /**
  * ShippingSection is "Envio" in Configurações (the Dono, `settings:write`),
  * after "Pagamento": the Melhor Envio link, "Endereço de envio" with
- * "Declarar o valor dos produtos", and the "Tabela de frete". Back from Melhor
+ * "Declarar o valor dos produtos", "Remuneração por postagem" (ADR 0040) and
+ * the "Tabela de frete". Back from Melhor
  * Envio the callback comes to this page with `?melhorEnvio=<outcome>#envio`:
  * the section shows that one message and drops the query. It composes the
  * store's state; the API checks the permission on every call.
@@ -16,6 +17,7 @@ import { useSessionStore } from '../../../stores/session'
 import { callbackMessage } from './callbackMessage'
 import ConnectionCard from './ConnectionCard.vue'
 import OriginForm from './OriginForm.vue'
+import PostingFeeForm from './PostingFeeForm.vue'
 import RulesEditor from './RulesEditor.vue'
 import { useShippingSettingsStore } from './store'
 
@@ -34,6 +36,12 @@ const {
   rulesError,
   rulesFieldErrors,
   rulesNotice,
+  postingFee,
+  postingFeeKey,
+  feeSaving,
+  feeError,
+  feeFieldErrors,
+  feeNotice,
   conflict,
   connectionNotice,
   connectionError,
@@ -115,6 +123,18 @@ onMounted(async () => {
         :field-errors="originFieldErrors"
         :conflict="conflict"
         @save="(draft) => store.saveOrigin(draft)"
+        @reload="store.open()"
+      />
+      <PostingFeeForm
+        v-if="postingFee"
+        :key="`fee-${postingFeeKey}`"
+        :fee="postingFee.postingFee"
+        :saving="feeSaving"
+        :notice="feeNotice"
+        :error="feeError"
+        :field-errors="feeFieldErrors"
+        :conflict="conflict"
+        @save="(draft) => store.savePostingFee(draft)"
         @reload="store.open()"
       />
       <RulesEditor

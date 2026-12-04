@@ -45,11 +45,16 @@ func orderWith(t *testing.T, c *shipping.Choice, posted time.Time) order.Record 
 func TestOrder_ShippingChoiceRoundTrips(t *testing.T) {
 	t.Parallel()
 	price, _ := shared.NewMoney(2890, "BRL")
+	fee, _ := shared.NewMoney(489, "BRL")
 	rule := shared.ShippingRuleID(shared.NewV7(1, [10]byte{9}))
 	cases := map[string]*shipping.Choice{
 		"Melhor Envio": shippingChoice(t, shipping.Option{
 			ID: shipping.MelhorEnvioOptionID("2"), Source: shipping.SourceMelhorEnvio, Service: "2", Carrier: shipping.CarrierCorreios,
 			CarrierName: "Correios", ServiceName: "SEDEX", Price: price, Days: 3,
+		}),
+		"Melhor Envio with a posting fee": shippingChoice(t, shipping.Option{
+			ID: shipping.MelhorEnvioOptionID("2"), Source: shipping.SourceMelhorEnvio, Service: "2", Carrier: shipping.CarrierCorreios,
+			CarrierName: "Correios", ServiceName: "SEDEX", Price: price, Fee: fee, Days: 3,
 		}),
 		"table rule": shippingChoice(t, shipping.Option{
 			ID: shipping.RuleOptionID(rule), Source: shipping.SourceTable, Service: rule.String(), ServiceName: "Entrega local", Price: price, Days: 1,
@@ -134,3 +139,44 @@ func TestOrder_PartlySetChoiceIsRefused(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// The posting fee (0031, ADR 0040) is written with the choice, zero for a
+// table option, and null without one; a choice stored before 0031 (null fee)
+// reads as a zero fee.
+func TestOrder_ShippingFeeColumn(t *testing.T) {
+	t.Parallel()
+	price, _ := shared.NewMoney(2890, "BRL")
+	fee, _ := shared.NewMoney(489, "BRL")
+	rule := shared.ShippingRuleID(shared.NewV7(1, [10]byte{9}))
+	me := shippingChoice(t, shipping.Option{
+		ID: shipping.MelhorEnvioOptionID("2"), Source: shipping.SourceMelhorEnvio, Service: "2", Carrier: shipping.CarrierCorreios,
+		CarrierName: "Correios", ServiceName: "SEDEX", Price: price, Fee: fee, Days: 3,
+	})
+	table := shippingChoice(t, shipping.Option{
+		ID: shipping.RuleOptionID(rule), Source: shipping.SourceTable, Service: rule.String(), ServiceName: "Entrega local", Price: price, Days: 1,
+	})
+	for name, c := range map[string]struct {
+		choice *shipping.Choice
+		want   *int64
+	}{"Melhor Envio": {me, ptr(int64(489))}, "table": {table, ptr(int64(0))}, "none": {nil, nil}} {
+		m, err := orderFromRecord(orderWith(t, c.choice, time.Time{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (m.ShippingFeeCents == nil) != (c.want == nil) || (c.want != nil && *m.ShippingFeeCents != *c.want) {
+			t.Errorf("%s: shipping_fee_cents = %v, want %v", name, m.ShippingFeeCents, c.want)
+		}
+		if got := OrderUpdate(m, 2)["shipping_fee_cents"]; (got == nil) != (c.want == nil) {
+			t.Errorf("%s: the update carries %v", name, got)
+		}
+	}
+	m, err := orderFromRecord(orderWith(t, me, time.Time{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ShippingFeeCents = nil
+	c, err := m.choice()
+	if err != nil || c.Option.Fee.Cents() != 0 || c.Option.Fee.Currency() != "BRL" {
+		t.Errorf("a choice from before 0031 = %+v, %v; want a zero fee in BRL", c, err)
+	}
+}

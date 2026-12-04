@@ -95,6 +95,9 @@ const (
 	KindDateTime FieldKind = "datetime" // an instant
 	KindNumber   FieldKind = "number"
 	KindBool     FieldKind = "bool"
+	// KindPercent is a percent in basis points, hundredths of a percent:
+	// 1250 is 12,5% (the "Remuneração por postagem", ADR 0040).
+	KindPercent FieldKind = "percent"
 )
 
 // SubjectKind is what an entry is about. The values are part of the API

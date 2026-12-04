@@ -63,6 +63,12 @@ type Harness struct {
 	// LinkClient makes the order a client account's own, and returns the
 	// account, so a client area scope may read the order's shipments.
 	LinkClient func(t *testing.T, tenant shared.TenantID, order shared.OrderID) shared.ClientAccountID
+	// Freights reads an order's frete and posting fee (ADR 0040).
+	Freights appshipping.OrderFreights
+	// ChooseMelhorEnvio gives the order a Melhor Envio frete of freightCents
+	// in BRL with feeCents inside it; a nil fee is one stored before 0031.
+	// A new order from NewOrder has no choice and a frete of zero.
+	ChooseMelhorEnvio func(t *testing.T, tenant shared.TenantID, order shared.OrderID, freightCents int64, feeCents *int64)
 }
 
 type reposCase struct {
@@ -75,7 +81,7 @@ type reposCase struct {
 func Run(t *testing.T, fresh func(t *testing.T) Harness) {
 	t.Helper()
 	var all []reposCase
-	for _, group := range [][]reposCase{SettingsCases, ConnectionCases, ShipmentCases, EventCases} {
+	for _, group := range [][]reposCase{SettingsCases, ConnectionCases, ShipmentCases, EventCases, FreightCases} {
 		all = append(all, group...)
 	}
 	for _, c := range all {

@@ -131,6 +131,26 @@ describe.each([
     expect(say(wrapper)).toContain('Chega no dia em que é enviado')
   })
 
+  // "Remuneração por postagem" and "Ganho no frete" are the Dono's (ADR 0040):
+  // the server prices the fee into each Melhor Envio option and the store page
+  // shows only that final frete, even if a quote answer leaked the parts.
+  it('shows only the final frete of an option, never a posting fee a quote answer leaked', async () => {
+    const { wrapper } = await openDetail()
+    const leaky = { ...shippingOption({ id: 'me-2', name: 'Correios SEDEX', price: money(2939), days: 2 }), fee: money(449), postingFee: money(449), freightEarned: money(4123) }
+    server.use(http.post('*/api/v1/store/shipping/quote', () => HttpResponse.json({ ...shippingQuote({ options: [] }), options: [leaky], postingFee: { basisPoints: 1000, fixed: money(200) } })))
+
+    await field(wrapper, 'CEP').setValue('69050000')
+    await button(wrapper, 'Calcular').trigger('click')
+    await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
+
+    const text = say(wrapper)
+    expect(text).toContain('R$ 29,39')
+    expect(text).not.toContain('R$ 4,49')
+    expect(text).not.toContain('R$ 41,23')
+    expect(text).not.toContain('R$ 2,00')
+    expect(text).not.toMatch(/Remuneração por postagem|Ganho no frete|10%/)
+  })
+
   it('says "Frete a combinar com a loja" when there is no option at all', async () => {
     const { wrapper } = await openDetail()
     server.use(http.post('*/api/v1/store/shipping/quote', () => HttpResponse.json({ options: [], carrierFailed: false, toAgree: true })))
@@ -653,8 +673,9 @@ describe('Envio on Acompanhar pedido', () => {
   it('never shows what a client may not see, even if an answer carried it', async () => {
     const leaky = storeTracking({ handover: 'delivery', shipments: [shipment()] })
     const shipmentWithInternals = { ...leaky.order.shipments?.[0], labelCost: money(2810), melhorEnvioId: 'ord-77', supplierCode: 'FORN123', originDocument: '123.456.789-09' }
+    const orderWithInternals = { ...leaky.order, shipments: [shipmentWithInternals] }
     serveStore(server)
-    server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json({ ...leaky, order: { ...leaky.order, shipments: [shipmentWithInternals] } })))
+    server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json({ ...leaky, order: orderWithInternals })))
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
@@ -723,5 +744,17 @@ describe('Envio in Minhas encomendas', () => {
     expect(say(wrapper)).toContain('Frete R$ 35,90 (Correios SEDEX)')
     expect(link(wrapper, 'Abrir site da transportadora').exists()).toBe(true)
     expect(buttonNamed(wrapper, 'Copiar código').exists()).toBe(true)
+  })
+})
+
+// Nothing of the store page or the client area reads the Dono's posting fee
+// or "Ganho no frete" (ADR 0040, rule 7): no source outside the tests names them.
+describe('the posting fee stays out of the store app', () => {
+  it('is named by no source file', () => {
+    const sources = import.meta.glob(['../../**/*.ts', '../../**/*.vue', '!../../**/*.test.ts'], { query: '?raw', import: 'default', eager: true })
+    const files = Object.entries(sources)
+    expect(files.length).toBeGreaterThan(20)
+    const naming = files.filter(([, text]) => /PostingFee|postingFee|freightEarned/.test(String(text))).map(([path]) => path)
+    expect(naming).toEqual([])
   })
 })

@@ -73,8 +73,12 @@ func shSettingsView(t *testing.T) appshipping.SettingsView {
 	}}, func() shared.ShippingRuleID { return shRule }); err != nil {
 		t.Fatal(err)
 	}
+	fee, err := shipping.NewPostingFee(shipping.PostingFeeInput{BasisPoints: 1250, FixedCents: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return appshipping.SettingsView{
-		Origin: &origin, DeclareValue: true, Rules: settings.Rules(), Version: 2,
+		Origin: &origin, DeclareValue: true, PostingFee: fee, Rules: settings.Rules(), Version: 2,
 		Connection: appshipping.ConnectionSummary{State: appshipping.StateConnected, Enabled: true},
 	}
 }
@@ -101,6 +105,16 @@ func (u *shippingCases) Settings(context.Context) (appshipping.SettingsView, err
 func (u *shippingCases) SaveSettings(_ context.Context, in appshipping.SaveSettingsInput) (appshipping.SettingsView, error) {
 	u.record(in)
 	return shSettingsView(u.t), u.err
+}
+
+func (u *shippingCases) PostingFee(context.Context) (appshipping.PostingFeeView, error) {
+	u.record(nil)
+	return appshipping.PostingFeeView{PostingFee: shSettingsView(u.t).PostingFee, Version: 2}, u.err
+}
+
+func (u *shippingCases) SavePostingFee(_ context.Context, in appshipping.SavePostingFeeInput) (appshipping.PostingFeeView, error) {
+	u.record(in)
+	return appshipping.PostingFeeView{PostingFee: shSettingsView(u.t).PostingFee, Version: 2}, u.err
 }
 
 func (u *shippingCases) SaveRules(_ context.Context, in appshipping.SaveRulesInput) (appshipping.SettingsView, error) {
@@ -137,8 +151,8 @@ func (u *shippingCases) OrderShipments(_ context.Context, id shared.OrderID) (ap
 		Connection: appshipping.ConnectionSummary{State: appshipping.StateConnected, Enabled: true},
 	}
 	if u.costs {
-		total := ctMoney(2490)
-		v.LabelCostTotal = &total
+		total, fee, earned := ctMoney(2490), ctMoney(449), ctMoney(-90)
+		v.LabelCostTotal, v.PostingFee, v.FreightEarned = &total, &fee, &earned
 	}
 	return v, u.err
 }
@@ -194,6 +208,8 @@ func shRoutes(h *handler.Shipping) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET " + base + "/settings":                   h.GetSettings,
 		"PUT " + base + "/settings":                   h.SaveSettings,
+		"GET " + base + "/posting-fee":                h.GetPostingFee,
+		"PUT " + base + "/posting-fee":                h.SavePostingFee,
 		"PUT " + base + "/rules":                      h.SaveRules,
 		"GET " + base + "/connection":                 h.GetConnection,
 		"POST " + base + "/melhor-envio/connect":      h.StartConnection,

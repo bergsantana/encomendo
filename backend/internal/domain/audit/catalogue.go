@@ -66,7 +66,7 @@ type Table struct {
 }
 
 // Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020, 0023,
-// 0029 and 0030). A migration test compares it with the tables that have an audit
+// 0029, 0030 and 0031). A migration test compares it with the tables that have an audit
 // trigger, and every column whose name holds "cost", "paid" or "margin"
 // with the fields flagged Cost.
 func Catalogue() []Table {
@@ -267,6 +267,9 @@ func orderTables() []Table {
 			// name and price are not a cost: the client pays them.
 			{Column: "shipping_service_name", Label: "Frete por", Kind: KindText},
 			{Column: "shipping_price_cents", Label: "Frete cotado", Kind: KindMoney},
+			// The "Remuneração por postagem" inside it is the store's pay,
+			// internal like a cost (ADR 0040): the owner's only.
+			{Column: "shipping_fee_cents", Label: "Remuneração por postagem", Kind: KindMoney, Cost: true},
 			{Column: "carrier_posted_at", Label: "Postado pela transportadora", Kind: KindDateTime},
 		}},
 		{Name: "order_lines", Area: AreaOrders, Subject: SubjectOrder, Parents: []Parent{{"order_id", SubjectOrder}},
@@ -453,6 +456,10 @@ func shippingTables() []Table {
 			{Column: "origin_city", Label: "Cidade de quem envia", Kind: KindText},
 			{Column: "origin_state", Label: "UF de quem envia", Kind: KindText},
 			{Column: "declare_value", Label: "Declarar o valor dos produtos", Kind: KindBool},
+			// The store's "Remuneração por postagem" (ADR 0040): a setting the
+			// owner and the admin read in Atividade, not a cost of an order.
+			{Column: "posting_fee_basis_points", Label: "Remuneração por postagem (porcentagem)", Kind: KindPercent},
+			{Column: "posting_fee_fixed_cents", Label: "Remuneração por postagem (valor fixo)", Kind: KindMoney},
 		}},
 		// The connection lets Encomendo spend the store's balance: the owner's
 		// only. The account's email is owner-only data, flagged like a cost

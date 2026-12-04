@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { localRule, mockEnvio } from './envio-mock'
+import { localRule, mockEnvio, rulesOf } from './envio-mock'
 import { expectNoSideScroll, expectSheetFits, expectThumbSized, openMenu } from './support'
 
 // Configurações › Envio and "Peso e medidas" of Catálogo at phone size (ADR
@@ -26,6 +26,48 @@ test.describe('Envio at phone size, with the API mocked', () => {
     await expectThumbSized(48, envio.getByRole('button', { name: 'Conectar Melhor Envio' }), envio.getByLabel('Nome de quem envia'), envio.getByLabel('UF', { exact: true }), envio.getByLabel('Declarar o valor dos produtos'), envio.getByRole('button', { name: 'Salvar', exact: true }))
   })
 
+  test('"Remuneração por postagem": its two fields are one under the other, a thumb can hit them, and nothing scrolls sideways', async ({ page }) => {
+    const mock = await mockEnvio(page)
+    await page.goto('/configuracoes')
+    const envio = page.getByRole('region', { name: 'Envio' })
+    const fee = envio.getByRole('group', { name: 'Remuneração por postagem' })
+
+    const percent = fee.getByLabel('Porcentagem sobre o frete')
+    const fixed = fee.getByLabel('Valor fixo por envio')
+    await percent.scrollIntoViewIfNeeded()
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, percent, fixed)
+    const [percentBox, fixedBox] = [await percent.boundingBox(), await fixed.boundingBox()]
+    expect(fixedBox?.y ?? 0).toBeGreaterThan((percentBox?.y ?? 0) + (percentBox?.height ?? 0))
+
+    await percent.fill('10')
+    await fixed.fill('2')
+    const save = envio.getByRole('button', { name: 'Salvar remuneração' })
+    await expectThumbSized(48, save)
+    await save.click()
+    await expect(envio.getByText('Remuneração por postagem salva.')).toBeVisible()
+    expect(mock.postingFees).toEqual([{ postingFee: { basisPoints: 1000, fixedCents: 200 }, version: 1 }])
+  })
+
+  test('the Admin reaches Configurações through the drawer and its fee form fits the screen', async ({ page }) => {
+    const mock = await mockEnvio(page, { role: 'admin' })
+    await page.goto('/hoje')
+    await openMenu(page)
+    await page.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Configurações', exact: true }).click()
+
+    const envio = page.getByRole('region', { name: 'Envio' })
+    const fee = envio.getByRole('group', { name: 'Remuneração por postagem' })
+    await expect(fee.getByLabel('Porcentagem sobre o frete')).toBeVisible()
+    await expect(envio.getByLabel('Nome de quem envia')).toHaveCount(0)
+    await expectNoSideScroll(page)
+    await expectThumbSized(48, fee.getByLabel('Porcentagem sobre o frete'), fee.getByLabel('Valor fixo por envio'), envio.getByRole('button', { name: 'Salvar remuneração' }))
+
+    await fee.getByLabel('Porcentagem sobre o frete').fill('7,5')
+    await envio.getByRole('button', { name: 'Salvar remuneração' }).click()
+    await expect(envio.getByText('Remuneração por postagem salva.')).toBeVisible()
+    expect(mock.postingFees).toEqual([{ postingFee: { basisPoints: 750, fixedCents: 0 }, version: 1 }])
+  })
+
   test('connected: the account, the balance and the three actions stay inside the screen', async ({ page }) => {
     const mock = await mockEnvio(page)
     mock.state.connection = 'connected'
@@ -47,7 +89,7 @@ test.describe('Envio at phone size, with the API mocked', () => {
     const envio = page.getByRole('region', { name: 'Envio' })
 
     await envio.getByRole('button', { name: 'Adicionar regra' }).click()
-    const rule = envio.locator('fieldset').nth(1)
+    const rule = rulesOf(envio).nth(1)
     await rule.getByLabel('Região').selectOption('states')
     await expect(rule.getByLabel('AC', { exact: true })).toBeVisible()
     await rule.getByLabel('SP', { exact: true }).check()

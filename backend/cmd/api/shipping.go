@@ -65,7 +65,7 @@ func buildShipping(cfg config.Shipping, log *slog.Logger, base basePorts, w wiri
 	svc, err := appshipping.NewService(appshipping.Deps{
 		Provider: provider, Vault: vault, Settings: postgres.NewShippingSettings(), Connections: postgres.NewShippingConnections(),
 		Shipments: postgres.NewShippingShipments(base.ids), Events: postgres.NewShippingEvents(base.ids),
-		StoreSource: postgres.NewShippingStoreSource(), StoreRules: postgres.NewShippingStoreRules(),
+		StoreSource: postgres.NewShippingStoreSource(), StoreRules: postgres.NewShippingStoreRules(), Freights: postgres.NewShippingFreights(),
 		ClientReads: postgres.NewShippingClientReads(), OAuth: redis.NewOAuthStates(w.cache), Budget: budget,
 		Access:  inproc.NewShippingAccess(postgres.NewTenants(), postgres.NewMembers(), directory),
 		Secrets: base.secrets, Tx: base.tx, Clock: base.clock, IDs: base.ids, Publisher: postgres.NewOutbox(), Cache: base.cache,

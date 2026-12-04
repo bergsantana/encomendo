@@ -7,7 +7,9 @@
  * why it cannot be used yet; "Informar código de rastreio" needs
  * `order:write`. A package's own actions sit behind "Mais ações" once there are
  * three. States, events, costs and the reasons' facts are the API's; this only
- * words them. Nothing here is shown to a client.
+ * words them. The Dono also reads "Remuneração por postagem" and "Ganho no
+ * frete" (ADR 0040), which only the Dono's answer carries and the server
+ * computes. Nothing here is shown to a client.
  */
 import type { Order, OrderShipments, Shipment, ShipmentState } from '@encomendo/api'
 import { ActionMenu, BaseButton, IconAlertTriangle, IconBan, IconCircleCheck, IconClock, PageSection } from '@encomendo/ui'
@@ -157,6 +159,18 @@ const nameOf = (shipment: Shipment): string => optionName({ carrierName: shipmen
       </p>
     </div>
 
+    <div
+      v-if="shipments?.postingFee || shipments?.freightEarned"
+      class="earnings"
+    >
+      <p v-if="shipments?.postingFee">
+        Remuneração por postagem: <strong class="enc-number">{{ money(shipments.postingFee) }}</strong>
+      </p>
+      <p v-if="shipments?.freightEarned">
+        Ganho no frete: <strong class="enc-number">{{ money(shipments.freightEarned) }}</strong>
+      </p>
+    </div>
+
     <p
       v-if="notice"
       role="status"
@@ -291,6 +305,11 @@ p {
 }
 .error {
   color: var(--enc-status-alert-text);
+}
+.earnings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--enc-space-1) var(--enc-space-4);
 }
 .stale {
   display: flex;

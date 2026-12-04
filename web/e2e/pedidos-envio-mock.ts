@@ -67,6 +67,13 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
   const mock: Mock = { labels: [], codes: [], advances: [], shippingQuotes: [], creates: [], inTransit: [], supplierCodes: [] }
   const current = statuses.find((candidate) => candidate.key === (options.statusKey ?? 'pronto')) ?? statuses[2]
   let shipments = options.shipments ?? []
+  // The Dono's own figures, as the server sends them (ADR 0040): the "Remuneração por postagem" of a Melhor Envio
+  // frete, and "Ganho no frete" once a label not cancelled exists. Fixed numbers: the screen only shows them.
+  const ownerShipping = () => ({
+    labelCostTotal: brl(2890),
+    ...(options.carrierFreight === false ? {} : { postingFee: brl(530) }),
+    ...(shipments.some((shipment) => shipment.kind === 'label' && shipment.state !== 'cancelled') ? { freightEarned: brl(610) } : {}),
+  })
   let askedDocument = options.needsDocument === true
   let version = 1
   const orderId = id(201)
@@ -166,7 +173,7 @@ export async function mockPedidosEnvio(page: Page, options: Options = {}): Promi
       if (sent.shipment !== undefined) shipments = [{ id: id(902), kind: 'typed', state: 'posted', carrier: (sent.shipment as { carrier: string }).carrier, carrierName: 'Correios', events: [], createdAt: '2026-12-03T14:00:00Z', tracking: correios }]
       return route.fulfill({ json: { ...order(), moves: [] } })
     }
-    if (path === `/orders/${orderId}/shipments` && method === 'GET') return route.fulfill({ json: { shipments, connection: options.connection ?? 'connected', melhorEnvioEnabled: true, ...(role === 'owner' ? { labelCostTotal: brl(2890) } : {}) } })
+    if (path === `/orders/${orderId}/shipments` && method === 'GET') return route.fulfill({ json: { shipments, connection: options.connection ?? 'connected', melhorEnvioEnabled: true, ...(role === 'owner' ? ownerShipping() : {}) } })
     if (path === `/orders/${orderId}/shipments` && method === 'POST') {
       const sent = body()
       mock.codes.push(sent)

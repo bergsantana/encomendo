@@ -184,6 +184,37 @@ func (r OriginRequest) input(f *fields) shipping.OriginInput {
 	}
 }
 
+// PostingFeeRequest is the PostingFeeInput schema: the "Remuneração por
+// postagem" (ADR 0040).
+type PostingFeeRequest struct {
+	BasisPoints *int   `json:"basisPoints"`
+	FixedCents  *int64 `json:"fixedCents"`
+}
+
+func (r *PostingFeeRequest) input(f *fields) shipping.PostingFeeInput {
+	if r == nil {
+		f.add("postingFee", msgRequired)
+		return shipping.PostingFeeInput{}
+	}
+	return shipping.PostingFeeInput{
+		BasisPoints: need(f, r.BasisPoints, "postingFee.basisPoints"), FixedCents: need(f, r.FixedCents, "postingFee.fixedCents"),
+	}
+}
+
+// SavePostingFeeRequest is PUT /shipping/posting-fee: the fee, zero for
+// none, and the settings' version.
+type SavePostingFeeRequest struct {
+	PostingFee *PostingFeeRequest `json:"postingFee"`
+	Version    *int               `json:"version"`
+}
+
+// Input returns the use case's input, or a ValidationError.
+func (r SavePostingFeeRequest) Input() (appshipping.SavePostingFeeInput, error) {
+	var f fields
+	in := appshipping.SavePostingFeeInput{PostingFee: r.PostingFee.input(&f), Version: needVersion(&f, r.Version)}
+	return in, f.err()
+}
+
 // SaveShippingSettingsRequest is PUT /shipping/settings. The origin is
 // required but may be null, which clears it.
 type SaveShippingSettingsRequest struct {
@@ -399,12 +430,16 @@ func NewOrderShipment(v apporder.ShipmentView, names map[shared.UserID]string) S
 	return newShipment(v.Record, v.Record.LabelCost, v.Site, v.SiteWithCode, v.Record.Events, names)
 }
 
-// OrderShipments is the OrderShipments schema.
+// OrderShipments is the OrderShipments schema. LabelCostTotal, PostingFee
+// and FreightEarned are the Dono's: the use case fills them for the owner
+// only (rule 7, ADR 0040).
 type OrderShipments struct {
 	Shipments          []Shipment    `json:"shipments"`
 	Connection         string        `json:"connection"`
 	MelhorEnvioEnabled bool          `json:"melhorEnvioEnabled"`
 	LabelCostTotal     *shared.Money `json:"labelCostTotal,omitempty"`
+	PostingFee         *shared.Money `json:"postingFee,omitempty"`
+	FreightEarned      *shared.Money `json:"freightEarned,omitempty"`
 }
 
 // NewOrderShipments maps the order's shipments. A draft purchase that never
@@ -413,6 +448,7 @@ func NewOrderShipments(v appshipping.OrderShipmentsView, names map[shared.UserID
 	out := OrderShipments{
 		Shipments: make([]Shipment, 0, len(v.Shipments)), Connection: v.Connection.State,
 		MelhorEnvioEnabled: v.Connection.Enabled, LabelCostTotal: v.LabelCostTotal,
+		PostingFee: v.PostingFee, FreightEarned: v.FreightEarned,
 	}
 	for _, s := range v.Shipments {
 		if s.Record.State != shipping.StateDraft {
@@ -497,10 +533,33 @@ type ShippingRule struct {
 	FreeAbove *shared.Money         `json:"freeAbove,omitempty"`
 }
 
+// PostingFee is the PostingFee schema: the "Remuneração por postagem".
+type PostingFee struct {
+	BasisPoints int          `json:"basisPoints"`
+	Fixed       shared.Money `json:"fixed"`
+}
+
+func newPostingFee(f shipping.PostingFee) PostingFee {
+	return PostingFee{BasisPoints: f.BasisPoints(), Fixed: f.Fixed()}
+}
+
+// ShippingPostingFee is the ShippingPostingFee schema: the fee form, with
+// the settings' version and nothing else of them.
+type ShippingPostingFee struct {
+	PostingFee PostingFee `json:"postingFee"`
+	Version    int        `json:"version"`
+}
+
+// NewShippingPostingFee maps the fee form.
+func NewShippingPostingFee(v appshipping.PostingFeeView) ShippingPostingFee {
+	return ShippingPostingFee{PostingFee: newPostingFee(v.PostingFee), Version: v.Version}
+}
+
 // ShippingSettings is the ShippingSettings schema.
 type ShippingSettings struct {
 	Origin             *ShippingOrigin  `json:"origin"`
 	DeclareValue       bool             `json:"declareValue"`
+	PostingFee         PostingFee       `json:"postingFee"`
 	Rules              []ShippingRule   `json:"rules"`
 	Version            int              `json:"version"`
 	MelhorEnvioEnabled bool             `json:"melhorEnvioEnabled"`
@@ -516,6 +575,7 @@ type ShippingStateRef struct {
 func NewShippingSettings(v appshipping.SettingsView) ShippingSettings {
 	out := ShippingSettings{
 		DeclareValue: v.DeclareValue, Rules: make([]ShippingRule, 0, len(v.Rules)), Version: v.Version,
+		PostingFee:         newPostingFee(v.PostingFee),
 		MelhorEnvioEnabled: v.Connection.Enabled, Connection: ShippingStateRef{State: v.Connection.State},
 	}
 	if o := v.Origin; o != nil {

@@ -2,9 +2,9 @@
 /**
  * OriginForm is "Endereço de envio" in Configurações › Envio: the label's
  * sender, whose CEP is where the frete starts, and "Declarar o valor dos
- * produtos". Leaving the sender blank clears it; the rest of the settings
- * still save. The CPF or CNPJ is the Dono's: it is never shown to a client.
- * The form holds the draft and hands it to the store on "Salvar".
+ * produtos", saved by one "Salvar". Leaving the sender blank clears it; the
+ * switch still saves. The CPF or CNPJ is the store's own: a client never sees
+ * it. The form holds the draft and hands it to the store on "Salvar".
  */
 import type { ShippingSettings } from '@encomendo/api'
 import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'

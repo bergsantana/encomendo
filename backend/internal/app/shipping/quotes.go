@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
@@ -19,6 +20,7 @@ type quoteSource struct {
 	rules     []shipping.Rule
 	originCEP string
 	declare   bool
+	fee       shipping.PostingFee
 	link      linkState
 	access    shipping.Sealed
 }
@@ -45,6 +47,12 @@ const (
 // fingerprint, except when Melhor Envio failed or was busy; a hit makes no
 // call and spends no budget. The Packed volumes of Melhor Envio's answer are
 // dropped: BuyLabel quotes again for the packing it buys.
+//
+// The store's "Remuneração por postagem" is added to every Melhor Envio
+// option after the cache, never to a table option (ADR 0040): the cache
+// keeps Melhor Envio's own prices, so a new fee shows on the next quote and
+// the cache key does not carry it. Option.Fee is the part of Price that is
+// the fee.
 func (s *Service) Quote(ctx context.Context, req QuoteRequest) (shipping.QuoteResult, error) {
 	tenant, err := s.authorizeQuote(ctx, req)
 	if err != nil {
@@ -63,7 +71,7 @@ func (s *Service) Quote(ctx context.Context, req QuoteRequest) (shipping.QuoteRe
 	}
 	key, keyErr := appshared.TenantKey(tenant, "shipping", "quote", cep, req.Cart.Fingerprint(src.declare))
 	if res, hit := s.cachedQuote(ctx, key, keyErr); hit {
-		return res, nil
+		return withPostingFee(res, src.fee), nil
 	}
 	res := shipping.QuoteResult{
 		Options: shipping.TableOptions(src.rules, cep, req.Cart.Value), HasTable: len(src.rules) > 0,
@@ -79,13 +87,32 @@ func (s *Service) Quote(ctx context.Context, req QuoteRequest) (shipping.QuoteRe
 	if cacheable(res.Provider) {
 		s.storeQuote(ctx, key, keyErr, res)
 	}
-	return res, nil
+	return withPostingFee(res, src.fee), nil
+}
+
+// withPostingFee returns res with fee added to each Melhor Envio option and
+// the list sorted again, since prices moved. Table options are the store's
+// own prices and stay as they are. res itself is not changed: it may be the
+// value just cached.
+func withPostingFee(res shipping.QuoteResult, fee shipping.PostingFee) shipping.QuoteResult {
+	if fee.IsZero() {
+		return res
+	}
+	opts := slices.Clone(res.Options)
+	for i, o := range opts {
+		if o.Source == shipping.SourceMelhorEnvio {
+			opts[i].Price, opts[i].Fee = fee.Apply(o.Price)
+		}
+	}
+	shipping.SortOptions(opts)
+	res.Options = opts
+	return res
 }
 
 // Option returns the option id of a quote of req: the cached one when there
-// is one, else a fresh quote. It returns ErrOptionGone when the quote no
-// longer has it, which app/order turns into the 409 that asks the client to
-// choose again.
+// is one, else a fresh quote, with the posting fee in its price and Fee as
+// Quote gives it. It returns ErrOptionGone when the quote no longer has it,
+// which app/order turns into the 409 that asks the client to choose again.
 func (s *Service) Option(ctx context.Context, req QuoteRequest, id shipping.OptionID) (shipping.Option, error) {
 	if _, err := shipping.ParseOptionID(string(id)); err != nil {
 		return shipping.Option{}, err
@@ -141,7 +168,7 @@ func (s *Service) storeSource(ctx context.Context) (quoteSource, error) {
 	if err != nil {
 		return quoteSource{}, err
 	}
-	src := quoteSource{rules: rules, originCEP: f.OriginPostalCode, declare: f.DeclareValue}
+	src := quoteSource{rules: rules, originCEP: f.OriginPostalCode, declare: f.DeclareValue, fee: f.PostingFee}
 	if f.Connected && s.d.Clock.Now().Before(f.AccessExpires) {
 		src.link, src.access = linkUsable, f.Access
 	}
@@ -157,7 +184,7 @@ func (s *Service) staffSource(ctx context.Context) (quoteSource, error) {
 	if err != nil {
 		return quoteSource{}, err
 	}
-	src := quoteSource{rules: st.Rules(), declare: st.DeclareValue()}
+	src := quoteSource{rules: st.Rules(), declare: st.DeclareValue(), fee: st.PostingFee()}
 	if o, ok := st.Origin(); ok {
 		src.originCEP = o.PostalCode
 	}

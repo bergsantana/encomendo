@@ -51,6 +51,21 @@ test.describe('Envio on the order screen with the API mocked', () => {
     await expect(admin.getByText('Custo da etiqueta')).toHaveCount(0)
   })
 
+  test('only the Dono sees "Remuneração por postagem" and "Ganho no frete" (ADR 0040)', async ({ page }) => {
+    await mockPedidosEnvio(page, { role: 'owner', shipments: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state: 'generated', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', events: [], createdAt: '2026-12-03T13:00:00Z', labelCost: { cents: 2890, currency: 'BRL' } }] })
+    await page.goto(orderUrl)
+    const envio = page.getByRole('region', { name: 'Envio' })
+    await expect(envio.getByText('Remuneração por postagem: R$ 5,30')).toBeVisible()
+    await expect(envio.getByText('Ganho no frete: R$ 6,10')).toBeVisible()
+
+    const admin = await page.context().newPage()
+    await mockPedidosEnvio(admin, { role: 'admin', shipments: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', kind: 'label', state: 'generated', carrier: 'correios', carrierName: 'Correios', serviceName: 'SEDEX', events: [], createdAt: '2026-12-03T13:00:00Z' }] })
+    await admin.goto(orderUrl)
+    await expect(admin.getByRole('region', { name: 'Envio' }).getByText('Etiqueta pronta para imprimir')).toBeVisible()
+    await expect(admin.getByText('Remuneração por postagem')).toHaveCount(0)
+    await expect(admin.getByText('Ganho no frete')).toHaveCount(0)
+  })
+
   test('Informar código de rastreio saves the code, which can be copied and opened on the carrier\'s site', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const mock = await mockPedidosEnvio(page, { role: 'staff', carrierFreight: false })

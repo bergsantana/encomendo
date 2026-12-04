@@ -6455,7 +6455,8 @@ paths:
         (quotes by Melhor Envio and labels then stop). `version` is the
         settings', from `getShippingSettings`; a stale one is `409
         version_conflict`. A field error names `origin.<field>`. The quote
-        cache of the store is cleared.
+        cache of the store is cleared. The "Remuneração por postagem" is
+        kept as it was: `savePostingFee` sets it.
       security:
         - bearerAuth: []
       requestBody:
@@ -6471,6 +6472,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ShippingSettings"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/shipping/posting-fee:
+    get:
+      tags: [shipping]
+      operationId: getPostingFee
+      summary: '"Remuneração por postagem", with the settings'' version.'
+      description: |
+        Needs `shipping:fee` (Dono, Admin; ADR 0040). Answers the fee and
+        the version of the store's shipping settings, nothing else of them:
+        the Admin never reads the sender's CPF or CNPJ. A store that never
+        saved answers no fee and version 1.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The fee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShippingPostingFee"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [shipping]
+      operationId: savePostingFee
+      summary: 'Sets the "Remuneração por postagem".'
+      description: |
+        Needs `shipping:fee` (Dono, Admin; ADR 0040). `version` is the
+        shipping settings', from `getPostingFee` or `getShippingSettings`:
+        the fee shares it with the origin and the Tabela de frete, so a
+        stale one is `409 version_conflict`. Field errors name
+        `postingFee.basisPoints` and `postingFee.fixedCents`. The quote
+        cache is kept: it holds the carriers' own prices and the server adds
+        the fee on every quote, so the new fee shows on the next one.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavePostingFeeRequest"
+      responses:
+        "200":
+          description: The fee as saved, with the new version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShippingPostingFee"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -8226,7 +8294,8 @@ components:
         - settings:write
         - shipping:buy
         - shipping:connect
-      description: New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038).
+        - shipping:fee
+      description: New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
     RefreshTransport:
       type: string
       enum: [cookie, body]
@@ -10019,7 +10088,8 @@ components:
             Configurações does ("Dias de {Montagem}").
         kind:
           type: string
-          enum: [text, money, date, datetime, number, bool, list]
+          enum: [text, money, date, datetime, number, percent, bool, list]
+          description: '`percent` is an integer in hundredths of a percent: 1250 is 12,5% (ADR 0040).'
         from:
           $ref: "#/components/schemas/AuditValue"
           description: Absent on an insert.
@@ -15182,7 +15252,7 @@ components:
     ShippingSettings:
       type: object
       additionalProperties: false
-      required: [declareValue, rules, version, melhorEnvioEnabled, connection]
+      required: [declareValue, postingFee, rules, version, melhorEnvioEnabled, connection]
       properties:
         origin:
           description: Null until the Dono fills "Endereço de envio".
@@ -15192,6 +15262,8 @@ components:
         declareValue:
           type: boolean
           description: '"Declarar o valor dos produtos"; on by default.'
+        postingFee:
+          $ref: "#/components/schemas/PostingFee"
         rules:
           type: array
           maxItems: 30
@@ -15210,6 +15282,64 @@ components:
           properties:
             state:
               $ref: "#/components/schemas/ShippingConnectionState"
+    PostingFee:
+      type: object
+      additionalProperties: false
+      required: [basisPoints, fixed]
+      description: |
+        "Remuneração por postagem" (ADR 0040): the store's pay for posting a
+        package, added by the server to every Melhor Envio option a quote
+        shows, never to a Tabela de frete option. The client sees only the
+        final frete. Staff data: never in a store page, tracking or client
+        area answer. Zero in both fields is no fee, the default.
+      properties:
+        basisPoints:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: '"Porcentagem sobre o frete", in hundredths of a percent: 1000 is 10%, 1250 is 12,5%. The fee is the carrier''s price times this, rounded half up to the cent, plus `fixed`.'
+        fixed:
+          $ref: "#/components/schemas/Money"
+          description: '"Valor fixo por envio", from R$ 0,00 to R$ 100,00.'
+    PostingFeeInput:
+      type: object
+      additionalProperties: false
+      required: [basisPoints, fixedCents]
+      description: '"Remuneração por postagem", as `PostingFee`. Errors name `postingFee.basisPoints` and `postingFee.fixedCents`.'
+      properties:
+        basisPoints:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Hundredths of a percent, 0 to 10000 (0% to 100%).
+        fixedCents:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 10000
+          description: Cents of BRL, 0 to 10000 (R$ 100,00).
+    ShippingPostingFee:
+      type: object
+      additionalProperties: false
+      required: [postingFee, version]
+      description: The "Remuneração por postagem" form, with the shipping settings' version and nothing else of them.
+      properties:
+        postingFee:
+          $ref: "#/components/schemas/PostingFee"
+        version:
+          type: integer
+          minimum: 1
+    SavePostingFeeRequest:
+      type: object
+      additionalProperties: false
+      required: [postingFee, version]
+      properties:
+        postingFee:
+          $ref: "#/components/schemas/PostingFeeInput"
+        version:
+          type: integer
+          minimum: 1
+          description: The shipping settings'.
     SaveShippingSettingsRequest:
       type: object
       additionalProperties: false
@@ -15475,6 +15605,12 @@ components:
         labelCostTotal:
           $ref: "#/components/schemas/Money"
           description: Dono only; the labels not cancelled.
+        postingFee:
+          $ref: "#/components/schemas/Money"
+          description: 'Dono only (ADR 0040). The "Remuneração por postagem" inside the order''s Melhor Envio frete, as it was quoted; absent when the order has no Melhor Envio frete or the fee was zero.'
+        freightEarned:
+          $ref: "#/components/schemas/Money"
+          description: 'Dono only (ADR 0040). "Ganho no frete": the order''s frete less the cost of its labels not cancelled, computed by the server; absent until a label reached Melhor Envio. Negative when the labels cost more than the frete.'
     TrackingCodeRequest:
       type: object
       additionalProperties: false

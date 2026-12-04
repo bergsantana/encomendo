@@ -32,7 +32,8 @@ type ShippingDeps struct {
 
 // Shipping serves Configurações › Envio and the order's shipments under
 // /api/v1/admin (ADR 0038). Each use case checks its own permission
-// (settings:write, shipping:connect, shipping:buy, order:read or order:write),
+// (settings:write, shipping:connect, shipping:buy, shipping:fee, order:read or
+// order:write),
 // and a label's cost, the account and its balance are the owner's: the use
 // cases leave them out of every other role's answer. A route that needs
 // Melhor Envio answers 404 when MELHOR_ENVIO_ENABLED is off, which the use
@@ -89,6 +90,22 @@ func (h *Shipping) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := h.uc.SaveSettings(r.Context(), in)
 	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewShippingSettings(v) })
+}
+
+// GetPostingFee is GET /api/v1/admin/shipping/posting-fee (ADR 0040).
+func (h *Shipping) GetPostingFee(w http.ResponseWriter, r *http.Request) {
+	v, err := h.uc.PostingFee(r.Context())
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewShippingPostingFee(v) })
+}
+
+// SavePostingFee is PUT /api/v1/admin/shipping/posting-fee (ADR 0040).
+func (h *Shipping) SavePostingFee(w http.ResponseWriter, r *http.Request) {
+	in, ok := decode(w, r, h.log, dto.SavePostingFeeRequest.Input)
+	if !ok {
+		return
+	}
+	v, err := h.uc.SavePostingFee(r.Context(), in)
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewShippingPostingFee(v) })
 }
 
 // SaveRules is PUT /api/v1/admin/shipping/rules.

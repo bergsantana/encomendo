@@ -45,6 +45,7 @@ type Deps struct {
 	StoreSource StoreSource
 	StoreRules  StoreRules
 	ClientReads ClientReads
+	Freights    OrderFreights
 	OAuth       OAuthStates
 	Budget      ProviderBudget
 	Access      StaffAccess
@@ -99,6 +100,10 @@ type UseCases interface {
 	// SaveSettings saves the origin and "Declarar o valor dos produtos"
 	// (settings:write).
 	SaveSettings(ctx context.Context, in SaveSettingsInput) (SettingsView, error)
+	// PostingFee reads the "Remuneração por postagem" (shipping:fee).
+	PostingFee(ctx context.Context) (PostingFeeView, error)
+	// SavePostingFee sets the "Remuneração por postagem" (shipping:fee).
+	SavePostingFee(ctx context.Context, in SavePostingFeeInput) (PostingFeeView, error)
 	// SaveRules replaces the Tabela de frete (settings:write).
 	SaveRules(ctx context.Context, in SaveRulesInput) (SettingsView, error)
 	// Connection reads the account, its state and its balance
@@ -167,7 +172,8 @@ func NewService(d Deps) (*Service, error) {
 	}{
 		{"Vault", d.Vault == nil}, {"Settings", d.Settings == nil}, {"Connections", d.Connections == nil},
 		{"Shipments", d.Shipments == nil}, {"Events", d.Events == nil}, {"StoreSource", d.StoreSource == nil},
-		{"StoreRules", d.StoreRules == nil}, {"ClientReads", d.ClientReads == nil}, {"OAuth", d.OAuth == nil},
+		{"StoreRules", d.StoreRules == nil}, {"ClientReads", d.ClientReads == nil}, {"Freights", d.Freights == nil},
+		{"OAuth", d.OAuth == nil},
 		{"Budget", d.Budget == nil}, {"Access", d.Access == nil}, {"Secrets", d.Secrets == nil},
 		{"Tx", d.Tx == nil}, {"Clock", d.Clock == nil}, {"IDs", d.IDs == nil}, {"Publisher", d.Publisher == nil},
 	} {

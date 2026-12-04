@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 
 // The API of Configurações › Envio and the "Peso e medidas" of Catálogo for the
 // specs that run against `vite preview`, with no backend (envio.mock.spec.ts and
@@ -33,6 +33,8 @@ const couros = { id: id(0xf1), name: 'Couros Paulista', whatsappPhone: '55119999
 interface State {
   origin: typeof origin | null
   declareValue: boolean
+  /** postingFee is "Remuneração por postagem" as the API answers it (ADR 0040). */
+  postingFee: { basisPoints: number; fixed: { cents: number; currency: string } }
   rules: Record<string, unknown>[]
   version: number
   connection: 'none' | 'connected' | 'needs_reconnect'
@@ -43,6 +45,8 @@ interface State {
 export interface Mock {
   /** settings holds the body of every save of "Endereço de envio". */
   settings: Record<string, unknown>[]
+  /** postingFees holds the body of every "Salvar remuneração" (ADR 0040). */
+  postingFees: Record<string, unknown>[]
   /** rules holds the body of every "Salvar tabela". */
   rules: Record<string, unknown>[]
   /** items holds the body of every save of a catalog item. */
@@ -60,6 +64,13 @@ export interface Options {
   melhorEnvioEnabled?: boolean
   origin?: boolean
   rules?: Record<string, unknown>[]
+  /** role signs in as the Dono (the default) or the Admin, who opens Configurações for "Remuneração por postagem" alone. */
+  role?: 'owner' | 'admin'
+}
+
+/** rulesOf finds the rule rows of "Tabela de frete" in the Envio section, by position: the fee form's fieldset comes before them. */
+export function rulesOf(envio: Locator): Locator {
+  return envio.locator('form').filter({ has: envio.page().getByRole('heading', { name: 'Tabela de frete' }) }).locator('fieldset')
 }
 
 const problem = (route: Route, status: number, code: string, title: string) =>
@@ -80,11 +91,12 @@ export const localRule = {
 /** authorizeHost is where "Conectar Melhor Envio" sends the browser; a spec stubs it. */
 export const authorizeUrl = 'https://sandbox.melhorenvio.test/oauth/authorize?state=e2e'
 
-/** mockEnvio answers the API for the signed-in Dono: the session, Configurações, the shipping settings and a one-item catalog. */
+/** mockEnvio answers the API for the signed-in Dono (or the Admin): the session, Configurações, the shipping settings, the fee and a one-item catalog. */
 export async function mockEnvio(page: Page, options: Options = {}): Promise<Mock> {
   const state: State = {
     origin: options.origin === true ? origin : null,
     declareValue: true,
+    postingFee: { basisPoints: 0, fixed: brl(0) },
     rules: options.rules ?? [],
     version: 1,
     connection: options.connection ?? 'none',
@@ -109,19 +121,25 @@ export async function mockEnvio(page: Page, options: Options = {}): Promise<Mock
       asksDeposit: true,
     },
   }
-  const mock: Mock = { settings: [], rules: [], items: [], connects: 0, disconnects: 0, state }
+  const mock: Mock = { settings: [], postingFees: [], rules: [], items: [], connects: 0, disconnects: 0, state }
   const enabled = options.melhorEnvioEnabled ?? true
+  const role = options.role ?? 'owner'
   const session = {
     accessToken: 'e2e-access',
     tokenType: 'Bearer',
     expiresIn: 900,
     user: ana,
     tenant: store,
-    role: 'owner',
-    permissions: ['order:read', 'settings:read', 'settings:write', 'catalog:read', 'catalog:write', 'shipping:connect', 'shipping:buy'],
-    memberships: [{ tenant: store, role: 'owner', status: 'active' }],
+    role,
+    permissions:
+      role === 'owner'
+        ? ['order:read', 'settings:read', 'settings:write', 'catalog:read', 'catalog:write', 'shipping:connect', 'shipping:buy', 'shipping:fee']
+        : ['order:read', 'settings:read', 'catalog:read', 'catalog:write', 'shipping:buy', 'shipping:fee'],
+    memberships: [{ tenant: store, role, status: 'active' }],
   }
-  const settings = () => ({ origin: state.origin, declareValue: state.declareValue, rules: state.rules, version: state.version, melhorEnvioEnabled: enabled, connection: { state: state.connection } })
+  // What the Admin may not read answers 403, as the server would.
+  const ownerOnly = ['/status-workflows', '/production/stages', '/payments/account', '/shipping/settings', '/shipping/rules', '/shipping/connection']
+  const settings = () => ({ origin: state.origin, declareValue: state.declareValue, postingFee: state.postingFee, rules: state.rules, version: state.version, melhorEnvioEnabled: enabled, connection: { state: state.connection } })
 
   await page.route('**/auth/refresh', (route) => route.fulfill({ json: session }))
   await page.route('**/api/v1/admin/**', async (route) => {
@@ -130,6 +148,7 @@ export async function mockEnvio(page: Page, options: Options = {}): Promise<Mock
     const method = request.method()
     const body = () => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>
 
+    if (role === 'admin' && ownerOnly.includes(path)) return problem(route, 403, 'forbidden', 'Sem permissão')
     if (path === '/settings') {
       return route.fulfill({
         json: {
@@ -159,6 +178,16 @@ export async function mockEnvio(page: Page, options: Options = {}): Promise<Mock
       state.declareValue = sent.declareValue === true
       state.version += 1
       return route.fulfill({ json: settings() })
+    }
+    if (path === '/shipping/posting-fee' && method === 'GET') return route.fulfill({ json: { postingFee: state.postingFee, version: state.version } })
+    if (path === '/shipping/posting-fee' && method === 'PUT') {
+      const sent = body()
+      mock.postingFees.push(sent)
+      if (sent.version !== state.version) return problem(route, 409, 'version_conflict', 'Conflito de versão')
+      const fee = sent.postingFee as { basisPoints: number; fixedCents: number }
+      state.postingFee = { basisPoints: fee.basisPoints, fixed: brl(fee.fixedCents) }
+      state.version += 1
+      return route.fulfill({ json: { postingFee: state.postingFee, version: state.version } })
     }
     if (path === '/shipping/rules' && method === 'PUT') {
       const sent = body()

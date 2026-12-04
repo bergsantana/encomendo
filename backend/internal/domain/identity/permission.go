@@ -68,6 +68,12 @@ const (
 	// PermShippingBuy buys and cancels Melhor Envio labels ("Comprar
 	// etiqueta", "Cancelar etiqueta"): Dono and Admin (ADR 0038).
 	PermShippingBuy Permission = "shipping:buy"
+	// PermShippingFee reads and sets the store's "Remuneração por postagem":
+	// Dono and Admin (ADR 0040). It grants no read or write of the sender or
+	// anything else in Configurações, which stay settings:write. (An Admin
+	// with audit:read still sees the sender's past changes in Atividade,
+	// the document masked, ADR 0034; that comes from audit:read, not this.)
+	PermShippingFee Permission = "shipping:fee"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -86,13 +92,13 @@ func grantsOf(role shared.Role) []Permission {
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermFinanceRead, PermInventoryAdjust,
 			PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
-			PermSettingsRead, PermSettingsWrite, PermShippingBuy, PermShippingConnect,
+			PermSettingsRead, PermSettingsWrite, PermShippingBuy, PermShippingConnect, PermShippingFee,
 		}
 	case shared.RoleAdmin:
 		return []Permission{
 			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerWrite, PermInventoryAdjust, PermMembersManage,
 			PermOrderManage, PermOrderRead, PermOrderWrite, PermPortalWrite, PermProductionAssign,
-			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead, PermShippingBuy,
+			PermProductionWrite, PermPurchaseWrite, PermReceivingWrite, PermSettingsRead, PermShippingBuy, PermShippingFee,
 		}
 	case shared.RoleStaff:
 		return []Permission{

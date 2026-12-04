@@ -26,6 +26,7 @@ const routes: RouteRecordRaw[] = [
     ],
   },
   { path: '/relatorios', name: 'reports', component: page('Relatórios'), meta: { permission: 'finance:read' } },
+  { path: '/config', name: 'config', component: page('Configurações'), meta: { anyPermission: ['settings:write', 'shipping:fee'] } },
   {
     path: '/ajustes',
     component: RouterView,
@@ -198,5 +199,37 @@ describe('createAuthGuard', () => {
     const { heading } = await open('/ajustes/loja')
 
     expect(heading).toBe('Dados da loja')
+  })
+})
+
+describe('a screen that any of several permissions opens', () => {
+  it.each([
+    ['the first', ['settings:write']],
+    ['the second', ['shipping:fee']],
+    ['both', ['settings:write', 'shipping:fee']],
+  ] as const)('opens with %s', async (_, permissions) => {
+    cookieFor([...permissions])
+
+    const { heading } = await open('/config')
+
+    expect(heading).toBe('Configurações')
+  })
+
+  it('sends a role with none of them to Hoje', async () => {
+    cookieFor(['settings:read', 'order:read'])
+
+    const { heading, router } = await open('/config')
+
+    expect(heading).toBe('Hoje')
+    expect(router.currentRoute.value.name).toBe('hoje')
+  })
+
+  it('sends a signed-out visitor to login, keeping the way back', async () => {
+    cookieFor(null)
+
+    const { router } = await open('/config')
+
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.redirect).toBe('/config')
   })
 })
