@@ -52,7 +52,8 @@ func validSpec(t testing.TB) Spec {
 	}
 	return Spec{
 		TenantID: testTenant, ID: testAdID, Kind: KindTraffic, Name: "Kit Natal", Text: "Monte o seu kit para o Natal.",
-		Target: Target{Kind: TargetPage}, Budget: budget(t, 2000), Area: area, Schedule: sched,
+		Target: Target{Kind: TargetPage}, Photo: Photo{Source: PhotoStoreCover}, Budget: budget(t, 2000), Area: area,
+		Schedule: sched, CreatedBy: testUser,
 	}
 }
 
@@ -69,7 +70,10 @@ func newAd(t testing.TB, mod ...func(*Spec)) *Ad {
 	return a
 }
 
-var testRefs = MetaRefs{CampaignID: "c1", AdSetID: "s1", CreativeID: "cr1", AdID: "a1"}
+var (
+	testRefs     = MetaRefs{CampaignID: "c1", AdSetID: "s1", CreativeID: "cr1", AdID: "a1"}
+	testProgress = Progress{ImageHash: "h1", Refs: testRefs}
+)
 
 // adIn returns an ad moved to status through the real methods.
 func adIn(t testing.TB, status Status) *Ad {
@@ -77,12 +81,12 @@ func adIn(t testing.TB, status Status) *Ad {
 	a := newAd(t)
 	steps := map[Status][]func(*Ad) error{
 		StatusDraft:    {},
-		StatusInReview: {func(a *Ad) error { return a.Submit(testRefs, testNow) }},
-		StatusActive:   {func(a *Ad) error { return a.Submit(testRefs, testNow) }, func(a *Ad) error { return a.Approve(testNow) }},
-		StatusPaused: {func(a *Ad) error { return a.Submit(testRefs, testNow) }, func(a *Ad) error { return a.Approve(testNow) },
+		StatusInReview: {func(a *Ad) error { return a.Submit(testProgress, testNow) }},
+		StatusActive:   {func(a *Ad) error { return a.Submit(testProgress, testNow) }, func(a *Ad) error { return a.Approve(testNow) }},
+		StatusPaused: {func(a *Ad) error { return a.Submit(testProgress, testNow) }, func(a *Ad) error { return a.Approve(testNow) },
 			func(a *Ad) error { return a.Pause(testNow) }},
-		StatusEnded: {func(a *Ad) error { return a.Submit(testRefs, testNow) }, func(a *Ad) error { return a.End(testNow) }},
-		StatusRejected: {func(a *Ad) error { return a.Submit(testRefs, testNow) },
+		StatusEnded: {func(a *Ad) error { return a.Submit(testProgress, testNow) }, func(a *Ad) error { return a.End(testNow) }},
+		StatusRejected: {func(a *Ad) error { return a.Submit(testProgress, testNow) },
 			func(a *Ad) error { return a.Reject("texto", testNow) }},
 	}
 	for _, f := range steps[status] {

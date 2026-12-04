@@ -90,7 +90,10 @@ export function centsToText(cents: number): string {
  * "YYYY-MM-DD". The client may read its own clock for this in two places
  * only: to place "Hoje" on the order's timeline, and to choose the bounds of
  * Financeiro's presets. Deadlines, alerts and every date of an order are the
- * API's, never worked out from this. A zone the browser does not know, or no
+ * API's, never worked out from this. Anúncios also reads it for two display
+ * facts that no field of the API carries: "Começa em {data}" on an active ad
+ * whose start is still ahead, and the start "Novo anúncio" proposes (today).
+ * The server checks that start again. A zone the browser does not know, or no
  * zone, falls back to the viewer's own.
  */
 export function storeDay(timeZone?: string, now: Date = new Date()): string {

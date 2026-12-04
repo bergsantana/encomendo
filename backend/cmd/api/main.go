@@ -433,10 +433,9 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	if err != nil {
 		return services{}, err
 	}
-	audit, ads, err := buildAuditAndAds(cfg, log, base, w, auditContexts{
-		users: users, tenancy: tenancySvc, orders: orders, catalog: catalog, suppliers: suppliers,
-		customers: customers, purchasing: purchasing, inventory: inventory,
-	})
+	audit, ads, err := buildAuditAndAds(cfg, log, base, w, auditContexts{users: users, tenancy: tenancySvc, orders: orders,
+		catalog: catalog, suppliers: suppliers, customers: customers, purchasing: purchasing, inventory: inventory,
+		portal: store.portal, shipping: shippingSide.service, photos: photos})
 	if err != nil {
 		return services{}, err
 	}
@@ -725,6 +724,11 @@ type auditContexts struct {
 	customers  *appcustomer.Service
 	purchasing *apppurchasing.Service
 	inventory  *appinventory.Service
+	// portal, shipping and photos are read by the ads context only, built
+	// beside the audit (buildAuditAndAds).
+	portal   *apportal.Service
+	shipping *appshipping.Service
+	photos   *storage.S3
 }
 
 // buildAudit wires app/audit. Its cursor and entry-id key is derived from the

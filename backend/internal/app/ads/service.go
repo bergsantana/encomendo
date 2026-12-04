@@ -3,6 +3,7 @@ package ads
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -24,26 +25,49 @@ func TokenBind(tenant shared.TenantID) []byte {
 	return append(append([]byte{}, tenant[:]...), tokenSlot...)
 }
 
-// Deps are the Service's ports. Every one is required but Connector, which
-// is nil when META_ENABLED is off: then every use case is ErrMetaOff.
+// Deps are the Service's ports. Every one is required but the four Meta
+// ports, which are nil when META_ENABLED is off: then every use case is
+// ErrMetaOff.
 type Deps struct {
-	Connector   Connector
+	Connector Connector
+	Publisher Publisher
+	Reporter  Reporter
+	Locator   Locator
+
 	Vault       Vault
 	Connections Connections
 	OAuth       OAuthStates
 	Access      StaffAccess
+	Ads         Ads
+	Catalog     Catalog
+	Store       Store
+	Photos      Photos
+	Names       Names
+	Idempotency appshared.Idempotency
+	Cache       appshared.Cache
 	Secrets     appshared.SecretGenerator
+	IDs         appshared.IDGenerator
 	Tx          appshared.TxManager
 	Clock       appshared.Clock
+	// StoreTemplate is the origin of a store's page with {slug}
+	// (STORE_ORIGIN_TEMPLATE): a traffic ad links there, and a lead form's
+	// links point there. It is empty only in cmd/worker, which never sends
+	// an ad; a send without it fails (errNoStoreOrigin).
+	StoreTemplate string
 }
 
-// Service implements the ads context's use cases. Phase 1: "Conectar a
-// Meta" (ADR 0043).
+// Service implements the ads context's use cases: "Conectar a Meta" (phase
+// 1) and Anúncios (phase 2), with ForSystem for the worker (ADR 0043).
 type Service struct{ d Deps }
 
-var _ UseCases = (*Service)(nil)
+var (
+	_ UseCases  = (*Service)(nil)
+	_ ForSystem = (*Service)(nil)
+)
 
-// UseCases is what the ads handlers call.
+// UseCases is what the ads handlers call. Each use case checks its own
+// permission: ads:read to read, ads:manage to change ads, ads:connect to
+// connect.
 type UseCases interface {
 	// Connection reads the store's Meta connection (ads:read). It never
 	// carries a token.
@@ -59,6 +83,34 @@ type UseCases interface {
 	Choose(ctx context.Context, in ChooseInput) (ConnectionView, error)
 	// Disconnect revokes and forgets the token (ads:connect).
 	Disconnect(ctx context.Context) error
+
+	// MinimumBudget reads Meta's minimum and the planned total (ads:manage).
+	MinimumBudget(ctx context.Context, in BudgetQuery) (MinimumBudgetView, error)
+	// Cities searches Meta's cities, or answers the store's own (ads:manage).
+	Cities(ctx context.Context, query string) ([]City, error)
+	// List reads "Anúncios" (ads:read).
+	List(ctx context.Context, f ListFilter, page shared.PageRequest) (shared.Page[AdSummary], error)
+	// Get reads one ad with its results by day (ads:read).
+	Get(ctx context.Context, id shared.ID, p Period) (AdView, error)
+	// Create is "Novo anúncio" (ads:manage).
+	Create(ctx context.Context, in NewAdInput) (AdView, error)
+	// Submit is "Enviar para a Meta" (ads:manage).
+	Submit(ctx context.Context, in ActionInput) (AdView, error)
+	// Discard is "Excluir rascunho" (ads:manage).
+	Discard(ctx context.Context, in ActionInput) error
+	// Pause, Resume and End are "Pausar", "Retomar" and "Encerrar"
+	// (ads:manage).
+	Pause(ctx context.Context, in ActionInput) (AdView, error)
+	Resume(ctx context.Context, in ActionInput) (AdView, error)
+	End(ctx context.Context, in ActionInput) (AdView, error)
+	// ChangeBudget is "Mudar orçamento" (ads:manage).
+	ChangeBudget(ctx context.Context, in BudgetInput) (AdView, error)
+}
+
+// ForSystem is what the worker runs, in a store's system scope.
+type ForSystem interface {
+	// Poll reads the store's ads from Meta and applies what changed.
+	Poll(ctx context.Context) (PollResult, error)
 }
 
 // NewService returns the service, or an error naming a missing dependency.
@@ -68,11 +120,17 @@ func NewService(d Deps) (*Service, error) {
 		missing bool
 	}{
 		{"Vault", d.Vault == nil}, {"Connections", d.Connections == nil}, {"OAuth", d.OAuth == nil},
-		{"Access", d.Access == nil}, {"Secrets", d.Secrets == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},
+		{"Access", d.Access == nil}, {"Ads", d.Ads == nil}, {"Catalog", d.Catalog == nil}, {"Store", d.Store == nil},
+		{"Photos", d.Photos == nil}, {"Names", d.Names == nil}, {"Idempotency", d.Idempotency == nil},
+		{"Cache", d.Cache == nil}, {"Secrets", d.Secrets == nil}, {"IDs", d.IDs == nil}, {"Tx", d.Tx == nil},
+		{"Clock", d.Clock == nil}, {"StoreTemplate", d.StoreTemplate != "" && strings.Count(d.StoreTemplate, "{slug}") != 1},
 	} {
 		if dep.missing {
 			return nil, fmt.Errorf("ads service: %s is required", dep.name)
 		}
+	}
+	if (d.Connector == nil) != (d.Publisher == nil) || (d.Publisher == nil) != (d.Reporter == nil) || (d.Reporter == nil) != (d.Locator == nil) {
+		return nil, fmt.Errorf("ads service: the Meta ports are all set or all nil")
 	}
 	return &Service{d: d}, nil
 }

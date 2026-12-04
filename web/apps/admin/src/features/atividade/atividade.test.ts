@@ -308,7 +308,7 @@ describe('the filters', () => {
     const { wrapper } = await openActivity()
 
     const options = (label: string) => field(wrapper, label).findAll('option').map((o) => o.text())
-    expect(options('Área')).toEqual(['Todas', 'Pedidos', 'Clientes', 'Catálogo', 'Fornecedores', 'Compras', 'Estoque', 'Produção', 'Página da loja', 'Equipe', 'Configurações'])
+    expect(options('Área')).toEqual(['Todas', 'Pedidos', 'Clientes', 'Catálogo', 'Fornecedores', 'Compras', 'Estoque', 'Produção', 'Página da loja', 'Anúncios', 'Equipe', 'Configurações'])
     expect(options('Pessoa')).toEqual(['Todas', 'Ana Souza', 'Bruno Lima', 'O sistema', 'A página da loja', 'O cliente'])
   })
 

@@ -41,3 +41,7 @@ mobile/captures/
 
 # Windows download metadata that rides along with files copied from Windows
 *:Zone.Identifier
+
+# Stray go builds from backend/ (go build without -o).
+/backend/api
+/backend/worker

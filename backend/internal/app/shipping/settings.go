@@ -186,3 +186,25 @@ func (s *Service) settingsView(ctx context.Context) (SettingsView, error) {
 	}
 	return v, nil
 }
+
+// OriginCity reads the city and UF of the Endereço de envio alone, for the
+// ads context's default region (ADR 0043, phase 2). It needs settings:read:
+// a city and a state are no more than the store's page shows, while the
+// sender's document and phone stay behind Settings' settings:write. Both
+// are empty when the store has no sender.
+func (s *Service) OriginCity(ctx context.Context) (city, uf string, err error) {
+	if _, err := authz.Require(ctx, identity.PermSettingsRead); err != nil {
+		return "", "", err
+	}
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		st, err := s.d.Settings.Get(ctx)
+		if err != nil {
+			return fmt.Errorf("read shipping settings: %w", err)
+		}
+		if o, ok := st.Origin(); ok {
+			city, uf = o.City, o.State
+		}
+		return nil
+	})
+	return city, uf, err
+}

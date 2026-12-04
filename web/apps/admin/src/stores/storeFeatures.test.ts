@@ -3,7 +3,9 @@ import { setupServer } from 'msw/node'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { altaRpm, authSession } from '../testing/fixtures'
 import { encomendaMontagem, settingsUsing } from '../testing/orders'
+import { useSessionStore } from './session'
 import { useStoreFeaturesStore } from './storeFeatures'
 
 const server = setupServer()
@@ -74,5 +76,80 @@ describe('the store features', () => {
 
     expect(features.productionEnabled).toBe(false)
     expect(features.stockEnabled).toBe(true)
+  })
+})
+
+describe('the Anúncios switch', () => {
+  const settingsAnswer = () => http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem)))
+  const connection = (answer: () => Response) => http.get('*/api/v1/admin/ads/meta/connection', answer)
+  const signIn = (permissions: ('order:read' | 'ads:read')[]) => {
+    const session = useSessionStore()
+    session.start(authSession({ permissions, memberships: [{ tenant: altaRpm, role: 'staff', status: 'active' }] }))
+    return session
+  }
+
+  it('is off until read, and on once the server answers the connection', async () => {
+    const session = signIn(['ads:read'])
+    server.use(settingsAnswer(), connection(() => HttpResponse.json({ state: 'none' })))
+    const features = useStoreFeaturesStore()
+    expect(features.adsEnabled).toBe(false)
+
+    await features.load()
+
+    expect(features.adsEnabled).toBe(true)
+    session.$dispose()
+  })
+
+  it('stays off when the server has Meta off (404)', async () => {
+    const session = signIn(['ads:read'])
+    server.use(settingsAnswer(), connection(() => HttpResponse.json({ status: 404, code: 'not_found', title: 'Não encontrado' }, { status: 404, headers: { 'Content-Type': 'application/problem+json' } })))
+    const features = useStoreFeaturesStore()
+
+    await features.load()
+
+    expect(features.adsEnabled).toBe(false)
+    session.$dispose()
+  })
+
+  it('stays on when the read fails for another reason, so the screen can say what went wrong', async () => {
+    const session = signIn(['ads:read'])
+    server.use(settingsAnswer(), connection(() => HttpResponse.json({ status: 503, code: 'provider_unavailable', title: 'Indisponível' }, { status: 503, headers: { 'Content-Type': 'application/problem+json' } })))
+    const features = useStoreFeaturesStore()
+
+    await features.load()
+
+    expect(features.adsEnabled).toBe(true)
+    session.$dispose()
+  })
+
+  it('does not ask a role that cannot read Anúncios', async () => {
+    const session = signIn(['order:read'])
+    let asked = 0
+    server.use(
+      settingsAnswer(),
+      connection(() => {
+        asked += 1
+        return HttpResponse.json({ state: 'none' })
+      }),
+    )
+    const features = useStoreFeaturesStore()
+
+    await features.load()
+
+    expect(asked).toBe(0)
+    expect(features.adsEnabled).toBe(false)
+    session.$dispose()
+  })
+
+  it('stops offering Anúncios once a call says it is off', async () => {
+    const session = signIn(['ads:read'])
+    server.use(settingsAnswer(), connection(() => HttpResponse.json({ state: 'none' })))
+    const features = useStoreFeaturesStore()
+    await features.load()
+
+    features.adsTurnedOff()
+
+    expect(features.adsEnabled).toBe(false)
+    session.$dispose()
   })
 })

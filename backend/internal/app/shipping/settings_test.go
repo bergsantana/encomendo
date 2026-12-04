@@ -152,3 +152,29 @@ func TestNewService_NamesTheMissingDependency(t *testing.T) {
 		t.Errorf("NewService without Provider and Cache = %v, want both optional", err)
 	}
 }
+
+// The ads context's default region reads the sender's city and UF alone, for
+// every role that reads settings, the Admin who makes ads included (ADR 0043).
+func TestOriginCity_ForEveryRole(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if city, uf, err := w.svc.OriginCity(w.as(w.admin)); city != "" || uf != "" || err != nil {
+		t.Errorf("no sender = %q %q %v", city, uf, err)
+	}
+	if _, err := w.svc.SaveSettings(w.as(w.owner), appshipping.SaveSettingsInput{Origin: originInput(), DeclareValue: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := w.svc.Settings(w.as(w.owner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]shared.Principal{"admin": w.admin, "viewer": w.viewer} {
+		city, uf, err := w.svc.OriginCity(w.as(p))
+		if err != nil || city != want.Origin.City || uf != want.Origin.State {
+			t.Errorf("%s reads %q %q (%v)", name, city, uf, err)
+		}
+	}
+	if _, _, err := w.svc.OriginCity(context.Background()); !errors.Is(err, shared.ErrUnauthenticated) {
+		t.Errorf("without a caller = %v", err)
+	}
+}

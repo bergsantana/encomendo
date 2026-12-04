@@ -76,8 +76,8 @@ type Options struct {
 	Log *slog.Logger
 }
 
-// Client implements the appads ports on Meta's Graph API over HTTP. Phase 1
-// implements appads.Connector.
+// Client implements the appads ports on Meta's Graph API over HTTP: the
+// Connector (phase 1), and the Publisher, Reporter and Locator (phase 2).
 type Client struct {
 	graph  *url.URL
 	dialog *url.URL
@@ -87,7 +87,7 @@ type Client struct {
 	log    *slog.Logger
 }
 
-var _ appads.Connector = (*Client)(nil)
+var _ appads.Graph = (*Client)(nil)
 
 // New builds a Client. It fails on a URL that is not http(s), or on a
 // missing version, app id, login configuration or redirect URL.
@@ -131,25 +131,32 @@ func httpURL(s string) (*url.URL, error) {
 }
 
 // call describes one Graph request. read marks a call that changes nothing,
-// so it may be sent twice; a write is sent once. idem, when set, goes as
+// and repeatable a write that leaves the same state however often it is
+// sent (a status switch, a delete, an upload Meta names by its bytes): both
+// may be sent twice. Any other write is sent once. idem, when set, goes as
 // X-Client-Idempotent-Key, so Meta answers a retried create with the object
-// the first try made.
+// the first try made. body, when set, is sent as JSON instead of form.
 type call struct {
 	method, path string
 	query        url.Values
 	form         url.Values
+	body         any
 	token        appads.Secret
 	out          any
 	read         bool
+	repeatable   bool
 	idem         appads.IdempotencyKey
 }
+
+// retryable reports whether c may be sent a second time after an outage.
+func (c call) retryable() bool { return c.read || c.repeatable || c.idem != "" }
 
 // do sends c. A read, or a create that carries its idempotency key, is
 // retried once after an outage; any other write is sent once. Meta's rate
 // limits (ErrMetaBusy) and refusals are never retried at once.
 func (cl *Client) do(ctx context.Context, c call) error {
 	err := cl.once(ctx, c)
-	if err == nil || (!c.read && c.idem == "") || !errors.Is(err, appads.ErrMetaUnavailable) {
+	if err == nil || !c.retryable() || !errors.Is(err, appads.ErrMetaUnavailable) {
 		return err
 	}
 	select {
@@ -182,7 +189,7 @@ func (cl *Client) once(ctx context.Context, c call) error {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return decodeBody(c, raw)
 	}
-	return statusError(c, resp.StatusCode, raw)
+	return statusError(c, resp.StatusCode, resp.Header, raw)
 }
 
 // request builds the HTTP request. The token goes in the Authorization
@@ -207,17 +214,17 @@ func (cl *Client) request(ctx context.Context, c call) (*http.Request, error) {
 		q.Set("appsecret_proof", cl.proof(c.token))
 	}
 	u.RawQuery = q.Encode()
-	var body io.Reader
-	if c.form != nil {
-		body = strings.NewReader(c.form.Encode())
+	body, contentType, err := c.encode()
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, c.method, u.String(), body)
 	if err != nil {
 		return nil, fmt.Errorf("meta %s %s: build request: %w", c.method, c.path, err)
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if !c.token.IsZero() {
 		req.Header.Set("Authorization", "Bearer "+c.token.Reveal())
@@ -226,6 +233,22 @@ func (cl *Client) request(ctx context.Context, c call) (*http.Request, error) {
 		req.Header.Set("X-Client-Idempotent-Key", string(c.idem))
 	}
 	return req, nil
+}
+
+// encode returns the request's body and its content type: JSON for a body,
+// a form for form values, nothing otherwise.
+func (c call) encode() (io.Reader, string, error) {
+	switch {
+	case c.body != nil:
+		raw, err := json.Marshal(c.body)
+		if err != nil {
+			return nil, "", fmt.Errorf("meta %s %s: write the body: %w", c.method, c.path, err)
+		}
+		return bytes.NewReader(raw), "application/json", nil
+	case c.form != nil:
+		return strings.NewReader(c.form.Encode()), "application/x-www-form-urlencoded", nil
+	}
+	return nil, "", nil
 }
 
 // proof is appsecret_proof: the hex HMAC-SHA256 of the token under the app

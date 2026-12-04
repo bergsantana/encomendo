@@ -43,3 +43,5 @@ export { IconAlertTriangle, IconClockExclamation } from '@tabler/icons-vue'
 export { IconClipboardList, IconDots, IconHome2, IconShoppingCart } from '@tabler/icons-vue'
 // Icons for the admin's online payment states (ADR 0039): the Asaas account's state and a Cobrança's state, always beside their word.
 export { IconBan, IconCircleCheck, IconCircleX, IconClock, IconFileUpload, IconReceiptRefund } from '@tabler/icons-vue'
+// Icons for the admin's Anúncios statuses (ADR 0043): Rascunho, Pausado, Ativo and Encerrado, always beside their word.
+export { IconAlertCircle, IconFlag, IconPencil, IconPlayerPause, IconPlayerPlay } from '@tabler/icons-vue'

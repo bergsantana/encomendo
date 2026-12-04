@@ -22,7 +22,21 @@ var adminAdsOperations = []struct{ method, path string }{
 	{"PUT", "/api/v1/admin/ads/meta/connection"},
 	{"DELETE", "/api/v1/admin/ads/meta/connection"},
 	{"GET", "/api/v1/admin/ads/meta/assets"},
+	{"GET", "/api/v1/admin/ads/meta/minimum-budget"},
+	{"GET", "/api/v1/admin/ads/meta/cities"},
+	{"GET", "/api/v1/admin/ads"},
+	{"POST", "/api/v1/admin/ads"},
+	{"GET", "/api/v1/admin/ads/" + anAdID},
+	{"POST", "/api/v1/admin/ads/" + anAdID + "/discard"},
+	{"POST", "/api/v1/admin/ads/" + anAdID + "/submit"},
+	{"POST", "/api/v1/admin/ads/" + anAdID + "/pause"},
+	{"POST", "/api/v1/admin/ads/" + anAdID + "/resume"},
+	{"POST", "/api/v1/admin/ads/" + anAdID + "/end"},
+	{"PUT", "/api/v1/admin/ads/" + anAdID + "/budget"},
 }
+
+// anAdID is an ad id for the routes that name one.
+const anAdID = "0192f3a4-b5c6-7d8e-9fab-cdef01234567"
 
 // noMetaCompleter is a Meta callback use case that expires every login.
 type noMetaCompleter struct{}
@@ -58,18 +72,69 @@ func (u adsReached) Choose(context.Context, appads.ChooseInput) (appads.Connecti
 
 func (u adsReached) Disconnect(context.Context) error { return u.hit() }
 
-func adsBody(method string) string {
-	switch method {
-	case "POST":
-		return "{}"
-	case "PUT":
+func (u adsReached) MinimumBudget(context.Context, appads.BudgetQuery) (appads.MinimumBudgetView, error) {
+	return appads.MinimumBudgetView{}, u.hit()
+}
+
+func (u adsReached) Cities(context.Context, string) ([]appads.City, error) { return nil, u.hit() }
+
+func (u adsReached) List(context.Context, appads.ListFilter, shared.PageRequest) (shared.Page[appads.AdSummary], error) {
+	return shared.Page[appads.AdSummary]{}, u.hit()
+}
+
+func (u adsReached) Get(context.Context, shared.ID, appads.Period) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) Create(context.Context, appads.NewAdInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) Submit(context.Context, appads.ActionInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) Discard(context.Context, appads.ActionInput) error { return u.hit() }
+
+func (u adsReached) Pause(context.Context, appads.ActionInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) Resume(context.Context, appads.ActionInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) End(context.Context, appads.ActionInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func (u adsReached) ChangeBudget(context.Context, appads.BudgetInput) (appads.AdView, error) {
+	return appads.AdView{}, u.hit()
+}
+
+func adsBody(method, path string) string {
+	switch {
+	case method == "PUT" && strings.HasSuffix(path, "/budget"):
+		return `{"dailyBudget":{"cents":900,"currency":"BRL"},"version":1}`
+	case method == "PUT":
 		return `{"pageId":"1","adAccountId":"act_1","datasetId":"2"}`
+	case method == "POST" && path == "/api/v1/admin/ads":
+		return adBody
+	case method == "POST" && strings.HasSuffix(path, "/connect"):
+		return "{}"
+	case method == "POST":
+		return `{"version":1}`
 	}
 	return ""
 }
 
+// adBody is a whole "Novo anúncio".
+const adBody = `{"name":"Kit","kind":"traffic","target":{"kind":"page"},"photo":{"source":"store_cover"},` +
+	`"text":"Oi","dailyBudget":{"cents":900,"currency":"BRL"},` +
+	`"area":{"cityKey":"1","cityName":"Campinas","radiusKm":10},"schedule":{"start":"2026-12-05"}}`
+
 func adsRequest(method, path, token string) *http.Request {
-	r := httptest.NewRequest(method, path, strings.NewReader(adsBody(method)))
+	r := httptest.NewRequest(method, path, strings.NewReader(adsBody(method, path)))
 	r.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -147,5 +212,21 @@ func TestRouter_AdsRoutesOnReachTheirUseCases(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ads/meta/callback?state=s", nil))
 	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "meta=expirado") {
 		t.Errorf("the callback = %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// Rule 7: ads, spend and results are staff data. Every ads route is an
+// admin route, and no store page, tracking or client area route serves one.
+func TestRouter_AdsRoutesAreAdminOnly(t *testing.T) {
+	t.Parallel()
+	for pattern := range adsRoutes(&handler.Ads{}) {
+		if !strings.Contains(pattern, " /api/v1/admin/ads") {
+			t.Errorf("an ads route outside the admin: %s", pattern)
+		}
+	}
+	for _, rt := range storeRoutes(&handler.Store{}, &handler.StorePayments{}) {
+		if strings.Contains(rt.pattern, "/ads") {
+			t.Errorf("a store route serves ads: %s", rt.pattern)
+		}
 	}
 }

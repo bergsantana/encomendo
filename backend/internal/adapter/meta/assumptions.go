@@ -190,3 +190,105 @@ var (
 // way; "Desconectar" forgets the token whatever Meta answers, so the check
 // only says whether the Dono must also remove the app in Meta's Business
 // settings (the screen already says running ads stay).
+
+// Check 18: the image upload.
+//
+// Assumed: POST /act_{id}/adimages takes the photo as a form field "bytes"
+// (base64 of the file) with a "name", and answers
+// {"images": {"<name>": {"hash": "...", "url": "..."}}}. Meta names an image
+// by its content, so the same bytes give the same hash: the upload is
+// repeated once after an outage. JPEG and PNG go as they are; WebP, which
+// the catalog accepts (ADR 0024), is re-encoded as JPEG because Meta's
+// placements are not all documented to take it. Confirm the field, the
+// answer, and that a 10 MB photo fits Meta's own limit.
+
+// Check 19: the lead form's body and token.
+//
+// Assumed: POST /{page}/leadgen_forms needs the Page's own token (read with
+// the business token, as check 16), takes a JSON body with name, locale,
+// questions (FULL_NAME, PHONE, EMAIL), privacy_policy {url, link_text} and
+// thank_you_page {title, body, button_type VIEW_WEBSITE, button_text,
+// website_url}, carries X-Client-Idempotent-Key like the chain, and answers
+// {"id"}. The opt-in is a custom_disclaimer with one checkbox,
+// is_checked_by_default false and is_required false, so it is never
+// pre-checked (ADR 0043, answer 5); if Meta refuses that shape, the opt-in
+// becomes a CUSTOM question with "Sim" / "Não". The privacy link itself is
+// an open point of the plan (phase 2).
+const (
+	codeInvalidParameter = 100
+	// subcodeNoObject is "object does not exist": a delete of what is gone
+	// is done, and a read of it means it was deleted in Ads Manager.
+	subcodeNoObject = 33
+)
+
+// Check 20: the ad's review, its campaign and the account's delivery.
+//
+// Assumed: GET /{ad}?fields=effective_status,ad_review_feedback,
+// campaign{status}&locale=pt_BR answers the review and its feedback in
+// Portuguese, the feedback as {"global": {"POLICY": "reason"}, ...};
+// effective_status PENDING_REVIEW and IN_PROCESS mean "Em análise",
+// DISAPPROVED "Recusado" (the reasons joined as Meta wrote them), DELETED
+// and ARCHIVED a campaign gone, PAUSED and ADSET_PAUSED a pause made in Ads
+// Manager, PENDING_BILLING_INFO a billing issue, and anything else an
+// approved ad. campaign.status is the store's switch (ACTIVE, PAUSED,
+// ARCHIVED, DELETED); with none the state is unknown and the worker changes
+// nothing. An ad Meta cannot load (code 100, subcode 33) is an error, never
+// a deleted ad: Meta answers the same for an ad the token no longer reaches,
+// such as one of another ad account after a new login. GET /act_{id}?fields=account_status
+// gives 1 active, 2 disabled, 3 unsettled, 7 pending risk review, 8 pending
+// settlement, 9 in grace period, 100 pending closure, 101 closed: 2 and 101
+// are "conta desativada", 3, 8 and 9 a payment issue. Confirm with a
+// rejected ad, an account with a failed card and one Meta disabled.
+const reviewLocale = "pt_BR"
+
+var (
+	accountDisabledStatuses = []int{2, 101}
+	accountBillingStatuses  = []int{3, 8, 9}
+)
+
+// Check 21: the city search.
+//
+// Assumed: GET /search?type=adgeolocation&location_types=["city"]
+// &country_code=BR&q=...&limit=... answers data[] with key, name, type
+// "city" and region (the state's name, "São Paulo"), best match first, and
+// matches the start of the name ignoring case and accents. locale=pt_BR
+// keeps the names in Portuguese.
+
+// Check 22: the budget limit at Meta. UNCONFIRMED: 1885650 IS A GUESS.
+//
+// Assumed: Meta refuses a fifth change of an ad set's daily_budget within
+// an hour with an error whose error_subcode is budgetLimitSubcode. The
+// value 1885650 is a guess made for this build, not read from any Meta page
+// or answer, and metafake answers the same guess, so no test can catch a
+// wrong value: phase 6 must verify it against a live refusal and replace it.
+// Until then a real refusal reads as provider_refused instead of
+// budget_change_limit, which is still safe (nothing changes).
+const budgetLimitSubcode = 1885650
+
+// Check 23: the business-use-case header.
+//
+// Assumed: a busy answer (check 13) carries X-Business-Use-Case-Usage, a
+// JSON object of ad account ids, each a list of limits with
+// estimated_time_to_regain_access in minutes. The worker waits the longest
+// of them (BusyError.RetryAfter); a wait above a day is read as none.
+const (
+	headerBusinessUsage = "X-Business-Use-Case-Usage"
+	maxRegainMinutes    = 24 * 60
+)
+
+// Check 24: the minimum budget's fields.
+//
+// Assumed, refining check 2: minimum_budgets answers data[] with currency,
+// min_daily_budget_imp, min_daily_budget_video_views,
+// min_daily_budget_high_freq and min_daily_budget_low_freq as integers in
+// the currency's minor unit. Encomendo's ad sets bill by impression and
+// optimise for clicks, conversations or leads, so the minimum taken is the
+// larger of _imp and _high_freq: a budget never below what Meta takes.
+
+// Check 25: the insights reads.
+//
+// Assumed: GET /{ad}/insights with time_increment=1 and
+// time_range={"since","until"} gives one row per day with delivery, at the
+// ad account's time zone, in pages of up to 100 rows; with
+// date_preset=maximum and no increment it gives one row for the whole life,
+// whose reach is unique people, or none before any delivery.

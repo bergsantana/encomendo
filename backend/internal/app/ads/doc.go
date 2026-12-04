@@ -10,8 +10,13 @@
 // (connect.go): the login with a single-use state bound to the browser, the
 // Dono's role read again on the callback, the token sealed and bound to the
 // store, the live lists, the picks (an ad account in BRL only) with the Page
-// subscribed to leadgen, and "Desconectar". The ad use cases come with
-// phase 2.
+// subscribed to leadgen, and "Desconectar". Phase 2 builds Anúncios: the
+// minimum budget (kept 10 minutes per ad account) and the plan, the city
+// search, "Novo anúncio" (a draft kept first, then Meta's chain outside any
+// transaction, every step with its own key), "Enviar para a Meta" and
+// "Excluir rascunho", Pausar, Retomar and Encerrar on the campaign,
+// "Mudar orçamento" within Meta's 4 changes per hour, the list and the ad's
+// page from Encomendo only, and the worker's hourly Poll (ForSystem).
 //
 // Rules this package states for its adapters and callers:
 //

@@ -46,6 +46,8 @@ export interface ProblemBody {
   email?: string
   /** googleLink is the opaque link a `google_needs_email_code` refusal asks the verify call to send back. */
   googleLink?: string
+  /** retryAt is when Meta allows the next budget change, with a `budget_change_limit` refusal (ADR 0043). */
+  retryAt?: string
 }
 
 /**
@@ -72,6 +74,8 @@ export class ApiError extends Error {
   readonly email: string | undefined
   /** googleLink is what to send back with the code, with `google_needs_email_code`. */
   readonly googleLink: string | undefined
+  /** retryAt is when the next budget change is allowed, with `budget_change_limit`: an instant, to show in the store's time zone. */
+  readonly retryAt: string | undefined
   /** retryAfterSeconds is the wait a 429 asks for, from its Retry-After header. */
   readonly retryAfterSeconds: number | undefined
 
@@ -90,6 +94,7 @@ export class ApiError extends Error {
     this.attemptsLeft = body.attemptsLeft
     this.email = body.email
     this.googleLink = body.googleLink
+    this.retryAt = body.retryAt
     this.retryAfterSeconds = retryAfterSeconds
   }
 }

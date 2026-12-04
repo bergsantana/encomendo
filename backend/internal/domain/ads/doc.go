@@ -24,10 +24,23 @@
 //     account in BRL and a dataset, and "needs_reconnect" once Meta refused
 //     the token or it expired; a new login forgets the picks.
 //   - Meta lets an ad set's budget change 4 times per rolling hour, so the
-//     Ad keeps the times of its changes and refuses the fifth. A draft has
-//     not reached Meta yet, so its budget changes are free.
+//     Ad keeps the times of its changes and refuses the fifth, and says when
+//     the next is allowed. A draft has not reached Meta yet, so its budget
+//     changes are free.
+//   - Each kind has its own texts: a headline (40) for a traffic ad only, a
+//     welcome message (300) required for a WhatsApp ad only, a form for a
+//     lead form ad only. The photo is the target item's or kit's, or the
+//     store page's cover, the only one for "Monte o seu" and the page.
+//   - A draft is sent to Meta by one send at a time (BeginSubmit, a lease of
+//     SubmitLease); a send that stops keeps what Meta made (KeepProgress),
+//     so the next makes only the rest. Only a draft is discarded.
+//   - A paused ad past its last day is never resumed; an ended ad keeps
+//     when it ended. Meta's rejection reason is kept as Meta wrote it, cut
+//     to 1000 characters. An approved ad may carry Meta's delivery issue.
+//   - Results are daily (reach of one day) and whole-life Totals (Meta's own
+//     reach); days are summed without reach.
 //
 // The package imports only domain/shared. It has no clock: every method that
-// stamps a time takes it as an argument. Persisting an Ad (rehydrating it
-// from a row) is phase 1 work and adds a Restore function beside New.
+// stamps a time takes it as an argument. Restore rebuilds a stored Ad and
+// checks that its status agrees with the rest.
 package ads

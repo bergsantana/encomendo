@@ -23,12 +23,14 @@ const (
 	AreaStorefront Area = "pagina_da_loja"
 	AreaTeam       Area = "equipe"
 	AreaSettings   Area = "configuracoes"
+	// AreaAds is Anúncios (ADR 0043).
+	AreaAds Area = "anuncios"
 )
 
 // Areas returns every area, in the order of the Atividade filter.
 func Areas() []Area {
 	return []Area{AreaOrders, AreaCustomers, AreaCatalog, AreaSuppliers, AreaPurchasing,
-		AreaStock, AreaProduction, AreaStorefront, AreaTeam, AreaSettings}
+		AreaStock, AreaProduction, AreaStorefront, AreaAds, AreaTeam, AreaSettings}
 }
 
 // Valid reports whether a is a known area.
@@ -122,6 +124,7 @@ const (
 	SubjectProductionJob    SubjectKind = "production_job"
 	SubjectProductionStages SubjectKind = "production_stages"
 	SubjectStorefront       SubjectKind = "storefront"
+	SubjectAd               SubjectKind = "ad"
 )
 
 // Row is one audit_log row as the repository reads it. Old is absent on an

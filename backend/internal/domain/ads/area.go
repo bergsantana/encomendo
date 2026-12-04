@@ -1,6 +1,11 @@
 package ads
 
-import "github.com/bergsantana/encomendo/backend/internal/domain/shared"
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+)
 
 // The radius of an Area, in kilometres, and the longest city text.
 const (
@@ -20,6 +25,7 @@ type Point struct{ Lat, Lng float64 }
 type Area struct {
 	cityKey  string
 	name     string
+	region   string
 	radiusKm int
 	centre   Point
 	hasPoint bool
@@ -55,6 +61,22 @@ func NewArea(cityKey, name string, radiusKm int, centre *Point) (Area, error) {
 func validPoint(p Point) bool {
 	return p.Lat >= -90 && p.Lat <= 90 && p.Lng >= -180 && p.Lng <= 180
 }
+
+// WithRegion returns a with the city's region (the state, as Meta names it
+// and the picker showed it; never sent to Meta). The region is trimmed and
+// may be empty. It returns a ValidationError on "area.region" when it is
+// longer than 80 characters or holds a control character.
+func (a Area) WithRegion(region string) (Area, error) {
+	r := strings.TrimSpace(region)
+	if utf8.RuneCountInString(r) > maxRegionLength || !cleanText(r, false) {
+		return Area{}, fieldError("area.region", "O estado da cidade é inválido.")
+	}
+	a.region = r
+	return a, nil
+}
+
+// Region returns the city's region as the picker showed it, or "".
+func (a Area) Region() string { return a.region }
 
 // CityKey returns Meta's key for the city.
 func (a Area) CityKey() string { return a.cityKey }

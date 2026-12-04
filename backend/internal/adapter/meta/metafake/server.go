@@ -2,7 +2,11 @@
 // adapter/meta calls (ADR 0043): the Facebook Login for Business dialog and
 // its code exchange, /me with the client_business_id, the Pages, ad
 // accounts and datasets of a business, a Page's token and its leadgen
-// subscription, and the revoke. It serves the dev compose stack (cmd/fakemeta),
+// subscription, the revoke, and Anúncios' calls: the minimum budget, the
+// photo upload, the lead form, the chain's creates (PAUSED only, once per
+// X-Client-Idempotent-Key), status and budget changes (4 per hour per ad
+// set), deletes, the ad's review and account status, insights and the city
+// search. It serves the dev compose stack (cmd/fakemeta),
 // the contract suite of adapter/meta and the API's e2e. It is never part of
 // a production image.
 //
@@ -22,6 +26,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Options configures a Server. The zero value is a working fake that accepts
@@ -34,6 +39,9 @@ type Options struct {
 	// TokenLife, in seconds, is the expires_in of the tokens it issues; zero
 	// issues tokens that do not expire, as Meta does for system users.
 	TokenLife int64
+	// Now is the fake's clock, for the budget limit of an hour; nil is
+	// time.Now.
+	Now func() time.Time
 }
 
 // business is one Meta business portfolio: a store's, made by an approved
@@ -69,11 +77,13 @@ type Server struct {
 	subscribed map[string][]string
 	broken     bool
 	busy       bool
+	ads        adsState
 }
 
 // New builds a Server.
 func New(opts Options) *Server {
-	s := &Server{opts: opts, codes: map[string]bool{}, tokens: map[string]*token{}, subscribed: map[string][]string{}}
+	s := &Server{opts: opts, codes: map[string]bool{}, tokens: map[string]*token{}, subscribed: map[string][]string{},
+		ads: newAdsState()}
 	s.mux = s.routes()
 	return s
 }
@@ -93,7 +103,17 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /{version}/me/permissions", s.graph(s.revoke))
 	mux.HandleFunc("GET /{version}/{id}/adspixels", s.graph(s.datasets))
 	mux.HandleFunc("GET /{version}/{id}", s.graph(s.object))
+	mux.HandleFunc("POST /{version}/{id}", s.graph(s.update))
+	mux.HandleFunc("DELETE /{version}/{id}", s.graph(s.remove))
 	mux.HandleFunc("POST /{version}/{id}/subscribed_apps", s.graph(s.subscribe))
+	mux.HandleFunc("GET /{version}/search", s.graph(s.search))
+	mux.HandleFunc("GET /{version}/{id}/minimum_budgets", s.graph(s.minimumBudgets))
+	mux.HandleFunc("POST /{version}/{id}/adimages", s.graph(s.adImages))
+	mux.HandleFunc("POST /{version}/{id}/leadgen_forms", s.graph(s.leadForms))
+	mux.HandleFunc("GET /{version}/{id}/insights", s.graph(s.insights))
+	for edge, kind := range map[string]string{"campaigns": "campaign", "adsets": "adset", "adcreatives": "creative", "ads": "ad"} {
+		mux.HandleFunc("POST /{version}/{id}/"+edge, s.graph(s.create(kind)))
+	}
 	s.devRoutes(mux)
 	return mux
 }
@@ -184,6 +204,9 @@ func (s *Server) graph(h func(http.ResponseWriter, *http.Request, *token)) http.
 			http.Error(w, "fake meta is down", http.StatusServiceUnavailable)
 			return
 		case busy:
+			// The wait Meta estimates, in minutes, by ad account (check 23).
+			w.Header().Set("X-Business-Use-Case-Usage",
+				`{"0":[{"type":"ads_management","call_count":100,"estimated_time_to_regain_access":7}]}`)
 			graphError(w, http.StatusBadRequest, 80004, "OAuthException", "There have been too many calls to this ad-account.")
 			return
 		}

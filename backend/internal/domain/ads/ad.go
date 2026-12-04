@@ -1,9 +1,7 @@
 package ads
 
 import (
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -20,10 +18,18 @@ const (
 	// budget in a rolling hour (docs/plans/meta-ads-research.md).
 	MaxBudgetChangesPerHour = 4
 	budgetChangeWindow      = time.Hour
+
+	// SubmitLease is how long one sending of a draft to Meta holds it: a
+	// second send or a discard meanwhile is ErrSubmitInProgress. It is longer
+	// than the whole chain can take (the photo's read and ten calls of at
+	// most two tries of 10 s each), so a lease only outlives its send when
+	// the process died.
+	SubmitLease = 5 * time.Minute
 )
 
 // MetaRefs holds the ids Meta gave the four objects an ad is made of. They
-// are Meta's strings, never parsed.
+// are Meta's strings, never parsed. A draft may hold some of them: the
+// objects a failed send already made, PAUSED.
 type MetaRefs struct {
 	CampaignID string
 	AdSetID    string
@@ -33,6 +39,15 @@ type MetaRefs struct {
 
 func (r MetaRefs) complete() bool {
 	return r.CampaignID != "" && r.AdSetID != "" && r.CreativeID != "" && r.AdID != ""
+}
+
+// Progress is what a send of a draft made at Meta before it stopped: the
+// photo's hash, the lead form, and the objects of the chain. The next send
+// skips what is here and makes the rest with the same keys.
+type Progress struct {
+	ImageHash  string
+	LeadFormID string
+	Refs       MetaRefs
 }
 
 // Spec is what New needs. Budget, Area and Schedule are already validated
@@ -46,178 +61,86 @@ type Spec struct {
 	// Text is the message people see above the photo.
 	Text     string
 	Target   Target
+	Photo    Photo
+	Creative Creative
 	Budget   Budget
 	Area     Area
 	Schedule Schedule
+	// CreatedBy is the staff member who made the ad.
+	CreatedBy shared.UserID
 }
 
 // Ad is one Encomendo ad, backed by Meta's campaign, ad set, creative and ad.
 // Fields are unexported; the status changes only through its methods, and
 // time comes in as an argument.
 type Ad struct {
-	tenantID shared.TenantID
-	id       shared.ID
-	kind     Kind
-	name     string
-	text     string
-	target   Target
-	budget   Budget
-	area     Area
-	schedule Schedule
+	tenantID  shared.TenantID
+	id        shared.ID
+	kind      Kind
+	name      string
+	text      string
+	target    Target
+	photo     Photo
+	creative  Creative
+	budget    Budget
+	area      Area
+	schedule  Schedule
+	createdBy shared.UserID
 
-	status    Status
-	reason    string
-	meta      MetaRefs
-	createdAt time.Time
-	updatedAt time.Time
+	status   Status
+	reason   string
+	issue    Issue
+	progress Progress
+	// submitting is when the send that holds the draft began; zero when
+	// none does.
+	submitting time.Time
+	endedAt    time.Time
+	createdAt  time.Time
+	updatedAt  time.Time
+	version    int
+
+	totals    Totals
+	fetchedAt time.Time
 
 	// budgetChanges are the times of the changes made after the ad reached
 	// Meta, pruned to the last hour whenever one is added.
 	budgetChanges []time.Time
 }
 
-// New returns a draft Ad created at now. It returns a ValidationError when
-// the name or the text is empty, too long or has control characters, and
-// an error that matches shared.ErrInvalid (ErrInvalidKind, ErrInvalidTarget) when the tenant, the id,
-// the kind, the target or one of the value types is missing.
+// New returns a draft Ad created at now, at version 0 (not stored yet). It
+// returns a ValidationError naming each field that breaks a rule: the
+// name, the text, the target ("Escolha o que anunciar."), the photo, the
+// kind's own texts (Creative), the author and the value types, which must be
+// set. An unknown kind is ErrInvalidKind.
 func New(spec Spec, now time.Time) (*Ad, error) {
-	if spec.TenantID.IsZero() || spec.ID.IsZero() {
-		return nil, fieldError("id", "Anúncio sem loja ou identificador.")
+	if spec.TenantID.IsZero() || spec.ID.IsZero() || spec.CreatedBy.IsZero() {
+		return nil, fieldError("id", "Anúncio sem loja, identificador ou quem o criou.")
 	}
 	if !spec.Kind.Valid() {
 		return nil, ErrInvalidKind
-	}
-	if err := spec.Target.Validate(); err != nil {
-		return nil, err
 	}
 	name, nameErr := checkText(textRule{"name", spec.Name, maxNameLength,
 		"Dê um nome ao anúncio.", "O nome é longo demais."})
 	text, textErr := checkText(textRule{"text", spec.Text, maxTextLength,
 		"Escreva o texto do anúncio.", "O texto do anúncio é longo demais."})
-	var partsErr error
+	var targetErr, photoErr, partsErr error
+	if spec.Target.Validate() != nil {
+		targetErr = fieldError("target", "Escolha o que anunciar.")
+	} else {
+		photoErr = spec.Photo.check(spec.Target)
+	}
+	creative, creativeErr := spec.Creative.check(spec.Kind)
 	if spec.Budget.IsZero() || spec.Area.IsZero() || spec.Schedule.IsZero() {
 		partsErr = fieldError("spec", "Faltam orçamento, região ou duração.")
 	}
-	if err := shared.MergeValidation(nameErr, textErr, partsErr); err != nil {
+	if err := shared.MergeValidation(nameErr, textErr, targetErr, photoErr, creativeErr, partsErr); err != nil {
 		return nil, err
 	}
 	return &Ad{
-		tenantID: spec.TenantID, id: spec.ID, kind: spec.Kind, name: name, text: text,
-		target: spec.Target, budget: spec.Budget, area: spec.Area, schedule: spec.Schedule,
-		status: StatusDraft, createdAt: now, updatedAt: now,
+		tenantID: spec.TenantID, id: spec.ID, kind: spec.Kind, name: name, text: text, target: spec.Target,
+		photo: spec.Photo, creative: creative, budget: spec.Budget, area: spec.Area, schedule: spec.Schedule,
+		createdBy: spec.CreatedBy, status: StatusDraft, createdAt: now, updatedAt: now, totals: ZeroTotals(),
 	}, nil
-}
-
-// Submit records the ids Meta gave the created objects and moves a draft to
-// in review. It returns ErrInvalidMetaRefs when an id is empty and
-// ErrInvalidTransition unless the ad is a draft.
-func (a *Ad) Submit(refs MetaRefs, now time.Time) error {
-	if !refs.complete() {
-		return ErrInvalidMetaRefs
-	}
-	if err := a.step(StatusInReview, now); err != nil {
-		return err
-	}
-	a.meta = refs
-	return nil
-}
-
-// Approve moves an ad in review to active, once Meta approved it. It returns
-// ErrInvalidTransition from any other status.
-func (a *Ad) Approve(now time.Time) error { return a.stepFrom(StatusInReview, StatusActive, now) }
-
-// Reject moves an ad in review or active to rejected and keeps Meta's reason,
-// which the screen shows. It returns a ValidationError on "reason" when the
-// reason is empty or too long, and ErrInvalidTransition from any other
-// status.
-func (a *Ad) Reject(reason string, now time.Time) error {
-	r := strings.TrimSpace(reason)
-	if r == "" || utf8.RuneCountInString(r) > maxReasonLength {
-		return fieldError("reason", "Informe o motivo da recusa.")
-	}
-	if err := a.step(StatusRejected, now); err != nil {
-		return err
-	}
-	a.reason = r
-	return nil
-}
-
-// Pause moves an active ad to paused. It returns ErrInvalidTransition from
-// any other status.
-func (a *Ad) Pause(now time.Time) error { return a.step(StatusPaused, now) }
-
-// Resume moves a paused ad back to active. It returns ErrInvalidTransition
-// from any other status.
-func (a *Ad) Resume(now time.Time) error { return a.stepFrom(StatusPaused, StatusActive, now) }
-
-// End moves an ad in review, active or paused to ended, for good. It returns
-// ErrInvalidTransition from a draft (nothing exists at Meta to end) and from
-// the final statuses.
-func (a *Ad) End(now time.Time) error { return a.step(StatusEnded, now) }
-
-// stepFrom is step for a move that two statuses can make to the same target
-// (active is reached by approval and by resuming), so the method names the
-// one status it accepts.
-func (a *Ad) stepFrom(from, to Status, now time.Time) error {
-	if a.status != from {
-		return ErrInvalidTransition
-	}
-	return a.step(to, now)
-}
-
-func (a *Ad) step(to Status, now time.Time) error {
-	if !a.status.CanMoveTo(to) {
-		return ErrInvalidTransition
-	}
-	a.status, a.updatedAt = to, now
-	return nil
-}
-
-// ChangeBudget sets a new daily budget at now. A draft has not reached Meta,
-// so it changes freely. Once the ad is at Meta, a change counts against
-// Meta's limit of MaxBudgetChangesPerHour in a rolling hour, and the next one
-// returns ErrBudgetChangeLimit. The same budget is a no-op that uses no
-// change. An ended or rejected ad returns ErrInvalidTransition.
-func (a *Ad) ChangeBudget(b Budget, now time.Time) error {
-	if a.status.Final() {
-		return ErrInvalidTransition
-	}
-	if b.IsZero() {
-		return fieldError("dailyBudget", "Informe o orçamento por dia.")
-	}
-	if b == a.budget {
-		return nil
-	}
-	if a.status != StatusDraft {
-		recent := a.changesWithinHour(now)
-		if len(recent) >= MaxBudgetChangesPerHour {
-			return ErrBudgetChangeLimit
-		}
-		recent = append(recent, now)
-		a.budgetChanges = recent
-	}
-	a.budget, a.updatedAt = b, now
-	return nil
-}
-
-// BudgetChangesLeft returns how many budget changes Meta still allows at now.
-func (a *Ad) BudgetChangesLeft(now time.Time) int {
-	if a.status == StatusDraft {
-		return MaxBudgetChangesPerHour
-	}
-	return max(0, MaxBudgetChangesPerHour-len(a.changesWithinHour(now)))
-}
-
-// changesWithinHour returns a copy of the changes made less than an hour
-// before now.
-func (a *Ad) changesWithinHour(now time.Time) []time.Time {
-	recent := make([]time.Time, 0, len(a.budgetChanges)+1)
-	for _, t := range a.budgetChanges {
-		if now.Sub(t) < budgetChangeWindow {
-			recent = append(recent, t)
-		}
-	}
-	return recent
 }
 
 // TenantID returns the store.
@@ -238,6 +161,20 @@ func (a *Ad) Text() string { return a.text }
 // Target returns what the ad advertises.
 func (a *Ad) Target() Target { return a.target }
 
+// Photo returns the photo the ad shows.
+func (a *Ad) Photo() Photo { return a.photo }
+
+// Creative returns the kind's own texts and form, trimmed. LeadForm is a
+// copy, set for a lead form ad only.
+func (a *Ad) Creative() Creative {
+	c := a.creative
+	if c.LeadForm != nil {
+		form := *c.LeadForm
+		c.LeadForm = &form
+	}
+	return c
+}
+
 // Budget returns the daily budget.
 func (a *Ad) Budget() Budget { return a.budget }
 
@@ -247,20 +184,45 @@ func (a *Ad) Area() Area { return a.area }
 // Schedule returns the dates.
 func (a *Ad) Schedule() Schedule { return a.schedule }
 
+// CreatedBy returns the staff member who made the ad.
+func (a *Ad) CreatedBy() shared.UserID { return a.createdBy }
+
 // Status returns where the ad is in its life.
 func (a *Ad) Status() Status { return a.status }
 
 // RejectionReason returns Meta's reason for a rejected ad, else "".
 func (a *Ad) RejectionReason() string { return a.reason }
 
-// Meta returns the ids at Meta; empty until the ad is submitted.
-func (a *Ad) Meta() MetaRefs { return a.meta }
+// Issue returns why Meta does not deliver the ad, or IssueNone.
+func (a *Ad) Issue() Issue { return a.issue }
+
+// Meta returns the ids at Meta: all four once the ad is past draft, those a
+// failed send made while it is one.
+func (a *Ad) Meta() MetaRefs { return a.progress.Refs }
+
+// Progress returns what the sends of a draft made at Meta so far, or, past
+// draft, everything the chain made.
+func (a *Ad) Progress() Progress { return a.progress }
+
+// EndedAt returns when the ad ended, or the zero time.
+func (a *Ad) EndedAt() time.Time { return a.endedAt }
 
 // CreatedAt returns when the draft was made.
 func (a *Ad) CreatedAt() time.Time { return a.createdAt }
 
 // UpdatedAt returns when the ad last changed.
 func (a *Ad) UpdatedAt() time.Time { return a.updatedAt }
+
+// Version returns the version the ad was read at; 0 before it is stored.
+func (a *Ad) Version() int { return a.version }
+
+// Totals returns the whole-life results the worker last read, with Meta's
+// own reach once it read any.
+func (a *Ad) Totals() Totals { return a.totals }
+
+// ResultsFetchedAt returns when the worker last read the results, or the
+// zero time before its first read.
+func (a *Ad) ResultsFetchedAt() time.Time { return a.fetchedAt }
 
 // BudgetChanges returns a copy of the times of the budget changes still
 // inside the last hour of the latest change, for persistence.

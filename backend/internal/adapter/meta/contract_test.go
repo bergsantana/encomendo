@@ -7,6 +7,8 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/meta"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/meta/metafake"
+	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
+	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
 	"github.com/bergsantana/encomendo/backend/test/contract/adsports"
 )
 
@@ -44,6 +46,42 @@ func TestClient_Contract(t *testing.T) {
 			Code:      func(*testing.T) string { return fake.IssueCode() },
 			Revoke:    func(*testing.T) { fake.RevokeAll() },
 			Break:     func(_ *testing.T, on bool) { fake.Break(on) },
+		}
+	})
+}
+
+// The adapter over the fake Meta passes the Publisher's, Reporter's and
+// Locator's contract.
+func TestClient_PublisherContract(t *testing.T) {
+	t.Parallel()
+	adsports.RunPublisher(t, func(t *testing.T) adsports.PublisherHarness {
+		c, fake := newClient(t)
+		must := func(t *testing.T, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return adsports.PublisherHarness{
+			Graph:   c,
+			Code:    func(*testing.T) string { return fake.IssueCode() },
+			Approve: func(t *testing.T, id string) { must(t, fake.ApproveAd(id)) },
+			Reject:  func(t *testing.T, id, reason string) { must(t, fake.RejectAd(id, reason)) },
+			Billing: func(_ *testing.T, account, _ string) { fake.SetAccountStatus(account, 3) },
+			AddDay: func(t *testing.T, id string, d ads.Results) {
+				must(t, fake.AddResults(id, metafake.DayResult{Day: d.Day.String(), SpendCents: d.Spend.Cents(), Reach: d.Reach,
+					Impressions: d.Impressions, Clicks: d.Clicks, Convos: d.Conversations, Leads: d.Leads}))
+			},
+			// The case changed the budget once; three more use up the hour.
+			UseBudgetChanges: func(t *testing.T, access appads.Secret, adSetID string) {
+				for i := range 3 {
+					b, err := ads.NewBudget(mustMoney(t, int64(5000+i)), mustMoney(t, 600))
+					must(t, err)
+					must(t, c.SetDailyBudget(t.Context(), access, adSetID, b))
+				}
+			},
+			Revoke: func(*testing.T) { fake.RevokeAll() },
+			Break:  func(_ *testing.T, on bool) { fake.Break(on) },
 		}
 	})
 }

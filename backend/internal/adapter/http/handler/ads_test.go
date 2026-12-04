@@ -27,6 +27,19 @@ type adsUseCases struct {
 	outcome appads.CallbackOutcome
 	got     appads.CallbackInput
 	calls   int
+
+	// The ad use cases' answers and what they were asked.
+	ad        appads.AdView
+	page      shared.Page[appads.AdSummary]
+	cities    []appads.City
+	minimum   appads.MinimumBudgetView
+	gotNew    appads.NewAdInput
+	gotAction appads.ActionInput
+	gotBudget appads.BudgetInput
+	gotQuery  appads.BudgetQuery
+	gotPeriod appads.Period
+	gotFilter appads.ListFilter
+	gotQ      string
 }
 
 func (u *adsUseCases) Connection(context.Context) (appads.ConnectionView, error) {

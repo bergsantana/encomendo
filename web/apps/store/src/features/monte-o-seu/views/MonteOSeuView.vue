@@ -4,9 +4,15 @@
  * opens the options sheet for an item that has client options, and puts
  * items in the cart (useItemPicker). It is the `/monte` screen; the home page
  * shows the same section through StoreHome when it is the only one on.
+ *
+ * `/monte?item={id}` is where a store's ad for one item leads (ADR 0043): once
+ * the catalog is there, that item's detail opens, once. An id the page does not
+ * list (unknown, archived or not on the page) is ignored quietly, and the query,
+ * the ad's `utm_*` among it, is left as it came.
  */
 import { CatalogBrowser, ItemDetail, OptionsSheet } from '@encomendo/storefront'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { usePageStore } from '../../../stores/page'
 import { useItemPicker } from '../useItemPicker'
@@ -15,6 +21,21 @@ const page = usePageStore()
 const { quantities, readyNow, sheetItem, picks, detailItem, add, change, choose, addWithOptions, closeSheet, openDetail, closeDetail, detailShipping } = useItemPicker()
 
 const catalog = computed(() => page.catalog)
+
+const route = useRoute()
+const asked = typeof route.query.item === 'string' ? route.query.item : null
+let opened = false
+
+watch(
+  catalog,
+  (loaded) => {
+    if (opened || asked === null || loaded === null) return
+    opened = true
+    const found = loaded.items.find((item) => item.id === asked)
+    if (found !== undefined) openDetail(found)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

@@ -3,8 +3,9 @@
  * DashboardLayout is the management shell: menu on the left, page on the
  * right. Menu order follows the product: Hoje · Pedidos · Compras (or Receber
  * itens, for a role that receives but does not buy) · Produção ·
- * Estoque · Catálogo · Clientes · Financeiro · Página da loja. Each feature adds its entry
- * when it ships; Produção and Estoque show only when the tenant turns them on.
+ * Estoque · Catálogo · Clientes · Financeiro · Página da loja · Anúncios. Each feature adds its entry
+ * when it ships; Produção and Estoque show only when the tenant turns them on, and Anúncios
+ * only while Meta is on in the server.
  * Equipe comes after them, for the roles that manage the team, then
  * Atividade for the roles that read the log (Dono and Admin), then
  * Configurações for the owner. The foot of
@@ -50,7 +51,7 @@ interface MenuItem {
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
   unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
-  feature?: 'stock' | 'production'
+  feature?: 'stock' | 'production' | 'ads'
   /** bar gives the entry a slot in the phone's bottom navigation bar, with this icon. */
   bar?: Component
 }
@@ -68,6 +69,8 @@ const items: MenuItem[] = [
   { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read' },
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
+  // Every role reads the ads; the screens hide the buttons from roles without ads:manage. Hidden while Meta is off on the server.
+  { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad'], permission: 'ads:read', feature: 'ads' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
   { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
   { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'] },
@@ -76,7 +79,7 @@ const items: MenuItem[] = [
 const session = useSessionStore()
 const { user, tenant, memberships } = storeToRefs(session)
 const features = useStoreFeaturesStore()
-const { stockEnabled, productionEnabled } = storeToRefs(features)
+const { stockEnabled, productionEnabled, adsEnabled } = storeToRefs(features)
 const menu = computed(() =>
   items.filter(
     (item) =>
@@ -84,7 +87,8 @@ const menu = computed(() =>
       (item.anyPermission === undefined || item.anyPermission.some((permission) => session.can(permission))) &&
       (item.unless === undefined || !session.can(item.unless)) &&
       (item.feature !== 'stock' || stockEnabled.value) &&
-      (item.feature !== 'production' || productionEnabled.value),
+      (item.feature !== 'production' || productionEnabled.value) &&
+      (item.feature !== 'ads' || adsEnabled.value),
   ),
 )
 const auth = useAuthStore()

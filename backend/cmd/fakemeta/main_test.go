@@ -12,17 +12,29 @@ func env(vars map[string]string) func(string) string {
 	return func(k string) string { return vars[k] }
 }
 
+// fields are the settings an Options holds, without its clock, which a
+// struct holding a func cannot compare.
+type fields struct {
+	AppID, AppSecret, LoginConfigID string
+	TokenLife                       int64
+	HasClock                        bool
+}
+
+func fieldsOf(o metafake.Options) fields {
+	return fields{AppID: o.AppID, AppSecret: o.AppSecret, LoginConfigID: o.LoginConfigID, TokenLife: o.TokenLife, HasClock: o.Now != nil}
+}
+
 func TestSettings_ReadsTheEnvironmentWithDefaults(t *testing.T) {
 	t.Parallel()
 	opts, addr, err := settings(env(nil))
-	if err != nil || addr != ":8085" || opts != (metafake.Options{}) {
+	if err != nil || addr != ":8085" || fieldsOf(opts) != (fields{}) {
 		t.Errorf("defaults = %+v, %q, %v", opts, addr, err)
 	}
 	opts, addr, err = settings(env(map[string]string{
 		"FAKEMETA_ADDR": ":9000", "FAKEMETA_APP_ID": "1", "FAKEMETA_APP_SECRET": "s", "FAKEMETA_LOGIN_CONFIG_ID": "2",
 		"FAKEMETA_TOKEN_LIFE": "3600",
 	}))
-	if err != nil || addr != ":9000" || opts != (metafake.Options{AppID: "1", AppSecret: "s", LoginConfigID: "2", TokenLife: 3600}) {
+	if err != nil || addr != ":9000" || fieldsOf(opts) != (fields{AppID: "1", AppSecret: "s", LoginConfigID: "2", TokenLife: 3600}) {
 		t.Errorf("settings = %+v, %q, %v", opts, addr, err)
 	}
 	for _, v := range []string{"abc", "-5", "1.5"} {

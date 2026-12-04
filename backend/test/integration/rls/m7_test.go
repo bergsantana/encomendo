@@ -83,7 +83,7 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 			}
 		}
 	}
-	want = append(want, "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
+	want = append(want, "ads.drafts_only DELETE", "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
 		"idempotency_keys.store_own_keys ALL", "outbox_events.store_own_events INSERT",
 		"shipment_events.system_delete_pending_only DELETE", "shipment_events.system_insert_only INSERT",
 		"shipment_events.system_update_only UPDATE")

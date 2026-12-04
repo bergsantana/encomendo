@@ -36,7 +36,8 @@ func (s Status) CanMoveTo(to Status) bool {
 		// Meta may disapprove an ad that is already running.
 		return to == StatusPaused || to == StatusEnded || to == StatusRejected
 	case StatusPaused:
-		return to == StatusActive || to == StatusEnded
+		// Meta may disapprove a paused ad too.
+		return to == StatusActive || to == StatusEnded || to == StatusRejected
 	}
 	return false
 }

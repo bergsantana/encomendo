@@ -123,3 +123,34 @@ describe.each([
     expect(dialog.find('button[aria-label^="Adicionar"]').exists()).toBe(false)
   })
 })
+
+describe('the link of a store ad, /monte?item={id}', () => {
+  it('opens the detail of that item once the catalog is there, and leaves the query as it came', async () => {
+    serveStore(server, { page: buildOnly(), catalog: described() })
+    const { wrapper, router } = await openStore(`/monte?item=${ids.item}&utm_source=meta&utm_campaign=banco`)
+
+    await waitFor(() => expect(wrapper.find('[role="dialog"]').exists()).toBe(true))
+    expect(wrapper.get('[role="dialog"] h2').text()).toBe('Espelho retrovisor')
+    expect(router.currentRoute.value.query).toEqual({ item: ids.item, utm_source: 'meta', utm_campaign: 'banco' })
+
+    await buttonIn(wrapper.get('[role="dialog"]'), 'Fechar').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('shows the catalog and no detail for an id the page does not list', async () => {
+    serveStore(server, { page: buildOnly(), catalog: described() })
+    const { wrapper, router } = await openStore('/monte?item=0190f3c4-5e1a-7b2c-8d3e-ffffffffffff&utm_source=meta')
+
+    await waitFor(() => expect(wrapper.text()).toContain('Espelho retrovisor'))
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(router.currentRoute.value.query).toEqual({ item: '0190f3c4-5e1a-7b2c-8d3e-ffffffffffff', utm_source: 'meta' })
+  })
+
+  it('opens nothing without the query', async () => {
+    serveStore(server, { page: buildOnly(), catalog: described() })
+    const plain = await openStore('/monte')
+    await waitFor(() => expect(plain.wrapper.text()).toContain('Espelho retrovisor'))
+    expect(plain.wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+})

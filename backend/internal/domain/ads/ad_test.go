@@ -21,7 +21,8 @@ func TestNew(t *testing.T) {
 		{"no tenant", func(s *Spec) { s.TenantID = shared.TenantID{} }, shared.ErrInvalid, "id"},
 		{"no id", func(s *Spec) { s.ID = shared.ID{} }, shared.ErrInvalid, "id"},
 		{"unknown kind", func(s *Spec) { s.Kind = "sales" }, ErrInvalidKind, ""},
-		{"item target without id", func(s *Spec) { s.Target = Target{Kind: TargetItem} }, ErrInvalidTarget, ""},
+		{"item target without id", func(s *Spec) { s.Target = Target{Kind: TargetItem} }, shared.ErrInvalid, "target"},
+		{"no author", func(s *Spec) { s.CreatedBy = shared.UserID{} }, shared.ErrInvalid, "id"},
 		{"empty name", func(s *Spec) { s.Name = "  " }, shared.ErrInvalid, "name"},
 		{"long text", func(s *Spec) { s.Text = strings.Repeat("a", 501) }, shared.ErrInvalid, "text"},
 		{"control character in text", func(s *Spec) { s.Text = "oi\x00" }, shared.ErrInvalid, "text"},
@@ -65,11 +66,11 @@ func TestAd_Moves(t *testing.T) {
 		to   Status
 		from []Status
 	}{
-		{"Submit", func(a *Ad) error { return a.Submit(testRefs, later) }, StatusInReview, []Status{StatusDraft}},
+		{"Submit", func(a *Ad) error { return a.Submit(testProgress, later) }, StatusInReview, []Status{StatusDraft}},
 		{"Approve", func(a *Ad) error { return a.Approve(later) }, StatusActive, []Status{StatusInReview}},
-		{"Reject", func(a *Ad) error { return a.Reject("Texto proibido.", later) }, StatusRejected, []Status{StatusInReview, StatusActive}},
+		{"Reject", func(a *Ad) error { return a.Reject("Texto proibido.", later) }, StatusRejected, []Status{StatusInReview, StatusActive, StatusPaused}},
 		{"Pause", func(a *Ad) error { return a.Pause(later) }, StatusPaused, []Status{StatusActive}},
-		{"Resume", func(a *Ad) error { return a.Resume(later) }, StatusActive, []Status{StatusPaused}},
+		{"Resume", func(a *Ad) error { return a.Resume(date(t, "2026-12-11"), later) }, StatusActive, []Status{StatusPaused}},
 		{"End", func(a *Ad) error { return a.End(later) }, StatusEnded, []Status{StatusInReview, StatusActive, StatusPaused}},
 	}
 	all := []Status{StatusDraft, StatusInReview, StatusActive, StatusPaused, StatusEnded, StatusRejected}
@@ -123,7 +124,7 @@ func TestAd_Submit_KeepsMetaRefs(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []MetaRefs{{}, {CampaignID: "c"}, {CampaignID: "c", AdSetID: "s", CreativeID: "cr"}} {
 		a := newAd(t)
-		if err := a.Submit(bad, testNow); !errors.Is(err, ErrInvalidMetaRefs) {
+		if err := a.Submit(Progress{Refs: bad}, testNow); !errors.Is(err, ErrInvalidMetaRefs) {
 			t.Errorf("Submit(%+v) error = %v, want ErrInvalidMetaRefs", bad, err)
 		}
 		if a.Status() != StatusDraft {
@@ -138,7 +139,7 @@ func TestAd_Submit_KeepsMetaRefs(t *testing.T) {
 
 func TestAd_Reject_NeedsAReason(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"", "   ", strings.Repeat("x", 1001)} {
+	for _, reason := range []string{"", "   ", "\x00\n"} {
 		a := adIn(t, StatusInReview)
 		if err := a.Reject(reason, testNow); !errors.Is(err, shared.ErrInvalid) {
 			t.Errorf("Reject(%d chars) error = %v, want ErrInvalid", len(reason), err)

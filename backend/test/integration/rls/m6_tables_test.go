@@ -188,14 +188,18 @@ func TestSystemOrStaffPolicies(t *testing.T) {
 // alone, and no other policy names that role. 0023 adds the outbox and 0029
 // the Asaas inbox and accounts, where its column grants keep it to which
 // stores have work (TestOutbox_PlatformColumns, TestPaymentTables_PlatformColumns).
+// 0035 adds the ads and the Meta connection, to list the stores with ads to
+// read (TestAds_PlatformListReadsStatusOnly).
 func TestPlatformPolicies(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
 	got := tableNames(t, db, `SELECT tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || qual
 		FROM pg_policies WHERE schemaname = 'public' AND 'encomendo_platform' = ANY(roles)`)
 	want := []string{
+		"ads platform_list SELECT encomendo_platform true",
 		"charge_events platform_list SELECT encomendo_platform true",
 		"daily_checks platform_list SELECT encomendo_platform true",
+		"meta_connections platform_list SELECT encomendo_platform true",
 		"outbox_events platform_list SELECT encomendo_platform true",
 		"payment_accounts platform_list SELECT encomendo_platform true",
 		"shipment_events platform_list SELECT encomendo_platform true",

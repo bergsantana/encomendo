@@ -50,8 +50,9 @@ function serve(connection: MetaConnection | Response, offered: MetaAssets | Resp
     http.get('*/api/v1/admin/production/stages', () => HttpResponse.json({ stages: [], version: 0 })),
     http.get('*/api/v1/admin/shipping/settings', () => HttpResponse.json({ origin: null, declareValue: true, postingFee: { basisPoints: 0, fixed: { cents: 0, currency: 'BRL' } }, rules: [], version: 1, melhorEnvioEnabled: false, connection: { state: 'none' } })),
     http.get('*/api/v1/admin/shipping/posting-fee', () => HttpResponse.json({ postingFee: { basisPoints: 0, fixed: { cents: 0, currency: 'BRL' } }, version: 1 })),
-    http.get('*/api/v1/admin/ads/meta/connection', () => (connection instanceof Response ? connection : HttpResponse.json(connection))),
-    http.get('*/api/v1/admin/ads/meta/assets', () => (offered instanceof Response ? offered : HttpResponse.json(offered))),
+    // A refusal is cloned: the menu and the section both read the connection, and a Response body is read once.
+    http.get('*/api/v1/admin/ads/meta/connection', () => (connection instanceof Response ? connection.clone() : HttpResponse.json(connection))),
+    http.get('*/api/v1/admin/ads/meta/assets', () => (offered instanceof Response ? offered.clone() : HttpResponse.json(offered))),
   )
 }
 
@@ -60,7 +61,8 @@ async function openAds(connection: MetaConnection | Response, options: { role?: 
   signedInAs(role, { owner, admin, staff }[role])
   serve(connection, options.assets)
   const app = await openApp(options.path ?? '/configuracoes')
-  await waitFor(() => expect(app.wrapper.text()).toContain('Anúncios'))
+  // The menu has an "Anúncios" entry too, so wait for the section itself.
+  await waitFor(() => expect(app.wrapper.find('section[aria-label="Anúncios"]').exists()).toBe(true))
   await flushPromises()
   return app
 }

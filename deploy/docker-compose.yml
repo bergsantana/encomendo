@@ -211,7 +211,9 @@ services:
       # token refresh, with MELHOR_ENVIO_ENABLED on.
       # The orders' documents for labels and payments (ADR 0042).
       PERSONAL_DATA_KEYS: dev:ZGV2LW9ubHktcGVyc29uYWwtZGF0YS1rZXktMzJieXQ=
-      <<: [*asaas-local, *melhorenvio-local]
+      # The Meta side (ADR 0043, phase 2): the hourly read of the stores' ads,
+      # with META_ENABLED on.
+      <<: [*asaas-local, *melhorenvio-local, *meta-local]
     depends_on:
       migrate:
         condition: service_completed_successfully

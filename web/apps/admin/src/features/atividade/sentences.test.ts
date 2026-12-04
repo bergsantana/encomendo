@@ -32,6 +32,7 @@ describe('the sentence of an entry', () => {
     ['invitation', 'bruno@example.com', 'o convite para bruno@example.com'],
     ['membership', 'Bruno', 'a participação de Bruno na equipe'],
     ['purchase_line', 'Guidão', 'a linha de compra Guidão'],
+    ['ad', 'Banco Scrambler', 'o anúncio Banco Scrambler'],
   ] as const)('names %s with its fixed article', (kind, label, phrase) => {
     expect(entrySentence(entry({ subject: { kind, label } }))).toBe(`Ana alterou ${phrase}`)
   })
@@ -102,6 +103,7 @@ describe('the sentence of an entry', () => {
       'Estoque',
       'Produção',
       'Página da loja',
+      'Anúncios',
       'Equipe',
       'Configurações',
     ])

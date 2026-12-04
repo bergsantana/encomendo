@@ -37,7 +37,7 @@ func TestCatalogue_NamesAreUniqueAndKnown(t *testing.T) {
 		kits suppliers supplier_items customers customer_addresses orders order_lines order_items payments
 		supplier_orders purchase_lines purchase_line_costs stock_items stock_movements production_jobs
 		production_stages storefronts payment_accounts charges shipping_settings shipping_connections shipping_rules
-		shipments meta_connections`) {
+		shipments meta_connections ads`) {
 		if !seen[name] {
 			t.Errorf("%s has an audit trigger but no catalogue entry", name)
 		}

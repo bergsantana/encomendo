@@ -1,0 +1,40 @@
+{
+  "name": "Kit Natal",
+  "locale": "pt_BR",
+  "questions": [
+    {
+      "type": "FULL_NAME"
+    },
+    {
+      "type": "PHONE"
+    },
+    {
+      "type": "EMAIL"
+    }
+  ],
+  "privacy_policy": {
+    "url": "https://moto.encomendo.com.br/privacidade",
+    "link_text": "Política de privacidade"
+  },
+  "thank_you_page": {
+    "title": "Obrigado!",
+    "body": "A loja vai falar com você pelo WhatsApp.",
+    "button_type": "VIEW_WEBSITE",
+    "button_text": "Ver a loja",
+    "website_url": "https://moto.encomendo.com.br/"
+  },
+  "custom_disclaimer": {
+    "title": "Novidades da loja",
+    "body": {
+      "text": "Marque se quiser receber novidades da loja pelo WhatsApp. Você pode parar quando quiser."
+    },
+    "checkboxes": [
+      {
+        "key": "novidades_whatsapp",
+        "text": "Quero receber novidades da loja pelo WhatsApp",
+        "is_required": false,
+        "is_checked_by_default": false
+      }
+    ]
+  }
+}
