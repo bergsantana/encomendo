@@ -118,6 +118,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 	t.Run("roles change optimistically and members leave", func(t *testing.T) { membersChange(t, newHarness(t)) })
 	t.Run("the store order email switch is stored with its version", func(t *testing.T) { noticesSwitch(t, newHarness(t)) })
 	t.Run("the audience is the switched-on members of the store", func(t *testing.T) { noticesAudience(t, newHarness(t)) })
+	t.Run("the new Interessado switch is stored apart", func(t *testing.T) { noticesNewLeads(t, newHarness(t)) })
 	t.Run("a user's stores are visible in their own scope", func(t *testing.T) { membershipsOfUser(t, newHarness(t)) })
 	t.Run("a user's stores sort the way Portuguese does", func(t *testing.T) { membershipsOfUserPtBR(t, newHarness(t)) })
 	t.Run("invitations read back and keep one open per email", func(t *testing.T) { invitationsReadBack(t, newHarness(t)) })
@@ -621,6 +622,41 @@ func noticesSwitch(t *testing.T, h Harness) {
 		}
 		if err := h.Notices.UpdateStoreOrderNotices(ctx, gone); !errors.Is(err, shared.ErrVersionConflict) {
 			t.Errorf("a membership that is gone: %v, want ErrVersionConflict", err)
+		}
+		return nil
+	})
+}
+
+// noticesNewLeads checks the new Interessado switch (ADR 0043): on for a new
+// owner, written with the store order switch in one update, and listed by
+// NotifiedOfNewLeads apart from NotifiedOfStoreOrders.
+func noticesNewLeads(t *testing.T, h Harness) {
+	tn, owner := h.store(t, "Alta")
+	user := h.member(t, tn.ID(), shared.RoleStaff, h.Now.Add(time.Hour))
+	h.in(t, storeScope(tn.ID()), func(ctx context.Context) error {
+		m, err := h.Members.MembershipOf(ctx, tn.ID(), user)
+		if err != nil {
+			return err
+		}
+		if err := m.SetNewLeadNotices(user, true); err != nil {
+			return err
+		}
+		return h.Notices.UpdateStoreOrderNotices(ctx, m)
+	})
+	h.in(t, systemScope(tn.ID()), func(ctx context.Context) error {
+		leads, err := h.Notices.NotifiedOfNewLeads(ctx, tn.ID())
+		if err != nil {
+			return err
+		}
+		orders, err := h.Notices.NotifiedOfStoreOrders(ctx, tn.ID())
+		if err != nil {
+			return err
+		}
+		if len(leads) != 2 || leads[0].UserID() != owner || leads[1].UserID() != user || !leads[1].NotifiesNewLeads() {
+			t.Errorf("new lead audience = %d members, want the owner then the member", len(leads))
+		}
+		if len(orders) != 1 || orders[0].UserID() != owner {
+			t.Errorf("store order audience = %d members, want the owner only", len(orders))
 		}
 		return nil
 	})

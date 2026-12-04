@@ -9,6 +9,7 @@ import {
   type DocumentInput,
   getCustomer,
   getItem,
+  getLead,
   getKit,
   getOrder,
   getSettings,
@@ -16,6 +17,7 @@ import {
   type ItemSummary,
   type Kit,
   type KitSummary,
+  type Lead,
   listCustomers,
   listItems,
   listKits,
@@ -43,7 +45,7 @@ import { customerChecks, emptyDraft } from '../clientes/customerForm'
 import { searchTerm } from '../clientes/store'
 import { useWordsStore } from '../../words'
 import { centsToText, parseCents } from '../../format'
-import { whatsappDigits } from '../../phone'
+import { formatWhatsapp, whatsappDigits } from '../../phone'
 import { openWhatsapp } from '../../openLink'
 import {
   type CatalogOption,
@@ -123,6 +125,15 @@ export const useOrderFormStore = defineStore('orderForm', () => {
   const newCustomer = shallowRef<{ name: string; phone: string; document: DocumentInput } | null>(null)
   /** orderDocument is the CPF or CNPJ typed for a customer who has none yet; the order saves it on the customer too (ADR 0042). */
   const orderDocument = ref<DocumentDraft>(emptyDocument())
+  /**
+   * lead is the Interessado "Criar pedido" came from (ADR 0043): the order is made for it and the save sends its `leadId`, so the server moves it to
+   * "Virou pedido" in the same transaction. It stays for the life of the form, even if another customer is chosen.
+   */
+  const lead = shallowRef<Lead | null>(null)
+  /** leadReadError is why the Interessado of the address could not be used: not found, or its data were erased. The order is then made without it. */
+  const leadReadError = ref<string | null>(null)
+  /** prefill is the "Novo cliente" the Interessado's name and WhatsApp start, for the picker to open with; null when there is none or a customer was found for it. */
+  const prefill = shallowRef<{ name: string; phone: string } | null>(null)
   const draft = reactive<OrderDraft>(emptyOrderDraft())
   const kits = shallowRef<Record<string, Kit>>({})
   const items = shallowRef<Record<string, Item>>({})
@@ -261,6 +272,9 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     const own = Object.entries(form.fieldErrors.value).filter(([field]) => !field.startsWith('terms.'))
     return { ...fromApi, ...Object.fromEntries(own) }
   })
+
+  /** leadError is why the Interessado cannot be used: what reading it found, or the server's answer on `leadId` when saving. */
+  const leadError = computed(() => fieldErrors.value.leadId ?? leadReadError.value)
 
   /** documentFieldError is what the check or the API said about the CPF or CNPJ: `document.value` for a customer found, `newCustomer.document.value` for a new one. */
   const documentFieldError = computed(() => fieldErrors.value.document ?? fieldErrors.value['document.value'] ?? fieldErrors.value['newCustomer.document.value'] ?? null)
@@ -577,6 +591,9 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     customer.value = null
     newCustomer.value = null
     orderDocument.value = emptyDocument()
+    lead.value = null
+    leadReadError.value = null
+    prefill.value = null
     Object.assign(draft, emptyOrderDraft())
     quote.value = null
     quoting.value = false
@@ -618,10 +635,34 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     quoting.value = false
   }
 
-  /** startNew opens an empty "Novo pedido". */
-  async function startNew(): Promise<void> {
+  /**
+   * readLead reads the Interessado "Criar pedido" opened this form for. A
+   * customer of the store with the same WhatsApp is chosen at once ("Já é
+   * cliente"); otherwise "Novo cliente" starts with the name and the WhatsApp,
+   * and the CPF or CNPJ is asked there as for any new customer (ADR 0042). One
+   * that cannot be found or whose data were erased is told, and the order goes
+   * ahead without it.
+   */
+  async function readLead(leadId: string): Promise<void> {
+    try {
+      const found = await getLead(api, leadId)
+      if (found.anonymized) {
+        leadReadError.value = 'Os dados deste interessado foram apagados.'
+        return
+      }
+      lead.value = found
+      if (found.customer !== undefined) await chooseCustomer(found.customer.id)
+      else if (found.name !== undefined && found.phone !== undefined) prefill.value = { name: found.name, phone: formatWhatsapp(found.phone) }
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      leadReadError.value = failure.status === 404 ? 'Este interessado não foi encontrado.' : errorMessage(failure)
+    }
+  }
+
+  /** startNew opens an empty "Novo pedido", or one for an Interessado when `leadId` is given. */
+  async function startNew(leadId?: string): Promise<void> {
     reset()
-    await readSettings()
+    await Promise.all([readSettings(), leadId === undefined ? undefined : readLead(leadId)])
     initial = snapshot()
   }
 
@@ -730,7 +771,7 @@ export const useOrderFormStore = defineStore('orderForm', () => {
       return
     }
     const who = customer.value === null ? { newCustomer: newCustomer.value ?? undefined } : { customerId: customer.value.id, ...(needsDocument.value ? { document: documentInput(orderDocument.value) } : {}) }
-    const body = { ...who, lines, terms, sendToCustomer }
+    const body = { ...who, lines, terms, sendToCustomer, ...(lead.value === null ? {} : { leadId: lead.value.id }) }
     created.value = await createOrder(api, body, keyFor(body))
     saveKey = null
   }
@@ -822,6 +863,9 @@ export const useOrderFormStore = defineStore('orderForm', () => {
     canManage,
     newCustomer,
     orderDocument,
+    lead,
+    leadError,
+    prefill,
     needsDocument,
     chosenDocument,
     documentFieldError,

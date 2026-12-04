@@ -82,6 +82,13 @@ func TestClient_PublisherContract(t *testing.T) {
 			},
 			Revoke: func(*testing.T) { fake.RevokeAll() },
 			Break:  func(_ *testing.T, on bool) { fake.Break(on) },
+			SendLead: func(t *testing.T, page string) string {
+				yes := true
+				id, err := fake.SubmitLead(metafake.LeadInput{PageID: page, FormID: "611", Name: "Maria Souza",
+					Phone: "+55 92 99123-4567", OptIn: &yes})
+				must(t, err)
+				return id
+			},
 		}
 	})
 }

@@ -3,7 +3,8 @@
  * AdsSection is "Anúncios" in Configurações (`ads:read`, ADR 0043): the Meta
  * connection and, for the Dono (`ads:connect`), the way to connect, choose
  * the Page, the ad account and the dataset, and disconnect. Everyone else
- * reads the state without buttons. Back from Meta the callback comes to this
+ * reads the state without buttons. Under it, "Privacidade" holds the store's own
+ * privacy link for the lead forms (every role reads, the Dono saves). Back from Meta the callback comes to this
  * page with `?meta=<outcome>#anuncios`: the section shows that one message
  * and drops the query. With the server's `META_ENABLED` off the API answers
  * 404 and nothing is drawn. It composes the store's state; the API checks the
@@ -18,6 +19,7 @@ import { useSessionStore } from '../../../stores/session'
 import { callbackMessage } from './callbackMessage'
 import MetaAssetsForm from './MetaAssetsForm.vue'
 import MetaConnectionCard from './MetaConnectionCard.vue'
+import PrivacySettings from './PrivacySettings.vue'
 import { useAdsSettingsStore } from './store'
 
 const store = useAdsSettingsStore()
@@ -110,6 +112,7 @@ onMounted(async () => {
         @replace="store.replace()"
         @disconnect="store.disconnect()"
       />
+      <PrivacySettings />
     </template>
   </PageSection>
 </template>

@@ -176,6 +176,11 @@ var (
 // Envio one, a browser navigation a person makes once.
 var MetaCallbackByIP = Rule{Name: "meta-callback", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
 
+// MetaWebhookByIP is Meta's webhook (ADR 0043, phase 3), counted before the
+// body is read and high for the reason WebhookByIP is: Meta's deliveries
+// come from a few addresses and batch up to 1000 changes.
+var MetaWebhookByIP = Rule{Name: "meta-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
+
 // ReadMethod reports whether method counts against a read ceiling: GET and
 // HEAD do, every other method is a write (ADR 0034).
 func ReadMethod(method string) bool {
@@ -198,7 +203,7 @@ func Rules() []Rule {
 		StorePaymentByIP, StorePaymentReadByIP, StoreChargeCheck,
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 		WebhookByIP, WebhookByRef,
-		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP, MetaCallbackByIP,
+		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP, MetaCallbackByIP, MetaWebhookByIP,
 	}
 }
 

@@ -36,12 +36,19 @@ type storeRoute struct {
 	handle    http.HandlerFunc
 }
 
-// storeRoutes are the /api/v1/store operations of the contract. The photo
-// and head routes read no bearer: a photo is public, and a bad token must
-// never turn the head fragment into an error. payments is nil unless
-// ASAAS_ENABLED is on, and its routes are then not registered (ADR 0039
-// section 12).
-func storeRoutes(s *handler.Store, payments *handler.StorePayments) []storeRoute {
+// storeExtras are the store page handlers that are switched on and off:
+// payments with ASAAS_ENABLED (ADR 0039 section 12), the privacy notice with
+// META_ENABLED (ADR 0043). A nil one's routes are not registered.
+type storeExtras struct {
+	payments *handler.StorePayments
+	privacy  *handler.StorePrivacy
+}
+
+// storeRoutes are the /api/v1/store operations of the contract. The photo,
+// head and privacy routes read no bearer: a photo is public, a bad token
+// must never turn the head fragment into an error, and the privacy notice is
+// the same for everyone.
+func storeRoutes(s *handler.Store, x storeExtras) []storeRoute {
 	const base = "/api/v1/store"
 	routes := []storeRoute{
 		{pattern: "GET " + base + "/page", rule: ratelimit.StorePageByIP, bearer: true, handle: s.Page},
@@ -57,10 +64,15 @@ func storeRoutes(s *handler.Store, payments *handler.StorePayments) []storeRoute
 		},
 		{pattern: "GET " + base + "/photos/{photoId}", rule: ratelimit.StorePhotoByIP, handle: s.Photo},
 	}
-	if payments == nil {
+	if x.privacy != nil {
+		// Unpublished stores answer it too: a Meta form may link to it while
+		// the page is off the air (getStorePrivacy); a suspended one is 404.
+		routes = append(routes, storeRoute{pattern: "GET " + base + "/privacy", rule: ratelimit.StorePageByIP, handle: x.privacy.Get})
+	}
+	if x.payments == nil {
 		return routes
 	}
-	return append(routes, storePaymentRoutes(payments)...)
+	return append(routes, storePaymentRoutes(x.payments)...)
 }
 
 // storePaymentRoutes are the online payment operations of the store page,
@@ -85,8 +97,8 @@ func storePaymentRoutes(p *handler.StorePayments) []storeRoute {
 // spend a visitor's budget; the per-IP limit before anything is read; then
 // the Host's store, which sets the store page scope and must run before the
 // client bearer is read, which leaves that scope as it is (ADR 0033).
-func mountStore(routes *routeTable, s *handler.Store, payments *handler.StorePayments, opts RouterOptions) {
-	for _, rt := range storeRoutes(s, payments) {
+func mountStore(routes *routeTable, s *handler.Store, x storeExtras, opts RouterOptions) {
+	for _, rt := range storeRoutes(s, x) {
 		var mws []middleware.Middleware
 		if rt.origin {
 			mws = append(mws, opts.ClientGuard)

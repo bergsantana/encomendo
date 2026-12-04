@@ -1,4 +1,4 @@
-import { ApiError, getShippingSettings, getToday, inventoryToday, listPaymentAttention, type PaymentAttentionList, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
+import { ApiError, getLeadsToday, getShippingSettings, getToday, inventoryToday, listPaymentAttention, type PaymentAttentionList, type ProductionToday, productionToday, type PurchasingToday, purchasingToday, type StockItem, type Today } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef, watch } from 'vue'
 
@@ -19,7 +19,8 @@ import { useStoreFeaturesStore } from '../../stores/storeFeatures'
  * "Precisa de você". Both are the server's answer, read only for a store that
  * uses them. The roles that write orders (`order:write`) also read the online
  * payments that need the store ("A devolver", "Contestada"); a server with
- * Asaas off answers 404 and the list is then empty.
+ * Asaas off answers 404 and the list is then empty. The same roles read the
+ * count of new Interessados (ADR 0043), one entry of "Precisa de você".
  */
 export const useHojeStore = defineStore('hoje', () => {
   const session = useSessionStore()
@@ -33,6 +34,8 @@ export const useHojeStore = defineStore('hoje', () => {
   const lowStock = shallowRef<StockItem[]>([])
   /** payments are the online payments "A devolver" and "Contestada", for the roles that write orders; empty when the server has Asaas off. */
   const payments = shallowRef<PaymentAttentionList['items']>([])
+  /** newLeads is the count of Interessados in "Novo" for the roles that write orders; 0 for the others, while Meta is off on the server and when it could not be read. */
+  const newLeads = ref(0)
   /** reconnect is true when the Dono's Melhor Envio link needs to be renewed ("Reconecte o Melhor Envio para calcular fretes."); false for every other role and while the server has Melhor Envio off. */
   const reconnect = ref(false)
   const loading = ref(false)
@@ -87,6 +90,17 @@ export const useHojeStore = defineStore('hoje', () => {
     }
   }
 
+  /** readNewLeads reads the count of "Novo" Interessados; Hoje works without it, so a failed read leaves the entry out. The server answers 0 while Meta is off. */
+  async function readNewLeads(): Promise<number> {
+    if (!session.can('order:write')) return 0
+    try {
+      return (await getLeadsToday(api)).newCount
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      return 0
+    }
+  }
+
   /** readReconnect asks the Dono's Configurações › Envio whether the Melhor Envio link needs renewing; Hoje works without it, so a failed read leaves the entry out. */
   async function readReconnect(): Promise<boolean> {
     if (!session.can('shipping:connect')) return false
@@ -119,12 +133,13 @@ export const useHojeStore = defineStore('hoje', () => {
     loading.value = true
     loadError.value = null
     try {
-      const [answer, purchases, attention, renew] = await Promise.all([getToday(api), readPurchasing(), readPayments(), readReconnect()])
+      const [answer, purchases, attention, renew, leads] = await Promise.all([getToday(api), readPurchasing(), readPayments(), readReconnect(), readNewLeads()])
       if (mine === read) {
         today.value = answer
         purchasing.value = purchases
         payments.value = attention
         reconnect.value = renew
+        newLeads.value = leads
       }
       // After the day itself, so the store's settings have had their chance to arrive first.
       await refreshExtras()
@@ -142,5 +157,5 @@ export const useHojeStore = defineStore('hoje', () => {
     () => void refreshExtras(),
   )
 
-  return { today, purchasing, production, lowStock, payments, reconnect, loading, loadError, open }
+  return { today, purchasing, production, lowStock, payments, newLeads, reconnect, loading, loadError, open }
 })

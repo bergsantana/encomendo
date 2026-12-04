@@ -80,14 +80,35 @@ The contract is written: `docs/api/openapi.yaml`, tag `ads` (`listAds`, `createA
 
 ## Phase 3: Interessados
 
-13. **S, the privacy page (user, 2026-12-04):** `{slug}.encomendo.com.br/privacidade` on the store page, with Encomendo's standard text (reviewed by the user) and the store's own link as an option in Configurações › Anúncios; the lead form's `privacy_policy` points to it. Required before any Formulário ad goes to the real Meta.
-13b. **O, migration and webhook:**
-    - `leads`; the leadgen event goes through `meta_webhook_event()` (store from `page_id`);
-    - the worker fetches the lead at once and makes the Interessado (idempotent by `leadgen_id`).
+The contract is written: `docs/api/openapi.yaml`, tag `leads` (`verifyMetaWebhook`, `receiveMetaWebhook`, `listLeads`, `createLead`, `getLeadsToday`, `getLead`, `updateLead`, `moveLead`, `addLeadNote`, `anonymizeLead`), plus `getAdsSettings` / `saveAdsSettings` (tag `ads`), `getStorePrivacy` (tag `store`), `leadId` on `CreateOrderRequest`, `notifyNewLeads` / `newLeads` on the membership, and the problem code `lead_anonymized`. Each new operation is marked `x-unserved` with the step below that serves it; the step removes the mark. The screens and texts are in `docs/product/design-document.md`, "Interessados (phase 3)" and "Página de privacidade (phase 3)"; the decisions in ADR 0043, "Phase 3, decided while writing the contract". The privacy text is `docs/product/privacy-notice.md`, approved: render it word for word.
+
+13. **The privacy notice and the store's own link** (user, 2026-12-04). Required before any Formulário ad goes to the real Meta.
+    - **O, migration 0036 (`/new-migration`):**
+      - table `ads_settings` (one row per store: `privacy_url` `https://` up to 200, `version` from 0), RLS `system_or_staff` plus `not_store`, the five cases and the store-page case;
+      - the store function `store_privacy()` (definer, `encomendo_store_fn`): the store's name, WhatsApp, the footer's e-mail and the "Endereço de envio" document **only when `origin_document_kind = 'cnpj'`**; never a CPF, the connection or anything internal. Tests: a CPF store answers no document; another store's data never comes back.
+    - **S, app:** `getStorePrivacy` (`retentionMonths` and `updatedOn` are constants in `app/leads`, next to the anonymising job's 12 months, so the text and the job never disagree); `getAdsSettings` (`ads:read`) / `saveAdsSettings` (`ads:connect`); `createAd` and `submitAd` give the lead form `privacy_policy.url` = the store's link or `https://{slug}.encomendo.com.br/privacidade`, and refuse `lead_form` on `leadForm` when the store has neither its own link nor a WhatsApp number. The fake Meta keeps the form's privacy URL so the e2e checks it.
+    - **S, store app:** the `/privacidade` route: the approved text with the placeholders, the store's top from `getStorePage`, no cookie, no cart; works unpublished. Unit test that the rendered text equals the approved file with the placeholders filled (a text change fails the test).
+    - **S, web admin:** Configurações › Anúncios, group "Privacidade"; Novo anúncio's "Formulário" line and refusal. Desktop and phone.
+13b. **O, migration 0037, the webhook and the worker:**
+    - **Migration (`/new-migration`):**
+      - `meta_events` and the role `encomendo_meta_fn` with `meta_webhook_event()`, as drafted in `meta-ads-schema.sql`: it finds the store from `page_id` in `meta_connections` (unique), stores `(tenant, kind 'leadgen', leadgen_id)` once, ids only, and reads no token;
+      - `leads` replaces the draft's one-row-per-leadgen shape (user, 2026-12-04: one per phone): `phone` unique per store **among rows not anonymised** (partial unique index), `name`, `email`, `status`, `source_kind` (`meta_form` / `staff`), `source_ad_id`, `order_id`, `last_activity_at`, `anonymized_at`, `created_by`, `version`; personal columns nullable only with `anonymized_at` set (CHECK);
+      - `lead_entries` (append-only, one row per form, creation, status change, note, correction, erasure): `kind`, `at`, `actor_id`, `leadgen_id` (unique per store, so a retried event makes one entry), `meta_form_id`, `meta_ad_id`, `ad_id`, `answers` jsonb (≤ 20), `opt_in`, `from_status` / `to_status`, `order_id`, `text`; UPDATE only of `answers`, `opt_in` and `text` to null (the erasure);
+      - `memberships.notifies_new_leads`, set from `notifies_store_orders` for existing rows;
+      - RLS `system_or_staff` plus `not_store` on `leads` and `lead_entries`, five cases each plus the store-page case. **Audit:** `audit_row()` on `leads` with `name`, `phone`, `email` dropped, and none on `lead_entries`, so the audit log never keeps what the erasure removes (the field catalogue gains the status).
+    - **O, HTTP:** `verifyMetaWebhook` (`META_WEBHOOK_VERIFY_TOKEN` in config, refused empty outside development) and `receiveMetaWebhook` (`X-Hub-Signature-256` over the raw body, 1 MB, rate rule `meta-webhook`, 3000 a minute per address); answer before any Meta call.
+    - **O, the worker:** for each pending `leadgen` event, in the store's system scope: `GET /{leadgen_id}` with the store's token; normalise the phone (`leads.NormalizePhone`); then, in one transaction, find the Interessado by phone or make one, add the `form` entry (idempotent by `leadgen_id`), set name and e-mail from the form (the e-mail only when given), move a `lost` back to `new`, and enqueue the staff e-mail (outbox) when it is new or came back to Novo. A connection `needs_reconnect` keeps the event pending (Meta keeps a lead 90 days); a lead Meta no longer has, or a phone that is not Brazilian, marks the event failed with a log line holding ids only. The `ad_id` is matched to `ads.meta_ad_id`; an ad made outside Encomendo leaves `source_ad_id` empty.
+    - **Domain changes:** `leads.Lead` becomes one per phone with entries; `lost → new` by a form (the system only), `lost → converted` by an order made with "Criar pedido", staff moves as in `moveLead`; `Anonymize(now)`; the phase 0 error texts become the contract's ("Confira o e-mail.").
+    - **Fake Meta:** leadgen forms and leads, and a signed `leadgen` webhook fired from `/dev`.
 14. **S, app/leads + HTTP + web admin:**
-    - the "Interessados" list (status filter, search, origin ad);
-    - "Chamar no WhatsApp" (`wa.me`), the status moves, and "Criar pedido" (Novo pedido prefilled; the order marks "Virou pedido").
-    - Hoje: "Novos interessados: {n}".
+    - **Use cases:** list (status, search by name or WhatsApp digits, `adId`; anonymised left out; latest activity first), get (with the customer matched by phone and the newest 100 entries), create (`order:write`, `409 phone_taken` with the reference), correct, move, note, anonymise (`order:manage`); `order:read` to read. `404` when `META_ENABLED` is off.
+    - **"Criar pedido":** `apporder` takes `leadId` and calls a small port the leads app implements, in the order's transaction: the Interessado moves to `converted` with the order (an already converted one is left alone); `400` on `leadId` for none or an erased one.
+    - **The daily anonymising job** in `cmd/worker`: Interessados not `converted` whose `last_activity_at` is 12 months old; erases the personal columns, the entries' answers, opt-in and notes; adds the `anonymized` entry; Atividade records how many, with no data.
+    - **Staff e-mail** `appleads.StaffNotices.LeadArrived` through the outbox relay, to members with `notifies_new_leads`; never the person's data.
+    - **Hoje:** `getLeadsToday` (`order:write`), one entry "{n} novos interessados esperando contato.", after the orders and before "Estoque baixo".
+    - **Minha conta:** the second switch.
+    - **Web admin:** the "Interessados" menu, list, "Novo interessado", the Interessado's page with its actions, Novo pedido opened from it, "Ver interessados" on a Formulário ad; desktop and phone (390 × 844), and the Android shell.
+    - **e2e:** a signed fake leadgen makes an Interessado, a second form from the same phone joins it, "Criar pedido" marks it, another store never sees it; the privacy page serves the store's data and no CPF.
 
 ## Phase 4: measuring orders (Conversions API)
 
@@ -127,7 +148,7 @@ The contract is written: `docs/api/openapi.yaml`, tag `ads` (`listAds`, `createA
 
 ## Open points for the user
 
-- **The lead form's privacy link (phase 2).** Meta asks every lead form for a privacy policy link, and a store rarely has one. Proposed: a short privacy notice on the store page (`{slug}.encomendo.com.br/privacidade`) written by Encomendo for the form. Until it is answered, `lead_form` ads can be built against the fake, not sent to the real Meta.
+- ~~**The lead form's privacy link (phase 2).**~~ Answered 2026-12-04: Encomendo serves `{slug}.encomendo.com.br/privacidade` with the approved text, and the store may use its own link (phase 3, step 13).
 
 - Confirm the names: "Anúncios", "Interessados", "Campanhas de WhatsApp", and the three kinds "Visitar a página", "Conversar no WhatsApp", "Formulário".
 - One PR per phase, and whether Claude may merge them.

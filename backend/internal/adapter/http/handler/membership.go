@@ -14,6 +14,9 @@ import (
 type MembershipDeps struct {
 	UseCases apptenancy.MyMembership
 	Log      *slog.Logger
+	// Leads is META_ENABLED: on, the answers carry notifyNewLeads and a
+	// request's newLeads is saved; off, newLeads is ignored (ADR 0043).
+	Leads bool
 }
 
 // Membership serves /api/v1/admin/membership: the caller's own membership
@@ -22,8 +25,9 @@ type MembershipDeps struct {
 // before it gets here. Every answer is Cache-Control: no-store, since it is
 // one person's account.
 type Membership struct {
-	uc  apptenancy.MyMembership
-	log *slog.Logger
+	uc    apptenancy.MyMembership
+	log   *slog.Logger
+	leads bool
 }
 
 // NewMembership returns the Minha conta handlers, or an error when a
@@ -32,7 +36,7 @@ func NewMembership(d MembershipDeps) (*Membership, error) {
 	if d.UseCases == nil || d.Log == nil {
 		return nil, errors.New("handler: the membership handlers need use cases and a logger")
 	}
-	return &Membership{uc: d.UseCases, log: d.Log}, nil
+	return &Membership{uc: d.UseCases, log: d.Log, leads: d.Leads}, nil
 }
 
 // Get is GET /api/v1/admin/membership.
@@ -40,7 +44,7 @@ func (m *Membership) Get(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	v, err := m.uc.Mine(r.Context())
 	err = gone(err)
-	reply(w, r, m.log, http.StatusOK, err, func() any { return dto.NewMyMembership(v) })
+	reply(w, r, m.log, http.StatusOK, err, func() any { return dto.NewMyMembership(v, m.leads) })
 }
 
 // SetNotifications is PUT /api/v1/admin/membership/notifications. A stale
@@ -51,9 +55,12 @@ func (m *Membership) SetNotifications(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !m.leads {
+		in.NewLeads = nil
+	}
 	v, err := m.uc.SetNotifications(r.Context(), in)
 	err = gone(err)
-	reply(w, r, m.log, http.StatusOK, err, func() any { return dto.NewMyMembership(v) })
+	reply(w, r, m.log, http.StatusOK, err, func() any { return dto.NewMyMembership(v, m.leads) })
 }
 
 // gone turns "no membership" into 403: a member removed while their token

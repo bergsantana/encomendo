@@ -16,11 +16,16 @@
 //	FAKEMETA_LOGIN_CONFIG_ID  the login configuration; default: any
 //	FAKEMETA_TOKEN_LIFE       expires_in of the tokens, in seconds; default 0,
 //	                          tokens that do not expire
+//	FAKEMETA_WEBHOOK_URL      where a test form's signed leadgen webhook is
+//	                          posted, the API's /api/v1/webhooks/meta;
+//	                          default: none, the lead is only kept
 //
 // The dialog is at /{version}/dialog/oauth, the levers at /dev: an outage,
 // the rate limit, revoking the tokens, and for ads (ADR 0043, phase 2)
 // approving or rejecting an ad, an ad account's payment issue and a day of
-// results.
+// results, and for Interessados (phase 3) "Enviar formulário de teste"
+// (also POST /dev/leads, as JSON) and the lead forms' privacy links
+// (GET /dev/leadforms).
 package main
 
 import (
@@ -32,6 +37,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -73,6 +79,10 @@ func run(log *slog.Logger, getenv func(string) string) error {
 func settings(getenv func(string) string) (metafake.Options, string, error) {
 	opts := metafake.Options{
 		AppID: getenv("FAKEMETA_APP_ID"), AppSecret: getenv("FAKEMETA_APP_SECRET"), LoginConfigID: getenv("FAKEMETA_LOGIN_CONFIG_ID"),
+		WebhookURL: getenv("FAKEMETA_WEBHOOK_URL"),
+	}
+	if u := opts.WebhookURL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return metafake.Options{}, "", fmt.Errorf("FAKEMETA_WEBHOOK_URL must be an http(s) address, got %q", u)
 	}
 	if v := getenv("FAKEMETA_TOKEN_LIFE"); v != "" {
 		secs, err := strconv.ParseInt(v, 10, 64)

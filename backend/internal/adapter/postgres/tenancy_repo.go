@@ -315,9 +315,10 @@ func (*Members) UpdateRole(ctx context.Context, m *tenancy.Membership) error {
 	return nil
 }
 
-// UpdateStoreOrderNotices stores m's "Avisos por e-mail" switch while the
-// stored version is still m.Version(). It writes the switch, the version and
-// the time only, so a role changed since m was read stays as stored.
+// UpdateStoreOrderNotices stores m's "Avisos por e-mail" switches (store
+// page orders and new Interessados) while the stored version is still
+// m.Version(). It writes the switches, the version and the time only, so a
+// role changed since m was read stays as stored.
 func (*Members) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membership) error {
 	db, err := conn(ctx)
 	if err != nil {
@@ -325,7 +326,10 @@ func (*Members) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membersh
 	}
 	res := db.Model(&models.Membership{}).
 		Where("tenant_id = ? AND user_id = ? AND version = ?", m.TenantID().String(), m.UserID().String(), m.Version()).
-		Updates(map[string]any{"notify_store_orders": m.NotifiesStoreOrders(), "version": m.Version() + 1, "updated_at": gorm.Expr("now()")})
+		Updates(map[string]any{
+			"notify_store_orders": m.NotifiesStoreOrders(), "notify_new_leads": m.NotifiesNewLeads(),
+			"version": m.Version() + 1, "updated_at": gorm.Expr("now()"),
+		})
 	ok, err := affected(res, "update store order notices")
 	if err != nil {
 		return err
@@ -340,15 +344,27 @@ func (*Members) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membersh
 // oldest member first. It starts from memberships of the one store, so
 // someone who left is never in it, and it works in a system scope, which
 // the tenant_isolation policy lets read its own store's memberships.
-func (*Members) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+func (r *Members) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	return r.notified(ctx, tenant, "notify_store_orders")
+}
+
+// NotifiedOfNewLeads returns the store's members whose new Interessado
+// switch is on, oldest member first, as NotifiedOfStoreOrders does.
+func (r *Members) NotifiedOfNewLeads(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	return r.notified(ctx, tenant, "notify_new_leads")
+}
+
+// notified lists the store's members whose switch column is on; column is
+// one of the two constants above, never input.
+func (*Members) notified(ctx context.Context, tenant shared.TenantID, column string) ([]*tenancy.Membership, error) {
 	db, err := conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var rows []models.Membership
-	err = db.Where("tenant_id = ? AND notify_store_orders", tenant.String()).Order("created_at, user_id").Find(&rows).Error
+	err = db.Where("tenant_id = ?", tenant.String()).Where(map[string]any{column: true}).Order("created_at, user_id").Find(&rows).Error
 	if err != nil {
-		return nil, wrap("list members who get store order notices", err)
+		return nil, wrap("list members who get "+column, err)
 	}
 	out := make([]*tenancy.Membership, 0, len(rows))
 	for _, r := range rows {

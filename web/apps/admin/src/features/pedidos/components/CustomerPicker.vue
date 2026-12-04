@@ -10,14 +10,16 @@
  */
 import type { CustomerSummary } from '@encomendo/api'
 import { BaseButton, BaseInput, type DocumentDraft, DocumentField, emptyDocument } from '@encomendo/ui'
-import { onBeforeUnmount, reactive, ref, useId } from 'vue'
+import { onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 
 import { formatWhatsapp } from '../../../phone'
 
 /** ownDocument is the CPF or CNPJ typed for a found customer who has none. */
 const ownDocument = defineModel<DocumentDraft>('document', { required: true })
 
-defineProps<{
+const props = defineProps<{
+  /** prefill opens "Novo cliente" with this Nome and WhatsApp, for the order made from an Interessado; the CPF or CNPJ is still typed here (ADR 0042). */
+  prefill?: { name: string; phone: string } | null
   /** chosen is the customer on the order (found, or typed under "Novo cliente"), or null. */
   chosen: { name: string; phone: string } | null
   /** chosenDocument is the chosen customer's document as a line ("CPF 123.456.789-09", or masked), or null when there is none to show. */
@@ -49,6 +51,17 @@ const typed = ref('')
 const adding = ref(false)
 const fresh = reactive<{ name: string; phone: string; document: DocumentDraft }>({ name: '', phone: '', document: emptyDocument() })
 let timer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  () => props.prefill,
+  (known) => {
+    if (known === null || known === undefined) return
+    fresh.name = known.name
+    fresh.phone = known.phone
+    adding.value = true
+  },
+  { immediate: true },
+)
 
 function onSearch(event: Event): void {
   if (!(event.target instanceof HTMLInputElement)) return

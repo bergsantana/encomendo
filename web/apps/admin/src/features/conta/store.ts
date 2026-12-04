@@ -1,4 +1,4 @@
-import { ApiError, getMyMembership, type MyMembership, setStoreOrderNotices } from '@encomendo/api'
+import { ApiError, getMyMembership, type MyMembership, setStoreOrderNotices, type StoreOrderNoticesInput } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 
@@ -10,8 +10,9 @@ const failedMessage = 'Não foi possível salvar. Tente de novo.'
 
 /**
  * useAccountStore backs Minha conta: the caller's own membership in the
- * selected store (store, role and the e-mail notice switch). Every role may
- * read and change it; the switch is per store. The switch saves at once with
+ * selected store (store, role and the e-mail notice switches: store page orders
+ * and, while Meta is on, new Interessados). Every role may
+ * read and change it; the switches are per store. A switch saves at once with
  * the membership's version, so another device saving first shows as a
  * conflict instead of being overwritten, and a failed save puts the switch
  * back where it was.
@@ -52,17 +53,16 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   /**
-   * setStoreOrders turns "Avisar quando chegar um pedido pela página da loja"
-   * on or off and resolves whether it was saved. Nothing changes on screen
-   * until the server answers, so a refusal leaves the switch where it was.
+   * save sends one switch and resolves whether it was saved. Nothing changes on
+   * screen until the server answers, so a refusal leaves the switch where it was.
    */
-  async function setStoreOrders(on: boolean): Promise<boolean> {
+  async function save(on: boolean, body: (current: MyMembership) => StoreOrderNoticesInput): Promise<boolean> {
     const current = membership.value
     if (current === null || saving.value) return false
     clearMessages()
     saving.value = true
     try {
-      membership.value = await setStoreOrderNotices(api, { storeOrders: on, version: current.version })
+      membership.value = await setStoreOrderNotices(api, body(current))
       notice.value = on ? 'Aviso ligado.' : 'Aviso desligado.'
       return true
     } catch (failure) {
@@ -75,5 +75,18 @@ export const useAccountStore = defineStore('account', () => {
     }
   }
 
-  return { membership, loading, loadError, saving, notice, saveError, conflict, open, setStoreOrders }
+  /** setStoreOrders turns "Avisar quando chegar um pedido pela página da loja" on or off. */
+  function setStoreOrders(on: boolean): Promise<boolean> {
+    return save(on, (current) => ({ storeOrders: on, version: current.version }))
+  }
+
+  /**
+   * setNewLeads turns "Avisar quando chegar um novo interessado" on or off (ADR
+   * 0043). The body carries the other switch as it is, so the two never undo each other.
+   */
+  function setNewLeads(on: boolean): Promise<boolean> {
+    return save(on, (current) => ({ storeOrders: current.notifyStoreOrders, newLeads: on, version: current.version }))
+  }
+
+  return { membership, loading, loadError, saving, notice, saveError, conflict, open, setStoreOrders, setNewLeads }
 })

@@ -45,6 +45,9 @@ type harness struct {
 	red    apporder.OptionChoice
 	joao   apporder.CustomerFacts
 	keySeq int
+	// deps are the service's ports, for a test that rebuilds it with one
+	// changed.
+	deps apporder.Deps
 }
 
 func newHarness(t *testing.T) *harness {
@@ -71,13 +74,14 @@ func newHarnessIn(t *testing.T, zone string) *harness {
 		Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
-	svc, err := apporder.NewService(apporder.Deps{
+	h.deps = apporder.Deps{
 		Stock: h.stock, Shipping: h.shipping, Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows,
 		Store:    h.facts,
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{},
 		Idempotency: sharedfake.NewIdempotency(clock), Secrets: sharedfake.NewSecrets(),
 		Tx: h.tx, Events: h.events, Clock: clock, IDs: ids,
-	})
+	}
+	svc, err := apporder.NewService(h.deps)
 	if err != nil {
 		t.Fatal(err)
 	}

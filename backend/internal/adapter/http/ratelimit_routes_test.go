@@ -18,6 +18,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	appshipping "github.com/bergsantana/encomendo/backend/internal/app/shipping"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -152,8 +153,17 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metaWebhook, err := handler.NewMetaWebhook(handler.MetaWebhookDeps{
+		Inbox: noLeadInbox{}, Verify: func([]byte, string) bool { return false },
+		Parse: func([]byte) ([]appleads.Change, error) { return nil, errors.New("no change") }, VerifyToken: "verify-token",
+		Limiter: lim, ClientIP: ratelimit.NewClientIP(config.DefaultTrustedProxies()), Pseudonyms: p, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := Handlers{
-		MetaCallback: metaCallback, Ads: &handler.Ads{},
+		MetaCallback: metaCallback, Ads: &handler.Ads{}, Leads: &handler.Leads{}, MetaWebhook: metaWebhook,
+		StorePrivacy: &handler.StorePrivacy{},
 		AsaasWebhook: webhook, MelhorEnvioWebhook: meWebhook, MelhorEnvioCallback: meCallback, Shipping: &handler.Shipping{},
 		Health: handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},
 		ClientOrders: &handler.ClientOrders{}, Store: &handler.Store{},

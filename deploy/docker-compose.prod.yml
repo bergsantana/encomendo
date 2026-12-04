@@ -131,6 +131,8 @@ services:
       META_REDIRECT_URL: ${META_REDIRECT_URL:-https://${ADMIN_HOST}/api/v1/ads/meta/callback}
       META_TOKEN_KEYS: ${META_TOKEN_KEYS:-}
       META_TOKEN_KEY_ID: ${META_TOKEN_KEY_ID:-}
+      # The secret typed in the Meta app's webhook settings (ADR 0043, phase 3).
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       STORE_ORIGIN_TEMPLATE: ${STORE_ORIGIN_TEMPLATE:?}
       BASE_DOMAIN: ${BASE_DOMAIN:-}

@@ -1,5 +1,9 @@
 <!--
-Draft by Claude, 2026-12-02 (ADR 0039, answer 19). NOT REVIEWED BY A LAWYER.
+Draft by Claude, 2026-12-02 (ADR 0039, answer 19); item 1.3 and 6.1 updated 2026-12-04
+(ADR 0042: the client's CPF or CNPJ and address are kept; payment data never is).
+The version line stays 2026-12-02 until the lawyer approves the final text: bumping it
+means a new label in app/charge (TermsVersion) and owners accepting again.
+NOT REVIEWED BY A LAWYER.
 Review before ASAAS_ENABLED is turned on in production. The version below is what
 the admin stores on acceptance; change it whenever the text changes, so owners
 accept again. The admin renders the text under the first heading.
@@ -17,7 +21,7 @@ Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao ace
 
 1.2. O Encomendo gera cobranças por Pix e cartão de crédito nessa conta, para pedidos da loja, e registra no pedido os pagamentos que o Asaas confirmar.
 
-1.3. O Encomendo não guarda dados de cartão. O cartão é digitado na página do Asaas. O CPF de quem paga vai para o Asaas e não fica guardado no Encomendo.
+1.3. O Encomendo guarda o CPF ou CNPJ e o endereço do cliente informados no pedido, e o CPF ou CNPJ de forma criptografada. O Encomendo não guarda dados de pagamento: o cartão é digitado na página do Asaas, e um CPF digitado só na tela de pagamento ("CPF de quem paga") vai para o Asaas e não fica guardado no Encomendo.
 
 ## 2. A conta da loja no Asaas
 
@@ -55,7 +59,7 @@ Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao ace
 
 ## 6. Dados pessoais
 
-6.1. Para processar pagamentos, o Encomendo envia ao Asaas o nome, o e-mail e o CPF de quem paga, e o valor e a descrição da cobrança. A loja informa seus clientes sobre esse tratamento, e o Encomendo o descreve na sua política de privacidade.
+6.1. Para processar pagamentos, o Encomendo envia ao Asaas o nome, o e-mail e o CPF ou CNPJ de quem paga, e o valor e a descrição da cobrança. A loja informa seus clientes sobre esse tratamento, e o Encomendo o descreve na sua política de privacidade.
 
 ## 7. Encerramento
 

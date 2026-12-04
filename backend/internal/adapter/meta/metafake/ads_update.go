@@ -117,7 +117,8 @@ func (s *Server) leadForms(w http.ResponseWriter, r *http.Request, t *token) {
 		writeJSON(w, http.StatusOK, map[string]string{"id": formID})
 		return
 	}
-	o := &object{ID: strconv.Itoa(611000000 + s.next()), Kind: "leadform", Account: id, business: t.business, Status: "ACTIVE"}
+	o := &object{ID: strconv.Itoa(611000000 + s.next()), Kind: "leadform", Account: id, business: t.business, Status: "ACTIVE",
+		PrivacyURL: f.PrivacyPolicy.URL}
 	s.ads.objects[o.ID] = o
 	if key != "" {
 		s.ads.byKey[id+"|"+key] = o.ID

@@ -3,7 +3,9 @@
  * NeedsYou is "Precisa de você": the server's list, most urgent first, in one
  * list. Purchasing's entries, for the roles that buy, come first in the order
  * the server sent them, then the order entries, then, for the Dono and Admin
- * with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})." Each
+ * with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})." Between the order
+ * entries and "Estoque baixo" comes "{n} novos interessados esperando contato.", which
+ * opens Interessados on "Novos". Each
  * entry names the order and the customer and opens it; the sentence depends on
  * the kind, and the days and the amount are the server's. Late and at-risk
  * items of one order are one row. Every row ends with the one verb it is for
@@ -30,6 +32,8 @@ const props = defineProps<{
   payments?: PaymentAttentionList['items']
   /** reconnect is the Dono's "Reconecte o Melhor Envio para calcular fretes.", which opens Configurações › Envio (ADR 0038). */
   reconnect?: boolean
+  /** newLeads is the count of Interessados in "Novo" (ADR 0043), for the roles that write orders; zero leaves the entry out. */
+  newLeads?: number
   /** lowStock are the items de estoque below their minimum; empty for a role that does not change the stock. */
   lowStock: readonly StockItem[]
 }>()
@@ -123,6 +127,11 @@ function purchasingTarget(need: PurchasingNeed): RouteLocationRaw {
   return need.kind === 'no_promised_date' ? { name: 'supplier-order', params: { supplierOrderId: need.supplierOrderId } } : { name: 'purchasing' }
 }
 
+/** newLeadsSentence is Hoje's entry for the Interessados waiting for contact: "{n} novos interessados esperando contato.". */
+function newLeadsSentence(count: number): string {
+  return count === 1 ? '1 novo interessado esperando contato.' : `${count} novos interessados esperando contato.`
+}
+
 /** lowStockSentence is "Estoque baixo: Camiseta · Tamanho: M (2 de 5)."; the numbers are the server's. */
 function lowStockSentence(item: StockItem): string {
   return `Estoque baixo: ${stockName(item)} (${item.available} de ${item.minQuantity ?? 0}).`
@@ -154,6 +163,9 @@ const rows = computed<Row[]>(() => [
     number: payment.number,
     customerName: payment.customerName,
   })),
+  ...((props.newLeads ?? 0) > 0
+    ? [{ key: 'new-leads', to: { name: 'leads', query: { status: 'new' } }, sentence: newLeadsSentence(props.newLeads ?? 0), verb: 'Ver' }]
+    : []),
   ...props.lowStock.map((item) => ({
     key: `low-${item.id}`,
     to: { name: 'stock', query: { filter: 'low' } },

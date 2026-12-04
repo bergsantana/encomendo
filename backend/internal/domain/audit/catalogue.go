@@ -74,7 +74,7 @@ func Catalogue() []Table {
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
-		{metaConnectionTable(), adTable()},
+		{metaConnectionTable(), adTable(), adsSettingsTable(), leadTable()},
 	} {
 		out = append(out, group...)
 	}
@@ -116,6 +116,32 @@ func adTable() Table {
 		}}
 }
 
+// adsSettingsTable is Configurações › Anúncios › Privacidade (ADR 0043,
+// phase 3): the store's own privacy link, or Encomendo's notice.
+func adsSettingsTable() Table {
+	return Table{Name: "ads_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+		{Column: "privacy_url", Label: "Link da política de privacidade", Kind: KindText, Null: "Aviso do Encomendo"},
+	}}
+}
+
+// leadTable is Interessados (ADR 0043, phase 3): a lead added, moved or
+// erased. The person's name, WhatsApp and e-mail never reach the log
+// (audit_row leaves them out, 0037), so the entry has no label of its own
+// and the screen shows the kind's word; the history of the lead itself is
+// its lead_entries, which are not audited. The daily erasure is one entry per
+// lead, by "O sistema", with no data.
+func leadTable() Table {
+	return Table{Name: "leads", Area: AreaAds, Subject: SubjectLead, IDColumn: "id", Fields: []Field{
+		{Column: "source_kind", Label: "Origem", Kind: KindText, Values: map[string]string{
+			"meta_form": "Formulário da Meta", "staff": "Cadastrado pela equipe",
+		}},
+		{Column: "status", Label: "Situação", Kind: KindText, Values: map[string]string{
+			"new": "Novo", "talking": "Em conversa", "converted": "Virou pedido", "lost": "Perdido",
+		}},
+		{Column: "anonymized_at", Label: "Dados do interessado", Kind: KindText, Opaque: &Opaque{Set: "apagados", Changed: "apagados"}},
+	}}
+}
+
 // tableNamed returns the catalogue entry of a table, and false when the
 // table is not audited or not explained.
 func tableNamed(name string) (Table, bool) {
@@ -134,6 +160,7 @@ func teamTables() []Table {
 		{Name: "memberships", Area: AreaTeam, Subject: SubjectMembership, IDColumn: "user_id", Fields: []Field{
 			{Column: "role", Label: "Papel", Kind: KindText, Values: roles},
 			{Column: "notify_store_orders", Label: "Avisos por e-mail", Kind: KindBool},
+			{Column: "notify_new_leads", Label: "Avisos de novos interessados", Kind: KindBool},
 		}},
 		{Name: "invitations", Area: AreaTeam, Subject: SubjectInvitation, IDColumn: "id", Label: text("email"), Fields: []Field{
 			{Column: "email", Label: "E-mail", Kind: KindText},

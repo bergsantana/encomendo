@@ -139,6 +139,8 @@ export interface StoreMockOptions {
   photos?: boolean
   /** onRequest adds an item "Preço sob consulta" (ADR 0037) to the catalog. */
   onRequest?: boolean
+  /** privacy is what `getStorePrivacy` answers (ADR 0043); `failing` makes the call fail until `privacyWorks` is set. */
+  privacy?: Record<string, unknown>
 }
 
 /** photoSvg is a small generated picture the mock serves for every photo: no real image ships with the specs. */
@@ -153,6 +155,8 @@ function withPhoto<T extends { id: string }>(item: T, photos: boolean): T {
 }
 
 export interface StoreMock {
+  /** privacyWorks lets a failing `privacy` answer from now on, for "Tentar de novo". */
+  privacyWorks: () => void
   /** orders are the bodies of the orders placed. */
   orders: { body: Record<string, unknown>; key: string | null }[]
   /** catalogReads are the `fits` values the catalog was read with, `null` for none. */
@@ -165,7 +169,8 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
 
 /** mockStore answers every call of the store page; the client session never exists, so the refresh at load is refused. */
 export async function mockStore(page: Page, options: StoreMockOptions = {}): Promise<StoreMock> {
-  const seen: StoreMock = { orders: [], catalogReads: [] }
+  let privacyFails = options.privacy?.failing === true
+  const seen: StoreMock = { orders: [], catalogReads: [], privacyWorks: () => (privacyFails = false) }
   await page.route('**/auth/client/refresh', (route) => json(route, { type: 'about:blank', title: 'Sessão encerrada', status: 401, code: 'unauthorized' }, 401))
   await page.route('**/api/v1/store/**', async (route) => {
     const request = route.request()
@@ -173,6 +178,11 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
     const path = url.pathname.replace('/api/v1/store', '')
     if (options.notFound === true) return json(route, { type: 'about:blank', title: 'Loja não encontrada', status: 404, code: 'store_not_found' }, 404)
     if (path.startsWith('/photos/')) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: photoSvg(path) })
+    if (path === '/privacy') {
+      if (privacyFails) return json(route, { type: 'about:blank', title: 'Indisponível', status: 503, code: 'unavailable' }, 503)
+      // `failing` only drives the mock; what the page gets is the store's data, with the fields the spec gave.
+      return json(route, { storeName: 'Alta RPM', cnpj: '12345678000195', whatsapp: '5592991234567', whatsappUrl: 'https://wa.me/5592991234567', email: 'contato@altarpm.com.br', updatedOn: '2026-12-04', retentionMonths: 12, ...options.privacy, failing: undefined })
+    }
     if (path === '/page') {
       const published = options.published !== false
       return json(route, {

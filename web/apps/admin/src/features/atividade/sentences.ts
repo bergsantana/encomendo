@@ -50,6 +50,9 @@ export function subjectPhrase(subject: AuditSubject): Phrase {
       return { text: 'as configurações', feminine: true, plural: true }
     case 'ad':
       return { text: named('o anúncio', label), feminine: false, plural: false }
+    // An Interessado's name never reaches the audit log (ADR 0043, phase 3), so the subject is always unnamed.
+    case 'lead':
+      return { text: 'um interessado', feminine: false, plural: false }
     case 'storefront':
       return { text: 'a página da loja', feminine: true, plural: false }
     case 'invitation':

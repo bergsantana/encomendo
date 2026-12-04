@@ -45,3 +45,5 @@ export { IconClipboardList, IconDots, IconHome2, IconShoppingCart } from '@table
 export { IconBan, IconCircleCheck, IconCircleX, IconClock, IconFileUpload, IconReceiptRefund } from '@tabler/icons-vue'
 // Icons for the admin's Anúncios statuses (ADR 0043): Rascunho, Pausado, Ativo and Encerrado, always beside their word.
 export { IconAlertCircle, IconFlag, IconPencil, IconPlayerPause, IconPlayerPlay } from '@tabler/icons-vue'
+// Icon for the admin's Interessados status "Em conversa" (ADR 0043), always beside its word.
+export { IconMessageCircle } from '@tabler/icons-vue'

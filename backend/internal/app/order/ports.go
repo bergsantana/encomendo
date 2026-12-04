@@ -386,6 +386,22 @@ type TrackingURLs interface {
 	URL(slug string, token shared.Secret) (string, error)
 }
 
+// LeadConversion is "Criar pedido" from an Interessado (ADR 0043): the lead
+// and the order just made for it, with its number.
+type LeadConversion struct {
+	Lead   shared.ID
+	Order  shared.OrderID
+	Number int
+}
+
+// Leads moves an Interessado to "Virou pedido" with its order (the leads
+// context, through adapter/inproc), inside the order's own transaction. It
+// returns a ValidationError on "leadId" for a lead the store does not have
+// or one whose data were erased; the order is then not made.
+type Leads interface {
+	ConvertForOrder(ctx context.Context, in LeadConversion) error
+}
+
 // WhatsApp builds wa.me links with a prefilled text. Nothing is sent.
 type WhatsApp interface {
 	Link(phone, text string) (string, error)

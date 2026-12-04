@@ -136,8 +136,9 @@ func buildAds(cfg config.Meta, p workerPorts, cache *redis.Client, log *slog.Log
 		return nil, fmt.Errorf("meta token keys: %w", err)
 	}
 	return appads.NewService(appads.Deps{
-		Connector: client, Publisher: client, Reporter: client, Locator: client,
-		Vault: vault, Connections: postgres.NewMetaConnections(), OAuth: redis.NewMetaOAuthStates(cache),
+		Connector: client, Publisher: client, Reporter: client, Locator: client, Leads: client,
+		Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
+		OAuth:  redis.NewMetaOAuthStates(cache),
 		Access: noAdsAccess{}, Ads: postgres.NewAds(), Catalog: noAdsCatalog{}, Store: adsZone{defaults: p.defaults},
 		Photos: noAdsPhotos{}, Names: noAdsNames{}, Idempotency: postgres.NewIdempotency(), Cache: p.cache,
 		Secrets: auth.NewSecrets(), IDs: p.ids, Tx: p.tx, Clock: p.clock,

@@ -74,7 +74,14 @@ func TestFakePublisher_Contract(t *testing.T) {
 				c.SetResults(id, days[id], life)
 			},
 			UseBudgetChanges: func(*testing.T, appads.Secret, string) { c.LimitBudgets(true) },
-			Revoke:           func(*testing.T) { c.RefuseTokens(true) },
+			SendLead: func(_ *testing.T, page string) string {
+				yes := true
+				c.PutLead(page, "880000001", appads.MetaLead{FormID: "611", OptIn: &yes, Fields: []appads.LeadField{
+					{Name: "full_name", Values: []string{"Maria Souza"}}, {Name: "phone_number", Values: []string{"+55 92 99123-4567"}},
+				}})
+				return "880000001"
+			},
+			Revoke: func(*testing.T) { c.RefuseTokens(true) },
 			Break: func(_ *testing.T, on bool) {
 				var err error
 				if on {
@@ -101,6 +108,19 @@ func TestFakeAds_Contract(t *testing.T) {
 				id := ids.NewID()
 				repo.AllowTarget(s.Tenant, id)
 				return id
+			},
+		}
+	})
+}
+
+func TestFakeSettings_Contract(t *testing.T) {
+	t.Parallel()
+	RunSettings(t, func(*testing.T) SettingsHarness {
+		ids := sharedfake.NewIDs(sharedfake.NewClock(time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)))
+		return SettingsHarness{
+			Settings: fake.NewSettings(), Tx: sharedfake.NewTxManager(),
+			NewStore: func(*testing.T) Store {
+				return Store{Tenant: shared.TenantID(ids.NewID()), User: shared.UserID(ids.NewID())}
 			},
 		}
 	})

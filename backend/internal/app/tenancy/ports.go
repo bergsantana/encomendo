@@ -104,7 +104,8 @@ type Members interface {
 // It is apart from Members so the change reaches one port at a time; the
 // same repository implements both. Its methods run inside a transaction.
 type MemberNotices interface {
-	// UpdateStoreOrderNotices stores m's switch while the stored version is
+	// UpdateStoreOrderNotices stores m's two switches (store page orders and
+	// new Interessados) in one write while the stored version is
 	// still m.Version(), and stores the next version. It returns
 	// shared.ErrVersionConflict otherwise, or when the membership is gone.
 	// It changes nothing else of the membership.
@@ -114,6 +115,9 @@ type MemberNotices interface {
 	// starts from the global users table, and a system scope sees only its
 	// own store's rows.
 	NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error)
+	// NotifiedOfNewLeads is NotifiedOfStoreOrders for the new Interessado
+	// switch (ADR 0043).
+	NotifiedOfNewLeads(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error)
 }
 
 // Invitations stores invitations. An invitation is open until it is

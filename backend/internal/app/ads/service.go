@@ -25,7 +25,7 @@ func TokenBind(tenant shared.TenantID) []byte {
 	return append(append([]byte{}, tenant[:]...), tokenSlot...)
 }
 
-// Deps are the Service's ports. Every one is required but the four Meta
+// Deps are the Service's ports. Every one is required but the five Meta
 // ports, which are nil when META_ENABLED is off: then every use case is
 // ErrMetaOff.
 type Deps struct {
@@ -33,9 +33,11 @@ type Deps struct {
 	Publisher Publisher
 	Reporter  Reporter
 	Locator   Locator
+	Leads     LeadReader
 
 	Vault       Vault
 	Connections Connections
+	Settings    Settings
 	OAuth       OAuthStates
 	Access      StaffAccess
 	Ads         Ads
@@ -105,12 +107,19 @@ type UseCases interface {
 	End(ctx context.Context, in ActionInput) (AdView, error)
 	// ChangeBudget is "Mudar orçamento" (ads:manage).
 	ChangeBudget(ctx context.Context, in BudgetInput) (AdView, error)
+
+	// Settings reads Configurações › Anúncios › "Privacidade" (ads:read).
+	Settings(ctx context.Context) (SettingsView, error)
+	// SaveSettings saves the store's own privacy link (ads:connect).
+	SaveSettings(ctx context.Context, in SettingsInput) (SettingsView, error)
 }
 
 // ForSystem is what the worker runs, in a store's system scope.
 type ForSystem interface {
 	// Poll reads the store's ads from Meta and applies what changed.
 	Poll(ctx context.Context) (PollResult, error)
+	// FetchLead reads one form contact back from Meta for Interessados.
+	FetchLead(ctx context.Context, leadgenID string) (MetaLead, error)
 }
 
 // NewService returns the service, or an error naming a missing dependency.
@@ -119,7 +128,7 @@ func NewService(d Deps) (*Service, error) {
 		name    string
 		missing bool
 	}{
-		{"Vault", d.Vault == nil}, {"Connections", d.Connections == nil}, {"OAuth", d.OAuth == nil},
+		{"Vault", d.Vault == nil}, {"Connections", d.Connections == nil}, {"Settings", d.Settings == nil}, {"OAuth", d.OAuth == nil},
 		{"Access", d.Access == nil}, {"Ads", d.Ads == nil}, {"Catalog", d.Catalog == nil}, {"Store", d.Store == nil},
 		{"Photos", d.Photos == nil}, {"Names", d.Names == nil}, {"Idempotency", d.Idempotency == nil},
 		{"Cache", d.Cache == nil}, {"Secrets", d.Secrets == nil}, {"IDs", d.IDs == nil}, {"Tx", d.Tx == nil},
@@ -129,7 +138,8 @@ func NewService(d Deps) (*Service, error) {
 			return nil, fmt.Errorf("ads service: %s is required", dep.name)
 		}
 	}
-	if (d.Connector == nil) != (d.Publisher == nil) || (d.Publisher == nil) != (d.Reporter == nil) || (d.Reporter == nil) != (d.Locator == nil) {
+	if (d.Connector == nil) != (d.Publisher == nil) || (d.Publisher == nil) != (d.Reporter == nil) ||
+		(d.Reporter == nil) != (d.Locator == nil) || (d.Locator == nil) != (d.Leads == nil) {
 		return nil, fmt.Errorf("ads service: the Meta ports are all set or all nil")
 	}
 	return &Service{d: d}, nil

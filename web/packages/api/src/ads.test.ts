@@ -11,12 +11,14 @@ import {
   endAd,
   getAd,
   getAdMinimumBudget,
+  getAdsSettings,
   getMetaConnection,
   listAds,
   listMetaAssets,
   pauseAd,
   type NewAdRequest,
   resumeAd,
+  saveAdsSettings,
   searchMetaCities,
   startMetaConnection,
   submitAd,
@@ -242,5 +244,40 @@ describe('the ads', () => {
     const failure = (await createAd(client, newAd, 'key-2').catch((error: unknown) => error)) as ApiError
     expect(failure.code).toBe('provider_refused')
     expect(failure.references).toEqual([{ id: adId, name: 'Banco Scrambler' }])
+  })
+})
+
+describe('the privacy settings of the ads', () => {
+  it('reads them and saves the store\'s own link with the version, or null to remove it', async () => {
+    const bodies: unknown[] = []
+    const settings = { privacyPageUrl: 'https://altarpm.encomendo.com.br/privacidade', formPrivacyUrl: 'https://altarpm.encomendo.com.br/privacidade', privacyPageNeedsWhatsapp: false, version: 0 }
+    server.use(
+      http.get(`${base}/api/v1/admin/ads/settings`, () => HttpResponse.json(settings)),
+      http.put(`${base}/api/v1/admin/ads/settings`, async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ ...settings, version: 1 })
+      }),
+    )
+
+    await expect(getAdsSettings(client)).resolves.toEqual(settings)
+    await expect(saveAdsSettings(client, { privacyUrl: 'https://alta.example/privacidade', version: 0 })).resolves.toMatchObject({ version: 1 })
+    await saveAdsSettings(client, { privacyUrl: null, version: 1 })
+
+    expect(bodies).toEqual([
+      { privacyUrl: 'https://alta.example/privacidade', version: 0 },
+      { privacyUrl: null, version: 1 },
+    ])
+  })
+
+  it('maps a link that is not https to a field issue and a stale version to a conflict', async () => {
+    server.use(
+      http.put(`${base}/api/v1/admin/ads/settings`, () =>
+        problem(400, 'invalid', { errors: [{ field: 'privacyUrl', message: 'Use um link que comece com https://.' }] }),
+      ),
+    )
+    await expect(saveAdsSettings(client, { privacyUrl: 'http://x', version: 0 })).rejects.toMatchObject({ status: 400, fieldIssues: [{ field: 'privacyUrl' }] })
+
+    server.use(http.put(`${base}/api/v1/admin/ads/settings`, () => problem(409, 'version_conflict')))
+    await expect(saveAdsSettings(client, { privacyUrl: null, version: 0 })).rejects.toMatchObject({ status: 409, code: 'version_conflict' })
   })
 })

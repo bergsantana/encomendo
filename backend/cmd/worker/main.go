@@ -26,7 +26,13 @@
 //     store's ads are read from Meta (review, changes made in Ads Manager,
 //     the account's issue, the results of the last days), ended ads once a
 //     day for a week, and an ad past its end date is ended. A store Meta
-//     calls busy is left alone for the wait Meta asks.
+//     calls busy is left alone for the wait Meta asks. On another loop, every
+//     OUTBOX_INTERVAL, the leadgen events Meta's webhook stored are read back
+//     from Meta and become Interessados, and the relay e-mails the members
+//     who asked about a new one (leads.arrived);
+//   - whatever META_ENABLED says, the daily erasure of the Interessados that
+//     never became an order, 12 months after their last activity, runs with
+//     the retention purges (ADR 0043, phase 3).
 package main
 
 import (
@@ -49,6 +55,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
+	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/relay"
 	appschedule "github.com/bergsantana/encomendo/backend/internal/app/schedule"
@@ -160,14 +167,11 @@ func buildWorker(d workerDeps) (worker, error) {
 		}
 		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
 	}
-	if d.cfg.Meta.Enabled {
-		svc, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
-		if err != nil {
-			return worker{}, err
-		}
-		w.ads = &adsJobs{stores: stores, system: svc, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
+	leads, err := buildMetaJobs(d, ports, &w)
+	if err != nil {
+		return worker{}, err
 	}
-	relays, err := relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, handlers(notices, orders, charges))
+	relays, err := buildRelay(d, ports, handlers(notices, orders, charges))
 	if err != nil {
 		return worker{}, err
 	}
@@ -175,8 +179,40 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	w.relay, w.purgers = relays, map[string]purger{"audit": audits, "outbox": relays}
+	w.relay, w.purgers = relays, map[string]purger{"audit": audits, "outbox": relays, "leads": leadEraser{svc: leads}}
 	return w, nil
+}
+
+// buildRelay wires the outbox relay over consumers, with the new
+// Interessado e-mail among them (leads.arrived).
+func buildRelay(d workerDeps, ports workerPorts, consumers map[string]relay.Handler) (*relay.Service, error) {
+	leadNotices, err := buildLeadNotices(ports, d.mail, d.cfg.AdminOrigin)
+	if err != nil {
+		return nil, err
+	}
+	consumers["leads.arrived"] = leadArrived(leadNotices)
+	return relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, consumers)
+}
+
+// buildMetaJobs wires, with META_ENABLED on, the ads poll and the lead
+// events onto w, and returns the leads context, built whatever the switch
+// says for the daily erasure.
+func buildMetaJobs(d workerDeps, ports workerPorts, w *worker) (*appleads.Service, error) {
+	if !d.cfg.Meta.Enabled {
+		return buildLeads(ports, nil)
+	}
+	ads, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
+	if err != nil {
+		return nil, err
+	}
+	stores := postgres.NewPlatformStores(d.platformDB)
+	w.ads = &adsJobs{stores: stores, system: ads, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
+	leads, err := buildLeads(ports, inproc.NewLeadForms(ads))
+	if err != nil {
+		return nil, err
+	}
+	w.leads = &leadJobs{stores: stores, system: leads, log: d.log}
+	return leads, nil
 }
 
 // buildNotices wires the staff email of store page orders: the order read,
@@ -276,8 +312,9 @@ type worker struct {
 	payments *paymentJobs
 	// shipping is the Melhor Envio side; nil while MELHOR_ENVIO_ENABLED is off.
 	shipping *shippingJobs
-	// ads is the Meta side; nil while META_ENABLED is off.
+	// ads and leads are the Meta side; nil while META_ENABLED is off.
 	ads   *adsJobs
+	leads *leadJobs
 	clock interface{ Now() time.Time }
 	log   *slog.Logger
 }
@@ -297,6 +334,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.ads != nil {
 		g.Go(func() error { return w.ads.loop(ctx) })
+	}
+	if w.leads != nil {
+		g.Go(func() error { return w.leads.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

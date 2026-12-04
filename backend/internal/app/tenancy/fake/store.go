@@ -259,7 +259,7 @@ func (s *Store) InsertMembership(ctx context.Context, m *tenancy.Membership) err
 		}
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.members, key)
-	s.members[key] = tenancy.MembershipRecord{Tenant: m.TenantID(), User: m.UserID(), Role: m.Role(), Version: m.Version(), JoinedAt: m.JoinedAt(), StoreOrderNotices: m.NotifiesStoreOrders()}
+	s.members[key] = tenancy.MembershipRecord{Tenant: m.TenantID(), User: m.UserID(), Role: m.Role(), Version: m.Version(), JoinedAt: m.JoinedAt(), StoreOrderNotices: m.NotifiesStoreOrders(), NewLeadNotices: m.NotifiesNewLeads()}
 	return nil
 }
 
@@ -373,21 +373,30 @@ func (s *Store) UpdateStoreOrderNotices(ctx context.Context, m *tenancy.Membersh
 		return shared.ErrVersionConflict
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.members, key)
-	r.StoreOrderNotices, r.Version = m.NotifiesStoreOrders(), r.Version+1
+	r.StoreOrderNotices, r.NewLeadNotices, r.Version = m.NotifiesStoreOrders(), m.NotifiesNewLeads(), r.Version+1
 	s.members[key] = r
 	return nil
 }
 
 // NotifiedOfStoreOrders implements MemberNotices.
 func (s *Store) NotifiedOfStoreOrders(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
-	scope, err := s.enter(ctx, "NotifiedOfStoreOrders")
+	return s.notified(ctx, tenant, "NotifiedOfStoreOrders", func(r tenancy.MembershipRecord) bool { return r.StoreOrderNotices })
+}
+
+// NotifiedOfNewLeads implements MemberNotices.
+func (s *Store) NotifiedOfNewLeads(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	return s.notified(ctx, tenant, "NotifiedOfNewLeads", func(r tenancy.MembershipRecord) bool { return r.NewLeadNotices })
+}
+
+func (s *Store) notified(ctx context.Context, tenant shared.TenantID, op string, on func(tenancy.MembershipRecord) bool) ([]*tenancy.Membership, error) {
+	scope, err := s.enter(ctx, op)
 	if err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
 	var team []tenancy.MembershipRecord
 	for k, r := range s.members {
-		if k.tenant == tenant && sees(scope, tenant) && r.StoreOrderNotices {
+		if k.tenant == tenant && sees(scope, tenant) && on(r) {
 			team = append(team, r)
 		}
 	}

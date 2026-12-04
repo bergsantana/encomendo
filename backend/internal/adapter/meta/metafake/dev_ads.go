@@ -19,11 +19,14 @@ type ObjectInfo struct {
 	Deleted                   bool
 	// Review and Reason are an ad's: pending, approved or rejected.
 	Review, Reason string
+	// PrivacyURL is a lead form's privacy link as it was sent; Account is
+	// then the form's Page.
+	PrivacyURL string
 }
 
 func (o *object) info() ObjectInfo {
 	return ObjectInfo{ID: o.ID, Kind: o.Kind, Account: o.Account, Status: o.Status, Budget: o.Budget, Deleted: o.Deleted,
-		Review: o.Review, Reason: o.Reason}
+		Review: o.Review, Reason: o.Reason, PrivacyURL: o.PrivacyURL}
 }
 
 // Object returns the object id and whether the fake made it.

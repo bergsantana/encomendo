@@ -635,6 +635,35 @@ describe('"Criar anúncio"', () => {
     expect(opened.calls.creates[0]?.body.welcomeMessage).toBeUndefined()
   })
 
+  it('says a Formulário leads to the store\'s privacy notice, on its step only', async () => {
+    const { wrapper } = await openNew()
+    await fillStepOne(wrapper)
+
+    expect(text(wrapper)).not.toContain('O formulário leva ao aviso de privacidade da loja.')
+    await pickKind(wrapper, 'Formulário')
+
+    expect(text(wrapper)).toContain('O formulário leva ao aviso de privacidade da loja.')
+  })
+
+  it('shows the refusal of a Formulário on its step when the store has neither its own link nor a WhatsApp', async () => {
+    const refusal = 'O aviso de privacidade mostra o WhatsApp da loja. Informe o WhatsApp em Configurações ou o link da sua política em Configurações › Anúncios.'
+    const opened = await openNew(owner, {
+      create: () => HttpResponse.json({ type: 'about:blank', title: 'Dados inválidos', status: 400, code: 'invalid', errors: [{ field: 'leadForm', message: refusal }] }, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+    })
+    await fillStepOne(opened.wrapper)
+    await pickKind(opened.wrapper, 'Formulário')
+    await fillStepTwo(opened.wrapper)
+    await waitFor(() => expect(text(opened.wrapper)).toContain('Manaus, Amazonas'))
+    await fillBudget(opened.wrapper)
+
+    await button(opened.wrapper, 'Criar anúncio').trigger('click')
+    await flushPromises()
+
+    expect(text(opened.wrapper)).toContain('2 de 3')
+    expect(opened.wrapper.get('[role="alert"]').text()).toBe(refusal)
+    expect(opened.calls.creates).toHaveLength(1)
+  })
+
   it('says it is sending to Meta while it waits, and does not send twice', async () => {
     const { wrapper, router } = await toTheEnd()
     let release: () => void = () => {}

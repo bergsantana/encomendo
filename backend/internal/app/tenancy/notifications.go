@@ -51,7 +51,7 @@ func (s *Service) mine(ctx context.Context, by shared.Principal) (MyMembershipVi
 	}
 	return MyMembershipView{
 		Store: m.TenantID(), StoreName: t.Name().String(), Role: m.Role(),
-		NotifyStoreOrders: m.NotifiesStoreOrders(), Version: m.Version(),
+		NotifyStoreOrders: m.NotifiesStoreOrders(), NotifyNewLeads: m.NotifiesNewLeads(), Version: m.Version(),
 	}, nil
 }
 
@@ -85,6 +85,11 @@ func (s *Service) SetNotifications(ctx context.Context, in SetNotificationsInput
 		}
 		if err := m.SetStoreOrderNotices(by.UserID(), in.StoreOrders); err != nil {
 			return err
+		}
+		if in.NewLeads != nil {
+			if err := m.SetNewLeadNotices(by.UserID(), *in.NewLeads); err != nil {
+				return err
+			}
 		}
 		if err := s.notices.UpdateStoreOrderNotices(ctx, m); err != nil {
 			return fmt.Errorf("save the email notices switch: %w", err)
@@ -139,6 +144,19 @@ func NewNotices(d Deps) (*Notices, error) {
 // Only the platform's worker may call it (authz.RequireSystem), in the
 // store it works for.
 func (n *Notices) StoreOrderAudience(ctx context.Context) (Audience, error) {
+	return n.audience(ctx, n.notices.NotifiedOfStoreOrders)
+}
+
+// NewLeadAudience is StoreOrderAudience for the new Interessado e-mail: the
+// members whose "Avisar quando chegar um novo interessado" is on (ADR 0043).
+// System scope only.
+func (n *Notices) NewLeadAudience(ctx context.Context) (Audience, error) {
+	return n.audience(ctx, n.notices.NotifiedOfNewLeads)
+}
+
+// audience reads the store of the system scope and the members list
+// returns, with their emails.
+func (n *Notices) audience(ctx context.Context, list func(context.Context, shared.TenantID) ([]*tenancy.Membership, error)) (Audience, error) {
 	by, err := authz.RequireSystem(ctx)
 	if err != nil {
 		return Audience{}, err
@@ -149,7 +167,7 @@ func (n *Notices) StoreOrderAudience(ctx context.Context) (Audience, error) {
 		if err != nil {
 			return fmt.Errorf("read the store: %w", err)
 		}
-		ms, err := n.notices.NotifiedOfStoreOrders(ctx, by.TenantID())
+		ms, err := list(ctx, by.TenantID())
 		if err != nil {
 			return fmt.Errorf("list members who get notices: %w", err)
 		}

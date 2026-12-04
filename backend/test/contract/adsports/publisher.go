@@ -22,6 +22,7 @@ type GraphPorts interface {
 	appads.Publisher
 	appads.Reporter
 	appads.Locator
+	appads.LeadReader
 }
 
 // PublisherHarness is the Meta Graph under test, with the levers the suite
@@ -44,6 +45,10 @@ type PublisherHarness struct {
 	// or heals it (off).
 	Revoke func(t *testing.T)
 	Break  func(t *testing.T, on bool)
+	// SendLead plays a person filling a form of the Page with the name
+	// "Maria Souza", the phone "+55 92 99123-4567" and the opt-in checked,
+	// and returns the lead's leadgen id.
+	SendLead func(t *testing.T, pageID string) string
 }
 
 type publisherCase struct {
@@ -64,6 +69,7 @@ var PublisherCases = []publisherCase{
 	{"CreateLeadForm makes one form per key and needs a privacy link", publisherLeadForm},
 	{"UploadImage refuses what is not a photo", publisherBadImage},
 	{"SearchCities finds Brazilian cities by the start of the name", publisherCities},
+	{"FetchLead reads a contact of the Page, and one Meta does not hold is not found", publisherFetchLead},
 	{"a revoked token and an outage keep their meaning", publisherFailures},
 }
 
@@ -363,5 +369,24 @@ func publisherFailures(t *testing.T, h PublisherHarness) {
 	_, err := h.Graph.MinimumBudget(t.Context(), s.access, s.account)
 	if !errors.Is(err, appads.ErrMetaUnauthorized) || strings.Contains(err.Error(), s.access.Reveal()) {
 		t.Errorf("a revoked token = %v", err)
+	}
+}
+
+func publisherFetchLead(t *testing.T, h PublisherHarness) {
+	s := storeOf(t, h)
+	id := h.SendLead(t, s.page)
+	got, err := h.Graph.FetchLead(t.Context(), s.access, s.page, id)
+	if err != nil || got.OptIn == nil || !*got.OptIn {
+		t.Fatalf("FetchLead = %+v, %v", got, err)
+	}
+	values := map[string]string{}
+	for _, f := range got.Fields {
+		values[f.Name] = strings.Join(f.Values, ",")
+	}
+	if values["full_name"] != "Maria Souza" || values["phone_number"] != "+55 92 99123-4567" {
+		t.Errorf("fields = %v", values)
+	}
+	if _, err := h.Graph.FetchLead(t.Context(), s.access, s.page, "880999999999"); !errors.Is(err, shared.ErrNotFound) {
+		t.Errorf("a lead Meta does not hold = %v, want ErrNotFound", err)
 	}
 }

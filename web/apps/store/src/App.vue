@@ -152,7 +152,7 @@ watch(
       :cover-url="home && !style ? page.page.cover?.url : undefined"
       :whatsapp-url="page.page.whatsappUrl"
       :tone="style?.header"
-      :header="page.page.header"
+      :header="route.meta.plainHeader === true ? undefined : page.page.header"
       :cart-count="cart.count"
       :cart-href="router.resolve('/pedido').href"
       :section-hrefs="sectionHrefs"

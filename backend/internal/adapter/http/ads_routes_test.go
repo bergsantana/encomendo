@@ -33,6 +33,8 @@ var adminAdsOperations = []struct{ method, path string }{
 	{"POST", "/api/v1/admin/ads/" + anAdID + "/resume"},
 	{"POST", "/api/v1/admin/ads/" + anAdID + "/end"},
 	{"PUT", "/api/v1/admin/ads/" + anAdID + "/budget"},
+	{"GET", "/api/v1/admin/ads/settings"},
+	{"PUT", "/api/v1/admin/ads/settings"},
 }
 
 // anAdID is an ad id for the routes that name one.
@@ -49,6 +51,14 @@ func (noMetaCompleter) CompleteConnect(context.Context, appads.CallbackInput) (a
 type adsReached struct{ n *int }
 
 func (u adsReached) hit() error { *u.n++; return shared.ErrForbidden }
+
+func (u adsReached) Settings(context.Context) (appads.SettingsView, error) {
+	return appads.SettingsView{}, u.hit()
+}
+
+func (u adsReached) SaveSettings(context.Context, appads.SettingsInput) (appads.SettingsView, error) {
+	return appads.SettingsView{}, u.hit()
+}
 
 func (u adsReached) Connection(context.Context) (appads.ConnectionView, error) {
 	return appads.ConnectionView{}, u.hit()
@@ -114,6 +124,8 @@ func (u adsReached) ChangeBudget(context.Context, appads.BudgetInput) (appads.Ad
 
 func adsBody(method, path string) string {
 	switch {
+	case method == "PUT" && strings.HasSuffix(path, "/settings"):
+		return `{"privacyUrl":null,"version":0}`
 	case method == "PUT" && strings.HasSuffix(path, "/budget"):
 		return `{"dailyBudget":{"cents":900,"currency":"BRL"},"version":1}`
 	case method == "PUT":
@@ -224,7 +236,7 @@ func TestRouter_AdsRoutesAreAdminOnly(t *testing.T) {
 			t.Errorf("an ads route outside the admin: %s", pattern)
 		}
 	}
-	for _, rt := range storeRoutes(&handler.Store{}, &handler.StorePayments{}) {
+	for _, rt := range storeRoutes(&handler.Store{}, storeExtras{payments: &handler.StorePayments{}, privacy: &handler.StorePrivacy{}}) {
 		if strings.Contains(rt.pattern, "/ads") {
 			t.Errorf("a store route serves ads: %s", rt.pattern)
 		}

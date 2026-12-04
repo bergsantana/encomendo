@@ -169,6 +169,8 @@ type CreateOrderRequest struct {
 	Lines          []LineRequest       `json:"lines"`
 	Terms          *TermsRequest       `json:"terms"`
 	SendToCustomer bool                `json:"sendToCustomer"`
+	// LeadID is "Criar pedido" from an Interessado (ADR 0043).
+	LeadID *string `json:"leadId"`
 }
 
 // Input returns the use case's input with the idempotency key, or a
@@ -182,6 +184,9 @@ func (r CreateOrderRequest) Input(key appshared.IdempotencyKey) (apporder.Create
 	}
 	if r.CustomerID != nil {
 		in.Customer = parseID[shared.CustomerID](&f, *r.CustomerID, "customerId")
+	}
+	if r.LeadID != nil {
+		in.Lead = parseID[shared.ID](&f, *r.LeadID, "leadId")
 	}
 	if r.Document != nil {
 		d := orderDocument(r.Document)

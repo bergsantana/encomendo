@@ -385,11 +385,13 @@ export {
   endAd,
   getAd,
   getAdMinimumBudget,
+  getAdsSettings,
   getMetaConnection,
   listAds,
   listMetaAssets,
   pauseAd,
   resumeAd,
+  saveAdsSettings,
   searchMetaCities,
   startMetaConnection,
   submitAd,
@@ -405,6 +407,8 @@ export type {
   AdKind,
   AdLeadForm,
   AdListFilter,
+  AdsSettings,
+  AdsSettingsInput,
   AdPage,
   AdPeriod,
   AdPhoto,
@@ -428,6 +432,23 @@ export type {
   MinimumBudget,
   NewAdRequest,
 } from './ads'
+export { addLeadNote, anonymizeLead, createLead, getLead, getLeadsToday, listLeads, moveLead, updateLead } from './leads'
+export type {
+  Lead,
+  LeadAnswer,
+  LeadEntry,
+  LeadEntryKind,
+  LeadListFilter,
+  LeadNoteRequest,
+  LeadPage,
+  LeadSource,
+  LeadsToday,
+  LeadStatus,
+  LeadStatusRequest,
+  LeadSummary,
+  NewLeadRequest,
+  UpdateLeadRequest,
+} from './leads'
 export { getReadiness } from './health'
 export type { Status } from './health'
 export {
@@ -436,6 +457,7 @@ export {
   getStoreCatalog,
   getStoreKit,
   getStorePage,
+  getStorePrivacy,
   getStorePayment,
   getStoreTracking,
   payStoreOrderWithCard,
@@ -490,6 +512,7 @@ export type {
   StoreCardRequest,
   StoreInstallmentLine,
   StorePage,
+  StorePrivacy,
   StorePayerRequest,
   StorePayment,
   StorePaymentCheck,

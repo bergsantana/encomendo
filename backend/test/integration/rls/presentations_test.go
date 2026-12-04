@@ -43,7 +43,7 @@ func TestStorefronts_PresentationColumnGrants(t *testing.T) {
 	storeFn := tableNames(t, db, `SELECT privilege_type || ' ' || column_name FROM information_schema.column_privileges
 		WHERE table_name = 'storefronts' AND grantee = 'encomendo_store_fn'`)
 	wantStoreFn := []string{
-		"SELECT info", "SELECT logo_key", "SELECT pix_kind", "SELECT pix_receiver", "SELECT pix_value", "SELECT tenant_id",
+		"SELECT footer_email", "SELECT info", "SELECT logo_key", "SELECT pix_kind", "SELECT pix_receiver", "SELECT pix_value", "SELECT tenant_id",
 	}
 	if !slices.Equal(storeFn, wantStoreFn) {
 		t.Errorf("encomendo_store_fn holds %v on storefronts, want %v", storeFn, wantStoreFn)

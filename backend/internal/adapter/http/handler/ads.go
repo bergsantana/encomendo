@@ -85,3 +85,20 @@ func (h *Ads) Disconnect(w http.ResponseWriter, r *http.Request) {
 	err := h.uc.Disconnect(r.Context())
 	reply(w, r, h.log, http.StatusNoContent, err, nil)
 }
+
+// GetSettings is GET /api/v1/admin/ads/settings: the store's own privacy
+// link and the notice Encomendo serves for it.
+func (h *Ads) GetSettings(w http.ResponseWriter, r *http.Request) {
+	v, err := h.uc.Settings(r.Context())
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewAdsSettings(v) })
+}
+
+// SaveSettings is PUT /api/v1/admin/ads/settings.
+func (h *Ads) SaveSettings(w http.ResponseWriter, r *http.Request) {
+	in, ok := decode(w, r, h.log, dto.AdsSettingsInput.Input)
+	if !ok {
+		return
+	}
+	v, err := h.uc.SaveSettings(r.Context(), in)
+	reply(w, r, h.log, http.StatusOK, err, func() any { return dto.NewAdsSettings(v) })
+}

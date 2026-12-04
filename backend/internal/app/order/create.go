@@ -118,8 +118,8 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 	if err != nil {
 		return CreatedView{}, err
 	}
-	if err := s.d.Idempotency.Remember(ctx, in.Idempotency, o.ID().String(), idempotencyTTL); err != nil {
-		return CreatedView{}, fmt.Errorf("remember idempotency key: %w", err)
+	if err := s.settle(ctx, in, o); err != nil {
+		return CreatedView{}, err
 	}
 	if err := s.publish(ctx, events); err != nil {
 		return CreatedView{}, err
@@ -141,6 +141,23 @@ func (s *Service) create(ctx context.Context, in CreateInput, w writeCtx) (Creat
 		out.WhatsAppURL, err = s.message(ctx, outgoing{order: o, to: c, kind: MessageCreated, text: text, link: link, by: w.by.UserID(), at: w.now})
 	}
 	return out, err
+}
+
+// settle runs, in the order's transaction, what follows its insert: the
+// Idempotency-Key remembered, and the Interessado of "Criar pedido" marked
+// "Virou pedido" (ADR 0043). A refusal of the lead undoes the whole order.
+func (s *Service) settle(ctx context.Context, in CreateInput, o *order.Order) error {
+	if err := s.d.Idempotency.Remember(ctx, in.Idempotency, o.ID().String(), idempotencyTTL); err != nil {
+		return fmt.Errorf("remember idempotency key: %w", err)
+	}
+	if in.Lead.IsZero() {
+		return nil
+	}
+	if s.d.Leads == nil {
+		// Meta is off: no Interessado exists for this server to mark.
+		return shared.NewValidationError(shared.FieldError{Field: "leadId", Message: "Este interessado não foi encontrado."})
+	}
+	return s.d.Leads.ConvertForOrder(ctx, LeadConversion{Lead: in.Lead, Order: o.ID(), Number: int(o.Number())})
 }
 
 // build makes the order in memory: its lines from the catalog, its terms,

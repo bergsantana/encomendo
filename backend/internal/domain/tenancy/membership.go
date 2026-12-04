@@ -25,7 +25,8 @@ func invitable(r shared.Role) bool {
 }
 
 // Membership is one person's place in one store's team ("Equipe"): their
-// role there, and whether they get the email for each store page order.
+// role there, and whether they get the email for each store page order and
+// for each new Interessado (ADR 0043).
 type Membership struct {
 	tenant            shared.TenantID
 	user              shared.UserID
@@ -33,6 +34,7 @@ type Membership struct {
 	version           int
 	joinedAt          time.Time
 	storeOrderNotices bool
+	newLeadNotices    bool
 }
 
 // NewOwnerMembership returns the membership of a store's creator. It returns
@@ -54,7 +56,7 @@ func newMembership(tenant shared.TenantID, user shared.UserID, role shared.Role,
 	}
 	return &Membership{
 		tenant: tenant, user: user, role: role, version: 1, joinedAt: now,
-		storeOrderNotices: role == shared.RoleOwner,
+		storeOrderNotices: role == shared.RoleOwner, newLeadNotices: role == shared.RoleOwner,
 	}, nil
 }
 
@@ -67,6 +69,8 @@ type MembershipRecord struct {
 	JoinedAt time.Time
 	// StoreOrderNotices is the member's store page order email switch.
 	StoreOrderNotices bool
+	// NewLeadNotices is the member's new Interessado email switch.
+	NewLeadNotices bool
 }
 
 // RestoreMembership rebuilds a stored membership. It returns
@@ -82,6 +86,7 @@ func RestoreMembership(r MembershipRecord) (*Membership, error) {
 	}
 	m.version = r.Version
 	m.storeOrderNotices = r.StoreOrderNotices
+	m.newLeadNotices = r.NewLeadNotices
 	return m, nil
 }
 
@@ -114,6 +119,23 @@ func (m *Membership) SetStoreOrderNotices(by shared.UserID, on bool) error {
 		return fmt.Errorf("tenancy: set another member's email notices: %w", shared.ErrForbidden)
 	}
 	m.storeOrderNotices = on
+	return nil
+}
+
+// NotifiesNewLeads reports whether the member gets the email about a new
+// Interessado ("Avisar quando chegar um novo interessado", ADR 0043). New
+// owners start with it on, every other role with it off; a role change keeps
+// it.
+func (m *Membership) NotifiesNewLeads() bool { return m.newLeadNotices }
+
+// SetNewLeadNotices sets whether the member gets the new Interessado email,
+// on behalf of by. Like the store order switch it is the member's own
+// choice: it returns shared.ErrForbidden when by is not the member.
+func (m *Membership) SetNewLeadNotices(by shared.UserID, on bool) error {
+	if by != m.user {
+		return fmt.Errorf("tenancy: set another member's email notices: %w", shared.ErrForbidden)
+	}
+	m.newLeadNotices = on
 	return nil
 }
 

@@ -357,17 +357,18 @@ func TestStoreFnRole(t *testing.T) {
 		"store_customer true", "store_customer_document true", "store_first_deposit_status true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true", "store_order_document true",
 		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
-		"store_shipping_choice_ok true", "store_shipping_source true",
+		"store_privacy true", "store_shipping_choice_ok true", "store_shipping_source true",
 		"store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned by encomendo_store_fn = %v, want %v", owned, want)
 	}
 	// Every SECURITY DEFINER function is one of them, or one of the webhook
-	// role's (TestWebhookFnRole): none runs as the owner.
+	// roles' (TestWebhookFnRole, TestMetaFnRole): none runs as the owner.
 	others := tableNames(t, db, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'public' AND p.prosecdef
-		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole, 'encomendo_online_fn'::regrole)`)
+		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole, 'encomendo_online_fn'::regrole,
+		      'encomendo_meta_fn'::regrole)`)
 	if len(others) != 0 {
 		t.Errorf("SECURITY DEFINER functions owned by another role: %v", others)
 	}

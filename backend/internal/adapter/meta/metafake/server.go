@@ -42,6 +42,9 @@ type Options struct {
 	// Now is the fake's clock, for the budget limit of an hour; nil is
 	// time.Now.
 	Now func() time.Time
+	// WebhookURL is where SendLead posts the signed leadgen webhook (the
+	// API's /api/v1/webhooks/meta); empty keeps the lead without posting.
+	WebhookURL string
 }
 
 // business is one Meta business portfolio: a store's, made by an approved
@@ -78,12 +81,13 @@ type Server struct {
 	broken     bool
 	busy       bool
 	ads        adsState
+	leads      map[string]*lead
 }
 
 // New builds a Server.
 func New(opts Options) *Server {
 	s := &Server{opts: opts, codes: map[string]bool{}, tokens: map[string]*token{}, subscribed: map[string][]string{},
-		ads: newAdsState()}
+		ads: newAdsState(), leads: map[string]*lead{}}
 	s.mux = s.routes()
 	return s
 }

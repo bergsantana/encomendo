@@ -91,15 +91,23 @@ type MyMembership struct {
 	StoreName         string `json:"storeName"`
 	Role              string `json:"role"`
 	NotifyStoreOrders bool   `json:"notifyStoreOrders"`
-	Version           int    `json:"version"`
+	// NotifyNewLeads is present only while META_ENABLED is on (ADR 0043).
+	NotifyNewLeads *bool `json:"notifyNewLeads,omitempty"`
+	Version        int   `json:"version"`
 }
 
-// NewMyMembership maps the caller's own membership.
-func NewMyMembership(m apptenancy.MyMembershipView) MyMembership {
-	return MyMembership{
+// NewMyMembership maps the caller's own membership; leads says whether
+// Interessados are on, and with them the new Interessado switch.
+func NewMyMembership(m apptenancy.MyMembershipView, leads bool) MyMembership {
+	out := MyMembership{
 		StoreID: m.Store.String(), StoreName: m.StoreName, Role: string(m.Role),
 		NotifyStoreOrders: m.NotifyStoreOrders, Version: m.Version,
 	}
+	if leads {
+		on := m.NotifyNewLeads
+		out.NotifyNewLeads = &on
+	}
+	return out
 }
 
 // StoreOrderNoticesRequest is PUT /api/v1/admin/membership/notifications.
@@ -107,7 +115,9 @@ func NewMyMembership(m apptenancy.MyMembershipView) MyMembership {
 // or zero.
 type StoreOrderNoticesRequest struct {
 	StoreOrders *bool `json:"storeOrders"`
-	Version     *int  `json:"version"`
+	// NewLeads is optional: left out, the stored value stays (ADR 0043).
+	NewLeads *bool `json:"newLeads"`
+	Version  *int  `json:"version"`
 }
 
 // Input checks the request and returns the use case's input.
@@ -118,5 +128,5 @@ func (r StoreOrderNoticesRequest) Input() (apptenancy.SetNotificationsInput, err
 	if err := f.err(); err != nil {
 		return apptenancy.SetNotificationsInput{}, err
 	}
-	return apptenancy.SetNotificationsInput{StoreOrders: storeOrders, Version: version}, nil
+	return apptenancy.SetNotificationsInput{StoreOrders: storeOrders, NewLeads: r.NewLeads, Version: version}, nil
 }

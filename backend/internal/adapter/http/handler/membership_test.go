@@ -33,7 +33,12 @@ func (u *membershipCases) SetNotifications(_ context.Context, in apptenancy.SetN
 
 func membershipHandler(t *testing.T, uc *membershipCases) *handler.Membership {
 	t.Helper()
-	h, err := handler.NewMembership(handler.MembershipDeps{UseCases: uc, Log: slog.New(slog.DiscardHandler)})
+	return membershipHandlerWith(t, uc, false)
+}
+
+func membershipHandlerWith(t *testing.T, uc *membershipCases, leads bool) *handler.Membership {
+	t.Helper()
+	h, err := handler.NewMembership(handler.MembershipDeps{UseCases: uc, Log: slog.New(slog.DiscardHandler), Leads: leads})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +67,33 @@ func TestMembership_Get(t *testing.T) {
 	if rec.Code != http.StatusOK || got["storeId"] != "01936d1e-8b5a-7c2e-9f3a-00000000a0c1" || got["storeName"] != "Altar PM" ||
 		got["role"] != "admin" || got["notifyStoreOrders"] != true || got["version"] != float64(4) || len(got) != 5 {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMembership_NewLeadSwitchOnlyWithMetaOn(t *testing.T) {
+	t.Parallel()
+
+	for _, leads := range []bool{false, true} {
+		v := myMembership()
+		v.NotifyNewLeads = false
+		uc := &membershipCases{view: v}
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/membership/notifications",
+			strings.NewReader(`{"storeOrders":true,"newLeads":true,"version":4}`))
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		membershipHandlerWith(t, uc, leads).SetNotifications(rec, r)
+		checkContract(t, r, rec)
+		var got map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		_, present := got["notifyNewLeads"]
+		if rec.Code != http.StatusOK || present != leads || (leads && got["notifyNewLeads"] != false) {
+			t.Errorf("leads %v: %d %s", leads, rec.Code, rec.Body.String())
+		}
+		if (uc.got.NewLeads != nil) != leads || (leads && !*uc.got.NewLeads) {
+			t.Errorf("leads %v: input %+v", leads, uc.got)
+		}
 	}
 }
 

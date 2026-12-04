@@ -1310,6 +1310,80 @@ Three steps, "1 de 3" over each title, with "Continuar" and "Voltar"; the last s
 - **Errors (every action):** "Este anúncio mudou. Recarregue e tente de novo." · "Este anúncio não pode ser pausado agora." · "Este anúncio não pode ser retomado agora." · "Este anúncio não pode ser encerrado agora." · "O orçamento deste anúncio não pode mais ser mudado." · "Este anúncio já foi enviado para a Meta." · "Só um rascunho pode ser excluído. Encerre o anúncio." · **"A Meta permite mudar o orçamento 4 vezes por hora. Tente de novo às {hora}."** · "Este anúncio ainda está sendo enviado. Tente de novo em instantes." · "Conecte a Meta em Configurações › Anúncios." · "Termine de conectar a Meta em Configurações › Anúncios." · "A Meta não aceita mais o acesso desta loja. Conecte a Meta de novo em Configurações › Anúncios." · "A Meta recusou o pedido. Tente de novo; se continuar, conecte a Meta de novo." · "Não foi possível falar com a Meta agora. Tente de novo em instantes." · "Escolha um período de até 90 dias." · "O fim do período deve ser depois do início."
 - **In the Android app:** all of Anúncios works in the shell; only "Conectar a Meta" needs the browser.
 
+### Interessados (phase 3)
+
+People who left their name and WhatsApp in a store's Meta form, or whom the team added by hand. An Interessado is not a customer: a customer needs a CPF or CNPJ (ADR 0042), and becomes one only through "Criar pedido". Everything here is staff data: no Interessado ever reaches the store page, tracking or Minhas encomendas (rule 7). Hidden when Meta is off on the server.
+
+- **One per WhatsApp in the store.** A new form from the same number joins the same Interessado's history; a "Perdido" goes back to "Novo"; "Novo", "Em conversa" and "Virou pedido" keep their status, and the Interessado comes back to the top of the list.
+- **Menu:** "Interessados", after "Clientes", for every role. Title "Interessados", under it: "Pessoas que pediram contato pelos formulários dos seus anúncios ou que a equipe cadastrou."
+- **Status words** (badge with icon + word): "Novo" (waiting), "Em conversa" (planned), "Virou pedido" (delivered), "Perdido" (neutral).
+
+#### The list
+
+- **Filter:** "Todos", "Novos", "Em conversa", "Viraram pedido", "Perdidos". Search "Buscar por nome ou WhatsApp". Button **"Novo interessado"** (Dono, Admin, Funcionário).
+- From an ad's page, "Ver interessados" (on a "Formulário" ad) opens the list with the chip "Anúncio: {nome} ×".
+- **Each row:** the name; the WhatsApp ("(92) 99123-4567"); the status badge; where it came from: "Formulário do anúncio {anúncio}", "Formulário da Meta" (an ad made outside the Encomendo) or "Cadastrado pela equipe"; "Última atividade {data}"; and **"Chamar no WhatsApp"** (not for the Visualizador). Newest activity first.
+- On a phone each row is a card: name and badge, then WhatsApp and origin, then the date and "Chamar no WhatsApp".
+- While loading: "Carregando os interessados…". Empty: "Nenhum interessado ainda. Os contatos dos anúncios com formulário aparecem aqui." A search or filter with nothing: "Nenhum interessado encontrado." "Carregar mais".
+
+#### Novo interessado (Dono, Admin, Funcionário)
+
+- Drawer (full screen on a phone), title "Novo interessado": "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567."), "E-mail" (optional), "Observação" (optional, hint "Como a pessoa chegou, por exemplo: direct do Instagram."). Buttons "Salvar" and "Cancelar".
+- After it: "Interessado cadastrado." and its page. It starts as "Novo", from "Cadastrado pela equipe".
+- **Errors:** "Informe o nome." · "O nome é longo demais." · "Informe o WhatsApp." · "Confira o número: use DDD e 8 ou 9 dígitos." · "Confira o e-mail." · "Use uma observação de até 1000 caracteres." · "Já existe um interessado com este WhatsApp." with **"Abrir interessado"**.
+
+#### The Interessado's page
+
+- **Header:** the name, the status badge, the WhatsApp, the e-mail when there is one, and the origin. When a customer of the store has the same WhatsApp: "Já é cliente: {nome}", which opens Clientes.
+- **Actions** (Dono, Admin, Funcionário):
+  - **"Chamar no WhatsApp"**: opens WhatsApp with "Olá, {primeiro nome}! Aqui é da {loja}. Recebemos o seu contato pelo nosso anúncio. Como podemos ajudar?" (or "Olá, {primeiro nome}! Aqui é da {loja}. Como podemos ajudar?" for one the team added). Nothing is sent by the Encomendo. On a "Novo" one, after it the page offers "Já falou com a pessoa?" with **"Marcar como Em conversa"**; the status never changes by itself.
+  - **"Criar pedido"** (not on "Virou pedido"): opens Novo pedido with "Novo cliente" filled with the name and the WhatsApp (or the customer chosen, when "Já é cliente"), and the notice "Pedido para o interessado {nome}. Ao salvar, ele passa para Virou pedido." The CPF or CNPJ is asked there as for any new customer. After saving, the Interessado shows **"Virou pedido P-0231"**, which opens the order.
+  - **"Mudar status"** offers only the allowed moves: from "Novo", to "Em conversa", "Virou pedido" or "Perdido"; from "Em conversa", to "Virou pedido" or "Perdido"; from "Perdido", to "Em conversa". "Virou pedido" by hand (an order made without "Criar pedido") asks "Marcar como Virou pedido? Isso não pode ser desfeito." with "Marcar" and "Voltar". After a move: "Status alterado."
+  - **"Corrigir dados"**: "Nome" and "E-mail", with "O WhatsApp não muda. Para outro número, cadastre um novo interessado." and "Salvar"; after it: "Dados corrigidos."
+  - **"Adicionar observação"**: a text box and "Adicionar"; after it: "Observação adicionada." Notes are never changed or removed.
+  - **"Apagar dados"** (Dono and Admin), for when the person asks: "Apagar os dados de {nome}? O nome, o WhatsApp, o e-mail, as respostas e as observações são apagados para sempre. Os pedidos e os clientes não mudam." with "Apagar dados" and "Voltar". After it: "Dados apagados."
+- **Retention**, under the header, when it has no order: "Sem pedido, os dados são apagados em {data}." (12 months after the last activity; a form, a status change, a note or a correction moves it).
+- **Histórico**, newest first:
+  - "Preencheu o formulário do anúncio {anúncio}" (or "Preencheu um formulário da Meta"), with the answers as "{pergunta}: {resposta}" and, when the form asked, "Quer receber novidades pelo WhatsApp: Sim" or "Não";
+  - "{Nome} cadastrou o interessado";
+  - "{Nome} mudou para {status}";
+  - "Voltou para Novo: preencheu o formulário de novo";
+  - "Virou pedido P-0231";
+  - "{Nome}: {observação}";
+  - "{Nome} corrigiu os dados";
+  - "Os dados foram apagados" (by the team: "{Nome} apagou os dados").
+  - With more than 100: "Mostrando os 100 eventos mais recentes."
+- **Erased:** title "Interessado apagado", "Os dados deste interessado foram apagados em {data}." The status, the origin and the dates stay; the history keeps its lines without names of the person, answers or notes. No actions.
+- **The Visualizador** sees the page without actions and without "Chamar no WhatsApp".
+- **Errors (every action):** "Este interessado mudou. Recarregue e tente de novo." · "Este interessado já virou pedido e não muda mais de status." · "Um interessado perdido volta primeiro para Em conversa." · "Os dados deste interessado foram apagados." · "Escreva a observação." · "Interessado não encontrado." (a wrong address).
+- **Novo pedido from an Interessado**, errors: "Este interessado não foi encontrado." · "Os dados deste interessado foram apagados."
+
+#### Hoje, Minha conta and the e-mail
+
+- **Hoje, "Precisa de você"** (Dono, Admin, Funcionário): "{n} novos interessados esperando contato." ("1 novo interessado esperando contato."), action **"Ver"**, which opens Interessados on "Novos". It comes after the orders' entries and before "Estoque baixo".
+- **Minha conta › Avisos por e-mail:** a second switch, **"Avisar quando chegar um novo interessado"**, with the same hint and messages as the first. On for the Dono by default; a member who had the store order switch on finds this one on too.
+- **E-mail to staff: new Interessado**, sent when an Interessado arrives by a form, and when a form brings a "Perdido" back to "Novo" (never for one the team added, nor for a form that only joins the history):
+  - Subject: "Novo interessado na {loja}"
+  - Body: "Chegou um novo interessado pelo formulário do anúncio \"{anúncio}\"." (or "Chegou um novo interessado por um formulário da Meta."; for a "Perdido" that came back: "Um interessado que estava como Perdido preencheu o formulário de novo."), "Abrir o interessado: {link}", then "Você recebe este aviso porque ligou Avisos por e-mail em Minha conta. Para desligar: {link de Minha conta}".
+  - Never the person's name, WhatsApp, e-mail or answers, like the store order e-mail.
+- **The ad's page** ("Formulário"): "Ver interessados" beside "Contatos".
+
+### Página de privacidade (phase 3)
+
+Meta asks every form for a privacy link (ADR 0043). Every store has one, served by the Encomendo; a store may use its own instead.
+
+- **The page:** `{slug}.encomendo.com.br/privacidade`. It shows the approved text of `docs/product/privacy-notice.md`, word for word, with the placeholders filled: the store's name, its CNPJ (only when the Dono's "Endereço de envio" document is a CNPJ; a CPF is never shown), its WhatsApp (with a link to WhatsApp), the e-mail of Página da loja › Rodapé, the text's date ("Atualizado em 4 de dezembro de 2026.") and "12 meses". A line marked "(se houver)" is left out when its data is missing. Changing the text needs a new legal review.
+- It has the store's name or logo and colours at the top, and "Voltar para a loja" when the page is published. No cart, no sign-in, no measuring notice, no cookies. It works while the store page is off the air, because forms may link to it then. The browser tab: "Aviso de privacidade — {loja}".
+- While loading: "Carregando…". When it cannot load: "Não foi possível carregar o aviso. Tente de novo." with "Tentar de novo". An unknown address shows the store page's own "Loja não encontrada".
+- The store page does not link to it in phase 3; phase 4's measuring notice adds the link and a section on measuring.
+- **Configurações › Anúncios, "Privacidade"** (every role reads; the Dono changes):
+  - **"Link da sua política de privacidade"** (optional), hint "Os anúncios com formulário levam a este link. Sem ele, usam o aviso que o Encomendo publica para a loja." with **"Ver o aviso da loja"**, which opens `/privacidade`.
+  - "Salvar"; after it: "Link salvo." Emptied and saved: "Agora os formulários usam o aviso do Encomendo."
+  - Under it: "Vale para os próximos anúncios com formulário. Os que já estão na Meta continuam com o link de antes."
+  - A store without WhatsApp and without its own link: "O aviso do Encomendo mostra o WhatsApp da loja. Informe o WhatsApp em Configurações para criar anúncios com formulário, ou use o seu próprio link."
+  - **Errors:** "Use um link que comece com https://." · "O link é longo demais." · "As configurações de anúncios mudaram. Recarregue e tente de novo."
+- **Novo anúncio, "Formulário":** the line "O formulário leva ao aviso de privacidade da loja." Without WhatsApp and without the store's own link, "Criar anúncio" answers on the form: "O aviso de privacidade mostra o WhatsApp da loja. Informe o WhatsApp em Configurações ou o link da sua política em Configurações › Anúncios."
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

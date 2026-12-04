@@ -260,6 +260,13 @@ function newAd(): void {
             <p v-if="ad.leadForm">
               <span class="muted">Formulário</span> Nome e WhatsApp{{ ad.leadForm.asksEmail ? ', e-mail' : '' }}{{ ad.leadForm.asksOptIn ? ' e a pergunta sobre novidades pelo WhatsApp' : '' }}
             </p>
+            <RouterLink
+              v-if="ad.leadForm && ad.status !== 'draft'"
+              class="leads-link"
+              :to="{ name: 'leads', query: { adId: ad.id, adName: ad.name } }"
+            >
+              Ver interessados
+            </RouterLink>
           </div>
         </div>
       </PageSection>
@@ -352,6 +359,11 @@ function newAd(): void {
 </template>
 
 <style scoped>
+.leads-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--enc-control-height);
+}
 .ad {
   display: flex;
   flex-direction: column;

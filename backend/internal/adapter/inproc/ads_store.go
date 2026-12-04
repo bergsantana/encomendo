@@ -100,7 +100,8 @@ func NewAdsStore(p PortalForAds, d DefaultsForAds, s ShippingForAds) *AdsStore {
 }
 
 // Facts implements appads.Store: the page's state and cover, with the key
-// the portal stores the cover under, and the store's slug and zone.
+// the portal stores the cover under, and the store's slug, zone and
+// WhatsApp number.
 func (s *AdsStore) Facts(ctx context.Context) (appads.StoreFacts, error) {
 	d, loc, err := s.defaultsOf(ctx)
 	if err != nil {
@@ -110,7 +111,7 @@ func (s *AdsStore) Facts(ctx context.Context) (appads.StoreFacts, error) {
 	if err != nil {
 		return appads.StoreFacts{}, fmt.Errorf("read the store page: %w", err)
 	}
-	f := appads.StoreFacts{Published: page.Published, Slug: d.Slug, Location: loc}
+	f := appads.StoreFacts{Published: page.Published, Slug: d.Slug, Location: loc, WhatsApp: d.WhatsAppPhone}
 	if page.Cover != nil {
 		tenant := appshared.ScopeFrom(ctx).TenantID
 		f.Cover = &appads.PhotoFile{ID: *page.Cover, Key: portal.PortalPhotoKey(tenant, portal.SlotCover, *page.Cover)}

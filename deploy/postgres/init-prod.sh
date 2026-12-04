@@ -24,6 +24,8 @@ CREATE ROLE encomendo_webhook_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCR
 GRANT encomendo_webhook_fn TO encomendo_owner WITH INHERIT FALSE;
 CREATE ROLE encomendo_online_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT encomendo_online_fn TO encomendo_owner WITH INHERIT FALSE;
+CREATE ROLE encomendo_meta_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_meta_fn TO encomendo_owner WITH INHERIT FALSE;
 -- The backup sidecar's WAL-G connection: no superuser and no REPLICATION, so
 -- it can start and stop a backup and read no table (grants: database.sqlinc).
 CREATE ROLE encomendo_backup LOGIN PASSWORD :'backup_pw'

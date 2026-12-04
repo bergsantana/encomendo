@@ -16,12 +16,15 @@ import (
 type sendFacts struct {
 	store    StoreFacts
 	photoKey string
+	// privacyURL is the privacy link a lead form ad's form carries.
+	privacyURL string
 }
 
 // checkSend checks what createAd and submitAd check besides the form: the
 // target is an item or kit of the store and not archived, and for a traffic
 // ad it is on the store page; the photo is the target's own or the store
-// page's cover. It returns a ValidationError on "target" or "photo",
+// page's cover; a lead form ad's form has a privacy link (formPrivacyURL).
+// It returns a ValidationError on "target", "photo" or "leadForm",
 // ErrStoreNotPublished for a traffic ad while the page is off the air, and
 // the facts a send needs.
 func (s *Service) checkSend(ctx context.Context, kind ads.Kind, t ads.Target, p ads.Photo) (sendFacts, error) {
@@ -35,13 +38,18 @@ func (s *Service) checkSend(ctx context.Context, kind ads.Kind, t ads.Target, p 
 	}
 	targetErr := checkTarget(kind, t, facts)
 	key, photoErr := photoKey(p, facts, store)
-	if err := shared.MergeValidation(targetErr, photoErr); err != nil {
+	var privacy string
+	var privacyErr error
+	if kind == ads.KindLeadForm {
+		privacy, privacyErr = s.formPrivacyURL(ctx, store)
+	}
+	if err := shared.MergeValidation(targetErr, photoErr, privacyErr); err != nil {
 		return sendFacts{}, err
 	}
 	if kind == ads.KindTraffic && !store.Published {
 		return sendFacts{}, ErrStoreNotPublished
 	}
-	return sendFacts{store: store, photoKey: key}, nil
+	return sendFacts{store: store, photoKey: key, privacyURL: privacy}, nil
 }
 
 // targetFacts reads an item or kit target, nil for "Monte o seu", the page

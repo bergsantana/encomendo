@@ -2,8 +2,9 @@
 /**
  * ContaView is "Minha conta", open to every role: the member's name and
  * e-mail (read only), the store and the role there, and the group "Avisos
- * por e-mail" with the switch for store page orders. The switch saves at
- * once and is per store.
+ * por e-mail" with the switch for store page orders and, while Meta is on in
+ * the server, the one for new Interessados (ADR 0043). A switch saves at once
+ * and is per store.
  */
 import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
@@ -22,24 +23,35 @@ onMounted(() => store.open())
 
 // What the switch shows: it flips at once, and goes back to what the server last said if the save is refused.
 const shown = ref(false)
+const shownLeads = ref(false)
 watch(
   () => membership.value?.notifyStoreOrders,
   (saved) => (shown.value = saved ?? false),
+  { immediate: true },
+)
+watch(
+  () => membership.value?.notifyNewLeads,
+  (saved) => (shownLeads.value = saved ?? false),
   { immediate: true },
 )
 
 /** statusText is what the live region says: the wait for the membership, or that the switch was saved. */
 const statusText = computed(() => (loading.value && membership.value === null && loadError.value === null ? 'Carregando…' : (notice.value ?? '')))
 
-async function toggled(event: Event): Promise<void> {
+/**
+ * toggled saves a switch the moment it changes. The switch stays enabled while saving, so the keyboard keeps its
+ * place; a change meanwhile is put back, and a refused save puts the switch where the server last said.
+ */
+async function toggled(event: Event, which: 'orders' | 'leads'): Promise<void> {
   if (!(event.target instanceof HTMLInputElement)) return
-  // The switch stays enabled while saving, so the keyboard keeps its place; a change meanwhile is put back.
+  const shownOf = which === 'orders' ? shown : shownLeads
   if (saving.value) {
-    event.target.checked = shown.value
+    event.target.checked = shownOf.value
     return
   }
-  shown.value = event.target.checked
-  if (!(await store.setStoreOrders(shown.value))) shown.value = membership.value?.notifyStoreOrders ?? false
+  shownOf.value = event.target.checked
+  const saved = await (which === 'orders' ? store.setStoreOrders(shownOf.value) : store.setNewLeads(shownOf.value))
+  if (!saved) shownOf.value = (which === 'orders' ? membership.value?.notifyStoreOrders : membership.value?.notifyNewLeads) ?? false
 }
 </script>
 
@@ -84,9 +96,23 @@ async function toggled(event: Event): Promise<void> {
               :checked="shown"
               :aria-disabled="saving"
               :aria-describedby="hintId"
-              @change="toggled"
+              @change="toggled($event, 'orders')"
             >
             Avisar quando chegar um pedido pela página da loja
+          </label>
+          <label
+            v-if="membership.notifyNewLeads !== undefined"
+            class="enc-check"
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              :checked="shownLeads"
+              :aria-disabled="saving"
+              :aria-describedby="hintId"
+              @change="toggled($event, 'leads')"
+            >
+            Avisar quando chegar um novo interessado
           </label>
           <p
             :id="hintId"

@@ -50,7 +50,7 @@ func (p adsPortalStub) Page(context.Context) (apportal.PageFacts, error) {
 type adsDefaultsStub struct{ zone tenancy.TimeZone }
 
 func (d adsDefaultsStub) StoreDefaults(context.Context) (apptenancy.StoreDefaultsView, error) {
-	return apptenancy.StoreDefaultsView{Slug: "alta-rpm", TimeZone: d.zone}, nil
+	return apptenancy.StoreDefaultsView{Slug: "alta-rpm", TimeZone: d.zone, WhatsAppPhone: "5592991234567"}, nil
 }
 
 type adsShippingStub struct {
@@ -70,7 +70,7 @@ func TestAdsStore_FactsZoneAndCity(t *testing.T) {
 	s := NewAdsStore(adsPortalStub{cover: &cover}, adsDefaultsStub{zone: "America/Manaus"},
 		adsShippingStub{city: "Manaus", uf: "AM"})
 	f, err := s.Facts(ctx)
-	if err != nil || !f.Published || f.Slug != "alta-rpm" || f.Location.String() != "America/Manaus" ||
+	if err != nil || !f.Published || f.Slug != "alta-rpm" || f.Location.String() != "America/Manaus" || f.WhatsApp != "5592991234567" ||
 		f.Cover == nil || !strings.Contains(f.Cover.Key, tenant.String()) || !strings.Contains(f.Cover.Key, "cover") {
 		t.Fatalf("facts = %+v, %v", f, err)
 	}

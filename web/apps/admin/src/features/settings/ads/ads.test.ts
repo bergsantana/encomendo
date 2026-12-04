@@ -52,6 +52,8 @@ function serve(connection: MetaConnection | Response, offered: MetaAssets | Resp
     http.get('*/api/v1/admin/shipping/posting-fee', () => HttpResponse.json({ postingFee: { basisPoints: 0, fixed: { cents: 0, currency: 'BRL' } }, version: 1 })),
     // A refusal is cloned: the menu and the section both read the connection, and a Response body is read once.
     http.get('*/api/v1/admin/ads/meta/connection', () => (connection instanceof Response ? connection.clone() : HttpResponse.json(connection))),
+    // "Privacidade" sits under the connection; its own specs are in privacy.test.ts.
+    http.get('*/api/v1/admin/ads/settings', () => HttpResponse.json({ privacyPageUrl: 'https://altarpm.encomendo.com.br/privacidade', formPrivacyUrl: 'https://altarpm.encomendo.com.br/privacidade', privacyPageNeedsWhatsapp: false, version: 0 })),
     http.get('*/api/v1/admin/ads/meta/assets', () => (offered instanceof Response ? offered.clone() : HttpResponse.json(offered))),
   )
 }
@@ -68,7 +70,14 @@ async function openAds(connection: MetaConnection | Response, options: { role?: 
 }
 
 const section = (wrapper: VueWrapper) => wrapper.get('section[aria-label="Anúncios"]')
-const buttons = (wrapper: VueWrapper) => section(wrapper).findAll('button').map((candidate) => candidate.text())
+// The connection's own buttons: "Privacidade" sits in the same section with its own "Salvar", covered by privacy.test.ts.
+/** hasPickers is true while the three pickers' form is drawn; the form of "Privacidade" is not it. */
+const hasPickers = (wrapper: VueWrapper) => section(wrapper).findAll('form').some((form) => form.element.closest('section[aria-label="Privacidade"]') === null)
+const buttons = (wrapper: VueWrapper) =>
+  section(wrapper)
+    .findAll('button')
+    .filter((candidate) => candidate.element.closest('section[aria-label="Privacidade"]') === null)
+    .map((candidate) => candidate.text())
 const options = (wrapper: VueWrapper, label: string) => field(section(wrapper), label).findAll('option').map((option) => option.text())
 
 describe('the Anúncios section', () => {
@@ -240,7 +249,7 @@ describe('choosing', () => {
     expect(section(wrapper).text()).toContain('Alta RPM Acessórios')
     expect(section(wrapper).text()).toContain('Conta Alta RPM')
     expect(section(wrapper).text()).toContain('Dataset Alta RPM')
-    expect(section(wrapper).find('form').exists()).toBe(false)
+    expect(hasPickers(wrapper)).toBe(false)
   })
 
   it('shows the API\'s refusal of an account that is not in reais next to the field', async () => {
@@ -262,7 +271,7 @@ describe('choosing', () => {
 
     const account = field(section(wrapper), 'Conta de anúncios')
     expect(section(wrapper).get(`#${account.attributes('aria-describedby')}`).text()).toBe('A conta de anúncios precisa estar em reais (BRL).')
-    expect(section(wrapper).find('form').exists()).toBe(true)
+    expect(hasPickers(wrapper)).toBe(true)
   })
 
   it('shows the refusal of a Page another store already uses under "Página do Facebook"', async () => {
@@ -312,7 +321,7 @@ describe('choosing', () => {
     const { wrapper } = await openAds({ state: 'choosing' }, { assets: problem(status, code, 'Erro') })
 
     expect(section(wrapper).get('[role=alert]').text()).toBe(text)
-    expect(section(wrapper).find('form').exists()).toBe(false)
+    expect(hasPickers(wrapper)).toBe(false)
 
     server.use(http.get('*/api/v1/admin/ads/meta/assets', () => HttpResponse.json(assets)))
     await button(section(wrapper), 'Tentar de novo').trigger('click')
@@ -336,7 +345,7 @@ describe('connected', () => {
     expect(text).toContain('Dataset Alta RPM')
     expect(section(wrapper).find('svg').exists()).toBe(true)
     expect(buttons(wrapper)).toEqual(['Trocar', 'Desconectar'])
-    expect(section(wrapper).find('form').exists()).toBe(false)
+    expect(hasPickers(wrapper)).toBe(false)
   })
 
   it('"Trocar" opens the pickers with the choice selected, and "Cancelar" keeps it', async () => {
@@ -350,7 +359,7 @@ describe('connected', () => {
     expect(buttons(wrapper)).toEqual(['Salvar', 'Cancelar'])
 
     await button(section(wrapper), 'Cancelar').trigger('click')
-    expect(section(wrapper).find('form').exists()).toBe(false)
+    expect(hasPickers(wrapper)).toBe(false)
     expect(buttons(wrapper)).toEqual(['Trocar', 'Desconectar'])
   })
 
@@ -511,7 +520,7 @@ describe('who sees what', () => {
     expect(wrapper.text()).not.toContain('Remuneração por postagem')
     expect(section(wrapper).text()).toContain('A conexão com a Meta ainda não foi concluída.')
     expect(buttons(wrapper)).toEqual([])
-    expect(section(wrapper).find('form').exists()).toBe(false)
+    expect(hasPickers(wrapper)).toBe(false)
   })
 
   it('says the Meta must be reconnected by the Dono, without a button', async () => {

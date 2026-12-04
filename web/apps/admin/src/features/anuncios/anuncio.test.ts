@@ -68,6 +68,26 @@ function answerAction(action: string, answer: Ad | Response, seen: unknown[] = [
   return seen
 }
 
+describe('"Ver interessados" on a Formulário ad', () => {
+  const form = ad({ kind: 'lead_form', leadForm: { asksEmail: true, asksOptIn: false } })
+
+  it('opens Interessados narrowed to this ad, for every role that reads it', async () => {
+    const { wrapper } = await openAd(form, staff, { role: 'staff' })
+
+    const opener = link(wrapper, 'Ver interessados')
+    expect(opener.attributes('href')).toBe(`/interessados?adId=${adId}&adName=Banco+Scrambler`)
+  })
+
+  it('is not offered on a draft, which no one has answered yet, nor on another kind of ad', async () => {
+    const draft = await openAd(ad({ ...form, status: 'draft' }))
+    expect(draft.wrapper.findAll('a').some((anchor) => anchor.text() === 'Ver interessados')).toBe(false)
+    draft.wrapper.unmount()
+
+    const visit = await openAd(ad())
+    expect(visit.wrapper.findAll('a').some((anchor) => anchor.text() === 'Ver interessados')).toBe(false)
+  })
+})
+
 describe('the ad', () => {
   it('shows its name, status, kind, target and the photo and text as the store wrote them', async () => {
     const { wrapper } = await openAd(ad())

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
@@ -42,13 +43,23 @@ type publisherState struct {
 	review      map[string]appads.AdState
 	days        map[string][]ads.Results
 	lifetime    map[string]ads.Totals
+	// forms are the lead forms made, by id, with the form as sent; leads
+	// are the contacts Meta holds, by leadgen id, with their Page.
+	forms map[string]appads.LeadForm
+	leads map[string]heldLead
+}
+
+// heldLead is a contact Meta holds for a Page.
+type heldLead struct {
+	page string
+	lead appads.MetaLead
 }
 
 func newPublisherState() publisherState {
 	return publisherState{
 		objects: map[string]*object{}, byKey: map[appads.IdempotencyKey]string{}, images: map[string]int{},
 		minimum: DefaultMinimumCents, review: map[string]appads.AdState{}, days: map[string][]ads.Results{},
-		lifetime: map[string]ads.Totals{},
+		lifetime: map[string]ads.Totals{}, forms: map[string]appads.LeadForm{}, leads: map[string]heldLead{},
 	}
 }
 
@@ -56,6 +67,7 @@ var (
 	_ appads.Publisher = (*Connector)(nil)
 	_ appads.Reporter  = (*Connector)(nil)
 	_ appads.Locator   = (*Connector)(nil)
+	_ appads.Graph     = (*Connector)(nil)
 )
 
 // SetMinimum sets the minimum daily budget, in centavos.
@@ -173,7 +185,41 @@ func (c *Connector) CreateLeadForm(ctx context.Context, access appads.Secret, _ 
 	if form.PrivacyURL == "" {
 		return "", &appads.RefusedError{Code: 100, Message: "privacy_policy is required."}
 	}
-	return c.create("leadform", key, 0), nil
+	id := c.create("leadform", key, 0)
+	c.pub.forms[id] = form
+	return id, nil
+}
+
+// LeadForms returns the lead forms made, by Meta id, as they were sent.
+func (c *Connector) LeadForms() map[string]appads.LeadForm {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.pub.forms)
+}
+
+// PutLead makes Meta hold a contact of pageID's forms.
+func (c *Connector) PutLead(pageID, leadgenID string, l appads.MetaLead) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pub.leads[leadgenID] = heldLead{page: pageID, lead: l}
+}
+
+// FetchLead implements appads.LeadReader: the business token must be
+// valid, and a contact Meta does not hold for the Page is shared.ErrNotFound.
+func (c *Connector) FetchLead(ctx context.Context, access appads.Secret, pageID, leadgenID string) (appads.MetaLead, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin(ctx, "FetchLead"); err != nil {
+		return appads.MetaLead{}, err
+	}
+	if err := c.check(access); err != nil {
+		return appads.MetaLead{}, err
+	}
+	h, ok := c.pub.leads[leadgenID]
+	if !ok || h.page != pageID {
+		return appads.MetaLead{}, fmt.Errorf("fake meta: no lead %s: %w", leadgenID, shared.ErrNotFound)
+	}
+	return h.lead, nil
 }
 
 // CreateCampaign implements appads.Publisher.
