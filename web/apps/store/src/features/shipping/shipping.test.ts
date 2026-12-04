@@ -5,6 +5,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { clientSession } from '../../api'
+import { useCartStore } from '../../stores/cart'
 import { button, buttonNamed, field, link, openStore, problem, type Seen, say, serveSession, serveStore, settle } from '../../testing/app'
 import {
   asOrder,
@@ -377,6 +378,32 @@ describe('Frete in Seu pedido', () => {
 
     await waitFor(() => expect(seen.shippings).toHaveLength(2))
     expect((seen.shippings[1]?.body as { lines: unknown[] }).lines).toEqual([{ itemId: ids.grip, quantity: 1 }])
+  })
+
+  it('drops the chosen frete when an item is added on another page, and asks the options again on return', async () => {
+    saveCart()
+    const seen = serveStore(server, { quote: priced, shipping: shippingQuote() })
+    const { wrapper, router } = await openStore('/pedido')
+    await field(wrapper, 'CEP').setValue('69050000')
+    await button(wrapper, 'Calcular').trigger('click')
+    await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
+    await wrapper.get('input[type="radio"][value="me-1"]').setValue(true)
+    await waitFor(() => expect(say(wrapper)).toContain('Frete (Correios SEDEX): R$ 35,90'))
+
+    await router.push('/')
+    await settle()
+    useCartStore().addItem({ id: ids.grip, name: 'Manopla' })
+    await router.push('/pedido')
+
+    await waitFor(() => expect(seen.shippings).toHaveLength(2))
+    expect((seen.shippings[1]?.body as { lines: unknown[] }).lines).toEqual([
+      { itemId: ids.item, quantity: 1 },
+      { itemId: ids.grip, quantity: 1 },
+    ])
+    await waitFor(() => expect(say(wrapper)).toContain('Seu pedido mudou. Escolha o frete de novo.'))
+    expect(say(wrapper)).not.toContain('Frete (Correios SEDEX)')
+    await waitFor(() => expect(say(wrapper)).toContain('TotalR$ 80,00'))
+    expect(wrapper.get('input[type="radio"][value="me-1"]').element).toHaveProperty('checked', false)
   })
 })
 

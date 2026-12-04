@@ -10,9 +10,10 @@ export const reaskDelayMs = 600
 /**
  * useCartShipping is "Calcular frete" of the whole cart, for Seu pedido and
  * Finalizar (ADR 0038). `view` is what the Frete block shows; `calculate`,
- * `setCep` and `choose` are what the client does there. Once options were
- * asked, a change of the cart's lines asks them again, so the prices on
- * screen are those of the cart. With `auto` (Finalizar, where the CEP is an
+ * `setCep` and `choose` are what the client does there. A change of the
+ * cart's lines drops the chosen frete (the cart store does it, so an item
+ * added on another page counts too); once options were asked, they are asked
+ * again here, so the prices on screen are those of the cart. With `auto` (Finalizar, where the CEP is an
  * address field with no "Calcular" button) a complete CEP asks the options at
  * once, on arrival and on every change; the server's cache keeps it cheap.
  */
@@ -47,7 +48,7 @@ export function useCartShipping(options: { auto?: boolean } = {}) {
   watch(
     () => JSON.stringify(cart.lines),
     () => {
-      if (ready() && shipping.cart.result !== null) askLater()
+      if (ready() && (shipping.cart.result !== null || shipping.cart.reask)) askLater()
     },
   )
   if (options.auto === true) {
@@ -59,6 +60,11 @@ export function useCartShipping(options: { auto?: boolean } = {}) {
     )
     onMounted(() => {
       if (ready() && !shipping.fresh('cart', cart.lines)) void calculate()
+    })
+  } else {
+    // Seu pedido asks only on "Calcular", except to replace options the cart's change dropped.
+    onMounted(() => {
+      if (ready() && shipping.cart.reask) void calculate()
     })
   }
   onScopeDispose(() => window.clearTimeout(timer))

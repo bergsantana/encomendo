@@ -14,13 +14,16 @@ interface Slot {
   result: StoreShippingQuote | null
   /** key is the CEP and the lines the result answers, so a change of either makes it stale. */
   key: string | null
+  /** reask says options were on screen when the cart's lines changed, so Seu pedido and Finalizar ask them again. */
+  reask: boolean
 }
 
-const emptySlot = (): Slot => ({ loading: false, error: null, result: null, key: null })
+const emptySlot = (): Slot => ({ loading: false, error: null, result: null, key: null, reask: false })
 
 /** gone is what the client reads when the option they chose is not offered any more. */
 export const optionGoneWords = 'Esta opção de frete não está mais disponível. Escolha outra.'
 const cepChangedWords = 'O CEP mudou. Escolha o frete de novo.'
+const linesChangedWords = 'Seu pedido mudou. Escolha o frete de novo.'
 const failedWords = 'Não foi possível calcular o frete agora. Tente de novo.'
 
 type Place = 'cart' | 'detail'
@@ -96,6 +99,21 @@ export const useShippingStore = defineStore('shipping', () => {
     notice.value = words
   }
 
+  /**
+   * forgetCart drops the cart's options and its chosen frete when the cart's
+   * lines change, wherever they changed (an item page too): they priced other
+   * lines. `tell` says the line the client reads, which an emptied cart (an
+   * order just placed) does not need.
+   */
+  function forgetCart(tell: boolean): void {
+    const asked = cart.value.result !== null || cart.value.loading || cart.value.reask
+    generation.cart += 1
+    cart.value = { ...emptySlot(), reask: asked }
+    if (chosenId.value === null) return
+    chosenId.value = null
+    notice.value = tell ? linesChangedWords : null
+  }
+
   /** resetDetail forgets what the detail page asked, for the next item or kit. */
   function resetDetail(): void {
     generation.detail += 1
@@ -122,11 +140,11 @@ export const useShippingStore = defineStore('shipping', () => {
     cepError.value = null
     const mine = ++generation[place]
     const key = keyOf(digits.value, lines)
-    put(place, { ...slotOf(place), loading: true, error: null })
+    put(place, { ...slotOf(place), loading: true, error: null, reask: false })
     try {
       const result = await quoteStoreShipping(api, { lines, cep: digits.value }, callOptions())
       if (mine !== generation[place]) return false
-      put(place, { loading: false, error: null, result, key })
+      put(place, { loading: false, error: null, result, key, reask: false })
       if (place === 'cart' && chosenId.value !== null && !result.options.some((option) => option.id === chosenId.value)) dropChoice(optionGoneWords)
       return true
     } catch (failure) {
@@ -135,7 +153,7 @@ export const useShippingStore = defineStore('shipping', () => {
       // A bad CEP is said next to the field; any other refusal has no field to say it, so the failure words show.
       const aboutCep = failure.code === 'invalid' && failure.fieldIssues.some((issue) => issue.field === 'cep')
       if (aboutCep) cepError.value = cepErrorWords
-      put(place, { loading: false, error: aboutCep ? null : failedWordsOf(failure), result: null, key: null })
+      put(place, { loading: false, error: aboutCep ? null : failedWordsOf(failure), result: null, key: null, reask: false })
       return false
     }
   }
@@ -160,5 +178,5 @@ export const useShippingStore = defineStore('shipping', () => {
     }
   }
 
-  return { cep, cepError, chosenId, notice, cart, detail, digits, pick, open, setCep, choose, dropChoice, resetDetail, fresh, calculate, view }
+  return { cep, cepError, chosenId, notice, cart, detail, digits, pick, open, setCep, choose, dropChoice, forgetCart, resetDetail, fresh, calculate, view }
 })
