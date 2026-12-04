@@ -208,6 +208,40 @@ func TestCalculate_ReturnsErrorEntriesTheAdapterDrops(t *testing.T) {
 	}
 }
 
+// Melhor Envio answers one service asked with that option alone, an object;
+// the fake must too, or the label path is never tried against that shape.
+func TestCalculate_AnswersOneServiceAsAnObject(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	access := e.connect(t).Access
+	post := func(services string) string {
+		body := `{"from":{"postal_code":"01310100"},"to":{"postal_code":"01001000"},"services":"` + services +
+			`","products":[{"id":"item:1","width":20,"height":10,"length":30,"weight":0.8,"insurance_value":50,"quantity":1}]}`
+		req, err := http.NewRequest(http.MethodPost, e.srv.URL+"/api/v2/me/shipment/calculate", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+access.Reveal())
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	if got := post("2"); !strings.HasPrefix(got, "{") {
+		t.Errorf("services=2 answered %.40s…, want one object", got)
+	}
+	if got := post("1,2"); !strings.HasPrefix(got, "[") {
+		t.Errorf("services=1,2 answered %.40s…, want a list", got)
+	}
+}
+
 func TestCart_JadlogAsksForTheRecipientCPF(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

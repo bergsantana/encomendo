@@ -1,6 +1,7 @@
 package melhorenvio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,24 +40,51 @@ func brl(cents int64) (shared.Money, error) {
 // (a service that does not reach the CEP, a package too large), using the
 // account's own price and days (custom_price, custom_delivery_*): what the
 // store would pay. Every option has its packing, so a label can be bought
-// with the boxes the quote assumed.
+// with the boxes the quote assumed. An answer that is neither a list nor one
+// option is ErrProviderUnavailable.
 func (cl *Client) Calculate(ctx context.Context, access appshipping.Secret, in appshipping.CalcInput) ([]shipping.Option, error) {
 	req, err := calcRequestOf(in)
 	if err != nil {
 		return nil, err
 	}
-	var raw []calcOption
+	var raw json.RawMessage
 	err = cl.do(ctx, call{method: http.MethodPost, path: "/api/v2/me/shipment/calculate", token: access, body: req, out: &raw, read: true})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]shipping.Option, 0, len(raw))
-	for _, o := range raw {
+	entries, err := calcOptionsOf(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]shipping.Option, 0, len(entries))
+	for _, o := range entries {
 		if opt, ok := optionOf(o); ok {
 			out = append(out, opt)
 		}
 	}
 	return out, nil
+}
+
+// calcOptionsOf reads the answer's options. Melhor Envio answers a list, but
+// a quote for one service (services "2", as BuyLabel asks) is answered with
+// that option alone, as an object (seen on the sandbox, 2026-12-04).
+func calcOptionsOf(raw json.RawMessage) ([]calcOption, error) {
+	unreadable := fmt.Errorf("melhorenvio POST /api/v2/me/shipment/calculate: %w: unreadable answer", appshipping.ErrProviderUnavailable)
+	switch t := bytes.TrimSpace(raw); {
+	case len(t) > 0 && t[0] == '[':
+		var list []calcOption
+		if json.Unmarshal(t, &list) != nil {
+			return nil, unreadable
+		}
+		return list, nil
+	case len(t) > 0 && t[0] == '{':
+		var one calcOption
+		if json.Unmarshal(t, &one) != nil {
+			return nil, unreadable
+		}
+		return []calcOption{one}, nil
+	}
+	return nil, unreadable
 }
 
 // calcRequestOf builds the request. Weights go out as decimal kilograms and

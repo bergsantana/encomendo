@@ -99,8 +99,9 @@ type calcRequest struct {
 }
 
 // calculate quotes every service, or those named in services, with the
-// account's price as custom_price. A service that cannot serve the parcel is
-// an entry with an error and no price, as Melhor Envio answers.
+// account's price as custom_price; one service named is answered as that
+// option alone. A service that cannot serve the parcel is an entry with an
+// error and no price, as Melhor Envio answers.
 func (s *Server) calculate(w http.ResponseWriter, r *http.Request, _ *account) {
 	var in calcRequest
 	if !readJSON(w, r, &in) {
@@ -124,6 +125,12 @@ func (s *Server) calculate(w http.ResponseWriter, r *http.Request, _ *account) {
 			continue
 		}
 		out = append(out, quoteEntry(sv, from, to, box))
+	}
+	// One service asked is answered with that option alone, an object, as
+	// Melhor Envio does (seen on the sandbox, 2026-12-04).
+	if len(want) == 1 && len(out) == 1 {
+		writeJSON(w, http.StatusOK, out[0])
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }
