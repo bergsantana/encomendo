@@ -53,6 +53,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
+	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
@@ -150,7 +151,8 @@ func buildWorker(d workerDeps) (worker, error) {
 		return worker{}, err
 	}
 	stores := postgres.NewPlatformStores(d.platformDB)
-	w := worker{stores: stores, checker: checker, clock: ports.clock, log: d.log}
+	w := worker{stores: stores, checker: checker, clock: ports.clock, log: d.log,
+		measuring: &measuringJobs{stores: stores, clock: ports.clock, log: d.log}}
 	var charges chargeFollowUps
 	if d.cfg.Payments.Enabled {
 		svc, inbox, err := buildCharges(d.cfg.Payments, ports, orders, d.log)
@@ -175,12 +177,29 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	audits, err := appaudit.NewPurger(postgres.NewAuditRows(), ports.tx, ports.clock)
-	if err != nil {
+	w.relay = relays
+	if err := addPurgers(ports, &w, relays, leads); err != nil {
 		return worker{}, err
 	}
-	w.relay, w.purgers = relays, map[string]purger{"audit": audits, "outbox": relays, "leads": leadEraser{svc: leads}}
 	return w, nil
+}
+
+// addPurgers gives w its retention purges, run after each store's daily
+// check: the audit log, the outbox, the Interessados never converted, and
+// the measuring's sweep, which the measuring loop also runs (ADR 0043,
+// phase 4).
+func addPurgers(ports workerPorts, w *worker, relays *relay.Service, leads *appleads.Service) error {
+	audits, err := appaudit.NewPurger(postgres.NewAuditRows(), ports.tx, ports.clock)
+	if err != nil {
+		return err
+	}
+	measuring, err := appads.NewMeasuring(postgres.NewMeasuringReads(), postgres.NewConversionQueue(), ports.cache, ports.tx, ports.clock)
+	if err != nil {
+		return err
+	}
+	w.measuring.sweep = measuring
+	w.purgers = map[string]purger{"audit": audits, "outbox": relays, "leads": leadEraser{svc: leads}, "measuring": measuring}
+	return nil
 }
 
 // buildRelay wires the outbox relay over consumers, with the new
@@ -206,6 +225,7 @@ func buildMetaJobs(d workerDeps, ports workerPorts, w *worker) (*appleads.Servic
 		return nil, err
 	}
 	stores := postgres.NewPlatformStores(d.platformDB)
+	w.measuring.send = ads
 	w.ads = &adsJobs{stores: stores, system: ads, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
 	leads, err := buildLeads(ports, inproc.NewLeadForms(ads))
 	if err != nil {
@@ -315,8 +335,11 @@ type worker struct {
 	// ads and leads are the Meta side; nil while META_ENABLED is off.
 	ads   *adsJobs
 	leads *leadJobs
-	clock interface{ Now() time.Time }
-	log   *slog.Logger
+	// measuring sends and sweeps the measured orders' conversions; it runs
+	// whatever META_ENABLED says (it then only sweeps).
+	measuring *measuringJobs
+	clock     interface{ Now() time.Time }
+	log       *slog.Logger
 }
 
 // loop runs the stores' loop and, with Asaas on, the Asaas jobs' loop
@@ -337,6 +360,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.leads != nil {
 		g.Go(func() error { return w.leads.loop(ctx, relayEvery) })
+	}
+	if w.measuring != nil {
+		g.Go(func() error { return w.measuring.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

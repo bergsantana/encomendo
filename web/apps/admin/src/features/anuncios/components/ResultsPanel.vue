@@ -7,13 +7,19 @@
  * row and no "Alcance" sum: the same person may be reached on several days.
  * On a phone each day is a card. Days and sums are Meta's, as the API sends
  * them; nothing is added up here.
+ *
+ * "Pedidos" and "Valor dos pedidos" are the store's own orders that came by
+ * this ad (not Meta's), over the ad's whole life, and "No período: {n} pedidos
+ * · R$ {valor}" counts the chosen period above the table; the table by day has
+ * no order column, because Meta's days and the store's may differ (ADR 0043,
+ * phase 4).
  */
 import type { Ad } from '@encomendo/api'
 import { BaseButton, BaseInput } from '@encomendo/ui'
 import { computed, ref, watch } from 'vue'
 
 import { formatCivilDate, formatMoney } from '../../../format'
-import { formatCount } from '../labels'
+import { formatCount, ordersCount } from '../labels'
 
 const props = defineProps<{
   ad: Ad
@@ -43,6 +49,13 @@ watch(
 const extra = computed(() => (props.ad.kind === 'whatsapp' ? 'conversations' : props.ad.kind === 'lead_form' ? 'leads' : null))
 const extraLabel = computed(() => (extra.value === 'conversations' ? 'Conversas' : 'Contatos'))
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
+/** ordersHint says which orders count: those of the page for a click ad, those of the Interessados for a form ad. */
+const ordersHint = computed(() =>
+  props.ad.kind === 'lead_form'
+    ? 'Pedidos criados dos interessados deste anúncio. Pedidos cancelados não contam.'
+    : 'Pedidos feitos na página da loja por quem chegou por este anúncio e aceitou a medição. Pedidos cancelados não contam.',
+)
+const periodOrders = computed(() => `${ordersCount(props.ad.results.totals.orders)} · ${money(props.ad.results.totals.ordersValue)}`)
 </script>
 
 <template>
@@ -78,7 +91,22 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           {{ formatCount(ad.totals[extra]) }}
         </dd>
       </div>
+      <div>
+        <dt>Pedidos</dt>
+        <dd class="enc-number">
+          {{ formatCount(ad.totals.orders) }}
+        </dd>
+      </div>
+      <div>
+        <dt>Valor dos pedidos</dt>
+        <dd class="enc-number">
+          {{ money(ad.totals.ordersValue) }}
+        </dd>
+      </div>
     </dl>
+    <p class="muted">
+      {{ ordersHint }}
+    </p>
 
     <form
       class="period"
@@ -117,6 +145,9 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       </fieldset>
     </form>
 
+    <p>
+      No período: <strong class="enc-number">{{ periodOrders }}</strong>
+    </p>
     <p
       v-if="ad.results.days.length === 0"
       class="muted"

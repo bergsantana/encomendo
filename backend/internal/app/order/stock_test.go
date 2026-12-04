@@ -258,7 +258,7 @@ func TestStock_NotWiredBuysAsBefore(t *testing.T) {
 	t.Parallel()
 	h, id := stockHarness(t, 5)
 	svc, err := apporder.NewService(apporder.Deps{
-		Repo: h.repo, Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows, Store: h.facts,
+		Repo: h.repo, Measurements: fake.NewMeasurements(), Catalog: h.catalog, Customers: h.customers, Workflows: h.workflows, Store: h.facts,
 		Tracking: fake.Tracking{}, WhatsApp: fake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(h.clock),
 		Secrets: sharedfake.NewSecrets(), Tx: h.tx, Events: h.events, Clock: h.clock, IDs: h.ids,
 	})

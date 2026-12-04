@@ -348,6 +348,15 @@ describe('connected', () => {
     expect(hasPickers(wrapper)).toBe(false)
   })
 
+  it('says how orders are measured, with the dataset\'s name, and that the CPF, address and items never go', async () => {
+    const { wrapper } = await openAds(connectedMeta)
+
+    expect(section(wrapper).text()).toContain(
+      'Medição de pedidos: a página da loja pede permissão aos clientes. Os pedidos de quem aceitar são enviados à Meta pelo conjunto de dados Dataset Alta RPM. Nunca o CPF ou CNPJ, o endereço ou os itens.',
+    )
+    expect(section(wrapper).text()).not.toContain('Os pedidos esperam até 7 dias')
+  })
+
   it('"Trocar" opens the pickers with the choice selected, and "Cancelar" keeps it', async () => {
     const { wrapper } = await openAds(connectedMeta)
 
@@ -462,6 +471,19 @@ describe('needs to reconnect', () => {
     expect(section(wrapper).find('svg').exists()).toBe(true)
     expect(button(section(wrapper), 'Conectar a Meta').exists()).toBe(true)
     expect(button(section(wrapper), 'Desconectar').exists()).toBe(true)
+  })
+
+  it('says the orders wait up to 7 days for the new connection, when the dataset is known', async () => {
+    const { wrapper } = await openAds({ ...connectedMeta, state: 'needs_reconnect' })
+
+    expect(section(wrapper).text()).toContain('Os pedidos esperam até 7 dias pela nova conexão; depois disso, não são enviados.')
+    expect(section(wrapper).text()).not.toContain('Medição de pedidos:')
+  })
+
+  it('says nothing about the orders while there is no dataset', async () => {
+    const { wrapper } = await openAds({ state: 'needs_reconnect' })
+
+    expect(section(wrapper).text()).not.toContain('Os pedidos esperam')
   })
 })
 

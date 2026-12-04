@@ -20,9 +20,12 @@
  * a scroll with focus for the rest.
  */
 import { CartBar, presentationFor, StoreFooter, StoreFrame, StoreHeader } from '@encomendo/storefront'
-import { computed, provide, ref, watch } from 'vue'
+import { computed, provide, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ConsentBar from './features/medicao/ConsentBar.vue'
+import { useMeasurementStore } from './features/medicao/store'
+import { useElementHeight, useScrollClearance } from './features/medicao/useElementHeight'
 import type { Site } from './site'
 import { useSectionNavigation } from './sectionNavigation'
 import { siteKey } from './siteContext'
@@ -38,10 +41,15 @@ provide(siteKey, props.site)
 const page = usePageStore()
 const cart = useCartStore()
 const shipping = useShippingStore()
+const measurement = useMeasurementStore()
 const route = useRoute()
 const router = useRouter()
 const menuOpen = ref(false)
 const sections = useSectionNavigation()
+const cartBar = ref<ComponentPublicInstance | null>(null)
+const cartBarHeight = useElementHeight(cartBar)
+/** consentHeight is the measuring notice's height, so the end of the page keeps clear of it. */
+const consentHeight = ref(0)
 
 if (props.site.kind === 'store') {
   void page.load(props.site.slug)
@@ -60,11 +68,21 @@ const notFound = computed(() => page.status === 'not_found' && !open.value)
 const headerConfigured = computed(() => page.page?.header !== undefined)
 const sectionHrefs = computed(() => sections.hrefs())
 const showBar = computed(() => route.meta.cartBar === true && cart.count > 0 && cart.quote !== null && !page.needsFits)
+// A focused field scrolls clear of the notice (and the cart bar under it), which on a phone with the keyboard open could otherwise cover it.
+useScrollClearance(computed(() => (consentHeight.value > 0 ? consentHeight.value + (showBar.value ? cartBarHeight.value : 0) : 0)))
 /** footerShown says the page draws its footer after `main`. */
 const footerShown = computed(() => page.page?.footer !== undefined && !unpublished.value)
+/** measures says the store measures its Meta ads: the page asks, and keeps "Preferências de privacidade" at its foot (ADR 0043). */
+const measures = computed(() => page.page?.measuresAds === true)
+/** legalShown says the foot carries "Privacidade" and "Preferências de privacidade", whether or not the owner drew a Rodapé. */
+const legalShown = computed(() => !unpublished.value && (page.page?.privacyNotice === true || measures.value))
+/** footerDrawn says something is drawn after `main`: the owner's footer, or only the legal line. */
+const footerDrawn = computed(() => footerShown.value || legalShown.value)
 /** styledHome is a styled page's home: full width, with the order column on a wide screen. */
 const styledHome = computed(() => style.value !== undefined && home.value && !unpublished.value)
 
+// A remembered "Aceitar" keeps the arrival only once the page says the store measures (ADR 0043).
+watch(measures, (on) => on && measurement.keepArrival(), { immediate: true })
 watch(
   () => page.page?.name,
   (name) => {
@@ -140,7 +158,7 @@ watch(
   <StoreFrame
     v-else
     class="store"
-    :class="{ 'store--bar': showBar && footerShown, 'store--bar-aside': styledHome }"
+    :class="{ 'store--bar': showBar && footerDrawn, 'store--bar-aside': styledHome }"
     :presentation-key="page.page.presentationKey"
     :colour="page.page.colour"
     :theme="page.page.theme"
@@ -165,6 +183,12 @@ watch(
       :tracking="page.sections.tracking"
       @close="menuOpen = false"
     />
+    <ConsentBar
+      v-if="measures"
+      :quiet="route.meta.noNotice === true"
+      :bottom="showBar ? cartBarHeight : 0"
+      @height="consentHeight = $event"
+    />
     <main
       class="store__main"
       :class="{ 'store__main--bar': showBar, 'store__main--styled-home': styledHome }"
@@ -178,14 +202,19 @@ watch(
       <RouterView v-else />
     </main>
     <StoreFooter
-      v-if="footerShown && page.page.footer"
-      :footer="page.page.footer"
+      v-if="footerDrawn"
+      :footer="footerShown ? page.page.footer : undefined"
       :name="page.page.name"
       :logo-url="page.page.logo?.url"
       :brand="page.page.header?.brand"
+      :privacy-href="legalShown && page.page.privacyNotice ? '/privacidade' : undefined"
+      :preferences="legalShown && measures"
+      @preferences="measurement.change()"
+      @privacy="router.push('/privacidade')"
     />
     <CartBar
       v-if="showBar && cart.quote"
+      ref="cartBar"
       :count="cart.count"
       :total="cart.quote.total"
       :words="page.words"
@@ -194,6 +223,12 @@ watch(
       :no-deposit-due="cart.quote.noDepositDue"
       :class="{ 'store__bar--aside': styledHome }"
       @open="router.push('/pedido')"
+    />
+    <div
+      v-if="consentHeight > 0"
+      class="store__consent-room"
+      aria-hidden="true"
+      :style="{ height: `${consentHeight}px` }"
     />
   </StoreFrame>
 </template>

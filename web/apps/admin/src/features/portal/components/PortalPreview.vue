@@ -20,7 +20,9 @@
  * scaled with CSS `zoom` to the width the frame has, so the compositions'
  * container queries see 1280 px and lay out as on a desktop. There is no cart
  * bar here (it is fixed to the window in the store app): the wide
- * compositions show the order in their own column, empty.
+ * compositions show the order in their own column, empty. The foot shows the
+ * "Privacidade" link and "Preferências de privacidade" the page has; the
+ * measuring notice does not open in the picture.
  */
 import type { StoreCatalog, StorePage } from '@encomendo/api'
 import { presentationFor, StoreFooter, StoreFrame, StoreHeader, StoreHome, type HomeCart, type HomeLinks } from '@encomendo/storefront'
@@ -165,12 +167,15 @@ function edit(event: MouseEvent): void {
               tracking-host=""
             />
           </main>
+          <!-- The foot carries "Privacidade" and "Preferências de privacidade" under every style; the measuring notice itself is not drawn here (ADR 0043). -->
           <StoreFooter
-            v-if="page.footer"
+            v-if="page.footer || page.privacyNotice || page.measuresAds"
             :footer="page.footer"
             :name="page.name"
             :logo-url="page.logo?.url"
             :brand="page.header?.brand"
+            :privacy-href="page.privacyNotice ? '/privacidade' : undefined"
+            :preferences="page.measuresAds === true"
           />
         </StoreFrame>
       </div>

@@ -99,8 +99,11 @@ func TestMetaConnections_ColumnGrants(t *testing.T) {
 	others := tableNames(t, db, `SELECT DISTINCT grantee || ' ' || privilege_type || ' ' || column_name
 		FROM information_schema.column_privileges
 		WHERE table_name = 'meta_connections' AND grantee NOT IN ('encomendo_app', 'encomendo_owner') ORDER BY 1`)
+	// 0038: store_measures_ads reads the store's state and whether it has a
+	// dataset, never a token.
 	want := []string{"encomendo_meta_fn SELECT page_id", "encomendo_meta_fn SELECT tenant_id",
-		"encomendo_platform SELECT state", "encomendo_platform SELECT tenant_id"}
+		"encomendo_platform SELECT state", "encomendo_platform SELECT tenant_id",
+		"encomendo_store_fn SELECT dataset_id", "encomendo_store_fn SELECT state", "encomendo_store_fn SELECT tenant_id"}
 	if !slices.Equal(others, want) {
 		t.Errorf("other roles hold grants on meta_connections: %v, want %v", others, want)
 	}

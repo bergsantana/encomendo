@@ -725,6 +725,11 @@ func (Tracking) URL(slug string, token shared.Secret) (string, error) {
 	return "https://" + slug + ".encomendo.test/p/" + token.Reveal(), nil
 }
 
+// PageURL implements apporder.TrackingURLs.
+func (Tracking) PageURL(slug string) (string, error) {
+	return "https://" + slug + ".encomendo.test/", nil
+}
+
 // WhatsApp builds wa.me links.
 type WhatsApp struct{}
 

@@ -1,10 +1,14 @@
 package meta
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -99,8 +103,10 @@ type EventsRequest struct {
 // NewEventsRequest builds the batch for events, hashing what Meta wants
 // hashed. It returns ErrBatchSize unless there are 1 to 1000 events,
 // ErrStaleEvent when an event is more than 7 days before now, and
-// ErrBadEvent when an event has no name, no event id or no user agent (Meta
-// requires it for website events), or its value is negative or not BRL.
+// ErrBadEvent when an event has no name, no event id, an unknown action
+// source, or no user agent on a website event (Meta requires it there), or
+// its value is negative or not BRL. A system_generated event never carries
+// the user agent, the IP or the page's address.
 func NewEventsRequest(now time.Time, events []appads.ConversionEvent, testEventCode string) (EventsRequest, error) {
 	if len(events) == 0 || len(events) > maxBatchEvents {
 		return EventsRequest{}, ErrBatchSize
@@ -117,15 +123,21 @@ func NewEventsRequest(now time.Time, events []appads.ConversionEvent, testEventC
 }
 
 func newEvent(now time.Time, e appads.ConversionEvent) (Event, error) {
+	source, err := actionSource(e)
+	if err != nil {
+		return Event{}, err
+	}
 	switch {
-	case e.Name == "" || e.EventID == "" || e.UserAgent == "" || e.At.IsZero():
+	case e.Name == "" || e.EventID == "" || e.At.IsZero():
 		return Event{}, ErrBadEvent
 	case now.Sub(e.At) > eventMaxAgeDays*24*time.Hour:
 		return Event{}, ErrStaleEvent
 	}
-	ev := Event{
-		Name: e.Name, Time: e.At.Unix(), Source: actionSourceWebsite, ID: e.EventID, SourceURL: e.SourceURL,
-		User: UserData{ClientIP: e.IP, UserAgent: e.UserAgent, FBC: e.FBC},
+	ev := Event{Name: e.Name, Time: e.At.Unix(), Source: source, ID: e.EventID, User: UserData{FBC: e.FBC}}
+	if source == actionSourceWebsite {
+		// Only a website event names the page and the visitor's browser; a
+		// system event never carries them, whatever the caller set.
+		ev.SourceURL, ev.User.ClientIP, ev.User.UserAgent = e.SourceURL, e.IP, e.UserAgent
 	}
 	if h := HashEmail(e.Email); h != "" {
 		ev.User.Email = []string{h}
@@ -141,4 +153,54 @@ func newEvent(now time.Time, e appads.ConversionEvent) (Event, error) {
 	}
 	ev.Custom = &CustomData{Value: FormatReais(e.Value.Cents()), Currency: ads.Currency}
 	return ev, nil
+}
+
+// actionSource returns the event's action_source: website (the default)
+// needs the visitor's user agent, which Meta requires for it;
+// system_generated needs nothing of the browser. Any other is ErrBadEvent.
+func actionSource(e appads.ConversionEvent) (string, error) {
+	switch e.Source {
+	case "", appads.ActionWebsite:
+		if e.UserAgent == "" {
+			return "", ErrBadEvent
+		}
+		return actionSourceWebsite, nil
+	case appads.ActionSystem:
+		return actionSourceSystem, nil
+	}
+	return "", ErrBadEvent
+}
+
+// eventsResponse is Meta's answer to a batch of events.
+type eventsResponse struct {
+	EventsReceived int `json:"events_received"`
+}
+
+// SendEvents implements appads.Conversions: POST /{dataset}/events with the
+// store's token, the body NewEventsRequest builds at the adapter's now. A
+// dataset id that is not Meta's shape, or a batch NewEventsRequest refuses,
+// is an error matching shared.ErrInvalid, and nothing is sent. Meta
+// deduplicates by event_id, so a lost answer is sent once more; the errors
+// are the other calls' (ErrMetaUnauthorized, ErrMetaBusy,
+// ErrMetaUnavailable, *appads.RefusedError). Meta counting fewer events
+// than were sent is a *appads.RefusedError. Only the dataset id and the
+// count are ever logged.
+func (cl *Client) SendEvents(ctx context.Context, access appads.Secret, datasetID string, events []appads.ConversionEvent, testEventCode string) error {
+	if !metaIDPattern.MatchString(datasetID) {
+		return fmt.Errorf("%w: the dataset id", ErrBadEvent)
+	}
+	body, err := NewEventsRequest(time.Now(), events, testEventCode)
+	if err != nil {
+		return err
+	}
+	var out eventsResponse
+	path := "/" + url.PathEscape(datasetID) + "/events"
+	if err := cl.do(ctx, call{method: http.MethodPost, path: path, body: body, token: access, out: &out, repeatable: true}); err != nil {
+		return err
+	}
+	if out.EventsReceived != len(body.Data) {
+		return fmt.Errorf("meta POST %s: %w", path, &appads.RefusedError{Message: "a Meta não recebeu todos os eventos"})
+	}
+	cl.log.Info("meta events sent", slog.String("dataset", datasetID), slog.Int("events", len(body.Data)))
+	return nil
 }

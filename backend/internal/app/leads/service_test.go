@@ -356,21 +356,21 @@ func TestConvertForOrder(t *testing.T) {
 	w := newWorld(t)
 	v, _ := w.svc.Create(w.owner(), appleads.NewInput{Name: "Ana", Phone: "92991234567"})
 	order := shared.OrderID{0x0f}
-	if err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: v.ID, Order: order, Number: 231}); err != nil {
+	if _, err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: v.ID, Order: order, Number: 231}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := w.svc.Get(w.owner(), v.ID)
 	if got.Status != leads.StatusConverted || got.Order == nil || got.Order.Number != "P-0231" || got.Entries[0].Order == nil {
 		t.Fatalf("converted = %+v", got)
 	}
-	if err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: v.ID, Order: shared.OrderID{0x10}, Number: 232}); err != nil {
+	if _, err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: v.ID, Order: shared.OrderID{0x10}, Number: 232}); err != nil {
 		t.Errorf("a second order: %v", err)
 	}
 	if again, _ := w.svc.Get(w.owner(), v.ID); again.Order.ID != order {
 		t.Error("the lead lost its first order")
 	}
 	for name, id := range map[string]shared.ID{"unknown": {0x99}} {
-		err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: id, Order: order, Number: 1})
+		_, err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: id, Order: order, Number: 1})
 		var ve *shared.ValidationError
 		if !errors.As(err, &ve) || ve.Fields[0].Field != "leadId" || ve.Fields[0].Message != appleads.MsgLeadNotFound {
 			t.Errorf("%s: %v", name, err)
@@ -380,7 +380,7 @@ func TestConvertForOrder(t *testing.T) {
 	if _, err := w.svc.Anonymize(w.owner(), appleads.VersionInput{ID: erased.ID, Version: erased.Version}); err != nil {
 		t.Fatal(err)
 	}
-	err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: erased.ID, Order: order, Number: 1})
+	_, err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: erased.ID, Order: order, Number: 1})
 	var ve *shared.ValidationError
 	if !errors.As(err, &ve) || ve.Fields[0].Message != appleads.MsgLeadErased {
 		t.Errorf("an erased lead: %v", err)

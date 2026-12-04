@@ -171,3 +171,47 @@ func TestNewEventsRequest_BatchSize(t *testing.T) {
 		t.Errorf("1000 events error = %v", err)
 	}
 }
+
+func systemEvent(t *testing.T) appads.ConversionEvent {
+	t.Helper()
+	e := goodEvent(t)
+	e.Name, e.EventID, e.Source = "Pagamento", "order-1:payment", appads.ActionSystem
+	return e
+}
+
+func TestNewEventsRequest_SystemEventCarriesNoBrowser(t *testing.T) {
+	t.Parallel()
+	req, err := meta.NewEventsRequest(testNow, []appads.ConversionEvent{systemEvent(t)}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(req)
+	for _, key := range []string{`"client_user_agent"`, `"client_ip_address"`, `"event_source_url"`, "203.0.113.7", "Mozilla"} {
+		if strings.Contains(string(raw), key) {
+			t.Errorf("a system event holds %s: %s", key, raw)
+		}
+	}
+	for _, want := range []string{`"action_source":"system_generated"`, `"event_name":"Pagamento"`, `"em":["`, `"ph":["`, `"fbc":"fb.1.`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("a system event lacks %s: %s", want, raw)
+		}
+	}
+	e := systemEvent(t)
+	e.UserAgent = ""
+	if _, err := meta.NewEventsRequest(testNow, []appads.ConversionEvent{e}, ""); err != nil {
+		t.Errorf("a system event needs no user agent: %v", err)
+	}
+}
+
+func TestNewEventsRequest_UnknownSource(t *testing.T) {
+	t.Parallel()
+	e := goodEvent(t)
+	e.Source = "app"
+	if _, err := meta.NewEventsRequest(testNow, []appads.ConversionEvent{e}, ""); !errors.Is(err, meta.ErrBadEvent) {
+		t.Errorf("error = %v, want ErrBadEvent", err)
+	}
+	e.Source = appads.ActionWebsite
+	if _, err := meta.NewEventsRequest(testNow, []appads.ConversionEvent{e}, ""); err != nil {
+		t.Errorf("an explicit website event: %v", err)
+	}
+}

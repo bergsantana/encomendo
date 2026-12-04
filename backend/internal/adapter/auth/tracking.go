@@ -58,3 +58,13 @@ func (t *TrackingURLs) URL(slug string, token shared.Secret) (string, error) {
 	}
 	return strings.Replace(t.template, "{slug}", slug, 1) + "/p/" + token.Reveal(), nil
 }
+
+// PageURL returns the store page's own address on slug, ending in "/": the
+// event_source_url of a measured order (ADR 0043, phase 4). It returns
+// shared.ErrInvalid for a slug that is not one.
+func (t *TrackingURLs) PageURL(slug string) (string, error) {
+	if _, err := tenancy.RestoreSlug(slug); err != nil {
+		return "", fmt.Errorf("page url: slug %q: %w", slug, shared.ErrInvalid)
+	}
+	return strings.Replace(t.template, "{slug}", slug, 1) + "/", nil
+}

@@ -136,6 +136,38 @@ describe('the ad', () => {
     expect(wrapper.text()).toContain('Atualizado às 11:00.')
   })
 
+  it('shows "Pedidos" and "Valor dos pedidos" since the start, and "No período" above the days, with no order column', async () => {
+    const base = ad()
+    const { wrapper } = await openAd(
+      ad({
+        totals: { ...base.totals, orders: 3, ordersValue: brl(125000) },
+        results: { ...base.results, totals: { ...base.results.totals, orders: 1, ordersValue: brl(40000) } },
+      }),
+    )
+
+    expect(total(wrapper, 'Pedidos')).toBe('3')
+    expect(total(wrapper, 'Valor dos pedidos')).toBe('R$ 1.250,00')
+    expect(text(wrapper)).toContain('Pedidos feitos na página da loja por quem chegou por este anúncio e aceitou a medição. Pedidos cancelados não contam.')
+    expect(text(wrapper)).toContain('No período: 1 pedido · R$ 400,00')
+    expect(wrapper.findAll('table thead th').map((cell) => cell.text())).toEqual(['Dia', 'Gasto', 'Alcance', 'Impressões', 'Cliques'])
+  })
+
+  it('words the orders of a Formulário ad as those created from its Interessados', async () => {
+    const base = ad({ kind: 'lead_form', keyResult: { metric: 'leads', count: 1 } })
+    const { wrapper } = await openAd({ ...base, totals: { ...base.totals, orders: 2, ordersValue: brl(30000) }, results: { ...base.results, totals: { ...base.results.totals, orders: 2, ordersValue: brl(30000) } } })
+
+    expect(text(wrapper)).toContain('Pedidos criados dos interessados deste anúncio. Pedidos cancelados não contam.')
+    expect(text(wrapper)).toContain('No período: 2 pedidos · R$ 300,00')
+  })
+
+  it('shows no orders as zero, with "No período" at zero too', async () => {
+    const { wrapper } = await openAd(ad())
+
+    expect(total(wrapper, 'Pedidos')).toBe('0')
+    expect(total(wrapper, 'Valor dos pedidos')).toBe('R$ 0,00')
+    expect(text(wrapper)).toContain('No período: 0 pedidos · R$ 0,00')
+  })
+
   it.each([
     ['whatsapp', 'Conversas', 'conversations'],
     ['lead_form', 'Contatos', 'leads'],
@@ -144,9 +176,9 @@ describe('the ad', () => {
     const { wrapper } = await openAd(
       ad({
         kind,
-        totals: { spend: brl(9450), reach: 5400, impressions: 12000, clicks: 1234, conversations: 31, leads: 22 },
+        totals: { spend: brl(9450), reach: 5400, impressions: 12000, clicks: 1234, conversations: 31, leads: 22, orders: 0, ordersValue: brl(0) },
         keyResult: { metric, count: 1 },
-        results: { from: '2026-11-05', to: '2026-12-04', days, totals: { spend: brl(2500), impressions: 2100, clicks: 210, conversations: 7, leads: 5 } },
+        results: { from: '2026-11-05', to: '2026-12-04', days, totals: { spend: brl(2500), impressions: 2100, clicks: 210, conversations: 7, leads: 5, orders: 0, ordersValue: brl(0) } },
       }),
     )
 
@@ -157,7 +189,7 @@ describe('the ad', () => {
   })
 
   it('says there is no result in a period Meta reported nothing for', async () => {
-    const { wrapper } = await openAd(ad({ results: { from: '2026-11-05', to: '2026-12-04', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0 } } }))
+    const { wrapper } = await openAd(ad({ results: { from: '2026-11-05', to: '2026-12-04', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0, orders: 0, ordersValue: brl(0) } } }))
 
     expect(wrapper.text()).toContain('Nenhum resultado neste período.')
     expect(wrapper.find('table').exists()).toBe(false)
@@ -441,7 +473,7 @@ describe('the period', () => {
 
     await field(wrapper, 'De').setValue('2026-11-10')
     await field(wrapper, 'Até').setValue('2026-11-20')
-    state.current = ad({ results: { from: '2026-11-10', to: '2026-11-20', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0 } } })
+    state.current = ad({ results: { from: '2026-11-10', to: '2026-11-20', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0, orders: 0, ordersValue: brl(0) } } })
     await button(wrapper, 'Ver período').trigger('click')
     await flushPromises()
 
@@ -480,7 +512,7 @@ describe('the period', () => {
 describe('an action under a chosen period', () => {
   it('shows the period again after "Pausar", not the last 30 days its answer carries', async () => {
     const { wrapper, state } = await openAd(ad({ version: 3 }))
-    const custom = { from: '2026-11-10', to: '2026-11-20', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0 } }
+    const custom = { from: '2026-11-10', to: '2026-11-20', days: [], totals: { spend: brl(0), impressions: 0, clicks: 0, conversations: 0, leads: 0, orders: 0, ordersValue: brl(0) } }
     state.current = ad({ results: custom })
     await field(wrapper, 'De').setValue('2026-11-10')
     await field(wrapper, 'Até').setValue('2026-11-20')

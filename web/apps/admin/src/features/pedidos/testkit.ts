@@ -218,6 +218,7 @@ export function serveOrder(server: SetupServer, state: OrderState): void {
     http.put('*/api/v1/admin/orders/:id/delivery-date', ({ request }) => write('date', request, () => HttpResponse.json({ order: state.order, whatsappUrl: 'https://wa.me/5592991234567?text=data' }))),
     http.post('*/api/v1/admin/orders/:id/tracking-link', ({ request }) => write('tracking', request, () => HttpResponse.json({ trackingUrl: 'https://altarpm.encomendo.com.br/p/novo', whatsappUrl: 'https://wa.me/5592991234567?text=link' }))),
     http.post('*/api/v1/admin/orders/:id/cancel', ({ request }) => write('cancel', request, current)),
+    http.post('*/api/v1/admin/orders/:id/measurement/stop', ({ request }) => write('stopMeasurement', request, current)),
     http.get('*/api/v1/admin/orders/:id/shipments', () => HttpResponse.json(state.shipments)),
     http.post('*/api/v1/admin/orders/:id/shipments/label', ({ request }) => write('label', request, () => HttpResponse.json({ shipments: state.shipments.shipments }, { status: 201 }))),
     http.post('*/api/v1/admin/orders/:id/shipments', ({ request }) => write('code', request, () => HttpResponse.json({ order: state.order, shipment: state.shipments.shipments[0] }, { status: 201 }))),

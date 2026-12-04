@@ -71,6 +71,7 @@ func orOps() []orOp {
 		{"PUT " + base + "/{orderId}/delivery-date", `{"date":"2026-12-28","reason":"Atraso","version":3}`, 200},
 		{"POST " + base + "/{orderId}/tracking-link", "", 200},
 		{"POST " + base + "/{orderId}/unlink-client", `{"version":3}`, 200},
+		{"POST " + base + "/{orderId}/measurement/stop", `{}`, 200},
 		{"POST " + base + "/{orderId}/cancel", `{"reason":"Desistiu","version":3}`, 200},
 		{"GET " + base + "/{orderId}/history?limit=5", "", 200},
 		{"GET /api/v1/admin/today", "", 200},
@@ -82,8 +83,8 @@ func TestOrders_ServeEveryOperation(t *testing.T) {
 	t.Parallel()
 
 	ops := orOps()
-	if len(ops) != 26 {
-		t.Fatalf("%d operations listed, the contract has 28 besides choosing the workflow, and \"Comprar etiqueta\" and the shipment's message are in TestOrderShipping", len(ops))
+	if len(ops) != 27 {
+		t.Fatalf("%d operations listed, the contract has 29 besides choosing the workflow, and \"Comprar etiqueta\" and the shipment's message are in TestOrderShipping", len(ops))
 	}
 	for _, op := range ops {
 		t.Run(op.pattern, func(t *testing.T) {
@@ -162,7 +163,7 @@ func TestOrders_RefuseUnknownFieldsAndEmptyBodies(t *testing.T) {
 	t.Parallel()
 
 	for _, op := range orOps() {
-		if !op.hasBody() {
+		if !op.hasBody() || op.body == `{}` { // an empty body is the whole request ("Parar a medição")
 			continue
 		}
 		t.Run(op.pattern, func(t *testing.T) {
@@ -644,5 +645,22 @@ func TestTenancy_ChooseWorkflow(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// "Parar a medição" answers the staff Order with its ad and consent record
+// (ADR 0043, phase 4); a body that is not empty is 400.
+func TestOrders_StopMeasurement(t *testing.T) {
+	t.Parallel()
+	h := newOrHandlers(t)
+	rec := h.call(t, "POST", "/api/v1/admin/orders/"+orOrder.String()+"/measurement/stop", `{}`)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `"fromAd":{"id":`) || !strings.Contains(body, `"via":"store_page"`) ||
+		!strings.Contains(body, `"measurement":{"acceptedAt":`) || !strings.Contains(body, `"stoppedAt":`) || h.orders.got != orOrder {
+		t.Errorf("%d %s, got %v", rec.Code, body, h.orders.got)
+	}
+	h = newOrHandlers(t)
+	if rec := h.call(t, "POST", "/api/v1/admin/orders/"+orOrder.String()+"/measurement/stop", `{"version":3}`); rec.Code != 400 || h.uses() != 0 {
+		t.Errorf("a body: %d, %d calls", rec.Code, h.uses())
 	}
 }

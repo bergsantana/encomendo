@@ -48,8 +48,9 @@ func (s *Service) List(ctx context.Context, f ListFilter, page shared.PageReques
 		return shared.Page[AdSummary]{}, err
 	}
 	var (
-		got   shared.Page[*ads.Ad]
-		spent map[shared.ID]shared.Money
+		got    shared.Page[*ads.Ad]
+		spent  map[shared.ID]shared.Money
+		orders map[shared.ID]OrderTotals
 	)
 	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		var err error
@@ -60,7 +61,10 @@ func (s *Service) List(ctx context.Context, f ListFilter, page shared.PageReques
 		for _, a := range got.Items {
 			ids = append(ids, a.ID())
 		}
-		spent, err = s.d.Ads.SpendOn(ctx, ids, today)
+		if spent, err = s.d.Ads.SpendOn(ctx, ids, today); err != nil {
+			return err
+		}
+		orders, err = s.d.Ads.Orders(ctx, ids, Window{})
 		return err
 	})
 	if err != nil {
@@ -72,7 +76,9 @@ func (s *Service) List(ctx context.Context, f ListFilter, page shared.PageReques
 	}
 	out := shared.Page[AdSummary]{Items: make([]AdSummary, 0, len(got.Items)), NextCursor: got.NextCursor}
 	for _, a := range got.Items {
-		out.Items = append(out.Items, summaryOf(a, names, spent[a.ID()]))
+		sum := summaryOf(a, names, spent[a.ID()])
+		sum.Orders = ordersOr0(orders[a.ID()])
+		out.Items = append(out.Items, sum)
 	}
 	return out, nil
 }
@@ -114,7 +120,7 @@ func summaryOf(a *ads.Ad, targets map[shared.ID]TargetFacts, spendToday shared.M
 		ID: a.ID(), Name: a.Name(), Kind: a.Kind(), Target: TargetView{Target: a.Target(), Name: targets[a.Target().ID].Name},
 		Status: a.Status(), Issue: a.Issue(), DailyBudget: a.Budget().Daily(), Schedule: a.Schedule(),
 		SpendToday: spendToday, SpendTotal: tot.Spend, KeyResult: KeyResult{Metric: metric, Count: count},
-		ResultsUpdatedAt: a.ResultsFetchedAt(), CreatedAt: a.CreatedAt(), Version: a.Version(),
+		Orders: ordersOr0(OrderTotals{}), ResultsUpdatedAt: a.ResultsFetchedAt(), CreatedAt: a.CreatedAt(), Version: a.Version(),
 	}
 }
 
@@ -169,4 +175,12 @@ func (p Period) resolve(today shared.CivilDate, sched ads.Schedule) Period {
 		from = today
 	}
 	return Period{From: from, To: today}
+}
+
+// ordersOr0 is t, or no orders in reais when the ad has none.
+func ordersOr0(t OrderTotals) OrderTotals {
+	if t.Value.Currency() == "" {
+		t.Value = ads.ZeroTotals().Spend
+	}
+	return t
 }

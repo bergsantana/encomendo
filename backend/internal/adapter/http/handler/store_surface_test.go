@@ -69,7 +69,7 @@ func newSurface(t *testing.T) *surface {
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	s.orders, err = apporder.NewService(apporder.Deps{
-		Stock: orderfake.NewStockReserver(), Repo: repo, Catalog: items, Customers: customers, Workflows: workflows, Store: facts,
+		Stock: orderfake.NewStockReserver(), Repo: repo, Measurements: orderfake.NewMeasurements(), Catalog: items, Customers: customers, Workflows: workflows, Store: facts,
 		Tracking: orderfake.Tracking{}, WhatsApp: orderfake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(clock),
 		Secrets: sharedfake.NewSecrets(), Tx: sharedfake.NewTxManager(), Events: sharedfake.NewEvents(), Clock: clock, IDs: ids,
 	})

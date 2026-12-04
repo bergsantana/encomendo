@@ -47,7 +47,7 @@ func newVisRig(t *testing.T) *visRig {
 		t.Fatal(err)
 	}
 	svc, err := apporder.NewService(apporder.Deps{
-		Repo: repo, Catalog: cat, Customers: customers, Workflows: workflows,
+		Repo: repo, Measurements: fake.NewMeasurements(), Catalog: cat, Customers: customers, Workflows: workflows,
 		Store: fake.NewStore(apporder.StoreFacts{
 			Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
 			AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,

@@ -34,13 +34,22 @@ type Ads struct {
 	rows    map[adKey]ads.Record
 	days    map[dayKey]ads.Results
 	targets map[adKey]bool
+	orders  map[adKey][]OrderOfAd
+}
+
+// OrderOfAd is one order counted for an ad, as order_ad_sources joined to
+// orders gives it.
+type OrderOfAd struct {
+	PlacedAt  time.Time
+	Total     shared.Money
+	Cancelled bool
 }
 
 var _ appads.Ads = (*Ads)(nil)
 
 // NewAds returns an empty repository; conns lends it its scope check.
 func NewAds() *Ads {
-	return &Ads{conns: NewConnections(), rows: map[adKey]ads.Record{}, days: map[dayKey]ads.Results{}, targets: map[adKey]bool{}}
+	return &Ads{conns: NewConnections(), rows: map[adKey]ads.Record{}, days: map[dayKey]ads.Results{}, targets: map[adKey]bool{}, orders: map[adKey][]OrderOfAd{}}
 }
 
 // AllowTarget makes id an item or kit of the store, for Insert's check that
@@ -263,4 +272,40 @@ func (r *Ads) SaveDays(ctx context.Context, id shared.ID, days []ads.Results, _ 
 		r.days[dayKey{adKey{tenant, id}, d.Day}] = d
 	}
 	return nil
+}
+
+// AddOrder counts o for the ad id of tenant, as an order with that source.
+func (r *Ads) AddOrder(tenant shared.TenantID, id shared.ID, o OrderOfAd) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := adKey{tenant, id}
+	r.orders[k] = append(r.orders[k], o)
+}
+
+// Orders implements appads.Ads.
+func (r *Ads) Orders(ctx context.Context, ids []shared.ID, w appads.Window) (map[shared.ID]appads.OrderTotals, error) {
+	tenant, err := r.conns.tenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[shared.ID]appads.OrderTotals{}
+	for _, id := range ids {
+		for _, o := range r.orders[adKey{tenant, id}] {
+			if o.Cancelled || (!w.From.IsZero() && (o.PlacedAt.Before(w.From) || !o.PlacedAt.Before(w.To))) {
+				continue
+			}
+			t := out[id]
+			if t.Value.Currency() == "" {
+				t.Value = ads.ZeroTotals().Spend
+			}
+			if t.Value, err = t.Value.Add(o.Total); err != nil {
+				return nil, err
+			}
+			t.Count++
+			out[id] = t
+		}
+	}
+	return out, nil
 }

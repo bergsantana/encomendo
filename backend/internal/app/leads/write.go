@@ -157,13 +157,16 @@ func (s *Service) AddNote(ctx context.Context, in NoteInput) (View, error) {
 // "Virou pedido" with the order; one already converted keeps its first
 // order. It returns a ValidationError on "leadId" for a lead the store does
 // not have ("Este interessado não foi encontrado.") or one erased ("Os dados
-// deste interessado foram apagados.").
-func (s *Service) ConvertForOrder(ctx context.Context, in ConvertInput) error {
+// deste interessado foram apagados."). It returns the lead's source ad when
+// this order is the one the lead became, so the order counts in the ad's
+// "Pedidos" (ADR 0043, phase 4), and the zero id otherwise.
+func (s *Service) ConvertForOrder(ctx context.Context, in ConvertInput) (shared.ID, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
-		return err
+		return shared.ID{}, err
 	}
-	return s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+	var ad shared.ID
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		l, err := s.d.Leads.ByID(ctx, in.Lead)
 		if errors.Is(err, ErrLeadNotFound) {
 			return invalid("leadId", MsgLeadNotFound)
@@ -178,6 +181,11 @@ func (s *Service) ConvertForOrder(ctx context.Context, in ConvertInput) error {
 		if err != nil || !changed {
 			return err
 		}
+		ad = l.SourceAd()
 		return s.d.Leads.Update(ctx, l)
 	})
+	if err != nil {
+		return shared.ID{}, err
+	}
+	return ad, nil
 }

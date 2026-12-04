@@ -187,10 +187,16 @@ func (o ptOnline) Status(context.Context) (appcharge.StatusView, error) {
 // while ASAAS_ENABLED is off).
 func ptCallOnline(t *testing.T, uc apportal.UseCases, online handler.OnlineStatus, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := handler.NewPortal(handler.PortalDeps{
-		UseCases: uc, Pages: ptReads{}, Catalog: ptReads{}, Links: ptLinks{}, Limiter: &spLimiter{}, Online: online,
-		Origins: dto.StoreOrigins{Template: "https://{slug}.encomendo.com.br"}, Log: slog.New(slog.DiscardHandler),
-	})
+	return ptCallDeps(t, handler.PortalDeps{UseCases: uc, Online: online}, method, path, body)
+}
+
+// ptCallDeps is ptCall over d, with the rig's reads, links, limiter,
+// origins and logger filled in.
+func ptCallDeps(t *testing.T, d handler.PortalDeps, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	d.Pages, d.Catalog, d.Links, d.Limiter = ptReads{}, ptReads{}, ptLinks{}, &spLimiter{}
+	d.Origins, d.Log = dto.StoreOrigins{Template: "https://{slug}.encomendo.com.br"}, slog.New(slog.DiscardHandler)
+	h, err := handler.NewPortal(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,5 +470,26 @@ func TestPortal_OnlinePaymentApprovedOnEverySettingsAnswer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The preview shows the foot's "Privacidade" link with META_ENABLED on,
+// published or not, and never the measuring notice (ADR 0043, phase 4).
+func TestPortal_PreviewPrivacyNoticeOnlyWithMeta(t *testing.T) {
+	t.Parallel()
+	for _, on := range []bool{false, true} {
+		rec := ptCallDeps(t, handler.PortalDeps{UseCases: &portalCases{}, PrivacyNotice: on}, "GET", "/api/v1/admin/portal/preview", "")
+		var body struct {
+			Page map[string]any `json:"page"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		if got, ok := body.Page["privacyNotice"]; ok != on || (on && got != true) {
+			t.Errorf("META_ENABLED %v: privacyNotice = %v (present %v)", on, got, ok)
+		}
+		if _, ok := body.Page["measuresAds"]; ok {
+			t.Errorf("META_ENABLED %v: the preview carries measuresAds", on)
+		}
 	}
 }

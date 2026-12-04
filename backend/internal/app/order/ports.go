@@ -27,6 +27,8 @@ type UseCases interface {
 	SendTrackingLink(ctx context.Context, id shared.OrderID) (LinkView, error)
 	SendChargeLink(ctx context.Context, id shared.OrderID, ask ChargeAsk) (LinkView, error)
 	UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedView, error)
+	// StopMeasurement is "Parar a medição" (order:write; ADR 0043, phase 4).
+	StopMeasurement(ctx context.Context, id shared.OrderID) (View, error)
 	Cancel(ctx context.Context, in CancelInput) (View, error)
 	Get(ctx context.Context, id shared.OrderID) (View, error)
 	List(ctx context.Context, f ListFilter, p shared.PageRequest) (shared.Page[SummaryView], error)
@@ -384,6 +386,8 @@ type StockRequest struct {
 // TrackingURLs builds the tracking page URL of a token on a store's page.
 type TrackingURLs interface {
 	URL(slug string, token shared.Secret) (string, error)
+	// PageURL is the store page's own address, ending in "/".
+	PageURL(slug string) (string, error)
 }
 
 // LeadConversion is "Criar pedido" from an Interessado (ADR 0043): the lead
@@ -398,8 +402,11 @@ type LeadConversion struct {
 // context, through adapter/inproc), inside the order's own transaction. It
 // returns a ValidationError on "leadId" for a lead the store does not have
 // or one whose data were erased; the order is then not made.
+//
+// It returns the Interessado's source ad when this order is the one the
+// lead became ("Veio do formulário do anúncio"), or the zero id.
 type Leads interface {
-	ConvertForOrder(ctx context.Context, in LeadConversion) error
+	ConvertForOrder(ctx context.Context, in LeadConversion) (shared.ID, error)
 }
 
 // WhatsApp builds wa.me links with a prefilled text. Nothing is sent.

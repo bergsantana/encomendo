@@ -1375,7 +1375,7 @@ Meta asks every form for a privacy link (ADR 0043). Every store has one, served 
 - **The page:** `{slug}.encomendo.com.br/privacidade`. It shows the approved text of `docs/product/privacy-notice.md`, word for word, with the placeholders filled: the store's name, its CNPJ (only when the Dono's "Endereço de envio" document is a CNPJ; a CPF is never shown), its WhatsApp (with a link to WhatsApp), the e-mail of Página da loja › Rodapé, the text's date ("Atualizado em 4 de dezembro de 2026.") and "12 meses". A line marked "(se houver)" is left out when its data is missing. Changing the text needs a new legal review.
 - It has the store's name or logo and colours at the top, and "Voltar para a loja" when the page is published. No cart, no sign-in, no measuring notice, no cookies. It works while the store page is off the air, because forms may link to it then. The browser tab: "Aviso de privacidade — {loja}".
 - While loading: "Carregando…". When it cannot load: "Não foi possível carregar o aviso. Tente de novo." with "Tentar de novo". An unknown address shows the store page's own "Loja não encontrada".
-- The store page does not link to it in phase 3; phase 4's measuring notice adds the link and a section on measuring.
+- The store page does not link to it in phase 3; phase 4 adds "Privacidade" at the foot of the store page and the section on measuring ("Medição de pedidos (phase 4)" below).
 - **Configurações › Anúncios, "Privacidade"** (every role reads; the Dono changes):
   - **"Link da sua política de privacidade"** (optional), hint "Os anúncios com formulário levam a este link. Sem ele, usam o aviso que o Encomendo publica para a loja." with **"Ver o aviso da loja"**, which opens `/privacidade`.
   - "Salvar"; after it: "Link salvo." Emptied and saved: "Agora os formulários usam o aviso do Encomendo."
@@ -1383,6 +1383,56 @@ Meta asks every form for a privacy link (ADR 0043). Every store has one, served 
   - A store without WhatsApp and without its own link: "O aviso do Encomendo mostra o WhatsApp da loja. Informe o WhatsApp em Configurações para criar anúncios com formulário, ou use o seu próprio link."
   - **Errors:** "Use um link que comece com https://." · "O link é longo demais." · "As configurações de anúncios mudaram. Recarregue e tente de novo."
 - **Novo anúncio, "Formulário":** the line "O formulário leva ao aviso de privacidade da loja." Without WhatsApp and without the store's own link, "Criar anúncio" answers on the form: "O aviso de privacidade mostra o WhatsApp da loja. Informe o WhatsApp em Configurações ou o link da sua política em Configurações › Anúncios."
+
+### Medição de pedidos (phase 4)
+
+The store page tells Meta about an order only when the client said "Aceitar" (ADR 0043, answers 7 and 8). The Encomendo sends it from the server, through Meta's Conversions API; no Meta script, Pixel or cookie runs on the store page. The client's CPF or CNPJ, name, address and items never go to Meta. Everything the team sees here is staff data: no ad, consent or click id reaches tracking or Minhas encomendas (rule 7).
+
+#### The measuring notice (store page)
+
+**Texts pending the lawyer's review** (pendente de revisão do advogado), like the "Medição dos anúncios" section of `docs/product/privacy-notice.md`. They ship in the build, but Meta stays off in production until the user brings both back approved; a changed word then needs a new review.
+
+- **When:** only on a store that measures its ads (`measuresAds`: connected to Meta). It opens on the first visit, on the store's pages (the home, a kit, Monte o seu, Seu pedido and Finalizar), and never on `/privacidade`, the tracking page, Pedido feito, Entrar or Minhas encomendas.
+- **How it looks:** a bar fixed at the bottom of the screen, above the cart bar, that does not block the page; the client may keep browsing and ordering without answering. On a phone it is full width, the two buttons side by side under the text. Focus is not trapped; it is the first stop after the header for the keyboard.
+- **Title:** "Medição dos anúncios"
+- **Text:** "Usamos dados da sua visita e do seu pedido para medir os anúncios desta loja no Facebook e no Instagram. Só enviamos à Meta se você aceitar: o valor do pedido, o seu e-mail e telefone em código e de qual anúncio você veio. Nunca o seu CPF ou CNPJ, o seu endereço ou os itens do pedido."
+- **Link:** "Saiba mais" opens `/privacidade#medicao`.
+- **Buttons:** **"Recusar"** and **"Aceitar"**, the same size and the same weight (secondary style both), "Recusar" first: refusing is as easy as accepting.
+- **"Fechar"** (an × with that accessible name) hides the bar for this page view only and answers nothing: no answer counts as a refusal, so nothing is kept, and the bar comes back on the next visit. On a phone the bar never covers a focused field (Finalizar with the keyboard open).
+- **No answer** counts as "Recusar" for an order placed meanwhile: nothing is kept or sent.
+- **Remembered** in the browser for this store (its own address) for **6 months**, either answer; then the notice asks again. A new version of the text asks again too.
+- **After "Aceitar":** the page keeps, in the browser, the last arrival from an ad (Meta's click id and the `utm_*` of the address it arrived on) for 7 days, and sends it with "Fazer pedido". Before an answer the arrival stays in memory only; "Recusar" drops it. The page then takes `fbclid` and `utm_*` off the address bar, so a link the client shares does not carry the click.
+- **Changing it:** **"Preferências de privacidade"**, at the foot of the page, opens the same bar with the choice made: "Você aceitou a medição dos anúncios." or "Você recusou a medição dos anúncios.", and the same two buttons. After a change: "Preferência salva." "Recusar" erases the kept arrival at once. A change applies to the next orders; for an order already placed the client asks the store (Pedido › "Parar a medição").
+- Nothing on Finalizar changes: the order flow, prices and dates are the same with either answer.
+
+#### The foot of the store page
+
+- **"Privacidade"**, on every published store page while the Encomendo serves the notice (`privacyNotice`), opens `/privacidade`. **"Preferências de privacidade"** beside it, only when the store measures its ads (`measuresAds`).
+- Under every style: with the store's footer shown (Rodapé), in its last row; with the footer hidden, a thin line of its own at the very end of the page, in the page's secondary text colour, 48 px tall on a phone.
+- **`/privacidade`** shows the section "Medição dos anúncios" (anchor `medicao`) only for a store that measures, and only once the lawyer approved it; until then the page stays the approved phase 3 text.
+
+#### The ad's arrival and Monte o seu
+
+- An item's ad leads to `/monte?item={id}`. A store with the "{Serve em}" filter (for Motos, "Qual a sua moto?") first asks the question on its page: the page keeps the item through that step, and once the client answers, Monte o seu opens with the item chosen when it serves the answer ("Ver tudo" included). When it does not serve, Monte o seu opens without it, as today.
+- The arrival (click id and `utm_*`) is read on the first page the visitor opens, before any redirect, so the question step never loses it.
+
+#### Pedido (the order screen)
+
+- Under "Feito pela página da loja em {data}":
+  - **"Veio do anúncio {nome}"**, a link to the ad's page in Anúncios (plain text when Anúncios is off on the server). For an order made with "Criar pedido" from an Interessado of a "Formulário" ad: **"Veio do formulário do anúncio {nome}"**.
+  - **"Medição dos anúncios: o cliente aceitou em {data}."** on a store page order whose client said "Aceitar", with **"Parar a medição"** (Dono, Admin, Funcionário): "Parar a medição deste pedido? Nada mais deste pedido vai para a Meta, e ele deixa de contar nos resultados do anúncio. O que já foi enviado fica com a Meta." with "Parar a medição" and "Voltar". After it: "Medição parada." Then the line reads "Medição dos anúncios parada em {data}." and "Veio do anúncio" goes.
+- **Histórico** gains "{Nome} parou a medição dos anúncios".
+- Nothing of this shows on the tracking page, in Minhas encomendas or in e-mails to the client.
+
+#### Anúncios: "Pedidos" and "Valor dos pedidos"
+
+- **The list**, each row, after the key result: **"{n} pedidos · R$ {valor}"** ("1 pedido · R$ {valor}"; none: "Nenhum pedido ainda").
+- **The ad's page, Resultados:** two more totals since the start, **"Pedidos"** and **"Valor dos pedidos"**, with the hint "Pedidos feitos na página da loja por quem chegou por este anúncio e aceitou a medição. Pedidos cancelados não contam." On a "Formulário" ad: "Pedidos criados dos interessados deste anúncio. Pedidos cancelados não contam." Above the table by day: **"No período: {n} pedidos · R$ {valor}"**; the table by day has no order column (Meta's days and the store's days may differ).
+- These come from the Encomendo's own orders, not from Meta, and change at once when an order is placed, cancelled or stopped. "Valor dos pedidos" is the orders' total, frete included.
+
+#### Configurações › Anúncios
+
+- **Connected**, under the dataset: "Medição de pedidos: a página da loja pede permissão aos clientes. Os pedidos de quem aceitar são enviados à Meta pelo conjunto de dados {nome}. Nunca o CPF ou CNPJ, o endereço ou os itens." With the connection asking for a new login: "Os pedidos esperam até 7 dias pela nova conexão; depois disso, não são enviados."
 
 ## Visual identity
 

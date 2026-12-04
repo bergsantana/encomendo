@@ -63,6 +63,10 @@ type Meta struct {
 	// address (verifyMetaWebhook). Required, at least 16 characters, outside
 	// development and tests, where DevMetaWebhookVerifyToken stands in.
 	WebhookVerifyToken Secret
+	// TestEventCode is META_TEST_EVENT_CODE: sent with every Conversions API
+	// event so they show in Meta's test tool and stay out of reports (ADR
+	// 0043, phase 4). Development only; refused elsewhere.
+	TestEventCode string
 }
 
 // DevMetaWebhookVerifyToken is the webhook's verify token on a local stack
@@ -103,8 +107,15 @@ func (r *reader) meta(env Environment, adminOrigin string) Meta {
 			MetaCallbackPath, want, m.RedirectURL)
 	}
 	m.TokenKeys = r.keyRing(env, metaKeyVars)
+	m.TestEventCode = r.str("META_TEST_EVENT_CODE", "")
+	r.check(m.TestEventCode == "" || env == EnvDevelopment, "META_TEST_EVENT_CODE is for development only")
+	r.check(m.TestEventCode == "" || metaTestCode.MatchString(m.TestEventCode),
+		"META_TEST_EVENT_CODE must be letters and digits, got %q", m.TestEventCode)
 	return m
 }
+
+// metaTestCode is the shape of a code from Meta's Test Events tool.
+var metaTestCode = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
 
 // webhookVerifyToken reads META_WEBHOOK_VERIFY_TOKEN for the API, which
 // serves the webhook; the worker never reads it: the development value

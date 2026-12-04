@@ -203,6 +203,10 @@ type Order struct {
 	Contact             *PlacedContact    `json:"contact,omitempty"`
 	ClientLinked        bool              `json:"clientLinked"`
 	SourcingPending     bool              `json:"sourcingPending"`
+	// FromAd and Measurement are the order's Meta ad and measuring consent
+	// (ADR 0043, phase 4): staff data, absent when the order has none.
+	FromAd      *OrderFromAd      `json:"fromAd,omitempty"`
+	Measurement *OrderMeasurement `json:"measurement,omitempty"`
 	// Document is the order's own CPF or CNPJ (ADR 0042): masked, whole for
 	// the Dono and the Admin; absent for an order made before.
 	// DocumentDiffers is present only for them.
@@ -216,6 +220,34 @@ type Order struct {
 	Cost            *Owned[shared.Money] `json:"cost,omitempty"`
 	Margin          *Owned[Margin]       `json:"margin,omitempty"`
 	Version         int                  `json:"version"`
+}
+
+// OrderFromAd is the OrderFromAd schema.
+type OrderFromAd struct {
+	ID   shared.ID   `json:"id"`
+	Name string      `json:"name"`
+	Via  order.AdVia `json:"via"`
+}
+
+// OrderMeasurement is the OrderMeasurement schema: the consent record, with
+// no click id, user agent or IP.
+type OrderMeasurement struct {
+	AcceptedAt time.Time  `json:"acceptedAt"`
+	StoppedAt  *time.Time `json:"stoppedAt,omitempty"`
+}
+
+func newFromAd(v *apporder.FromAdView) *OrderFromAd {
+	if v == nil {
+		return nil
+	}
+	return &OrderFromAd{ID: v.ID, Name: v.Name, Via: v.Via}
+}
+
+func newOrderMeasurement(v *apporder.MeasurementView) *OrderMeasurement {
+	if v == nil {
+		return nil
+	}
+	return &OrderMeasurement{AcceptedAt: v.AcceptedAt.UTC(), StoppedAt: timeOrNil(v.StoppedAt)}
 }
 
 // PlacedContact is the PlacedContact schema: what the client typed on the
@@ -254,6 +286,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		Document: NewDocument(v.Document, v.DocumentWhole), DocumentDiffers: documentDiffers(v),
 		Shipping: newOrderShippingChoice(v.Shipping), CarrierPostedAt: timeOrNil(timeValue(v.CarrierPostedAt)),
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),
+		FromAd: newFromAd(v.FromAd), Measurement: newOrderMeasurement(v.Measurement),
 	}
 	for _, l := range v.Lines {
 		ids := append([]shared.OrderItemID{}, l.Items...)

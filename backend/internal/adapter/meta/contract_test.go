@@ -92,3 +92,33 @@ func TestClient_PublisherContract(t *testing.T) {
 		}
 	})
 }
+
+// The adapter's Conversions API calls reach the fake, which keeps what it
+// got: only the store's own dataset takes events.
+func TestClient_SendEventsToTheFake(t *testing.T) {
+	t.Parallel()
+	c, fake := newClient(t)
+	login, err := c.ExchangeCode(t.Context(), fake.IssueCode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := c.ListAdAccounts(t.Context(), login.Access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datasets, err := c.ListDatasets(t.Context(), login.Access, accounts[0].ID)
+	if err != nil || len(datasets) == 0 {
+		t.Fatalf("datasets = %v, %v", datasets, err)
+	}
+	ds := datasets[0].ID
+	if err := c.SendEvents(t.Context(), login.Access, ds, recentEvents(t), "TEST1"); err != nil {
+		t.Fatal(err)
+	}
+	got := fake.ReceivedEvents(ds)
+	if len(got) != 2 || got[0].TestEventCode != "TEST1" {
+		t.Fatalf("received = %+v", got)
+	}
+	if err := c.SendEvents(t.Context(), login.Access, "123456789", recentEvents(t), ""); err == nil {
+		t.Error("another business's dataset took the events")
+	}
+}

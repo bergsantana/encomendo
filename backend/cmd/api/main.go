@@ -314,6 +314,7 @@ func buildStoreHandlers(cfg config.Config, log *slog.Logger, svc services, h *ap
 	links := notify.NewWhatsAppLinks()
 	if h.Store, err = handler.NewStore(handler.StoreDeps{
 		UseCases: svc.storefront, Limiter: svc.limiter, Pseudonyms: svc.pseudonyms, Photos: svc.photos, Log: log,
+		ClientIP: ratelimit.NewClientIP(cfg.TrustedProxies),
 	}); err != nil {
 		return err
 	}
@@ -324,6 +325,7 @@ func buildStoreHandlers(cfg config.Config, log *slog.Logger, svc services, h *ap
 	}
 	portalDeps := handler.PortalDeps{
 		UseCases: svc.portal, Pages: svc.portal, Catalog: svc.catalog, Links: links, Limiter: svc.limiter, Origins: origins, Log: log,
+		PrivacyNotice: cfg.Meta.Enabled,
 	}
 	if svc.charge != nil { // a nil *Service would not be a nil interface
 		portalDeps.Online = svc.charge
@@ -402,12 +404,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, base.cache)
 	tenancyDeps := buildTenancyDeps(cfg, w, base, users, workflows)
 	lookup := apptenancy.NewLookup(tenancyDeps)
-	identityDeps := appidentity.Deps{
-		Users: users, Refresh: postgres.NewRefreshTokens(), ResetCodes: postgres.NewResetCodes(),
-		Memberships: inproc.NewIdentityMemberships(lookup), Invitations: inproc.NewIdentityInvitations(lookup),
-		Hasher: hasher, Tokens: tokens, Denylist: redis.NewDenylist(w.cache, log), Mailer: w.mail,
-		Tx: tx, Clock: clock, IDs: ids, Secrets: secrets, ResetCodeKey: cfg.Auth.ResetCodeKey,
-	}
+	identityDeps := identityDepsFor(cfg, w, base, identityParts{users: users, lookup: lookup, hasher: hasher, tokens: tokens, log: log})
 	identity, clients, err := buildIdentity(cfg, identityDeps, w, l)
 	if err != nil {
 		return services{}, err
@@ -422,7 +419,12 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	if err != nil {
 		return services{}, err
 	}
-	oc := orderContexts{tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows, leads: orderLeads(leads)}
+	measuring, err := appads.NewMeasuring(postgres.NewMeasuringReads(), postgres.NewConversionQueue(), base.cache, tx, clock)
+	if err != nil {
+		return services{}, err
+	}
+	oc := orderContexts{tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows, leads: orderLeads(leads),
+		measuring: orderMeasuring(cfg, measuring)}
 	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, oc)
 	if err != nil {
 		return services{}, err
@@ -434,7 +436,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	}
 	store, err := buildStore(cfg, base, storeContexts{
 		tenancy: tenancySvc, catalog: catalog, workflows: workflows, orders: orders, stock: inventory, photos: photos,
-		mail: w.mail, limits: l, log: log,
+		mail: w.mail, limits: l, log: log, measuring: pageMeasuring(cfg, measuring),
 	})
 	if err != nil {
 		return services{}, err
@@ -451,6 +453,26 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
 		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names,
 	}, nil
+}
+
+// identityParts are what the identity context is built from besides the
+// shared ports.
+type identityParts struct {
+	users  *postgres.Users
+	lookup *apptenancy.Lookup
+	hasher *auth.Hasher
+	tokens *auth.AccessTokens
+	log    *slog.Logger
+}
+
+// identityDepsFor are the identity context's ports.
+func identityDepsFor(cfg config.Config, w wiring, base basePorts, p identityParts) appidentity.Deps {
+	return appidentity.Deps{
+		Users: p.users, Refresh: postgres.NewRefreshTokens(), ResetCodes: postgres.NewResetCodes(),
+		Memberships: inproc.NewIdentityMemberships(p.lookup), Invitations: inproc.NewIdentityInvitations(p.lookup),
+		Hasher: p.hasher, Tokens: p.tokens, Denylist: redis.NewDenylist(w.cache, p.log), Mailer: w.mail,
+		Tx: base.tx, Clock: base.clock, IDs: base.ids, Secrets: base.secrets, ResetCodeKey: cfg.Auth.ResetCodeKey,
+	}
 }
 
 // buildShippingAndOrders builds the shipping context first and the order side
@@ -478,6 +500,8 @@ type storeContexts struct {
 	mail      *notify.SMTP
 	limits    limits
 	log       *slog.Logger
+	// measuring is nil with META_ENABLED off (ADR 0043, phase 4).
+	measuring appstorefront.AdMeasuring
 }
 
 // storeSide is the portal, the store page and Minhas encomendas, and online
@@ -517,6 +541,7 @@ func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, 
 		Pages: inproc.NewStorefrontPages(portal), Catalog: inproc.NewStorefrontCatalog(c.catalog),
 		Orders: inproc.NewStorefrontOrders(c.orders.Storefront()), Store: c.tenancy, Confirmations: c.mail,
 		Links: notify.NewWhatsAppLinks(), Limiter: confirmations, Payments: onlinePayments(charges != nil, base), BaseDomain: cfg.Origins.BaseDomain,
+		Measuring: c.measuring,
 	})
 	return storeSide{
 		portal: portal, storefront: store, clientarea: appclientarea.NewService(inproc.NewClientAreaOrders(c.orders)), charge: charges,
@@ -594,6 +619,27 @@ type orderContexts struct {
 	// leads is "Criar pedido"'s port to the leads context, nil with
 	// META_ENABLED off (ADR 0043, phase 3).
 	leads apporder.Leads
+	// measuring answers whether the store measures its Meta ads, nil with
+	// META_ENABLED off (ADR 0043, phase 4).
+	measuring apporder.AdMeasuring
+}
+
+// orderMeasuring is the order's port to app/ads' measuring, nil (an untyped
+// nil, so the service sees none) with META_ENABLED off.
+func orderMeasuring(cfg config.Config, m *appads.Measuring) apporder.AdMeasuring {
+	if !cfg.Meta.Enabled {
+		return nil
+	}
+	return m
+}
+
+// pageMeasuring is the store page's port to app/ads' measuring, nil with
+// META_ENABLED off: no page then measures or links to the privacy notice.
+func pageMeasuring(cfg config.Config, m *appads.Measuring) appstorefront.AdMeasuring {
+	if !cfg.Meta.Enabled {
+		return nil
+	}
+	return m
 }
 
 // buildOrders wires the order context. Tracking links are made from the
@@ -609,7 +655,7 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 		Customers: inproc.NewOrderCustomers(c.customers).WithStoreCustomers(postgres.NewCustomers(base.docs)), Workflows: inproc.NewOrderWorkflows(c.tenancy, c.workflows),
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
-		Clock: base.clock, IDs: base.ids, Leads: c.leads,
+		Clock: base.clock, IDs: base.ids, Leads: c.leads, Measuring: c.measuring, Measurements: postgres.NewMeasurements(),
 	})
 }
 

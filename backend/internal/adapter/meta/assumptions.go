@@ -124,6 +124,7 @@ const (
 // and phone and fbc alone.
 const (
 	actionSourceWebsite = "website"
+	actionSourceSystem  = "system_generated"
 	eventMaxAgeDays     = 7
 	maxBatchEvents      = 1000
 )

@@ -308,6 +308,23 @@ func (h *Orders) UnlinkClient(w http.ResponseWriter, r *http.Request) {
 	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewUnlinkedOrder(v, seesCosts(r)) })
 }
 
+// StopMeasurement is POST /api/v1/admin/orders/{orderId}/measurement/stop
+// ("Parar a medição", ADR 0043, phase 4): served whatever META_ENABLED says,
+// so a client's request can always be honoured.
+func (h *Orders) StopMeasurement(w http.ResponseWriter, r *http.Request) {
+	var body dto.EmptyRequest
+	if err := respond.Decode(w, r, &body, respond.DefaultMaxBodyBytes); err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	id, ok := h.orderID(w, r)
+	if !ok {
+		return
+	}
+	v, err := h.uc.StopMeasurement(r.Context(), id)
+	h.answer(w, r, http.StatusOK, err, func() any { return dto.NewOrder(v, seesCosts(r)) })
+}
+
 // Cancel is POST /api/v1/admin/orders/{orderId}/cancel.
 func (h *Orders) Cancel(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.orderID(w, r)

@@ -53,6 +53,11 @@ const (
 	// could not be handed over then, usually for its balance (ADR 0041); no
 	// user, and the order did not move.
 	HistoryCarrierDelivered HistoryKind = "carrier_delivered"
+
+	// HistoryMeasurementStopped: a member stopped measuring the order's Meta
+	// ads at the client's request ("Parar a medição", ADR 0043, phase 4);
+	// by the member.
+	HistoryMeasurementStopped HistoryKind = "measurement_stopped"
 )
 
 // HistoryEntry is one event of an order's history, for staff. Only the

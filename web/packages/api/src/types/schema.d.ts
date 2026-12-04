@@ -2426,7 +2426,10 @@ export interface paths {
          *     `presentationKey` when the store has a style ("Estilo da página").
          *     The hero ("Capa") is only on a published page with a style. A page
          *     on the Padrão layout has neither field.
-         *     Cached for 5 minutes and dropped by every Página da loja save.
+         *     Cached for 5 minutes and dropped by every Página da loja save, and
+         *     by every change of the store's Meta connection (connect, the
+         *     Dono's picks, a token refused, "Desconectar"), because
+         *     `measuresAds` follows it.
          */
         get: operations["getStorePage"];
         put?: never;
@@ -2533,6 +2536,35 @@ export interface paths {
          *     - `website` is a field people never see; a request that fills it is
          *       `400 invalid`.
          *     - Rate-limited per IP and per phone (ADR 0033).
+         *
+         *     **Measuring the store's Meta ads** (ADR 0043, phase 4; from step
+         *     16). `measurement` comes only when the client answered "Aceitar"
+         *     on the page's measuring notice; without it nothing about the
+         *     measuring is kept or sent. With it, and only while the store
+         *     measures (`StorePage.measuresAds`; otherwise it is ignored, as a
+         *     page read from cache may still send it):
+         *
+         *     - The order keeps a consent record (when it was given) and, when
+         *       `utm.campaign` is the id of one of this store's ads (the link
+         *       phase 2 puts in every "Visitar a página" ad), that ad: staff see
+         *       "Veio do anúncio {nome}" (`Order.fromAd`). The other `utm` values
+         *       only serve to find the ad and are not kept.
+         *     - The order keeps Meta's click id as `fbc`
+         *       (`fb.1.{landedAt in ms}.{fbclid}`) for at most 7 days. The
+         *       client's user agent and IP are read from this request and kept
+         *       only in the queued `Purchase` event, never on the order, until
+         *       it is sent or dropped (at most 7 days).
+         *     - The worker sends Meta's Conversions API, from the server only (no
+         *       Meta script on the page): `Purchase` for the order placed, and the
+         *       custom event `Pagamento` when the order's first payment that
+         *       counts is recorded within 7 days. What goes and what never goes
+         *       is in `StoreMeasurementInput`.
+         *     - Measuring never refuses an order: an `fbclid` or `utm` whose
+         *       `landedAt` is more than 7 days old is dropped, a `landedAt` in the
+         *       future counts as now, and an unknown `utm.campaign` names no ad.
+         *       Only a body that breaks the schema is `400 invalid`.
+         *     - Nothing of it is ever answered back (`StorePlacedOrder`), on
+         *       tracking or in Minhas encomendas (rule 7).
          */
         post: operations["placeStoreOrder"];
         delete?: never;
@@ -3129,6 +3161,8 @@ export interface paths {
         /**
          * What the store page shows, for the builder's preview.
          * @description Needs `portal:write`. The same shapes as `getStorePage` and `getStoreCatalog`, published data only, whether the page is published or not.
+         *     `page.privacyNotice` follows `META_ENABLED` alone (the preview shows the "Privacidade" link at the foot whether the page is
+         *     published or not); `page.measuresAds` is never sent, because the preview shows no measuring notice (ADR 0043, phase 4).
          *     Item and kit photos in `catalog` are signed read URLs (short-lived, like the admin catalog's photo `url`), not the store page's
          *     `/api/v1/store/photos/{id}` paths, which only work on a store host. A photo that is not on the published store page is left out.
          */
@@ -3180,6 +3214,43 @@ export interface paths {
          *     account is `409 not_linked`. The history records who did it.
          */
         post: operations["unlinkOrderClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/measurement/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Parar a medição": nothing more of this order goes to Meta.
+         * @description Needs `order:write`. For a client who accepted the measuring at
+         *     Finalizar and later asks the store to stop (ADR 0043, phase 4): a
+         *     later "Recusar" in the browser applies only to the next orders, so
+         *     this is how a placed order stops. At once and in one transaction:
+         *
+         *     - the order's events not yet sent to Meta are dropped;
+         *     - the click id (`fbc`) is erased;
+         *     - the ad is forgotten (`fromAd` with `store_page` goes), so the
+         *       order stops counting in the ad's "Pedidos";
+         *     - `measurement.stoppedAt` is set; `acceptedAt` stays, as the record
+         *       of what the client had accepted.
+         *
+         *     What Meta already received stays with Meta, under its own policy.
+         *     Served whether or not `META_ENABLED` is on, so a request can always
+         *     be honoured. An order with no `measurement`, or one already
+         *     stopped, answers `200` as it is. The history records who did it
+         *     ("{Nome} parou a medição dos anúncios", a `measurement_stopped`
+         *     entry). Never on the store page or in Minhas encomendas.
+         */
+        post: operations["stopOrderMeasurement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4043,8 +4114,12 @@ export interface paths {
          *     ("O fim do período deve ser depois do início."), at most 90 days
          *     ("Escolha um período de até 90 dias."), `400` on `to` otherwise.
          *     Without them, the last 30 days up to today, never before the ad's
-         *     start. Days are the ad account's days at Meta. Staff data, never on
-         *     the store page (rule 7). `404` when `META_ENABLED` is off.
+         *     start. Days are the ad account's days at Meta. "Pedidos" and "Valor
+         *     dos pedidos" (`orders`, `ordersValue` in `totals` and
+         *     `results.totals`) are counted from Encomendo's orders at read time,
+         *     not by the worker, and are not split by day (ADR 0043, phase 4).
+         *     Staff data, never on the store page (rule 7). `404` when
+         *     `META_ENABLED` is off.
          */
         get: operations["getAd"];
         put?: never;
@@ -6458,6 +6533,8 @@ export interface components {
             contact?: components["schemas"]["PlacedContact"];
             /** @description "Na conta do cliente". */
             clientLinked?: boolean;
+            fromAd?: components["schemas"]["OrderFromAd"];
+            measurement?: components["schemas"]["OrderMeasurement"];
             /** @description "Fornecedor e custo são fixados no sinal": a store page order no one on the team has saved yet. Its items carry no supplier or cost until then. */
             sourcingPending?: boolean;
             /** @description Owner only; absent for every other role. Null when an item's cost is unknown. */
@@ -6465,6 +6542,50 @@ export interface components {
             /** @description Owner only; absent for every other role. Over what was sold (the total less the freight, which only passes through). Null without a full cost. */
             margin?: components["schemas"]["Margin"] | null;
             version: number;
+        };
+        /**
+         * @description The store's ad the order came from (ADR 0043, phase 4): "Veio do
+         *     anúncio {nome}" (`store_page`) or "Veio do formulário do anúncio
+         *     {nome}" (`lead_form`). Staff data, for every role that reads the
+         *     order; never on the store page, tracking or Minhas encomendas
+         *     (rule 7). Absent when the order came from no ad of this store.
+         *
+         *     - `store_page`: a store page order whose client accepted the
+         *       measuring and arrived by the ad's link (`utm_campaign` = the ad's
+         *       id). "Parar a medição" removes it.
+         *     - `lead_form`: an order made with "Criar pedido" from an
+         *       Interessado whose source is this ad's form. Nothing of it is sent
+         *       to Meta.
+         *
+         *     The order counts in the ad's "Pedidos" and "Valor dos pedidos"
+         *     (`AdTotals`) unless it is cancelled.
+         */
+        OrderFromAd: {
+            id: components["schemas"]["Uuid"];
+            /** @description The ad's name in Encomendo, as it is now. */
+            name: string;
+            /** @enum {string} */
+            via: "store_page" | "lead_form";
+        };
+        /**
+         * @description The consent record of a store page order whose client answered
+         *     "Aceitar" on the measuring notice (ADR 0043, phase 4): "Medição dos
+         *     anúncios: o cliente aceitou em {data}." Absent on every other order.
+         *     It carries no click id, no user agent, no IP and nothing sent to
+         *     Meta. Staff data, never on the store page, tracking or Minhas
+         *     encomendas (rule 7).
+         */
+        OrderMeasurement: {
+            /**
+             * Format: date-time
+             * @description When the order was placed with "Aceitar".
+             */
+            acceptedAt: string;
+            /**
+             * Format: date-time
+             * @description "Medição parada em {data}.": a member stopped it at the client's request (`stopOrderMeasurement`). Nothing more of the order goes to Meta.
+             */
+            stoppedAt?: string;
         };
         OrderSummary: {
             id: components["schemas"]["Uuid"];
@@ -6492,7 +6613,7 @@ export interface components {
             nextCursor?: string;
         };
         /** @enum {string} */
-        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded" | "tracking_code" | "carrier_posted" | "carrier_delivered";
+        HistoryKind: "created" | "status" | "item" | "backup_supplier" | "payment" | "payment_voided" | "released" | "date" | "changed" | "tracking_link" | "cancelled" | "promised_date" | "stock_reserved" | "out_of_stock" | "stock_defect" | "production_stage" | "alert" | "client_linked" | "client_unlinked" | "client_deleted" | "released_no_deposit" | "payment_refunded" | "tracking_code" | "carrier_posted" | "carrier_delivered" | "measurement_stopped";
         /**
          * @description One event of the order. Fields beyond `kind`, `at` and `by` appear
          *     when the kind has them. The purchasing entries (ADR 0031):
@@ -6575,6 +6696,12 @@ export interface components {
          *       rastreio").
          *     - What happened to a label (bought, cancelled, its tracking events)
          *       is `listOrderShipments`'s, not this list's.
+         *
+         *     ADR 0043, phase 4:
+         *
+         *     - `measurement_stopped` (`by` the member): "{Nome} parou a medição
+         *       dos anúncios" (`stopOrderMeasurement`). It carries nothing of
+         *       the measuring itself.
          */
         HistoryEntry: {
             /** @description With `tracking_code`, `carrier_posted` and a `status` entry the system made when the carrier posted the order. */
@@ -7504,6 +7631,28 @@ export interface components {
             catalogDisplay?: components["schemas"]["CatalogDisplay"];
             /** @description Absent while unpublished or hidden. Holds only the parts that are on and not empty. */
             footer?: components["schemas"]["StorePageFooter"];
+            /**
+             * @description Encomendo serves this store's privacy notice at `/privacidade`
+             *     (`getStorePrivacy`), so the page shows the "Privacidade" link at
+             *     its foot (ADR 0043, phase 4). Present, and true, only on a
+             *     published page while `META_ENABLED` is on, for every store
+             *     whether or not it is connected to Meta; absent otherwise.
+             * @enum {boolean}
+             */
+            privacyNotice?: true;
+            /**
+             * @description The store measures its Meta ads (ADR 0043, phase 4): the page
+             *     shows the measuring notice ("Aceitar" / "Recusar") and
+             *     "Preferências de privacidade", and with "Aceitar" sends
+             *     `measurement` with "Fazer pedido". Present, and true, only on a
+             *     published page while `META_ENABLED` is on and the store's Meta
+             *     connection has its Page, ad account and dataset (`connected`,
+             *     or `needs_reconnect`, whose events wait for the new login);
+             *     absent otherwise. It says nothing more: never the dataset, the
+             *     ad account or anything of the connection (rule 7).
+             * @enum {boolean}
+             */
+            measuresAds?: true;
         };
         StoreChoice: {
             id: components["schemas"]["Uuid"];
@@ -7694,6 +7843,60 @@ export interface components {
             };
             /** @description Never shown to people and never filled by them. Present and not empty is `400 invalid`; absent or empty is fine. */
             website?: string;
+            measurement?: components["schemas"]["StoreMeasurementInput"];
+        };
+        /**
+         * @description The client's "Aceitar" on the measuring notice of a store that
+         *     measures its Meta ads (ADR 0043, phase 4), and the last arrival from
+         *     an ad the page kept after it. Sent only with "Aceitar"; with
+         *     "Recusar" or no answer the request has no `measurement` at all. The
+         *     page reads `fbclid` and `utm_*` from the address the visitor
+         *     arrived on, keeps them in the browser only after "Aceitar" and for
+         *     7 days, and leaves out a value that does not fit these limits
+         *     rather than sending it.
+         *
+         *     **Sent to Meta** (Conversions API, `action_source=website` for
+         *     `Purchase`, `system_generated` for `Pagamento`): that the order was
+         *     placed or paid, its time, the order's total in BRL, `event_id` =
+         *     `{order id}:purchase` or `{order id}:payment`, the store page's
+         *     address, `fbc` as is, the client's e-mail (when given) and WhatsApp
+         *     number as SHA-256 of Meta's normalised value, and, for `Purchase`
+         *     only, the user agent and IP of this request. **Never sent:** the
+         *     CPF or CNPJ, the name, the address, the lines and items, the note,
+         *     or anything internal.
+         */
+        StoreMeasurementInput: {
+            /**
+             * @description "Aceitar". Only `true` exists: a refusal sends no `measurement`.
+             * @enum {boolean}
+             */
+            consent: true;
+            /**
+             * @description Meta's click id from the arrival's `?fbclid=`, raw. The server
+             *     builds `fbc` from it and `landedAt`; the page never builds it.
+             *     Absent when the visitor did not come from a Meta click.
+             */
+            fbclid?: string;
+            utm?: components["schemas"]["StoreUtmInput"];
+            /**
+             * Format: date-time
+             * @description When the visitor arrived with `fbclid` or `utm`, by the
+             *     browser's clock. Absent without them; absent with them counts
+             *     as the time of the order.
+             */
+            landedAt?: string;
+        };
+        /**
+         * @description The arrival's `utm_*` values, as the address had them. Only
+         *     `campaign` is used: Encomendo's ads carry
+         *     `utm_source=meta&utm_medium=paid&utm_campaign={ad id}`.
+         */
+        StoreUtmInput: {
+            source?: string;
+            medium?: string;
+            campaign?: string;
+            content?: string;
+            term?: string;
         };
         StorePlacedOrder: {
             /** @description The frete in `total`; absent when it is "a combinar". */
@@ -9020,6 +9223,15 @@ export interface components {
          * @description Sums of the days. `reach` is present only in `Ad.totals`, the ad's
          *     whole life, where it is Meta's own count of unique people; reach of
          *     days is never summed, so a period's totals carry none.
+         *
+         *     `orders` and `ordersValue` ("Pedidos", "Valor dos pedidos"; ADR
+         *     0043, phase 4) are counted from Encomendo's own orders, never read
+         *     from Meta: the orders whose `fromAd` is this ad (a store page order
+         *     by a client who accepted the measuring, or "Criar pedido" from one
+         *     of its Interessados), cancelled ones left out. The value is the sum
+         *     of their totals as they are now, frete included. A period counts
+         *     the orders placed on its days in the store's time zone; the
+         *     whole-life totals count them all.
          */
         AdTotals: {
             spend: components["schemas"]["Money"];
@@ -9033,6 +9245,13 @@ export interface components {
             conversations: number;
             /** Format: int64 */
             leads: number;
+            /**
+             * Format: int64
+             * @description "Pedidos".
+             */
+            orders: number;
+            /** @description "Valor dos pedidos". */
+            ordersValue: components["schemas"]["Money"];
         };
         /** @description The results of a period. `days` holds the days Meta reported delivery, oldest first; a day missing had none. */
         AdResults: {
@@ -9057,6 +9276,13 @@ export interface components {
             /** @description "Gasto total", over the ad's whole life. */
             spendTotal: components["schemas"]["Money"];
             keyResult: components["schemas"]["AdKeyResult"];
+            /**
+             * Format: int64
+             * @description "Pedidos" over the ad's whole life, counted as in `AdTotals`; always current, not the worker's last read.
+             */
+            orders: number;
+            /** @description "Valor dos pedidos" over the ad's whole life, as in `AdTotals`. */
+            ordersValue: components["schemas"]["Money"];
             /**
              * Format: date-time
              * @description When the worker last read the ad's results from Meta; absent before the first read.
@@ -15188,6 +15414,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    stopOrderMeasurement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyRequest"];
+            };
+        };
+        responses: {
+            /** @description The order, with `measurement.stoppedAt`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };

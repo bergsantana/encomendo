@@ -1,6 +1,12 @@
 package dto
 
 import (
+	"encoding/json"
+	"regexp"
+	"slices"
+	"time"
+	"unicode/utf8"
+
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
@@ -67,6 +73,8 @@ type StoreOrderRequest struct {
 	Contact          *StoreContactRequest  `json:"contact"`
 	Expected         *StoreExpectedRequest `json:"expected"`
 	Website          string                `json:"website"`
+	// Measurement comes only with "Aceitar" (ADR 0043, phase 4).
+	Measurement *StoreMeasurementRequest `json:"measurement"`
 }
 
 // Phone returns the WhatsApp number typed, for the per-phone limit.
@@ -111,6 +119,7 @@ func (r StoreOrderRequest) Input(key appshared.IdempotencyKey) (apporder.StorePl
 		}
 	}
 	in.Expected = expectedInput(&f, r.Expected)
+	in.Measurement = r.Measurement.input(&f)
 	return in, f.err()
 }
 
@@ -134,4 +143,79 @@ func expectedInput(f *fields, e *StoreExpectedRequest) apporder.ExpectedQuote {
 // sees it: without the client's document (ADR 0042).
 func StoreOrderHashBody(body []byte) []byte {
 	return HashBodyWithout(body, []string{"contact", "document"})
+}
+
+// StoreMeasurementRequest is the StoreMeasurementInput schema: "Aceitar" on
+// the measuring notice and the arrival the page kept (ADR 0043, phase 4).
+type StoreMeasurementRequest struct {
+	Consent  *bool                        `json:"consent"`
+	FBClid   *string                      `json:"fbclid"`
+	UTM      *map[string]*json.RawMessage `json:"utm"`
+	LandedAt *string                      `json:"landedAt"`
+}
+
+// The StoreUtmInput keys, each 1 to 100 characters.
+var utmKeys = []string{"source", "medium", "campaign", "content", "term"}
+
+var fbclidPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+const msgMeasurement = "Dados inválidos."
+
+// input checks the measurement against the contract; a body that breaks it
+// is 400 invalid, but the order is never refused for what it means (an old
+// arrival or an unknown campaign): the domain drops those.
+func (m *StoreMeasurementRequest) input(f *fields) *apporder.MeasurementInput {
+	if m == nil {
+		return nil
+	}
+	if m.Consent == nil || !*m.Consent {
+		f.add("measurement.consent", msgMeasurement)
+	}
+	in := &apporder.MeasurementInput{}
+	if m.FBClid != nil {
+		if n := len(*m.FBClid); n < 1 || n > 500 || !fbclidPattern.MatchString(*m.FBClid) {
+			f.add("measurement.fbclid", msgMeasurement)
+		}
+		in.Arrival.FBClid = *m.FBClid
+	}
+	if m.UTM != nil {
+		in.Arrival.Campaign = utmCampaign(f, *m.UTM)
+	}
+	if m.LandedAt != nil {
+		t, err := time.Parse(time.RFC3339Nano, *m.LandedAt)
+		if err != nil {
+			f.add("measurement.landedAt", msgMeasurement)
+		}
+		in.Arrival.LandedAt = t
+	}
+	return in
+}
+
+// utmCampaign checks StoreUtmInput (at least one known key, each a text of
+// 1 to 100 characters) and returns the campaign, the only value used.
+func utmCampaign(f *fields, utm map[string]*json.RawMessage) string {
+	if len(utm) == 0 {
+		f.add("measurement.utm", msgMeasurement)
+	}
+	campaign := ""
+	keys := make([]string, 0, len(utm))
+	for key := range utm {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys) // the problem lists its fields in the same order every time
+	for _, key := range keys {
+		raw := utm[key]
+		var v string
+		if !slices.Contains(utmKeys, key) || raw == nil || json.Unmarshal(*raw, &v) != nil {
+			f.add("measurement.utm."+key, msgMeasurement)
+			continue
+		}
+		if n := utf8.RuneCountInString(v); n < 1 || n > 100 {
+			f.add("measurement.utm."+key, msgMeasurement)
+		}
+		if key == "campaign" {
+			campaign = v
+		}
+	}
+	return campaign
 }

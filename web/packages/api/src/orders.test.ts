@@ -21,6 +21,7 @@ import {
   recordPayment,
   releaseOrder,
   sendTrackingLink,
+  stopOrderMeasurement,
   unlinkOrderClient,
   useBackupSupplier,
   voidPayment,
@@ -194,6 +195,26 @@ describe('unlinkOrderClient', () => {
     server.use(http.post(`${admin}/orders/${orderId}/unlink-client`, () => problem(status, code)))
 
     await expect(unlinkOrderClient(client, orderId, { version: 2 })).rejects.toMatchObject({ status, code })
+  })
+})
+
+describe('stopOrderMeasurement', () => {
+  it('posts an empty body and returns the order with its record of the measuring', async () => {
+    const stopped = { ...order, measurement: { acceptedAt: '2026-11-28T15:00:00Z', stoppedAt: '2026-11-30T10:30:00Z' } }
+    const seen = record('post', `/orders/${orderId}/measurement/stop`, stopped)
+
+    await expect(stopOrderMeasurement(client, orderId)).resolves.toEqual(stopped)
+    expect(at(seen).body).toEqual({})
+    expect(at(seen).authorization).toBe('Bearer access-1')
+  })
+
+  it.each([
+    [403, 'forbidden'],
+    [404, 'not_found'],
+  ])('maps %i %s', async (status, code) => {
+    server.use(http.post(`${admin}/orders/${orderId}/measurement/stop`, () => problem(status, code)))
+
+    await expect(stopOrderMeasurement(client, orderId)).rejects.toMatchObject({ status, code })
   })
 })
 

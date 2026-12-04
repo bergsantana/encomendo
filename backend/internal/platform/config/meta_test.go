@@ -137,6 +137,10 @@ func TestLoad_MetaOnRefuses(t *testing.T) {
 		"production dev verify token": {
 			metaProd(func(e map[string]string) { e["META_WEBHOOK_VERIFY_TOKEN"] = DevMetaWebhookVerifyToken }), "development value",
 		},
+		"production test event code": {
+			metaProd(func(e map[string]string) { e["META_TEST_EVENT_CODE"] = "TEST123" }), "META_TEST_EVENT_CODE is for development only",
+		},
+		"test event code not a code": {withMeta("META_TEST_EVENT_CODE", "TEST 1"), "letters and digits"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -181,5 +185,14 @@ func TestLoadWorker_Meta(t *testing.T) {
 	off, err := LoadWorker(env(workerEnv(minimalEnv())))
 	if err != nil || off.Meta.Enabled {
 		t.Errorf("off: %+v, %v", off.Meta, err)
+	}
+}
+
+// META_TEST_EVENT_CODE loads in development (ADR 0043, phase 4).
+func TestLoad_MetaTestEventCode(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(env(withMeta("META_TEST_EVENT_CODE", "TEST123")))
+	if err != nil || cfg.Meta.TestEventCode != "TEST123" {
+		t.Fatalf("Load = %q, %v; want the code kept", cfg.Meta.TestEventCode, err)
 	}
 }

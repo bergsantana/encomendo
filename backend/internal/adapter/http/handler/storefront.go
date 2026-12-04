@@ -29,7 +29,10 @@ type StoreDeps struct {
 	Limiter    ratelimit.Limiter
 	Pseudonyms ratelimit.Pseudonyms
 	Photos     PhotoSigner
-	Log        *slog.Logger
+	// ClientIP finds the client behind the proxies, as the per-IP limits
+	// do: a measured order's Purchase carries it (ADR 0043, phase 4).
+	ClientIP ratelimit.ClientIP
+	Log      *slog.Logger
 }
 
 // Store serves /api/v1/store, the public store page, its checkout and the
@@ -42,6 +45,7 @@ type Store struct {
 	limiter    ratelimit.Limiter
 	pseudonyms ratelimit.Pseudonyms
 	photos     PhotoSigner
+	ip         ratelimit.ClientIP
 	log        *slog.Logger
 }
 
@@ -51,7 +55,7 @@ func NewStore(d StoreDeps) (*Store, error) {
 	if d.UseCases == nil || d.Limiter == nil || d.Photos == nil || d.Log == nil || d.Pseudonyms.IsZero() {
 		return nil, errors.New("handler: the store page handlers need use cases, a limiter, pseudonyms, a photo signer and a logger")
 	}
-	return &Store{uc: d.UseCases, limiter: d.Limiter, pseudonyms: d.Pseudonyms, photos: d.Photos, log: d.Log}, nil
+	return &Store{uc: d.UseCases, limiter: d.Limiter, pseudonyms: d.Pseudonyms, photos: d.Photos, ip: d.ClientIP, log: d.Log}, nil
 }
 
 // storeReply writes err as a closed store problem, or status with body().
@@ -160,6 +164,14 @@ func (s *Store) Place(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.allowPhone(w, r, req.Phone()) {
 		return
+	}
+	if in.Measurement != nil {
+		// Read here and kept only in the queued Purchase, never on the order
+		// (ADR 0043, phase 4).
+		in.Measurement.UserAgent = r.UserAgent()
+		if addr, ok := s.ip.Of(r); ok {
+			in.Measurement.IP = addr.String()
+		}
 	}
 	v, err := s.uc.Place(r.Context(), in)
 	s.storeReply(w, r, http.StatusCreated, err, func() any { return dto.NewStorePlacedOrder(v) })

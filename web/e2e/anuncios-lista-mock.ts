@@ -46,7 +46,7 @@ const problem = (route: Route, status: number, code: string, title: string, extr
 
 function summary(row: Row): Record<string, unknown> {
   const { id: adId, name, kind, target, status, dailyBudget, schedule, spendToday, spendTotal, keyResult, createdAt, version } = row
-  return { id: adId, name, kind, target, status, dailyBudget, schedule, spendToday, spendTotal, keyResult, resultsUpdatedAt: '2026-12-04T15:00:00Z', createdAt, version }
+  return { id: adId, name, kind, target, status, dailyBudget, schedule, spendToday, spendTotal, keyResult, orders: 2, ordersValue: brl(25000), resultsUpdatedAt: '2026-12-04T15:00:00Z', createdAt, version }
 }
 
 const days = [
@@ -60,8 +60,8 @@ function full(row: Row, limited: boolean): Record<string, unknown> {
     photo: { source: 'catalog', photoId, url: 'http://localhost:4173/favicon.ico', expiresAt: '2026-12-04T18:00:00Z' },
     text: 'Banco de couro feito sob medida. Chega em 15 dias.',
     area: { cityKey: '2490299', cityName: 'Manaus', region: 'Amazonas', radiusKm: 10 },
-    totals: { spend: brl(9450), reach: 5400, impressions: 12000, clicks: 1234, conversations: 0, leads: 0 },
-    results: { from: '2026-11-05', to: '2026-12-04', days, totals: { spend: brl(4900), impressions: 4100, clicks: 400, conversations: 0, leads: 0 } },
+    totals: { spend: brl(9450), reach: 5400, impressions: 12000, clicks: 1234, conversations: 0, leads: 0, orders: 2, ordersValue: brl(25000) },
+    results: { from: '2026-11-05', to: '2026-12-04', days, totals: { spend: brl(4900), impressions: 4100, clicks: 400, conversations: 0, leads: 0, orders: 1, ordersValue: brl(10000) } },
     resultsUpdatedAt: '2026-12-04T15:00:00Z',
     budgetChangesLeft: limited ? 0 : 4,
     ...(limited ? { nextBudgetChangeAt: '2026-12-04T17:40:00Z' } : {}),

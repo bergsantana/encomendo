@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-
 	"testing"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	appcustomer "github.com/bergsantana/encomendo/backend/internal/app/customer"
@@ -316,6 +316,14 @@ func (u *orderCases) UnlinkClient(_ context.Context, in apporder.VersionInput) (
 	}, u.err
 }
 
+func (u *orderCases) StopMeasurement(_ context.Context, id shared.OrderID) (apporder.View, error) {
+	u.record(id)
+	v := orView(u.costs)
+	v.FromAd = &apporder.FromAdView{ID: shared.ID{0x0a}, Name: "Banco de couro — Manaus", Via: order.AdViaStorePage}
+	v.Measurement = &apporder.MeasurementView{AcceptedAt: ctWhen, StoppedAt: ctWhen.Add(time.Hour)}
+	return v, u.err
+}
+
 func (u *orderCases) Cancel(_ context.Context, in apporder.CancelInput) (apporder.View, error) {
 	u.record(in)
 	return orView(u.costs), u.err
@@ -526,6 +534,7 @@ func orRoutes(h *orHandlers) map[string]http.HandlerFunc {
 		"PUT " + base + "/{orderId}/delivery-date":                       h.o.ChangeDeliveryDate,
 		"POST " + base + "/{orderId}/tracking-link":                      h.o.SendTrackingLink,
 		"POST " + base + "/{orderId}/unlink-client":                      h.o.UnlinkClient,
+		"POST " + base + "/{orderId}/measurement/stop":                   h.o.StopMeasurement,
 		"POST " + base + "/{orderId}/cancel":                             h.o.Cancel,
 		"GET " + base + "/{orderId}/history":                             h.o.History,
 		"GET /api/v1/admin/today":                                        h.td.Get,

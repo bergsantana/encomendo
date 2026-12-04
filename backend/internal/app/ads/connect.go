@@ -202,6 +202,9 @@ func (s *Service) saveConnection(ctx context.Context, st OAuthState, login Login
 	if err != nil {
 		return "", err
 	}
+	if outcome == OutcomeConnected {
+		s.connectionChanged(ctx, st.Tenant)
+	}
 	return outcome, nil
 }
 
@@ -332,6 +335,7 @@ func (s *Service) markRefused(ctx context.Context, version int) {
 		c.Refused()
 		return s.d.Connections.Save(ctx, c)
 	})
+	s.connectionChanged(ctx, appshared.ScopeFrom(ctx).TenantID)
 }
 
 // Choose keeps the Dono's picks: each id must be one Meta lists for the
@@ -373,6 +377,7 @@ func (s *Service) Choose(ctx context.Context, in ChooseInput) (ConnectionView, e
 	if err != nil {
 		return ConnectionView{}, fmt.Errorf("save the Meta connection: %w", err)
 	}
+	s.connectionChanged(ctx, c.Tenant())
 	return s.view(c, true), nil
 }
 
@@ -474,6 +479,7 @@ func (s *Service) Disconnect(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("delete the Meta connection: %w", err)
 	}
+	s.connectionChanged(ctx, appshared.ScopeFrom(ctx).TenantID)
 	return nil
 }
 

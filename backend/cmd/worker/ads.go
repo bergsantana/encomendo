@@ -120,7 +120,8 @@ func (j *adsJobs) poll(ctx context.Context, tenant shared.TenantID) {
 }
 
 // buildAds wires the ads context for the worker over the Graph client and the
-// token vault of cfg: it runs only the system poll (appads.ForSystem). The
+// token vault of cfg: it runs only the system poll (appads.ForSystem) and
+// sends the measured orders' conversions (ADR 0043, phase 4). The
 // ports of the staff use cases (the catalog, the store page, the photos,
 // names, the OAuth callback) are never reached here and refuse if they were.
 func buildAds(cfg config.Meta, p workerPorts, cache *redis.Client, log *slog.Logger) (*appads.Service, error) {
@@ -137,6 +138,7 @@ func buildAds(cfg config.Meta, p workerPorts, cache *redis.Client, log *slog.Log
 	}
 	return appads.NewService(appads.Deps{
 		Connector: client, Publisher: client, Reporter: client, Locator: client, Leads: client,
+		Conversions: client, Queue: postgres.NewConversionQueue(), TestEventCode: cfg.TestEventCode,
 		Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
 		OAuth:  redis.NewMetaOAuthStates(cache),
 		Access: noAdsAccess{}, Ads: postgres.NewAds(), Catalog: noAdsCatalog{}, Store: adsZone{defaults: p.defaults},

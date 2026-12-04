@@ -9,6 +9,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/ads/fake"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -109,8 +110,64 @@ func TestFakeAds_Contract(t *testing.T) {
 				repo.AllowTarget(s.Tenant, id)
 				return id
 			},
+			Order: func(_ *testing.T, s Store, ad shared.ID, o OrderOfAd) {
+				m, _ := shared.NewMoney(o.TotalCents, "BRL")
+				repo.AddOrder(s.Tenant, ad, fake.OrderOfAd{PlacedAt: o.PlacedAt, Total: m, Cancelled: o.Cancelled})
+			},
 		}
 	})
+}
+
+func TestFakeConversionQueue_Contract(t *testing.T) {
+	t.Parallel()
+	RunConversionQueue(t, func(*testing.T) QueueHarness {
+		clock := sharedfake.NewClock(time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC))
+		ids := sharedfake.NewIDs(clock)
+		q := fake.NewConversionQueue()
+		return QueueHarness{
+			Queue: q, Tx: sharedfake.NewTxManager(), Now: clock.Now, Email: "ana@example.com",
+			NewStore: func(*testing.T) Store {
+				return Store{Tenant: shared.TenantID(ids.NewID()), User: shared.UserID(ids.NewID())}
+			},
+			Seed: func(t *testing.T, s Store, spec SeedSpec) (shared.OrderID, shared.ID) {
+				return fakeSeed(t, q, s, spec, ids.NewID)
+			},
+		}
+	})
+}
+
+// fakeSeed is SeedSpec on the in-memory queue.
+func fakeSeed(t *testing.T, q *fake.ConversionQueue, s Store, spec SeedSpec, newID func() shared.ID) (shared.OrderID, shared.ID) {
+	t.Helper()
+	value, err := shared.NewMoney(100_000, "BRL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ord, id := shared.OrderID(newID()), newID()
+	expires := spec.MatchExpires
+	if expires.IsZero() {
+		expires = spec.At.Add(order.MeasurementWindow)
+	}
+	p := appads.PendingConversion{
+		Conversion: order.Conversion{
+			ID: id, Order: ord, Kind: order.ConversionPurchase, At: spec.At, Value: value,
+			SourceURL: "https://loja.encomendo.test/", UserAgent: "Mozilla/5.0", IP: "203.0.113.7",
+		},
+		Email: "ana@example.com", Phone: "92999990000", FBC: "fb.1.1.IwAR0AbC",
+	}
+	if spec.Stopped {
+		p.FBC, p.Phone = "", ""
+	}
+	row := q.Add(s.Tenant, p)
+	row.ClickExpires, row.Cancelled, row.Stopped = expires, spec.Cancelled, spec.Stopped
+	if spec.PaymentSent {
+		pay := q.Add(s.Tenant, appads.PendingConversion{
+			Conversion: order.Conversion{ID: newID(), Order: ord, Kind: order.ConversionPayment, At: spec.At, Value: value},
+			Email:      p.Email, Phone: p.Phone, FBC: p.FBC,
+		})
+		pay.SentAt, pay.ClickExpires = spec.At, expires
+	}
+	return ord, id
 }
 
 func TestFakeSettings_Contract(t *testing.T) {

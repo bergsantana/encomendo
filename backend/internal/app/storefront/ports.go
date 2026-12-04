@@ -126,3 +126,11 @@ type OnlineSettings struct {
 	Approved        bool
 	InstallmentCost charge.InstallmentCost
 }
+
+// AdMeasuring answers whether the store measures its Meta ads (app/ads'
+// Measuring, cached like the page and dropped on every connection change):
+// a boolean, never the dataset or anything of the connection (ADR 0043,
+// phase 4).
+type AdMeasuring interface {
+	Measures(ctx context.Context) (bool, error)
+}

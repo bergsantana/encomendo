@@ -40,6 +40,8 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
       return `${who} desvinculou o pedido da conta do cliente`
     case 'client_deleted':
       return 'O cliente excluiu a conta'
+    case 'measurement_stopped':
+      return `${who} parou a medição dos anúncios`
     case 'status':
       if (entry.withoutTracking === true) return `${who} marcou como entregue sem a confirmação do rastreio`
       if ((entry.by ?? null) === null && entry.carrier !== undefined) return `${who} moveu para ${entry.to?.label ?? ''}: ${carrierDid(entry)} pela transportadora${carrierSuffix(entry)}`.trim()

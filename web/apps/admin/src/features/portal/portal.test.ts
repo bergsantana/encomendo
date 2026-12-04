@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { closeApps, field, link, openApp } from '../../testing/app'
 import { authSession } from '../../testing/fixtures'
 import { button, group, problem } from '../catalogo/testkit'
-import { type Backend, motoField, motos, motoWords, motosPage, page, presetColours, serve } from './testkit'
+import { type Backend, motoField, motos, motoWords, motosPage, page, presetColours, previewOf as previewPage, serve } from './testkit'
 import { waitFor } from '../../testing/waits'
 import PortalPreview from './components/PortalPreview.vue'
 
@@ -1035,6 +1035,29 @@ describe('the appearance groups (ADR 0037)', () => {
       email: 'loja@exemplo.com.br',
       social: [{ network: 'instagram', url: 'https://instagram.com/loja' }],
     })
+  })
+
+  it.each([
+    ['Padrão', ''],
+    ['Custom', 'motos_cruiser_1'],
+    ['Clássica', 'motos_cruiser_2'],
+    ['Esportiva', 'motos_sport'],
+  ])('draws "Privacidade" and "Preferências de privacidade" at the foot of the preview under %s, and no measuring notice', async (_, style) => {
+    const base = previewPage()
+    use({ preview: { ...base, page: { ...base.page, privacyNotice: true, measuresAds: true } }, ...(style === '' ? {} : { page: page({ presentationKey: style as 'motos_cruiser_1' }) }) })
+    const { wrapper } = await openPortal()
+
+    const preview = previewOf(wrapper)
+    expect(preview.get('footer nav').text()).toContain('Privacidade')
+    expect(preview.get('footer nav').text()).toContain('Preferências de privacidade')
+    expect(preview.text()).not.toContain('Medição dos anúncios')
+  })
+
+  it('draws no legal row in the preview when the page has neither the notice nor the measuring', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    expect(previewOf(wrapper).find('footer').exists()).toBe(false)
   })
 
   it('shows the store\'s WhatsApp and address in the footer group, read only, and goes to Informações', async () => {

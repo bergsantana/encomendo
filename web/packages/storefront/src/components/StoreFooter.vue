@@ -27,6 +27,13 @@
  * text, and a small note) takes the footer colours and needs no photo; the
  * note is the footer ink at a smaller size, never at a reduced opacity, so it
  * keeps the footer's own contrast.
+ *
+ * The legal row (ADR 0043, phase 4) is the last row of every footer: "Privacidade"
+ * (a link to Encomendo's notice, when `privacyHref` is given) and "Preferências
+ * de privacidade" (a button, when `preferences` is on, that says `preferences`
+ * so the page opens its measuring notice). A store with no footer (or one with
+ * nothing to draw) still gets the row, as a thin line of its own at the end of
+ * the page in the secondary text colour, so every style shows it.
  */
 import type { HeaderBrand, SocialNetwork, StorePageFooter } from '@encomendo/api'
 import {
@@ -51,15 +58,34 @@ import { focalPosition } from '../presentations/parts/hero'
 
 const props = withDefaults(
   defineProps<{
-    footer: StorePageFooter
+    /** footer is the owner's Rodapé; absent when the page has none, and then only the legal row can draw. */
+    footer?: StorePageFooter
     /** name is the store's name, shown when the brand is on and there is no logo. */
     name: string
     logoUrl?: string
     /** brand is the header's brand choice, so the footer shows the same: logo and name, the logo, or the name. */
     brand?: HeaderBrand
+    /** privacyHref is where "Privacidade" leads; left out, the link is not drawn. */
+    privacyHref?: string
+    /** preferences draws "Preferências de privacidade": the store measures its ads and the client may change the answer. */
+    preferences?: boolean
   }>(),
-  { logoUrl: undefined, brand: 'logo_name' },
+  { footer: undefined, logoUrl: undefined, brand: 'logo_name', privacyHref: undefined, preferences: false },
 )
+
+const emit = defineEmits<{
+  /** preferences is a click on "Preferências de privacidade". */
+  preferences: []
+  /** privacy is a plain click on "Privacidade": the app opens the notice without a page load, which would lose an arrival not yet answered for. */
+  privacy: []
+}>()
+
+/** openPrivacy lets a new-tab or modified click follow the link and takes a plain one for the app. */
+function openPrivacy(event: MouseEvent): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  emit('privacy')
+}
 
 const networkIcons: Record<SocialNetwork, Component> = {
   instagram: IconBrandInstagram,
@@ -77,31 +103,31 @@ const socialId = useId()
 const logo = computed(() => safeUrl(props.logoUrl))
 const showLogo = computed(() => props.brand !== 'name' && logo.value !== undefined)
 const showName = computed(() => props.brand !== 'logo' || logo.value === undefined)
-const about = computed(() => (props.footer.about ?? '').trim())
+const about = computed(() => (props.footer?.about ?? '').trim())
 
 /** email is the address for the `mailto:` link: one that could add a mailto parameter is dropped, as the server refuses it (`safeMailbox`). */
-const email = computed(() => safeMailbox(props.footer.contact?.email))
+const email = computed(() => safeMailbox(props.footer?.contact?.email))
 
 /** phone is the number as "(11) 98765-4321" with its `tel:` link, only for 10 or 11 digits. */
 const phone = computed(() => {
-  const digits = props.footer.contact?.phone ?? ''
+  const digits = props.footer?.contact?.phone ?? ''
   if (!/^\d{10,11}$/.test(digits)) return undefined
   const split = digits.length - 4
   return { text: `(${digits.slice(0, 2)}) ${digits.slice(2, split)}-${digits.slice(split)}`, href: `tel:+55${digits}` }
 })
-const whatsapp = computed(() => safeWhatsappUrl(props.footer.contact?.whatsappUrl))
-const address = computed(() => (props.footer.contact?.address ?? '').trim())
+const whatsapp = computed(() => safeWhatsappUrl(props.footer?.contact?.whatsappUrl))
+const address = computed(() => (props.footer?.contact?.address ?? '').trim())
 const hasContact = computed(() => email.value !== undefined || phone.value !== undefined || whatsapp.value !== undefined || address.value !== '')
 
 const social = computed(() =>
-  props.footer.social.flatMap((link) => {
+  (props.footer?.social ?? []).flatMap((link) => {
     const href = safeExternalUrl(link.url)
     return href === undefined ? [] : [{ network: link.network, href, label: socialLabel(link.network) }]
   }),
 )
 
 const image = computed(() => {
-  const found = props.footer.image
+  const found = props.footer?.image
   const url = safeUrl(found?.url)
   if (found === undefined || url === undefined) return undefined
   // ADR 0037: the photo's shade is 30 to 80 % so the words stay legible; 60 when the owner set none.
@@ -122,7 +148,7 @@ const image = computed(() => {
 
 /** highlight is the band under the photo: only the parts with something to say, and only with a title or a text. */
 const highlight = computed(() => {
-  const found = props.footer.highlight
+  const found = props.footer?.highlight
   const title = (found?.title ?? '').trim()
   const text = (found?.text ?? '').trim()
   if (found === undefined || (title === '' && text === '')) return undefined
@@ -130,21 +156,25 @@ const highlight = computed(() => {
 })
 const highlightId = useId()
 
-const hasBrand = computed(() => props.footer.brand)
+const hasBrand = computed(() => props.footer?.brand === true)
 /** hasText says there are words to draw; a photo alone has nothing to sit under, so it leaves no empty block. */
 const hasText = computed(() => hasBrand.value || about.value !== '' || hasContact.value || social.value.length > 0)
 const hasContent = computed(() => hasText.value || image.value?.mode === 'banner' || highlight.value !== undefined)
+/** safePrivacyHref is the notice's address when it is a path on this store's own host. */
+const safePrivacyHref = computed(() => (props.privacyHref?.startsWith('/') === true && !props.privacyHref.startsWith('//') ? props.privacyHref : undefined))
+/** hasLegal says there is a "Privacidade" link or a "Preferências de privacidade" button to draw. */
+const hasLegal = computed(() => safePrivacyHref.value !== undefined || props.preferences)
 const hasWords = computed(() => image.value !== undefined && (image.value.title !== '' || image.value.text !== ''))
 </script>
 
 <template>
   <footer
-    v-if="hasContent"
-    id="rodape"
+    v-if="hasContent || hasLegal"
+    :id="hasContent ? 'rodape' : undefined"
     class="store-footer"
-    :class="{ 'store-footer--photo': image?.mode === 'background' }"
-    tabindex="-1"
-    data-edit-group="rodape"
+    :class="{ 'store-footer--photo': image?.mode === 'background', 'store-footer--line': !hasContent }"
+    :tabindex="hasContent ? -1 : undefined"
+    :data-edit-group="hasContent ? 'rodape' : undefined"
   >
     <div
       v-if="image?.mode === 'banner'"
@@ -362,6 +392,26 @@ const hasWords = computed(() => image.value !== undefined && (image.value.title 
         </section>
       </div>
     </div>
+    <nav
+      v-if="hasLegal"
+      class="store-footer__legal"
+      aria-label="Privacidade"
+    >
+      <a
+        v-if="safePrivacyHref"
+        class="store-footer__legal-item"
+        :href="safePrivacyHref"
+        @click="openPrivacy"
+      >Privacidade</a>
+      <button
+        v-if="preferences"
+        type="button"
+        class="store-footer__legal-item"
+        @click="emit('preferences')"
+      >
+        Preferências de privacidade
+      </button>
+    </nav>
   </footer>
 </template>
 
@@ -372,6 +422,39 @@ const hasWords = computed(() => image.value !== undefined && (image.value.title 
 }
 .store-footer:focus {
   outline: none;
+}
+/* Without a footer to draw, the legal row is a thin line of its own in the page's secondary text colour. */
+.store-footer--line {
+  margin-top: 16px;
+}
+/* The legal row is the footer's last row: its own band in the footer colours, so it reads on any photo or colour. */
+.store-footer__legal {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding-inline: max(16px, calc((100cqi - 1200px) / 2));
+  background: var(--store-footer-bg, var(--store-graphite, #1b1d20));
+  color: var(--store-footer-ink, var(--store-white, #fff));
+  border-top: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+}
+.store-footer--line .store-footer__legal {
+  background: transparent;
+  color: var(--enc-ink-secondary);
+  border-top: 0;
+}
+.store-footer__legal-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .store-footer__photo {
   position: relative;
