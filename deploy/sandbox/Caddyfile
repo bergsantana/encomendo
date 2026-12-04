@@ -1,0 +1,15 @@
+# admin-https (docker-compose.sandbox.yml): the Vite admin over https, because
+# Melhor Envio refuses an http or localhost redirect URI. admin.localtest.me
+# is public DNS that answers 127.0.0.1, so the browser stays on this machine.
+{
+	admin off
+	local_certs
+	skip_install_trust
+}
+
+admin.localtest.me {
+	reverse_proxy admin:5173 {
+		# Vite answers only hosts it allows; localhost is one of them.
+		header_up Host localhost:5173
+	}
+}

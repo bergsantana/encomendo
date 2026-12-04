@@ -1,0 +1,66 @@
+# Overlay for trying shipping against the real Melhor Envio sandbox (ADR 0038,
+# plan step 11.14), on top of docker-compose.yml and docker-compose.dev.yml:
+#
+#   make dev-up-sandbox
+#
+# Melhor Envio accepts only an https redirect URI with a real domain and no
+# port, so the admin is served at https://admin.localtest.me by admin-https
+# (Caddy, its own local CA; the name is public DNS answering 127.0.0.1) and
+# the sandbox app's redirect URI is
+# https://admin.localtest.me/api/v1/shipping/melhor-envio/callback. Melhor Envio
+# never calls that address: it sends the owner's browser there, which reaches
+# this machine. Trust the CA once (deploy/README.md) and use the admin at that
+# address while testing the connection.
+#
+# The api and worker call https://sandbox.melhorenvio.com.br with the sandbox
+# app's credentials (MELHOR_ENVIO_SANDBOX_CLIENT_ID and _SECRET in .env)
+# instead of the fake. The sandbox's tracking notices reach the api through a
+# Cloudflare quick tunnel to webhook-gate, which passes the webhook route and
+# nothing else. The tunnel's address is random and changes each time it
+# starts: find it with `docker compose ... logs sandbox-tunnel` and set
+# "https://<it>/api/v1/webhooks/melhor-envio" as the sandbox app's webhook.
+# Development only: never part of docker-compose.prod.yml.
+
+x-melhorenvio-sandbox: &melhorenvio-sandbox
+  ADMIN_ORIGIN: https://admin.localtest.me
+  MELHOR_ENVIO_REDIRECT_URL: https://admin.localtest.me/api/v1/shipping/melhor-envio/callback
+  MELHOR_ENVIO_ENABLED: "true"
+  MELHOR_ENVIO_BASE_URL: https://sandbox.melhorenvio.com.br
+  # Empty falls back to MELHOR_ENVIO_BASE_URL: the browser authorizes on the
+  # sandbox itself, not on the fake's published port.
+  MELHOR_ENVIO_AUTHORIZE_BASE_URL: ""
+  MELHOR_ENVIO_CLIENT_ID: ${MELHOR_ENVIO_SANDBOX_CLIENT_ID:?set MELHOR_ENVIO_SANDBOX_CLIENT_ID in .env}
+  MELHOR_ENVIO_CLIENT_SECRET: ${MELHOR_ENVIO_SANDBOX_CLIENT_SECRET:?set MELHOR_ENVIO_SANDBOX_CLIENT_SECRET in .env}
+  # Apply a webhook within seconds instead of the default 30 s.
+  OUTBOX_INTERVAL: 5s
+
+services:
+  api:
+    environment: *melhorenvio-sandbox
+
+  worker:
+    environment: *melhorenvio-sandbox
+
+  admin-https:
+    image: caddy:2.11-alpine
+    ports:
+      - "443:443"
+    volumes:
+      - ./sandbox/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Keeps the local CA across restarts, so it is trusted once.
+      - sandbox-caddy:/data
+    depends_on: [admin]
+
+  webhook-gate:
+    image: nginx:1.31-alpine
+    volumes:
+      - ./sandbox/webhook-gate.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [api]
+
+  sandbox-tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "--url", "http://webhook-gate:8080"]
+    depends_on: [webhook-gate]
+
+volumes:
+  sandbox-caddy:
