@@ -7,7 +7,7 @@
  * it. The form holds the draft and hands it to the store on "Salvar".
  */
 import type { ShippingSettings } from '@encomendo/api'
-import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
+import { BaseButton, BaseInput, BaseSelect, PageSection } from '@encomendo/ui'
 import { reactive, useId } from 'vue'
 
 import { draftFromSettings, isUF, type ShippingDraft, ufs } from './originForm'
@@ -45,151 +45,146 @@ const err = (field: string): string | null => props.fieldErrors[field] ?? null
     novalidate
     @submit.prevent="emit('save', draft)"
   >
-    <h3>Endereço de envio</h3>
-    <p class="muted">
-      Sai na etiqueta como remetente. O CEP é o ponto de partida do frete.
-    </p>
-
-    <p
-      v-if="notice"
-      role="status"
-      class="strong"
+    <PageSection
+      surface
+      :level="3"
+      title="Endereço de envio"
     >
-      {{ notice }}
-    </p>
-    <div
-      v-if="error"
-      class="alert"
-      role="alert"
-    >
-      <p>{{ error }}</p>
-      <BaseButton
-        v-if="conflict"
-        @click="emit('reload')"
-      >
-        Recarregar
-      </BaseButton>
-    </div>
-
-    <div class="grid">
-      <div class="wide">
-        <BaseInput
-          v-model="draft.origin.name"
-          label="Nome de quem envia"
-          autocomplete="name"
-          :error="err('name')"
-        />
-      </div>
-      <BaseInput
-        v-model="draft.origin.document"
-        label="CPF ou CNPJ"
-        hint="Só o Dono vê. O cliente nunca vê."
-        inputmode="numeric"
-        :error="err('document')"
-      />
-      <BaseInput
-        v-model="draft.origin.phone"
-        label="Telefone"
-        inputmode="tel"
-        autocomplete="tel"
-        :error="err('phone')"
-      />
-      <div class="wide">
-        <BaseInput
-          v-model="draft.origin.email"
-          label="E-mail"
-          type="email"
-          autocomplete="email"
-          :error="err('email')"
-        />
-      </div>
-      <BaseInput
-        v-model="draft.origin.postalCode"
-        label="CEP"
-        inputmode="numeric"
-        autocomplete="postal-code"
-        :error="err('postalCode')"
-      />
-      <div class="wide">
-        <BaseInput
-          v-model="draft.origin.street"
-          label="Rua"
-          autocomplete="address-line1"
-          :error="err('street')"
-        />
-      </div>
-      <BaseInput
-        v-model="draft.origin.number"
-        label="Número"
-        :error="err('number')"
-      />
-      <BaseInput
-        v-model="draft.origin.complement"
-        label="Complemento"
-        :error="err('complement')"
-      />
-      <BaseInput
-        v-model="draft.origin.district"
-        label="Bairro"
-        :error="err('district')"
-      />
-      <BaseInput
-        v-model="draft.origin.city"
-        label="Cidade"
-        autocomplete="address-level2"
-        :error="err('city')"
-      />
-      <BaseSelect
-        :model-value="draft.origin.state"
-        label="UF"
-        :options="stateOptions"
-        :error="err('state')"
-        @update:model-value="chooseState"
-      />
-    </div>
-
-    <div class="declare">
-      <label class="enc-check">
-        <input
-          v-model="draft.declareValue"
-          type="checkbox"
-          :aria-describedby="declareHintId"
-        >
-        Declarar o valor dos produtos
-      </label>
-      <p
-        :id="declareHintId"
-        class="muted"
-      >
-        Ligado: cada produto vai com o valor que o cliente pagou, e a transportadora cobre esse valor se o pacote se perder. O frete fica um pouco mais caro.
+      <p class="muted">
+        Sai na etiqueta como remetente. O CEP é o ponto de partida do frete.
       </p>
-    </div>
 
-    <div class="buttons">
-      <BaseButton
-        variant="primary"
-        type="submit"
-        :disabled="saving"
+      <p
+        v-if="notice"
+        role="status"
+        class="strong"
       >
-        Salvar
-      </BaseButton>
-    </div>
+        {{ notice }}
+      </p>
+      <div
+        v-if="error"
+        class="alert"
+        role="alert"
+      >
+        <p>{{ error }}</p>
+        <BaseButton
+          v-if="conflict"
+          @click="emit('reload')"
+        >
+          Recarregar
+        </BaseButton>
+      </div>
+
+      <div class="grid">
+        <div class="wide">
+          <BaseInput
+            v-model="draft.origin.name"
+            label="Nome de quem envia"
+            autocomplete="name"
+            :error="err('name')"
+          />
+        </div>
+        <BaseInput
+          v-model="draft.origin.document"
+          label="CPF ou CNPJ"
+          hint="Só o Dono vê. O cliente nunca vê."
+          inputmode="numeric"
+          :error="err('document')"
+        />
+        <BaseInput
+          v-model="draft.origin.phone"
+          label="Telefone"
+          inputmode="tel"
+          autocomplete="tel"
+          :error="err('phone')"
+        />
+        <div class="wide">
+          <BaseInput
+            v-model="draft.origin.email"
+            label="E-mail"
+            type="email"
+            autocomplete="email"
+            :error="err('email')"
+          />
+        </div>
+        <BaseInput
+          v-model="draft.origin.postalCode"
+          label="CEP"
+          inputmode="numeric"
+          autocomplete="postal-code"
+          :error="err('postalCode')"
+        />
+        <div class="wide">
+          <BaseInput
+            v-model="draft.origin.street"
+            label="Rua"
+            autocomplete="address-line1"
+            :error="err('street')"
+          />
+        </div>
+        <BaseInput
+          v-model="draft.origin.number"
+          label="Número"
+          :error="err('number')"
+        />
+        <BaseInput
+          v-model="draft.origin.complement"
+          label="Complemento"
+          :error="err('complement')"
+        />
+        <BaseInput
+          v-model="draft.origin.district"
+          label="Bairro"
+          :error="err('district')"
+        />
+        <BaseInput
+          v-model="draft.origin.city"
+          label="Cidade"
+          autocomplete="address-level2"
+          :error="err('city')"
+        />
+        <BaseSelect
+          :model-value="draft.origin.state"
+          label="UF"
+          :options="stateOptions"
+          :error="err('state')"
+          @update:model-value="chooseState"
+        />
+      </div>
+
+      <div class="declare">
+        <label class="enc-check">
+          <input
+            v-model="draft.declareValue"
+            type="checkbox"
+            :aria-describedby="declareHintId"
+          >
+          Declarar o valor dos produtos
+        </label>
+        <p
+          :id="declareHintId"
+          class="muted"
+        >
+          Ligado: cada produto vai com o valor que o cliente pagou, e a transportadora cobre esse valor se o pacote se perder. O frete fica um pouco mais caro.
+        </p>
+      </div>
+
+      <div class="buttons">
+        <BaseButton
+          variant="primary"
+          type="submit"
+          :disabled="saving"
+        >
+          Salvar
+        </BaseButton>
+      </div>
+    </PageSection>
   </form>
 </template>
 
 <style scoped>
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-3);
-  max-width: 560px;
-}
-h3,
 p {
   margin: 0;
-}
-h3 {
-  font-size: var(--enc-text-section);
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -223,9 +218,6 @@ h3 {
 }
 
 @media (max-width: 640px) {
-  .form {
-    max-width: none;
-  }
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -237,8 +229,8 @@ h3 {
     position: sticky;
     bottom: var(--bottom-nav-height, 0px);
     z-index: 1;
-    margin: 0 calc(var(--enc-space-4) * -1);
-    padding: var(--enc-space-3) var(--enc-space-4);
+    margin: 0 -14px;
+    padding: var(--enc-space-3) 14px;
     border-top: 1px solid var(--enc-hairline);
     background: var(--enc-surface);
   }

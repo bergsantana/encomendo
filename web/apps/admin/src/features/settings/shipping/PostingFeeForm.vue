@@ -86,41 +86,46 @@ const err = (field: string): string | null => props.fieldErrors[field] ?? null
           :error="err('postingFixed')"
         />
       </div>
-    </fieldset>
 
-    <div class="buttons">
-      <BaseButton
-        type="submit"
-        :disabled="saving"
-      >
-        Salvar remuneração
-      </BaseButton>
-    </div>
+      <div class="buttons">
+        <BaseButton
+          type="submit"
+          :disabled="saving"
+        >
+          Salvar remuneração
+        </BaseButton>
+      </div>
+    </fieldset>
   </form>
 </template>
 
 <style scoped>
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-3);
-  max-width: 560px;
-}
 fieldset {
   display: flex;
   flex-direction: column;
   gap: var(--enc-space-3);
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
   border: 0;
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
-/* The legend reads as the title of the form, like "Endereço de envio" and "Tabela de frete" beside it. */
+/* The legend reads as the title of the sheet, like "Endereço de envio" and "Tabela de frete" beside it. */
 legend {
-  padding: 0;
+  float: left;
+  width: 100%;
   margin-bottom: var(--enc-space-3);
-  font-size: var(--enc-text-section);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 p {
   margin: 0;
@@ -149,8 +154,8 @@ p {
 }
 
 @media (max-width: 640px) {
-  .form {
-    max-width: none;
+  fieldset {
+    padding: 13px 14px;
   }
   .grid {
     grid-template-columns: minmax(0, 1fr);

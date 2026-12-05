@@ -4,6 +4,7 @@
  * the days being the store's own (its time zone, not the viewer's).
  */
 import type { AuditEntry } from '@encomendo/api'
+import { PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import { groupByDay } from '../days'
@@ -20,12 +21,12 @@ const groups = computed(() => groupByDay(props.entries, props.timeZone))
 
 <template>
   <div class="days">
-    <section
+    <PageSection
       v-for="group in groups"
       :key="group.day"
-      class="day"
+      :title="group.title"
+      surface
     >
-      <h2>{{ group.title }}</h2>
       <ul>
         <ActivityEntry
           v-for="entry in group.entries"
@@ -35,7 +36,7 @@ const groups = computed(() => groupByDay(props.entries, props.timeZone))
           :time-zone="timeZone"
         />
       </ul>
-    </section>
+    </PageSection>
   </div>
 </template>
 
@@ -43,22 +44,12 @@ const groups = computed(() => groupByDay(props.entries, props.timeZone))
 .days {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--enc-space-4);
   width: 100%;
-}
-.day {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-h2 {
-  margin: 0;
-  font-size: 15px;
 }
 ul {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;

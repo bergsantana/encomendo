@@ -8,7 +8,7 @@
  * the audience is the server's, never worked out here.
  */
 import type { AudiencePreview, MessageTemplate } from '@encomendo/api'
-import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
+import { BaseButton, BaseInput, BaseSelect, PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -80,133 +80,147 @@ const picked = computed(() => props.templates.find((template) => template.id ===
       {{ actionError }}
     </p>
 
-    <BaseInput
-      v-model="draft.name"
-      label="Nome da campanha"
-      hint="Só para você. Os clientes não veem."
-      autocomplete="off"
-      :error="fieldErrors.name ?? null"
-    />
+    <div class="layout">
+      <div class="fields">
+        <div class="sheet">
+          <BaseInput
+            v-model="draft.name"
+            label="Nome da campanha"
+            hint="Só para você. Os clientes não veem."
+            autocomplete="off"
+            :error="fieldErrors.name ?? null"
+          />
+        </div>
 
-    <fieldset class="group">
-      <legend>Modelo</legend>
-      <label
-        v-for="template in templates"
-        :key="template.id"
-        class="enc-check"
-      >
-        <input
-          v-model="draft.templateId"
-          type="radio"
-          name="campaign-template"
-          :value="template.id"
-          :disabled="!usable(template)"
-        >
-        <span>
-          {{ template.name }}
-          <span
-            v-if="!usable(template)"
-            class="muted"
-          >({{ template.otherAccount ? 'De outra conta do WhatsApp' : templateStatusWord[template.status] }})</span>
-        </span>
-      </label>
-      <div
-        v-if="!hasApproved"
-        class="none"
-      >
-        <p>Nenhum modelo aprovado ainda.</p>
-        <RouterLink
-          class="link"
-          :to="{ name: 'campaigns' }"
-        >
-          Novo modelo
-        </RouterLink>
+        <fieldset class="group">
+          <legend>Modelo</legend>
+          <label
+            v-for="template in templates"
+            :key="template.id"
+            class="enc-check"
+          >
+            <input
+              v-model="draft.templateId"
+              type="radio"
+              name="campaign-template"
+              :value="template.id"
+              :disabled="!usable(template)"
+            >
+            <span>
+              {{ template.name }}
+              <span
+                v-if="!usable(template)"
+                class="muted"
+              >({{ template.otherAccount ? 'De outra conta do WhatsApp' : templateStatusWord[template.status] }})</span>
+            </span>
+          </label>
+          <div
+            v-if="!hasApproved"
+            class="none"
+          >
+            <p>Nenhum modelo aprovado ainda.</p>
+            <RouterLink
+              class="link"
+              :to="{ name: 'campaigns' }"
+            >
+              Novo modelo
+            </RouterLink>
+          </div>
+          <p
+            v-if="fieldErrors.templateId"
+            role="alert"
+            class="error"
+          >
+            {{ fieldErrors.templateId }}
+          </p>
+          <section
+            v-if="picked"
+            class="seen"
+            aria-label="Como a pessoa vê"
+          >
+            <h3>Como a pessoa vê</h3>
+            <p class="bubble">
+              {{ picked.preview }}
+            </p>
+          </section>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Quem recebe</legend>
+          <label
+            v-for="kind in kinds"
+            :key="kind.value"
+            class="enc-check"
+          >
+            <input
+              v-model="draft.kind"
+              type="radio"
+              name="campaign-audience"
+              :value="kind.value"
+            >
+            <span v-if="kind.value === 'recent_customers'">Clientes com pedido nos últimos
+              <input
+                v-model="draft.days"
+                class="days"
+                type="text"
+                inputmode="numeric"
+                aria-label="Dias"
+                :disabled="draft.kind !== 'recent_customers'"
+                :aria-invalid="fieldErrors['audience.days'] ? 'true' : undefined"
+                aria-describedby="audience-error"
+              > dias</span>
+            <span v-else>{{ kind.label }}</span>
+          </label>
+          <BaseSelect
+            v-if="draft.kind === 'leads'"
+            v-model="leadStatus"
+            label="Status dos interessados"
+            :options="leadOptions"
+            class="status"
+          />
+          <p
+            v-if="fieldErrors.audience || fieldErrors['audience.days'] || fieldErrors['audience.leadStatus']"
+            id="audience-error"
+            role="alert"
+            class="error"
+          >
+            {{ fieldErrors.audience ?? fieldErrors['audience.days'] ?? fieldErrors['audience.leadStatus'] }}
+          </p>
+          <p class="muted">
+            Só recebe quem marcou que quer novidades da loja pelo WhatsApp e não pediu para parar.
+          </p>
+        </fieldset>
       </div>
-      <p
-        v-if="fieldErrors.templateId"
-        role="alert"
-        class="error"
-      >
-        {{ fieldErrors.templateId }}
-      </p>
-      <section
-        v-if="picked"
-        class="seen"
-        aria-label="Como a pessoa vê"
-      >
-        <h3>Como a pessoa vê</h3>
-        <p class="bubble">
-          {{ picked.preview }}
-        </p>
-      </section>
-    </fieldset>
 
-    <fieldset class="group">
-      <legend>Quem recebe</legend>
-      <label
-        v-for="kind in kinds"
-        :key="kind.value"
-        class="enc-check"
+      <!-- The count and the cost are the last thing read, right above the button that sends. -->
+      <PageSection
+        class="review"
+        aria-label="Revise antes de enviar"
+        title="Revise antes de enviar"
+        surface
       >
-        <input
-          v-model="draft.kind"
-          type="radio"
-          name="campaign-audience"
-          :value="kind.value"
-        >
-        <span v-if="kind.value === 'recent_customers'">Clientes com pedido nos últimos
-          <input
-            v-model="draft.days"
-            class="days"
-            type="text"
-            inputmode="numeric"
-            aria-label="Dias"
-            :disabled="draft.kind !== 'recent_customers'"
-            :aria-invalid="fieldErrors['audience.days'] ? 'true' : undefined"
-            aria-describedby="audience-error"
-          > dias</span>
-        <span v-else>{{ kind.label }}</span>
-      </label>
-      <BaseSelect
-        v-if="draft.kind === 'leads'"
-        v-model="leadStatus"
-        label="Status dos interessados"
-        :options="leadOptions"
-        class="status"
-      />
-      <p
-        v-if="fieldErrors.audience || fieldErrors['audience.days'] || fieldErrors['audience.leadStatus']"
-        id="audience-error"
-        role="alert"
-        class="error"
-      >
-        {{ fieldErrors.audience ?? fieldErrors['audience.days'] ?? fieldErrors['audience.leadStatus'] }}
-      </p>
-      <p class="muted">
-        Só recebe quem marcou que quer novidades da loja pelo WhatsApp e não pediu para parar.
-      </p>
-    </fieldset>
+        <AudienceSummary
+          :preview="preview"
+          :loading="previewing"
+          :error="previewError"
+        />
 
-    <AudienceSummary
-      :preview="preview"
-      :loading="previewing"
-      :error="previewError"
-    />
-
-    <div class="buttons">
-      <BaseButton
-        variant="primary"
-        type="submit"
-        :disabled="saving || sending"
-      >
-        Enviar campanha
-      </BaseButton>
-      <BaseButton
-        :disabled="saving || sending"
-        @click="emit('save')"
-      >
-        Salvar rascunho
-      </BaseButton>
+        <div class="buttons">
+          <BaseButton
+            variant="primary"
+            type="submit"
+            :disabled="saving || sending"
+          >
+            Enviar campanha
+          </BaseButton>
+          <BaseButton
+            :disabled="saving || sending"
+            @click="emit('save')"
+          >
+            Salvar rascunho
+          </BaseButton>
+        </div>
+      </PageSection>
     </div>
   </form>
 </template>
@@ -216,7 +230,34 @@ const picked = computed(() => props.templates.find((template) => template.id ===
   display: flex;
   flex-direction: column;
   gap: var(--enc-space-4);
-  max-width: 560px;
+  width: 100%;
+}
+.layout,
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  min-width: 0;
+}
+/* Desktop: the choices on the left, the review and the buttons in a sticky column on the right; the DOM order is the reading order. */
+@media (min-width: 1100px) {
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    align-items: start;
+  }
+  .review {
+    position: sticky;
+    top: var(--enc-space-4);
+  }
+}
+.sheet,
+.group {
+  padding: 19px 21px;
+  border: 0;
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
 p {
   margin: 0;
@@ -231,12 +272,20 @@ h3 {
   gap: var(--enc-space-1);
   min-width: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
   padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -267,7 +316,7 @@ legend {
   padding: var(--enc-space-3);
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  background: var(--enc-surface-tint);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -291,6 +340,10 @@ legend {
 }
 
 @media (max-width: 640px) {
+  .sheet,
+  .group {
+    padding: 13px 14px;
+  }
   .days {
     min-height: var(--enc-control-height);
   }

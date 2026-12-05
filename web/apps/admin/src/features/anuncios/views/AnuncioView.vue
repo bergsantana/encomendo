@@ -125,8 +125,10 @@ function newAd(): void {
 
     <template v-else>
       <PageHeader :title="ad.name">
-        <span class="context">
+        <template #status>
           <AdStatusBadge :status="ad.status" />
+        </template>
+        <span class="context">
           <span>{{ kindWord[ad.kind] }}</span>
           <span class="muted">·</span>
           <RouterLink
@@ -205,7 +207,10 @@ function newAd(): void {
         {{ loadError }}
       </p>
 
-      <div class="status">
+      <div
+        class="status"
+        :class="{ 'status--rejected': ad.status === 'rejected' }"
+      >
         <template v-if="ad.status === 'draft'">
           <p>Este anúncio ainda não foi para a Meta.</p>
         </template>
@@ -239,93 +244,103 @@ function newAd(): void {
         </p>
       </div>
 
-      <PageSection title="Anúncio">
-        <div class="preview">
-          <img
-            v-if="ad.photo.url"
-            class="photo"
-            :src="ad.photo.url"
-            alt=""
-          >
-          <div class="preview__text">
-            <p class="text">
-              {{ ad.text }}
-            </p>
-            <p v-if="ad.headline">
-              <span class="muted">Título</span> <strong>{{ ad.headline }}</strong>
-            </p>
-            <p v-if="ad.welcomeMessage">
-              <span class="muted">Mensagem de boas-vindas</span> {{ ad.welcomeMessage }}
-            </p>
-            <p v-if="ad.leadForm">
-              <span class="muted">Formulário</span> Nome e WhatsApp{{ ad.leadForm.asksEmail ? ', e-mail' : '' }}{{ ad.leadForm.asksOptIn ? ' e a pergunta sobre novidades pelo WhatsApp' : '' }}
-            </p>
-            <RouterLink
-              v-if="ad.leadForm && ad.status !== 'draft'"
-              class="leads-link"
-              :to="{ name: 'leads', query: { adId: ad.id, adName: ad.name } }"
-            >
-              Ver interessados
-            </RouterLink>
-          </div>
-        </div>
-      </PageSection>
-
-      <PageSection title="Orçamento">
-        <dl class="budget">
-          <div>
-            <dt>Por dia</dt>
-            <dd class="enc-number strong">
-              {{ formatMoney(ad.dailyBudget.cents, ad.dailyBudget.currency) }} por dia
-            </dd>
-          </div>
-          <div>
-            <dt>Região</dt>
-            <dd>{{ regionWord(ad.area) }}</dd>
-          </div>
-          <div>
-            <dt>Datas</dt>
-            <dd>{{ datesWord(ad.schedule) }}</dd>
-          </div>
-          <div v-if="ad.plan">
-            <dt>Plano</dt>
-            <dd class="enc-number">
-              Até {{ formatMoney(ad.plan.total.cents, ad.plan.total.currency) }} em {{ ad.plan.days === 1 ? '1 dia' : `${ad.plan.days} dias` }}
-            </dd>
-          </div>
-        </dl>
-        <div
-          v-if="canManage && canChangeBudget(ad)"
-          class="budget-action"
+      <div class="sheets">
+        <PageSection
+          title="Anúncio"
+          surface
         >
-          <BaseButton
-            :disabled="busy || ad.budgetChangesLeft === 0"
-            @click="openBudget"
-          >
-            Mudar orçamento
-          </BaseButton>
-          <p
-            v-if="ad.status !== 'draft'"
-            class="muted"
-          >
-            A Meta permite mudar o orçamento 4 vezes por hora. {{ budgetLeft }}
-          </p>
-        </div>
-      </PageSection>
+          <div class="preview">
+            <img
+              v-if="ad.photo.url"
+              class="photo"
+              :src="ad.photo.url"
+              alt=""
+            >
+            <div class="preview__text">
+              <p class="text">
+                {{ ad.text }}
+              </p>
+              <p v-if="ad.headline">
+                <span class="muted">Título</span> <strong>{{ ad.headline }}</strong>
+              </p>
+              <p v-if="ad.welcomeMessage">
+                <span class="muted">Mensagem de boas-vindas</span> {{ ad.welcomeMessage }}
+              </p>
+              <p v-if="ad.leadForm">
+                <span class="muted">Formulário</span> Nome e WhatsApp{{ ad.leadForm.asksEmail ? ', e-mail' : '' }}{{ ad.leadForm.asksOptIn ? ' e a pergunta sobre novidades pelo WhatsApp' : '' }}
+              </p>
+              <RouterLink
+                v-if="ad.leadForm && ad.status !== 'draft'"
+                class="leads-link"
+                :to="{ name: 'leads', query: { adId: ad.id, adName: ad.name } }"
+              >
+                Ver interessados
+              </RouterLink>
+            </div>
+          </div>
+        </PageSection>
 
-      <PageSection
-        v-if="ad.status !== 'draft'"
-        title="Resultados"
-      >
-        <ResultsPanel
-          :ad="ad"
-          :custom="period !== null"
-          :period-error="periodError"
-          :updated-text="updatedText"
-          @period="showPeriod"
-          @reset="store.lastThirtyDays(adId)"
-        />
-      </PageSection>
+        <PageSection
+          title="Orçamento"
+          surface
+        >
+          <dl class="budget">
+            <div>
+              <dt>Por dia</dt>
+              <dd class="enc-number strong">
+                {{ formatMoney(ad.dailyBudget.cents, ad.dailyBudget.currency) }} por dia
+              </dd>
+            </div>
+            <div>
+              <dt>Região</dt>
+              <dd>{{ regionWord(ad.area) }}</dd>
+            </div>
+            <div>
+              <dt>Datas</dt>
+              <dd>{{ datesWord(ad.schedule) }}</dd>
+            </div>
+            <div v-if="ad.plan">
+              <dt>Plano</dt>
+              <dd class="enc-number">
+                Até {{ formatMoney(ad.plan.total.cents, ad.plan.total.currency) }} em {{ ad.plan.days === 1 ? '1 dia' : `${ad.plan.days} dias` }}
+              </dd>
+            </div>
+          </dl>
+          <div
+            v-if="canManage && canChangeBudget(ad)"
+            class="budget-action"
+          >
+            <BaseButton
+              :disabled="busy || ad.budgetChangesLeft === 0"
+              @click="openBudget"
+            >
+              Mudar orçamento
+            </BaseButton>
+            <p
+              v-if="ad.status !== 'draft'"
+              class="muted"
+            >
+              A Meta permite mudar o orçamento 4 vezes por hora. {{ budgetLeft }}
+            </p>
+          </div>
+        </PageSection>
+
+        <PageSection
+          v-if="ad.status !== 'draft'"
+          class="results"
+          title="Resultados"
+          surface
+        >
+          <ResultsPanel
+            :ad="ad"
+            :custom="period !== null"
+            :period-error="periodError"
+            :updated-text="updatedText"
+            @period="showPeriod"
+            @reset="store.lastThirtyDays(adId)"
+          />
+        </PageSection>
+      </div>
 
       <ConfirmDialog
         v-if="asking === 'end'"
@@ -395,6 +410,32 @@ dd {
   display: flex;
   flex-direction: column;
   gap: var(--enc-space-1);
+  align-self: stretch;
+  padding: var(--enc-space-3) var(--enc-space-4);
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+/* A refusal sits next to its way out ("Novo anúncio" in the header), in the alert colours. */
+.status--rejected {
+  border-color: var(--enc-status-alert-text);
+  background: var(--enc-status-alert-fill);
+}
+/* The ad and its budget sit side by side from 1100 px; the results, which read across, take the whole row. */
+.sheets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+  align-self: stretch;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sheets > .results {
+    grid-column: 1 / -1;
+  }
 }
 .preview {
   display: flex;
@@ -431,9 +472,6 @@ dd {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--enc-space-2) var(--enc-space-3);
-}
-section.ad > :deep(.enc-section) {
-  width: 100%;
 }
 
 @media (max-width: 640px) {

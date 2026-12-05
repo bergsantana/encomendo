@@ -126,11 +126,9 @@ function toggled(event: Event): void {
 </template>
 
 <style scoped>
+/* The two groups are sheets of the section's grid, so the wrapper adds no box. */
 .options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-4);
-  max-width: 560px;
+  display: contents;
 }
 fieldset {
   display: flex;
@@ -138,13 +136,26 @@ fieldset {
   gap: var(--enc-space-2);
   min-width: 0;
   margin: 0;
-  padding: var(--enc-space-3) var(--enc-space-4) var(--enc-space-4);
-  border: 1px solid var(--enc-hairline);
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
+  border: 0;
   border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 .hint {
   margin: 0;
@@ -152,8 +163,8 @@ legend {
 }
 
 @media (max-width: 640px) {
-  .options {
-    max-width: none;
+  fieldset {
+    padding: 13px 14px;
   }
 }
 </style>

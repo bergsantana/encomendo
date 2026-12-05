@@ -106,6 +106,19 @@ describe('"Nova campanha"', () => {
     expect(wrapper.text()).toContain('Só recebe quem marcou que quer novidades da loja pelo WhatsApp e não pediu para parar.')
   })
 
+  it('puts the count and the cost in "Revise antes de enviar", after the choices and with the buttons that send', async () => {
+    serve()
+    const { wrapper } = await open('/anuncios/campanhas/nova')
+
+    const form = wrapper.get('form')
+    expect(form.findAll('legend').map((each) => each.text())).toEqual(['Modelo', 'Quem recebe'])
+    const review = form.get('section.review')
+    expect(review.get('h2').text()).toBe('Revise antes de enviar')
+    expect(review.findAll('button').map((each) => each.text())).toEqual(['Enviar campanha', 'Salvar rascunho'])
+    const order = [form.get('fieldset:last-of-type').element, review.element, review.get('button').element]
+    expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('lists the approved templates to pick and the others off, with their status', async () => {
     serve()
     const { wrapper } = await open('/anuncios/campanhas/nova')

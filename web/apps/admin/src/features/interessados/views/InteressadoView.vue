@@ -133,8 +133,10 @@ async function reload(): Promise<void> {
 
     <template v-else>
       <PageHeader :title="lead.anonymized ? 'Interessado apagado' : (lead.name ?? 'Interessado')">
-        <span class="context">
+        <template #status>
           <LeadStatusBadge :status="lead.status" />
+        </template>
+        <span class="context">
           <span v-if="lead.phone">{{ formatWhatsapp(lead.phone) }}</span>
           <span v-if="lead.email">{{ lead.email }}</span>
           <span>{{ sourceWord(lead.source) }}</span>
@@ -221,66 +223,74 @@ async function reload(): Promise<void> {
         </BaseButton>
       </div>
 
-      <div
-        v-if="lead.anonymized"
-        class="facts"
-      >
-        <p class="strong">
-          Os dados deste interessado foram apagados{{ lead.anonymizedAt ? ` em ${formatDate(lead.anonymizedAt, timeZone)}` : '' }}.
-        </p>
-        <p class="muted">
-          Última atividade {{ formatDate(lead.lastActivityAt, timeZone) }}.
-        </p>
-      </div>
-      <div
-        v-else
-        class="facts"
-      >
-        <p v-if="lead.customer">
-          Já é cliente:
-          <RouterLink :to="{ name: 'customer', params: { customerId: lead.customer.id } }">
-            {{ lead.customer.name }}
-          </RouterLink>
-        </p>
-        <p v-if="lead.order">
-          <RouterLink :to="{ name: 'order', params: { orderId: lead.order.orderId } }">
-            Virou pedido {{ lead.order.orderNumber }}
-          </RouterLink>
-        </p>
-        <p
-          v-if="lead.anonymizesOn"
-          class="muted"
-        >
-          Sem pedido, os dados são apagados em {{ formatCivilDate(lead.anonymizesOn) }}.
-        </p>
-      </div>
+      <div class="sheets">
+        <div class="side">
+          <div
+            v-if="lead.anonymized"
+            class="facts sheet"
+          >
+            <p class="strong">
+              Os dados deste interessado foram apagados{{ lead.anonymizedAt ? ` em ${formatDate(lead.anonymizedAt, timeZone)}` : '' }}.
+            </p>
+            <p class="muted">
+              Última atividade {{ formatDate(lead.lastActivityAt, timeZone) }}.
+            </p>
+          </div>
+          <div
+            v-else-if="lead.customer || lead.order || lead.anonymizesOn"
+            class="facts sheet"
+          >
+            <p v-if="lead.customer">
+              Já é cliente:
+              <RouterLink :to="{ name: 'customer', params: { customerId: lead.customer.id } }">
+                {{ lead.customer.name }}
+              </RouterLink>
+            </p>
+            <p v-if="lead.order">
+              <RouterLink :to="{ name: 'order', params: { orderId: lead.order.orderId } }">
+                Virou pedido {{ lead.order.orderNumber }}
+              </RouterLink>
+            </p>
+            <p
+              v-if="lead.anonymizesOn"
+              class="muted"
+            >
+              Sem pedido, os dados são apagados em {{ formatCivilDate(lead.anonymizesOn) }}.
+            </p>
+          </div>
 
-      <div
-        v-if="offerTalking && lead.status === 'new' && canWrite"
-        class="offer"
-      >
-        <p class="strong">
-          Já falou com a pessoa?
-        </p>
-        <BaseButton
-          :disabled="busy"
-          @click="store.move('talking')"
-        >
-          Marcar como Em conversa
-        </BaseButton>
+          <div
+            v-if="offerTalking && lead.status === 'new' && canWrite"
+            class="offer sheet"
+          >
+            <p class="strong">
+              Já falou com a pessoa?
+            </p>
+            <BaseButton
+              :disabled="busy"
+              @click="store.move('talking')"
+            >
+              Marcar como Em conversa
+            </BaseButton>
+          </div>
+
+          <div
+            v-if="!lead.anonymized && campaignsEnabled"
+            class="sheet"
+          >
+            <NewsConsentSection
+              :subject="{ kind: 'lead', id: lead.id }"
+              :first-name="firstWord(lead.name ?? '')"
+            />
+          </div>
+        </div>
+
+        <LeadHistory
+          :entries="lead.entries"
+          :truncated="lead.entriesTruncated"
+          :time-zone="timeZone"
+        />
       </div>
-
-      <NewsConsentSection
-        v-if="!lead.anonymized && campaignsEnabled"
-        :subject="{ kind: 'lead', id: lead.id }"
-        :first-name="firstWord(lead.name ?? '')"
-      />
-
-      <LeadHistory
-        :entries="lead.entries"
-        :truncated="lead.entriesTruncated"
-        :time-zone="timeZone"
-      />
     </template>
 
     <EditLeadDialog
@@ -368,16 +378,49 @@ p {
 }
 .offer {
   align-items: flex-start;
-  padding: var(--enc-space-3);
+}
+/* Who the person already is, the question about talking, and the news consent: sheets, then the history beside them from 1100 px. */
+.sheet {
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
+}
+.sheets,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  align-self: stretch;
+}
+.side {
+  align-self: auto;
+  min-width: 0;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    align-items: start;
+  }
+}
+/* A lead with nothing to show beside its history (no customer, order or erasure date) leaves no empty column. */
+.side:empty {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .sheets:has(> .side:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
   .lead,
   .offer {
     align-items: stretch;
+  }
+  .sheet {
+    padding: 13px 14px;
   }
 }
 </style>

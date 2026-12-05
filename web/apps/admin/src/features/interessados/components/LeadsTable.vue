@@ -27,94 +27,103 @@ const emit = defineEmits<{ call: [lead: LeadSummary] }>()
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
-    <caption class="enc-visually-hidden">
-      Interessados da loja
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col">
-          Nome
-        </th>
-        <th scope="col">
-          WhatsApp
-        </th>
-        <th scope="col">
-          Status
-        </th>
-        <th scope="col">
-          Origem
-        </th>
-        <th scope="col">
-          Última atividade
-        </th>
-        <th scope="col">
-          Ações
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr
-        v-for="lead in items"
-        :key="lead.id"
-      >
-        <th
-          scope="row"
-          class="enc-cards__title"
+  <div class="sheet">
+    <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
+      <caption class="enc-visually-hidden">
+        Interessados da loja
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">
+            Nome
+          </th>
+          <th scope="col">
+            Status
+          </th>
+          <th scope="col">
+            Origem
+          </th>
+          <th scope="col">
+            WhatsApp
+          </th>
+          <th scope="col">
+            Última atividade
+          </th>
+          <th scope="col">
+            Ações
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="lead in items"
+          :key="lead.id"
         >
-          <RouterLink
-            class="enc-row-link name"
-            :to="{ name: 'lead', params: { leadId: lead.id } }"
+          <th
+            scope="row"
+            class="enc-cards__title"
           >
-            {{ lead.name }}
-          </RouterLink>
-        </th>
-        <td
-          class="enc-cards__line"
-          data-label="WhatsApp"
-        >
-          {{ lead.phone === undefined ? '' : formatWhatsapp(lead.phone) }}
-        </td>
-        <td
-          class="enc-cards__aside"
-          data-label="Status"
-        >
-          <LeadStatusBadge :status="lead.status" />
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Origem"
-        >
-          {{ sourceWord(lead.source) }}
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Última atividade"
-        >
-          {{ formatDate(lead.lastActivityAt, timeZone) }}
-        </td>
-        <td
-          class="enc-cards__actions"
-          data-label="Ações"
-        >
-          <BaseButton
-            v-if="canCall && lead.whatsappUrl"
-            class="call"
-            @click="emit('call', lead)"
+            <RouterLink
+              class="enc-row-link name"
+              :to="{ name: 'lead', params: { leadId: lead.id } }"
+            >
+              {{ lead.name }}
+            </RouterLink>
+          </th>
+          <td
+            class="enc-cards__aside"
+            data-label="Status"
           >
-            <IconBrandWhatsapp
-              :size="16"
-              aria-hidden="true"
-            />
-            Chamar no WhatsApp
-          </BaseButton>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+            <LeadStatusBadge :status="lead.status" />
+          </td>
+          <td
+            class="enc-cards__line"
+            data-label="Origem"
+          >
+            {{ sourceWord(lead.source) }}
+          </td>
+          <td
+            class="enc-cards__meta"
+            data-label="WhatsApp"
+          >
+            {{ lead.phone === undefined ? '' : formatWhatsapp(lead.phone) }}
+          </td>
+          <td
+            class="enc-cards__meta"
+            data-label="Última atividade"
+          >
+            {{ formatDate(lead.lastActivityAt, timeZone) }}
+          </td>
+          <td
+            class="enc-cards__actions"
+            data-label="Ações"
+          >
+            <BaseButton
+              v-if="canCall && lead.whatsappUrl"
+              class="call"
+              @click="emit('call', lead)"
+            >
+              <IconBrandWhatsapp
+                :size="16"
+                aria-hidden="true"
+              />
+              Chamar no WhatsApp
+            </BaseButton>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <style scoped>
+/* The list is a white sheet on the ground (admin v2); on a phone each Interessado is its own card instead. */
+.sheet {
+  padding: 4px 8px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -134,6 +143,12 @@ thead th {
 tbody th {
   font-weight: 400;
 }
+@media (min-width: 641px) {
+  tbody tr:last-child > th,
+  tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+}
 .name {
   color: var(--enc-ink);
   font-weight: 600;
@@ -144,6 +159,11 @@ tbody th {
 
 /* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target. */
 @media (max-width: 640px) {
+  .sheet {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   tbody th {
     display: flex;
     align-items: center;

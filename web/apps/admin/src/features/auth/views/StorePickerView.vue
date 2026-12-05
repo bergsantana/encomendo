@@ -158,7 +158,10 @@ async function create(): Promise<void> {
 .store {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--enc-space-3);
+  padding: var(--enc-space-3);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-ground);
 }
 .store__address {
   color: var(--enc-ink-secondary);
@@ -181,7 +184,7 @@ async function create(): Promise<void> {
   }
 }
 h2 {
-  margin: 8px 0 0;
+  margin: var(--enc-space-2) 0 0;
   font-size: 16px;
 }
 </style>

@@ -92,6 +92,11 @@ test.describe('WhatsApp campaigns at phone size, with the API mocked', () => {
     await page.getByRole('textbox', { name: 'Dias' }).fill('30')
     await expect(page.getByText('11 pessoas vão receber.')).toBeVisible()
     await expectNoSideScroll(page)
+    // The count and the cost are read in the review, right above "Enviar campanha".
+    const review = page.getByRole('region', { name: 'Revise antes de enviar' })
+    await expect(review).toContainText('Custo estimado')
+    const [countBox, sendBox] = [await review.getByText('11 pessoas vão receber.').boundingBox(), await review.getByRole('button', { name: 'Enviar campanha' }).boundingBox()]
+    expect(countBox !== null && sendBox !== null && countBox.y < sendBox.y).toBe(true)
 
     await page.getByRole('button', { name: 'Enviar campanha' }).click()
     const confirm = await expectSheetFits(page, 'Enviar a campanha?', ['Enviar', 'Voltar'])

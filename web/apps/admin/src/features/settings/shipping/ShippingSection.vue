@@ -102,52 +102,55 @@ onMounted(async () => {
     </p>
 
     <template v-else>
-      <ConnectionCard
-        v-if="session.can('shipping:connect')"
-        :enabled="settings.melhorEnvioEnabled"
-        :state="settings.connection.state"
-        :connection="connection"
-        :connecting="connecting"
-        :disconnecting="disconnecting"
-        :notice="connectionNotice"
-        :error="connectionError"
-        @connect="store.connect()"
-        @disconnect="store.disconnect()"
-      />
-      <OriginForm
-        :key="`origin-${originKey}`"
-        :settings="settings"
-        :saving="originSaving"
-        :notice="originNotice"
-        :error="originError"
-        :field-errors="originFieldErrors"
-        :conflict="conflict"
-        @save="(draft) => store.saveOrigin(draft)"
-        @reload="store.open()"
-      />
-      <PostingFeeForm
-        v-if="postingFee"
-        :key="`fee-${postingFeeKey}`"
-        :fee="postingFee.postingFee"
-        :saving="feeSaving"
-        :notice="feeNotice"
-        :error="feeError"
-        :field-errors="feeFieldErrors"
-        :conflict="conflict"
-        @save="(draft) => store.savePostingFee(draft)"
-        @reload="store.open()"
-      />
-      <RulesEditor
-        :key="`rules-${rulesKey}`"
-        :settings="settings"
-        :saving="rulesSaving"
-        :notice="rulesNotice"
-        :error="rulesError"
-        :field-errors="rulesFieldErrors"
-        :conflict="conflict"
-        @save="(rows) => store.saveRules(rows)"
-        @reload="store.open()"
-      />
+      <div class="sheets">
+        <ConnectionCard
+          v-if="session.can('shipping:connect')"
+          :enabled="settings.melhorEnvioEnabled"
+          :state="settings.connection.state"
+          :connection="connection"
+          :connecting="connecting"
+          :disconnecting="disconnecting"
+          :notice="connectionNotice"
+          :error="connectionError"
+          @connect="store.connect()"
+          @disconnect="store.disconnect()"
+        />
+        <PostingFeeForm
+          v-if="postingFee"
+          :key="`fee-${postingFeeKey}`"
+          :fee="postingFee.postingFee"
+          :saving="feeSaving"
+          :notice="feeNotice"
+          :error="feeError"
+          :field-errors="feeFieldErrors"
+          :conflict="conflict"
+          @save="(draft) => store.savePostingFee(draft)"
+          @reload="store.open()"
+        />
+        <OriginForm
+          :key="`origin-${originKey}`"
+          class="origin"
+          :settings="settings"
+          :saving="originSaving"
+          :notice="originNotice"
+          :error="originError"
+          :field-errors="originFieldErrors"
+          :conflict="conflict"
+          @save="(draft) => store.saveOrigin(draft)"
+          @reload="store.open()"
+        />
+        <RulesEditor
+          :key="`rules-${rulesKey}`"
+          :settings="settings"
+          :saving="rulesSaving"
+          :notice="rulesNotice"
+          :error="rulesError"
+          :field-errors="rulesFieldErrors"
+          :conflict="conflict"
+          @save="(rows) => store.saveRules(rows)"
+          @reload="store.open()"
+        />
+      </div>
     </template>
   </PageSection>
 </template>
@@ -158,6 +161,26 @@ p {
 }
 .muted {
   color: var(--enc-ink-secondary);
+}
+/* Melhor Envio and the fee fill the left column and the sender's address the right one from 1100 px, in DOM order; the Tabela de frete takes the whole row. */
+.sheets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+}
+.sheets > :deep(:last-child) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+  /* The address is the tall one: it takes two rows, so the fee sits under Melhor Envio. */
+  .sheets > .origin {
+    grid-row: span 2;
+  }
 }
 .returned {
   font-weight: 600;

@@ -37,6 +37,7 @@ onMounted(() => store.open())
     v-if="settings !== null || loadError !== null"
     title="Privacidade"
     :level="3"
+    surface
     aria-label="Privacidade"
   >
     <template v-if="loadError">

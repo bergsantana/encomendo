@@ -101,32 +101,34 @@ async function acceptTerms(): Promise<void> {
             Ler e aceitar
           </BaseButton>
         </div>
-        <AccountStatus
-          :account="account"
-          :busy="busy"
-          @refresh="store.refresh()"
-        />
-        <template v-if="account.approved">
-          <PaysAtCheckoutSuggestion
-            v-if="settings?.paysAtCheckoutSuggested === true"
-            :busy="payingChoice"
-            :error="payingError"
-            @choose="settingsStore.choosePaysAtCheckout($event)"
-          />
-          <AccountOptions
+        <div class="sheets">
+          <AccountStatus
             :account="account"
             :busy="busy"
-            @installment-cost="store.chooseInstallmentCost($event)"
-            @anticipation="store.setAnticipation($event)"
+            @refresh="store.refresh()"
           />
-          <FeeSummary
-            :this-month="thisMonth"
-            :months="months"
-            :months-error="monthsError"
-            :currency="account.minimum.currency"
-            @open-months="store.openMonths()"
-          />
-        </template>
+          <template v-if="account.approved">
+            <PaysAtCheckoutSuggestion
+              v-if="settings?.paysAtCheckoutSuggested === true"
+              :busy="payingChoice"
+              :error="payingError"
+              @choose="settingsStore.choosePaysAtCheckout($event)"
+            />
+            <AccountOptions
+              :account="account"
+              :busy="busy"
+              @installment-cost="store.chooseInstallmentCost($event)"
+              @anticipation="store.setAnticipation($event)"
+            />
+            <FeeSummary
+              :this-month="thisMonth"
+              :months="months"
+              :months-error="monthsError"
+              :currency="account.minimum.currency"
+              @open-months="store.openMonths()"
+            />
+          </template>
+        </div>
         <UnlinkAccount
           v-if="canUnlink"
           :busy="unlinking"
@@ -161,6 +163,21 @@ p {
 }
 .error {
   color: var(--enc-status-alert-text);
+}
+/* The sheets of an account sit two to a row from 1100 px, in reading order. */
+.sheets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+}
+.sheets > :deep(.suggestion) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .banner {
   display: flex;

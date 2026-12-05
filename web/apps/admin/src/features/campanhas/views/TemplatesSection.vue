@@ -226,10 +226,11 @@ p {
   align-items: flex-start;
   gap: var(--enc-space-2);
 }
+/* The templates are cards of the section, two to a row when there is room. */
 .templates {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-3);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: var(--enc-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -238,7 +239,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: var(--enc-space-2);
-  padding: var(--enc-space-3);
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -257,6 +258,9 @@ p {
 }
 
 @media (max-width: 640px) {
+  .template {
+    padding: 13px 14px;
+  }
   .alert,
   .empty {
     align-items: stretch;

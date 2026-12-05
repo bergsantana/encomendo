@@ -1,6 +1,6 @@
-import type { AdKind, MetaCity, NewAdRequest } from '@encomendo/api'
+import type { AdBudgetPlan, AdKind, MetaCity, NewAdRequest } from '@encomendo/api'
 
-import { parseCents } from '../../format'
+import { formatDays, formatMoney, parseCents } from '../../format'
 
 /** Limits of the texts, the contract's (`NewAdRequest`): Encomendo's own, under Meta's. */
 export const limits = { name: 100, text: 500, headline: 40, welcomeMessage: 300 } as const
@@ -178,4 +178,15 @@ export function toRequest(draft: NewAdDraft, currency: string): NewAdRequest {
   if (draft.kind === 'whatsapp') body.welcomeMessage = draft.welcomeMessage.trim()
   if (draft.kind === 'lead_form') body.leadForm = { asksEmail: draft.asksEmail, asksOptIn: draft.asksOptIn }
   return body
+}
+
+/**
+ * planSentence is the line under the budget fields and in the review: the server's total for a dated ad, or the budget per day for one with no end.
+ * It only words what the server (the plan) and the store (the budget) gave; it works out nothing.
+ */
+export function planSentence(draft: Pick<NewAdDraft, 'budget' | 'noEnd'>, plan: AdBudgetPlan | null): string | null {
+  if (plan !== null && !draft.noEnd) return `Até ${formatMoney(plan.total.cents, plan.total.currency)} em ${formatDays(plan.days)}`
+  const cents = budgetCents(draft)
+  if (draft.noEnd && cents !== null) return `${formatMoney(cents, 'BRL')} por dia, até você pausar ou encerrar`
+  return null
 }

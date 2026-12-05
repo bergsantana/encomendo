@@ -65,6 +65,19 @@ describe('accepting an invitation', () => {
     expect(field(wrapper, 'Confirmar senha').attributes('autocomplete')).toBe('new-password')
   })
 
+  it('sets the store and the e-mail apart from the form, so a member sees where they are joining', async () => {
+    previews(() => HttpResponse.json(invitation()))
+
+    const { wrapper } = await openInvitation('/convite#token=tok-123')
+
+    const context = wrapper.get('.context')
+    expect(context.text()).toBe('Convite para bruno@example.com. Crie sua conta para aceitar.')
+    // Reading order: the task, who the invitation is for, then the form.
+    const order = [wrapper.get('h1'), context, wrapper.get('form')].map((each) => each.element)
+    expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('refuses a new account whose confirmation differs, without calling the API', async () => {
     previews(() => HttpResponse.json(invitation()))
     let calls = 0

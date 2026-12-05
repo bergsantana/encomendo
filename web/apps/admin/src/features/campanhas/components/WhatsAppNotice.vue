@@ -50,6 +50,10 @@ defineProps<{
   flex-wrap: wrap;
   align-items: center;
   gap: var(--enc-space-2) var(--enc-space-3);
+  padding: var(--enc-space-3);
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 p {
   margin: 0;

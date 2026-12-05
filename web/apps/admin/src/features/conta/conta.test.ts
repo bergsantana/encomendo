@@ -87,6 +87,16 @@ describe('Minha conta', () => {
     expect(wrapper.text()).toContain('Vale só para esta loja.')
   })
 
+  it('keeps who you are, what you are in this store and your notices on separate sheets', async () => {
+    serveMembership()
+    const { wrapper } = await openAccount()
+
+    expect(wrapper.findAll('section.enc-section--surface h2').map((each) => each.text())).toEqual(['Seus dados', 'Nesta loja'])
+    const sheets = wrapper.get('.sheets').element.children
+    expect(Array.from(sheets).map((each) => each.querySelector('h2, legend')?.textContent?.trim())).toEqual(['Seus dados', 'Nesta loja', 'Avisos por e-mail'])
+    expect(wrapper.get('section.enc-section--surface dl').text()).toContain('ana@altarpm.com.br')
+  })
+
   it('shows the role in the words of the product', async () => {
     serveMembership({ ...mine, role: 'staff', notifyStoreOrders: false })
     const { wrapper } = await openAccount()

@@ -286,6 +286,20 @@ describe('step 1, O que anunciar', () => {
     expect(text(wrapper)).toContain('O texto do anúncio é longo demais.')
   })
 
+  it('shows the text and the photo as the store types them, in "Prévia do anúncio" beside the fields', async () => {
+    const { wrapper } = await openNew()
+    expect(wrapper.findAll('h2').map((each) => each.text())).toEqual(['O que anunciar', 'Prévia do anúncio'])
+    expect(text(wrapper)).toContain('O texto aparece aqui enquanto você escreve.')
+
+    await chooseItem(wrapper)
+    await field(wrapper, 'Texto do anúncio').setValue('Banco de couro sob medida.')
+
+    const preview = wrapper.get('.aside')
+    expect(preview.text()).toContain('Banco de couro sob medida.')
+    expect(preview.get('img').attributes('src')).toBe('https://files.test/foto-1.jpg')
+    expect(preview.text()).toContain('É só uma prévia: a Meta pode mostrar o anúncio um pouco diferente.')
+  })
+
   it('refuses a name over 100 characters', async () => {
     const { wrapper } = await openNew()
     await pick(wrapper, 'Monte o seu')
@@ -604,6 +618,29 @@ describe('"Criar anúncio"', () => {
     expect(created?.body.welcomeMessage).toBeUndefined()
     expect(created?.body.leadForm).toBeUndefined()
     expect(wrapper.get('h1').text()).toBe('Banco Scrambler')
+  })
+
+  it('reads the ad back in "Revise antes de criar", above the buttons, with the server\'s total', async () => {
+    const { wrapper } = await toTheEnd()
+    await waitFor(() => expect(text(wrapper)).toContain('R$ 25,00 por dia, até você pausar ou encerrar'))
+
+    const headings = wrapper.findAll('h2').map((each) => each.text())
+    expect(headings).toEqual(['Orçamento, região e duração', 'Revise antes de criar'])
+    const review = wrapper.findAll('section').find((each) => each.find('h2').text() === 'Revise antes de criar')
+    const lines = review?.findAll('div').map((line) => plain(line.text())) ?? []
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('Banco de couro Scrambler'),
+        expect.stringContaining('Visitar a página'),
+        expect.stringContaining('R$ 25,00 por dia'),
+        expect.stringContaining('Manaus, Amazonas · 10 km'),
+        expect.stringContaining('Desde'),
+      ]),
+    )
+    // Reading order: the step, then the review, then the buttons.
+    const order = [wrapper.get('.stepper'), wrapper.get('.aside'), wrapper.get('.actions')].map((each) => each.element)
+    expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(order[1]?.compareDocumentPosition(order[2] as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
   it('sends the cover and the end date when they were chosen', async () => {

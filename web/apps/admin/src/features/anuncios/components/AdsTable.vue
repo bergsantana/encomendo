@@ -24,130 +24,139 @@ defineProps<{
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
-    <caption class="enc-visually-hidden">
-      Anúncios da loja
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col">
-          Anúncio
-        </th>
-        <th scope="col">
-          O que mostra
-        </th>
-        <th scope="col">
-          Status
-        </th>
-        <th
-          scope="col"
-          class="number"
-        >
-          Orçamento
-        </th>
-        <th scope="col">
-          Datas
-        </th>
-        <th
-          scope="col"
-          class="number"
-        >
-          Gasto hoje
-        </th>
-        <th
-          scope="col"
-          class="number"
-        >
-          Gasto total
-        </th>
-        <th
-          scope="col"
-          class="number"
-        >
-          Resultado
-        </th>
-        <th
-          scope="col"
-          class="number"
-        >
-          Pedidos
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr
-        v-for="ad in items"
-        :key="ad.id"
-      >
-        <th
-          scope="row"
-          class="enc-cards__title"
-        >
-          <RouterLink
-            class="enc-row-link name"
-            :to="{ name: 'ad', params: { adId: ad.id } }"
+  <div class="sheet">
+    <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
+      <caption class="enc-visually-hidden">
+        Anúncios da loja
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">
+            Anúncio
+          </th>
+          <th scope="col">
+            O que mostra
+          </th>
+          <th scope="col">
+            Status
+          </th>
+          <th
+            scope="col"
+            class="number"
           >
-            {{ ad.name }}
-          </RouterLink>
-        </th>
-        <td
-          class="enc-cards__line"
-          data-label="O que mostra"
+            Orçamento
+          </th>
+          <th scope="col">
+            Datas
+          </th>
+          <th
+            scope="col"
+            class="number"
+          >
+            Gasto hoje
+          </th>
+          <th
+            scope="col"
+            class="number"
+          >
+            Gasto total
+          </th>
+          <th
+            scope="col"
+            class="number"
+          >
+            Resultado
+          </th>
+          <th
+            scope="col"
+            class="number"
+          >
+            Pedidos
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="ad in items"
+          :key="ad.id"
         >
-          {{ targetWord(ad.target) }} · {{ kindWord[ad.kind] }}
-        </td>
-        <td
-          class="enc-cards__aside"
-          data-label="Status"
-        >
-          <AdStatusBadge :status="ad.status" />
-          <span
-            v-if="ad.status === 'active' && ad.schedule.start > today"
-            class="starts"
-          >Começa em {{ formatCivilDate(ad.schedule.start) }}</span>
-        </td>
-        <td
-          class="number enc-number enc-cards__meta"
-          data-label="Orçamento"
-        >
-          {{ formatMoney(ad.dailyBudget.cents, ad.dailyBudget.currency) }} por dia
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Datas"
-        >
-          {{ datesWord(ad.schedule) }}
-        </td>
-        <td
-          class="number enc-number enc-cards__meta"
-          data-label="Gasto hoje"
-        >
-          {{ formatMoney(ad.spendToday.cents, ad.spendToday.currency) }}
-        </td>
-        <td
-          class="number enc-number enc-cards__meta"
-          data-label="Gasto total"
-        >
-          {{ formatMoney(ad.spendTotal.cents, ad.spendTotal.currency) }}
-        </td>
-        <td
-          class="number enc-number enc-cards__meta"
-          data-label="Resultado"
-        >
-          {{ keyResultWord(ad.keyResult) }}
-        </td>
-        <td
-          class="number enc-number enc-cards__meta"
-          data-label="Pedidos"
-        >
-          {{ ordersWord(ad.orders, ad.ordersValue) }}
-        </td>
-      </tr>
-    </tbody>
-  </table>
+          <th
+            scope="row"
+            class="enc-cards__title"
+          >
+            <RouterLink
+              class="enc-row-link name"
+              :to="{ name: 'ad', params: { adId: ad.id } }"
+            >
+              {{ ad.name }}
+            </RouterLink>
+          </th>
+          <td
+            class="enc-cards__line"
+            data-label="O que mostra"
+          >
+            {{ targetWord(ad.target) }} · {{ kindWord[ad.kind] }}
+          </td>
+          <td
+            class="enc-cards__aside"
+            data-label="Status"
+          >
+            <AdStatusBadge :status="ad.status" />
+            <span
+              v-if="ad.status === 'active' && ad.schedule.start > today"
+              class="starts"
+            >Começa em {{ formatCivilDate(ad.schedule.start) }}</span>
+          </td>
+          <td
+            class="number enc-number enc-cards__meta"
+            data-label="Orçamento"
+          >
+            {{ formatMoney(ad.dailyBudget.cents, ad.dailyBudget.currency) }} por dia
+          </td>
+          <td
+            class="enc-cards__meta"
+            data-label="Datas"
+          >
+            {{ datesWord(ad.schedule) }}
+          </td>
+          <td
+            class="number enc-number enc-cards__meta"
+            data-label="Gasto hoje"
+          >
+            {{ formatMoney(ad.spendToday.cents, ad.spendToday.currency) }}
+          </td>
+          <td
+            class="number enc-number enc-cards__meta"
+            data-label="Gasto total"
+          >
+            {{ formatMoney(ad.spendTotal.cents, ad.spendTotal.currency) }}
+          </td>
+          <td
+            class="number enc-number enc-cards__meta"
+            data-label="Resultado"
+          >
+            {{ keyResultWord(ad.keyResult) }}
+          </td>
+          <td
+            class="number enc-number enc-cards__meta"
+            data-label="Pedidos"
+          >
+            {{ ordersWord(ad.orders, ad.ordersValue) }}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <style scoped>
+/* The list is a white sheet on the ground (admin v2); on a phone each ad is its own card instead. */
+.sheet {
+  padding: 4px 8px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -170,6 +179,12 @@ tbody th {
 .number {
   text-align: right;
 }
+@media (min-width: 641px) {
+  tbody tr:last-child > th,
+  tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+}
 .name {
   color: var(--enc-ink);
   font-weight: 600;
@@ -182,6 +197,11 @@ tbody th {
 
 /* Phone: the cards of enc-cards (tokens.css); the name is the card's title and a 48 px target. */
 @media (max-width: 640px) {
+  .sheet {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   .number {
     text-align: left;
   }

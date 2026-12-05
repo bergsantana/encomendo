@@ -150,8 +150,10 @@ async function confirmDelete(): Promise<void> {
 
     <template v-else>
       <PageHeader :title="campaign.name">
-        <span class="context">
+        <template #status>
           <CampaignStatusBadge :status="campaign.status" />
+        </template>
+        <span class="context">
           <span>{{ audienceWord(campaign.audience) }}</span>
         </span>
         <template
@@ -198,13 +200,62 @@ async function confirmDelete(): Promise<void> {
         </BaseButton>
       </div>
 
-      <div class="template">
-        <p>
-          <span class="muted">Modelo</span> <strong>{{ campaign.template.name }}</strong>
-        </p>
-        <p class="bubble">
-          {{ campaign.template.preview }}
-        </p>
+      <div class="pair">
+        <div class="template sheet">
+          <p>
+            <span class="muted">Modelo</span> <strong>{{ campaign.template.name }}</strong>
+          </p>
+          <p class="bubble">
+            {{ campaign.template.preview }}
+          </p>
+        </div>
+
+        <div
+          v-if="!editing && campaign.status === 'draft'"
+          class="status sheet"
+        >
+          <p class="muted">
+            Esta campanha ainda não foi enviada.
+          </p>
+          <AudienceSummary
+            :preview="campaign.preview ?? null"
+            :loading="false"
+            :error="null"
+          />
+        </div>
+        <div
+          v-else-if="!editing && campaign.status === 'sending'"
+          class="status sheet"
+        >
+          <p class="strong">
+            {{ progress(campaign) }}
+          </p>
+          <template v-if="campaign.issue">
+            <p
+              role="alert"
+              class="strong error"
+            >
+              {{ issueWord[campaign.issue] }}
+            </p>
+            <p class="muted">
+              Continua sozinho quando for resolvido.
+            </p>
+          </template>
+          <p
+            v-else-if="waitingWord(campaign)"
+            class="muted"
+          >
+            {{ waitingWord(campaign) }}
+          </p>
+        </div>
+        <div
+          v-else-if="!editing"
+          class="status sheet"
+        >
+          <p class="strong">
+            {{ endedWord(campaign) }}
+          </p>
+        </div>
       </div>
 
       <template v-if="editing">
@@ -231,48 +282,6 @@ async function confirmDelete(): Promise<void> {
           @send="store.askToSend()"
         />
       </template>
-      <template v-else-if="campaign.status === 'draft'">
-        <p class="muted">
-          Esta campanha ainda não foi enviada.
-        </p>
-        <AudienceSummary
-          :preview="campaign.preview ?? null"
-          :loading="false"
-          :error="null"
-        />
-      </template>
-
-      <div
-        v-else-if="campaign.status === 'sending'"
-        class="status"
-      >
-        <p class="strong">
-          {{ progress(campaign) }}
-        </p>
-        <template v-if="campaign.issue">
-          <p
-            role="alert"
-            class="strong error"
-          >
-            {{ issueWord[campaign.issue] }}
-          </p>
-          <p class="muted">
-            Continua sozinho quando for resolvido.
-          </p>
-        </template>
-        <p
-          v-else-if="waitingWord(campaign)"
-          class="muted"
-        >
-          {{ waitingWord(campaign) }}
-        </p>
-      </div>
-      <p
-        v-else
-        class="strong"
-      >
-        {{ endedWord(campaign) }}
-      </p>
 
       <CampaignResultsPanel
         v-if="campaign.results"
@@ -350,12 +359,31 @@ p {
   flex-direction: column;
   gap: var(--enc-space-2);
 }
+/* The model and where the send stands are two sheets, side by side from 900 px. */
+.sheet {
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+  align-self: stretch;
+}
+@media (min-width: 900px) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .bubble {
   max-width: 320px;
   padding: var(--enc-space-3);
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  background: var(--enc-surface-tint);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -371,6 +399,9 @@ p {
 @media (max-width: 640px) {
   .campaign {
     align-items: stretch;
+  }
+  .sheet {
+    padding: 13px 14px;
   }
 }
 </style>

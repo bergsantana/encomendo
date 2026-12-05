@@ -67,10 +67,16 @@ async function accept(): Promise<void> {
       >
         Entrar na equipe da loja {{ invitation.tenant.name }}
       </h1>
-      <p v-if="invitation.accountExists">
+      <p
+        v-if="invitation.accountExists"
+        class="context"
+      >
         Você já tem uma conta com {{ invitation.email }}. Entre com a sua senha para aceitar.
       </p>
-      <p v-else>
+      <p
+        v-else
+        class="context"
+      >
         Convite para {{ invitation.email }}. Crie sua conta para aceitar.
       </p>
       <p
@@ -158,5 +164,11 @@ async function accept(): Promise<void> {
 <style scoped>
 p {
   margin: 0;
+}
+/* The store and the e-mail the invitation is for, set apart so a member sees where they are joining. */
+.context {
+  padding: var(--enc-space-3);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-ground);
 }
 </style>

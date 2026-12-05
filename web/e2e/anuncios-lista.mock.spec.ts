@@ -42,6 +42,8 @@ test.describe('Anúncios with the API mocked', () => {
     await page.getByRole('dialog', { name: 'Buscar item' }).getByRole('button', { name: /Banco de couro Scrambler/ }).click()
     await expect(page.getByLabel('Foto 1')).toBeChecked()
     await page.getByLabel('Texto do anúncio').fill('Banco de couro feito sob medida.')
+    // The preview beside the fields shows the text as it is typed.
+    await expect(page.getByRole('region', { name: 'Prévia do anúncio' })).toContainText('Banco de couro feito sob medida.')
     await page.getByRole('button', { name: 'Continuar' }).click()
 
     await expect(page.getByText('2 de 3')).toBeVisible()
@@ -50,12 +52,17 @@ test.describe('Anúncios with the API mocked', () => {
 
     await expect(page.getByText('3 de 3')).toBeVisible()
     await expect(page.getByText('Mínimo da Meta: R$ 6,00 por dia.')).toBeVisible()
-    await expect(page.getByText('Manaus, Amazonas')).toBeVisible()
+    await expect(page.getByText('Manaus, Amazonas', { exact: true })).toBeVisible()
     await page.getByLabel('Orçamento por dia (R$)').fill('25,00')
     await page.getByLabel('Sem data para terminar').uncheck()
     await page.getByLabel('Começa em').fill('2026-12-10')
     await page.getByLabel('Termina em').fill('2026-12-29')
-    await expect(page.getByText('Até R$ 500,00 em 20 dias')).toBeVisible()
+    await expect(page.getByRole('status').getByText('Até R$ 500,00 em 20 dias')).toBeVisible()
+    // The review reads the ad back, above the button that sends it.
+    const review = page.getByRole('region', { name: 'Revise antes de criar' })
+    await expect(review).toContainText('R$ 25,00 por dia')
+    await expect(review).toContainText('Manaus, Amazonas · 10 km')
+    await expect(review).toContainText('Até R$ 500,00 em 20 dias')
     await page.getByRole('button', { name: 'Criar anúncio' }).click()
 
     await expect(page.getByText('Anúncio enviado. A Meta vai analisar antes de mostrar.')).toBeVisible()

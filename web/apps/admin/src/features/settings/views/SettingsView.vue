@@ -135,7 +135,7 @@ onMounted(() => {
 .settings {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--enc-space-5);
 }
 .settings > .enc-button {
   align-self: flex-start;

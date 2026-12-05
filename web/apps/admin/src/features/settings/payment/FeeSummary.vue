@@ -6,7 +6,7 @@
  * figures are the API's (owner only); the screen adds nothing up.
  */
 import type { MonthFeeList } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
 import { formatMoney, formatMonth } from '../../../format'
@@ -36,123 +36,128 @@ function toggle(): void {
 </script>
 
 <template>
-  <div class="fees">
-    <h3>Taxa do Encomendo</h3>
-    <p class="enc-number">
-      Este mês: {{ total }} em {{ count === 1 ? '1 pagamento' : `${count} pagamentos` }}.
-    </p>
-    <p class="hint">
-      1% de cada pagamento online, já descontado no Asaas.
-    </p>
-    <BaseButton
-      variant="quiet"
-      aria-controls="fees-by-month"
-      :aria-expanded="shown"
-      @click="toggle"
-    >
-      {{ shown ? 'Esconder os meses' : 'Ver por mês' }}
-    </BaseButton>
-    <div
-      v-if="shown"
-      id="fees-by-month"
-    >
-      <p
-        v-if="monthsError"
-        role="alert"
-        class="error"
-      >
-        {{ monthsError }}
+  <PageSection
+    surface
+    :level="3"
+    title="Taxa do Encomendo"
+  >
+    <div class="fees">
+      <p class="enc-number">
+        Este mês: {{ total }} em {{ count === 1 ? '1 pagamento' : `${count} pagamentos` }}.
       </p>
-      <p
-        v-else-if="months === null"
-        role="status"
-      >
-        Carregando…
+      <p class="hint">
+        1% de cada pagamento online, já descontado no Asaas.
       </p>
-      <p
-        v-else-if="months.length === 0"
-        class="hint"
+      <BaseButton
+        variant="quiet"
+        aria-controls="fees-by-month"
+        :aria-expanded="shown"
+        @click="toggle"
       >
-        Ainda não há pagamentos online.
-      </p>
-      <table
-        v-else
-        class="enc-cards enc-cards--rows"
+        {{ shown ? 'Esconder os meses' : 'Ver por mês' }}
+      </BaseButton>
+      <div
+        v-if="shown"
+        id="fees-by-month"
       >
-        <caption class="enc-visually-hidden">
-          Taxa do Encomendo por mês
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              Mês
-            </th>
-            <th
-              scope="col"
-              class="number"
+        <p
+          v-if="monthsError"
+          role="alert"
+          class="error"
+        >
+          {{ monthsError }}
+        </p>
+        <p
+          v-else-if="months === null"
+          role="status"
+        >
+          Carregando…
+        </p>
+        <p
+          v-else-if="months.length === 0"
+          class="hint"
+        >
+          Ainda não há pagamentos online.
+        </p>
+        <table
+          v-else
+          class="enc-cards enc-cards--rows"
+        >
+          <caption class="enc-visually-hidden">
+            Taxa do Encomendo por mês
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                Mês
+              </th>
+              <th
+                scope="col"
+                class="number"
+              >
+                Pagamentos
+              </th>
+              <th
+                scope="col"
+                class="number"
+              >
+                Recebido pela loja
+              </th>
+              <th
+                scope="col"
+                class="number"
+              >
+                Taxa do Encomendo
+              </th>
+              <th
+                scope="col"
+                class="number"
+              >
+                Devolvida
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="month in months"
+              :key="month.month"
             >
-              Pagamentos
-            </th>
-            <th
-              scope="col"
-              class="number"
-            >
-              Recebido pela loja
-            </th>
-            <th
-              scope="col"
-              class="number"
-            >
-              Taxa do Encomendo
-            </th>
-            <th
-              scope="col"
-              class="number"
-            >
-              Devolvida
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="month in months"
-            :key="month.month"
-          >
-            <td
-              class="enc-cards__title"
-              data-label="Mês"
-            >
-              {{ formatMonth(month.month) }}
-            </td>
-            <td
-              class="number enc-number enc-cards__meta"
-              data-label="Pagamentos"
-            >
-              {{ month.payments }}
-            </td>
-            <td
-              class="number enc-number enc-cards__meta"
-              data-label="Recebido pela loja"
-            >
-              {{ money(month.received) }}
-            </td>
-            <td
-              class="number enc-number enc-cards__meta"
-              data-label="Taxa do Encomendo"
-            >
-              {{ money(month.fee) }}
-            </td>
-            <td
-              class="number enc-number enc-cards__meta"
-              data-label="Devolvida"
-            >
-              {{ money(month.feeReturned) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <td
+                class="enc-cards__title"
+                data-label="Mês"
+              >
+                {{ formatMonth(month.month) }}
+              </td>
+              <td
+                class="number enc-number enc-cards__meta"
+                data-label="Pagamentos"
+              >
+                {{ month.payments }}
+              </td>
+              <td
+                class="number enc-number enc-cards__meta"
+                data-label="Recebido pela loja"
+              >
+                {{ money(month.received) }}
+              </td>
+              <td
+                class="number enc-number enc-cards__meta"
+                data-label="Taxa do Encomendo"
+              >
+                {{ money(month.fee) }}
+              </td>
+              <td
+                class="number enc-number enc-cards__meta"
+                data-label="Devolvida"
+              >
+                {{ money(month.feeReturned) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
-  </div>
+  </PageSection>
 </template>
 
 <style scoped>
@@ -165,12 +170,8 @@ function toggle(): void {
 .fees > div {
   align-self: stretch;
 }
-h3,
 p {
   margin: 0;
-}
-h3 {
-  font-size: var(--enc-text-section);
 }
 .hint {
   color: var(--enc-ink-secondary);

@@ -8,7 +8,7 @@
  * them. "Desconectar" asks first, because it stops quotes and labels.
  */
 import type { ShippingConnection, ShippingConnectionState } from '@encomendo/api'
-import { BaseButton, BaseDialog, IconAlertTriangle, IconCircleCheck, IconExternalLink } from '@encomendo/ui'
+import { BaseButton, BaseDialog, IconAlertTriangle, IconCircleCheck, IconExternalLink, PageSection } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
 import { formatDate, formatMoney } from '../../../format'
@@ -49,173 +49,175 @@ function disconnect(): void {
 </script>
 
 <template>
-  <div
-    class="card"
+  <PageSection
+    surface
+    :level="3"
+    title="Melhor Envio"
     role="group"
     aria-label="Melhor Envio"
   >
-    <h3>Melhor Envio</h3>
-
-    <p
-      v-if="notice"
-      role="status"
-      class="strong"
-    >
-      {{ notice }}
-    </p>
-    <p
-      v-if="error"
-      role="alert"
-      class="strong error"
-    >
-      {{ error }}
-    </p>
-
-    <p v-if="!enabled">
-      O cálculo por transportadora ainda não está disponível. Use a Tabela de frete.
-    </p>
-
-    <template v-else-if="state === 'needs_reconnect'">
-      <p class="state state--alert">
-        <IconAlertTriangle
-          :size="18"
-          aria-hidden="true"
-        />
-        <span>Reconecte o Melhor Envio para calcular fretes.</span>
-      </p>
-      <p class="muted">
-        A autorização da conta venceu ou foi retirada. Até reconectar, o cálculo usa só a Tabela de frete e não dá para comprar etiquetas.
-      </p>
-      <div class="buttons">
-        <BaseButton
-          :disabled="connecting"
-          @click="emit('connect')"
-        >
-          Reconectar Melhor Envio
-        </BaseButton>
-        <BaseButton
-          variant="quiet"
-          :disabled="disconnecting"
-          @click="asking = true"
-        >
-          Desconectar
-        </BaseButton>
-      </div>
+    <div class="card">
       <p
-        v-if="connecting"
+        v-if="notice"
         role="status"
-        class="muted"
+        class="strong"
       >
-        Abrindo o Melhor Envio…
+        {{ notice }}
       </p>
-    </template>
+      <p
+        v-if="error"
+        role="alert"
+        class="strong error"
+      >
+        {{ error }}
+      </p>
 
-    <template v-else-if="state === 'connected'">
-      <p class="state state--ready">
-        <IconCircleCheck
-          :size="18"
-          aria-hidden="true"
-        />
-        <span v-if="connection?.accountEmail">Conectado à conta {{ connection.accountEmail }}</span>
-        <span v-else>Conectado</span>
+      <p v-if="!enabled">
+        O cálculo por transportadora ainda não está disponível. Use a Tabela de frete.
       </p>
-      <template v-if="connection !== null">
-        <p v-if="connection.accountName">
-          {{ connection.accountName }}
-        </p>
-        <p
-          v-if="connection.connectedBy"
-          class="muted"
-        >
-          {{ connectedBy }}
-        </p>
-      </template>
-      <p class="money">
-        <template v-if="balance !== null">
-          Saldo no Melhor Envio: {{ balance }}
-        </template>
-        <template v-else>
-          Saldo indisponível no momento.
-        </template>
-      </p>
-      <div class="buttons">
-        <a
-          :href="melhorEnvioUrl"
-          target="_blank"
-          rel="noopener"
-          class="open"
-        >
-          <IconExternalLink
-            :size="16"
+
+      <template v-else-if="state === 'needs_reconnect'">
+        <p class="state state--alert">
+          <IconAlertTriangle
+            :size="18"
             aria-hidden="true"
           />
-          Abrir o Melhor Envio
-        </a>
-        <BaseButton
-          variant="quiet"
-          :disabled="connecting"
-          @click="emit('connect')"
+          <span>Reconecte o Melhor Envio para calcular fretes.</span>
+        </p>
+        <p class="muted">
+          A autorização da conta venceu ou foi retirada. Até reconectar, o cálculo usa só a Tabela de frete e não dá para comprar etiquetas.
+        </p>
+        <div class="buttons">
+          <BaseButton
+            :disabled="connecting"
+            @click="emit('connect')"
+          >
+            Reconectar Melhor Envio
+          </BaseButton>
+          <BaseButton
+            variant="quiet"
+            :disabled="disconnecting"
+            @click="asking = true"
+          >
+            Desconectar
+          </BaseButton>
+        </div>
+        <p
+          v-if="connecting"
+          role="status"
+          class="muted"
         >
-          Reconectar
-        </BaseButton>
-        <BaseButton
-          variant="quiet"
-          :disabled="disconnecting"
-          @click="asking = true"
-        >
-          Desconectar
-        </BaseButton>
-      </div>
-      <p
-        v-if="connecting"
-        role="status"
-        class="muted"
-      >
-        Abrindo o Melhor Envio…
-      </p>
-    </template>
+          Abrindo o Melhor Envio…
+        </p>
+      </template>
 
-    <template v-else>
-      <p>Calcule o frete dos Correios e de outras transportadoras e compre etiquetas pela conta da loja no Melhor Envio. Você paga só as etiquetas que comprar, com o saldo da conta.</p>
-      <div class="buttons">
-        <BaseButton
-          :disabled="connecting"
-          @click="emit('connect')"
+      <template v-else-if="state === 'connected'">
+        <p class="state state--ready">
+          <IconCircleCheck
+            :size="18"
+            aria-hidden="true"
+          />
+          <span v-if="connection?.accountEmail">Conectado à conta {{ connection.accountEmail }}</span>
+          <span v-else>Conectado</span>
+        </p>
+        <template v-if="connection !== null">
+          <p v-if="connection.accountName">
+            {{ connection.accountName }}
+          </p>
+          <p
+            v-if="connection.connectedBy"
+            class="muted"
+          >
+            {{ connectedBy }}
+          </p>
+        </template>
+        <p class="money">
+          <template v-if="balance !== null">
+            Saldo no Melhor Envio: {{ balance }}
+          </template>
+          <template v-else>
+            Saldo indisponível no momento.
+          </template>
+        </p>
+        <div class="buttons">
+          <a
+            :href="melhorEnvioUrl"
+            target="_blank"
+            rel="noopener"
+            class="open"
+          >
+            <IconExternalLink
+              :size="16"
+              aria-hidden="true"
+            />
+            Abrir o Melhor Envio
+          </a>
+          <BaseButton
+            variant="quiet"
+            :disabled="connecting"
+            @click="emit('connect')"
+          >
+            Reconectar
+          </BaseButton>
+          <BaseButton
+            variant="quiet"
+            :disabled="disconnecting"
+            @click="asking = true"
+          >
+            Desconectar
+          </BaseButton>
+        </div>
+        <p
+          v-if="connecting"
+          role="status"
+          class="muted"
         >
-          Conectar Melhor Envio
-        </BaseButton>
-      </div>
-      <p
-        v-if="connecting"
-        role="status"
-        class="muted"
-      >
-        Abrindo o Melhor Envio…
-      </p>
-      <p class="muted">
-        Você entra na sua conta do Melhor Envio e autoriza o Encomendo. Ainda não tem conta? Crie uma no site do Melhor Envio; é grátis.
-      </p>
-    </template>
+          Abrindo o Melhor Envio…
+        </p>
+      </template>
 
-    <BaseDialog
-      v-if="asking"
-      title="Desconectar o Melhor Envio?"
-      @close="asking = false"
-    >
-      <p>Desconectar o Melhor Envio? O Encomendo deixa de calcular fretes e comprar etiquetas por esta conta. As etiquetas já compradas continuam valendo no Melhor Envio.</p>
-      <div class="buttons enc-sheet-actions">
-        <BaseButton
-          variant="primary"
-          @click="disconnect"
+      <template v-else>
+        <p>Calcule o frete dos Correios e de outras transportadoras e compre etiquetas pela conta da loja no Melhor Envio. Você paga só as etiquetas que comprar, com o saldo da conta.</p>
+        <div class="buttons">
+          <BaseButton
+            :disabled="connecting"
+            @click="emit('connect')"
+          >
+            Conectar Melhor Envio
+          </BaseButton>
+        </div>
+        <p
+          v-if="connecting"
+          role="status"
+          class="muted"
         >
-          Desconectar
-        </BaseButton>
-        <BaseButton @click="asking = false">
-          Voltar
-        </BaseButton>
-      </div>
-    </BaseDialog>
-  </div>
+          Abrindo o Melhor Envio…
+        </p>
+        <p class="muted">
+          Você entra na sua conta do Melhor Envio e autoriza o Encomendo. Ainda não tem conta? Crie uma no site do Melhor Envio; é grátis.
+        </p>
+      </template>
+
+      <BaseDialog
+        v-if="asking"
+        title="Desconectar o Melhor Envio?"
+        @close="asking = false"
+      >
+        <p>Desconectar o Melhor Envio? O Encomendo deixa de calcular fretes e comprar etiquetas por esta conta. As etiquetas já compradas continuam valendo no Melhor Envio.</p>
+        <div class="buttons enc-sheet-actions">
+          <BaseButton
+            variant="primary"
+            @click="disconnect"
+          >
+            Desconectar
+          </BaseButton>
+          <BaseButton @click="asking = false">
+            Voltar
+          </BaseButton>
+        </div>
+      </BaseDialog>
+    </div>
+  </PageSection>
 </template>
 
 <style scoped>
@@ -224,17 +226,9 @@ function disconnect(): void {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--enc-space-2);
-  padding: var(--enc-space-4);
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
 }
-h3,
 p {
   margin: 0;
-}
-h3 {
-  font-size: var(--enc-text-section);
 }
 .muted {
   color: var(--enc-ink-secondary);
