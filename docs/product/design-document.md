@@ -180,6 +180,7 @@ The exact wording of the screens that start, move and end a staff session. Web a
   - stays in the list with "Suspensa" beside it, and cannot be entered;
   - choosing it shows "Esta loja está suspensa. Fale com o suporte do Encomendo." and stays on the picker;
   - when a screen inside the store learns that the store was suspended, it shows the same message and goes back to the picker.
+- A store suspended for not paying Encomendo (ADR 0049) is different: it stays in the list with "Pagamento pendente" beside it and can be entered. The Dono lands on Configurações › Plano; everyone else sees "Esta loja está suspensa por falta de pagamento do Encomendo. Fale com o Dono da loja." with "Trocar de loja" ("Planos e assinatura").
 - Without stores: title "Crie sua loja".
 - Create form: fields "Nome da loja" and "Link da loja", button "Criar loja"; "Sair" below.
   - Link hint: "Use de 3 a 40 letras minúsculas, números e hífens." until the link is valid, then "Sua loja ficará em {link}.encomendo.com.br."
@@ -1751,6 +1752,181 @@ Messages of news and offers, sent from the store's own WhatsApp number to the pe
 - Counts only: the page never lists the people or their numbers.
 - **The other roles** see the pages without buttons.
 - **In the Android app:** campaigns and templates work in the shell; only "Conectar o WhatsApp" needs the browser.
+
+## Planos e assinatura (ADR 0049)
+
+Drafted by Claude on 2026-12-05 from the user's answers (ADR 0049, accepted). Everything here exists only while the server's `BILLING_ENABLED` is on. While it is off, every store has every feature and Configurações has no "Plano".
+
+Conventions:
+- Money is written "R$ 1.234,56", rates "0,85%", dates "dd/mm/aaaa".
+- Every amount, date and rate comes from the backend.
+- The messages of "Account and store screens" (no connection, server failure, rate limit) apply here too.
+- Nothing here reaches a client. The store page of a store that doesn't pay says only "Esta loja ainda não recebe pedidos pelo site." (ADR 0048).
+
+### The plans
+
+| Plano | Mensal | Anual | Inclui |
+| --- | --- | --- | --- |
+| Básico | R$ 50,00 por mês · taxa de 1% por venda online | R$ 500,00 por ano · 0,85% | Pedidos, compras, estoque, produção, página da loja, pagamento online e envio |
+| Profissional | R$ 110,00 por mês · 0,7% | R$ 800,00 por ano · 0,6% | Tudo do Básico, mais Anúncios na Meta (Instagram, Facebook e WhatsApp), Interessados e Campanhas de WhatsApp |
+| Avançado | R$ 220,00 por mês · 0,25% | R$ 1.800,00 por ano · 0,21% | Tudo do Profissional, com a menor taxa por venda |
+
+- Every store starts with **14 days of Teste grátis do Profissional**, one per store. Stores that existed before billing get theirs on the day billing starts.
+- When the trial ends with no plan chosen, the store goes to **Básico mensal** (Q1).
+
+### Configurações › Plano (Dono)
+
+- **Where:** a new section "Plano", first in Configurações. Only the Dono sees it (`billing:manage`). It is the one screen the Dono still reaches while the store is suspended for non-payment.
+- **Status, at the top**, one of:
+  - **Trial, nothing chosen:** "Teste grátis do Profissional: faltam {n} dias (até {data})." and, below it, "Depois do teste: Básico mensal, R$ 50,00 por mês e taxa de 1% por venda online. Anúncios, Interessados e Campanhas de WhatsApp são desligados, e os anúncios no ar são pausados. Escolha um plano para manter tudo." with "Escolher plano".
+  - **Trial, a plan chosen:** "Teste grátis do Profissional: faltam {n} dias (até {data}). Depois do teste: {plano} {mensal|anual}, R$ {valor}; a primeira fatura vence em {data}." with "Manter o plano atual" (withdraws the choice; the line then becomes the nothing-chosen one).
+  - **Paid and on time:** "Plano {plano} · {mensal|anual} · taxa de {taxa} por venda online. Próxima fatura em {data} (R$ {valor})."
+  - **A change marked:** "Muda para {plano} {mensal|anual} em {data}." with "Manter o plano atual".
+  - **A cancel marked:** "Assinatura cancelada: a loja continua funcionando até {data}. Depois disso, a loja fica suspensa e os dados ficam guardados." with "Manter a assinatura". During the trial: "Assinatura cancelada: o teste termina em {data} e a loja fica suspensa. Nada é cobrado." with "Manter a assinatura".
+  - **Past due:** "Fatura vencida em {data}. Pague até {data} para a loja não ser suspensa." with "Pagar".
+  - **Suspended:** "Loja suspensa por falta de pagamento desde {data}. Pague a fatura para reativar na hora. Seus dados estão guardados." with "Pagar".
+  - **Cancelled:** "Assinatura cancelada em {data}. A loja está suspensa e os dados estão guardados. Escolha um plano e pague a fatura para reativar." with "Escolher plano".
+- **"Manter a assinatura"** answers "Assinatura mantida. A próxima fatura vence em {data}." (during the trial: "Assinatura mantida.").
+- **"Manter o plano atual"** answers "Mudança de plano desfeita."
+
+### The plan cards
+
+- A switch "Mensal" / "Anual". Under "Anual": "Economize até R$ 840,00 por ano."
+- One card per plan. The current one is marked "Seu plano", and during the trial Profissional is marked "Em teste".
+- **Básico:** "R$ 50,00/mês · Taxa de 1% por venda online" or "R$ 500,00/ano · Taxa de 0,85% · Economize R$ 100,00". Then "Pedidos, compras, estoque, produção, página da loja, pagamento online e envio."
+- **Profissional:** "R$ 110,00/mês · Taxa de 0,7%" or "R$ 800,00/ano · Taxa de 0,6% · Economize R$ 520,00". Then "Tudo do Básico, mais Anúncios na Meta (Instagram, Facebook e WhatsApp), Interessados e Campanhas de WhatsApp."
+- **Avançado:** "R$ 220,00/mês · Taxa de 0,25%" or "R$ 1.800,00/ano · Taxa de 0,21% · Economize R$ 840,00". Then "Tudo do Profissional, com a menor taxa por venda."
+- Button "Escolher este plano", or "Seu plano" (off) on the current one.
+- **Footnote:** "A taxa vale para cada pagamento online pelo Asaas, no sinal e no saldo. Pagamentos registrados à mão não pagam taxa."
+- **While a cancel is marked:** the buttons are off, with "Para mudar de plano, toque antes em Manter a assinatura."
+
+### Mudar de plano (the dialog, fed by the backend's preview)
+
+- **Upgrade:** "Mudar para {plano} agora. Você paga hoje R$ {valor} pelos {n} dias que faltam até {data}. A taxa por venda passa a {taxa} agora." with "Mudar agora" and "Voltar".
+- **Upgrade below the minimum:** "Sem cobrança extra: a diferença é menor que R$ 5,00."
+- **Downgrade, or a cycle change:** "Mudar para {plano} {mensal|anual} em {data}, no fim do período já pago. Até lá nada muda." with "Marcar mudança" and "Voltar".
+  - **To Básico, added:** "No Básico, os anúncios no ar são pausados e as campanhas agendadas, canceladas. Interessados, campanhas e resultados ficam guardados."
+  - **To yearly, added:** "O ciclo anual começa na próxima fatura, em {data}: R$ {valor} por ano."
+- **During the trial:** "Durante o teste, o plano escolhido começa quando o teste acabar, em {data}. A primeira fatura vence nesse dia: R$ {valor}." with "Escolher" and "Voltar". To Básico, the Básico sentence above is added.
+- **After a cancel (reactivation):** "Reativar a loja no {plano} {mensal|anual}: R$ {valor}. A loja volta a funcionar assim que o pagamento for confirmado." with "Gerar fatura" and "Voltar". The new invoice opens "Pagar".
+- **Errors:**
+  - `billing_invoice_open`: "Há uma fatura da mudança de plano em aberto. Pague-a antes.";
+  - `billing_cancel_pending`: "A assinatura está com o cancelamento marcado. Toque em Manter a assinatura para mudar de plano.";
+  - `plan_unchanged`: "Este já é o seu plano.";
+  - `billing_details_required`: opens "Dados de cobrança";
+  - another session first: "O plano mudou em outra sessão. Recarregue para ver a situação atual."
+- **After it:** "Plano alterado para {plano}." / "Mudança marcada para {data}." / "Plano escolhido para depois do teste."
+
+### Dados de cobrança
+
+- **When it opens:** before the first plan is confirmed, and from "Alterar dados de cobrança".
+- **Fields:** "Nome ou razão social", "CPF ou CNPJ" and "E-mail para as faturas".
+- **Note:** "Usamos estes dados só para as faturas do Encomendo, cobradas pelo Asaas."
+- **Afterwards** the document shows masked ("***.456.789-**"). Changing it means typing it again.
+- **Box:** "Li e aceito os Termos de uso e os Termos do pagamento online (versão {v})." with links to both.
+- Button "Salvar dados".
+- **Errors:**
+  - the field messages of Clientes, "Confira o CPF." and "Confira o CNPJ.";
+  - "Aceite os termos para continuar.";
+  - "O Asaas recusou estes dados: {motivo}.";
+  - "Não foi possível falar com o Asaas agora. Tente de novo em instantes."
+
+### Faturas
+
+- **List:** "Faturas", with the period, the plan, the amount and the state:
+  - "Paga em {data}";
+  - "Em aberto · vence {data}";
+  - "Vencida";
+  - "Cancelada".
+- **Kinds** as a second line: "Primeira fatura", "Renovação", "Mudança de plano" and "Reativação".
+- **Per open invoice:** "Pagar", with "Pix, boleto ou cartão à vista, na página do Asaas.", and, on a yearly invoice, "Pagar no cartão em até 12x".
+- **Paid in installments**, a line under the invoice: "Paga no cartão em {n}x · Acréscimo do cartão: R$ {valor}."
+- **Opening the payment:** "Pagar" opens Asaas's page in a new tab, with "Abrindo a página do Asaas…". Back in Plano: "Quando o Asaas confirmar o pagamento, a fatura aparece como paga. O Pix confirma em instantes; o boleto, em até 3 dias úteis."
+
+### Pagar no cartão em até 12x (yearly invoices; Q2)
+
+- **Title:** "Em quantas vezes?"
+- **One line per count, from the backend:**
+  - "1x de R$ 800,00 (sem acréscimo)";
+  - "2x de R$ {parcela} (total R$ {total})" and so on up to "12x de R$ {parcela} (total R$ {total})". Each line from 2x shows "Acréscimo do cartão: R$ {valor}".
+- **Counts left out:** those whose installment would be below R$ 5,00.
+- **Hint:** "O parcelamento tem acréscimo do cartão, cobrado pelo Asaas. Pix, boleto e cartão à vista não têm acréscimo." It never says "sem juros".
+- Button "Pagar em {n}x" opens Asaas's card page in a new tab.
+- **Example** (with the table rates): "12x de R$ 67,36 (total R$ 808,34) · Acréscimo do cartão: R$ 8,34".
+
+### Cancelar assinatura (Dono; Q3)
+
+- **Where:** at the end of Plano, a quiet button "Cancelar assinatura". It is shown in every state but suspended and cancelled.
+- **Confirmation,** title "Cancelar a assinatura?". The text names the date:
+  - **paid and on time:** "A loja continua funcionando até {data}, o fim do período já pago. Depois disso, a loja fica suspensa: a equipe não entra, e a página da loja fica no ar sem receber pedidos. Os dados ficam guardados. O período já pago não é devolvido.";
+  - **during the trial:** "O teste continua até {data}. Depois disso, a loja fica suspensa, sem nenhuma cobrança. Os dados ficam guardados.";
+  - **with the current invoice unpaid** (due today or overdue): "Como a fatura deste período não foi paga, o cancelamento vale agora: a loja fica suspensa na hora, e a fatura é cancelada. Os dados ficam guardados.";
+  - **always added:** "Os anúncios no ar são pausados e as campanhas agendadas, canceladas. Para voltar, escolha um plano e pague a fatura."
+- **Buttons:** "Cancelar assinatura" (destructive) and "Voltar".
+- **After it:** "Assinatura cancelada. A loja funciona até {data}." or, at once, "Assinatura cancelada. A loja está suspensa."
+- **The refusals:**
+  - with an upgrade's invoice open: "Há uma fatura da mudança de plano em aberto. Pague-a antes de cancelar.";
+  - `billing_not_cancellable`: "A assinatura já está cancelada ou suspensa." (the screen reloads).
+
+### Banners (every screen of the store)
+
+- **To the Dono:**
+  - trial, 3 days and 1 day before its end, nothing chosen: "Seu teste grátis termina em {n} dias. Sem escolher um plano, a loja passa ao Básico e os anúncios são desligados." with "Ver planos";
+  - trial, a plan chosen: "Seu teste grátis termina em {n} dias. Depois dele: {plano}." with "Ver plano";
+  - past due: "Fatura do Encomendo vencida. Pague até {data} para não suspender a loja." with "Pagar";
+  - a cancel marked, from 7 days before: "Assinatura cancelada: a loja fica suspensa em {data}." with "Manter a assinatura".
+- **To everyone else:**
+  - past due: "A fatura do Encomendo desta loja está vencida. Avise o Dono da loja.";
+  - a cancel marked, from 7 days before: "A assinatura do Encomendo desta loja termina em {data}. Fale com o Dono da loja."
+- **Blocking screen** (everyone but the Dono, in a suspended or cancelled store): "Esta loja está suspensa por falta de pagamento do Encomendo. Fale com o Dono da loja." with "Trocar de loja".
+- **The Dono, in a suspended or cancelled store,** lands on Configurações › Plano from any other screen.
+- **Store picker:** "Pagamento pendente" beside the store. It can still be entered.
+
+### Features the plan doesn't include (Básico)
+
+- **The menu** hides "Anúncios", "Interessados" and "Campanhas". Hoje shows no Interessados.
+- **Configurações › Anúncios** shows only "Anúncios, Interessados e Campanhas de WhatsApp estão nos planos Profissional e Avançado." with "Ver planos" (the Dono) or "Fale com o Dono da loja." (the others).
+- **An ad paused by the plan:** the badge stays "Pausado", and the ad's page reads "Pausado: o plano Básico não inclui anúncios." (or "Pausado: a loja está suspensa."). A campaign cancelled by the plan reads "Cancelada: o plano Básico não inclui campanhas." (or "Cancelada: a loja foi suspensa.").
+- **After an upgrade,** nothing restarts by itself. The ads show "Retomar", as for any paused ad.
+- **`plan_feature_unavailable`:** "Disponível nos planos Profissional e Avançado."
+- **Store page:** no "Quero receber novidades da loja pelo WhatsApp" box and no measuring notice. Nothing else changes for the client.
+
+### E-mails to the Dono
+
+| When | Subject |
+| --- | --- |
+| Trial start | "Seu teste grátis do Encomendo começou: 14 dias do Profissional" |
+| Trial, 3 days and 1 day before its end | "Seu teste grátis do Encomendo termina em {n} dias". The body says what happens: "Depois do teste, a loja passa ao Básico mensal (R$ 50,00 por mês e taxa de 1%), e os anúncios e campanhas são desligados." or "Depois do teste, a loja segue no {plano}." |
+| An invoice issued | "Sua fatura do Encomendo está disponível" |
+| Past due | "Sua fatura do Encomendo venceu" |
+| D + 6 | "Sua loja será suspensa em 2 dias" |
+| Suspension | "Sua loja foi suspensa por falta de pagamento" |
+| Payment confirmed | "Pagamento recebido: sua loja está ativa" |
+| A duplicate payment, or one for a cancelled invoice, refunded | "Recebemos um pagamento a mais; devolvemos R$ {valor}" |
+| A cancel marked | "Assinatura cancelada: sua loja funciona até {data}" |
+| A cancel in effect | "Sua assinatura do Encomendo terminou" |
+
+### Sentences of the new problem codes
+
+- `tenant_unpaid`: "Esta loja está suspensa por falta de pagamento do Encomendo."
+- `plan_feature_unavailable`: "Disponível nos planos Profissional e Avançado."
+- `billing_details_required`: "Preencha os dados de cobrança antes."
+- `billing_invoice_open`: "Há uma fatura da mudança de plano em aberto. Pague-a antes."
+- `billing_cancel_pending`: "A assinatura está com o cancelamento marcado. Toque em Manter a assinatura para mudar de plano."
+- `billing_not_cancellable`: "A assinatura já está cancelada ou suspensa."
+- `plan_unchanged`: "Este já é o seu plano."
+- `invoice_not_open`: "Esta fatura não está mais em aberto. Recarregue para ver as faturas."
+
+### Atividade
+
+- "{nome} escolheu o plano {plano}"
+- "{nome} marcou a mudança para {plano} em {data}"
+- "{nome} cancelou a assinatura"
+- "{nome} manteve a assinatura"
+- "{nome} alterou os dados de cobrança": the document shows masked only.
+- "O sistema emitiu a fatura de {período}"
+- "O sistema suspendeu a loja por falta de pagamento"
+- "O sistema reativou a loja"
 
 ## Visual identity
 
