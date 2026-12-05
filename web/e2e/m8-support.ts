@@ -58,7 +58,8 @@ export async function joinTeam(browser: Browser, request: APIRequestContext, own
   const page = await context.newPage()
   await page.goto(new URL(url.pathname + url.hash, process.env.E2E_BASE_URL).toString())
   await page.getByLabel('Nome').fill(person.name)
-  await page.getByLabel('Senha').fill(password)
+  await page.getByLabel('Senha', { exact: true }).fill(password)
+  await page.getByLabel('Confirmar senha').fill(password)
   await page.getByRole('button', { name: 'Aceitar convite' }).click()
   await expect(page).toHaveURL(/\/hoje$/)
   return { context, page, email: person.email }

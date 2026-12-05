@@ -26,11 +26,12 @@ export interface Credentials {
   password: string
 }
 
-/** Account is what the sign-up form collects. */
+/** Account is what the sign-up form collects; confirmation is the password typed again. */
 export interface Account {
   name: string
   email: string
   password: string
+  confirmation: string
 }
 
 /** NewStore is what the create-store form collects. */
@@ -39,16 +40,28 @@ export interface NewStore {
   slug: string
 }
 
-/** NewPassword is what the second step of "Esqueci a senha" collects. */
+/** NewPassword is what the second step of "Esqueci a senha" collects; confirmation is the new password typed again. */
 export interface NewPassword {
   code: string
   password: string
+  confirmation: string
 }
 
-/** Joining is what accepting an invitation collects; the name only for a new account. */
+/** Joining is what accepting an invitation collects; the name and the confirmation only for a new account. */
 export interface Joining {
   name: string
   password: string
+  confirmation: string
+}
+
+/**
+ * confirmationCheck asks for a new password typed a second time and refuses
+ * one that differs, so a typo never becomes a password nobody knows. The API
+ * takes the password once: the confirmation never leaves the form.
+ */
+function confirmationCheck(password: string, confirmation: string, empty: string): FieldCheck {
+  const message = confirmation === '' ? empty : 'As senhas não são iguais.'
+  return ['confirmation', confirmation, message, (value) => value !== '' && value === password]
 }
 
 /**
@@ -159,6 +172,7 @@ export const useAuthStore = defineStore('auth', () => {
       ['name', name, 'Informe seu nome.'],
       ['email', email, 'Informe seu e-mail.'],
       ['password', password, 'Informe uma senha.'],
+      confirmationCheck(password, account.confirmation, 'Repita a senha.'),
     ]
     return form.attempt(checks, signUpMessages, () => session.begin((client) => requestAccount(client, { name, email, password })))
   }
@@ -243,6 +257,7 @@ export const useAuthStore = defineStore('auth', () => {
     const checks: FieldCheck[] = [
       ['code', code, 'Informe os 6 dígitos do código.', sixDigits],
       ['password', password, 'Informe a nova senha.'],
+      confirmationCheck(password, input.confirmation, 'Repita a nova senha.'),
     ]
     const changed = await form.attempt(checks, resetMessages, () => confirmPasswordReset(authClient, { email, code, password }))
     if (changed) {
@@ -287,6 +302,7 @@ export const useAuthStore = defineStore('auth', () => {
       : [
           ['name', name, 'Informe seu nome.'],
           ['password', password, 'Informe uma senha.'],
+          confirmationCheck(password, input.confirmation, 'Repita a senha.'),
         ]
     const body = exists ? { token, password } : { token, name, password }
     return form.attempt(checks, joinMessages, async () => {

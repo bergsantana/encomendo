@@ -57,7 +57,7 @@ test.describe('without an API', () => {
     await expect(page).toHaveURL(/\/entrar\?redirect=/)
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
     await expect(page.getByLabel('E-mail')).toBeVisible()
-    await expect(page.getByLabel('Senha')).toBeVisible()
+    await expect(page.getByLabel('Senha', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()
   })
 
@@ -91,7 +91,7 @@ test.describe('without an API', () => {
 
     await page.goto('/')
     await page.getByLabel('E-mail').fill('ana@altarpm.com.br')
-    await page.getByLabel('Senha').fill('segredo-forte')
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-forte')
     await page.getByRole('button', { name: 'Entrar' }).click()
 
     await expect(page).toHaveURL(/\/hoje$/)
@@ -133,11 +133,11 @@ test.describe('against the real stack', () => {
 
     await logOut(page)
     await page.getByLabel('E-mail').fill(owner.email)
-    await page.getByLabel('Senha').fill('outra-senha-errada')
+    await page.getByLabel('Senha', { exact: true }).fill('outra-senha-errada')
     await page.getByRole('button', { name: 'Entrar' }).click()
     await expect(page.getByText('E-mail ou senha incorretos.')).toBeVisible()
 
-    await page.getByLabel('Senha').fill(password)
+    await page.getByLabel('Senha', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Entrar' }).click()
     await expect(page).toHaveURL(/\/hoje$/)
     await expect(menu).toContainText('Alta RPM')
@@ -187,7 +187,8 @@ test.describe('against the real stack', () => {
     expect(code, 'a 6-digit code on its own line in the email').toBeDefined()
 
     await page.getByLabel('Código').fill('000000')
-    await page.getByLabel('Nova senha').fill('nova-senha-forte')
+    await page.getByLabel('Nova senha', { exact: true }).fill('nova-senha-forte')
+    await page.getByLabel('Confirmar nova senha').fill('nova-senha-forte')
     await page.getByRole('button', { name: 'Alterar senha' }).click()
     await expect(page.getByText('Código errado ou vencido. Confira o e-mail ou peça um novo código.')).toBeVisible()
 
@@ -196,7 +197,7 @@ test.describe('against the real stack', () => {
     await expect(page.getByText('Senha alterada. Entre com a nova senha.')).toBeVisible()
 
     await page.getByLabel('E-mail').fill(owner.email)
-    await page.getByLabel('Senha').fill('nova-senha-forte')
+    await page.getByLabel('Senha', { exact: true }).fill('nova-senha-forte')
     await page.getByRole('button', { name: 'Entrar' }).click()
     await expect(page).toHaveURL(/\/hoje$/)
   })
@@ -238,7 +239,8 @@ test.describe('against the real stack', () => {
       await expect(guest.getByRole('heading', { name: 'Entrar na equipe da loja Equipe Teste' })).toBeVisible()
       await expect(guest.getByText(`Convite para ${invitee.email}. Crie sua conta para aceitar.`)).toBeVisible()
       await guest.getByLabel('Nome').fill('Davi Rocha')
-      await guest.getByLabel('Senha').fill(password)
+      await guest.getByLabel('Senha', { exact: true }).fill(password)
+      await guest.getByLabel('Confirmar senha').fill(password)
       await guest.getByRole('button', { name: 'Aceitar convite' }).click()
       await expect(guest).toHaveURL(/\/hoje$/)
       const guestMenu = guest.getByRole('navigation', { name: 'Menu principal' })
@@ -285,11 +287,11 @@ test.describe('against the real stack', () => {
       const guest = await returning.newPage()
       await guest.goto(secondLink)
       await expect(guest.getByText(`Você já tem uma conta com ${invitee.email}. Entre com a sua senha para aceitar.`)).toBeVisible()
-      await guest.getByLabel('Senha').fill('senha-errada-123')
+      await guest.getByLabel('Senha', { exact: true }).fill('senha-errada-123')
       await guest.getByRole('button', { name: 'Aceitar convite' }).click()
       await expect(guest.getByText('Senha incorreta.')).toBeVisible()
 
-      await guest.getByLabel('Senha').fill(password)
+      await guest.getByLabel('Senha', { exact: true }).fill(password)
       await guest.getByRole('button', { name: 'Aceitar convite' }).click()
       await expect(guest).toHaveURL(/\/hoje$/)
       await expect(guest.getByRole('navigation', { name: 'Menu principal' })).toContainText('Equipe Teste')

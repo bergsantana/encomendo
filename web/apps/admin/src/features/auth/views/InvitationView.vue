@@ -24,10 +24,12 @@ const router = useRouter()
 const token = computed(() => new URLSearchParams(route.hash.slice(1)).get('token') ?? '')
 const name = ref('')
 const password = ref('')
+const confirmation = ref('')
 const heading = useTemplateRef<HTMLElement>('heading')
 const focusFirstError = useFirstErrorFocus([
   ['name', useTemplateRef('nameField')],
   ['password', useTemplateRef('passwordField')],
+  ['confirmation', useTemplateRef('confirmationField')],
 ])
 
 // Pasting another link into this tab changes only the fragment, not the page.
@@ -41,7 +43,7 @@ async function retry(): Promise<void> {
 }
 
 async function accept(): Promise<void> {
-  if (await auth.acceptInvitation(token.value, { name: name.value, password: password.value })) {
+  if (await auth.acceptInvitation(token.value, { name: name.value, password: password.value, confirmation: confirmation.value })) {
     loadPage(router.resolve({ name: 'hoje' }).href)
     return
   }
@@ -100,6 +102,16 @@ async function accept(): Promise<void> {
           :hint="invitation.accountExists ? null : 'Pelo menos 8 caracteres.'"
           required
           :error="fieldErrors.password"
+        />
+        <BaseInput
+          v-if="!invitation.accountExists"
+          ref="confirmationField"
+          v-model="confirmation"
+          label="Confirmar senha"
+          type="password"
+          autocomplete="new-password"
+          required
+          :error="fieldErrors.confirmation"
         />
         <BaseButton
           variant="primary"

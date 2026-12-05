@@ -20,12 +20,14 @@ const router = useRouter()
 const email = ref('')
 const code = ref('')
 const password = ref('')
+const confirmation = ref('')
 const emailField = useTemplateRef('emailField')
 const codeField = useTemplateRef('codeField')
 const focusFirstError = useFirstErrorFocus([
   ['email', emailField],
   ['code', codeField],
   ['password', useTemplateRef('passwordField')],
+  ['confirmation', useTemplateRef('confirmationField')],
 ])
 
 onMounted(() => auth.restartReset())
@@ -47,7 +49,7 @@ async function send(): Promise<void> {
 }
 
 async function change(): Promise<void> {
-  if (await auth.confirmReset({ code: code.value, password: password.value })) {
+  if (await auth.confirmReset({ code: code.value, password: password.value, confirmation: confirmation.value })) {
     await router.replace({ name: 'login' })
     return
   }
@@ -120,6 +122,15 @@ async function change(): Promise<void> {
           hint="Pelo menos 8 caracteres."
           required
           :error="fieldErrors.password"
+        />
+        <BaseInput
+          ref="confirmationField"
+          v-model="confirmation"
+          label="Confirmar nova senha"
+          type="password"
+          autocomplete="new-password"
+          required
+          :error="fieldErrors.confirmation"
         />
         <BaseButton
           variant="primary"

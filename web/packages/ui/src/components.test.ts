@@ -225,6 +225,46 @@ describe('BaseInput', () => {
     wrapper.unmount()
   })
 
+  describe('a password', () => {
+    const password = (props: Record<string, unknown> = {}) =>
+      mount(BaseInput, { props: { label: 'Senha', modelValue: 'segredo123', type: 'password', autocomplete: 'current-password', ...props } })
+
+    it('starts hidden, with a button that shows it', () => {
+      const wrapper = password()
+      const input = wrapper.get('input')
+      const reveal = wrapper.get('button')
+
+      expect(input.attributes('type')).toBe('password')
+      expect(reveal.attributes()).toMatchObject({ type: 'button', 'aria-label': 'Mostrar senha', 'aria-pressed': 'false', 'aria-controls': input.attributes('id') })
+    })
+
+    it('shows the password as text and hides it again, keeping what was typed and the autofill hint', async () => {
+      const wrapper = password()
+
+      await wrapper.get('button').trigger('click')
+      expect(wrapper.get('input').attributes()).toMatchObject({ type: 'text', autocomplete: 'current-password' })
+      expect(wrapper.get('button').attributes()).toMatchObject({ 'aria-label': 'Ocultar senha', 'aria-pressed': 'true' })
+      expect((wrapper.get('input').element as HTMLInputElement).value).toBe('segredo123')
+
+      await wrapper.get('button').trigger('click')
+      expect(wrapper.get('input').attributes('type')).toBe('password')
+      expect(wrapper.get('button').attributes('aria-label')).toBe('Mostrar senha')
+    })
+
+    it('never submits the form it is in', async () => {
+      const form = mount(defineComponent({ render: () => h('form', [h(BaseInput, { label: 'Senha', modelValue: '', type: 'password' })]) }))
+
+      await form.get('button').trigger('click')
+
+      expect(form.emitted('submit')).toBeUndefined()
+      expect(form.get('button').attributes('type')).toBe('button')
+    })
+
+    it('gives other fields no button', () => {
+      expect(field().find('button').exists()).toBe(false)
+    })
+  })
+
   it('gives each field in a form its own id', () => {
     const form = defineComponent({
       render: () =>
