@@ -548,12 +548,18 @@ CREATE TRIGGER subscriptions_staff_guard BEFORE UPDATE ON subscriptions
 --   - a started trial pays Profissional mensal's rate (70 basis points, at
 --     its current version), whatever row the subscription points to;
 --   - every other state pays its plan row's rate, except that while the
---     subscription is active or past due and the current period's invoice
---     (any kind but a proration, a reissued one included) is not paid, the
---     rate never goes down: it is the higher of the store's rate and the
---     plan's, and falls to the plan's when that invoice is paid (ADR 0049
---     C25: no lower rate for unpaid days). A cancel changes no plan, so the
---     rate stays: an unpaid store takes no new payments (section 7);
+--     current period's invoice is not paid the rate never goes down: it is
+--     the higher of the store's rate and the plan's, and falls to the
+--     plan's when that invoice is paid (ADR 0049 C25: no lower rate for
+--     unpaid days). The period's invoice is one of any kind but a
+--     proration, a reissued one included, starting on the period's first
+--     day and ending on its last, in the subscription's cycle: the old
+--     invoice of a period whose cycle changed while unpaid no longer pays
+--     it. A change of plan in the same cycle cannot be told from an upgrade
+--     on a paid period (C3, which lowers the rate at once) by the rows, so
+--     ApplyPaid refusing such a stale invoice (fitsCurrent) is the guard
+--     there. Suspended and cancelled keep the floor too: an unpaid store
+--     takes no new payments, and nothing paid lowered its rate (section 7);
 --   - suspended and cancelled make the store 'unpaid', every other state
 --     'active';
 --   - a store the platform suspended (ADR 0022) is never touched: that
@@ -561,8 +567,8 @@ CREATE TRIGGER subscriptions_staff_guard BEFORE UPDATE ON subscriptions
 --
 -- It runs as encomendo_billing_fn, whose only rights are reading the
 -- catalogue's rates, a subscription's plan, state, trial and period, an
--- invoice's subscription, kind, state and period, and a store's id, status
--- and fee, and writing the fee and the status. A trigger function cannot
+-- invoice's subscription, kind, cycle, state and period, and a store's id,
+-- status and fee, and writing (and so locking) the fee and the status. A trigger function cannot
 -- be called directly, so its policies need no scope: the row it fires on
 -- already passed RLS (or was written by the owner), and it reads and writes
 -- only that row's store.
@@ -577,11 +583,18 @@ DECLARE
     store_fee smallint;
     store_status text;
 BEGIN
+    -- The store's row first: two transactions syncing one store (an
+    -- invoice paid while the plan changes) take turns, and the second
+    -- reads, statement by statement, what the first committed. Without it
+    -- each would decide on the other's change as not made.
+    PERFORM 1 FROM tenants t WHERE t.id = NEW.tenant_id FOR UPDATE;
     IF TG_TABLE_NAME = 'subscriptions' THEN
-        SELECT s.tenant_id, s.id, s.state, s.plan_key, s.plan_cycle, s.plan_version, s.trial_ends_on, s.period_start
+        SELECT s.tenant_id, s.id, s.state, s.plan_key, s.plan_cycle, s.plan_version, s.trial_ends_on, s.period_start,
+            s.period_end
         INTO sub FROM subscriptions s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.id;
     ELSE
-        SELECT s.tenant_id, s.id, s.state, s.plan_key, s.plan_cycle, s.plan_version, s.trial_ends_on, s.period_start
+        SELECT s.tenant_id, s.id, s.state, s.plan_key, s.plan_cycle, s.plan_version, s.trial_ends_on, s.period_start,
+            s.period_end
         INTO sub FROM subscriptions s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.subscription_id;
     END IF;
     IF NOT FOUND OR (sub.state = 'trialing' AND sub.trial_ends_on IS NULL) THEN
@@ -594,9 +607,10 @@ BEGIN
         SELECT p.fee_basis_points INTO fee FROM billing_plans p
         WHERE p.key = sub.plan_key AND p.cycle = sub.plan_cycle AND p.version = sub.plan_version;
     END IF;
-    IF sub.state IN ('active', 'past_due') AND NOT EXISTS (SELECT 1 FROM billing_invoices i
+    IF sub.state <> 'trialing' AND NOT EXISTS (SELECT 1 FROM billing_invoices i
         WHERE i.tenant_id = sub.tenant_id AND i.subscription_id = sub.id AND i.kind <> 'proration'
-          AND i.state = 'paid' AND i.period_start = sub.period_start) THEN
+          AND i.state = 'paid' AND i.period_start = sub.period_start AND i.period_end = sub.period_end
+          AND i.plan_cycle = sub.plan_cycle) THEN
         SELECT t.fee_basis_points INTO store_fee FROM tenants t WHERE t.id = sub.tenant_id;
         fee := GREATEST(fee, store_fee);
     END IF;
@@ -610,9 +624,9 @@ $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION billing_sync_tenant() FROM PUBLIC;
 CREATE TRIGGER billing_sync_tenant
-    AFTER INSERT OR UPDATE OF plan_key, plan_cycle, plan_version, state, trial_ends_on, period_start
+    AFTER INSERT OR UPDATE OF plan_key, plan_cycle, plan_version, state, trial_ends_on, period_start, period_end
     ON subscriptions FOR EACH ROW EXECUTE FUNCTION billing_sync_tenant();
-CREATE TRIGGER billing_sync_tenant AFTER INSERT OR UPDATE OF state, period_start ON billing_invoices
+CREATE TRIGGER billing_sync_tenant AFTER INSERT OR UPDATE OF state, period_start, period_end ON billing_invoices
     FOR EACH ROW WHEN (NEW.kind <> 'proration') EXECUTE FUNCTION billing_sync_tenant();
 
 -- What encomendo_billing_fn reads and writes, and nothing else. Grants
@@ -620,9 +634,10 @@ CREATE TRIGGER billing_sync_tenant AFTER INSERT OR UPDATE OF state, period_start
 -- inherit it, can no longer act on it (0021).
 GRANT USAGE ON SCHEMA public TO encomendo_billing_fn;
 GRANT SELECT (key, cycle, version, fee_basis_points) ON billing_plans TO encomendo_billing_fn;
-GRANT SELECT (tenant_id, id, state, plan_key, plan_cycle, plan_version, trial_ends_on, period_start)
+GRANT SELECT (tenant_id, id, state, plan_key, plan_cycle, plan_version, trial_ends_on, period_start, period_end)
     ON subscriptions TO encomendo_billing_fn;
-GRANT SELECT (tenant_id, subscription_id, kind, state, period_start) ON billing_invoices TO encomendo_billing_fn;
+GRANT SELECT (tenant_id, subscription_id, kind, plan_cycle, state, period_start, period_end) ON billing_invoices
+    TO encomendo_billing_fn;
 GRANT SELECT (id, status, fee_basis_points) ON tenants TO encomendo_billing_fn;
 GRANT UPDATE (fee_basis_points, status) ON tenants TO encomendo_billing_fn;
 CREATE POLICY billing_fn_read ON subscriptions FOR SELECT TO encomendo_billing_fn USING (true);

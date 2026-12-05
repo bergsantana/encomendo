@@ -729,11 +729,13 @@ func TestBillingFnRole(t *testing.T) {
 			WHERE grantee = 'encomendo_billing_fn'`, nil},
 		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
 			WHERE grantee = 'encomendo_billing_fn'`, []string{
-			"billing_invoices.kind SELECT", "billing_invoices.period_start SELECT", "billing_invoices.state SELECT",
-			"billing_invoices.subscription_id SELECT", "billing_invoices.tenant_id SELECT",
+			"billing_invoices.kind SELECT", "billing_invoices.period_end SELECT", "billing_invoices.period_start SELECT",
+			"billing_invoices.plan_cycle SELECT", "billing_invoices.state SELECT", "billing_invoices.subscription_id SELECT",
+			"billing_invoices.tenant_id SELECT",
 			"billing_plans.cycle SELECT", "billing_plans.fee_basis_points SELECT", "billing_plans.key SELECT",
 			"billing_plans.version SELECT",
-			"subscriptions.id SELECT", "subscriptions.period_start SELECT", "subscriptions.plan_cycle SELECT",
+			"subscriptions.id SELECT", "subscriptions.period_end SELECT", "subscriptions.period_start SELECT",
+			"subscriptions.plan_cycle SELECT",
 			"subscriptions.plan_key SELECT", "subscriptions.plan_version SELECT", "subscriptions.state SELECT",
 			"subscriptions.tenant_id SELECT", "subscriptions.trial_ends_on SELECT",
 			"tenants.fee_basis_points SELECT", "tenants.fee_basis_points UPDATE",
