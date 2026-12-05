@@ -193,8 +193,9 @@ describe('the payment block of Acompanhar pedido', () => {
     expect(text).not.toContain('Combine o pagamento do sinal com a loja.')
   })
 
-  it('keeps the PIX key block as it was when online payment is off, and asks nothing', async () => {
-    const calls = serveOrder({ tracking: anotherTracking(), payment: storePayment() })
+  it('shows the amounts and "Falar com a loja", never a PIX key, when online payment is off', async () => {
+    serveOrder({ tracking: anotherTracking() })
+    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'store_not_found')))
     const withKey = storeTracking(
       { awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(8000), depositDue: money(4000) },
       { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
@@ -203,13 +204,14 @@ describe('the payment block of Acompanhar pedido', () => {
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
-    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
-    expect(say(wrapper)).not.toContain('Pagar com Pix')
-    expect(calls.payments).toBe(0)
+    // The PIX key still travels in the answer until the backend drops it (ADR 0048): the page never draws it.
+    expect(say(wrapper)).not.toMatch(/Chave PIX|chave-aleatoria-123|Alta RPM Ltda|Combine o pagamento|Pagar com Pix/)
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
   })
 
-  it('shows the PIX key the API kept for a sinal below Asaas\'s minimum on an approved store, and asks nothing of the payment route', async () => {
-    const calls = serveOrder({ payment: storePayment({ enabled: false, belowMinimum: true, installments: [] }) })
+  it('shows the amounts and no buttons for a sinal below Asaas\'s minimum on an approved store', async () => {
+    serveOrder({ payment: storePayment({ enabled: false, belowMinimum: true, installments: [] }) })
     const belowMinimum = storeTracking(
       { awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(800), depositDue: money(300) },
       { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
@@ -218,30 +220,24 @@ describe('the payment block of Acompanhar pedido', () => {
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
-    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
-    expect(say(wrapper)).toContain('R$ 3,00')
+    expect(say(wrapper)).not.toMatch(/Chave PIX|chave-aleatoria-123|Combine o pagamento/)
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 8,00/)
     expect(say(wrapper)).not.toContain('Pagar com Pix')
-    expect(calls.payments).toBe(0)
+    expect(say(wrapper)).not.toContain('Pagar com cartão')
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
   })
 
-  it('keeps the manual flow when the server answers 404 for the payment block', async () => {
+  it('shows the amounts and "Falar com a loja" when the server answers 404 for the payment block', async () => {
     serveOrder()
     server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'not_found')))
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
+    expect(say(wrapper)).not.toContain('Combine o pagamento do sinal com a loja.')
     expect(say(wrapper)).not.toContain('Pagar com Pix')
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-  })
-
-  it('shows the PIX-key block, not the buttons, for an amount below the minimum', async () => {
-    serveOrder({ payment: storePayment({ enabled: false, belowMinimum: true, installments: [] }) })
-    const { wrapper } = await openStore('/p/tok_abc123')
-    await settle()
-
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
-    expect(say(wrapper)).not.toContain('Pagar com cartão')
   })
 
   it('says the store asked for a payment, with the day it is good until', async () => {
@@ -268,7 +264,7 @@ describe('the payment block of Acompanhar pedido', () => {
     expect(calls.pix).toEqual([{ name: 'Ana Souza', cpf: cpfDigits, useOrderDocument: false, chargeId }])
   })
 
-  it('offers "Pagar o pedido agora" when nothing is awaited, and "Pagar depois" closes the block', async () => {
+  it('offers "Pagar o pedido agora" for an order placed before ADR 0048 when nothing is awaited, and never "Pagar depois, direto com a loja"', async () => {
     serveOrder({
       tracking: anotherTracking({ awaitingDeposit: false, deliveryDate: '2026-12-12', depositDue: money(0), paid: money(0), balanceDue: money(8000) }),
       payment: storePayment({ due: { kind: 'balance', amount: money(8000) } }),
@@ -278,27 +274,13 @@ describe('the payment block of Acompanhar pedido', () => {
 
     expect(say(wrapper)).toContain('Pedido confirmado!')
     expect(say(wrapper)).toContain('R$ 80,00')
+    expect(say(wrapper)).not.toContain('Pagar depois')
     expect(() => button(wrapper, 'Pagar com Pix')).toThrow()
 
     await button(wrapper, 'Pagar o pedido agora').trigger('click')
     expect(button(wrapper, 'Pagar com Pix').exists()).toBe(true)
 
     wrapper.unmount()
-  })
-
-  it('closes the block with "Pagar depois, direto com a loja", and the totals stay', async () => {
-    serveOrder({
-      tracking: anotherTracking({ awaitingDeposit: false, deliveryDate: '2026-12-12', depositDue: money(0), paid: money(0), balanceDue: money(8000) }),
-      payment: storePayment({ due: { kind: 'balance', amount: money(8000) } }),
-    })
-    const { wrapper } = await openStore('/p/tok_abc123')
-    await settle()
-
-    await button(wrapper, 'Pagar depois, direto com a loja').trigger('click')
-
-    expect(say(wrapper)).not.toContain('Pedido confirmado!')
-    expect(say(wrapper)).not.toContain('Pagar o pedido agora')
-    expect(say(wrapper)).toContain('FaltaR$ 80,00')
   })
 
   it('shows no payment block for a cancelled order', async () => {
@@ -351,7 +333,7 @@ describe('the payer step', () => {
   })
 
   it('fills "Nome de quem paga" with the name typed on Finalizar', async () => {
-    placedOrderKept(placedOrder({ pix: undefined }), { name: 'Ana Souza' })
+    placedOrderKept(placedOrder(), { name: 'Ana Souza' })
     serveOrder()
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
@@ -444,7 +426,7 @@ describe('paying with Pix', () => {
 
   it('shows "Pedido feito" paid: the confirmation says "Sinal recebido!" in place of the sinal block', async () => {
     let paid = false
-    placedOrderKept(placedOrder({ pix: undefined }), { name: 'Ana Souza' })
+    placedOrderKept(placedOrder(), { name: 'Ana Souza' })
     serveOrder({
       check: () => {
         paid = true
@@ -455,15 +437,37 @@ describe('paying with Pix', () => {
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
-    expect(say(wrapper)).toContain('Pague o sinal para confirmar')
+    expect(say(wrapper)).toContain('Pedido P-0231: falta pagar')
     await button(wrapper, 'Pagar com Pix').trigger('click')
     await field(wrapper, 'CPF de quem paga').setValue(cpfDigits)
     await button(wrapper, 'Pagar com Pix').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Sinal recebido!'))
 
-    expect(say(wrapper)).not.toContain('Combine o pagamento do sinal com a loja.')
+    expect(say(wrapper)).toContain('Pedido confirmado.')
     expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026.')
-    expect(say(wrapper)).not.toContain('se o sinal for pago hoje')
+    expect(say(wrapper)).not.toContain('se for pago hoje')
+  })
+
+  it('says "Pagamento recebido!", never "Sinal recebido!", when the checkout asked the whole order (ADR 0048 choice D)', async () => {
+    let paid = false
+    placedOrderKept(placedOrder({ checkout: { kind: 'deposit', amount: money(8000), expiresAt: '2030-01-02T12:00:00Z', wholeOrder: true } }), { name: 'Ana Souza' })
+    serveOrder({
+      check: () => {
+        paid = true
+        return HttpResponse.json({ recorded: true, seen: true, throttled: false })
+      },
+      payment: () => (paid ? storePayment({ enabled: false, due: null, installments: [] }) : storePayment({ due: { kind: 'deposit', amount: money(8000) } })),
+    })
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(say(wrapper)).toContain('Total do pedido: R$ 80,00')
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await field(wrapper, 'CPF de quem paga').setValue(cpfDigits)
+    await button(wrapper, 'Pagar com Pix').trigger('click')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagamento recebido!'))
+
+    expect(say(wrapper)).not.toContain('Sinal recebido!')
   })
 
   it('stops asking and offers another code when the code expires, then asks for a new one with the same payer', async () => {
@@ -584,6 +588,44 @@ describe('paying with card', () => {
     expect(say(wrapper)).toContain('3x de R$ 100,52 (total R$ 301,56)')
   })
 
+  it('never says "sem juros" when the offer says the client pays interest, even on a line with no surcharge (ADR 0048)', async () => {
+    serveOrder({
+      payment: storePayment({
+        clientPaysInterest: true,
+        installments: [
+          { count: 1, installment: money(10000), first: money(10000), total: money(10000), cardSurcharge: money(0) },
+          { count: 3, installment: money(3334), first: money(3332), total: money(10000), cardSurcharge: money(0) },
+        ],
+      }),
+    })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    await button(wrapper, 'Pagar com cartão').trigger('click')
+
+    expect(say(wrapper)).toContain('3x de R$ 33,34 (total R$ 100,00)')
+    expect(say(wrapper)).not.toContain('sem juros')
+  })
+
+  it('never says "sem juros" on a line that carries a surcharge, whatever the flag says', async () => {
+    serveOrder({
+      payment: storePayment({
+        clientPaysInterest: false,
+        installments: [
+          { count: 1, installment: money(10000), first: money(10000), total: money(10000), cardSurcharge: money(0) },
+          { count: 3, installment: money(10052), first: money(10052), total: money(30156), cardSurcharge: money(156) },
+        ],
+      }),
+    })
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    await button(wrapper, 'Pagar com cartão').trigger('click')
+
+    expect(say(wrapper)).toContain('3x de R$ 100,52 (total R$ 301,56)')
+    expect(say(wrapper)).not.toContain('sem juros')
+  })
+
   it('opens Asaas in a new tab, and keeps this page asking, when Asaas will not return the client', async () => {
     const calls = serveOrder({ card: HttpResponse.json(storeCard({ returnDropped: true })) })
     const { wrapper } = await openStore('/p/tok_abc123')
@@ -677,7 +719,7 @@ describe('what goes wrong while paying', () => {
     expect(say(wrapper)).not.toContain('Asaas: 5299')
   })
 
-  it.each(['online_payment_off', 'below_minimum'])('falls back to the manual flow on %s, with no sentence of its own', async (code) => {
+  it.each(['online_payment_off', 'below_minimum'])('stops offering payment on %s, with no sentence of its own', async (code) => {
     let off = false
     serveOrder({
       pix: () => {
@@ -691,7 +733,10 @@ describe('what goes wrong while paying', () => {
 
     await payWithPix(wrapper)
 
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
+    // The block is not offered any more: the amounts and "Falar com a loja" stay, with no PIX key and no sentence of its own.
+    expect(say(wrapper)).not.toMatch(/Combine o pagamento|Chave PIX/)
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -778,7 +823,7 @@ describe('the CPF', () => {
 
 describe('Pedido feito', () => {
   it('offers the order\'s own document right after Finalizar, and sends no CPF when it is used', async () => {
-    placedOrderKept(placedOrder({ pix: undefined }), { orderDocument: true })
+    placedOrderKept(placedOrder(), { orderDocument: true })
     const calls = serveOrder()
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
@@ -792,61 +837,53 @@ describe('Pedido feito', () => {
     expect(calls.pix).toEqual([{ name: 'Ana Souza', useOrderDocument: true }])
   })
 
-  it('keeps the PIX key block when the store has a key, and asks nothing of the payment route', async () => {
+  it('offers Pix and card for what the checkout asks when the account is approved, with the deadline and no PIX key', async () => {
     placedOrderKept(placedOrder())
-    const calls = serveOrder()
-    const { wrapper } = await openStore('/pedido-feito')
-    await settle()
-
-    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
-    expect(say(wrapper)).not.toContain('Pagar com Pix')
-    expect(calls.payments).toBe(0)
-  })
-
-  it('offers Pix and card for the sinal when the account is approved', async () => {
-    placedOrderKept(placedOrder({ pix: undefined }))
     serveOrder()
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
-    expect(say(wrapper)).toContain('Pague o sinal para confirmar')
-    expect(say(wrapper)).toContain('R$ 40,00')
-    expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026, se o sinal for pago hoje.')
+    expect(say(wrapper)).toContain('Pedido P-0231: falta pagar')
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026, se for pago hoje.')
+    expect(button(wrapper, 'Pagar com Pix').exists()).toBe(true)
     expect(button(wrapper, 'Pagar com cartão').exists()).toBe(true)
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Pagar depois|Combine o pagamento|comprovante/)
   })
 
-  it('says "Pedido confirmado!" with the optional payment when no sinal is due', async () => {
-    placedOrderKept(placedOrder({ pix: undefined, deposit: money(0), noDepositDue: true }))
+  it('asks the whole order, "Total do pedido", when no sinal is due', async () => {
+    placedOrderKept(placedOrder({ deposit: money(0), noDepositDue: true, checkout: { kind: 'balance', amount: money(8000), expiresAt: '2030-01-02T12:00:00Z' } }))
     serveOrder({ payment: storePayment({ due: { kind: 'balance', amount: money(8000) } }) })
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
-    expect(say(wrapper)).toContain('Pedido confirmado!')
-    expect(say(wrapper)).toContain('Pagar o pedido agora')
-    expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026.')
-    expect(say(wrapper)).not.toContain('se o sinal for pago hoje')
-    expect(say(wrapper)).not.toContain('Pague o sinal')
+    expect(say(wrapper)).toContain('Total do pedido: R$ 80,00')
+    expect(say(wrapper)).not.toContain('Sinal:')
+    expect(button(wrapper, 'Pagar com Pix').exists()).toBe(true)
   })
 
-  it('says "Pedido confirmado!" for a store without online payment when no sinal is due', async () => {
-    placedOrderKept(placedOrder({ pix: undefined, deposit: money(0), noDepositDue: true }))
+  it('says the payment cannot be opened, with "Tentar de novo", when the store no longer takes online payment', async () => {
+    placedOrderKept(placedOrder())
     serveOrder()
     server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'not_found')))
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
-    expect(say(wrapper)).toContain('Pedido confirmado!')
-    expect(say(wrapper)).not.toContain('Pague o sinal')
-    expect(say(wrapper)).not.toContain('Combine o pagamento do sinal')
+    expect(say(wrapper)).toContain('Não foi possível abrir o pagamento agora. Tente de novo em instantes.')
+    expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento/)
   })
 
-  it('keeps the manual flow for a retried order, which has no link and so no token', async () => {
-    placedOrderKept(placedOrder({ pix: undefined, trackingUrl: undefined, replayed: true }))
+  it('shows what is asked, and asks nothing of the payment route, for a retried order, which has no link and so no token', async () => {
+    placedOrderKept(placedOrder({ trackingUrl: undefined, replayed: true }))
     const calls = serveOrder()
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
+    expect(say(wrapper)).toContain('Pague até')
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(say(wrapper)).not.toMatch(/Combine o pagamento|Chave PIX/)
+    expect(() => button(wrapper, 'Pagar com Pix')).toThrow()
     expect(calls.payments).toBe(0)
   })
 })

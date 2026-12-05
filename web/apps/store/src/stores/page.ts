@@ -29,6 +29,8 @@ export const usePageStore = defineStore('page', () => {
   const fitsAnswered = ref(false)
   /** fitsValue is the chosen "Serve em" value's id, or null for "Ver tudo". */
   const fitsValue = ref<string | null>(null)
+  /** orderRefused is true once the server refused an order because the store stopped taking orders since the page was read (`store_not_taking_orders`, ADR 0048). */
+  const orderRefused = ref(false)
 
   let storage: TabStorage | null = null
   let slugLoaded = ''
@@ -36,6 +38,11 @@ export const usePageStore = defineStore('page', () => {
 
   const words = computed<StoreWords>(() => page.value?.words ?? noWords)
   const filter = computed<StoreFilter | undefined>(() => page.value?.filter)
+  /**
+   * takesOrders says Finalizar may send an order: the page's `takesOrders` (read live by the server, ADR 0048) and no refusal since. A page that
+   * does not say is taken to take orders; the server decides anyway.
+   */
+  const takesOrders = computed(() => page.value?.takesOrders !== false && !orderRefused.value)
   const sections = computed(() => page.value?.sections ?? { kits: false, build: false, tracking: false })
   /** needsFits is true while the page waits for the client's answer to "Serve em". */
   const needsFits = computed(() => filter.value !== undefined && !fitsAnswered.value)
@@ -58,6 +65,7 @@ export const usePageStore = defineStore('page', () => {
     slugLoaded = slug
     status.value = 'loading'
     error.value = null
+    orderRefused.value = false
     try {
       page.value = await getStorePage(api, callOptions())
     } catch (failure) {
@@ -102,10 +110,15 @@ export const usePageStore = defineStore('page', () => {
     await loadCatalog()
   }
 
+  /** refuseOrders records that the server said the store does not take orders now: the notice shows and "Fazer pedido e pagar" turns off. */
+  function refuseOrders(): void {
+    orderRefused.value = true
+  }
+
   /** retry reads the page again after a failure, for the store it was loading. */
   async function retry(): Promise<void> {
     await load(slugLoaded)
   }
 
-  return { status, page, catalog, catalogLoading, error, fitsAnswered, fitsValue, words, filter, sections, needsFits, fitsLabel, nothingForFits, load, loadCatalog, chooseFits, retry }
+  return { status, page, catalog, catalogLoading, error, fitsAnswered, fitsValue, words, filter, sections, takesOrders, orderRefused, needsFits, fitsLabel, nothingForFits, refuseOrders, load, loadCatalog, chooseFits, retry }
 })

@@ -88,7 +88,7 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await expectThumbSized(48, entrega, page.getByRole('radio', { name: /Correios SEDEX/ }))
     await expectNoSideScroll(page)
     // Nothing is sent without a choice, and the page never asks for the CPF of whoever receives: the label takes the order's document.
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
     await expect(page.getByText('Escolha uma opção de frete.')).toBeVisible()
     expect(frete.orders).toHaveLength(0)
     await expect(page.getByText('CPF de quem')).toHaveCount(0)
@@ -96,7 +96,7 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await page.getByRole('radio', { name: /Correios SEDEX/ }).check()
     await expect(page.getByText('Frete (Correios SEDEX): R$ 35,90')).toBeVisible()
     await expect(page.getByText('O frete não entra no sinal.')).toBeVisible()
-    await expect(page.getByText('R$ 40,00 (50%)')).toBeVisible()
+    await expect(page.getByText('Pagar agora')).toBeVisible()
     await expect(page.getByText(/Total\s*R\$\s115,90/)).toBeVisible()
     await expectNoSideScroll(page)
 
@@ -107,8 +107,8 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
     await page.getByRole('radio', { name: /Correios SEDEX/ }).check()
     await expect(page.getByText('Frete (Correios SEDEX): R$ 35,90')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
-    await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+    await expect(page.getByRole('heading', { name: 'Pedido P-0231: falta pagar' })).toBeVisible()
     await expect(page.getByText('Frete R$ 35,90 (Correios SEDEX), chega em até 2 dias úteis depois de enviado')).toBeVisible()
     await expect(page.getByText('R$ 40,00').first()).toBeVisible()
     await expectNoSideScroll(page)
@@ -137,7 +137,7 @@ test.describe('Calcular frete and Envio, with the API mocked', () => {
 
     await expect(page.getByText('Frete a combinar com a loja').first()).toBeVisible()
     await expect(page.getByText('A loja combina o frete com você pelo WhatsApp.')).toBeVisible()
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
     await expect(page.getByText('Frete a combinar com a loja')).toBeVisible()
     expect(frete.orders[0]).not.toHaveProperty('shippingOptionId')

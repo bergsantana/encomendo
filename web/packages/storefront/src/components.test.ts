@@ -1,4 +1,4 @@
-import type { ClientOrder, Pix, StoreFilter, StoreInfo, StoreItem, StoreKit, StoreQuote, StoreWords } from '@encomendo/api'
+import type { ClientOrder, StoreFilter, StoreInfo, StoreItem, StoreKit, StoreQuote, StoreWords } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -750,84 +750,41 @@ describe('TrackingItems', () => {
 })
 
 describe('PaymentBlock', () => {
-  const pix: Pix = { kind: 'random', key: 'a1b2-c3d4', receiver: 'Alta RPM Ltda' }
-
-  it('shows the PIX key, the receiver and the receipt link, and emits the copy', async () => {
-    const wrapper = mount(PaymentBlock, { props: { deposit: brl(90000), pix, whatsappUrl: 'https://wa.me/5592991234567?text=x' } })
-    const text = read(wrapper)
-
-    expect(text).toContain('Pague o sinal para confirmar')
-    expect(text).toContain('R$ 900,00')
-    expect(text).toContain('Chave PIX (Chave aleatória): a1b2-c3d4')
-    expect(text).toContain('Nome: Alta RPM Ltda')
-    expect(wrapper.get('a').text()).toBe('Enviar o comprovante pelo WhatsApp')
-    expect(wrapper.get('a').attributes('href')).toBe('https://wa.me/5592991234567?text=x')
-
-    await wrapper.findAll('button').find((button) => button.text() === 'Copiar chave')?.trigger('click')
-    expect(wrapper.emitted('copyKey')).toEqual([['a1b2-c3d4']])
-    expect(wrapper.text()).not.toContain('Chave copiada.')
-  })
-
-  it('says to pay on the store\'s link, with no key and no "combine", when the client pays via the link (Minhas encomendas)', () => {
-    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(0), balanceDue: brl(90000) }, deposit: brl(45000), payViaLink: true } })
-    const text = read(wrapper)
-
-    expect(text).toContain('Pague pelo link do pedido que a loja enviou.')
-    expect(text).toContain('R$ 450,00')
-    expect(text).not.toContain('Chave PIX')
-    expect(text).not.toContain('Combine o pagamento do sinal com a loja.')
-  })
-
-  it('says it too when only the balance is due', () => {
-    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) }, deposit: null, payViaLink: true } })
-
-    expect(read(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
-  })
-
-  it('confirms the copy', () => {
-    const wrapper = mount(PaymentBlock, { props: { deposit: brl(90000), pix, copied: true } })
-
-    expect(wrapper.get('[role=status]').text()).toBe('Chave copiada.')
-  })
-
-  it.each([
-    ['cpf', 'CPF'],
-    ['cnpj', 'CNPJ'],
-    ['email', 'E-mail'],
-    ['phone', 'Telefone'],
-  ] as const)('names a %s key "%s"', (kind, name) => {
-    const wrapper = mount(PaymentBlock, { props: { deposit: brl(100), pix: { kind, key: 'k' } } })
-
-    expect(wrapper.text()).toContain(`Chave PIX (${name})`)
-    expect(wrapper.text()).not.toContain('Nome:')
-  })
-
-  it('asks to agree the payment with the store when there is no key', () => {
-    const wrapper = mount(PaymentBlock, { props: { deposit: brl(90000), whatsappUrl: 'https://wa.me/5592991234567' } })
-
-    expect(wrapper.text()).toContain('Combine o pagamento do sinal com a loja.')
-    expect(wrapper.get('a').text()).toBe('Falar com a loja')
-    expect(wrapper.text()).not.toContain('Chave PIX')
-  })
-
-  it('shows the totals of the tracking page, and no sinal block once the sinal is paid', () => {
-    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(180000), paid: brl(90000), balanceDue: brl(90000) }, deposit: brl(0), pix } })
+  it('shows the totals and no payment of its own: no PIX key, no receipt link, no "Combine o pagamento" (ADR 0048)', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(180000), paid: brl(0), balanceDue: brl(180000) } } })
     const text = read(wrapper)
 
     expect(text).toContain('Pagamento')
     expect(text).toContain('Total R$ 1.800,00')
-    expect(text).toContain('Pago R$ 900,00')
-    expect(text).toContain('Falta R$ 900,00')
+    expect(text).toContain('Pago R$ 0,00')
+    expect(text).toContain('Falta R$ 1.800,00')
     expect(text).not.toContain('Pague o sinal')
+    expect(text).not.toContain('Chave PIX')
+    expect(text).not.toContain('Copiar chave')
+    expect(text).not.toContain('comprovante')
+    expect(text).not.toContain('Combine o pagamento')
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
   })
 
-  it('shows the sinal block under the totals while it is due, and refuses an unsafe link', () => {
-    const wrapper = mount(PaymentBlock, {
-      props: { totals: { total: brl(180000), paid: brl(0), balanceDue: brl(180000) }, deposit: brl(90000), pix, whatsappUrl: 'javascript:alert(1)' },
-    })
+  it('says to pay on the store\'s link when the client pays via the link (Minhas encomendas)', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(0), balanceDue: brl(90000) }, payViaLink: true } })
+    const text = read(wrapper)
 
-    expect(wrapper.get('h3').text()).toBe('Pague o sinal para confirmar')
-    expect(wrapper.find('a').exists()).toBe(false)
+    expect(text).toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(text).not.toContain('Chave PIX')
+  })
+
+  it('says it too when only the balance is due', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) }, payViaLink: true } })
+
+    expect(read(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
+  })
+
+  it('says nothing about the link when the page does not pay on it', () => {
+    const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) } } })
+
+    expect(read(wrapper)).not.toContain('Pague pelo link')
   })
 })
 

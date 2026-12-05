@@ -108,7 +108,7 @@ describe('Acompanhar pedido', () => {
     expect(wrapper.text()).not.toMatch(/Pode atrasar|Atrasada|Custo|Margem|Fornecedor/)
   })
 
-  it('before the sinal: no date, no word on the items, and the PIX block with the key', async () => {
+  it('before the sinal on a store that takes no online payment: no date, no word on the items, the amounts and "Falar com a loja", and never a PIX key', async () => {
     serveTracking(
       storeTracking(
         {
@@ -133,10 +133,9 @@ describe('Acompanhar pedido', () => {
     expect(text).toContain('Entrega no endereço combinado')
     expect(text).toContain('1× Espelho retrovisor')
     expect(text).not.toContain('A caminho')
-    expect(text).toContain('Pague o sinal para confirmar')
-    expect(text).toContain('R$ 120,00')
-    expect(text).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
-    expect(text).toContain('Nome: Alta RPM Ltda')
+    expect(text).toMatch(/Falta\s*R\$ 240,00/)
+    expect(text).not.toMatch(/Chave PIX|chave-aleatoria-123|Alta RPM Ltda|Copiar chave|comprovante|Combine o pagamento|Pague o sinal/)
+    expect(wrapper.findAll('a').some((a) => a.text() === 'Falar com a loja')).toBe(true)
   })
 
   it('sets no-referrer as the tracking page opens, before anything on it can load', async () => {

@@ -384,14 +384,14 @@ describe('Finalizar', () => {
     expect(say(wrapper)).toContain('Rua das Flores, 10')
     expect(say(wrapper)).toContain('Observação para a loja')
     expect(say(wrapper)).toContain('Sinal para confirmar')
-    expect(button(wrapper, 'Fazer pedido').exists()).toBe(true)
+    expect(button(wrapper, 'Fazer pedido e pagar').exists()).toBe(true)
   })
 
   it('refuses an empty form with the messages next to the fields and sends nothing', async () => {
     const { wrapper } = await openCheckout()
     const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
 
     expect(say(wrapper)).toContain('Informe seu nome.')
@@ -403,7 +403,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('123')
     await field(wrapper, 'E-mail').setValue('ana@')
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(say(wrapper)).toContain('Confira o número: use DDD e 8 ou 9 dígitos.')
     expect(say(wrapper)).toContain('Confira o e-mail.')
@@ -429,12 +429,12 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '529.982.247-26')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(say(wrapper)).toContain('Confira o CPF.')
 
     await typeDocument(wrapper, '11222333000182', 'cnpj')
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(say(wrapper)).toContain('Confira o CNPJ.')
     expect(seen).toHaveLength(0)
@@ -447,11 +447,11 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '12abc34501de35', 'cnpj')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
 
     expect(asOrder(seen[0]?.body).contact).toMatchObject({ document: { kind: 'cnpj', value: '12ABC34501DE35' } })
-    await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+    await waitFor(() => expect(say(wrapper)).toContain('falta pagar'))
     expect(say(wrapper)).not.toMatch(/12\.?ABC|34501DE/)
     expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage)).not.toMatch(/12ABC34501DE35|12\.ABC/)
     expect(JSON.stringify(sessionStorage)).not.toMatch(/12ABC34501DE35|12\.ABC/)
@@ -464,7 +464,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Confira o CPF.'))
     expect(say(wrapper)).toContain('Confira os campos destacados.')
@@ -477,7 +477,7 @@ describe('Finalizar', () => {
     await typeDocument(wrapper, '52998224725')
     await field(wrapper, 'Observação para a loja').setValue('x'.repeat(501))
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
 
     expect(say(wrapper)).toContain('Use uma observação de até 500 caracteres.')
@@ -492,7 +492,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'E-mail').setValue('ana@example.com')
     await field(wrapper, 'Observação para a loja').setValue('Entregar à tarde')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
 
     expect(seen).toHaveLength(1)
@@ -504,7 +504,7 @@ describe('Finalizar', () => {
     })
     expect(seen[0]?.body).not.toHaveProperty('website')
     expect(seen[0]?.key).toBeTruthy()
-    await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+    await waitFor(() => expect(say(wrapper)).toContain('falta pagar'))
     // The CPF is sent and forgotten: not in the tab's storage, not in the form's state, not on the confirmation.
     const pinia = (wrapper.vm.$.appContext.config.globalProperties.$pinia as { state: { value: unknown } }).state.value
     expect(JSON.stringify(pinia)).not.toMatch(/52998224725|529\.982\.247/)
@@ -532,7 +532,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(say(wrapper)).toContain('Confira o CEP: use 8 dígitos.')
     expect(say(wrapper)).toContain('Informe a rua.')
@@ -547,7 +547,7 @@ describe('Finalizar', () => {
     await wrapper.get('select').setValue('AM')
     // The store has no frete option: the CEP asks, and the page says it is to agree.
     await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(seen).toHaveLength(1))
 
     expect(asOrder(seen[0]?.body).handover).toBe('delivery')
@@ -573,7 +573,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Enviando seu pedido…'))
   })
 
@@ -584,7 +584,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Confira os campos destacados.'))
 
     expect(field(wrapper, 'WhatsApp').attributes('aria-invalid')).toBe('true')
@@ -601,13 +601,13 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.'))
     expect(say(wrapper)).toContain('R$ 90,00')
     expect(say(wrapper)).toContain('seg., 14/12/2026')
     expect(say(wrapper)).toContain('O preço ou o prazo mudou. Confira antes de continuar.')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
     expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14', checkout: false })
   })
@@ -619,7 +619,7 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Muitos pedidos em pouco tempo. Tente de novo em 45 segundos ou fale com a loja.'))
   })
@@ -631,11 +631,11 @@ describe('Finalizar', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Espelho retrovisor não está mais disponível. Remova para continuar.'))
     expect(button(wrapper, 'Voltar ao pedido').exists()).toBe(true)
-    expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
   })
 
   it('fills the name from the account and confirms to the account e-mail', async () => {
@@ -649,7 +649,7 @@ describe('Finalizar', () => {
 
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(seen).toHaveLength(1))
 
     expect(asOrder(seen[0]?.body).contact).toEqual({ name: 'Ana da Conta', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@conta.com' })
@@ -666,8 +666,8 @@ describe('Finalizar', () => {
     await field(wrapper, 'Entrega').setValue(true)
     await waitFor(() => expect(say(wrapper)).toContain('O servidor não respondeu. Tente de novo em instantes.'))
 
-    expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(seen).toHaveLength(0)
     expect(say(wrapper)).not.toContain('Sinal para confirmar')
@@ -696,7 +696,7 @@ describe('Finalizar', () => {
       await field(wrapper, 'Nome').setValue('Ana Souza')
       await field(wrapper, 'WhatsApp').setValue('(92) 99123-4567')
       await typeDocument(wrapper, '52998224725')
-      await button(wrapper, 'Fazer pedido').trigger('click')
+      await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     }
 
     it('shows no box while the page does not ask', async () => {
@@ -747,7 +747,7 @@ describe('Finalizar', () => {
 
       await fillAndPlace(wrapper)
       await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
-      await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+      await waitFor(() => expect(say(wrapper)).toContain('falta pagar'))
 
       expect(seen[0]?.body).not.toHaveProperty('whatsappNews')
       expect(say(wrapper)).not.toMatch(/novidades|campanha/i)
@@ -781,55 +781,42 @@ describe('Pedido feito', () => {
     return writeText
   }
 
-  it('shows the number, the link with Copiar link, the PIX block, the date and the e-mail notice, after a reload', async () => {
+  it('shows the number, the link with Copiar link, what to pay, the date and the e-mail notice, after a reload, and no PIX key', async () => {
     keepConfirmation()
     serveStore(server)
     const writeText = stubClipboard()
     const { wrapper } = await openStore('/pedido-feito')
 
-    expect(wrapper.get('h2').text()).toBe('Pedido P-0231 feito!')
+    expect(wrapper.get('h2').text()).toBe('Pedido P-0231: falta pagar')
     expect(say(wrapper)).toContain('Guarde o link do seu pedido para acompanhar.')
     expect(say(wrapper)).toContain('https://altarpm.encomendo.com.br/p/tok_abc123')
-    expect(say(wrapper)).toContain('Pague o sinal para confirmar')
-    expect(say(wrapper)).toContain('R$ 40,00')
-    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
-    expect(say(wrapper)).toContain('Nome: Alta RPM Ltda')
-    expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026, se o sinal for pago hoje.')
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(say(wrapper)).toContain('Pronto até sáb., 12/12/2026, se for pago hoje.')
     expect(say(wrapper)).toContain('Enviamos a confirmação para ana@example.com.')
+    // Asaas is the only way to pay (ADR 0048): no key, no receipt, no "pay later with the store".
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Copiar chave|comprovante|Pagar depois|Combine o pagamento/)
 
     await button(wrapper, 'Copiar link').trigger('click')
     await settle()
     expect(writeText).toHaveBeenCalledWith('https://altarpm.encomendo.com.br/p/tok_abc123')
     expect(say(wrapper)).toContain('Link copiado.')
-
-    await button(wrapper, 'Copiar chave').trigger('click')
-    await settle()
-    expect(writeText).toHaveBeenLastCalledWith('chave-aleatoria-123')
-    expect(say(wrapper)).toContain('Chave copiada.')
   })
 
-  it('opens the store wa.me link for the receipt, and refuses a link that is not wa.me', async () => {
-    keepConfirmation()
+  it('names the whole order "Total do pedido", never "Sinal", when the checkout asks it all (ADR 0048 choice D)', async () => {
+    keepConfirmation(placedOrder({ checkout: { kind: 'deposit', amount: money(8000), expiresAt: '2030-01-02T12:00:00Z', wholeOrder: true } }))
     serveStore(server)
-    const first = await openStore('/pedido-feito')
-    expect(link(first.wrapper, 'Enviar o comprovante pelo WhatsApp').attributes('href')).toBe('https://wa.me/5592991234567?text=Segue%20o%20comprovante')
-    first.wrapper.unmount()
-
-    keepConfirmation(placedOrder({ whatsappUrl: 'https://evil.example/5592991234567' }))
     const { wrapper } = await openStore('/pedido-feito')
-    expect(wrapper.findAll('a').some((a) => a.text() === 'Enviar o comprovante pelo WhatsApp')).toBe(false)
+
+    expect(say(wrapper)).toContain('Total do pedido: R$ 80,00')
+    expect(say(wrapper)).not.toContain('Sinal:')
   })
 
-  it('says to agree the payment with the store when there is no PIX key', async () => {
-    keepConfirmation(placedOrder({ pix: undefined, confirmationEmail: false }))
-    serveStore(server)
+  it('refuses a "Falar com a loja" link that is not wa.me on a replay', async () => {
+    keepConfirmation(placedOrder({ replayed: true, trackingUrl: undefined, whatsappUrl: 'https://evil.example/5592991234567' }))
+    serveStore(server, { page: storePage({ whatsappUrl: undefined }) })
     const { wrapper } = await openStore('/pedido-feito')
-    // With no PIX key the page first asks for the online payment block; the sentence shows once that read settles.
-    await settle()
 
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
-    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
-    expect(say(wrapper)).not.toContain('Enviamos a confirmação')
+    expect(wrapper.get('main').findAll('a').some((a) => a.text() === 'Falar com a loja')).toBe(false)
   })
 
   it('invites an anonymous client to enter, and tells a signed in client the order is in Minhas encomendas', async () => {
@@ -847,7 +834,7 @@ describe('Pedido feito', () => {
     expect(wrapper.findAll('a').some((a) => a.text() === 'Entrar')).toBe(false)
   })
 
-  it('says the order was already made when the answer is a replay with no link', async () => {
+  it('says the order was already made when the answer is a replay with no link, with the deadline and one "Falar com a loja"', async () => {
     keepConfirmation(placedOrder({ replayed: true, trackingUrl: undefined, confirmationEmail: false }))
     serveStore(server)
     const { wrapper } = await openStore('/pedido-feito')
@@ -855,19 +842,11 @@ describe('Pedido feito', () => {
     expect(say(wrapper)).toContain('Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp.')
     expect(say(wrapper)).not.toContain('Guarde o link do seu pedido')
     expect(say(wrapper)).not.toContain('Copiar link')
-    // Only the link is missing: the sinal and the PIX key are still there, and "Falar com a loja" shows once.
-    expect(say(wrapper)).toContain('Pague o sinal para confirmar')
-    expect(say(wrapper)).toContain('Chave PIX (Chave aleatória): chave-aleatoria-123')
+    expect(say(wrapper)).toContain('Pague até')
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento/)
     expect(wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')).toHaveLength(1)
-  })
-
-  it('shows "Falar com a loja" once on a replay without a PIX key too', async () => {
-    keepConfirmation(placedOrder({ replayed: true, trackingUrl: undefined, pix: undefined, confirmationEmail: false }))
-    serveStore(server)
-    const { wrapper } = await openStore('/pedido-feito')
-
-    expect(say(wrapper)).toContain('Combine o pagamento do sinal com a loja.')
-    expect(wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')).toHaveLength(1)
+    expect(say(wrapper)).not.toContain('Enviamos a confirmação')
   })
 
   it('says so when the clipboard refuses', async () => {

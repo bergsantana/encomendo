@@ -50,6 +50,7 @@ export function storePage(overrides: Partial<StorePage> = {}): StorePage {
     sections: { kits: true, build: true, tracking: true },
     info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] },
     whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Vim%20pela%20p%C3%A1gina%20da%20loja.',
+    takesOrders: true,
     ...overrides,
   }
 }
@@ -153,18 +154,22 @@ export function quoteOf(overrides: Partial<StoreQuote> = {}): StoreQuote {
   }
 }
 
-/** placedOrder is the first answer of "Fazer pedido". */
+/**
+ * placedOrder is the first answer of "Fazer pedido": every store page order
+ * waits for its payment at checkout since ADR 0048 (the sinal, here), with no
+ * PIX key.
+ */
 export function placedOrder(overrides: Partial<StorePlacedOrder> = {}): StorePlacedOrder {
   return {
     number: 'P-0231',
     total: money(8000),
     deposit: money(4000),
     noDepositDue: false,
+    checkout: { kind: 'deposit', amount: money(4000), expiresAt: '2030-01-02T12:00:00Z' },
     readyBy: '2026-12-12',
     trackingUrl: 'https://altarpm.encomendo.com.br/p/tok_abc123',
     replayed: false,
-    pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' },
-    whatsappUrl: 'https://wa.me/5592991234567?text=Segue%20o%20comprovante',
+    whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Sobre%20o%20pedido%20P-0231',
     confirmationEmail: true,
     ...overrides,
   }

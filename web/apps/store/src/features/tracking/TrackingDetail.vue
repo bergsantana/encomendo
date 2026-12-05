@@ -2,16 +2,20 @@
 /**
  * TrackingDetail is the order as its client sees it, for `/p/{token}` and for
  * one order of Minhas encomendas: the number, the date or "Aguardando o
- * sinal", how it is received, the steps, the items, the payment with the PIX
- * key while the sinal is due (or, with `payViaLink`, "Pague pelo link do pedido
- * que a loja enviou."), and "Falar com a loja". It shows only what the
- * API sends a client: never a supplier, a cost or an alert. The slot holds
- * what a screen adds under it ("Adicionar às minhas encomendas").
+ * sinal", how it is received, the steps, the items, the amounts (Total, Pago,
+ * Falta), the payment step while the store takes online payments (or, with
+ * `payViaLink`, "Pague pelo link do pedido que a loja enviou."), and "Falar
+ * com a loja". There is no PIX key: Asaas is the only way to pay (ADR 0048),
+ * and a store that does not take online payments shows the amounts with
+ * "Falar com a loja". It shows only what the API sends a client: never a
+ * supplier, a cost or an alert. The slot holds what a screen adds under it
+ * ("Adicionar às minhas encomendas").
  *
- * An order placed under "Pagar ao fazer o pedido" (ADR 0046) shows
- * "Aguardando pagamento" in place of its steps and its date until it is paid,
- * with the deadline and the payment step. If the system cancelled it unpaid
- * it says why, and what became of a payment that came after.
+ * An order awaiting its payment at checkout (ADR 0046; every store page order
+ * since ADR 0048) shows "Aguardando pagamento" in place of its steps and its
+ * date until it is paid, with the deadline and the payment step. If the
+ * system cancelled it unpaid it says why, and what became of a payment that
+ * came after.
  */
 import type { StoreTracking } from '@encomendo/api'
 import { AwaitingPayment, checkoutLabel, formatDeadline, formatMoney, formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingShipments, TrackingSteps } from '@encomendo/storefront'
@@ -28,8 +32,8 @@ const props = defineProps<{
   tracking: StoreTracking
   /**
    * paymentToken is the order's tracking token, which pays an order online
-   * (ADR 0039). A view that has none, such as one order of Minhas encomendas
-   * until step 10.10 gives it a way to pay, leaves it out and keeps the PIX key.
+   * (ADR 0039). A view that has none, such as one order of Minhas encomendas,
+   * leaves it out: the client pays on the order's link.
    */
   paymentToken?: string
 }>()
@@ -46,17 +50,19 @@ watch(
   [() => props.paymentToken, () => props.tracking.order.cancelled],
   ([token, cancelled]) => {
     payment.reset()
-    void payment.load(cancelled ? null : (token ?? null), { hasKey: props.tracking.pix !== undefined })
+    void payment.load(cancelled ? null : (token ?? null))
   },
   { immediate: true },
 )
 
 const slug = useStoreSlug()
 const order = computed(() => props.tracking.order)
-/** payViaLink is Minhas encomendas of a store that takes online payment: the client pays on the link the store sent, and the page names no PIX key. */
+/** payViaLink is Minhas encomendas of a store that takes online payment: the client pays on the link the store sent. */
 const payViaLink = computed(() => props.tracking.payViaLink === true)
-/** checkout is the term of an order placed under "Pagar ao fazer o pedido": waiting for its payment, or cancelled unpaid. */
+/** checkout is the term of an order paid when it is made: waiting for its payment, or cancelled unpaid. */
 const checkout = computed(() => order.value.checkout)
+/** wholeOrder says the payment asked is the whole order, so it reads "Total do pedido" and never "Sinal" (ADR 0048 choice D). */
+const wholeOrder = computed(() => checkout.value?.wholeOrder === true)
 const awaitingPayment = computed(() => checkout.value?.state === 'awaiting')
 const expired = computed(() => checkout.value?.state === 'expired')
 const backToStore = computed(() => storeHref(order.value.store, slug))
@@ -77,8 +83,6 @@ const whatsapp = computed(() => safeWhatsappUrl(props.tracking.whatsappUrl))
 const logo = computed(() => logoSrc(order.value.store, slug))
 const pickupWords = computed(() => (order.value.pickupAddress ? `Retirada na loja: ${order.value.pickupAddress}` : 'Retirada na loja'))
 const shipments = computed(() => order.value.shipments ?? [])
-const keyCopied = ref(false)
-const copyFailed = ref(false)
 const codeCopied = ref(false)
 const codeCopyFailed = ref(false)
 
@@ -88,11 +92,6 @@ async function copyCode(code: string): Promise<void> {
   codeCopyFailed.value = !worked
 }
 
-async function copyKey(key: string): Promise<void> {
-  const worked = await copyText(key)
-  keyCopied.value = worked
-  copyFailed.value = !worked
-}
 </script>
 
 <template>
@@ -115,7 +114,7 @@ async function copyKey(key: string): Promise<void> {
         </p>
         <p>Pague até {{ formatDeadline(checkout.expiresAt) }} para confirmar o pedido. Sem o pagamento, o pedido é cancelado.</p>
         <p class="order__awaiting-due">
-          {{ checkoutLabel(checkout.kind) }}: <strong class="enc-number">{{ formatMoney(checkout.amount) }}</strong>
+          {{ checkoutLabel(checkout.kind, wholeOrder) }}: <strong class="enc-number">{{ formatMoney(checkout.amount) }}</strong>
         </p>
       </section>
       <p
@@ -190,24 +189,15 @@ async function copyKey(key: string): Promise<void> {
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
       :freight="order.freight"
       :shipping="order.shipping"
-      :deposit="payment.manual && !awaitingPayment ? order.depositDue : null"
-      :pix="payViaLink ? undefined : tracking.pix"
       :pay-via-link="payViaLink"
-      :copied="keyCopied"
-      @copy-key="copyKey"
     />
     <PaymentPanel
       :token="order.cancelled ? null : (paymentToken ?? null)"
       :order-document="tracking.orderDocument"
       :checkout="awaitingPayment ? checkout : undefined"
+      :whole-order="wholeOrder"
       @paid="emit('paid')"
     />
-    <p
-      v-if="copyFailed"
-      role="alert"
-    >
-      Não foi possível copiar. Selecione o texto e copie.
-    </p>
 
     <a
       v-if="whatsapp"

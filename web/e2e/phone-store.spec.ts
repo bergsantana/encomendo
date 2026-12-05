@@ -18,7 +18,7 @@ test.describe('the store page at phone size, against the real stack', () => {
 
   test.setTimeout(180_000)
 
-  test('a client orders from a phone, the owner records the sinal, and the order is in Minhas encomendas', async ({ page, request }) => {
+  test('a client orders from a phone, pays the sinal through Asaas, and the order is in Minhas encomendas', async ({ page, request }) => {
     await runStoreFlow(page, request, { phone: true })
   })
 })

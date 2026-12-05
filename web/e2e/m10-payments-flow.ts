@@ -1,9 +1,9 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 import { placeStoreOrder, statusAfterDeposit } from './m8-support'
-import { ownClientAddresses, pixKey, stackPort, storeOrigin } from './m7-support'
+import { ownClientAddresses, stackPort, storeOrigin } from './m7-support'
 import { fillDocument, openedLink, validCpf, watchWhatsapp, type Api } from './support'
-import { approveOnFake, orderId, openPix, ownPaymentAddress, payOnFake, paymentBlock, paymentStore, shot, testCpf, type Size } from './m10-payments-support'
+import { approveOnFake, orderId, openPix, ownPaymentAddress, payCheckout, payOnFake, paymentBlock, paymentStore, shot, testCpf, type Size } from './m10-payments-support'
 
 // The milestone 10 flows (ADR 0039), shared by payments.spec.ts (desktop) and
 // phone-payments.spec.ts (390 x 844): the real stack against the fake Asaas.
@@ -85,13 +85,14 @@ export async function pixFlow(admin: Page, request: APIRequestContext, size: Siz
   await ownPaymentAddress(shop)
   const order = await placeStoreOrder(shop, store.owner.slug, client)
 
-  // (b) Pedido feito asks for the sinal by Pix and card, and shows no PIX key.
-  const block = paymentBlock(shop, 'Pague o sinal para confirmar')
+  // (b) Pedido feito asks for the sinal by Pix and card, and shows no PIX key (ADR 0048).
+  await expect(shop.getByRole('heading', { name: `Pedido ${order.number}: falta pagar` })).toBeVisible()
+  await expect(shop.getByText('Sinal: R$ 260,00')).toBeVisible()
+  const block = paymentBlock(shop, 'Forma de pagamento')
   await expect(block).toBeVisible()
-  await expect(block.getByText('R$ 260,00')).toBeVisible()
   await expect(block.getByRole('button', { name: 'Pagar com Pix' })).toBeVisible()
   await expect(block.getByRole('button', { name: 'Pagar com cartão' })).toBeVisible()
-  await expect(shop.getByText(pixKey)).toHaveCount(0)
+  await expect(shop.getByText('Chave PIX')).toHaveCount(0)
   await shot(shop, size, 'pedido-feito-pagamento')
   const sinal = await openPix(shop, block)
   await shot(shop, size, 'pedido-feito-pix')
@@ -236,7 +237,7 @@ export async function cardFlow(admin: Page, request: APIRequestContext, size: Si
   if (three === undefined) return
   expect(three.cardSurcharge.cents, 'the client pays the card cost').toBeGreaterThan(0)
 
-  const block = paymentBlock(shop, 'Pague o sinal para confirmar')
+  const block = paymentBlock(shop, 'Forma de pagamento')
   await block.getByRole('button', { name: 'Pagar com cartão' }).click()
   await expect(block.getByRole('group', { name: 'Em quantas vezes?' })).toBeVisible()
   await expect(block.getByLabel('1x de R$ 260,00')).toBeVisible()
@@ -308,11 +309,12 @@ async function setAsksDeposit(api: Api, name: string, asksDeposit: boolean): Pro
 }
 
 /**
- * orderLoose orders loose items from Monte o seu, checks what the quote says
- * of the sinal ("Sinal para confirmar" with `sinal`, or "Sem sinal" when it is
- * null) and returns the order's number and tracking link from Pedido feito.
+ * orderLoose orders loose items from Monte o seu, checks what the quote asks
+ * to pay now ("Pedido todo, com o frete" with `whole`, else the sinal's
+ * percent), and returns the order's number and tracking link from Pedido
+ * feito, where it waits for its payment (ADR 0048).
  */
-async function orderLoose(shop: Page, slug: string, names: string[], sinal: string | null, size: Size, label: string): Promise<{ number: string; trackingLink: string }> {
+async function orderLoose(shop: Page, slug: string, names: string[], whole: boolean, size: Size, label: string): Promise<{ number: string; trackingLink: string }> {
   await shop.goto(`${storeOrigin(slug)}/monte`)
   await expect(shop.getByRole('heading', { name: 'Monte o seu' })).toBeVisible()
   for (const name of names) await shop.getByRole('button', { name: `Adicionar ${name}` }).click()
@@ -320,16 +322,17 @@ async function orderLoose(shop: Page, slug: string, names: string[], sinal: stri
   await expect(bar).toContainText(new RegExp(`^${names.length} `))
   await bar.getByRole('button', { name: 'Ver pedido' }).click()
   await expect(shop.getByRole('heading', { name: 'Seu pedido' })).toBeVisible()
-  if (sinal === null) await expect(shop.getByText('Sem sinal: o pedido é confirmado ao ser feito.')).toBeVisible()
-  else await expect(shop.getByText(sinal)).toBeVisible()
+  await expect(shop.getByText('Pagar agora')).toBeVisible()
+  if (whole) await expect(shop.getByText('Pedido todo, com o frete')).toBeVisible()
+  else await expect(shop.getByText('Sinal (50%)')).toBeVisible()
   await shot(shop, size, `${label}-resumo`)
   await shop.getByRole('button', { name: 'Continuar' }).click()
   await expect(shop.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
   await shop.getByLabel('Nome', { exact: true }).fill(client.name)
   await shop.getByLabel('WhatsApp').fill(client.phone)
   await fillDocument(shop, validCpf)
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
-  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4}: falta pagar$/ })
   await expect(heading).toBeVisible()
   const number = /P-\d{4}/.exec(await heading.innerText())?.[0] ?? ''
   const trackingLink = (await shop.getByText(/\/p\/\S+$/).textContent())?.trim() ?? ''
@@ -337,26 +340,26 @@ async function orderLoose(shop: Page, slug: string, names: string[], sinal: stri
 }
 
 /**
- * expectReleasedBySystem waits until the worker released order `number` with
- * no sinal: the order moved to the status after the sinal, and Histórico says
- * "Pedido sem sinal: liberado pelo sistema".
+ * expectPaidAndReleased waits until the order paid at checkout is released:
+ * it moved to the status after the sinal and Histórico says what the system
+ * recorded (`recorded`, "O sistema registrou o ...").
  */
-async function expectReleasedBySystem(admin: Page, api: Api, number: string): Promise<void> {
+async function expectPaidAndReleased(admin: Page, api: Api, number: string, recorded: string): Promise<void> {
   const next = await statusAfterDeposit(api)
   await admin.goto(`/pedidos/${await orderId(api, number)}`)
-  await admin.getByRole('button', { name: 'Histórico' }).click()
   await reloadUntil(admin, async () => {
     await admin.getByRole('button', { name: 'Histórico' }).click()
-    await expect(admin.getByText('Pedido sem sinal: liberado pelo sistema')).toBeVisible({ timeout: 2_000 })
+    await expect(admin.getByText(recorded)).toBeVisible({ timeout: 2_000 })
   })
   await expect(admin.getByText(next.label, { exact: true }).filter({ visible: true }).first()).toBeVisible()
 }
 
 /**
  * optionalSinalFlow is scenario (f): "Pedir sinal" off in Configurações, a
- * store page order asks for none and is released by the worker; back on;
- * then "Pede sinal" off on one item: a cart of only that item asks for none,
- * a cart mixing it with an item that asks asks for the sinal.
+ * store page order asks for the whole order at checkout and is released once
+ * it is paid (ADR 0048); back on; then "Pede sinal" off on one item: a cart of
+ * only that item asks for the whole order, a cart mixing it with an item that
+ * asks asks for the sinal.
  */
 export async function optionalSinalFlow(admin: Page, request: APIRequestContext, size: Size): Promise<void> {
   const store = await paymentStore(admin, request, size === 'phone' ? 'fonesinal' : 'semsinal', 'store')
@@ -378,12 +381,14 @@ export async function optionalSinalFlow(admin: Page, request: APIRequestContext,
   await admin.getByRole('button', { name: 'Salvar', exact: true }).first().click()
   await expect(admin.getByText('Configurações salvas.')).toBeVisible()
 
-  const none = await orderLoose(shop, store.owner.slug, [store.secondItem], null, size, 'sem-sinal')
-  await expect(shop.getByRole('heading', { name: 'Pedido confirmado!' })).toBeVisible()
-  await expect(shop.getByText(pixKey)).toHaveCount(0)
-  await expect(shop.getByRole('button', { name: 'Pagar o pedido agora' })).toBeVisible()
+  // No sinal: the client pays the whole order, frete included, when it is made.
+  const none = await orderLoose(shop, store.owner.slug, [store.secondItem], true, size, 'sem-sinal')
+  await expect(shop.getByText('Total do pedido: R$ 120,00')).toBeVisible()
+  await expect(shop.getByText('Chave PIX')).toHaveCount(0)
+  await expect(shop.getByRole('button', { name: 'Pagar com Pix' })).toBeVisible()
   await shot(shop, size, 'sem-sinal-pedido-feito')
-  await expectReleasedBySystem(admin, store.api, none.number)
+  expect(await payCheckout(shop, request)).toBe('Pagamento recebido!')
+  await expectPaidAndReleased(admin, store.api, none.number, 'O sistema registrou o saldo de R$ 120,00 (Pix, Asaas)')
 
   // Back on: the same cart asks for the sinal again.
   await admin.goto('/configuracoes')
@@ -392,15 +397,15 @@ export async function optionalSinalFlow(admin: Page, request: APIRequestContext,
   await admin.getByRole('button', { name: 'Salvar', exact: true }).first().click()
   await expect(admin.getByText('Configurações salvas.')).toBeVisible()
 
-  // "Pede sinal" off on the filter: a cart of only the filter asks for none; with the exhaust, it asks.
+  // "Pede sinal" off on the filter: a cart of only the filter asks for the whole order; with the exhaust, it asks the sinal.
   await setAsksDeposit(store.api, store.secondItem, false)
-  const filterOnly = await orderLoose(shop, store.owner.slug, [store.secondItem], null, size, 'item-sem-sinal')
-  await expect(shop.getByRole('heading', { name: 'Pedido confirmado!' })).toBeVisible()
-  await expectReleasedBySystem(admin, store.api, filterOnly.number)
+  const filterOnly = await orderLoose(shop, store.owner.slug, [store.secondItem], true, size, 'item-sem-sinal')
+  expect(await payCheckout(shop, request)).toBe('Pagamento recebido!')
+  await expectPaidAndReleased(admin, store.api, filterOnly.number, 'O sistema registrou o saldo de R$ 120,00 (Pix, Asaas)')
 
-  await orderLoose(shop, store.owner.slug, [store.item, store.secondItem], 'Sinal para confirmar', size, 'carrinho-misto')
-  await expect(paymentBlock(shop, 'Pague o sinal para confirmar')).toBeVisible()
-  await expect(paymentBlock(shop, 'Pague o sinal para confirmar').getByText('R$ 285,00')).toBeVisible()
+  await orderLoose(shop, store.owner.slug, [store.item, store.secondItem], false, size, 'carrinho-misto')
+  await expect(shop.getByText('Sinal: R$ 285,00')).toBeVisible()
+  await expect(paymentBlock(shop, 'Forma de pagamento')).toBeVisible()
   await shot(shop, size, 'carrinho-misto-pedido-feito')
 }
 
@@ -416,6 +421,8 @@ async function changeDiscount(admin: Page, id: string, discount: string, openCha
   if (openCharge) await expect(warning).toBeVisible()
   else await expect(warning).toHaveCount(0)
   await admin.getByLabel('Desconto').fill(discount)
+  // The sinal is paid: changing a paid order needs the client's approval (order:manage).
+  await admin.getByLabel('O cliente aprovou a mudança').check()
   await shot(admin, size, label)
   const saved = admin.waitForResponse((response) => response.request().method() === 'PUT' && new URL(response.url()).pathname === `/api/v1/admin/orders/${id}`)
   await admin.getByRole('button', { name: 'Salvar alterações' }).click()
@@ -424,10 +431,11 @@ async function changeDiscount(admin: Page, id: string, discount: string, openCha
 }
 
 /**
- * latePaymentFlow is scenario (g): a staff Cobrança is cancelled by the
- * system when the order's values change; then the client opens a Pix for the
- * new sinal, the order shrinks below it, and the payment that arrives anyway
- * becomes "A devolver" on the order and in Hoje, which the Dono gives back.
+ * latePaymentFlow is scenario (g): the client pays the sinal at checkout; a
+ * staff Cobrança of the saldo is cancelled by the system when the order's
+ * values change; then the client opens a Pix for the new saldo, the order
+ * shrinks below it, and the payment that arrives anyway becomes "A devolver"
+ * on the order and in Hoje, which the Dono gives back.
  */
 export async function latePaymentFlow(admin: Page, request: APIRequestContext, size: Size): Promise<void> {
   const store = await paymentStore(admin, request, size === 'phone' ? 'fonetarde' : 'tarde', 'store')
@@ -435,13 +443,15 @@ export async function latePaymentFlow(admin: Page, request: APIRequestContext, s
   await ownPaymentAddress(shop)
   const order = await placeStoreOrder(shop, store.owner.slug, client)
   const id = await orderId(store.api, order.number)
+  expect(await payCheckout(shop, request)).toBe('Sinal recebido!')
 
-  // A staff Cobrança of the sinal, then a change of the order's values: the system cancels it.
+  // A staff Cobrança of the saldo, then a change of the order's values: the system cancels it.
   await admin.goto(`/pedidos/${id}`)
   const charges = admin.getByRole('region', { name: 'Cobranças' })
+  await reloadUntil(admin, () => expect(charges.getByRole('button', { name: 'Cobrar pelo Asaas' })).toBeVisible())
   await charges.getByRole('button', { name: 'Cobrar pelo Asaas' }).click()
   const dialog = admin.getByRole('dialog', { name: 'Cobrar pelo Asaas' })
-  await dialog.getByLabel('Sinal: R$ 260,00').check()
+  await dialog.getByLabel('Saldo: R$ 260,00').check()
   await dialog.getByRole('button', { name: 'Criar cobrança' }).click()
   await expect(dialog.getByText('Cobrança criada.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Fechar' }).click()
@@ -452,16 +462,17 @@ export async function latePaymentFlow(admin: Page, request: APIRequestContext, s
   await expect(charges.getByText('Cancelada')).toBeVisible()
   await shot(admin, size, 'pedido-cobranca-cancelada')
 
-  // The client opens a Pix for the new sinal (R$ 250,00); the order then shrinks to R$ 120,00 and the Pix is paid anyway.
+  // The client opens a Pix for the new saldo (R$ 240,00); the order then shrinks to R$ 320,00, a saldo of R$ 60,00, and the Pix is paid anyway.
   await shop.goto(order.trackingLink)
-  const block = paymentBlock(shop, 'Pague o sinal para confirmar')
-  await expect(block.getByText('R$ 250,00')).toBeVisible()
+  const block = paymentBlock(shop, 'Pedido confirmado!')
+  await expect(block.getByText('R$ 240,00')).toBeVisible()
+  await block.getByRole('button', { name: 'Pagar o pedido agora' }).click()
   const late = await openPix(shop, block)
-  await changeDiscount(admin, id, '400,00', true, size, 'alterar-pedido-menor')
+  await changeDiscount(admin, id, '200,00', true, size, 'alterar-pedido-menor')
   await payOnFake(request, late)
 
   await admin.goto(`/pedidos/${id}`)
-  await reloadUntil(admin, () => expect(charges.getByText('Pagamento online de R$ 250,00 acima do que falta. Devolva pelo Asaas.')).toBeVisible())
+  await reloadUntil(admin, () => expect(charges.getByText('Pagamento online de R$ 240,00 acima do que falta. Devolva pelo Asaas.')).toBeVisible())
   await expect(charges.getByText('A devolver')).toBeVisible()
   await shot(admin, size, 'pedido-a-devolver')
 
@@ -473,7 +484,7 @@ export async function latePaymentFlow(admin: Page, request: APIRequestContext, s
 
   // The Dono gives it back from the order: the whole payment, and the entry leaves Hoje.
   await admin.goto(`/pedidos/${id}`)
-  await charges.getByRole('button', { name: 'Devolver pelo Asaas o pagamento de R$ 250,00' }).click()
+  await charges.getByRole('button', { name: 'Devolver pelo Asaas o pagamento de R$ 240,00' }).click()
   const refund = admin.getByRole('dialog', { name: 'Devolver pelo Asaas' })
   await expect(refund).toBeVisible()
   await shot(admin, size, 'pedido-devolver-a-devolver', { name: 'Devolver pelo Asaas', buttons: ['Devolver', 'Voltar'] })

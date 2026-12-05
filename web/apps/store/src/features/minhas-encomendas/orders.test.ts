@@ -157,7 +157,7 @@ describe('Minhas encomendas', () => {
     expect(wrapper.findAll('a.card')).toHaveLength(2)
   })
 
-  it('opens the tracking view of an order with its PIX key, the way /p/ shows it', async () => {
+  it('opens the tracking view of an order with its amounts and "Falar com a loja", the way /p/ shows it, even with a PIX key in the answer (never drawn)', async () => {
     serveStore(server)
     serveSession(server)
     serveOrders({ '': { items: [orderSummary()] } })
@@ -181,7 +181,8 @@ describe('Minhas encomendas', () => {
 
     expect(router.currentRoute.value.name).toBe('minhas-encomenda')
     expect(reads).toEqual(['Bearer access-1'])
-    expect(say(wrapper)).toContain('Chave PIX (E-mail): loja@example.com')
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 120,00/)
+    expect(say(wrapper)).not.toMatch(/Chave PIX|loja@example.com|Copiar chave|Combine o pagamento/)
     expect(link(wrapper, 'Falar com a loja').attributes('href')).toContain('https://wa.me/')
     expect(wrapper.text()).not.toContain('Adicionar às minhas encomendas')
     expect(link(wrapper, 'Minhas encomendas').exists()).toBe(true)
@@ -224,7 +225,7 @@ describe('Minhas encomendas', () => {
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
   })
 
-  it('shows the PIX key as before when the API says nothing of payViaLink (below the minimum)', async () => {
+  it('shows only the amounts and "Falar com a loja" when the API says nothing of payViaLink (the store takes no online payment)', async () => {
     serveStore(server)
     serveSession(server)
     serveOrders({ '': { items: [orderSummary()] } })
@@ -239,8 +240,10 @@ describe('Minhas encomendas', () => {
     await wrapper.get('a.card').trigger('click')
     await settle()
 
-    expect(say(wrapper)).toContain('Chave PIX (E-mail): loja@example.com')
+    expect(say(wrapper)).toMatch(/Falta\s*R\$ 120,00/)
+    expect(say(wrapper)).not.toMatch(/Chave PIX|loja@example.com|Combine o pagamento/)
     expect(say(wrapper)).not.toContain('Pague pelo link do pedido que a loja enviou.')
+    expect(link(wrapper, 'Falar com a loja').attributes('href')).toContain('https://wa.me/')
   })
 
   it('says an order that is not this account’s was not found', async () => {

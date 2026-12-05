@@ -22,7 +22,7 @@ declare module 'vue-router' {
     anyStatus?: boolean
     /** plainHeader leaves the cart and the section links out of the store header: the privacy notice has no cart. */
     plainHeader?: boolean
-    /** noNotice keeps the measuring notice from opening by itself here: the privacy notice, tracking, Pedido feito, Entrar and Minhas encomendas (ADR 0043). */
+    /** noNotice keeps the notices from opening by themselves here: the measuring notice (ADR 0043) and "Esta loja ainda não recebe pedidos pelo site." (ADR 0048). It is the privacy notice, tracking, Pedido feito, Entrar and Minhas encomendas. */
     noNotice?: boolean
   }
 }

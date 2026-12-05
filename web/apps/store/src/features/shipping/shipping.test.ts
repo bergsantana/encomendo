@@ -455,15 +455,15 @@ describe('Frete in Finalizar', () => {
     const orders = serveOrders(() => HttpResponse.json(placedOrder({ freight: money(3590), shipping: { name: 'Correios SEDEX', days: 2 }, total: money(11590) }), { status: 201 }))
     await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
     expect(say(wrapper)).toContain('Escolha uma opção de frete.')
     expect(orders).toHaveLength(0)
 
     await wrapper.get('input[type="radio"][value="me-1"]').setValue(true)
     await waitFor(() => expect(say(wrapper)).toContain('Frete (Correios SEDEX): R$ 35,90'))
-    await waitFor(() => expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeUndefined())
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await waitFor(() => expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined())
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(orders).toHaveLength(1))
 
     const body = asOrder(orders[0]?.body)
@@ -478,8 +478,8 @@ describe('Frete in Finalizar', () => {
     serveOrders(() => HttpResponse.json(placedOrder({ freight: money(3590), shipping: { name: 'Correios SEDEX', days: 2 }, total: money(11590) }), { status: 201 }))
     await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
     await wrapper.get('input[type="radio"][value="me-1"]').setValue(true)
-    await waitFor(() => expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeUndefined())
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await waitFor(() => expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined())
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
 
     expect(say(wrapper)).toContain('Frete R$ 35,90 (Correios SEDEX), chega em até 2 dias úteis depois de enviado')
@@ -491,7 +491,7 @@ describe('Frete in Finalizar', () => {
     const orders = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
     await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(orders).toHaveLength(1))
 
     expect(asOrder(orders[0]?.body).shippingOptionId).toBeUndefined()
@@ -529,15 +529,15 @@ describe('Frete in Finalizar', () => {
     )
     await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
     await wrapper.get('input[type="radio"][value="me-1"]').setValue(true)
-    await waitFor(() => expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeUndefined())
+    await waitFor(() => expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined())
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.'))
     expect(say(wrapper)).toContain('Frete (Correios SEDEX): R$ 40,90')
     expect(say(wrapper)).toContain('TotalR$ 120,90')
-    await waitFor(() => expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeUndefined())
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await waitFor(() => expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined())
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(orders).toHaveLength(2))
     expect(asOrder(orders[1]?.body).expected.totalCents).toBe(12090)
   })
@@ -547,9 +547,9 @@ describe('Frete in Finalizar', () => {
     serveOrders(() => problem(409, 'shipping_option_gone'))
     await waitFor(() => expect(say(wrapper)).toContain('Correios SEDEX'))
     await wrapper.get('input[type="radio"][value="me-1"]').setValue(true)
-    await waitFor(() => expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeUndefined())
+    await waitFor(() => expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined())
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Esta opção de frete não está mais disponível. Escolha outra.'))
     // The page quotes again after the refusal: wait for the new options, not
@@ -563,7 +563,7 @@ describe('Frete in Finalizar', () => {
     serveOrders(() => problem(400, 'invalid', { errors: [{ field: 'shippingOptionId', message: 'Escolha uma opção de frete.' }] }))
     await waitFor(() => expect(say(wrapper)).toContain('Frete a combinar com a loja'))
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
 
     await waitFor(() => expect(say(wrapper)).toContain('Escolha uma opção de frete.'))
   })

@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page, test } from '@playwright/test'
 
+import { takeOrders } from './m10-payments-support'
 import { ownClientAddresses, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
 import { apiSession, createStore, fillDocument, latestEmail, password, placeOrder, signUp, unique, validCpf, type Api } from './support'
 
@@ -167,9 +168,10 @@ export interface PublishedStore {
 }
 
 /**
- * publishStore signs an owner up on `page`, makes the store, seeds a catalog
- * and publishes the store page, through the API where the UI path is covered
- * by another spec (portal.spec.ts, catalogo.spec.ts).
+ * publishStore signs an owner up on `page`, makes the store, seeds a catalog,
+ * publishes the store page and has its Asaas account approved on the fake,
+ * through the API where the UI path is covered by another spec
+ * (portal.spec.ts, catalogo.spec.ts, payments.spec.ts).
  */
 export async function publishStore(page: Page, request: APIRequestContext, label: string): Promise<PublishedStore> {
   const owner = unique(label)
@@ -178,6 +180,8 @@ export async function publishStore(page: Page, request: APIRequestContext, label
   const api = await apiSession(request, owner.email)
   const catalog = await seedPortalCatalog(api, true)
   await publishStorePage(api, 'Escapamentos e filtros')
+  // A store page order is paid only through Asaas (ADR 0048): the store takes orders once its account is approved.
+  await takeOrders(api, request, owner)
   return { owner, api, kit: catalog.kit }
 }
 
@@ -190,8 +194,9 @@ export interface StoreOrder {
 
 /**
  * placeStoreOrder is a client's order on `shop`, a page of the same browser
- * context: the kit, Ver pedido, Continuar, the contact, Fazer pedido. It
- * returns the number and the tracking link the confirmation shows. The
+ * context: the kit, Ver pedido, Continuar, the contact, Fazer pedido e pagar.
+ * It returns the number and the tracking link the confirmation shows; the
+ * order then waits for its payment (ADR 0048), which `payCheckout` makes. The
  * client's address gets its own rate-limit key (ownClientAddresses).
  */
 export async function placeStoreOrder(shop: Page, slug: string, client: { name: string; phone: string; email?: string }): Promise<StoreOrder> {
@@ -207,8 +212,8 @@ export async function placeStoreOrder(shop: Page, slug: string, client: { name: 
   await shop.getByLabel('WhatsApp').fill(client.phone)
   await fillDocument(shop, validCpf)
   if (client.email !== undefined) await shop.getByLabel('E-mail').fill(client.email)
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
-  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4}: falta pagar$/ })
   await expect(heading).toBeVisible()
   const number = /P-\d{4}/.exec(await heading.innerText())?.[0] ?? ''
   const trackingLink = (await shop.getByText(/\/p\/\S+$/).textContent())?.trim() ?? ''

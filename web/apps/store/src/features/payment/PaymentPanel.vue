@@ -5,15 +5,15 @@
  * encomendas": what is due, "Pagar com Pix" and "Pagar com cartão". It draws
  * only what the store's payment state holds (`usePaymentStore`): the amounts,
  * the installment lines, the Pix code and the dates are the server's. It is
- * drawn only while the state is online; otherwise the page keeps the milestone
- * 7 PIX key block. The token is the order's tracking token, passed for each
- * call and never kept here.
+ * drawn only while the state is online; otherwise the page shows the amounts
+ * and "Falar com a loja". Asaas is the only way to pay (ADR 0048): there is
+ * no PIX key and no "Pagar depois, direto com a loja". The token is the
+ * order's tracking token, passed for each call and never kept here.
  *
- * With `checkout` (an order placed under "Pagar ao fazer o pedido", ADR 0046)
- * the panel is the step that confirms the order: it opens on "Pagar com Pix" /
- * "Pagar com cartão" (never "Pagar depois, direto com a loja"), the Pix code
- * never lasts past the order's deadline, and the amount and the deadline are
- * said by the page around it.
+ * With `checkout` (every store page order, ADR 0046 and ADR 0048) the panel is
+ * the step that confirms the order: it opens on "Pagar com Pix" / "Pagar com
+ * cartão", the Pix code never lasts past the order's deadline, and the
+ * amount and the deadline are said by the page around it.
  */
 import type { StoreCheckout, StoreInstallmentLine, StorePix } from '@encomendo/api'
 import { formatInstantDate, formatMoney, safeUrl } from '@encomendo/storefront'
@@ -37,6 +37,8 @@ const props = defineProps<{
   orderDocument?: boolean
   /** checkout is the payment the order waits for; the panel then opens on the choice of Pix or card and keeps every code inside its deadline. */
   checkout?: Pick<StoreCheckout, 'expiresAt'>
+  /** wholeOrder says what is paid is the whole order, so the receipt reads "Pagamento recebido!" and never "Sinal recebido!" (ADR 0048 choice D). */
+  wholeOrder?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -44,7 +46,7 @@ const emit = defineEmits<{
   paid: []
 }>()
 
-type Stage = 'choose' | 'offer' | 'pix-form' | 'card-form' | 'pix' | 'card-wait' | 'closed'
+type Stage = 'choose' | 'offer' | 'pix-form' | 'card-form' | 'pix' | 'card-wait'
 
 /** cardWaitMs is how long the page keeps asking about a card payment: Asaas has no expiry to read, and a client who left reads the tracking page later. */
 const cardWaitMs = 10 * 60 * 1000
@@ -174,10 +176,6 @@ async function open(next: Stage): Promise<void> {
   form.value?.focusFirst()
 }
 
-function dismiss(): void {
-  stage.value = 'closed'
-}
-
 async function payWithPix(): Promise<void> {
   if (props.token === null) return
   localErrors.value = payerErrors(name.value, cpf.value, usingOrderDocument.value)
@@ -250,20 +248,26 @@ async function copy(payload: string): Promise<void> {
   copyFailed.value = !worked
 }
 
-/** lineWords is one line of "Em quantas vezes?" as the server priced it: only the words around its amounts are the page's. */
+/**
+ * lineWords is one line of "Em quantas vezes?" as the server priced it: only
+ * the words around its amounts are the page's. "sem juros" is said only when
+ * the offer says the client pays nothing on top (`clientPaysInterest` false
+ * and no surcharge); the page never assumes it (ADR 0048 section 5).
+ */
 function lineWords(line: StoreInstallmentLine): string {
   if (line.count === 1) return `1x de ${formatMoney(line.total)}`
-  if (line.cardSurcharge.cents > 0) return `${line.count}x de ${formatMoney(line.installment)} (total ${formatMoney(line.total)})`
-  return `${line.count}x de ${formatMoney(line.installment)} sem juros`
+  const noInterest = store.payment?.clientPaysInterest === false && line.cardSurcharge.cents === 0
+  if (noInterest) return `${line.count}x de ${formatMoney(line.installment)} sem juros`
+  return `${line.count}x de ${formatMoney(line.installment)} (total ${formatMoney(line.total)})`
 }
 
 const cardLink = computed(() => fallbackLink.value ?? safeUrl(store.card?.invoiceUrl))
-const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal recebido!' : 'Pagamento recebido!'))
+const receivedWords = computed(() => (store.received === 'deposit' && props.wholeOrder !== true ? 'Sinal recebido!' : 'Pagamento recebido!'))
 </script>
 
 <template>
   <section
-    v-if="token !== null && store.online && seenStage !== 'closed'"
+    v-if="token !== null && store.online"
     class="pay"
     :aria-labelledby="headingId"
   >
@@ -327,12 +331,6 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         <div class="pay__actions">
           <BaseButton @click="stage = 'choose'">
             Pagar o pedido agora
-          </BaseButton>
-          <BaseButton
-            variant="quiet"
-            @click="dismiss"
-          >
-            Pagar depois, direto com a loja
           </BaseButton>
         </div>
       </div>

@@ -18,11 +18,16 @@
  * `main` on every screen of a published store. A header link opens a section
  * through `useSectionNavigation`: a route for Kits prontos and Monte o seu,
  * a scroll with focus for the rest.
+ *
+ * A published store that takes no order through its page (its Asaas account
+ * is not approved, ADR 0048) says so in a quiet notice under the header, on
+ * the screens where a client orders.
  */
 import { CartBar, minimumWords, presentationFor, StoreFooter, StoreFrame, StoreHeader } from '@encomendo/storefront'
 import { computed, provide, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import NotTakingOrdersNotice from './components/NotTakingOrdersNotice.vue'
 import ConsentBar from './features/medicao/ConsentBar.vue'
 import { useMeasurementStore } from './features/medicao/store'
 import { useElementHeight, useScrollClearance } from './features/medicao/useElementHeight'
@@ -64,6 +69,8 @@ const home = computed(() => route.name === 'home')
 const style = computed(() => presentationFor(page.page?.presentationKey))
 const unpublished = computed(() => page.status === 'unpublished' && !open.value)
 const notFound = computed(() => page.status === 'not_found' && !open.value)
+/** orderNotice says the page shows "Esta loja ainda não recebe pedidos pelo site." under the header: where a client orders, never on tracking, the confirmation or the client area (ADR 0048). */
+const orderNotice = computed(() => !page.takesOrders && !unpublished.value && route.meta.noNotice !== true)
 /** headerConfigured says the owner set up the header; its band then has no description, so links and cart have room. */
 const headerConfigured = computed(() => page.page?.header !== undefined)
 const sectionHrefs = computed(() => sections.hrefs())
@@ -177,6 +184,10 @@ watch(
       @menu="menuOpen = !menuOpen"
       @cart="router.push('/pedido')"
       @section="sections.go"
+    />
+    <NotTakingOrdersNotice
+      v-if="orderNotice"
+      :whatsapp-url="page.page.whatsappUrl"
     />
     <StoreMenu
       v-if="menuOpen"

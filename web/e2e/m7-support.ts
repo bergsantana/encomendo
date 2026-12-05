@@ -86,8 +86,10 @@ interface Version {
 /**
  * publishStorePage sets a store's page through the API (the Página da loja
  * screen has its own UI flow, portal.spec.ts): a colour, the short
- * description, the pickup address and a PIX key, then Publicar. It returns
- * nothing: the page is read back from the stack by the store specs.
+ * description and the pickup address, then Publicar. There is no PIX key
+ * (ADR 0048): the store takes orders once its Asaas account is approved
+ * (`takeOrders` in m10-payments-support.ts). It returns nothing: the page is
+ * read back from the stack by the store specs.
  */
 export async function publishStorePage(api: Api, description: string): Promise<void> {
   let page = await api.send<Version>('GET', '/api/v1/admin/portal')
@@ -96,7 +98,6 @@ export async function publishStorePage(api: Api, description: string): Promise<v
     info: { description, hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] },
     version: page.version,
   })
-  page = await api.send<Version>('PUT', '/api/v1/admin/portal/pix', { pix: { kind: 'random', key: pixKey, receiver: 'Oficina Teste' }, version: page.version })
   await api.send('POST', '/api/v1/admin/portal/publish', { version: page.version })
 }
 

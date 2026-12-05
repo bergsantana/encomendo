@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 
+import { payCheckout } from './m10-payments-support'
 import { joinTeam, placeStoreOrder, publishStore } from './m8-support'
 import { expectNoSideScroll, expectThumbSized, latestEmail, mailpitUrl, openMenu, unique } from './support'
 
@@ -87,7 +88,9 @@ export async function runContaFlow(page: Page, request: APIRequestContext, brows
 
     // A store page order mails the Dono and not the Admin, who has the notice off. The invitation is the Admin's only email so far.
     const shop = await page.context().newPage()
+    // The notice goes out once the order is paid, through Asaas (ADR 0046, ADR 0048): the client pays each order right after making it.
     const first = await placeStoreOrder(shop, store.owner.slug, { name: 'Rafael Lima', phone: '(92) 99123-4567' })
+    await payCheckout(shop, request)
     const notice = await latestEmail(request, owner.email, 1, relayWait)
     expect(notice).toContain(`recebeu o pedido ${first.number} pela página da loja`)
     expect(notice, 'the notice never names the client').not.toMatch(/Rafael|Lima|99123|4567/)
@@ -98,6 +101,7 @@ export async function runContaFlow(page: Page, request: APIRequestContext, brows
     await admin.page.reload()
     await expect(admin.page.getByRole('switch', { name: switchName })).toBeChecked()
     const second = await placeStoreOrder(shop, store.owner.slug, { name: 'Rafael Lima', phone: '(92) 99123-4567' })
+    await payCheckout(shop, request)
     expect(second.number).not.toBe(first.number)
     const adminNotice = await latestEmail(request, admin.email, 2, relayWait)
     expect(adminNotice).toContain(`recebeu o pedido ${second.number} pela página da loja`)

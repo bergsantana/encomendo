@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
+import { payCheckout, takeOrders } from './m10-payments-support'
 import { ownClientAddresses, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
 import { apiSession, createStore, expectNoSideScroll, expectThumbSized, fillDocument, signUp, unique, validCpf } from './support'
 
@@ -43,6 +44,8 @@ export async function runFreteFlow(admin: Page, request: APIRequestContext, { ph
   const api = await apiSession(request, owner.email)
   const catalog = await seedPortalCatalog(api, true)
   await publishStorePage(api, 'Escapamentos e filtros')
+  // The store page takes orders only with its Asaas account approved (ADR 0048).
+  await takeOrders(api, request, owner)
   const settings = await api.send<Version>('GET', '/api/v1/admin/shipping/settings')
   await api.send('PUT', '/api/v1/admin/shipping/rules', {
     rules: [
@@ -96,27 +99,31 @@ export async function runFreteFlow(admin: Page, request: APIRequestContext, { ph
   await shop.getByLabel('UF').selectOption('AM')
   const local = shop.getByRole('radio', { name: /Entrega local/ })
   await expect(local).toBeVisible()
-  if (phone) await expectThumbSized(48, local, shop.getByRole('radio', { name: /Transportadora econômica/ }), shop.getByRole('button', { name: 'Fazer pedido' }))
-  await expect(shop.getByText('CPF')).toHaveCount(0)
+  if (phone) await expectThumbSized(48, local, shop.getByRole('radio', { name: /Transportadora econômica/ }), shop.getByRole('button', { name: 'Fazer pedido e pagar' }))
+  await expect(shop.getByText('CPF de quem')).toHaveCount(0)
   await sized()
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
   await expect(shop.getByText('Escolha uma opção de frete.')).toBeVisible()
 
   // The frete is the server's, outside the sinal: 50% of the kit's R$ 520,00, not of R$ 535,00.
   await local.check()
   await expect(shop.getByText(/Frete \(Entrega local\): R\$\s15,00/)).toBeVisible()
   await expect(shop.getByText(/Total\s*R\$\s535,00/)).toBeVisible()
-  await expect(shop.getByText(/R\$\s260,00 \(50%\)/)).toBeVisible()
+  await expect(shop.getByText(/Pagar agora\s*R\$\s260,00/)).toBeVisible()
+  await expect(shop.getByText('Sinal (50%)')).toBeVisible()
   await expect(shop.getByText('O frete não entra no sinal.')).toBeVisible()
   await sized()
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
-  await expect(shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })).toBeVisible()
+  await expect(shop.getByRole('heading', { name: /^Pedido P-\d{4}: falta pagar$/ })).toBeVisible()
   await expect(shop.getByText(/Frete R\$\s15,00 \(Entrega local\), chega em até 1 dia útil depois de enviado/)).toBeVisible()
-  await expect(shop.getByText(/R\$\s260,00/).first()).toBeVisible()
+  await expect(shop.getByText(/Sinal: R\$\s260,00/)).toBeVisible()
   await sized()
   const link = (await shop.getByText(/\/p\/\S+$/).textContent())?.trim() ?? ''
   expect(link).toContain('/p/')
+
+  // The order is paid when it is made, through the fake Asaas; only then is it released to the store.
+  expect(await payCheckout(shop, request)).toBe('Sinal recebido!')
 
   // Acompanhar pedido: the frete is in Pagamento, and there is no Envio before a package exists.
   await shop.goto(link)
