@@ -30,6 +30,20 @@ export function formatInstantTime(instant: string): string {
 }
 
 /**
+ * formatDeadline shows when an order must be paid by, "sábado, 14:35": the
+ * weekday and the hour of an instant in the viewer's zone. The deadline is
+ * at most a day away, so the weekday names it without a date ("Pague até
+ * {dia da semana}, {hora}", ADR 0046). A value that is no date shows nothing.
+ */
+export function formatDeadline(instant: string): string {
+  const moment = new Date(instant)
+  if (Number.isNaN(moment.getTime())) return ''
+  const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(moment)
+  const time = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(moment)
+  return `${weekday}, ${time}`
+}
+
+/**
  * formatSignedDifference shows a price difference from the sheet of a swap:
  * "+ R$ 120,00", "− R$ 40,00" (a real minus sign) or "Mesmo preço". It takes
  * the two amounts the server computed and subtracts whole cents.

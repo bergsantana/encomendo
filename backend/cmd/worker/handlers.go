@@ -19,6 +19,9 @@ import (
 // StaffNotices).
 type storeOrderNotifier interface {
 	StoreOrderPlaced(ctx context.Context, id shared.OrderID) error
+	// StoreOrderPaid is the same notice for an order paid at checkout,
+	// sent at its payment (ADR 0046 choice I).
+	StoreOrderPaid(ctx context.Context, id shared.OrderID) error
 }
 
 // orderReleaser releases a store page order placed with no sinal due
@@ -59,8 +62,11 @@ func handlers(notices storeOrderNotifier, orders orderWrites, charges chargeFoll
 	h := map[string]relay.Handler{
 		"order.created":                orderCreated(notices),
 		"order.placed_without_deposit": orderEvent("order.placed_without_deposit", orders.ReleaseWithoutDeposit),
-		"shipping.shipment_posted":     shipmentPosted(orders),
-		"shipping.shipment_delivered":  shipmentDelivered(orders),
+		"order.checkout_paid": orderEvent("order.checkout_paid", func(ctx context.Context, _ shared.TenantID, id shared.OrderID) error {
+			return notices.StoreOrderPaid(ctx, id)
+		}),
+		"shipping.shipment_posted":    shipmentPosted(orders),
+		"shipping.shipment_delivered": shipmentDelivered(orders),
 	}
 	if charges == nil {
 		return h

@@ -205,6 +205,7 @@ func TestPlatformPolicies(t *testing.T) {
 		"meta_connections platform_list SELECT encomendo_platform true",
 		"meta_events platform_list SELECT encomendo_platform true",
 		"order_ad_sources platform_list SELECT encomendo_platform true",
+		"orders platform_list SELECT encomendo_platform true", // the checkout columns only (0040)
 		"outbox_events platform_list SELECT encomendo_platform true",
 		"payment_accounts platform_list SELECT encomendo_platform true",
 		"shipment_events platform_list SELECT encomendo_platform true",
@@ -241,7 +242,11 @@ func TestPlatformRole_ListsStoresOnly(t *testing.T) {
 		"SELECT slug FROM tenants LIMIT 1",
 		"SELECT name FROM tenants LIMIT 1",
 		"SELECT deposit_percent FROM tenant_settings LIMIT 1",
-		"SELECT count(*) FROM orders",
+		// orders: only its tenant, cancel and checkout columns, to find the
+		// unpaid checkouts past their deadline (0040, ADR 0046).
+		"SELECT number FROM orders LIMIT 1",
+		"SELECT placed_contact FROM orders LIMIT 1",
+		"SELECT subtotal_cents FROM orders LIMIT 1",
 		"SELECT count(*) FROM order_items",
 		"SELECT count(*) FROM stock_items",
 		"SELECT count(*) FROM customers",

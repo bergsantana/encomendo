@@ -2,7 +2,8 @@
 /**
  * OrderHeader is "Pedido P-0231": the screen's title with the number in the
  * code face, the status badge (the words of the order's own workflow, the
- * color of its phase), the customer with the WhatsApp number and "Abrir
+ * color of its phase; "Aguardando pagamento" in its place while a store page
+ * order waits for its payment at checkout, ADR 0046), the customer with the WhatsApp number and "Abrir
  * conversa no WhatsApp", the order's own CPF or CNPJ under it (the whole value
  * for the roles the API gives it to, the masked one for the rest; nothing for an
  * order made before ADR 0042) with the note when a store page order typed
@@ -10,7 +11,7 @@
  * slot holds the order's "Mais ações" menu.
  */
 import type { Order } from '@encomendo/api'
-import { BaseButton, documentLine, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
+import { AwaitingPaymentBadge, BaseButton, documentLine, IconBrandWhatsapp, PageHeader, StatusBadge } from '@encomendo/ui'
 
 import { formatDate } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
@@ -34,7 +35,9 @@ const emit = defineEmits<{
         Pedido <span class="enc-code">{{ order.number }}</span>
       </template>
       <div class="context">
+        <AwaitingPaymentBadge v-if="order.checkout?.state === 'awaiting'" />
         <StatusBadge
+          v-else
           class="badge"
           :label="order.status.label"
           :phase="order.status.phase"

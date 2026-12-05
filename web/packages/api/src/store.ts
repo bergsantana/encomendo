@@ -105,6 +105,12 @@ export type StoreUtmInput = Schemas['StoreUtmInput']
 export type StoreAddressInput = Schemas['StoreAddressInput']
 /** StorePlacedOrder is the confirmation of a placed order: number, sinal, PIX and links. */
 export type StorePlacedOrder = Schemas['StorePlacedOrder']
+/** StoreCheckout is the payment an order placed under "Pagar ao fazer o pedido" waits for: the kind, the amount and the deadline (ADR 0046). */
+export type StoreCheckout = Schemas['StoreCheckout']
+/** StoreCheckoutDue is what the quote says "Fazer pedido e pagar" would ask at once (ADR 0046). */
+export type StoreCheckoutDue = Schemas['StoreCheckoutDue']
+/** ClientCheckout is an order still awaiting its checkout payment, or cancelled unpaid, as its client sees it (ADR 0046). */
+export type ClientCheckout = Schemas['ClientCheckout']
 /** StoreTracking is an order as its client sees it, with the PIX block while the sinal is due. */
 export type StoreTracking = Schemas['StoreTracking']
 /** ClientOrder is the order as its client sees it; it never carries internal data. */

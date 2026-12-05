@@ -124,10 +124,26 @@ func parseAdminOrigin(s string) (string, error) {
 // everyone again, so one bad address never re-sends the email to the
 // members who got it, and that member misses this one notice (ADR 0034).
 // An order that is
-// not from the store page, or is gone, sends nothing and returns nil. The
+// not from the store page, or is gone, sends nothing and returns nil, and
+// so does one placed under "Pagar ao fazer o pedido": StoreOrderPaid sends
+// its notice once it is paid (ADR 0046 choice I). The
 // text carries no client data. Only the system principal may call it
 // (authz.RequireSystem).
 func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) error {
+	return n.notify(ctx, id, func(o *order.Order) bool { _, checkout := o.Checkout(); return !checkout })
+}
+
+// StoreOrderPaid is StoreOrderPlaced for a store page order placed under
+// "Pagar ao fazer o pedido", on order.checkout_paid: it sends only while
+// the order's checkout is paid, so an order released by the owner or
+// expired sends nothing, and the e-mail goes out once, never also at
+// placement (ADR 0046 choice I).
+func (n *StaffNotices) StoreOrderPaid(ctx context.Context, id shared.OrderID) error {
+	return n.notify(ctx, id, func(o *order.Order) bool { c, ok := o.Checkout(); return ok && c.State == order.CheckoutPaid })
+}
+
+// notify sends the store order notice of id when owed accepts the order.
+func (n *StaffNotices) notify(ctx context.Context, id shared.OrderID, owed func(*order.Order) bool) error {
 	by, err := authz.RequireSystem(ctx)
 	if err != nil {
 		return err
@@ -141,7 +157,7 @@ func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) 
 	// connection waits on a mail server.
 	err = n.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		var err error
-		facts, audience, found, err = n.read(ctx, by.TenantID(), id)
+		facts, audience, found, err = n.read(ctx, by.TenantID(), id, owed)
 		return err
 	})
 	if err != nil || !found {
@@ -172,9 +188,9 @@ func (n *StaffNotices) StoreOrderPlaced(ctx context.Context, id shared.OrderID) 
 // read gathers what the email needs: the order's facts and the audience.
 // found is false when the order is gone or is not from the store page, and
 // nothing else is read then.
-func (n *StaffNotices) read(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (facts storeOrderFacts, audience Audience, found bool, err error) {
+func (n *StaffNotices) read(ctx context.Context, tenant shared.TenantID, id shared.OrderID, owed func(*order.Order) bool) (facts storeOrderFacts, audience Audience, found bool, err error) {
 	o, found, err := n.storeOrder(ctx, tenant, id)
-	if err != nil || !found {
+	if err != nil || !found || !owed(o) {
 		return storeOrderFacts{}, Audience{}, false, err
 	}
 	if audience, err = n.d.Audience.StoreOrderAudience(ctx); err != nil {

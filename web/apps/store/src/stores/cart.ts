@@ -10,6 +10,7 @@ import {
   type StorePlacedOrder,
   type StoreQuote,
 } from '@encomendo/api'
+import { minimumWords } from '@encomendo/storefront'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
@@ -86,6 +87,8 @@ async function fingerprintOf(text: string): Promise<string | null> {
 }
 
 const somethingChanged = 'Algo mudou no seu pedido. Confira o resumo e envie de novo.'
+/** belowMinimumWords is the refusal when the server sent no quote to name the minimum from: the amount is the server's, so it is not written here. */
+const belowMinimumWords = 'O pedido mínimo não foi atingido.'
 
 /**
  * useCartStore is the client's order in progress: the lines, the handover and
@@ -353,7 +356,8 @@ export const useCartStore = defineStore('cart', () => {
       lines: lines.value,
       handover: handover.value,
       contact: input.contact,
-      expected: { totalCents: current.total.cents, readyBy: current.readyBy },
+      // `checkout` is what the client saw: "Fazer pedido e pagar" or not. The server answers `store_quote_changed` when it would decide otherwise now (ADR 0046).
+      expected: { totalCents: current.total.cents, readyBy: current.readyBy, checkout: current.checkout !== undefined },
       // The option's id, never a price: the server prices the frete again (ADR 0038). It must be for the CEP the address names.
       ...(shippingPick.value === null || input.address?.cep !== shippingPick.value.cep ? {} : { shippingOptionId: shippingPick.value.optionId }),
       ...(input.address === undefined ? {} : { address: input.address }),
@@ -403,6 +407,16 @@ export const useCartStore = defineStore('cart', () => {
       placeError.value = somethingChanged
       if (failure.quote?.shippingGone === true) shipping.dropChoice(optionGoneWords)
       refreshShippingOptions(hadPick)
+    } else if (failure.code === 'below_minimum') {
+      // Nothing was saved. The summary shows "O pedido mínimo é R$ 5,00." from the quote as it is now (ADR 0046).
+      forgetAttempt()
+      if (failure.quote !== undefined) {
+        quote.value = failure.quote
+        seen = { totalCents: failure.quote.total.cents, readyBy: failure.quote.readyBy }
+        persist()
+      }
+      // The sentence also stands beside the button as an alert, so it is announced; the summary shows the same values.
+      placeError.value = minimumWords(failure.quote ?? null) ?? belowMinimumWords
     } else if (failure.code === 'shipping_option_gone') {
       forgetAttempt()
       shipping.dropChoice(optionGoneWords)

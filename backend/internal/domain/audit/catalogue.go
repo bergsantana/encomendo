@@ -242,7 +242,8 @@ func teamTables() []Table {
 
 func settingsTable() Table {
 	return Table{Name: "tenant_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
-		{Column: "asks_deposit", Label: "Pedir sinal", Kind: KindBool}, // ADR 0039
+		{Column: "asks_deposit", Label: "Pedir sinal", Kind: KindBool},                 // ADR 0039
+		{Column: "pays_at_checkout", Label: "Pagar ao fazer o pedido", Kind: KindBool}, // ADR 0046; null when never chosen
 		{Column: "deposit_percent", Label: "Sinal (%)", Kind: KindNumber},
 		{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
 		{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
@@ -408,6 +409,15 @@ func orderTables() []Table {
 			{Column: "shipping_fee_cents", Label: "Remuneração por postagem", Kind: KindMoney, Cost: true},
 			{Column: "carrier_posted_at", Label: "Postado pela transportadora", Kind: KindDateTime},
 			{Column: "carrier_delivered_at", Label: "Entregue pela transportadora", Kind: KindDateTime},
+			// "Pagar ao fazer o pedido" (ADR 0046): the term, its deadline and
+			// what became of a payment made after the system's cancel.
+			{Column: "checkout_state", Label: "Pagamento ao fazer o pedido", Kind: KindText, Values: map[string]string{
+				"awaiting": "Aguardando pagamento", "paid": "Pago", "released": "Liberado sem o pagamento", "expired": "Cancelado: não foi pago",
+			}},
+			{Column: "checkout_expires_at", Label: "Pagar até", Kind: KindDateTime},
+			{Column: "checkout_late_payment", Label: "Pagamento depois do cancelamento", Kind: KindText, Values: map[string]string{
+				"refunding": "Em devolução pelo Asaas", "refunded": "Devolvido", "to_refund": "A devolver",
+			}},
 			// The order's own CPF or CNPJ (ADR 0042), written once with it:
 			// its kind says one was given, and is never shown.
 			{Column: "document_kind", Label: "CPF ou CNPJ", Kind: KindText, Opaque: &Opaque{Set: "informado", Changed: "alterado"}},

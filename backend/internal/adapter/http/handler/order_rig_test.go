@@ -164,6 +164,9 @@ type orderCases struct {
 	costs bool
 	// stock is the stock state the first item of the order Get answers has.
 	stock order.StockState
+	// checkout makes Get, List and History answer an order awaiting its
+	// payment at checkout (ADR 0046).
+	checkout bool
 }
 
 var _ apporder.UseCases = (*orderCases)(nil)
@@ -333,12 +336,18 @@ func (u *orderCases) Get(_ context.Context, id shared.OrderID) (apporder.View, e
 	u.record(id)
 	v := orView(u.costs)
 	v.Items[0].Stock = u.stock
+	if u.checkout {
+		v.Moves = nil
+		v.Checkout = &apporder.CheckoutView{State: order.CheckoutAwaiting, Kind: order.PaymentDeposit, Amount: ctMoney(500), ExpiresAt: ctWhen}
+	}
 	return v, u.err
 }
 
 func (u *orderCases) List(_ context.Context, f apporder.ListFilter, p shared.PageRequest) (shared.Page[apporder.SummaryView], error) {
 	u.record([]any{f, p})
-	return shared.Page[apporder.SummaryView]{Items: []apporder.SummaryView{orSummary()}, NextCursor: "next"}, u.err
+	s := orSummary()
+	s.AwaitingPayment = u.checkout
+	return shared.Page[apporder.SummaryView]{Items: []apporder.SummaryView{s}, NextCursor: "next"}, u.err
 }
 
 func (u *orderCases) History(_ context.Context, id shared.OrderID, p shared.PageRequest) (shared.Page[apporder.HistoryView], error) {
@@ -360,6 +369,15 @@ func (u *orderCases) History(_ context.Context, id shared.OrderID, p shared.Page
 			Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR", CarrierEvent: order.CarrierEventDelivered},
 		{Kind: order.HistoryCarrierDelivered, At: ctWhen, To: &shipped, Carrier: shipping.CarrierCorreios, CarrierName: "Correios", TrackingCode: "AA123456789BR"},
 		{Kind: order.HistoryStatus, At: ctWhen, By: by, From: &shipped, To: &orStatuses()[4], Handover: order.HandoverDelivery, WithoutTracking: true},
+	}
+	if u.checkout {
+		// ADR 0046: the system's cancel after 24 hours and its refund of a
+		// payment made after it.
+		rows = append(rows,
+			apporder.HistoryView{Kind: order.HistoryCancelled, At: ctWhen, From: &orStatuses()[1], To: &apporder.StatusView{Key: "cancelled", Label: "Cancelado", ClientLabel: "Cancelado", Phase: workflow.PhaseCancelled},
+				Reason: order.CheckoutExpiredReason, Checkout: true},
+			apporder.HistoryView{Kind: order.HistoryPaymentRefunded, At: ctWhen, Amount: &amount, PaymentMethod: order.MethodPix, Online: true, Checkout: true},
+		)
 	}
 	return shared.Page[apporder.HistoryView]{Items: rows}, u.err
 }

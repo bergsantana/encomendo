@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
@@ -31,7 +32,8 @@ const (
 		delivery_date, handover, currency, subtotal_cents, freight_cents, discount_cents, deposit_percent,
 		deposit_confirmed_cents, linked, created_at, store_name, store_slug, store_logo_key, store_pickup_address,
 		store_pix_kind, store_pix_value, store_pix_receiver, store_whatsapp_phone, store_pays_online,
-		shipping_carrier_name, shipping_service_name, shipping_days, ships_by_carrier`
+		shipping_carrier_name, shipping_service_name, shipping_days, ships_by_carrier,
+		checkout_state, checkout_expires_at, checkout_late_payment`
 	clientItemColumns    = `order_id, line_id, line_position, kit_name, position, name, quantity, options, client_state`
 	clientPaymentColumns = `order_id, kind, currency, amount_cents`
 )
@@ -75,6 +77,11 @@ type clientOrderRow struct {
 	// ShipsByCarrier: the frete is a Melhor Envio option, so the order
 	// passes through "Enviado" (0033, ADR 0041).
 	ShipsByCarrier bool `gorm:"column:ships_by_carrier"`
+	// The checkout term of an order placed under "Pagar ao fazer o pedido"
+	// (0040, ADR 0046): null for none.
+	CheckoutState       *string    `gorm:"column:checkout_state"`
+	CheckoutExpiresAt   *time.Time `gorm:"column:checkout_expires_at"`
+	CheckoutLatePayment *string    `gorm:"column:checkout_late_payment"`
 }
 
 // clientItemRow is one row of client_order_items.
@@ -271,6 +278,7 @@ func (h clientOrderRow) record(items []clientItemRow, payments []clientPaymentRo
 	if err := h.amounts(&r, payments); err != nil {
 		return r, err
 	}
+	r.Checkout = models.CheckoutOf(h.CheckoutState, h.CheckoutExpiresAt, h.CheckoutLatePayment)
 	r.Lines, err = clientLines(h.ID, items)
 	return r, err
 }

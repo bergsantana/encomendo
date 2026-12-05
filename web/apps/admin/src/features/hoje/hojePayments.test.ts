@@ -59,6 +59,15 @@ describe('"Precisa de você" with online payments', () => {
     expect(links).toEqual([`/pedidos/${id(201)}`, `/pedidos/${id(202)}`])
   })
 
+  it('words a payment that came after the system cancelled an unpaid checkout order, listed only when the automatic refund failed (ADR 0046)', async () => {
+    const failed: PaymentAttentionList['items'] = [{ ...(attention[0] as PaymentAttentionList['items'][number]), orderCancelled: true }]
+    const { wrapper } = await openHoje('owner', ['order:read', 'order:write'], failed)
+
+    await waitFor(() => expect(needs(wrapper)).toHaveLength(1))
+    expect(needs(wrapper)[0]).toContain('P-0231 Ana Souza Pago depois do cancelamento: a devolução automática falhou. Devolva pelo Asaas.')
+    expect(needs(wrapper)[0]).not.toContain('acima do que falta')
+  })
+
   it.each(['admin', 'staff'] as const)('shows them to the %s too, who write orders', async (role) => {
     const { wrapper } = await openHoje(role, ['order:read', 'order:write'], attention)
 

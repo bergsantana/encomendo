@@ -157,7 +157,9 @@ func (f *Storefront) PaymentOptions(ctx context.Context, token shared.Secret) (O
 	v.Enabled = !v.BelowMinimum
 	if v.Enabled {
 		v.Installments = f.lines(ctx, t)
-		v.Pix, v.Card = pendingOf(t, s.d.Clock.Now())
+		now := s.d.Clock.Now()
+		v.Pix, v.Card = pendingOf(t, now)
+		t.capPix(v.Pix, now)
 	}
 	return v, nil
 }
@@ -249,6 +251,11 @@ func (s *Service) target(ctx context.Context, tenant shared.TenantID, token shar
 // something is due.
 func (s *Service) choose(t *target, asked shared.ChargeID) bool {
 	now := s.d.Clock.Now()
+	if t.due.awaiting() {
+		// Past its deadline the order takes no new payment: the worker
+		// cancels it within minutes (ADR 0046 section 4).
+		return now.Before(t.due.Checkout.ExpiresAt) && t.chooseCheckout(asked)
+	}
 	for i := range t.charges {
 		c := &t.charges[i]
 		staff := c.Origin == charge.OriginStaff
@@ -292,7 +299,10 @@ func (f *Storefront) PayPix(ctx context.Context, in PixInput) (PixView, error) {
 	p, err := s.prepare(ctx, in, charge.MethodPix, 1)
 	if err != nil || p.reuse != nil {
 		if p != nil && p.reuse != nil {
-			return *pixView(p.charge, *p.reuse, s.d.Clock.Now()), nil
+			now := s.d.Clock.Now()
+			v := pixView(p.charge, *p.reuse, now)
+			p.capPix(v, now)
+			return *v, nil
 		}
 		return PixView{}, err
 	}
@@ -309,10 +319,12 @@ func (f *Storefront) PayPix(ctx context.Context, in PixInput) (PixView, error) {
 	if err := s.addAttempt(ctx, p, refs, code.Payload, code.ImagePNGBase64); err != nil {
 		return PixView{}, err
 	}
-	return PixView{
+	v := PixView{
 		Charge: p.charge.ID, Attempt: p.attempt, Amount: p.charge.Amount, Payload: code.Payload, ImagePNG: code.ImagePNGBase64,
 		ExpiresAt: code.ExpiresAt,
-	}, nil
+	}
+	p.capPix(&v, s.d.Clock.Now())
+	return v, nil
 }
 
 // PayCard implements ForStorefront: PayPix for a card in in.Installments (1
@@ -750,4 +762,30 @@ func (f *Storefront) readBack(ctx context.Context, tenant shared.TenantID, key S
 		}
 	}
 	return view, nil
+}
+
+// chooseCheckout fills the kind and amount of an order awaiting its payment
+// at checkout: exactly what the checkout asks (ADR 0046 section 3), on the
+// store page's own Cobrança of that kind, payable until the order's
+// deadline. Staff make no Cobrança for such an order.
+func (t *target) chooseCheckout(asked shared.ChargeID) bool {
+	c := t.due.Checkout
+	t.kind, t.amount, t.expires = c.Kind, c.Amount, c.ExpiresAt
+	for i := range t.charges {
+		ch := &t.charges[i]
+		if ch.Origin == charge.OriginStorePage && ch.State == charge.StateOpen && ch.Kind == t.kind {
+			t.current = ch
+		}
+	}
+	return asked.IsZero() || (t.current != nil && t.current.ID == asked)
+}
+
+// capPix keeps a Pix code of an order awaiting its checkout payment from
+// saying it lasts past the order's deadline (ADR 0046 section 4).
+func (t target) capPix(v *PixView, now time.Time) {
+	if v == nil || !t.due.awaiting() || v.ExpiresAt.Before(t.due.Checkout.ExpiresAt) {
+		return
+	}
+	v.ExpiresAt = t.due.Checkout.ExpiresAt
+	v.Expired = !now.Before(v.ExpiresAt)
 }

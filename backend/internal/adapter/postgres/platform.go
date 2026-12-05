@@ -151,3 +151,50 @@ func tenantIDs(ids []string) ([]shared.TenantID, error) {
 	}
 	return out, nil
 }
+
+// CheckoutStore is a store with an order still awaiting its payment at
+// checkout past its deadline (ADR 0046), as the platform role reads it.
+// ByAsaas says the store is active with an approved account: the Asaas
+// jobs expire its orders, after cancelling their payments at Asaas; any
+// other store's are expired by the stores' loop, since nothing can be paid
+// there.
+//
+// Approved says the account is approved whatever the store's status: a
+// suspended store's open payments are still cancelled at Asaas first.
+type CheckoutStore struct {
+	Tenant            shared.TenantID
+	ByAsaas, Approved bool
+}
+
+// WithExpiredCheckouts returns, in id order, the stores, suspended ones
+// included (a suspended store takes no payment, so its unpaid orders
+// expire), with an open order awaiting its checkout payment whose deadline
+// is not after now. It reads only the order's checkout columns
+// (orders_checkout_awaiting_idx, 0040) and the account's state.
+func (p *PlatformStores) WithExpiredCheckouts(ctx context.Context, now time.Time) ([]CheckoutStore, error) {
+	var rows []struct {
+		ID       string `gorm:"column:tenant_id"`
+		ByAsaas  bool   `gorm:"column:by_asaas"`
+		Approved bool   `gorm:"column:approved"`
+	}
+	err := p.db.gorm.WithContext(ctx).Raw(`SELECT o.tenant_id,
+			bool_or(coalesce(a.state = 'approved' AND t.status = 'active', false)) AS by_asaas,
+			bool_or(coalesce(a.state = 'approved', false)) AS approved
+		FROM orders o
+		JOIN tenants t ON t.id = o.tenant_id
+		LEFT JOIN payment_accounts a ON a.tenant_id = o.tenant_id
+		WHERE o.checkout_state = 'awaiting' AND o.cancelled_at IS NULL AND o.checkout_expires_at <= ?
+		GROUP BY o.tenant_id ORDER BY o.tenant_id`, now.UTC()).Scan(&rows).Error
+	if err != nil {
+		return nil, wrap("list the stores with unpaid checkouts", err)
+	}
+	out := make([]CheckoutStore, 0, len(rows))
+	for _, r := range rows {
+		id, err := shared.ParseTenantID(r.ID)
+		if err != nil {
+			return nil, fmt.Errorf("stored store id: %w", err)
+		}
+		out = append(out, CheckoutStore{Tenant: id, ByAsaas: r.ByAsaas, Approved: r.Approved})
+	}
+	return out, nil
+}

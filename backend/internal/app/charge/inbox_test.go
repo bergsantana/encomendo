@@ -25,7 +25,8 @@ type systemCalls struct {
 	mu        sync.Mutex
 	applied   []string
 	refreshed int
-	fail      map[string]error // by payment id, "refresh" for RefreshStore
+	fail      map[string]error // by payment id, "refresh" for RefreshStore, "giveup" for GiveUpLateRefund
+	gaveUp    []string
 }
 
 func (s *systemCalls) ApplyPayment(_ context.Context, _ shared.TenantID, id string) (appcharge.ApplyResult, error) {
@@ -56,6 +57,17 @@ func (s *systemCalls) ExpireCharges(context.Context, shared.TenantID, int) (int,
 
 func (s *systemCalls) Holding(context.Context, shared.TenantID, time.Time, int) ([]string, error) {
 	return nil, errors.New("not the inbox's")
+}
+
+func (s *systemCalls) ExpireCheckouts(context.Context, shared.TenantID, int) (int, error) {
+	return 0, errors.New("not the inbox's")
+}
+
+func (s *systemCalls) GiveUpLateRefund(_ context.Context, _ shared.TenantID, ev appcharge.WebhookEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gaveUp = append(s.gaveUp, ev.PaymentID)
+	return s.fail["giveup"]
 }
 
 // parseTest reads the test bodies: {"kind": "payment"|"account"|"", "payment": id}.
@@ -358,5 +370,20 @@ func TestInboxBackoff(t *testing.T) {
 		if got := appcharge.InboxBackoff(tries); got != want {
 			t.Errorf("InboxBackoff(%d) = %v, want %v", tries, got, want)
 		}
+	}
+}
+
+// A payment event given up on leaves a late payment the system was still
+// refunding to the owner (ADR 0046); an account event asks nothing of it,
+// and its failure is reported, never returned.
+func TestInbox_GivingUpAPaymentFallsBackToTheOwner(t *testing.T) {
+	t.Parallel()
+	w := newInboxWorld(t)
+	w.sys.fail["pay_late"] = appcharge.ErrPaymentMismatch
+	w.sys.fail["giveup"] = errors.New("the database is gone")
+	w.deliver(`{"kind":"payment","payment":"pay_late"}`)
+	run := w.process()
+	if run.GaveUp != 1 || len(w.sys.gaveUp) != 1 || w.sys.gaveUp[0] != "pay_late" || len(run.Errors) != 2 {
+		t.Errorf("run %+v, gave up %v; want the fallback asked and its failure reported", run, w.sys.gaveUp)
 	}
 }

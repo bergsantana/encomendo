@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { centsToText, formatCivilDate, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, formatMonth, formatMonthlyRate, formatPrice, parseCents, storeDay } from './format'
+import { centsToText, formatCivilDate, formatDeadline, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, formatMonth, formatMonthlyRate, formatPrice, parseCents, storeDay } from './format'
 
 describe('formatDate', () => {
   it('shows a day the Brazilian way, in the given time zone', () => {
@@ -10,6 +10,17 @@ describe('formatDate', () => {
   it('uses the local day, not the UTC one', () => {
     // 01:00 UTC is still the evening before in São Paulo.
     expect(formatDate('2026-12-02T01:00:00Z', 'America/Sao_Paulo')).toBe('01/12/2026')
+  })
+})
+
+describe('formatDeadline', () => {
+  it('shows the weekday and the hour in the store\'s zone, so the same instant reads differently in Manaus', () => {
+    expect(formatDeadline('2026-12-06T18:30:00Z', 'America/Sao_Paulo')).toBe('domingo, 15:30')
+    expect(formatDeadline('2026-12-06T18:30:00Z', 'America/Manaus')).toBe('domingo, 14:30')
+  })
+
+  it('names the weekday of the store\'s day, not the viewer\'s', () => {
+    expect(formatDeadline('2026-12-07T02:30:00Z', 'America/Sao_Paulo')).toBe('domingo, 23:30')
   })
 })
 

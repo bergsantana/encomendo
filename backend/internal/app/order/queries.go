@@ -49,9 +49,9 @@ func (f ListFilter) normalized() (ListFilter, error) {
 	switch f.Scope {
 	case "":
 		f.Scope = ScopeActive
-	case ScopeActive, ScopeHandedOver, ScopeCancelled, ScopeAll:
+	case ScopeActive, ScopeAwaitingPayment, ScopeHandedOver, ScopeCancelled, ScopeAll:
 	default:
-		bad = append(bad, shared.FieldError{Field: "scope", Message: "Escolha ativos, entregues, cancelados ou todos."})
+		bad = append(bad, shared.FieldError{Field: "scope", Message: "Escolha ativos, aguardando pagamento, entregues, cancelados ou todos."})
 	}
 	if f.Phase != "" {
 		if _, err := workflow.ParsePhase(string(f.Phase)); err != nil {

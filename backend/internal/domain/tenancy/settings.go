@@ -49,6 +49,11 @@ type Editable struct {
 	// workshop starts per week, 0 for no limit (ADR 0032). The API's null
 	// is 0.
 	WeeklyCapacity int
+	// PaysAtCheckout is "Pagar ao fazer o pedido" (ADR 0046): nil when the
+	// store never chose, which is what the suggestion reads (choice L). It
+	// takes effect only while the store's Asaas account is approved; the app
+	// decides that, the stored choice stays.
+	PaysAtCheckout *bool
 }
 
 // Validate returns a ValidationError listing every field out of range: the

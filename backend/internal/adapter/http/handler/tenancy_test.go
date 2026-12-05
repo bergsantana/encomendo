@@ -34,6 +34,9 @@ type tenancyCases struct {
 	page shared.PageRequest
 	// capacity is the "Capacidade por semana" the settings answer carries.
 	capacity int
+	// checkout makes the settings answer "Pagar ao fazer o pedido" available
+	// and suggested (ADR 0046).
+	checkout bool
 }
 
 func (u *tenancyCases) CreateTenant(_ context.Context, in apptenancy.CreateTenantInput) (apptenancy.TenantView, error) {
@@ -44,6 +47,10 @@ func (u *tenancyCases) CreateTenant(_ context.Context, in apptenancy.CreateTenan
 func (u *tenancyCases) Settings(context.Context) (apptenancy.SettingsView, error) {
 	v := settingsView()
 	v.Editable.WeeklyCapacity = u.capacity
+	if u.checkout {
+		yes := true
+		v.CheckoutAvailable, v.CheckoutSuggested = &yes, true
+	}
 	return v, u.err
 }
 

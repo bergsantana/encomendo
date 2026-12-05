@@ -220,6 +220,25 @@ type Order struct {
 	Cost            *Owned[shared.Money] `json:"cost,omitempty"`
 	Margin          *Owned[Margin]       `json:"margin,omitempty"`
 	Version         int                  `json:"version"`
+	// Checkout is the order's term under "Pagar ao fazer o pedido" (ADR
+	// 0046), absent for none.
+	Checkout *OrderCheckout `json:"checkout,omitempty"`
+}
+
+// OrderCheckout is the OrderCheckout schema.
+type OrderCheckout struct {
+	State       order.CheckoutState `json:"state"`
+	Kind        order.PaymentKind   `json:"kind"`
+	Amount      shared.Money        `json:"amount"`
+	ExpiresAt   time.Time           `json:"expiresAt"`
+	LatePayment order.LatePayment   `json:"latePayment,omitempty"`
+}
+
+func newOrderCheckout(c *apporder.CheckoutView) *OrderCheckout {
+	if c == nil {
+		return nil
+	}
+	return &OrderCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: c.Late}
 }
 
 // OrderFromAd is the OrderFromAd schema.
@@ -286,7 +305,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		Document: NewDocument(v.Document, v.DocumentWhole), DocumentDiffers: documentDiffers(v),
 		Shipping: newOrderShippingChoice(v.Shipping), CarrierPostedAt: timeOrNil(timeValue(v.CarrierPostedAt)),
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),
-		FromAd: newFromAd(v.FromAd), Measurement: newOrderMeasurement(v.Measurement),
+		FromAd: newFromAd(v.FromAd), Measurement: newOrderMeasurement(v.Measurement), Checkout: newOrderCheckout(v.Checkout),
 	}
 	for _, l := range v.Lines {
 		ids := append([]shared.OrderItemID{}, l.Items...)
@@ -472,6 +491,9 @@ type OrderSummary struct {
 	BalanceDue   shared.Money     `json:"balanceDue"`
 	Alerts       []Alert          `json:"alerts"`
 	Origin       order.Origin     `json:"origin"`
+	// AwaitingPayment is "Aguardando pagamento" in place of the status badge
+	// (ADR 0046); absent when false.
+	AwaitingPayment bool `json:"awaitingPayment,omitempty"`
 }
 
 // SummaryCustomer is the customer of a list line: no phone.
@@ -493,7 +515,7 @@ func NewOrderSummary(s apporder.SummaryView) OrderSummary {
 		Status:     orderStatus(s.Status.Key, s.Status.Label, s.Status.ClientLabel, s.Status.Phase),
 		ItemsReady: s.ItemsReady, ItemsTotal: s.ItemsTotal, DeliveryDate: s.DeliveryDate,
 		Total: s.Total, BalanceDue: s.BalanceDue, Alerts: make([]Alert, 0, len(s.Alerts)),
-		Origin: s.Origin,
+		Origin: s.Origin, AwaitingPayment: s.AwaitingPayment,
 	}
 	for _, a := range s.Alerts {
 		out.Alerts = append(out.Alerts, Alert{Kind: string(a.Kind), ItemID: a.Item})
@@ -543,6 +565,8 @@ type HistoryEntry struct {
 	// WithoutTracking a hand-over by hand of a carrier order (ADR 0041).
 	CarrierEvent    order.CarrierEvent `json:"carrierEvent,omitempty"`
 	WithoutTracking bool               `json:"withoutTracking,omitempty"`
+	// Checkout marks an entry about the payment at checkout (ADR 0046).
+	Checkout bool `json:"checkout,omitempty"`
 }
 
 // NewHistoryEntry maps one event of an order's history.
@@ -552,7 +576,7 @@ func NewHistoryEntry(h apporder.HistoryView) HistoryEntry {
 		Check: h.Check, PaymentKind: h.PaymentKind, PaymentMethod: h.PaymentMethod, Amount: h.Amount, Online: h.Online, Installments: h.Installments,
 		OldDate: datePtr(h.OldDate), NewDate: datePtr(h.NewDate), Reason: h.Reason, CustomerApproved: h.CustomerApproved,
 		Ref: h.Ref, Carrier: h.Carrier, CarrierName: h.CarrierName, TrackingCode: h.TrackingCode,
-		CarrierEvent: h.CarrierEvent, WithoutTracking: h.WithoutTracking,
+		CarrierEvent: h.CarrierEvent, WithoutTracking: h.WithoutTracking, Checkout: h.Checkout,
 	}
 	if h.By != nil {
 		out.By = &Actor{ID: h.By.ID, Name: h.By.Name}

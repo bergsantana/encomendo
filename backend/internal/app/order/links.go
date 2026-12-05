@@ -103,8 +103,10 @@ func (s *Service) SendChargeLink(ctx context.Context, id shared.OrderID, ask Cha
 
 func (s *Service) sendLink(ctx context.Context, id shared.OrderID, ask *ChargeAsk) (LinkView, error) {
 	var out LinkView
+	// A new link reaches an order awaiting its checkout payment, which the
+	// client pays on it; a Cobrança's message does not (ADR 0046 choice J).
 	_, err := s.write(ctx, write{
-		perm: identity.PermOrderWrite, order: id, anyVersion: true,
+		perm: identity.PermOrderWrite, order: id, anyVersion: true, checkoutOK: ask == nil,
 		change: func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 			token, err := s.d.Secrets.NewSecret(ctx)
 			if err != nil {
@@ -160,8 +162,10 @@ type UnlinkedView struct {
 // its account) changed since in.Version was read.
 func (s *Service) UnlinkClient(ctx context.Context, in VersionInput) (UnlinkedView, error) {
 	var links LinkView
+	// Taking an order out of an account starts no work: allowed while it
+	// awaits its checkout payment.
 	v, err := s.write(ctx, write{
-		perm: identity.PermOrderManage, order: in.Order, version: in.Version,
+		perm: identity.PermOrderManage, order: in.Order, version: in.Version, checkoutOK: true,
 		change: func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 			account := o.ClientAccount()
 			token, err := s.d.Secrets.NewSecret(ctx)

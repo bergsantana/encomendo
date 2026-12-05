@@ -8,8 +8,14 @@
  * drawn only while the state is online; otherwise the page keeps the milestone
  * 7 PIX key block. The token is the order's tracking token, passed for each
  * call and never kept here.
+ *
+ * With `checkout` (an order placed under "Pagar ao fazer o pedido", ADR 0046)
+ * the panel is the step that confirms the order: it opens on "Pagar com Pix" /
+ * "Pagar com cartão" (never "Pagar depois, direto com a loja"), the Pix code
+ * never lasts past the order's deadline, and the amount and the deadline are
+ * said by the page around it.
  */
-import type { StoreInstallmentLine } from '@encomendo/api'
+import type { StoreCheckout, StoreInstallmentLine, StorePix } from '@encomendo/api'
 import { formatInstantDate, formatMoney, safeUrl } from '@encomendo/storefront'
 import { BaseButton } from '@encomendo/ui'
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
@@ -29,6 +35,8 @@ const props = defineProps<{
   payerName?: string
   /** orderDocument says the order keeps the CPF or CNPJ typed on Finalizar (`StoreTracking.orderDocument`): the payer may use it (ADR 0042). */
   orderDocument?: boolean
+  /** checkout is the payment the order waits for; the panel then opens on the choice of Pix or card and keeps every code inside its deadline. */
+  checkout?: Pick<StoreCheckout, 'expiresAt'>
 }>()
 
 const emit = defineEmits<{
@@ -92,18 +100,30 @@ const seenStage = computed<Stage>(() => {
   if (stage.value !== null) return stage.value
   if (store.pix !== null) return 'pix'
   if (store.card !== null) return 'card-wait'
-  return due.value?.kind === 'balance' && due.value.chargeId === undefined ? 'offer' : 'choose'
+  return due.value?.kind === 'balance' && due.value.chargeId === undefined && props.checkout === undefined ? 'offer' : 'choose'
 })
 const wordForKind = computed(() => (due.value?.kind === 'deposit' ? 'sinal' : 'saldo'))
 const errors = computed<PayerErrors>(() => ({ ...localErrors.value, ...store.fieldErrors }))
-const pixExpired = computed(() => store.pix !== null && (store.pix.expired || lapsed.value))
-const waitingOnPix = computed(() => seenStage.value === 'pix' && store.pix !== null && !pixExpired.value)
+/**
+ * pix is the code on screen. For an order awaiting its checkout payment it
+ * never says it lasts past the order's deadline, whatever Asaas's own expiry
+ * (ADR 0046); the server already clamps it, so this is the page's guard.
+ */
+const pix = computed<StorePix | null>(() => {
+  const code = store.pix
+  const limit = props.checkout?.expiresAt
+  if (code === null || limit === undefined) return code
+  const own = code.expiresAt === undefined ? Number.NaN : Date.parse(code.expiresAt)
+  return Number.isNaN(own) || own > Date.parse(limit) ? { ...code, expiresAt: limit } : code
+})
+const pixExpired = computed(() => pix.value !== null && (pix.value.expired || lapsed.value))
+const waitingOnPix = computed(() => seenStage.value === 'pix' && pix.value !== null && !pixExpired.value)
 const waitingOnCard = computed(() => seenStage.value === 'card-wait' && store.card !== null)
 const waiting = computed(() => props.token !== null && store.online && store.received === null && (waitingOnPix.value || waitingOnCard.value))
 
 const deadline = computed(() => {
   if (waitingOnCard.value) return cardDeadline.value
-  const expires = store.pix?.expiresAt
+  const expires = pix.value?.expiresAt
   const at = expires === undefined ? Number.NaN : Date.parse(expires)
   return Number.isNaN(at) ? null : at
 })
@@ -271,7 +291,10 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         class="pay__title"
         tabindex="-1"
       >
-        <template v-if="due.chargeId">
+        <template v-if="checkout">
+          Forma de pagamento
+        </template>
+        <template v-else-if="due.chargeId">
           A loja pediu o pagamento do {{ wordForKind }}: {{ formatMoney(due.amount) }}
         </template>
         <template v-else-if="due.kind === 'deposit'">
@@ -282,13 +305,13 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         </template>
       </h2>
       <p
-        v-if="due.chargeId && due.expiresAt"
+        v-if="due.chargeId && due.expiresAt && !checkout"
         class="pay__until"
       >
         Vale até {{ formatInstantDate(due.expiresAt) }}.
       </p>
       <p
-        v-if="!due.chargeId && seenStage !== 'offer'"
+        v-if="!due.chargeId && seenStage !== 'offer' && !checkout"
         class="pay__amount enc-number"
       >
         {{ formatMoney(due.amount) }}
@@ -379,8 +402,8 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
       </PayerForm>
 
       <PixCode
-        v-else-if="seenStage === 'pix' && store.pix"
-        :pix="store.pix"
+        v-else-if="seenStage === 'pix' && pix"
+        :pix="pix"
         :expired="pixExpired"
         :copied="copied"
         :copy-failed="copyFailed"
@@ -394,7 +417,7 @@ const receivedWords = computed(() => (store.received === 'deposit' ? 'Sinal rece
         class="pay__stack"
       >
         <p role="status">
-          Pagamento em análise. Avisamos aqui assim que for aprovado.
+          {{ checkout ? 'Pagamento em análise. O pedido espera a resposta do cartão.' : 'Pagamento em análise. Avisamos aqui assim que for aprovado.' }}
         </p>
         <div class="pay__actions">
           <a

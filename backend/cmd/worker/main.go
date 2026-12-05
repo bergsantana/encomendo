@@ -7,12 +7,15 @@
 //     encomendo_platform, the stores with due events and hands each store's
 //     events to their handlers, the staff email about a store page order
 //     first among them, and the release of a store page order placed with
-//     no sinal due (ADR 0039 section 9);
+//     no sinal due (ADR 0039 section 9); right after it, the unpaid orders
+//     of "Pagar ao fazer o pedido" past their 24 hours are cancelled for the
+//     stores whose payments Asaas can't check (ADR 0046);
 //   - with ASAAS_ENABLED on (ADR 0039 sections 5, 6 and 12): the charge
 //     follow-ups among the relay's handlers, and on a loop of their own, so
 //     an Asaas outage never holds up the relay, the Asaas webhook inbox,
-//     every 15 minutes the read-back of lost webhooks and the expiry of
-//     staff Cobranças, and once a day each account's refresh and the
+//     every 15 minutes the read-back of lost webhooks, the expiry of staff
+//     Cobranças and of the unpaid checkouts of approved stores (ADR 0046),
+//     and once a day each account's refresh and the
 //     read-back of the payments a refund or a chargeback may still change.
 //     With it off none of these run;
 //   - with MELHOR_ENVIO_ENABLED on (ADR 0038), on a loop of its own: every
@@ -162,15 +165,11 @@ func buildWorker(d workerDeps) (worker, error) {
 	}
 	stores := postgres.NewPlatformStores(d.platformDB)
 	w := worker{stores: stores, checker: checker, clock: ports.clock, log: d.log,
-		measuring: &measuringJobs{stores: stores, clock: ports.clock, log: d.log}}
-	var charges chargeFollowUps
-	if d.cfg.Payments.Enabled {
-		svc, inbox, err := buildCharges(d.cfg.Payments, ports, orders, d.log)
-		if err != nil {
-			return worker{}, err
-		}
-		charges = svc
-		w.payments = &paymentJobs{stores: stores, inbox: inbox, charges: svc, clock: ports.clock, log: d.log}
+		measuring: &measuringJobs{stores: stores, clock: ports.clock, log: d.log},
+		checkouts: &checkoutJobs{stores: stores, orders: orders, clock: ports.clock, log: d.log}}
+	charges, err := d.addPayments(ports, orders, stores, &w)
+	if err != nil {
+		return worker{}, err
 	}
 	if d.cfg.Shipping.Enabled {
 		svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
@@ -196,6 +195,22 @@ func buildWorker(d workerDeps) (worker, error) {
 		return worker{}, err
 	}
 	return w, nil
+}
+
+// addPayments gives w, with ASAAS_ENABLED on, its Asaas jobs and the
+// charges that expire a suspended store's unpaid checkouts (ADR 0046), and
+// returns the charge follow-ups of the relay; nil with it off.
+func (d workerDeps) addPayments(ports workerPorts, orders *apporder.System, stores *postgres.PlatformStores, w *worker) (chargeFollowUps, error) {
+	if !d.cfg.Payments.Enabled {
+		return nil, nil
+	}
+	svc, inbox, err := buildCharges(d.cfg.Payments, ports, orders, d.log)
+	if err != nil {
+		return nil, err
+	}
+	w.checkouts.charges = svc
+	w.payments = &paymentJobs{stores: stores, inbox: inbox, charges: svc, clock: ports.clock, log: d.log}
+	return svc, nil
 }
 
 // addPurgers gives w its retention purges, run after each store's daily
@@ -367,6 +382,9 @@ type worker struct {
 	measuring *measuringJobs
 	// campaigns is nil unless Campanhas de WhatsApp are served.
 	campaigns *campaignJobs
+	// checkouts expires the unpaid checkouts Asaas can't check (ADR 0046);
+	// nil in tests that do not need it.
+	checkouts *checkoutJobs
 	clock     interface{ Now() time.Time }
 	log       *slog.Logger
 }
@@ -418,7 +436,15 @@ func (w worker) storesLoop(ctx context.Context, daily, relayEvery time.Duration)
 			w.round(ctx)
 		case <-relayTick.C:
 			w.relayRound(ctx)
+			w.checkoutRound(ctx)
 		}
+	}
+}
+
+// checkoutRound expires the unpaid checkouts the stores' loop owns.
+func (w worker) checkoutRound(ctx context.Context) {
+	if w.checkouts != nil {
+		w.checkouts.round(ctx)
 	}
 }
 

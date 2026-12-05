@@ -70,19 +70,45 @@ func (o *ChargeOrders) DueFor(ctx context.Context, tenant shared.TenantID, id sh
 	if err != nil {
 		return appcharge.OrderDue{}, err
 	}
-	closed := v.Status.Phase == workflow.PhaseHandedOver || v.Status.Phase == workflow.PhaseCancelled
-	return appcharge.OrderDue{
+	cancelled := v.Status.Phase == workflow.PhaseCancelled
+	closed := v.Status.Phase == workflow.PhaseHandedOver || cancelled
+	out := appcharge.OrderDue{
 		Order: v.ID, Number: v.Number, CustomerName: v.Customer.Name, Currency: v.Total.Currency(), DepositOwed: v.DepositOwed, BalanceDue: v.BalanceDue,
-		Total: v.Total, Closed: closed,
+		Total: v.Total, Closed: closed, Cancelled: cancelled,
 		AwaitingDeposit: !closed && v.Status.Phase == workflow.PhaseAwaitingDeposit && !v.DepositOwed.IsZero(),
-	}, nil
+	}
+	if c := v.Checkout; c != nil {
+		out.Checkout = &appcharge.DueCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
+	}
+	return out, nil
 }
 
 func dueOf(d apporder.OrderDue) appcharge.OrderDue {
-	return appcharge.OrderDue{
+	out := appcharge.OrderDue{
 		Order: d.Order, Number: d.Number, Currency: d.Currency, DepositOwed: d.DepositOwed, BalanceDue: d.BalanceDue,
-		Total: d.Total, AwaitingDeposit: d.AwaitingDeposit, Closed: d.Closed,
+		Total: d.Total, AwaitingDeposit: d.AwaitingDeposit, Closed: d.Closed, Cancelled: d.Cancelled,
 	}
+	if c := d.Checkout; c != nil {
+		out.Checkout = &appcharge.DueCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
+	}
+	return out
+}
+
+// ExpiredCheckouts implements appcharge.OrderPayments.
+func (o *ChargeOrders) ExpiredCheckouts(ctx context.Context, tenant shared.TenantID, limit int) ([]shared.OrderID, error) {
+	return o.system.ExpiredCheckouts(ctx, tenant, limit)
+}
+
+// ExpireCheckout implements appcharge.OrderPayments.
+func (o *ChargeOrders) ExpireCheckout(ctx context.Context, tenant shared.TenantID, id shared.OrderID) error {
+	return o.system.ExpireCheckout(ctx, tenant, id)
+}
+
+// NoteLatePayment implements appcharge.OrderPayments.
+func (o *ChargeOrders) NoteLatePayment(ctx context.Context, n appcharge.LateNote) error {
+	return o.system.NoteLatePayment(ctx, apporder.LatePaymentInput{
+		Tenant: n.Tenant, Order: n.Order, State: n.State, Amount: n.Amount, Method: n.Method, At: n.At,
+	})
 }
 
 // RecordOnlinePayment implements appcharge.OrderPayments.

@@ -83,6 +83,9 @@ func (o *Order) ShipsByCarrier() bool {
 // ship by a carrier, and, for a carrier order, a status of phase
 // handed_over until the tracking says delivered, unless m.ByHand.
 func (o *Order) Moves(m Move) []workflow.Status {
+	if o.AwaitsCheckout() {
+		return nil // only cancel and the owner's release (ADR 0046 choice J)
+	}
 	carrier := o.ShipsByCarrier()
 	return slices.DeleteFunc(o.workflow.Moves(o.status.Key), func(s workflow.Status) bool {
 		switch s.Phase {

@@ -139,14 +139,21 @@ func (s *Service) Today(ctx context.Context) (TodayView, error) {
 		}
 		out = TodayView{Today: r.today, Truncated: truncated}
 		var needs []need
+		var kept []*order.Order
 		for i, o := range orders {
+			if o.AwaitsCheckout() {
+				// An unpaid checkout order is no work yet: Hoje neither counts
+				// nor lists it (ADR 0046 choice I).
+				continue
+			}
 			trk, err := s.todayTracking(ctx, o)
 			if err != nil {
 				return err
 			}
+			kept = append(kept, o)
 			needs = append(needs, countAndNeeds(&out.Counts, o, activeFacts{since: rows[i].StatusSince, tracking: trk}, r)...)
 		}
-		return s.summarizeToday(ctx, &out, orders, needs, r.today)
+		return s.summarizeToday(ctx, &out, kept, needs, r.today)
 	})
 	return out, err
 }

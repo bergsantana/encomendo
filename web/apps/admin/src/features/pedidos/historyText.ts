@@ -18,6 +18,10 @@ import { itemStatusLabel } from './labels'
  * 3x)", from the entry's own `online` and `installments` (ADR 0039). The
  * milestone 10 kinds have the system's words: "Pedido sem sinal: liberado
  * pelo sistema" and "O sistema registrou a devolução de {valor} (Asaas)".
+ * The entries of "Pagar ao fazer o pedido" (ADR 0046, `checkout: true`) have
+ * their own words: the order made with the payment at checkout, the system's
+ * cancel for lack of payment, the owner's "liberou o pedido sem o pagamento"
+ * and the system's refund of a payment that came after the cancel.
  *
  * A `carrier_posted` or `carrier_delivered` entry carries no status (the
  * order did not move), so "mas o pedido ainda está em {status}" takes the
@@ -33,7 +37,8 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
   const money = entry.amount === undefined ? '' : formatMoney(entry.amount.cents, entry.amount.currency)
   switch (entry.kind) {
     case 'created':
-      return entry.origin === 'store' ? 'Pedido feito pela página da loja' : `${who} criou o pedido`
+      if (entry.origin === 'store') return entry.checkout === true ? 'Pedido feito pela página da loja, com pagamento ao fazer o pedido' : 'Pedido feito pela página da loja'
+      return `${who} criou o pedido`
     case 'client_linked':
       return 'O cliente adicionou o pedido à conta dele'
     case 'client_unlinked':
@@ -55,7 +60,7 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
     case 'payment_voided':
       return `${who} anulou o pagamento de ${money}${entry.reason ? `: ${entry.reason}` : ''}`
     case 'released':
-      return `${who} liberou o pedido sem o sinal`
+      return `${who} liberou o pedido sem ${entry.checkout === true ? 'o pagamento' : 'o sinal'}`
     case 'date':
       return `${who} alterou a entrega de ${entry.oldDate === undefined ? '' : formatCivilDate(entry.oldDate)} para ${entry.newDate === undefined ? '' : formatCivilDate(entry.newDate)}${entry.reason ? `. Motivo: ${entry.reason}` : ''}`
     case 'changed':
@@ -63,10 +68,12 @@ export function historyText(entry: HistoryEntry, items: Order['items'], currentS
     case 'tracking_link':
       return `${who} enviou o link de acompanhamento`
     case 'cancelled':
+      if (entry.checkout === true && entry.by == null) return 'O sistema cancelou o pedido: não foi pago em 24 horas.'
       return `${who} cancelou${entry.reason ? `: ${entry.reason}` : ''}`
     case 'released_no_deposit':
       return 'Pedido sem sinal: liberado pelo sistema'
     case 'payment_refunded':
+      if (entry.checkout === true) return `O sistema devolveu o pagamento de ${money}${paymentForm(entry)}, feito depois do cancelamento`
       return `O sistema registrou a devolução de ${money} (Asaas)`
     case 'tracking_code':
       return `${who} informou o código de rastreio ${entry.trackingCode ?? ''} (${entry.carrierName ?? ''})`

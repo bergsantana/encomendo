@@ -65,6 +65,10 @@ type Order struct {
 	document        customer.Document
 	documentDiffers bool
 
+	// checkout is the term of a store page order placed under "Pagar ao
+	// fazer o pedido" (ADR 0046); nil for every other order.
+	checkout *Checkout
+
 	pending []HistoryEntry
 }
 
@@ -95,6 +99,11 @@ type NewSpec struct {
 	// had another one.
 	Document        customer.Document
 	DocumentDiffers bool
+
+	// Checkout places a store page order under "Pagar ao fazer o pedido"
+	// (ADR 0046): it waits for its payment, with the deadline Now + 24
+	// hours. Only a store page order takes it.
+	Checkout bool
 }
 
 // New makes an order at its workflow's first status (a draft), or, for a
@@ -136,6 +145,9 @@ func New(s NewSpec) (*Order, error) {
 	if o.origin == OriginStore {
 		o.markSourcingPending()
 	}
+	if s.Checkout {
+		o.checkout = newCheckout(s.Now)
+	}
 	if err := o.terms.check(o.Subtotal(), true); err != nil {
 		return nil, err
 	}
@@ -144,7 +156,7 @@ func New(s NewSpec) (*Order, error) {
 	}
 	o.redate(s.Today)
 	o.promise = o.forecast(s.Today)
-	o.addHistory(HistoryEntry{Kind: HistoryCreated, By: s.By.UserID(), At: s.Now, To: o.status, Origin: o.origin})
+	o.addHistory(HistoryEntry{Kind: HistoryCreated, By: s.By.UserID(), At: s.Now, To: o.status, Origin: o.origin, Checkout: s.Checkout})
 	return o, nil
 }
 
@@ -160,6 +172,8 @@ func (s NewSpec) checkIdentity() error {
 		return fmt.Errorf("order: tracking hash is required: %w", shared.ErrInvalid)
 	case s.Today.IsZero():
 		return errMissingToday
+	case s.Checkout && s.origin() != OriginStore:
+		return fmt.Errorf("order: only a store page order is paid at checkout: %w", shared.ErrInvalid)
 	}
 	if _, err := shared.ZeroMoney(s.Terms.Freight.Currency()); err != nil {
 		return fmt.Errorf("order: currency from the freight: %w", err)

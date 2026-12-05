@@ -58,6 +58,9 @@ type ClientOrderRecord struct {
 	// (ADR 0042); set only by ClientByToken, for the payment step. Never the
 	// document itself.
 	HasDocument bool
+	// Checkout is the order's checkout term (ADR 0046), the three columns
+	// client_orders gains in 0040; nil for an order placed without one.
+	Checkout *order.Checkout
 }
 
 // ClientStore is the store an order belongs to, as the client views join
@@ -172,6 +175,23 @@ type ClientOrderView struct {
 	// the client typed, so the payment step offers "Usar o CPF/CNPJ
 	// informado no pedido" (ADR 0042). Never the document.
 	OrderDocument bool
+	// PaymentTerm is "Aguardando pagamento" while the order waits for its
+	// payment at checkout, or why an expired one was cancelled and what
+	// became of a late payment (ADR 0046 section 7); nil once it is paid or
+	// released, and for every other order. Amounts and dates only.
+	PaymentTerm *ClientCheckoutView
+}
+
+// ClientCheckoutView is an order's checkout term as its client sees it:
+// awaiting or expired, the kind and amount asked, the deadline, and what
+// became of a payment made after the cancel. Never a staff name, the
+// account or the Taxa do Encomendo (rule 7).
+type ClientCheckoutView struct {
+	State     order.CheckoutState
+	Kind      order.PaymentKind
+	Amount    shared.Money
+	ExpiresAt time.Time
+	Late      order.LatePayment
 }
 
 // TrackingStep is one status of the order's workflow by its client label:
@@ -208,6 +228,9 @@ type ClientOrderSummary struct {
 	Step            string // the current status's client label
 	Cancelled       bool
 	AwaitingDeposit bool
+	// AwaitingPayment is "Aguardando pagamento" in place of the step and the
+	// date: the order waits for its payment at checkout (ADR 0046).
+	AwaitingPayment bool
 	DeliveryDate    *shared.CivilDate
 	BalanceDue      shared.Money
 }
@@ -232,6 +255,7 @@ func NewClientOrderView(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrde
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
 		Handover: rec.Handover, Items: clientItems(rec), Total: a.total, Paid: a.paid, BalanceDue: a.balanceDue,
 		DepositDue: a.depositOwed, Linked: rec.Linked, Freight: rec.Freight, Shipping: recordChoice(rec),
+		PaymentTerm: clientCheckout(rec, a),
 	}
 	if rec.Handover == order.HandoverPickup {
 		v.PickupAddress = rec.Store.PickupAddress
@@ -257,7 +281,7 @@ func newClientSummary(rec ClientOrderRecord, wf workflow.Workflow) (ClientOrderS
 	return ClientOrderSummary{
 		ID: rec.ID, Store: storeView(rec), Number: rec.Number.String(), Step: step,
 		Cancelled: rec.Cancelled, AwaitingDeposit: awaitingSinal(rec, phase), DeliveryDate: clientDate(rec, phase),
-		BalanceDue: a.balanceDue,
+		BalanceDue: a.balanceDue, AwaitingPayment: awaitsCheckout(rec),
 	}, nil
 }
 
@@ -294,7 +318,7 @@ func awaitingSinal(rec ClientOrderRecord, p workflow.Phase) bool {
 	// An order with no sinal due (0%) awaits nothing: the page says "Pedido
 	// confirmado!" at once, although the system releases it a moment later
 	// (ADR 0039 section 9).
-	if rec.DepositPercent == 0 {
+	if rec.DepositPercent == 0 || awaitsCheckout(rec) {
 		return false
 	}
 	return (p == workflow.PhaseDraft || p == workflow.PhaseAwaitingDeposit) && rec.DepositConfirmedCents == nil
@@ -305,7 +329,7 @@ func awaitingSinal(rec ClientOrderRecord, p workflow.Phase) bool {
 // 0033, "Aguardando o sinal. A data é confirmada quando a loja recebe o
 // sinal.").
 func clientDate(rec ClientOrderRecord, p workflow.Phase) *shared.CivilDate {
-	if awaitingSinal(rec, p) || p == workflow.PhaseCancelled || rec.Promise.IsZero() {
+	if awaitingSinal(rec, p) || awaitsCheckout(rec) || p == workflow.PhaseCancelled || rec.Promise.IsZero() {
 		return nil
 	}
 	d := rec.Promise
@@ -457,6 +481,12 @@ func withStoreReach(v *ClientOrderView, s ClientStore) {
 	if v.Cancelled {
 		return
 	}
+	if v.PaymentTerm != nil {
+		// Paid online only, on the order's link: never the manual PIX key,
+		// whatever the amount (ADR 0046 answer 2).
+		v.PayViaLink = s.PaysOnline
+		return
+	}
 	due := v.DepositDue
 	if due.Cents() <= 0 {
 		due = v.BalanceDue
@@ -516,4 +546,37 @@ func (c *workflowCache) get(ctx context.Context, id shared.WorkflowID, n int) (w
 	}
 	c.known[k] = wf
 	return wf, nil
+}
+
+// awaitsCheckout reports whether rec is open and waits for its payment at
+// checkout (ADR 0046).
+func awaitsCheckout(rec ClientOrderRecord) bool {
+	return rec.Checkout != nil && rec.Checkout.State == order.CheckoutAwaiting && !rec.Cancelled
+}
+
+// clientCheckout is rec's checkout term as the client sees it, nil once it
+// is paid or released, or cancelled by the team (ADR 0046 section 7). The
+// amount mirrors order.Order.CheckoutDue on the client amounts.
+func clientCheckout(rec ClientOrderRecord, a clientAmounts) *ClientCheckoutView {
+	c := rec.Checkout
+	if c == nil || (!awaitsCheckout(rec) && c.State != order.CheckoutExpired) {
+		return nil
+	}
+	kind, amount := checkoutAsk(a)
+	return &ClientCheckoutView{State: c.State, Kind: kind, Amount: amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
+}
+
+// checkoutAsk is what the checkout asks of an order with amounts a (ADR
+// 0046 choices D and F): the sinal raised to the minimum and capped at the
+// total, or the total.
+func checkoutAsk(a clientAmounts) (order.PaymentKind, shared.Money) {
+	if a.deposit.IsZero() {
+		return order.PaymentBalance, a.total
+	}
+	cents := min(max(a.deposit.Cents(), order.MinStoreOrderCents), a.total.Cents())
+	m, err := shared.NewMoney(cents, a.total.Currency())
+	if err != nil {
+		return order.PaymentDeposit, a.deposit
+	}
+	return order.PaymentDeposit, m
 }

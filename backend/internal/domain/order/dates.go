@@ -150,6 +150,9 @@ func (o *Order) ChangeDeliveryDate(date shared.CivilDate, reason string, by shar
 	if o.Closed() {
 		return shared.CivilDate{}, ErrOrderClosed
 	}
+	if o.AwaitsCheckout() {
+		return shared.CivilDate{}, ErrAwaitingCheckout
+	}
 	if date.IsZero() || date.Before(today) {
 		return shared.CivilDate{}, refuse(ErrDateInPast, "date", msgDateFromToday)
 	}

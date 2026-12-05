@@ -11,6 +11,8 @@ import { formatWhatsapp, isWhatsappNumber, whatsappDigits } from '../../phone'
 export interface DefaultsDraft {
   /** asksDeposit is "Pedir sinal": off, no new order asks for a sinal (ADR 0039 section 9). */
   asksDeposit: boolean
+  /** paysAtCheckout is "Pagar ao fazer o pedido": the store page order is paid online when it is placed (ADR 0046). */
+  paysAtCheckout: boolean
   depositPercent: string
   assemblyDays: string
   safetyMarginDays: string
@@ -36,6 +38,8 @@ export function draftFromSettings(settings: TenantSettings): DefaultsDraft {
   return {
     // The server always sends it; a missing one reads as the default, on.
     asksDeposit: settings.asksDeposit !== false,
+    // Never chosen (null on the server) reads as off here, and the suggestion asks.
+    paysAtCheckout: settings.paysAtCheckout === true,
     depositPercent: String(settings.depositPercent),
     assemblyDays: String(settings.assemblyDays),
     safetyMarginDays: String(settings.safetyMarginDays),
@@ -85,16 +89,38 @@ export function defaultsChecks(draft: DefaultsDraft): FieldCheck[] {
 }
 
 /**
+ * paysAtCheckoutField is what a save says of "Pagar ao fazer o pedido", or
+ * nothing. While the server hides it (no Asaas on this server) nothing is sent.
+ * With the option available it is sent only when the owner changed it, or when
+ * "Pedir sinal" goes off in this save (the server then defaults it on unless
+ * told otherwise), so an unrelated save never turns "never chose" into "off"
+ * and ends the suggestion (ADR 0046, choice L). With the account not approved
+ * the server refuses `true` (`account_not_approved`), so only turning a stored
+ * `true` off is sent.
+ */
+function paysAtCheckoutField(draft: DefaultsDraft, saved: TenantSettings): Pick<UpdateSettingsRequest, 'paysAtCheckout'> {
+  if (saved.paysAtCheckoutAvailable === undefined) return {}
+  const stored = saved.paysAtCheckout === true
+  if (!saved.paysAtCheckoutAvailable) return stored && !draft.paysAtCheckout ? { paysAtCheckout: false } : {}
+  const turnsOffSinal = saved.asksDeposit !== false && !draft.asksDeposit
+  return draft.paysAtCheckout !== stored || turnsOffSinal ? { paysAtCheckout: draft.paysAtCheckout } : {}
+}
+
+/**
  * toUpdateRequest builds the body of the save: every field, with the
  * `version` read and the time zone. An empty WhatsApp field clears the number.
+ * `saved` is the settings as read, which say whether the switch "Pagar ao
+ * fazer o pedido" is available.
  */
-export function toUpdateRequest(draft: DefaultsDraft, version: number): UpdateSettingsRequest {
+export function toUpdateRequest(draft: DefaultsDraft, saved: TenantSettings): UpdateSettingsRequest {
+  const version = saved.version
   return {
     stockEnabled: draft.stockEnabled,
     productionEnabled: draft.productionEnabled,
     weeklyCapacity: draft.weeklyCapacity.trim() === '' ? null : Number(draft.weeklyCapacity.trim()),
     purchaseBeforeDeposit: draft.purchaseBeforeDeposit,
     asksDeposit: draft.asksDeposit,
+    ...paysAtCheckoutField(draft, saved),
     depositPercent: Number(draft.depositPercent.trim()),
     assemblyDays: Number(draft.assemblyDays.trim()),
     safetyMarginDays: Number(draft.safetyMarginDays.trim()),

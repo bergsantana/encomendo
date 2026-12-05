@@ -11,6 +11,8 @@ import { BaseButton, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted, ref } from 'vue'
 
+import PaysAtCheckoutSuggestion from '../components/PaysAtCheckoutSuggestion.vue'
+import { useSettingsStore } from '../store'
 import AccountOptions from './AccountOptions.vue'
 import AccountStatus from './AccountStatus.vue'
 import FeeSummary from './FeeSummary.vue'
@@ -22,6 +24,9 @@ const store = usePaymentStore()
 const { account, available, loadError, busy, notice, error, thisMonth, months, monthsError, createBusy, createError, createFieldErrors } = storeToRefs(store)
 
 const terms = ref(false)
+// The suggestion to pay at checkout is also here, once the account is approved (ADR 0046).
+const settingsStore = useSettingsStore()
+const { settings, payingChoice, payingError } = storeToRefs(settingsStore)
 
 onMounted(() => store.open())
 
@@ -33,6 +38,7 @@ async function acceptTerms(): Promise<void> {
 <template>
   <PageSection
     v-if="available !== false"
+    id="pagamento"
     title="Pagamento"
     aria-label="Pagamento"
   >
@@ -97,6 +103,12 @@ async function acceptTerms(): Promise<void> {
           @refresh="store.refresh()"
         />
         <template v-if="account.approved">
+          <PaysAtCheckoutSuggestion
+            v-if="settings?.paysAtCheckoutSuggested === true"
+            :busy="payingChoice"
+            :error="payingError"
+            @choose="settingsStore.choosePaysAtCheckout($event)"
+          />
           <AccountOptions
             :account="account"
             :busy="busy"

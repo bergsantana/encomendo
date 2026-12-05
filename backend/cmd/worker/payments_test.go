@@ -112,6 +112,13 @@ func (r *recorder) ExpireCharges(ctx context.Context, tenant shared.TenantID, li
 	return 1, r.record(ctx, "expire", tenant, "")
 }
 
+func (r *recorder) ExpireCheckouts(ctx context.Context, tenant shared.TenantID, limit int) (int, error) {
+	if limit != ExpireBatch && limit != CheckoutBatch {
+		return 0, errors.New("unexpected bound")
+	}
+	return 1, r.record(ctx, "checkouts", tenant, "")
+}
+
 func (r *recorder) CancelOpenCharges(ctx context.Context, tenant shared.TenantID, id shared.OrderID) (int, error) {
 	return 1, r.record(ctx, "cancel", tenant, id.String())
 }
@@ -227,6 +234,11 @@ func TestReadBackRound_ApprovedStoresOnly(t *testing.T) {
 	// read-back panicked.
 	if got := tenantsOf(r.seen("expire")); !slices.Equal(got, []shared.TenantID{storeA, storeC}) {
 		t.Errorf("expired in %v", got)
+	}
+	// The unpaid checkouts of the approved stores expire there, their
+	// payments cancelled at Asaas first (ADR 0046).
+	if got := tenantsOf(r.seen("checkouts")); !slices.Equal(got, []shared.TenantID{storeA, storeC}) {
+		t.Errorf("checkouts expired in %v", got)
 	}
 	for _, want := range []string{"payment=pay_2", "outcome=recorded", "asaas read-back panicked", "expired=1"} {
 		if !strings.Contains(logs.String(), want) {
@@ -366,7 +378,9 @@ func TestHandlers_AsaasOffLeavesTheReleaseAndTheCarrierHandOverOnly(t *testing.T
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	if want := []string{"order.created", "order.placed_without_deposit", "shipping.shipment_delivered", "shipping.shipment_posted"}; !slices.Equal(names, want) {
+	// The staff e-mail of an order paid at checkout runs whatever the switch
+	// says, as the store page order's own (ADR 0046).
+	if want := []string{"order.checkout_paid", "order.created", "order.placed_without_deposit", "shipping.shipment_delivered", "shipping.shipment_posted"}; !slices.Equal(names, want) {
 		t.Errorf("handlers with Asaas off = %v, want %v", names, want)
 	}
 	on := handlers(&notifier{}, newReleaser(), newRecorder())

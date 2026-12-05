@@ -272,6 +272,20 @@ func (o *chainOrders) RefundOnlinePayment(ctx context.Context, tenant shared.Ten
 	return o.system.RefundOnlinePayment(ctx, apporder.OnlineRefundInput{Tenant: tenant, Order: ord, Payment: payment, Amount: amount, At: at})
 }
 
+func (o *chainOrders) ExpiredCheckouts(ctx context.Context, tenant shared.TenantID, limit int) ([]shared.OrderID, error) {
+	return o.system.ExpiredCheckouts(ctx, tenant, limit)
+}
+
+func (o *chainOrders) ExpireCheckout(ctx context.Context, tenant shared.TenantID, id shared.OrderID) error {
+	return o.system.ExpireCheckout(ctx, tenant, id)
+}
+
+func (o *chainOrders) NoteLatePayment(ctx context.Context, n appcharge.LateNote) error {
+	return o.system.NoteLatePayment(ctx, apporder.LatePaymentInput{
+		Tenant: n.Tenant, Order: n.Order, State: n.State, Amount: n.Amount, Method: n.Method, At: n.At,
+	})
+}
+
 // chainStore is the charge context's store facts over the store's defaults.
 type chainStore struct{ defaults *apptenancy.Defaults }
 

@@ -39,7 +39,10 @@ type OnlinePaymentSpec struct {
 // RecordOnlinePayment records a payment made online, as the system, and
 // reports whether it confirmed the deposit. It follows RecordPayment
 // exactly: the sinal releases the order and moves it on as a payment
-// recorded by hand does. It returns the errors of RecordPayment, so a
+// recorded by hand does. On an order awaiting its checkout payment (ADR
+// 0046), a payment that covers CheckoutDue marks the term paid first, and
+// then releases the order and moves it on, a sinal or the whole order
+// alike. It returns the errors of RecordPayment, so a
 // payment above the balance due is ErrPaymentExceedsDue: the rule stays,
 // and the charge context marks the attempt "A devolver" instead (ADR 0039
 // section 6). It returns a ValidationError for a method other than Pix or
@@ -66,11 +69,16 @@ func (o *Order) RecordOnlinePayment(s OnlinePaymentSpec) (depositConfirmed bool,
 	if s.Method == MethodPix {
 		installments = 0
 	}
-	return o.addPayment(Payment{
+	settled := o.settleCheckout(s.Amount)
+	confirmed := o.addPayment(Payment{
 		id: s.ID, kind: s.Kind, amount: s.Amount, method: s.Method, at: s.At,
 		charge: s.Charge, attempt: s.Attempt, installments: installments,
 		cardCost: s.CardCost, refunded: mustMoney(0, o.currency()),
-	}, s.Today), nil
+	}, s.Today)
+	if settled {
+		o.releaseCheckout(s.Today, s.At)
+	}
+	return confirmed, nil
 }
 
 // checkSystem refuses a caller other than the system principal of the

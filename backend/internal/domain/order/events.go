@@ -160,3 +160,14 @@ type PaymentRefunded struct {
 
 // EventName implements appshared.Event.
 func (PaymentRefunded) EventName() string { return "order.payment_refunded" }
+
+// PaidAtCheckout is published when the system records the payment of a store
+// page order placed under "Pagar ao fazer o pedido", which released it (ADR
+// 0046 section 3). The worker sends the staff e-mail "Novo pedido da loja"
+// then, not when the order was placed (choice I).
+type PaidAtCheckout struct {
+	Order shared.OrderID `json:"order"`
+}
+
+// EventName implements appshared.Event.
+func (PaidAtCheckout) EventName() string { return "order.checkout_paid" }

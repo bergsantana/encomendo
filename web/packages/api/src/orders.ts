@@ -9,6 +9,8 @@ type Schemas = components['schemas']
 export type Order = Schemas['Order']
 /** OrderSummary is one row of the order list, Hoje and Financeiro. */
 export type OrderSummary = Schemas['OrderSummary']
+/** OrderCheckout is the term of a store page order placed under "Pagar ao fazer o pedido": its state, what was asked and the deadline (ADR 0046). */
+export type OrderCheckout = Schemas['OrderCheckout']
 /** OrderPage is one page of orders, by delivery date. */
 export type OrderPage = Schemas['OrderPage']
 /** OrderOrigin says where an order was made: `store` is a Pedido da loja (ADR 0033). */
@@ -69,7 +71,8 @@ export interface OrderListFilter extends PageRequest {
   /** status is a status key of the order's workflow. */
   status?: string
   phase?: OrderPhase
-  scope?: 'active' | 'handed_over' | 'cancelled' | 'all'
+  /** scope `awaiting_payment` lists the store page orders still waiting for their payment at checkout; the default leaves them out (ADR 0046). */
+  scope?: 'active' | 'awaiting_payment' | 'handed_over' | 'cancelled' | 'all'
   customerId?: string
   /** q is an order number (`231` or `P-0231`) or the start of the customer's name. */
   q?: string

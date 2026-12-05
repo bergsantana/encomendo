@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -156,6 +157,27 @@ func (m *Measurements) Stop(ctx context.Context, s order.AdSource) error {
 	}
 	m.sources[k] = s
 	q := m.queue[k]
+	for i := range q {
+		if !q[i].Dropped {
+			q[i].Dropped, q[i].UserAgent, q[i].IP = true, "", ""
+		}
+	}
+	return nil
+}
+
+// Drop implements apporder.Measurements: the order's queued conversions are
+// dropped, their user agent and IP erased; the source stays.
+func (m *Measurements) Drop(ctx context.Context, id shared.OrderID, _ time.Time) error {
+	tenant, store, err := scopeTenant(ctx)
+	if err != nil {
+		return err
+	}
+	if store {
+		return errMeasureFence
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	q := m.queue[orderKey{tenant, id}]
 	for i := range q {
 		if !q[i].Dropped {
 			q[i].Dropped, q[i].UserAgent, q[i].IP = true, "", ""

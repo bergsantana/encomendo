@@ -1,4 +1,5 @@
 export { default as ActionMenu } from './components/ActionMenu.vue'
+export { default as AwaitingPaymentBadge } from './components/AwaitingPaymentBadge.vue'
 export { default as BaseButton } from './components/BaseButton.vue'
 export { default as BaseDialog } from './components/BaseDialog.vue'
 export { default as BaseInput } from './components/BaseInput.vue'

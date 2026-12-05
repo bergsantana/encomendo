@@ -251,7 +251,7 @@ describe('placing the order', () => {
       lines: [{ itemId: ids.item, quantity: 1 }],
       handover: 'pickup',
       contact: { ...contact, email: 'ana@example.com' },
-      expected: { totalCents: 8000, readyBy: '2026-12-12' },
+      expected: { totalCents: 8000, readyBy: '2026-12-12', checkout: false },
     })
     expect(cart.empty).toBe(true)
     expect(cart.confirmation?.placed.number).toBe('P-0231')
@@ -302,7 +302,7 @@ describe('placing the order', () => {
     expect(cart.empty).toBe(false)
 
     expect(await cart.place({ contact })).toBe(true)
-    expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14' })
+    expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14', checkout: false })
     expect(seen[1]?.key).not.toBe(seen[0]?.key)
   })
 

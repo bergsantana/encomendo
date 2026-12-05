@@ -165,9 +165,15 @@ func (*Measurements) Stop(ctx context.Context, s order.AdSource) error {
 	if !ok {
 		return shared.ErrVersionConflict
 	}
-	err = db.Exec(`UPDATE ad_conversions SET dropped_at = ?, user_agent = NULL, client_ip = NULL
+	return dropConversions(db, tenant, s.Order, s.StoppedAt)
+}
+
+// dropConversions drops the order's conversions not yet sent, at at, erasing
+// their user agent and IP.
+func dropConversions(db *gorm.DB, tenant shared.TenantID, id shared.OrderID, at time.Time) error {
+	err := db.Exec(`UPDATE ad_conversions SET dropped_at = ?, user_agent = NULL, client_ip = NULL
 		WHERE tenant_id = ? AND order_id = ? AND sent_at IS NULL AND dropped_at IS NULL`,
-		s.StoppedAt.UTC(), tenant.String(), s.Order.String()).Error
+		at.UTC(), tenant.String(), id.String()).Error
 	return wrap("drop the order's conversions", err)
 }
 

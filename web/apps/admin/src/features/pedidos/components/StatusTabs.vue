@@ -18,6 +18,11 @@ const selected = defineModel<string>({ required: true })
 
 const list = useTemplateRef<HTMLElement>('list')
 
+/** tabbable is the tab in the Tab order: the open one, or the first while none is (the chip "Aguardando pagamento" is open). */
+function tabbable(id: string, index: number): boolean {
+  return selected.value === id || (index === 0 && !props.tabs.some((tab) => tab.id === selected.value))
+}
+
 function targetFor(key: string, index: number): number | null {
   const count = props.tabs.length
   if (key === 'ArrowRight') return (index + 1) % count
@@ -54,7 +59,7 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
       role="tab"
       aria-controls="orders-panel"
       :aria-selected="selected === tab.id"
-      :tabindex="selected === tab.id ? 0 : -1"
+      :tabindex="tabbable(tab.id, index) ? 0 : -1"
       @click="selected = tab.id"
       @keydown="(event) => onKeydown(event, index)"
     >

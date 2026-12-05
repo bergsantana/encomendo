@@ -30,6 +30,17 @@ type Deps struct {
 	Events      appshared.EventPublisher
 	// Slugs refuses the reserved labels, the configured hosts' included.
 	Slugs tenancy.SlugPolicy
+	// Online says whether the store's Asaas account is approved, for "Pagar
+	// ao fazer o pedido" (ADR 0046). It is the one optional port: nil while
+	// ASAAS_ENABLED is off, when the option is never available.
+	Online OnlineAccount
+}
+
+// OnlineAccount answers whether the store of the scope takes online
+// payments: its Asaas account is approved (adapter/postgres, over
+// store_takes_online, 0029). It runs in the caller's transaction.
+type OnlineAccount interface {
+	TakesOnline(ctx context.Context) (bool, error)
 }
 
 // Service implements UseCases: creating a store, its settings, its team and
@@ -48,6 +59,7 @@ type Service struct {
 	secrets     appshared.SecretGenerator
 	events      appshared.EventPublisher
 	slugs       tenancy.SlugPolicy
+	online      OnlineAccount
 }
 
 // NewService returns a Service over d.
@@ -56,7 +68,7 @@ func NewService(d Deps) *Service {
 		tenants: d.Tenants, members: d.Members, notices: d.Notices, invitations: d.Invitations,
 		users: d.Users, workflows: d.Workflows, mailer: d.Mailer,
 		tx: d.Tx, clock: d.Clock, ids: d.IDs, secrets: d.Secrets, events: d.Events,
-		slugs: d.Slugs,
+		slugs: d.Slugs, online: d.Online,
 	}
 }
 

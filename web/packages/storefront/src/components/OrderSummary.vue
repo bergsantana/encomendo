@@ -15,11 +15,17 @@
  * which has its own Frete block) it shows the chosen frete and nothing to
  * choose. Without `shipping` a delivery with no frete says "Frete a combinar
  * com a loja".
+ *
+ * Every store page cart has a minimum (ADR 0046): below it the summary says
+ * "O pedido mínimo é R$ 5,00. Faltam R$ …" and "Continuar" is off. With
+ * `quote.checkout` the store takes the payment at once: "Pagar agora" says how
+ * much and why, and the date waits for the payment.
  */
 import type { StoreQuote, StoreSections } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 import { computed, useId } from 'vue'
 
+import { checkoutKindWords, minimumWords } from '../checkout'
 import { formatMoney, formatWeekdayDate } from '../format'
 import { daysLine, type ShippingView } from '../shipping'
 import ShippingCalculator from './ShippingCalculator.vue'
@@ -63,7 +69,17 @@ const chosenFreight = computed(() => {
   if (props.handover !== 'delivery' || props.shipping?.chosenId == null || current === null || current.shipping === undefined || current.freight === undefined) return null
   return { name: current.shipping.name, days: current.shipping.days, price: current.freight }
 })
-const blocked = computed(() => props.loading || props.unavailable.length > 0 || empty.value)
+/** minimum is "O pedido mínimo é R$ 5,00. Faltam R$ …" while the items are below it (ADR 0046); "Continuar" waits for the cart to reach it. */
+const minimum = computed(() => minimumWords(props.quote))
+const blocked = computed(() => props.loading || props.unavailable.length > 0 || empty.value || minimum.value !== null)
+
+/** readyHint says what the "Pronto até" date hangs on: the order's payment, the sinal, or the order itself. */
+const readyHint = computed(() => {
+  const current = props.quote
+  if (current === null) return ''
+  if (current.checkout) return 'Se o pedido for pago hoje. A data é confirmada com o pagamento.'
+  return current.noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.'
+})
 
 const titleId = useId()
 </script>
@@ -201,7 +217,16 @@ const titleId = useId()
           </dd>
         </div>
         <div
-          v-if="!quote.noDepositDue"
+          v-if="quote.checkout"
+          class="summary__row"
+        >
+          <dt>Pagar agora</dt>
+          <dd class="enc-number">
+            {{ formatMoney(quote.checkout.amount) }}
+          </dd>
+        </div>
+        <div
+          v-else-if="!quote.noDepositDue"
           class="summary__row"
         >
           <dt>Sinal para confirmar</dt>
@@ -210,24 +235,53 @@ const titleId = useId()
           </dd>
         </div>
       </dl>
+      <template v-if="quote.checkout">
+        <p class="summary__hint">
+          {{ checkoutKindWords(quote, quote.checkout) }}
+        </p>
+        <p class="summary__hint">
+          Pagamento ao fazer o pedido, por Pix ou cartão.
+        </p>
+        <p
+          v-if="handover === 'delivery' && quote.checkout.kind === 'deposit'"
+          class="summary__hint"
+        >
+          O frete não entra no sinal.
+        </p>
+        <p
+          v-else-if="handover === 'delivery' && quote.freightToAgree"
+          class="summary__hint"
+        >
+          O frete é combinado com a loja e pago depois.
+        </p>
+      </template>
+      <template v-else>
+        <p
+          v-if="handover === 'delivery' && !quote.noDepositDue"
+          class="summary__hint"
+        >
+          O frete não entra no sinal.
+        </p>
+        <!-- Nothing is awaited: the server says so, and the page never infers it from a zero sinal. -->
+        <p
+          v-if="quote.noDepositDue"
+          class="summary__no-deposit"
+        >
+          Sem sinal: o pedido é confirmado ao ser feito.
+        </p>
+      </template>
       <p
-        v-if="handover === 'delivery' && !quote.noDepositDue"
-        class="summary__hint"
+        v-if="minimum"
+        class="summary__minimum"
+        role="status"
       >
-        O frete não entra no sinal.
-      </p>
-      <!-- Nothing is awaited: the server says so, and the page never infers it from a zero sinal. -->
-      <p
-        v-if="quote.noDepositDue"
-        class="summary__no-deposit"
-      >
-        Sem sinal: o pedido é confirmado ao ser feito.
+        {{ minimum }}
       </p>
       <p class="summary__ready">
         Pronto até {{ formatWeekdayDate(quote.readyBy) }}
       </p>
       <p class="summary__hint">
-        {{ quote.noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.' }}
+        {{ readyHint }}
       </p>
       <p
         v-if="handover === 'delivery' && !shipping && quote.freightToAgree"
@@ -335,6 +389,7 @@ const titleId = useId()
   margin: 0;
 }
 .summary__no-deposit,
+.summary__minimum,
 .summary__ready {
   font-weight: 600;
 }

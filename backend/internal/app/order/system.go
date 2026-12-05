@@ -93,6 +93,32 @@ type OrderDue struct { //nolint:revive // the name is the contract app/charge co
 	Currency                       string
 	DepositOwed, BalanceDue, Total shared.Money
 	AwaitingDeposit, Closed        bool
+	// Cancelled says it was cancelled (Closed holds too).
+	Cancelled bool
+	// Checkout is the order's checkout term (ADR 0046), nil for none: what
+	// the store page asks while it awaits, and whether a late payment goes
+	// back by itself once it expired.
+	Checkout *DueCheckout
+}
+
+// DueCheckout is an order's checkout term as a charge reads it: its state,
+// what it asks (order.Order.CheckoutKind and CheckoutDue), its deadline and
+// what became of a payment made after the system's cancel.
+type DueCheckout struct {
+	State     order.CheckoutState
+	Kind      order.PaymentKind
+	Amount    shared.Money
+	ExpiresAt time.Time
+	Late      order.LatePayment
+}
+
+// dueCheckout is o's term for a charge, nil for none.
+func dueCheckout(o *order.Order) *DueCheckout {
+	c, ok := o.Checkout()
+	if !ok {
+		return nil
+	}
+	return &DueCheckout{State: c.State, Kind: o.CheckoutKind(), Amount: o.CheckoutDue(), ExpiresAt: c.ExpiresAt, Late: c.Late}
 }
 
 // OnlinePaymentInput is a payment the provider confirmed for one attempt
@@ -166,6 +192,7 @@ func (y *System) DueFor(ctx context.Context, tenant shared.TenantID, id shared.O
 			Order: o.ID(), Number: o.Number().String(), Currency: o.Terms().Freight.Currency(),
 			DepositOwed: o.DepositOwed(), BalanceDue: o.BalanceDue(), Total: total(o), Closed: o.Closed(),
 			AwaitingDeposit: !o.Closed() && o.Phase() == workflow.PhaseAwaitingDeposit && !o.DepositOwed().IsZero(),
+			Checkout:        dueCheckout(o), Cancelled: o.Phase() == workflow.PhaseCancelled,
 		}
 		return nil
 	})
@@ -177,7 +204,7 @@ func (y *System) DueFor(ctx context.Context, tenant shared.TenantID, id shared.O
 // order's sourcing filled (loadForWrite), the capacity plan and the shelf
 // (prepare), then change, which returns the order's events, or none to
 // save nothing; then the stock hold, the save and the events (save).
-func (y *System) write(ctx context.Context, tenant shared.TenantID, id shared.OrderID, change func(o *order.Order, w writeCtx) ([]appshared.Event, error)) error {
+func (y *System) write(ctx context.Context, tenant shared.TenantID, id shared.OrderID, change func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error)) error {
 	by, err := caller(ctx, tenant)
 	if err != nil {
 		return err
@@ -198,7 +225,7 @@ func (y *System) write(ctx context.Context, tenant shared.TenantID, id shared.Or
 		if err := y.s.prepare(ctx, []*order.Order{o}, w.read()); err != nil {
 			return err
 		}
-		events, err := change(o, w)
+		events, err := change(ctx, o, w)
 		if err != nil || events == nil {
 			return err
 		}
@@ -231,7 +258,7 @@ func (y *System) at(t time.Time, w writeCtx) (time.Time, shared.CivilDate) {
 // DueFor.
 func (y *System) RecordOnlinePayment(ctx context.Context, in OnlinePaymentInput) (OnlinePaymentResult, error) {
 	var out OnlinePaymentResult
-	err := y.write(ctx, in.Tenant, in.Order, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	err := y.write(ctx, in.Tenant, in.Order, func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 		if i := slices.IndexFunc(o.Payments(), func(p order.Payment) bool { _, a, _ := p.Charge(); return a == in.Attempt }); i >= 0 {
 			out = OnlinePaymentResult{Payment: o.Payments()[i].ID()}
 			return nil, nil
@@ -239,6 +266,7 @@ func (y *System) RecordOnlinePayment(ctx context.Context, in OnlinePaymentInput)
 		at, today := y.at(in.At, w)
 		id := shared.PaymentID(y.s.d.IDs.NewID())
 		from := o.Status()
+		awaited := o.AwaitsCheckout()
 		confirmed, err := o.RecordOnlinePayment(order.OnlinePaymentSpec{
 			PaymentSpec: order.PaymentSpec{ID: id, Kind: in.Kind, Amount: in.Amount, Method: in.Method, By: w.by, At: at, Today: today},
 			Charge:      in.Charge, Attempt: in.Attempt, Installments: in.Installments, CardCost: in.CardCost,
@@ -251,6 +279,10 @@ func (y *System) RecordOnlinePayment(ctx context.Context, in OnlinePaymentInput)
 		if confirmed {
 			release, _ := o.ReleaseDate() // a confirmed deposit releases the order
 			events = append(events, order.DepositConfirmed{Order: o.ID(), ReleaseDate: release})
+		}
+		if awaited && !o.AwaitsCheckout() {
+			// The staff e-mail and the order's work start now (ADR 0046 choice I).
+			events = append(events, order.PaidAtCheckout{Order: o.ID()})
 		}
 		return append(events, systemMove(o, from)...), nil
 	})
@@ -273,7 +305,7 @@ func (y *System) RecordOnlinePayment(ctx context.Context, in OnlinePaymentInput)
 // order.ErrPaymentNotFound, order.ErrNotOnlinePayment,
 // order.ErrRefundExceedsPayment, and the errors of DueFor.
 func (y *System) RefundOnlinePayment(ctx context.Context, in OnlineRefundInput) (voided bool, err error) {
-	err = y.write(ctx, in.Tenant, in.Order, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	err = y.write(ctx, in.Tenant, in.Order, func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 		if i := slices.IndexFunc(o.Payments(), func(p order.Payment) bool { return p.ID() == in.Payment }); i >= 0 && o.Payments()[i].Voided() {
 			voided = true
 			return nil, nil
@@ -308,11 +340,12 @@ func (y *System) RefundOnlinePayment(ctx context.Context, in OnlineRefundInput) 
 // order.ErrInvalidTransition for an order outside awaiting_deposit that
 // was never released, and the errors of DueFor.
 func (y *System) ReleaseWithoutDeposit(ctx context.Context, tenant shared.TenantID, id shared.OrderID) error {
-	return y.write(ctx, tenant, id, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	return y.write(ctx, tenant, id, func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 		from := o.Status()
 		err := o.ReleaseWithoutDeposit(w.today, w.now)
 		switch {
-		case errors.Is(err, order.ErrAlreadyReleased), errors.Is(err, order.ErrOrderClosed), errors.Is(err, order.ErrDepositDue):
+		case errors.Is(err, order.ErrAlreadyReleased), errors.Is(err, order.ErrOrderClosed), errors.Is(err, order.ErrDepositDue),
+			errors.Is(err, order.ErrAwaitingCheckout):
 			return nil, nil
 		case err != nil:
 			return nil, err
@@ -372,7 +405,7 @@ func (y *System) DeliverByCarrier(ctx context.Context, tenant shared.TenantID, i
 // reads it). It saves nothing when nothing changed, and leaves a pickup
 // alone.
 func (y *System) carrierMove(ctx context.Context, tenant shared.TenantID, id shared.OrderID, move func(*order.Order, writeCtx) (order.CarrierMove, error)) error {
-	return y.write(ctx, tenant, id, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	return y.write(ctx, tenant, id, func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 		res, err := move(o, w)
 		switch {
 		case errors.Is(err, order.ErrNotDelivery):
@@ -393,7 +426,7 @@ func (y *System) carrierMove(ctx context.Context, tenant shared.TenantID, id sha
 // handed over or cancelled, and leaves a pickup alone like the confirmed
 // path.
 func (y *System) noteCarrierPost(ctx context.Context, tenant shared.TenantID, id shared.OrderID, ref shipping.TrackingRef) error {
-	return y.write(ctx, tenant, id, func(o *order.Order, w writeCtx) ([]appshared.Event, error) {
+	return y.write(ctx, tenant, id, func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 		noted, err := o.NoteCarrierPost(ref, w.now)
 		switch {
 		case errors.Is(err, order.ErrNotDelivery):

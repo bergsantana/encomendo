@@ -36,6 +36,8 @@ func (u *clientAreaCases) Orders(_ context.Context, p shared.PageRequest) (share
 				Step: "Separando as peças", DeliveryDate: &d, BalanceDue: ctMoney(50000),
 			},
 			{ID: shared.OrderID(ctID(401)), Store: apporder.ClientStoreView{Name: "Outra", Slug: "outra"}, Number: "P-0001", Step: "Aguardando o sinal", AwaitingDeposit: true, BalanceDue: ctMoney(1000)},
+			// An order awaiting its payment at checkout (ADR 0046).
+			{ID: shared.OrderID(ctID(402)), Store: apporder.ClientStoreView{Name: "Outra", Slug: "outra"}, Number: "P-0002", Step: "Aguardando o sinal", AwaitingPayment: true, BalanceDue: ctMoney(3500)},
 		},
 		NextCursor: "next",
 	}, u.err
@@ -81,7 +83,7 @@ func TestClientOrders_List(t *testing.T) {
 	body := rec.Body.String()
 	// The logo is read from the store's own host: the client area lives on another.
 	if rec.Code != 200 || !strings.Contains(body, `"logo":{"url":"https://altarpm.encomendo.com.br/api/v1/store/photos/`+spPhoto.String()+`"}`) ||
-		!strings.Contains(body, `"nextCursor":"next"`) || uc.page.Limit() != 2 {
+		!strings.Contains(body, `"nextCursor":"next"`) || uc.page.Limit() != 2 || strings.Count(body, `"awaitingPayment":true`) != 1 {
 		t.Errorf("%d %s (page %+v)", rec.Code, body, uc.page)
 	}
 	wantNoStore(t, rec)

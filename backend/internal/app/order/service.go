@@ -35,7 +35,11 @@ type Deps struct {
 	Measuring AdMeasuring
 	// News opens the aceite de novidades of a checked Finalizar box (ADR
 	// 0043, phase 5); nil with META_ENABLED off.
-	News         News
+	News News
+	// Online says whether the store's Asaas account is approved, for "Pagar
+	// ao fazer o pedido" (ADR 0046); nil with ASAAS_ENABLED off, when the
+	// option is paused.
+	Online       OnlineAccount
 	Measurements Measurements
 	Repo         Repository
 	Catalog      Catalog
@@ -169,6 +173,10 @@ type write struct {
 	// anyVersion skips the version check, for a write that changes nothing
 	// the caller could have read stale (a new tracking link).
 	anyVersion bool
+	// checkoutOK lets the write reach an order awaiting its payment at
+	// checkout: only cancelling, the owner's release and a new link do (ADR
+	// 0046 choice J); any other is order.ErrAwaitingCheckout.
+	checkoutOK bool
 	change     func(ctx context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error)
 }
 
@@ -218,6 +226,9 @@ func (s *Service) write(ctx context.Context, w write) (View, error) {
 		o, err := s.loadForWrite(ctx, by.TenantID(), w.order)
 		if err != nil {
 			return err
+		}
+		if o.AwaitsCheckout() && !w.checkoutOK {
+			return order.ErrAwaitingCheckout
 		}
 		if !w.anyVersion {
 			if err := o.CheckVersion(w.version); err != nil {

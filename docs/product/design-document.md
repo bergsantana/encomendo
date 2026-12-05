@@ -1103,6 +1103,124 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 - **Minhas encomendas** has no payment block of its own (it has no tracking link to pay by). With an approved account and an amount due that reaches the minimum, it shows no PIX key and says "Pague pelo link do pedido que a loja enviou." with "Falar com a loja"; below the minimum the PIX key shows as before.
 - **E-mail "Pedido feito"**: with an approved account and a sinal of at least the minimum, "Pague o sinal pelo link do pedido: {link}" in place of the PIX key; with no sinal due, "Seu pedido está confirmado.", no sinal line and no PIX key, and "Pronto até {data}." without the sinal's condition.
 
+### Pagar ao fazer o pedido (ADR 0046)
+
+Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**. The name "Pagar ao fazer o pedido", the minimum order, the automatic refund and the Pedidos filter are the user's; the other texts below are to confirm with the user.
+
+- The option exists only while `ASAAS_ENABLED` is on, and works only with the store's Conta de recebimento approved.
+- It applies to store page orders only. Novo pedido is unchanged.
+- "Aguardando pagamento" is never a status of the store's list. It is shown in place of the status while an order placed under the option waits for its payment, as "Cancelado" is.
+- Nothing here shows a client a supplier, a cost, the Taxa do Encomendo or "Pode atrasar".
+
+**What the client pays:**
+- with a sinal due on the order, the sinal (the frete stays out of it, as always); a sinal under R$ 5,00 is raised to R$ 5,00, and the rest stays as balance;
+- with none, the whole order, frete included.
+
+#### Pedido mínimo (every store page order)
+
+- Every store page cart needs at least **R$ 5,00** in items (the frete does not count), whether "Pagar ao fazer o pedido" is on or not. Novo pedido in the admin has no minimum.
+- "O seu pedido", the cart bar and Finalizar, below it: "O pedido mínimo é R$ 5,00." with "Faltam R$ {valor}." "Continuar" and "Fazer pedido" are off until the cart reaches it.
+- If the server refuses ("Fazer pedido" with a cart below it, for example after a price changed): "O pedido mínimo é R$ 5,00." above the button, and the summary shows the values as they are now.
+
+#### Configurações › Prazos e sinal (Dono)
+
+- Switch **"Pagar ao fazer o pedido"** below "Pedir sinal" (and below "Sinal (%)" when it shows). Its hint depends on "Pedir sinal":
+  - "Pedir sinal" on: "O cliente paga o sinal pelo Asaas ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho.";
+  - "Pedir sinal" off: "O cliente paga o pedido todo pelo Asaas, com o frete, ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho."
+- Under it, always: "Vale para pedidos da página da loja. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção."
+- **Unavailable:**
+  - The account is not approved: the switch is off and disabled, with "Disponível com a conta do Asaas aprovada." and "Ir para Pagamento".
+  - The option is on but the account is no longer approved: "Pagar ao fazer o pedido está pausado: a conta do Asaas não está aprovada. Pedidos novos seguem sem o pagamento antecipado."
+- **Turning "Pedir sinal" off:**
+  - When the option is available, the form turns "Pagar ao fazer o pedido" on, and the owner may turn it off before saving.
+  - The confirmation then reads: "Desligar o sinal? Pedidos novos da página da loja só entram na fila depois que o cliente paga o pedido todo. Pedidos já feitos continuam pedindo o sinal." with "Desligar" and "Voltar".
+  - With the option off or unavailable, the dialog stays as in "Changes to Configurações › Prazos e sinal".
+- **The suggestion** shows for a store with "Pedir sinal" off that never chose, while the option is available. It appears in Prazos e sinal, and in Configurações › Pagamento under "Aprovada":
+  - "Sua loja não pede sinal. Quer que o cliente pague ao fazer o pedido? Assim o pedido só entra na fila depois de pago." with "Ligar" and "Agora não";
+  - "Agora não" saves the option off, and the suggestion does not come back.
+- After saving: the existing "Configurações salvas.". When the server refuses because the account is not approved: "A conta no Asaas ainda não foi aprovada."
+
+#### Store page: O seu pedido and Finalizar
+
+- **Summary:**
+  - "Total R$ {total}";
+  - "Pagar agora R$ {valor}", with "Sinal ({p}%)" (or "Sinal mínimo" when it was raised to R$ 5,00) or "Pedido todo, com o frete";
+  - the hint "Pagamento ao fazer o pedido, por Pix ou cartão.";
+  - with the sinal, the existing "O frete não entra no sinal." stays;
+  - with "Frete a combinar com a loja" and no sinal: "O frete é combinado com a loja e pago depois."
+- **Date hints:** the cart bar's becomes "Se o pedido for pago hoje."; the summary's "Pronto até" hint becomes "Se o pedido for pago hoje. A data é confirmada com o pagamento."
+- **Finalizar:**
+  - Above the button: "Para confirmar, pague {o sinal | o pedido} de R$ {valor} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado."
+  - The button reads **"Fazer pedido e pagar"**. While it sends: "Enviando seu pedido…".
+  - If the server decided otherwise since the quote (the store changed the option or its account): the usual "Algo mudou no seu pedido. Confira o resumo e envie de novo." with the new summary.
+
+#### Store page: after "Fazer pedido e pagar"
+
+- **The page goes straight to the payment:**
+  - title **"Pedido P-0231: falta pagar"**;
+  - "Guarde o link do seu pedido para acompanhar." with the link and "Copiar link";
+  - "Pague até {dia da semana}, {hora} para confirmar o pedido." and "{Sinal | Total do pedido}: R$ {valor}";
+  - the payment step of milestone 10, already open: "Pagar com Pix" / "Pagar com cartão", the payer, then the Pix code or the card page.
+  - No PIX key, and no "Pagar depois, direto com a loja".
+- The Pix code's line "Este código vale até {hora}." never goes past the order's deadline.
+- **Paid:** "Pagamento recebido!" (or "Sinal recebido!"), "Pedido confirmado.", "Pronto até {data}." and the order's steps.
+- **Card in analysis at the deadline:** "Pagamento em análise. O pedido espera a resposta do cartão."
+- **A replay of the same order** (the connection dropped): "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja" and the deadline line. The payment is made on the link.
+
+#### Acompanhar pedido and Minhas encomendas
+
+- **Awaiting:**
+  - "Aguardando pagamento", in place of the steps and of "Entrega prevista";
+  - "Pague até {dia da semana}, {hora} para confirmar o pedido. Sem o pagamento, o pedido é cancelado.";
+  - "{Sinal | Total do pedido}: R$ {valor}", and the payment block;
+  - the items show no word.
+- **Expired:** the one step "Cancelado", and "O pagamento não foi feito em 24 horas, e o pedido foi cancelado. Para comprar, faça um novo pedido." with "Voltar à loja" and "Falar com a loja".
+- **Paid after the cancel** (the system gives it back on its own):
+  - while it goes back: "Recebemos o seu pagamento depois do cancelamento. Ele está sendo devolvido.";
+  - after it: "Pagamento devolvido. O valor volta pela mesma forma de pagamento.";
+  - when Asaas refused the refund: "Recebemos o seu pagamento depois do cancelamento. A loja vai devolver o valor." with "Falar com a loja".
+- **Minhas encomendas card:** "Aguardando pagamento" in place of the step and the date. When its store takes online payment, the existing line "Pague pelo link do pedido que a loja enviou.".
+
+#### E-mail "Pedido feito"
+
+- With the option, the e-mail reads:
+  - "Recebemos seu pedido P-0231 na {loja}.";
+  - the items, and "Total R$ {total}";
+  - "Pague {o sinal de R$ {sinal} | o pedido} em até 24 horas pelo link do pedido: {link}. Sem o pagamento, o pedido é cancelado.";
+  - "Pronto até {data}, se for pago hoje."
+- No PIX key. Nothing is sent when the order is paid or cancelled.
+
+#### Admin: Pedidos, Pedido and Hoje
+
+- **Pedidos:**
+  - The default list leaves out orders awaiting their payment.
+  - A quiet chip **"Aguardando pagamento"** lists them, with the hint "Pedidos da loja que o cliente ainda não pagou. Não entram em Hoje, Compras nem Produção, e são cancelados sozinhos em 24 horas."
+  - Their row shows "Aguardando pagamento" (clock icon, neutral colour) in place of the status badge.
+- **Pedido, while awaiting:**
+  - the banner "Aguardando pagamento do cliente. O pedido entra na fila quando for pago, e é cancelado sozinho em {dia}, {hora}.";
+  - "Cancelar pedido" (Dono, Admin);
+  - "Enviar link": a new link, on which the client still pays;
+  - for the Dono, **"Liberar sem o pagamento"**: "Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois, direto com a loja." with "Liberar" and "Voltar";
+  - no moves, "Alterar pedido", "Registrar pagamento" or "Cobrar pelo Asaas";
+  - a refused call (another tab, an old screen): "Este pedido aguarda o pagamento do cliente. Libere sem o pagamento ou cancele."
+- **Pedido, afterwards**, by how it ended:
+  - paid: "Pago ao fazer o pedido", under the payments;
+  - released: "Liberado sem o pagamento por {nome}";
+  - expired: "Cancelado pelo sistema: não foi pago em 24 horas.";
+  - expired with a payment that came after: "Pagamento feito depois do cancelamento: devolvendo pelo Asaas", then "Pagamento devolvido pelo sistema", or the existing "A devolver" with "Devolver pelo Asaas" (Dono) when Asaas refused the automatic refund.
+- **Histórico** gains:
+  - "Pedido feito pela página da loja, com pagamento ao fazer o pedido";
+  - "O sistema cancelou o pedido: não foi pago em 24 horas.";
+  - "{Nome} liberou o pedido sem o pagamento";
+  - "O sistema devolveu o pagamento de R$ {valor} ({Pix | Cartão de crédito}, Asaas), feito depois do cancelamento".
+- **Hoje:**
+  - an unpaid order is in no count and has no "Precisa de você" line;
+  - a payment that arrived after the cancel is refunded by the system and never shows; only when Asaas refused that refund: "{P-0231} {cliente} Pago depois do cancelamento: a devolução automática falhou. Devolva pelo Asaas." (Dono).
+- **E-mail to staff "Novo pedido da loja"** (Avisos por e-mail) goes out when the order is paid, never for one that expires.
+
+- **Pedido feito, when the payment cannot be opened:** "Não foi possível abrir o pagamento agora. Tente de novo em instantes." with "Tentar de novo".
+- **Admin order screen, when the automatic refund failed:** "A devolver: o pagamento veio depois do cancelamento e a devolução automática falhou. Devolva pelo Asaas."
+
 ## Milestone 11 screens
 
 Drafted by Claude on 2026-12-03 for milestone 11 (ADR 0038, accepted), for the user to review in the milestone's pull request. The money, date and error conventions of "Milestone 4 screens" apply here too, and the store page conventions of "Milestone 7 screens". Melhor Envio exists only while the server's `MELHOR_ENVIO_ENABLED` is on; the "Tabela de frete", "Peso e medidas" and the typed "Código de rastreio" work either way. A client never sees the label's cost, the store's Melhor Envio account or balance, a supplier's tracking code or the store's CPF or CNPJ (rule 7). "Código de rastreio" is the carrier's code; "link de acompanhamento" stays the order's own link.

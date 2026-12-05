@@ -12,6 +12,13 @@
  * them: `order:write` creates and cancels a Cobrança, `order:override` refunds one.
  * The buttons only hide what a role cannot do; the API refuses it again. Cost and margin
  * show only when the API sent them.
+ *
+ * A store page order placed under "Pagar ao fazer o pedido" waits for its
+ * payment (`checkout.state` is `awaiting`, ADR 0046): the screen shows
+ * "Aguardando pagamento do cliente" and offers only "Cancelar pedido", "Enviar
+ * link" and, to the owner, "Liberar sem o pagamento". No move, change,
+ * payment, Cobrança, item move or label is offered; the API refuses them with
+ * `awaiting_checkout_payment` anyway.
  */
 import type { Order, TrackingInput } from '@encomendo/api'
 import { ActionMenu, BaseButton } from '@encomendo/ui'
@@ -26,6 +33,8 @@ import { isWhatsappUrl } from '../../../openLink'
 import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import AdvanceButtons from '../components/AdvanceButtons.vue'
 import CancelChargeDialog from '../components/CancelChargeDialog.vue'
+import CheckoutBanner from '../components/CheckoutBanner.vue'
+import CheckoutOutcome from '../components/CheckoutOutcome.vue'
 import ChargeDialog from '../components/ChargeDialog.vue'
 import ChargesPanel from '../components/ChargesPanel.vue'
 import DateDialog from '../components/DateDialog.vue'
@@ -158,6 +167,11 @@ function showRefund(chargeId: string, attemptId: string): void {
   refundTarget.value = { chargeId, attemptId }
 }
 
+/** awaiting is true while a store page order waits for its payment at checkout: it is in no flow, and only cancelling, a new link and the owner's release apply. */
+const awaiting = computed(() => order.value?.checkout?.state === 'awaiting')
+/** releasedBy is the member who chose "Liberar sem o pagamento", from the history entry that says so. */
+const releasedBy = computed(() => history.value.find((entry) => entry.kind === 'released' && entry.checkout === true)?.by?.name)
+
 /** isOpen is true while the order can still change: neither handed over nor cancelled. */
 function isOpen(current: Order): boolean {
   return current.status.phase !== 'handed_over' && current.status.phase !== 'cancelled'
@@ -175,7 +189,7 @@ const today = computed(() => storeDay(timeZone.value))
  */
 const canChange = computed(() => {
   const current = order.value
-  if (current === null || !isOpen(current) || current.editable === 'closed') return false
+  if (current === null || !isOpen(current) || current.editable === 'closed' || awaiting.value) return false
   if (canManage.value) return true
   return canWrite.value && current.editable === 'free' && current.discount.cents === 0
 })
@@ -185,12 +199,12 @@ const hasActions = computed(() => canChange.value || (open.value && (canManage.v
 
 const canRelease = computed(() => {
   const current = order.value
-  if (current === null || !canOverride.value || current.depositPaid || current.released) return false
+  if (current === null || !canOverride.value || current.depositPaid || current.released || awaiting.value) return false
   return current.status.phase === 'draft' || current.status.phase === 'awaiting_deposit'
 })
 
 /** canCharge offers "Cobrar pelo Asaas": the server has it on and the list says the account is approved, the order is open with something due, and the role writes orders. */
-const canCharge = computed(() => chargesAvailable.value === true && approved.value === true && open.value && canWrite.value && (order.value?.balanceDue.cents ?? 0) > 0)
+const canCharge = computed(() => chargesAvailable.value === true && approved.value === true && open.value && !awaiting.value && canWrite.value && (order.value?.balanceDue.cents ?? 0) > 0)
 /** showCharges is true when the server offers online payment and there is something to show or do. */
 const showCharges = computed(() => chargesAvailable.value === true && (chargeList.value.length > 0 || canCharge.value))
 const cancelledCharge = computed(() => chargeList.value.find((candidate) => candidate.id === target.value))
@@ -208,7 +222,7 @@ const refund = computed(() => {
 /** hasOnlinePayments says whether a payment of the order was made through Asaas and still counts, which changes what cancelling says. */
 const hasOnlinePayments = computed(() => order.value?.payments.some((payment) => !payment.voided && online.value.has(payment.id)) === true)
 
-const shippingShown = computed(() => order.value?.handover === 'delivery')
+const shippingShown = computed(() => order.value?.handover === 'delivery' && !awaiting.value)
 const shipmentTarget = computed(() => shipments.value?.shipments.find((shipment) => shipment.id === target.value))
 
 /** buyLabel buys the label and, once it worked, leaves the dialog open on "Etiqueta comprada." with "Imprimir etiqueta". */
@@ -356,6 +370,15 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         @stop-measurement="show('stop-measurement')"
       />
 
+      <CheckoutBanner
+        v-if="order.checkout"
+        :checkout="order.checkout"
+        :time-zone="timeZone"
+        :can-release="canOverride && awaiting"
+        :busy="busy"
+        @release="show('release')"
+      />
+
       <div
         v-if="notice"
         class="notice"
@@ -393,7 +416,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       </div>
 
       <AdvanceButtons
-        v-if="open && canWrite"
+        v-if="open && canWrite && !awaiting"
         :moves="order.moves"
         :current="order.status.key"
         :statuses="order.workflow.statuses"
@@ -402,7 +425,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         @advance="advance"
       />
       <DelayBanner
-        v-if="open"
+        v-if="open && !awaiting"
         :order="order"
         :can-fix="canManage"
         :busy="busy"
@@ -413,7 +436,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       />
       <DeliveryInfo
         :order="order"
-        :can-change-date="open && canManage && !bannerFixesDate"
+        :can-change-date="open && canManage && !bannerFixesDate && !awaiting"
         @change-date="show('date')"
       >
         <DeadlineTimeline
@@ -451,13 +474,13 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       </p>
       <ItemsTable
         :items="order.items"
-        :can-move="open && canWrite"
+        :can-move="open && canWrite && !awaiting"
         :busy="busy"
         :purchases="purchases"
-        :can-buy="canBuy"
-        :can-receive="canReceive"
-        :can-defect="open && canManage"
-        :production="production"
+        :can-buy="canBuy && !awaiting"
+        :can-receive="canReceive && !awaiting"
+        :can-defect="open && canManage && !awaiting"
+        :production="awaiting ? false : production"
         :jobs="jobs"
         @defect="show('defect', $event)"
         @move="(itemId, to, check) => store.moveItem(itemId, to, check)"
@@ -465,7 +488,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       <PaymentsPanel
         :order="order"
         :time-zone="timeZone"
-        :can-record="open && canWrite"
+        :can-record="open && canWrite && !awaiting"
         :can-void="canOverride"
         :can-release="canRelease"
         :busy="busy"
@@ -481,7 +504,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           :charges="chargeList"
           :time-zone="timeZone"
           :can-charge="canCharge"
-          :can-cancel="open && canWrite"
+          :can-cancel="open && canWrite && !awaiting"
           :can-refund="canOverride"
           :busy="chargeBusy || busy"
           :notice="chargeNotice"
@@ -492,6 +515,11 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           @refund="showRefund"
         />
       </PaymentsPanel>
+      <CheckoutOutcome
+        v-if="order.checkout"
+        :checkout="order.checkout"
+        :released-by="releasedBy"
+      />
       <OrderHistory
         :entries="history"
         :items="order.items"
@@ -573,6 +601,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       />
       <ReleaseDialog
         v-if="dialog === 'release'"
+        :checkout="awaiting"
         :error="dialogError"
         :busy="busy"
         @confirm="done(store.release())"

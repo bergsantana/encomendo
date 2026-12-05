@@ -7,9 +7,14 @@
  * que a loja enviou."), and "Falar com a loja". It shows only what the
  * API sends a client: never a supplier, a cost or an alert. The slot holds
  * what a screen adds under it ("Adicionar às minhas encomendas").
+ *
+ * An order placed under "Pagar ao fazer o pedido" (ADR 0046) shows
+ * "Aguardando pagamento" in place of its steps and its date until it is paid,
+ * with the deadline and the payment step. If the system cancelled it unpaid
+ * it says why, and what became of a payment that came after.
  */
 import type { StoreTracking } from '@encomendo/api'
-import { formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingShipments, TrackingSteps } from '@encomendo/storefront'
+import { AwaitingPayment, checkoutLabel, formatDeadline, formatMoney, formatWeekdayDate, PaymentBlock, safeWhatsappUrl, TrackingItems, TrackingShipments, TrackingSteps } from '@encomendo/storefront'
 import { computed, ref, watch } from 'vue'
 
 import { copyText } from '../../clipboard'
@@ -17,7 +22,7 @@ import StoreMark from '../../components/StoreMark.vue'
 import { useStoreSlug } from '../../siteContext'
 import PaymentPanel from '../payment/PaymentPanel.vue'
 import { usePaymentStore } from '../payment/store'
-import { logoSrc } from './storeLogo'
+import { logoSrc, storeHref } from './storeLogo'
 
 const props = defineProps<{
   tracking: StoreTracking
@@ -50,6 +55,24 @@ const slug = useStoreSlug()
 const order = computed(() => props.tracking.order)
 /** payViaLink is Minhas encomendas of a store that takes online payment: the client pays on the link the store sent, and the page names no PIX key. */
 const payViaLink = computed(() => props.tracking.payViaLink === true)
+/** checkout is the term of an order placed under "Pagar ao fazer o pedido": waiting for its payment, or cancelled unpaid. */
+const checkout = computed(() => order.value.checkout)
+const awaitingPayment = computed(() => checkout.value?.state === 'awaiting')
+const expired = computed(() => checkout.value?.state === 'expired')
+const backToStore = computed(() => storeHref(order.value.store, slug))
+/** lateWords is what became of a payment the client made after the cancel; the system gives it back on its own. */
+const lateWords = computed(() => {
+  switch (checkout.value?.latePayment) {
+    case 'refunding':
+      return 'Recebemos o seu pagamento depois do cancelamento. Ele está sendo devolvido.'
+    case 'refunded':
+      return 'Pagamento devolvido. O valor volta pela mesma forma de pagamento.'
+    case 'store_refunds':
+      return 'Recebemos o seu pagamento depois do cancelamento. A loja vai devolver o valor.'
+    default:
+      return null
+  }
+})
 const whatsapp = computed(() => safeWhatsappUrl(props.tracking.whatsappUrl))
 const logo = computed(() => logoSrc(order.value.store, slug))
 const pickupWords = computed(() => (order.value.pickupAddress ? `Retirada na loja: ${order.value.pickupAddress}` : 'Retirada na loja'))
@@ -83,8 +106,20 @@ async function copyKey(key: string): Promise<void> {
     </h2>
 
     <template v-if="!order.cancelled">
+      <section
+        v-if="awaitingPayment && checkout"
+        class="order__awaiting"
+      >
+        <p class="order__awaiting-status">
+          <AwaitingPayment />
+        </p>
+        <p>Pague até {{ formatDeadline(checkout.expiresAt) }} para confirmar o pedido. Sem o pagamento, o pedido é cancelado.</p>
+        <p class="order__awaiting-due">
+          {{ checkoutLabel(checkout.kind) }}: <strong class="enc-number">{{ formatMoney(checkout.amount) }}</strong>
+        </p>
+      </section>
       <p
-        v-if="order.awaitingDeposit"
+        v-else-if="order.awaitingDeposit"
         class="order__date"
       >
         Aguardando o sinal. A data é confirmada quando a loja recebe o sinal.
@@ -110,9 +145,34 @@ async function copyKey(key: string): Promise<void> {
     </template>
 
     <TrackingSteps
+      v-if="!awaitingPayment"
       :steps="order.steps"
       :cancelled="order.cancelled"
     />
+    <section
+      v-if="expired"
+      class="order__expired"
+    >
+      <p>O pagamento não foi feito em 24 horas, e o pedido foi cancelado. Para comprar, faça um novo pedido.</p>
+      <p
+        v-if="lateWords"
+        role="status"
+      >
+        {{ lateWords }}
+      </p>
+      <RouterLink
+        v-if="backToStore.kind === 'route'"
+        class="order__talk"
+        :to="{ name: 'home' }"
+      >
+        Voltar à loja
+      </RouterLink>
+      <a
+        v-else-if="backToStore.kind === 'link'"
+        class="order__talk"
+        :href="backToStore.href"
+      >Voltar à loja</a>
+    </section>
     <TrackingItems :items="order.items" />
     <TrackingShipments
       v-if="shipments.length > 0"
@@ -130,7 +190,7 @@ async function copyKey(key: string): Promise<void> {
       :totals="{ total: order.total, paid: order.paid, balanceDue: order.balanceDue }"
       :freight="order.freight"
       :shipping="order.shipping"
-      :deposit="payment.manual ? order.depositDue : null"
+      :deposit="payment.manual && !awaitingPayment ? order.depositDue : null"
       :pix="payViaLink ? undefined : tracking.pix"
       :pay-via-link="payViaLink"
       :copied="keyCopied"
@@ -139,6 +199,7 @@ async function copyKey(key: string): Promise<void> {
     <PaymentPanel
       :token="order.cancelled ? null : (paymentToken ?? null)"
       :order-document="tracking.orderDocument"
+      :checkout="awaitingPayment ? checkout : undefined"
       @paid="emit('paid')"
     />
     <p
@@ -171,6 +232,16 @@ async function copyKey(key: string): Promise<void> {
 }
 .order__date,
 .order__handover {
+  margin: 0;
+}
+.order__awaiting,
+.order__expired {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.order__awaiting > *,
+.order__expired > * {
   margin: 0;
 }
 .order__talk {

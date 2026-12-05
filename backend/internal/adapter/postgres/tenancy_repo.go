@@ -91,6 +91,7 @@ func (*Tenants) UpdateSettings(ctx context.Context, s *tenancy.Settings) error {
 			"purchase_before_deposit": m.PurchaseBeforeDeposit, "asks_deposit": m.AsksDeposit, "deposit_percent": m.DepositPercent,
 			"assembly_days": m.AssemblyDays, "safety_margin_days": m.SafetyMarginDays,
 			"whatsapp_phone": m.WhatsAppPhone, "time_zone": m.TimeZone, "weekly_capacity": m.WeeklyCapacity,
+			"pays_at_checkout":   m.PaysAtCheckout,
 			"status_workflow_id": m.StatusWorkflowID, "status_workflow_version": m.StatusWorkflowVersion,
 			"version": s.Version() + 1, "updated_at": gorm.Expr("now()"),
 		})

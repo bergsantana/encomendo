@@ -263,5 +263,6 @@ func (s *OrderStore) Facts(ctx context.Context) (apporder.StoreFacts, error) {
 		AsksDeposit: v.AsksDeposit, DepositPercent: v.DepositPercent, AssemblyDays: v.AssemblyDays, SafetyMarginDays: v.SafetyMarginDays,
 		Location: loc, PurchaseBeforeDeposit: v.PurchaseBeforeDeposit,
 		StockEnabled: v.StockEnabled, ProductionEnabled: v.ProductionEnabled, WeeklyCapacity: v.WeeklyCapacity,
+		PaysAtCheckout: v.PaysAtCheckout,
 	}, nil
 }

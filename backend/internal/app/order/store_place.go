@@ -49,10 +49,12 @@ type ContactInput struct {
 }
 
 // ExpectedQuote is the total and the ready-by date of the quote the client
-// saw.
+// saw, and whether it asked the payment at checkout ("Fazer pedido e
+// pagar"; ADR 0046); nil Checkout is not checked (a page built before it).
 type ExpectedQuote struct {
 	TotalCents int64
 	ReadyBy    shared.CivilDate
+	Checkout   *bool
 }
 
 // StorePlacedView is the confirmation of a store page order. It never
@@ -82,6 +84,9 @@ type StorePlacedView struct {
 	// ContactEmail is the email the client typed, for "Enviamos a
 	// confirmação para {email}"; empty on a replay.
 	ContactEmail string
+	// PaymentTerm is the payment the order waits for, under "Pagar ao fazer
+	// o pedido" (ADR 0046); nil for an order that waits for none.
+	PaymentTerm *StoreCheckoutView
 }
 
 // pt-BR refusals of the checkout (docs/product/design-document.md,
@@ -145,6 +150,7 @@ type placing struct {
 	phone    string
 	document customer.Document
 	address  *order.DeliveryAddress
+	checkout bool // the store's "Pagar ao fazer o pedido" is active (ADR 0046)
 }
 
 // checkPlace checks what the client typed: every field error at once.
@@ -247,10 +253,14 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 	if err != nil {
 		return StorePlacedView{}, false, err
 	}
-	return StorePlacedView{
+	v := StorePlacedView{
 		Number: rec.Number.String(), Total: a.total, Handover: rec.Handover, Freight: rec.Freight, Shipping: recordChoice(rec),
 		Deposit: a.deposit, NoDepositDue: a.deposit.IsZero(), ReadyBy: rec.Promise, Replayed: true,
-	}, true, nil
+	}
+	if c := clientCheckout(rec, a); c != nil && c.State == order.CheckoutAwaiting {
+		v.PaymentTerm = &StoreCheckoutView{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt}
+	}
+	return v, true, nil
 }
 
 // place builds, checks and stores the new order, then claims it for a
@@ -258,20 +268,19 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 // before the claim, as store_order_is_new needs (code design 2.2,
 // Amendments).
 func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w writeCtx) (StorePlacedView, error) {
+	active, err := s.checkoutActive(ctx, w.facts)
+	if err != nil {
+		return StorePlacedView{}, err
+	}
+	p.checkout = active
 	o, token, onShelf, err := s.buildStore(ctx, in, p, w)
 	if err != nil {
 		return StorePlacedView{}, err
 	}
-	if total(o).Cents() != in.Expected.TotalCents || o.Promise() != in.Expected.ReadyBy {
-		return StorePlacedView{}, &QuoteChangedError{Quote: storeQuoteView(o, onShelf)}
+	if err := checkPlaced(o, onShelf, in.Expected); err != nil {
+		return StorePlacedView{}, err
 	}
-	if err := s.d.Repo.InsertFromStore(ctx, o); err != nil {
-		return StorePlacedView{}, fmt.Errorf("insert store page order: %w", err)
-	}
-	if err := s.d.Idempotency.Remember(ctx, p.key, o.ID().String(), idempotencyTTL); err != nil {
-		return StorePlacedView{}, fmt.Errorf("remember idempotency key: %w", err)
-	}
-	if err := s.publish(ctx, placedEvents(o)); err != nil {
+	if err := s.storePlaced(ctx, o, p.key); err != nil {
 		return StorePlacedView{}, err
 	}
 	placed := placedOrder{order: o, w: w, phone: p.phone}
@@ -295,7 +304,20 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 		Number: o.Number().String(), Total: total(o), Handover: t.Handover, Freight: t.Freight, Shipping: storeChoice(t.Shipping),
 		Deposit: o.DepositDue(), NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
 		Lines: storeQuoteView(o, onShelf).Lines, TrackingURL: link, ContactEmail: p.contact.Email.String(),
+		PaymentTerm: placedCheckout(o),
 	}, nil
+}
+
+// storePlaced inserts the new store page order, remembers its idempotency
+// key and publishes its events.
+func (s *Service) storePlaced(ctx context.Context, o *order.Order, key appshared.IdempotencyKey) error {
+	if err := s.d.Repo.InsertFromStore(ctx, o); err != nil {
+		return fmt.Errorf("insert store page order: %w", err)
+	}
+	if err := s.d.Idempotency.Remember(ctx, key, o.ID().String(), idempotencyTTL); err != nil {
+		return fmt.Errorf("remember idempotency key: %w", err)
+	}
+	return s.publish(ctx, placedEvents(o))
 }
 
 // placedEvents are the events of a new store page order: order.created,
@@ -346,6 +368,7 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 	o, onShelf, err := s.newStoreOrder(ctx, storeDraft{
 		tenant: p.caller.Tenant, lines: lines, terms: terms, customer: cust,
 		number: number, tracking: token.Hash(), contact: &contact, document: p.document, differs: differs,
+		checkout: p.checkout,
 	}, w)
 	return o, token, onShelf, err
 }

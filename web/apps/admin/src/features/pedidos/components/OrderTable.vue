@@ -3,14 +3,15 @@
  * OrderTable is the order list: the number (a link to the order, in mono),
  * the customer, the status with its alert on top, "Itens prontos" as "a de
  * b", "Entrega prevista" and the total. The status words come from the
- * order's own workflow, the badge color from its phase. An order made on the
+ * order's own workflow, the badge color from its phase; an order awaiting its
+ * payment at checkout shows "Aguardando pagamento" instead (ADR 0046). An order made on the
  * store page carries the tag "Da loja" beside its number. On the phone each
  * order is a compact card (enc-cards--rows): number and status on the first
  * line, the customer on the second, then "Itens prontos", "Entrega prevista"
  * and the total.
  */
 import type { OrderSummary } from '@encomendo/api'
-import { StatusBadge } from '@encomendo/ui'
+import { AwaitingPaymentBadge, StatusBadge } from '@encomendo/ui'
 import { RouterLink } from 'vue-router'
 
 import { formatCivilDate, formatMoney } from '../../../format'
@@ -86,7 +87,10 @@ defineProps<{
           data-label="Status"
         >
           <span class="badges">
+            <!-- A store page order waiting for its payment at checkout is not in the store's flow: the fixed word takes the status's place (ADR 0046). -->
+            <AwaitingPaymentBadge v-if="order.awaitingPayment" />
             <StatusBadge
+              v-else
               :label="order.status.label"
               :phase="order.status.phase"
             />

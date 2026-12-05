@@ -427,7 +427,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	}
 	customers, leads, campaigns, measuring := meta.customers, meta.leads, meta.campaigns, meta.measuring
 	oc := orderContexts{tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows, leads: orderLeads(leads),
-		measuring: orderMeasuring(cfg, measuring), news: orderNews(campaigns)}
+		measuring: orderMeasuring(cfg, measuring), news: orderNews(campaigns), online: orderOnline(cfg)}
 	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, oc)
 	if err != nil {
 		return services{}, err
@@ -638,6 +638,9 @@ type orderContexts struct {
 	// news opens the aceite of a checked Finalizar box, nil without the
 	// campaigns context (ADR 0043, phase 5).
 	news apporder.News
+	// online says whether the store's Asaas account is approved, nil with
+	// ASAAS_ENABLED off ("Pagar ao fazer o pedido" paused; ADR 0046).
+	online apporder.OnlineAccount
 }
 
 // orderMeasuring is the order's port to app/ads' measuring, nil (an untyped
@@ -672,8 +675,26 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids, Leads: c.leads, Measuring: c.measuring, Measurements: postgres.NewMeasurements(),
-		News: c.news,
+		News: c.news, Online: c.online,
 	})
+}
+
+// orderOnline is the order's port to the store's Asaas approval, nil (an
+// untyped nil) with ASAAS_ENABLED off, when "Pagar ao fazer o pedido" is
+// paused (ADR 0046).
+func orderOnline(cfg config.Config) apporder.OnlineAccount {
+	if !cfg.Payments.Enabled {
+		return nil
+	}
+	return postgres.NewOnlineAccounts()
+}
+
+// tenancyOnline is the same for the settings screen.
+func tenancyOnline(cfg config.Config) apptenancy.OnlineAccount {
+	if !cfg.Payments.Enabled {
+		return nil
+	}
+	return postgres.NewOnlineAccounts()
 }
 
 // orderSide is the services that stand on the order's data: Estoque, which
@@ -829,6 +850,6 @@ func buildTenancyDeps(cfg config.Config, w wiring, base basePorts, users *postgr
 		Users: inproc.NewTenancyUsers(appidentity.NewDirectory(users)), Notices: postgres.NewMembers(),
 		Workflows: inproc.NewTenancyWorkflows(workflows),
 		Mailer:    w.mail, Tx: base.tx, Clock: base.clock, IDs: base.ids, Secrets: base.secrets, Events: postgres.NewOutbox(),
-		Slugs: slugPolicy(cfg),
+		Slugs: slugPolicy(cfg), Online: tenancyOnline(cfg),
 	}
 }

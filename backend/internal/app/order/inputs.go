@@ -217,8 +217,12 @@ type ListScope string
 
 // The scopes of the order list. An unset scope means ScopeActive.
 const (
-	// ScopeActive is orders neither handed over nor cancelled.
+	// ScopeActive is orders neither handed over nor cancelled, nor awaiting
+	// their payment at checkout (ADR 0046 answer 8).
 	ScopeActive ListScope = "active"
+	// ScopeAwaitingPayment is the store page orders still awaiting their
+	// payment at checkout: "Aguardando pagamento" (ADR 0046).
+	ScopeAwaitingPayment ListScope = "awaiting_payment"
 	// ScopeHandedOver is orders in the handed over phase.
 	ScopeHandedOver ListScope = "handed_over"
 	// ScopeCancelled is cancelled orders.
