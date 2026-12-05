@@ -62,8 +62,8 @@ func TestNewTenant(t *testing.T) {
 	if tn.ID() != tenantID || tn.Name().String() != "Alta RPM" || tn.Slug().String() != "altarpm" {
 		t.Errorf("tenant = %v %q %q", tn.ID(), tn.Name(), tn.Slug())
 	}
-	if tn.Status() != StatusActive || tn.Version() != 1 || !tn.CreatedAt().Equal(t0) {
-		t.Errorf("new tenant: status %q, version %d, created %v", tn.Status(), tn.Version(), tn.CreatedAt())
+	if tn.Status() != StatusActive || tn.Version() != 1 || !tn.CreatedAt().Equal(t0) || tn.FeeBasisPoints() != DefaultFeeBasisPoints {
+		t.Errorf("new tenant: status %q, version %d, created %v, fee rate %d", tn.Status(), tn.Version(), tn.CreatedAt(), tn.FeeBasisPoints())
 	}
 	for name, build := range map[string]func() (*Tenant, error){
 		"zero id": func() (*Tenant, error) {
@@ -81,19 +81,20 @@ func TestNewTenant(t *testing.T) {
 func TestRestoreTenant(t *testing.T) {
 	t.Parallel()
 
-	tn, err := RestoreTenant(TenantRecord{ID: tenantID, Slug: "altarpm", Name: "Alta RPM", Status: "suspended", Version: 3, CreatedAt: t0})
+	tn, err := RestoreTenant(TenantRecord{ID: tenantID, Slug: "altarpm", Name: "Alta RPM", Status: "suspended", FeeBasisPoints: 250, Version: 3, CreatedAt: t0})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tn.Status() != StatusSuspended || tn.Version() != 3 {
-		t.Errorf("restored status %q, version %d", tn.Status(), tn.Version())
+	if tn.Status() != StatusSuspended || tn.Version() != 3 || tn.FeeBasisPoints() != 250 {
+		t.Errorf("restored status %q, version %d, fee rate %d", tn.Status(), tn.Version(), tn.FeeBasisPoints())
 	}
 	for name, rec := range map[string]TenantRecord{
-		"bad slug":     {ID: tenantID, Slug: "A B", Name: "x", Status: "active", Version: 1},
-		"bad name":     {ID: tenantID, Slug: "abc", Name: "", Status: "active", Version: 1},
-		"bad status":   {ID: tenantID, Slug: "abc", Name: "x", Status: "closed", Version: 1},
-		"zero version": {ID: tenantID, Slug: "abc", Name: "x", Status: "active"},
-		"zero id":      {Slug: "abc", Name: "x", Status: "active", Version: 1},
+		"bad slug":      {ID: tenantID, Slug: "A B", Name: "x", Status: "active", FeeBasisPoints: 100, Version: 1},
+		"bad name":      {ID: tenantID, Slug: "abc", Name: "", Status: "active", FeeBasisPoints: 100, Version: 1},
+		"bad status":    {ID: tenantID, Slug: "abc", Name: "x", Status: "closed", FeeBasisPoints: 100, Version: 1},
+		"zero version":  {ID: tenantID, Slug: "abc", Name: "x", Status: "active", FeeBasisPoints: 100},
+		"zero id":       {Slug: "abc", Name: "x", Status: "active", FeeBasisPoints: 100, Version: 1},
+		"zero fee rate": {ID: tenantID, Slug: "abc", Name: "x", Status: "active", Version: 1},
 	} {
 		if _, err := RestoreTenant(rec); !errors.Is(err, ErrInvalidTenant) {
 			t.Errorf("%s: err = %v, want ErrInvalidTenant", name, err)

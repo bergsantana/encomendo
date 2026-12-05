@@ -62,48 +62,61 @@ const (
 	StatusSuspended Status = "suspended"
 )
 
+// DefaultFeeBasisPoints is the Taxa do Encomendo of a new store, 1%, as
+// tenants.fee_basis_points defaults to (ADR 0048 choice E).
+const DefaultFeeBasisPoints = 100
+
 // Tenant is one store.
 type Tenant struct {
-	id        shared.TenantID
-	name      StoreName
-	slug      Slug
-	status    Status
-	version   int
-	createdAt time.Time
+	id             shared.TenantID
+	name           StoreName
+	slug           Slug
+	status         Status
+	feeBasisPoints int
+	version        int
+	createdAt      time.Time
 }
 
-// NewTenant returns an active store at version 1. It returns
-// ErrInvalidTenant for a zero id, name or slug.
+// NewTenant returns an active store at version 1, with the default Taxa do
+// Encomendo. It returns ErrInvalidTenant for a zero id, name or slug.
 func NewTenant(id shared.TenantID, name StoreName, slug Slug, now time.Time) (*Tenant, error) {
 	if id.IsZero() || name.IsZero() || slug.IsZero() {
 		return nil, fmt.Errorf("new tenant %v: %w", id, ErrInvalidTenant)
 	}
-	return &Tenant{id: id, name: name, slug: slug, status: StatusActive, version: 1, createdAt: now}, nil
+	return &Tenant{
+		id: id, name: name, slug: slug, status: StatusActive, feeBasisPoints: DefaultFeeBasisPoints, version: 1, createdAt: now,
+	}, nil
 }
 
 // TenantRecord is a store as a repository stores it.
 type TenantRecord struct {
-	ID        shared.TenantID
-	Slug      string
-	Name      string
-	Status    Status
-	Version   int
-	CreatedAt time.Time
+	ID     shared.TenantID
+	Slug   string
+	Name   string
+	Status Status
+	// FeeBasisPoints is the store's Taxa do Encomendo; only the platform
+	// sets it, so a repository reads it and never writes it.
+	FeeBasisPoints int
+	Version        int
+	CreatedAt      time.Time
 }
 
 // RestoreTenant rebuilds a stored store. It returns ErrInvalidTenant when the
-// record breaks a rule a stored store always keeps.
+// record breaks a rule a stored store always keeps, a fee rate below one
+// basis point included. The rate's upper bound is the charge context's to
+// check, where it prices a payment (charge.FeeRate).
 func RestoreTenant(r TenantRecord) (*Tenant, error) {
 	slug, slugErr := RestoreSlug(r.Slug)
 	name, nameErr := ParseStoreName(r.Name)
-	if slugErr != nil || nameErr != nil || (r.Status != StatusActive && r.Status != StatusSuspended) || r.Version < 1 {
+	if slugErr != nil || nameErr != nil || (r.Status != StatusActive && r.Status != StatusSuspended) || r.Version < 1 ||
+		r.FeeBasisPoints < 1 {
 		return nil, fmt.Errorf("restore tenant %v: %w", r.ID, ErrInvalidTenant)
 	}
 	t, err := NewTenant(r.ID, name, slug, r.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
-	t.status, t.version = r.Status, r.Version
+	t.status, t.version, t.feeBasisPoints = r.Status, r.Version, r.FeeBasisPoints
 	return t, nil
 }
 
@@ -121,6 +134,11 @@ func (t *Tenant) Status() Status { return t.status }
 
 // Suspended reports whether the platform suspended the store (ADR 0022).
 func (t *Tenant) Suspended() bool { return t.status == StatusSuspended }
+
+// FeeBasisPoints returns the store's Taxa do Encomendo in basis points (100
+// is 1%), which only the platform sets until plans arrive (ADR 0048
+// answer 6, choice E).
+func (t *Tenant) FeeBasisPoints() int { return t.feeBasisPoints }
 
 // Version returns the version the store was read or created at.
 func (t *Tenant) Version() int { return t.version }

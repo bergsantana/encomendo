@@ -80,3 +80,37 @@ func TestTLSHostsSplitsTheList(t *testing.T) {
 		t.Fatalf("tlsHosts(\"\") = %q", got)
 	}
 }
+
+// FAKEASAAS_ANTICIPATION_BP: empty reports no rates, so the API's table
+// prices (ADR 0048 choice F); one rate serves 1x and installments, two are
+// 1x then installments; anything else stops the fake at start.
+func TestAnticipationFees(t *testing.T) {
+	for value, want := range map[string]*asaasfake.AnticipationFees{
+		"":          nil,
+		"  ":        nil,
+		"249":       {OneBP: 249, InstallmentBP: 249},
+		"200,249":   {OneBP: 200, InstallmentBP: 249},
+		" 180, 451": {OneBP: 180, InstallmentBP: 451},
+	} {
+		var opts asaasfake.Options
+		if err := anticipationFees(&opts, value); err != nil {
+			t.Errorf("%q: %v", value, err)
+			continue
+		}
+		if want == nil {
+			if !opts.NoAnticipationFees || opts.AnticipationFees != nil {
+				t.Errorf("%q: options %+v, want no anticipation rates", value, opts)
+			}
+			continue
+		}
+		if opts.NoAnticipationFees || opts.AnticipationFees == nil || *opts.AnticipationFees != *want {
+			t.Errorf("%q: options %+v, want %+v", value, opts, want)
+		}
+	}
+	for _, bad := range []string{"abc", "0", "-1", "1,2,3", "249,", "10001"} {
+		var opts asaasfake.Options
+		if err := anticipationFees(&opts, bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}

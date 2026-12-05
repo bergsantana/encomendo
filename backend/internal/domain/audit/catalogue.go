@@ -265,6 +265,8 @@ func settingsTable() Table {
 // webhook reference are never shown, and audit_row never stores its key or
 // token. installment_cost says who pays the installments, not a cost, but
 // every column named so is flagged Cost; the setting is the owner's anyway.
+// anticipation_payer, who pays anticipation (ADR 0048 choice H), is the
+// owner's the same way, so it is flagged Cost too.
 func paymentAccountTable() Table {
 	return Table{Name: "payment_accounts", Area: AreaSettings, Subject: SubjectPaymentAccount, Fields: []Field{
 		{Column: "state", Label: "Conta de recebimento", Kind: KindText, Values: map[string]string{
@@ -274,6 +276,9 @@ func paymentAccountTable() Table {
 		{Column: "state_reason", Label: "Motivo", Kind: KindText},
 		{Column: "anticipation", Label: "Antecipação automática do cartão", Kind: KindBool},
 		{Column: "installment_cost", Label: "Juros do parcelamento", Kind: KindText, Cost: true, Values: map[string]string{
+			"store": "A loja paga", "client": "O cliente paga",
+		}},
+		{Column: "anticipation_payer", Label: "Taxa de antecipação", Kind: KindText, Cost: true, Values: map[string]string{
 			"store": "A loja paga", "client": "O cliente paga",
 		}},
 		{Column: "terms_version", Label: "Versão dos termos", Kind: KindText},

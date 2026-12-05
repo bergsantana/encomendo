@@ -155,7 +155,7 @@ func TestStoreCharges_StopAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const add = `SELECT store_add_charge_attempt($1, $2, gen_random_uuid(), 'pay_' || md5(random()::text), NULL, 'pix', 1,
-		0, 500, NULL, '000201', NULL, NULL)`
+		0, 500, 100, NULL, NULL, NULL, '000201', NULL, NULL)`
 	for name, p := range map[string]placed{"reduced": reduced, "cancelled": cancelled} {
 		err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
 			var added bool

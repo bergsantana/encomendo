@@ -584,7 +584,10 @@ func (s storeCharges) Settings(ctx context.Context) (appcharge.StoreSettings, er
 	if row == nil || row.rec.State != charge.AccountApproved {
 		return appcharge.StoreSettings{}, nil
 	}
-	return appcharge.StoreSettings{Approved: true, InstallmentCost: row.rec.InstallmentCost}, nil
+	return appcharge.StoreSettings{
+		Approved: true, InstallmentCost: row.rec.InstallmentCost, Anticipation: row.rec.Anticipation,
+		AnticipationPayer: row.rec.AnticipationPayer,
+	}, nil
 }
 
 func (s storeCharges) Key(ctx context.Context, token shared.Secret) (appcharge.StoreKey, bool, error) {
@@ -681,9 +684,12 @@ func (s storeCharges) AddAttempt(ctx context.Context, token shared.Secret, a app
 	defer s.l.mu.Unlock()
 	rec, ok := s.l.charges[a.Charge]
 	// As store_add_charge_attempt: an open, unexpired Cobrança of the order
-	// that asks no more than the order still owes.
+	// that asks no more than the order still owes, priced at the store's own
+	// fee rate (0042). The fake keeps no stores, so every store's rate is
+	// the default, as tenants.fee_basis_points starts.
 	if !ok || !s.l.approved(o.tenant) || rec.Tenant != o.tenant || rec.Order != o.id || rec.State != charge.StateOpen || o.closed ||
-		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) || rec.Amount.Cents() > o.owed {
+		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) || rec.Amount.Cents() > o.owed ||
+		a.Price.FeeRate != charge.DefaultFeeRate {
 		return false, nil
 	}
 	next := rec

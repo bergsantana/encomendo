@@ -88,6 +88,9 @@ func accountSave(t *testing.T, h ReposHarness) {
 		if err := a.SetAnticipation(true); err != nil {
 			return err
 		}
+		if err := a.SetAnticipationPayer(charge.AnticipationPayerClient); err != nil {
+			return err
+		}
 		if _, err := a.UpdateState(charge.AccountRejected, "Documentos recusados"); err != nil {
 			return err
 		}
@@ -100,7 +103,7 @@ func accountSave(t *testing.T, h ReposHarness) {
 		}
 		state, reason := a.State()
 		if state != charge.AccountRejected || reason != "Documentos recusados" || !a.Anticipation() ||
-			a.InstallmentCost() != charge.InstallmentCostClient || a.Version() != 3 {
+			a.AnticipationPayer() != charge.AnticipationPayerClient || a.InstallmentCost() != charge.InstallmentCostClient || a.Version() != 3 {
 			t.Errorf("saved account = %+v (version %d)", a.Record(), a.Version())
 		}
 		return nil

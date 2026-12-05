@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/customer"
@@ -50,20 +51,25 @@ func (*StoreCharges) Settings(ctx context.Context) (appcharge.StoreSettings, err
 		return appcharge.StoreSettings{}, errStoreScope
 	}
 	var rows []struct {
-		InstallmentCost string `gorm:"column:installment_cost"`
-		Approved        bool   `gorm:"column:approved"`
+		InstallmentCost   string `gorm:"column:installment_cost"`
+		Approved          bool   `gorm:"column:approved"`
+		Anticipation      bool   `gorm:"column:anticipation"`
+		AnticipationPayer string `gorm:"column:anticipation_payer"`
 	}
-	if err := db.Raw(`SELECT installment_cost, approved FROM store_payment_settings()`).Scan(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT installment_cost, approved, anticipation, anticipation_payer FROM store_payment_settings()`).
+		Scan(&rows).Error; err != nil {
 		return appcharge.StoreSettings{}, wrap("read the payment settings", err)
 	}
 	if len(rows) == 0 || !rows[0].Approved {
 		return appcharge.StoreSettings{}, nil
 	}
-	cost := charge.InstallmentCost(rows[0].InstallmentCost)
-	if !cost.Valid() {
-		return appcharge.StoreSettings{}, fmt.Errorf("store_payment_settings answered the installment cost %q", rows[0].InstallmentCost)
+	r := rows[0]
+	cost, payer := charge.InstallmentCost(r.InstallmentCost), charge.AnticipationPayer(r.AnticipationPayer)
+	if !cost.Valid() || !payer.Valid() {
+		return appcharge.StoreSettings{}, fmt.Errorf("store_payment_settings answered the installment cost %q and the anticipation payer %q",
+			r.InstallmentCost, r.AnticipationPayer)
 	}
-	return appcharge.StoreSettings{Approved: true, InstallmentCost: cost}, nil
+	return appcharge.StoreSettings{Approved: true, InstallmentCost: cost, Anticipation: r.Anticipation, AnticipationPayer: payer}, nil
 }
 
 // Key implements appcharge.StoreCharges through store_payment_key, which
@@ -246,7 +252,9 @@ func (*StoreCharges) OpenCharge(ctx context.Context, token shared.Secret, id sha
 }
 
 // AddAttempt implements appcharge.StoreCharges through
-// store_add_charge_attempt.
+// store_add_charge_attempt. The function refuses a fee rate that is not the
+// store's own (ADR 0048 choice E) as it refuses a bad attempt: false here,
+// as for a Cobrança that is no longer open.
 func (*StoreCharges) AddAttempt(ctx context.Context, token shared.Secret, a appcharge.NewAttempt) (bool, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -262,6 +270,7 @@ func (*StoreCharges) AddAttempt(ctx context.Context, token shared.Secret, a appc
 			*dst = &s
 		}
 	}
+	anticipation, source := models.AnticipationColumns(a.Price)
 	var expiry *time.Time
 	if !a.Refs.PixExpiry.IsZero() {
 		t := a.Refs.PixExpiry.UTC()
@@ -270,9 +279,11 @@ func (*StoreCharges) AddAttempt(ctx context.Context, token shared.Secret, a appc
 	var ok bool
 	err = db.Transaction(func(tx *gorm.DB) error { // a savepoint, as in OpenCharge
 		return tx.Raw(`SELECT store_add_charge_attempt(?, CAST(? AS uuid), CAST(? AS uuid), ?, CAST(? AS text), ?, CAST(? AS int),
-			CAST(? AS bigint), CAST(? AS bigint), CAST(? AS timestamptz), CAST(? AS text), CAST(? AS text), CAST(? AS text))`,
+			CAST(? AS bigint), CAST(? AS bigint), CAST(? AS int), CAST(? AS bigint), CAST(? AS text),
+			CAST(? AS timestamptz), CAST(? AS text), CAST(? AS text), CAST(? AS text))`,
 			token.Reveal(), a.Charge.String(), a.ID.String(), a.Refs.Payment, installment, string(a.Method), a.Installments,
-			a.Price.CardCost.Cents(), a.Price.Fee.Cents(), expiry, payload, image, invoice).Scan(&ok).Error
+			a.Price.CardCost.Cents(), a.Price.Fee.Cents(), a.Price.FeeRate.BasisPoints(), anticipation, source,
+			expiry, payload, image, invoice).Scan(&ok).Error
 	})
 	if isInvalidParameter(err) {
 		return false, nil

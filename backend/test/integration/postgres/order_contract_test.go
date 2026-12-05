@@ -121,7 +121,8 @@ func seedChargeAttempt(t *testing.T, db *sql.DB, tenant shared.TenantID, o share
 	err := db.QueryRowContext(t.Context(), `WITH c AS (INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency,
 			origin) VALUES ($1, gen_random_uuid(), $2, 'deposit', 100000, 'BRL', 'store_page') RETURNING id)
 		INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method, installments, amount_cents, currency,
-			fee_cents, state) SELECT $1, gen_random_uuid(), id, 'pay_' || md5(random()::text), $3, $4, 100000, 'BRL', 1000, 'confirmed'
+			fee_cents, fee_basis_points, state)
+		SELECT $1, gen_random_uuid(), id, 'pay_' || md5(random()::text), $3, $4, 100000, 'BRL', 1000, 100, 'confirmed'
 		FROM c RETURNING charge_id, id`, tenant.String(), o.String(), method, installments).Scan(&charge, &attempt)
 	if err != nil {
 		t.Fatalf("seed a charge attempt: %v", err)

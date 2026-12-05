@@ -9,12 +9,15 @@ import (
 
 // Tenant maps tenants.
 type Tenant struct {
-	ID        string    `gorm:"column:id;primaryKey"`
-	Slug      string    `gorm:"column:slug"`
-	Name      string    `gorm:"column:name"`
-	Status    string    `gorm:"column:status"`
-	Version   int       `gorm:"column:version"`
-	CreatedAt time.Time `gorm:"column:created_at"`
+	ID     string `gorm:"column:id;primaryKey"`
+	Slug   string `gorm:"column:slug"`
+	Name   string `gorm:"column:name"`
+	Status string `gorm:"column:status"`
+	// FeeBasisPoints is read only: the platform sets the rate (0042), and
+	// encomendo_app may not insert or update it.
+	FeeBasisPoints int       `gorm:"column:fee_basis_points;<-:false"`
+	Version        int       `gorm:"column:version"`
+	CreatedAt      time.Time `gorm:"column:created_at"`
 }
 
 // TableName returns tenants.
@@ -35,7 +38,8 @@ func (m Tenant) ToDomain() (*tenancy.Tenant, error) {
 		return nil, err
 	}
 	return tenancy.RestoreTenant(tenancy.TenantRecord{
-		ID: id, Slug: m.Slug, Name: m.Name, Status: tenancy.Status(m.Status), Version: m.Version, CreatedAt: m.CreatedAt.UTC(),
+		ID: id, Slug: m.Slug, Name: m.Name, Status: tenancy.Status(m.Status), FeeBasisPoints: m.FeeBasisPoints, Version: m.Version,
+		CreatedAt: m.CreatedAt.UTC(),
 	})
 }
 

@@ -111,8 +111,10 @@ func (s *Store) InsertTenant(ctx context.Context, t *tenancy.Tenant) error {
 		}
 	}
 	sharedfake.KeepOnRollback(ctx, &s.mu, s.tenants, t.ID())
+	// The rate is the column's default: the repository never writes it (0042).
 	s.tenants[t.ID()] = tenancy.TenantRecord{
-		ID: t.ID(), Slug: t.Slug().String(), Name: t.Name().String(), Status: t.Status(), Version: t.Version(), CreatedAt: t.CreatedAt(),
+		ID: t.ID(), Slug: t.Slug().String(), Name: t.Name().String(), Status: t.Status(), FeeBasisPoints: tenancy.DefaultFeeBasisPoints,
+		Version: t.Version(), CreatedAt: t.CreatedAt(),
 	}
 	return nil
 }

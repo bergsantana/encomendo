@@ -15,6 +15,7 @@ import (
 
 var chargeCases = []reposCase{
 	{"a charge round-trips with its attempts, oldest first", chargeRoundTrip},
+	{"an attempt keeps its fee rate and anticipation estimate, created or saved", chargeFeeRateAndAnticipation},
 	{"charges of an order come newest first, and open ones alone on request", chargeLists},
 	{"a charge is found by its provider payment or installment", chargeByProvider},
 	{"Save writes the states, adds an attempt and checks the version", chargeSave},
@@ -62,6 +63,49 @@ func chargeRoundTrip(t *testing.T, h ReposHarness) {
 	if !errors.Is(err, appcharge.ErrChargeNotFound) {
 		t.Errorf("unknown charge: %v", err)
 	}
+}
+
+func chargeFeeRateAndAnticipation(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	ord := h.NewOrder(t, s.Tenant)
+	c := h.newCharge(t, s, ord, 40000, when)
+	add := func(m charge.Method, n int, payment string, at time.Time) charge.Attempt {
+		refs := charge.ProviderRefs{Payment: payment, PixExpiry: at.Add(time.Hour)}
+		if m == charge.MethodCard {
+			refs = charge.ProviderRefs{Payment: payment, Installment: "ins_" + payment, InvoiceURL: "https://asaas.test/i/" + payment}
+		}
+		a, err := c.AddAttempt(charge.AttemptSpec{
+			ID: shared.ChargeAttemptID(h.NewID()), Method: m, Installments: n, FeeRate: 250, Terms: anticipatedTerms(t),
+			Provider: refs, Now: at,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	pix := add(charge.MethodPix, 1, "pay_rate_pix", when)
+	h.must(t, s.Staff(), func(ctx context.Context) error { return h.Charges.Create(ctx, c) })
+	card := add(charge.MethodCard, 3, "pay_rate_card", when.Add(time.Minute))
+	h.must(t, s.Staff(), func(ctx context.Context) error { return h.Charges.Save(ctx, c) })
+	if pix.Price().AnticipationSource != "" || card.Price().AnticipationSource != charge.AnticipationFromTable || card.Price().Anticipation.IsZero() {
+		t.Fatalf("prices: Pix %+v, card %+v", pix.Price(), card.Price())
+	}
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		got, err := h.Charges.ByID(ctx, s.Tenant, c.ID())
+		if err != nil {
+			return err
+		}
+		atts := got.Attempts()
+		if len(atts) != 2 {
+			t.Fatalf("attempts = %d, want 2", len(atts))
+		}
+		for i, want := range []charge.Attempt{pix, card} {
+			if p := atts[i].Price(); p != want.Price() || p.FeeRate != 250 {
+				t.Errorf("attempt %d price = %+v, want %+v", i, p, want.Price())
+			}
+		}
+		return nil
+	})
 }
 
 func chargeLists(t *testing.T, h ReposHarness) {
