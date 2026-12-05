@@ -517,6 +517,12 @@ p {
 }
 
 /* 1360 px and up: a rail of groups | the preview, dominant | the group's panel. The route lifts the 1200 px cap (meta.wide). */
+/*
+ * The DOM keeps the panel before the preview, the order below 1360 px, where the
+ * panel is drawn first. Here the preview is drawn between them, so Tab reaches
+ * "Computador" / "Celular" after the open group's fields: a known mismatch kept
+ * so a single DOM order serves every width.
+ */
 @media (min-width: 1360px) {
   .workspace {
     grid-template-columns: 168px minmax(0, 1fr) 380px;
