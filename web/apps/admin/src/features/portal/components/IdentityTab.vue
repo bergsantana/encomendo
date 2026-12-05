@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
- * IdentityTab is "Identidade e cores", in this order: "Estilo da página",
- * "Logo", "Cor da loja" as named swatches, and "Cores da loja" (ADR 0037).
+ * IdentityTab is "Identidade e cores", in this order: "Estilo da página" with
+ * its "Arquivo de estilo" ("Importar estilo" and "Exportar estilo", ADR 0037
+ * section 10, here because the file is the look's own and the page bar is for
+ * the address and publication), "Logo", "Cor da loja" as named swatches, and "Cores da loja" (ADR 0037).
  * The logo changes on the server at once; the style, the colour and the
  * colours are saved together with "Salvar". The swatch names and values are
  * the storefront package's, so the preview and the store page paint the same
@@ -37,6 +39,8 @@ const emit = defineEmits<{
   upload: [slot: PortalPhotoSlot, file: File]
   remove: [slot: PortalPhotoSlot]
   save: []
+  importStyle: []
+  exportStyle: []
 }>()
 
 const colours = useTemplateRef<HTMLFieldSetElement>('colours')
@@ -74,6 +78,19 @@ async function focusColour(): Promise<void> {
       :error="issues.presentationKey ?? null"
       @colour-applied="focusColour"
     />
+
+    <fieldset class="style-file">
+      <legend>Arquivo de estilo</legend>
+      <p class="hint">
+        Exporte o estilo do formulário para guardar ou levar a outra loja. Importe um arquivo para preencher o formulário.
+      </p>
+      <BaseButton @click="emit('importStyle')">
+        Importar estilo
+      </BaseButton>
+      <BaseButton @click="emit('exportStyle')">
+        Exportar estilo
+      </BaseButton>
+    </fieldset>
 
     <PhotoSlot
       photo="logo"
@@ -164,6 +181,11 @@ fieldset {
 legend {
   padding: 0 4px;
   font-weight: 600;
+}
+.style-file {
+  display: flex;
+  flex-flow: row wrap;
+  gap: var(--enc-space-2);
 }
 .colours {
   display: flex;

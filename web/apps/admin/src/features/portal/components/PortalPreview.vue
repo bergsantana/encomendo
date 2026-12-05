@@ -11,8 +11,8 @@
  * Click to edit: a click on the picture finds the innermost part carrying
  * `data-edit-group` (header, banner, strip, catalog, footer) whose box holds
  * the point, and says `edit` with its group; the screen opens that group.
- * Hovering outlines the part and names it under the picture. The picture
- * stays inert and is not a control: a keyboard has the groups' tab list.
+ * The line over the picture says so; hovering outlines the part and names it
+ * under the picture. The picture stays inert and is not a control: a keyboard has the groups' tab list.
  * The boxes come from `getBoundingClientRect`, which follows the zoomed
  * desktop picture, so the point and the boxes share one coordinate system.
  *
@@ -114,7 +114,7 @@ function edit(event: MouseEvent): void {
 <template>
   <div class="preview">
     <p class="hint">
-      Prévia: mostra só o que está marcado No portal.
+      Prévia: mostra só o que está marcado No portal. Clique em uma parte da prévia para editá-la.
     </p>
     <!--
       A picture of the page: its content is inert, so it is named as an image instead of being read as controls.
@@ -180,8 +180,8 @@ function edit(event: MouseEvent): void {
         </StoreFrame>
       </div>
     </div>
-    <p class="hint">
-      Clique em uma parte da prévia para editá-la.
+    <!-- Under the picture, where the pointer is: it names the part about to open. The line keeps its height when empty. -->
+    <p class="hint hover">
       <span
         v-if="hovered"
         class="hovering"
@@ -201,15 +201,17 @@ function edit(event: MouseEvent): void {
   color: var(--enc-ink-secondary);
 }
 .frame {
-  height: 720px;
+  /* As tall as the window leaves under the sheet's title and hints (about 210 px), never past 720 px or under 420 px. */
+  height: min(720px, max(420px, calc(100dvh - 210px)));
   max-height: 100%;
   overflow: auto;
   background: var(--enc-ground);
 }
 .frame--phone {
-  box-sizing: content-box;
+  box-sizing: border-box;
   margin-inline: auto;
-  width: 390px;
+  /* 390 px of page and the 8 px bezel on each side. */
+  width: 406px;
   max-width: 100%;
   border: 8px solid var(--enc-ink);
   border-radius: 24px;
@@ -222,8 +224,10 @@ function edit(event: MouseEvent): void {
   outline: 3px solid var(--enc-accent);
   outline-offset: -3px;
 }
+.hover {
+  min-height: 1.5em;
+}
 .hovering {
-  margin-left: var(--enc-space-2);
   color: var(--enc-ink);
   font-weight: 600;
 }

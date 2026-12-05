@@ -2,12 +2,15 @@
 /**
  * PortalView is "Página da loja", the builder of the store's public page for
  * the Dono and Admin (`portal:write`; the API checks it again): a preview-first
- * workspace (ADR 0036, ADR 0037). The toolbar holds the address, the state, the
- * device of the preview and "Publicar" or "Tirar do ar", both asking first.
- * Under it the groups "Modelo", "Identidade e cores", "Cabeçalho", "Banner
+ * workspace (ADR 0036, ADR 0037). The head holds the state badge, the address
+ * and style, the save state and one group of actions ("Abrir", "Copiar" and
+ * "Publicar" or "Tirar do ar", both asking first). "Computador" and
+ * "Celular" sit with the preview they change, on its own sheet. Under the
+ * head the groups "Modelo", "Identidade e cores", "Cabeçalho", "Banner
  * principal", "Faixa", "Catálogo", "Rodapé", "Informações" and "Pagamento" sit
- * beside the live preview, each group saved with its own "Salvar" (the five
- * look groups share one write, so a "Salvar" there saves every look change).
+ * beside the live preview, each group on a sheet saved with its own "Salvar"
+ * (the five look groups share one write, so a "Salvar" there saves every look
+ * change; "Importar estilo" and "Exportar estilo" are in "Identidade e cores").
  * A click on a part of the preview opens its group; a refused save opens the
  * group of its first wrong field. By viewport, in CSS: 1360 px and up is a
  * rail of groups, the preview and the group's panel; 901 to 1359 px is the
@@ -21,7 +24,7 @@
  * (in the Android shell too).
  */
 import { safeUrl } from '@encomendo/storefront'
-import { BaseButton, BaseDialog, PageHeader, useMediaQuery } from '@encomendo/ui'
+import { BaseButton, BaseDialog, PageHeader, PageSection, useMediaQuery } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -33,6 +36,7 @@ import CatalogTabs from '../../catalogo/components/CatalogTabs.vue'
 import BannerTab from '../components/BannerTab.vue'
 import CatalogTab from '../components/CatalogTab.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import DeviceSwitch, { type Device } from '../components/DeviceSwitch.vue'
 import FooterTab from '../components/FooterTab.vue'
 import HeaderTab from '../components/HeaderTab.vue'
 import ImportStyleDialog from '../components/ImportStyleDialog.vue'
@@ -40,7 +44,7 @@ import IdentityTab from '../components/IdentityTab.vue'
 import InfoTab from '../components/InfoTab.vue'
 import PixTab from '../components/PixTab.vue'
 import PortalPreview from '../components/PortalPreview.vue'
-import PortalToolbar, { type Device } from '../components/PortalToolbar.vue'
+import PortalToolbar from '../components/PortalToolbar.vue'
 import StripTab from '../components/StripTab.vue'
 import TemplateTab from '../components/TemplateTab.vue'
 import { type EditGroup, type PortalTab, portalTabs } from '../form'
@@ -64,6 +68,10 @@ const device = ref<Device>('phone')
 const rail = useMediaQuery('(min-width: 1360px)')
 /** inlineDevice is the frame the inline preview draws: the choice only where there is room for a desktop page, a phone elsewhere. */
 const inlineDevice = computed<Device>(() => (rail.value ? device.value : 'phone'))
+
+/** panelTitles are the sheet titles that differ from the group's name in the list. */
+const panelTitles: Partial<Record<PortalTab, string>> = { modelo: 'Modelo do negócio' }
+const panelTitle = computed(() => panelTitles[tab.value] ?? portalTabs.find((group) => group.id === tab.value)?.label ?? '')
 
 onMounted(() => store.open())
 onBeforeUnmount(() => store.stop())
@@ -135,9 +143,8 @@ async function confirmed(): Promise<void> {
 
 <template>
   <section class="portal">
-    <PageHeader title="Página da loja" />
-
     <template v-if="loadError">
+      <PageHeader title="Página da loja" />
       <p role="alert">
         {{ loadError }}
       </p>
@@ -145,17 +152,15 @@ async function confirmed(): Promise<void> {
         Tentar de novo
       </BaseButton>
     </template>
-    <p
-      v-else-if="storefront === null || draft === null"
-      class="muted"
-    >
-      Carregando a página da loja…
-    </p>
+    <template v-else-if="storefront === null || draft === null">
+      <PageHeader title="Página da loja" />
+      <p class="muted">
+        Carregando a página da loja…
+      </p>
+    </template>
 
     <template v-else>
       <PortalToolbar
-        v-model:device="device"
-        :desktop-available="rail"
         :host="host"
         :address="address"
         :published="storefront.published"
@@ -169,8 +174,6 @@ async function confirmed(): Promise<void> {
         @publish="asking = 'publish'"
         @unpublish="asking = 'unpublish'"
         @preview="previewOpen = true"
-        @import-style="importing = true"
-        @export-style="exportStyle"
       />
 
       <p
@@ -203,9 +206,11 @@ async function confirmed(): Promise<void> {
           label="Seções da página da loja"
           :orientation="rail ? 'vertical' : 'horizontal'"
         />
-        <div
+        <PageSection
           :id="`panel-${tab}`"
           class="panel"
+          :title="panelTitle"
+          surface
           role="tabpanel"
           :aria-labelledby="`tab-${tab}`"
         >
@@ -234,6 +239,8 @@ async function confirmed(): Promise<void> {
             @upload="(slot, file) => store.uploadPhoto(slot, file)"
             @remove="store.removePhoto($event)"
             @save="store.saveLook()"
+            @import-style="importing = true"
+            @export-style="exportStyle"
           />
           <HeaderTab
             v-else-if="tab === 'cabecalho'"
@@ -314,30 +321,42 @@ async function confirmed(): Promise<void> {
             :online-payment-approved="storefront?.onlinePaymentApproved === true"
             @save="store.savePix()"
           />
-        </div>
+        </PageSection>
 
         <aside class="side">
-          <PortalPreview
-            v-if="previewData"
-            :page="previewData.page"
-            :catalog="previewData.catalog"
-            :device="inlineDevice"
-            @edit="edit"
-          />
-          <template v-else-if="previewError">
-            <p role="alert">
-              {{ previewError }}
-            </p>
-            <BaseButton @click="store.refreshPreview()">
-              Tentar de novo
-            </BaseButton>
-          </template>
-          <p
-            v-else
-            class="muted"
+          <PageSection
+            class="preview-panel"
+            title="Prévia da loja"
+            surface
           >
-            Carregando a prévia…
-          </p>
+            <template
+              v-if="rail"
+              #actions
+            >
+              <DeviceSwitch v-model="device" />
+            </template>
+            <PortalPreview
+              v-if="previewData"
+              :page="previewData.page"
+              :catalog="previewData.catalog"
+              :device="inlineDevice"
+              @edit="edit"
+            />
+            <template v-else-if="previewError">
+              <p role="alert">
+                {{ previewError }}
+              </p>
+              <BaseButton @click="store.refreshPreview()">
+                Tentar de novo
+              </BaseButton>
+            </template>
+            <p
+              v-else
+              class="muted"
+            >
+              Carregando a prévia…
+            </p>
+          </PageSection>
         </aside>
       </div>
 
@@ -442,7 +461,8 @@ p {
  */
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 36vw, 406px);
+  /* The preview column holds a 406 px phone frame (390 px and its 8 px bezel) and the sheet's 22 px of edge and padding on each side. */
+  grid-template-columns: minmax(0, 1fr) clamp(344px, calc(36vw + 44px), 450px);
   grid-template-areas:
     'groups groups'
     'panel preview';
@@ -474,6 +494,26 @@ p {
   position: sticky;
   top: 16px;
   min-width: 0;
+}
+/* The preview's sheet stands on the grey of the bench, so the white page inside it reads as a picture, not a second sheet. */
+.preview-panel {
+  background: var(--enc-hover);
+}
+/*
+ * The panel is one sheet: the groups of fields inside it are ruled sections,
+ * not boxes in a box (a sheet never holds another sheet). The first one sits
+ * straight under the sheet's title.
+ */
+.panel :deep(fieldset) {
+  padding: var(--enc-space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--enc-hairline);
+  border-radius: 0;
+}
+.panel :deep(form > fieldset:first-child),
+.panel :deep(section > fieldset:first-child) {
+  padding-top: 0;
+  border-top: 0;
 }
 
 /* 1360 px and up: a rail of groups | the preview, dominant | the group's panel. The route lifts the 1200 px cap (meta.wide). */
@@ -507,10 +547,13 @@ p {
   }
 }
 
-/* Phone: every action is a full-width row. */
+/* Phone: every action is a full-width row, and the nine groups scroll sideways with room for a thumb around each word. */
 @media (max-width: 640px) {
   .portal {
     align-items: stretch;
+  }
+  .groups :deep([role='tab']) {
+    padding-inline: 12px;
   }
 }
 .sheet {

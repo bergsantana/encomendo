@@ -39,7 +39,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     )
   })
 
-  test('the actions take two short rows, so the form starts on the first screen', async ({ page }) => {
+  test('the actions take two short rows of two, in reading order, so the form starts on the first screen', async ({ page }) => {
     await mockPortal(page)
     await page.goto('/pagina-da-loja')
 
@@ -52,9 +52,11 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     const preview = await at('Ver prévia')
     const open = await at('Abrir', 'link')
     const copy = await at('Copiar')
-    expect(preview.y, 'Publicar and Ver prévia share a row').toBe(publish.y)
     expect(copy.y, 'Abrir and Copiar share a row').toBe(open.y)
-    expect(open.y).toBeGreaterThan(publish.y)
+    expect(preview.y, 'Publicar and Ver prévia share a row').toBe(publish.y)
+    expect(publish.y, 'the second row is under the first').toBeGreaterThan(open.y)
+    expect(open.x, 'Abrir comes before Copiar').toBeLessThan(copy.x)
+    expect(preview.x, 'Ver prévia comes before Publicar').toBeLessThan(publish.x)
     expect(publish.width).toBeLessThan(260)
 
     // The address, the live state and the style stay in view, and the first group's content starts above the bottom bar.
@@ -63,6 +65,24 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByText('Estilo da página: Padrão')).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Modelo' })).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('heading', { name: 'Genérico' })).toBeInViewport({ ratio: 1 })
+    await expectNoSideScroll(page)
+  })
+
+  test('the open group is marked by a yellow underline, and its sheet says what Modelo changes', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    const open = page.getByRole('tab', { name: 'Modelo' })
+    await expect(open).toHaveAttribute('aria-selected', 'true')
+    // Safety Yellow (#ffc800) as an inset line, so the state is not colour alone: the open tab is also bold.
+    expect(await open.evaluate((node) => getComputedStyle(node).boxShadow)).toContain('rgb(255, 200, 0)')
+    expect(await open.evaluate((node) => Number(getComputedStyle(node).fontWeight))).toBeGreaterThanOrEqual(600)
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Modelo do negócio' })).toBeVisible()
+    await expect(page.getByRole('tabpanel')).toContainText('O modelo muda as palavras da loja')
+
+    await page.getByRole('tab', { name: 'Pagamento' }).click()
+    await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Pagamento', exact: true })).toBeVisible()
     await expectNoSideScroll(page)
   })
 

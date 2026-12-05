@@ -52,12 +52,24 @@ function card(wrapper: ReturnType<typeof identity>['wrapper'], name: string) {
 }
 
 describe('IdentityTab', () => {
-  it('orders Estilo da página, Logo, Cor da loja and Cores da loja, with one Salvar', () => {
+  it('orders Estilo da página, its Arquivo de estilo, Logo, Cor da loja and Cores da loja, with one Salvar', () => {
     const { wrapper } = identity()
 
     const legends = wrapper.findAll('legend').map((heading) => heading.text())
-    expect(legends).toEqual(['Estilo da página', 'Logo', 'Cor da loja', 'Cores da loja'])
+    expect(legends).toEqual(['Estilo da página', 'Arquivo de estilo', 'Logo', 'Cor da loja', 'Cores da loja'])
     expect(wrapper.findAll('button').filter((button) => button.text() === 'Salvar')).toHaveLength(1)
+  })
+
+  it('asks to import and export the style from the appearance group, never submitting the form', async () => {
+    const { wrapper } = identity()
+    const named = (name: string) => wrapper.findAll('button').find((candidate) => candidate.text() === name)
+
+    await named('Importar estilo')?.trigger('click')
+    await named('Exportar estilo')?.trigger('click')
+
+    expect(wrapper.emitted('importStyle')).toHaveLength(1)
+    expect(wrapper.emitted('exportStyle')).toHaveLength(1)
+    expect(wrapper.emitted('save')).toBeUndefined()
   })
 
   it('shows the server\'s refusal of the style, with Padrão in use', () => {

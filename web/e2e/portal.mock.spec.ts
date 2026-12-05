@@ -60,6 +60,45 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(devices.getByRole('button', { name: 'Computador' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('at 1440 px the group rail, the preview sheet and the open group\'s sheet stand side by side, with the device choice in the preview\'s sheet', async ({ page }) => {
+    await mockPortal(page)
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await page.goto('/pagina-da-loja')
+
+    const rail = await page.getByRole('tablist', { name: 'Seções da página da loja' }).boundingBox()
+    const previewSheet = page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Prévia da loja' }) })
+    const preview = await previewSheet.boundingBox()
+    const groupSheet = await page.getByRole('tabpanel').boundingBox()
+    expect(rail && preview && groupSheet).toBeTruthy()
+    expect(preview?.x ?? 0).toBeGreaterThan((rail?.x ?? 0) + (rail?.width ?? 0) - 1)
+    expect(groupSheet?.x ?? 0).toBeGreaterThan((preview?.x ?? 0) + (preview?.width ?? 0) - 1)
+    expect(Math.abs((preview?.y ?? 0) - (groupSheet?.y ?? 0)), 'the two sheets start at the same height').toBeLessThan(2)
+
+    // The device choice and the explanation are in the preview's sheet, over the frame; the page head has neither.
+    await expect(previewSheet.getByRole('group', { name: 'Tamanho da prévia' })).toBeVisible()
+    await expect(previewSheet.getByText('Clique em uma parte da prévia para editá-la.')).toBeVisible()
+    await expect(page.locator('.enc-page-header').getByRole('group', { name: 'Tamanho da prévia' })).toHaveCount(0)
+
+    // "Modelo" says it changes the words, and that the look is the style.
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Modelo do negócio' })).toBeVisible()
+    await expect(page.getByRole('tabpanel')).toContainText('O modelo muda as palavras da loja')
+    await expect(page.getByRole('tabpanel')).toContainText('A aparência da página é o estilo, em Identidade e cores.')
+  })
+
+  test('the style file is with the appearance controls, and the page head keeps the address and publication', async ({ page }) => {
+    await mockPortal(page)
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await page.goto('/pagina-da-loja')
+
+    const head = page.locator('.enc-page-header')
+    for (const name of ['Abrir', 'Copiar', 'Publicar']) await expect(head.getByRole(name === 'Abrir' ? 'link' : 'button', { name, exact: true })).toBeVisible()
+    await expect(head.getByRole('button', { name: /estilo/ })).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Identidade e cores' }).click()
+    const appearance = page.getByRole('tabpanel')
+    await expect(appearance.getByRole('button', { name: 'Importar estilo', exact: true })).toBeVisible()
+    await expect(appearance.getByRole('button', { name: 'Exportar estilo', exact: true })).toBeVisible()
+  })
+
   for (const width of [901, 1000, 1100, 1359]) {
     test(`at ${width} px the nine groups are one row that scrolls on its own, with the preview beside the form`, async ({ page }) => {
       await mockPortal(page)

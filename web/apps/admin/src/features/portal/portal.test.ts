@@ -119,9 +119,9 @@ describe('the top of the page', () => {
     const down = button(wrapper, 'Tirar do ar')
     expect(down.classes()).toContain('enc-button--quiet')
     expect(down.get('svg').attributes('aria-hidden')).toBe('true')
-    expect(wrapper.findAll('.buttons button').map((control) => control.text())).not.toContain('Publicar')
-    // The DOM (keyboard) order is kept; the visual order is the stylesheet's `order`, which jsdom does not apply.
-    expect(wrapper.findAll('.buttons > *').map((control) => control.text())).toEqual(['Abrir', 'Copiar', 'Importar estilo', 'Exportar estilo', 'Tirar do ar', 'Ver prévia'])
+    expect(wrapper.findAll('.enc-page-header__actions button').map((control) => control.text())).not.toContain('Publicar')
+    // One group, in reading order: the address first, the publication action last, apart from "Ver prévia" (shown only below 901 px).
+    expect(wrapper.findAll('.enc-page-header__actions > *').map((control) => control.text())).toEqual(['Abrir', 'Copiar', 'Ver prévia', 'Tirar do ar'])
   })
 
   it('opens the address outside, with no way back to this page', async () => {
@@ -166,8 +166,10 @@ describe('Modelo', () => {
     use()
     const { wrapper } = await openPortal()
 
+    expect(wrapper.get('#panel-modelo h2').text()).toBe('Modelo do negócio')
+    expect(wrapper.get('#panel-modelo').text()).toContain('O modelo muda as palavras da loja, como Peças, Produtos ou Módulos. A aparência da página é o estilo, em Identidade e cores.')
     const cards = wrapper.findAll('#panel-modelo li')
-    expect(cards.map((card) => card.get('h2').text())).toEqual(['Genérico', 'Motos'])
+    expect(cards.map((card) => card.get('h3').text())).toEqual(['Genérico', 'Motos'])
     expect(cards[0]?.text()).toContain('Itens · Montagem')
     expect(cards[0]?.text()).toContain('Em uso')
     expect(cards[1]?.text()).toContain('Peças · Moto · Instalação')
@@ -805,6 +807,27 @@ describe('the workspace', () => {
     expect(document.activeElement).toBe(open.element)
   })
 
+  it('explains the preview before the frame: what it shows and that a click edits', async () => {
+    use()
+    const { wrapper } = await openPortal()
+
+    const hint = wrapper.get('aside .hint')
+    expect(hint.text()).toBe('Prévia: mostra só o que está marcado No portal. Clique em uma parte da prévia para editá-la.')
+    expect(hint.element.compareDocumentPosition(previewOf(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('puts the open group on one sheet titled by its name, labelled by its tab', async () => {
+    use()
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Informações')
+
+    const panel = wrapper.get('[role=tabpanel]')
+    expect(panel.classes()).toContain('enc-section--surface')
+    expect(panel.get('h2').text()).toBe('Informações')
+    expect(panel.attributes('aria-labelledby')).toBe('tab-informacoes')
+    expect(wrapper.findAll('[role=tabpanel]')).toHaveLength(1)
+  })
+
   it('lays the groups out as a horizontal list below 1360 px', async () => {
     use()
     const { wrapper } = await openPortal()
@@ -863,6 +886,18 @@ describe('the workspace', () => {
       // The full-screen sheet is the phone, whatever the toolbar chose.
       await button(wrapper, 'Ver prévia').trigger('click')
       expect(frames(wrapper)).toEqual(['desktop', 'phone'])
+    })
+
+    it('puts Computador and Celular in the preview panel, after its title and before the frame, not in the page head', async () => {
+      stubWidth(true)
+      use()
+      const { wrapper } = await openPortal()
+
+      const panel = wrapper.get('aside .preview-panel')
+      expect(panel.get('h2').text()).toBe('Prévia da loja')
+      const group = panel.get('[role=group][aria-label="Tamanho da prévia"]')
+      expect(group.element.compareDocumentPosition(panel.get('[role=img]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(wrapper.get('.enc-page-header').find('[role=group]').exists()).toBe(false)
     })
 
     it('falls back to the phone frame when the window shrinks, and brings Computador back when it grows', async () => {
@@ -1170,10 +1205,24 @@ describe('Importar estilo and Exportar estilo', () => {
     await flushPromises()
   }
 
+  it('offers both with the appearance controls, not in the page head or the other groups', async () => {
+    use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.find('.enc-page-header').text()).not.toContain('estilo.json')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Importar estilo')).toBe(false)
+    await tab(wrapper, 'Identidade e cores')
+    const panel = wrapper.get('[role=tabpanel]')
+    expect(panel.findAll('button').map((b) => b.text())).toEqual(expect.arrayContaining(['Importar estilo', 'Exportar estilo']))
+    expect(panel.get('fieldset.style-file legend').text()).toBe('Arquivo de estilo')
+    expect(wrapper.get('.enc-page-header').findAll('button').some((b) => /estilo/.test(b.text()))).toBe(false)
+  })
+
   it('fills the form and the preview from the example after asking, and saves nothing', async () => {
     const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
     const { wrapper } = await openPortal()
 
+    await tab(wrapper, 'Identidade e cores')
     await button(wrapper, 'Importar estilo').trigger('click')
     await chooseStyle(wrapper, ironGarage)
     expect(dialog(wrapper).text()).toContain('O arquivo substitui no formulário: Identidade e cores, Cabeçalho, Banner principal, Faixa, Catálogo, Rodapé. Nada é salvo até você clicar em Salvar.')
@@ -1193,6 +1242,7 @@ describe('Importar estilo and Exportar estilo', () => {
   it('saves what was imported with the look Salvar, the server judging it again', async () => {
     const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
     const { wrapper } = await openPortal()
+    await tab(wrapper, 'Identidade e cores')
     await button(wrapper, 'Importar estilo').trigger('click')
     await chooseStyle(wrapper, ironGarage)
     await button(dialog(wrapper), 'Importar estilo').trigger('click')
@@ -1225,6 +1275,7 @@ describe('Importar estilo and Exportar estilo', () => {
   it('refuses a broken file with the reason and changes nothing', async () => {
     const { seen } = use({ page: motosPage(), templates: [motos], attributes: [motoField], words: motoWords })
     const { wrapper } = await openPortal()
+    await tab(wrapper, 'Identidade e cores')
     await button(wrapper, 'Importar estilo').trigger('click')
 
     await chooseStyle(wrapper, JSON.stringify({ format: 'encomendo/store-style', version: 1, hero: { title: 'Novo' }, header: { brand: 'name', links: [{ label: '', target: 'kits' }] } }))
@@ -1252,6 +1303,7 @@ describe('Importar estilo and Exportar estilo', () => {
       clicked.push({ href: this.href, download: this.download })
     })
 
+    await tab(wrapper, 'Identidade e cores')
     await button(wrapper, 'Exportar estilo').trigger('click')
 
     expect(clicked).toEqual([{ href: 'blob:style', download: 'altarpm-estilo.json' }])

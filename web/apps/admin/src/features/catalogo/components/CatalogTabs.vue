@@ -91,13 +91,15 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
   font-weight: 600;
 }
 
-/* Vertical: a rail of tabs, the open one marked on its left edge like the menu. */
+/* Vertical: a rail of tabs, the open one a white sheet with a yellow bar on its left edge (admin v2). */
 .tabs--vertical {
   flex-direction: column;
   gap: 2px;
   border-bottom: 0;
 }
 .tabs--vertical [role='tab'] {
+  min-height: var(--enc-control-height, 32px);
+  border: 1px solid transparent;
   text-align: left;
   border-radius: var(--enc-radius-card);
 }
@@ -106,7 +108,8 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 }
 .tabs--vertical [role='tab'][aria-selected='true'] {
   box-shadow: inset 3px 0 0 var(--enc-accent);
-  background: var(--enc-ground);
+  border-color: var(--enc-hairline);
+  background: var(--enc-surface);
 }
 
 /*
