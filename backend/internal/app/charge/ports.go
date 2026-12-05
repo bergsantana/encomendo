@@ -77,6 +77,10 @@ type RefusedError struct {
 	// Codes are the provider's own error codes (invalid_value and the
 	// like), for adapters and logs; nothing shown to a user.
 	Codes []string
+	// DocumentTaken is set by the adapter when the provider refused to open
+	// an account because the CPF or CNPJ already has one (ADR 0047); the
+	// error then also matches ErrDocumentHasAccount.
+	DocumentTaken bool
 }
 
 // Error describes the refusal in English, for logs: the reasons are
@@ -85,8 +89,11 @@ func (e *RefusedError) Error() string {
 	return "charge: payment provider refused the request: " + strings.Join(e.Reasons, "; ")
 }
 
-// Is makes errors.Is(err, ErrProviderRefused) true.
-func (e *RefusedError) Is(target error) bool { return target == ErrProviderRefused }
+// Is makes errors.Is(err, ErrProviderRefused) true, and
+// errors.Is(err, ErrDocumentHasAccount) when DocumentTaken is set.
+func (e *RefusedError) Is(target error) bool {
+	return target == ErrProviderRefused || (e.DocumentTaken && target == ErrDocumentHasAccount)
+}
 
 // Message is what the owner reads: "O Asaas recusou estes dados: {motivo}."
 // (ADR 0039 section 13, check 9).

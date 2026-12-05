@@ -90,6 +90,7 @@ func TestPayments_TheAttemptIsOfTheSameOrder(t *testing.T) {
 func TestStoreOpenCharge_OneOpenPerKind(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	newAsaasAccount(t, w.a, "approved") // the store functions charge only for an approved account (0041, ADR 0047)
 	app := env.Open(t, pgtest.App)
 	db := env.Seeder(t).DB()
 	p := oldStoreOrder(t, w.a)
@@ -128,6 +129,7 @@ func TestStoreOpenCharge_OneOpenPerKind(t *testing.T) {
 func TestStoreCharges_StopAtOnce(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	newAsaasAccount(t, w.a, "approved") // the store functions charge only for an approved account (0041, ADR 0047)
 	app := env.Open(t, pgtest.App)
 	db := env.Seeder(t).DB()
 	reduced, cancelled := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)

@@ -7,9 +7,12 @@ import {
   type MonthFeeList,
   openPaymentAccount,
   type PaymentAccount,
+  type PaymentOpenItem,
+  type Reference,
   refreshPaymentAccount,
   setPaymentAnticipation,
   setPaymentInstallmentCost,
+  unlinkPaymentAccount,
 } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
@@ -22,6 +25,16 @@ import { type AccountDraft, accountChecks, toOpenRequest } from './accountForm'
 
 const fixTheFields = 'Confira os campos destacados.'
 const accountExists = 'A loja já tem uma conta no Asaas. Recarregue para ver a situação.'
+const unlinked = 'Conta do Asaas desvinculada.'
+/** documentHasAccount is `document_has_account` (ADR 0047): Asaas opens one account per CPF or CNPJ. The design document's sentence, not the server's title. */
+const documentHasAccount = 'Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não abre outra conta para o mesmo documento. Fale com o suporte do Encomendo para receber por ela de novo.'
+
+/** UnlinkRefusal is an `account_in_use` answer: what is still open, and the orders behind it. */
+export interface UnlinkRefusal {
+  openItems: PaymentOpenItem[]
+  /** orders are named by number ("P-0231"); `id` opens the order screen. */
+  orders: Reference[]
+}
 
 /**
  * usePaymentStore backs Configurações › Pagamento (the Dono, `payment:account`):
@@ -47,6 +60,10 @@ export const usePaymentStore = defineStore('payment', () => {
   const months = shallowRef<MonthFeeList['items'] | null>(null)
   const monthsError = ref<string | null>(null)
   const create = useForm()
+  /** unlinking is true while "Desvincular" sends. */
+  const unlinking = ref(false)
+  /** unlinkRefusal is what keeps the account in use after a refused "Desvincular"; null otherwise. */
+  const unlinkRefusal = shallowRef<UnlinkRefusal | null>(null)
 
   function take(answer: PaymentAccount): void {
     account.value = answer
@@ -70,6 +87,8 @@ export const usePaymentStore = defineStore('payment', () => {
     notice.value = null
     error.value = null
     months.value = null
+    unlinkRefusal.value = null
+    unlinking.value = false
     create.clear()
     try {
       take(await getPaymentAccount(api))
@@ -98,7 +117,7 @@ export const usePaymentStore = defineStore('payment', () => {
     error.value = null
     return create.attempt(
       accountChecks(draft, accepted),
-      { byCode: { ...paymentProblems, invalid: fixTheFields, account_exists: accountExists } },
+      { byCode: { ...paymentProblems, invalid: fixTheFields, account_exists: accountExists, document_has_account: documentHasAccount } },
       async () => {
         take(await openPaymentAccount(api, toOpenRequest(draft, current.termsCurrent)))
         notice.value = 'Conta criada. O Asaas enviou o acesso para o e-mail informado.'
@@ -163,6 +182,53 @@ export const usePaymentStore = defineStore('payment', () => {
     )
   }
 
+  /**
+   * unlink is "Desvincular conta do Asaas": Encomendo forgets the account (the
+   * account stays at Asaas). It resolves whether the account is gone. A 409
+   * `account_in_use` keeps what is open in `unlinkRefusal`; a 404 means another
+   * session unlinked it first, which is as good as done. After either, the
+   * account is read again, so the section shows "Receber pelo Asaas".
+   */
+  async function unlink(): Promise<boolean> {
+    unlinking.value = true
+    notice.value = null
+    error.value = null
+    unlinkRefusal.value = null
+    try {
+      await unlinkPaymentAccount(api)
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      if (failure.code === 'account_in_use') {
+        unlinkRefusal.value = { openItems: failure.openItems, orders: failure.references }
+        unlinking.value = false
+        return false
+      }
+      if (failure.code !== 'payment_account_not_found') {
+        error.value = errorMessage(failure, paymentProblems)
+        unlinking.value = false
+        return false
+      }
+    }
+    try {
+      take(await getPaymentAccount(api))
+      thisMonth.value = null
+      months.value = null
+      notice.value = unlinked
+      return true
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      error.value = errorMessage(failure, paymentProblems)
+      return false
+    } finally {
+      unlinking.value = false
+    }
+  }
+
+  /** dismissUnlinkRefusal is "Entendi": the list of what is open was read. */
+  function dismissUnlinkRefusal(): void {
+    unlinkRefusal.value = null
+  }
+
   /** openMonths reads "Ver por mês", the Taxa do Encomendo of the last twelve months. */
   async function openMonths(): Promise<void> {
     monthsError.value = null
@@ -187,6 +253,8 @@ export const usePaymentStore = defineStore('payment', () => {
     createBusy: create.submitting,
     createError: create.error,
     createFieldErrors: create.fieldErrors,
+    unlinking,
+    unlinkRefusal,
     open,
     createAccount,
     refresh,
@@ -194,5 +262,7 @@ export const usePaymentStore = defineStore('payment', () => {
     setAnticipation,
     acceptTerms,
     openMonths,
+    unlink,
+    dismissUnlinkRefusal,
   }
 })

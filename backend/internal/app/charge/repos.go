@@ -54,6 +54,39 @@ type Accounts interface {
 	// nothing else, not the version, so a daily read never conflicts with
 	// the owner's edit.
 	Refreshed(ctx context.Context, tenant shared.TenantID, at time.Time) error
+	// LockShared holds the store's account lock, shared, until the
+	// transaction ends: whatever makes a Cobrança takes it before it reads
+	// the account, so an unlink in progress is waited for and then seen, and
+	// an unlink that comes later waits and counts the new Cobrança (ADR
+	// 0047).
+	LockShared(ctx context.Context, tenant shared.TenantID) error
+	// LockExclusive holds the store's account lock, exclusive, until the
+	// transaction ends: the unlink takes it before it reads anything.
+	LockExclusive(ctx context.Context, tenant shared.TenantID) error
+	// InUse counts what still runs through the store's account (ADR 0047,
+	// section 1), a refund counting while asked at or after refundsSince,
+	// and names up to limit of the orders behind it, newest number first.
+	InUse(ctx context.Context, tenant shared.TenantID, refundsSince time.Time, limit int) (InUse, error)
+	// Delete forgets the account: its row, sealed key, webhook reference and
+	// token hash, when its stored version is still a.Version(). The
+	// Cobranças, attempts and payments stay. Only a staff scope may delete;
+	// the system scope is refused. It returns ErrAccountNotFound for an
+	// account already gone and shared.ErrVersionConflict for one changed
+	// meanwhile.
+	Delete(ctx context.Context, a *charge.Account) error
+}
+
+// InUse is what keeps a store's account in use: the counts, and the orders
+// behind them (none for the webhook events).
+type InUse struct {
+	Items  charge.OpenItems
+	Orders []OrderRef
+}
+
+// OrderRef names an order by its number, for a refusal.
+type OrderRef struct {
+	ID     shared.OrderID
+	Number order.Number
 }
 
 // Charges keeps the Cobranças and their attempts, in a staff or system

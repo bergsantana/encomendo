@@ -70,7 +70,7 @@ type reposCase struct {
 func RunReposContract(t *testing.T, fresh func(t *testing.T) ReposHarness) {
 	t.Helper()
 	var all []reposCase
-	for _, group := range [][]reposCase{accountCases, chargeCases, storeCases, inboxCases, reportCases} {
+	for _, group := range [][]reposCase{accountCases, unlinkCases, chargeCases, storeCases, inboxCases, reportCases} {
 		all = append(all, group...)
 	}
 	for _, c := range all {

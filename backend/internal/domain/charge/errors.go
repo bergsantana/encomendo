@@ -39,6 +39,10 @@ var (
 	// can't charge or change its card settings. It matches
 	// shared.ErrConflict.
 	ErrAccountNotApproved = fmt.Errorf("charge: account not approved: %w", shared.ErrConflict)
+	// ErrAccountInUse means the account can't be unlinked while a Cobrança,
+	// an attempt, a refund, an order awaiting its checkout payment or a
+	// webhook event is still open (ADR 0047). It matches shared.ErrConflict.
+	ErrAccountInUse = fmt.Errorf("charge: the payment account is still in use: %w", shared.ErrConflict)
 	// ErrInvalidRates means a card rates table is not usable: bands that do
 	// not cover 1 to 12 installments in order, or a rate not below 100%. It
 	// matches shared.ErrInvalid.

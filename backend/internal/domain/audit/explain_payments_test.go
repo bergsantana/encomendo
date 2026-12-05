@@ -32,7 +32,7 @@ func TestExplain_PaymentAccountOpenedAndApproved(t *testing.T) {
 		t.Fatalf("entries = %+v", got)
 	}
 	state := got[0].Changes[0] // newest first: the approval
-	if got[0].Area != AreaSettings || got[0].Subject.Kind != SubjectSettings || got[0].Action != ActionChanged ||
+	if got[0].Area != AreaSettings || got[0].Subject.Kind != SubjectPaymentAccount || got[0].Action != ActionChanged ||
 		state.Label != "Conta de recebimento" || string(state.From) != `"Envie os documentos"` || string(state.To) != `"Aprovada"` {
 		t.Errorf("approval = %+v", got[0])
 	}
@@ -137,5 +137,37 @@ func TestExplain_OnlinePaymentIsNamedAsaas(t *testing.T) {
 	}
 	if f := strings.Join(fields(Explain([]Row{row(1, 1, "payments", RowInsert, nil, online)}, owner)[0]), " "); !strings.Contains(f, "payments.card_cost_cents") {
 		t.Errorf("the owner reads %s, want the card surcharge", f)
+	}
+}
+
+// ADR 0047: unlinking deletes the row, which reads as the account's own
+// subject deleted ("Conta do Asaas desvinculada"), with its last state; the
+// installment setting stays the owner's and no secret is shown.
+func TestExplain_PaymentAccountUnlinked(t *testing.T) {
+	t.Parallel()
+	last := data(t, "id", "a1", "state", "approved", "anticipation", true, "installment_cost", "client",
+		"terms_version", "2026-12-02", "terms_accepted_at", "2026-12-02T10:00:00Z",
+		"provider_account_id", "acc_123", "wallet_id", "wallet_9", "api_key_key_id", "k1", "version", 3)
+	rows := []Row{accountRow(t, RowDelete, last, nil)}
+	got := Explain(rows, owner)
+	if len(got) != 1 || got[0].Action != ActionDeleted || got[0].Subject.Kind != SubjectPaymentAccount || got[0].Area != AreaSettings {
+		t.Fatalf("entries = %+v", got)
+	}
+	if f := strings.Join(fields(got[0]), " "); f != "payment_accounts.state payment_accounts.anticipation payment_accounts.installment_cost payment_accounts.terms_version payment_accounts.terms_accepted_at" {
+		t.Errorf("the owner reads %s", f)
+	}
+	if state := got[0].Changes[0]; string(state.From) != `"Aprovada"` || state.To != nil {
+		t.Errorf("state = %s -> %s, want the last state only", state.From, state.To)
+	}
+	adminEntry := Explain(rows, admin)
+	if len(adminEntry) != 1 || strings.Contains(strings.Join(fields(adminEntry[0]), " "), "installment_cost") {
+		t.Errorf("the admin reads %+v", adminEntry)
+	}
+	for _, c := range got[0].Changes {
+		for _, secret := range []string{"acc_123", "wallet_9", "k1"} {
+			if strings.Contains(string(c.From)+string(c.To), secret) {
+				t.Errorf("a change shows %q: %+v", secret, c)
+			}
+		}
 	}
 }

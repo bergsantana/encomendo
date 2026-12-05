@@ -98,6 +98,7 @@ func TestPayments_AccountRoutesAreTheOwnersAlone(t *testing.T) {
 		{"PUT", accountPath + "/installment-cost", `{"installmentCost":"store"}`},
 		{"POST", accountPath + "/terms", `{"version":1}`},
 		{"GET", "/api/v1/admin/payments/fees?months=2", ""},
+		{"DELETE", accountPath, ""},
 	}
 	for _, op := range ops {
 		for _, role := range []shared.Role{shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer} {

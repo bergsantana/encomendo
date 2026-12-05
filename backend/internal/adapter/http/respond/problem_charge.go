@@ -42,7 +42,45 @@ const (
 	CodeChargeAlreadyPaid = "charge_already_paid"
 	// CodeChargeState is a payment that cannot take the change asked.
 	CodeChargeState = "charge_state"
+	// CodeAccountInUse is "Desvincular conta do Asaas" while something is
+	// still open (ADR 0047).
+	CodeAccountInUse = "account_in_use"
+	// CodeDocumentHasAccount is Asaas refusing to open an account for a CPF
+	// or CNPJ that already has one (ADR 0047).
+	CodeDocumentHasAccount = "document_has_account"
 )
+
+// The pt-BR titles of ADR 0047 (docs/product/design-document.md,
+// Desvincular conta do Asaas).
+const (
+	titleAccountInUse       = "Não dá para desvincular agora. Resolva antes as cobranças e os pagamentos em aberto."
+	titleDocumentHasAccount = "Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não abre outra conta para o mesmo documento. " +
+		"Fale com o suporte do Encomendo para receber por ela de novo."
+)
+
+// OpenItem is one kind of thing that keeps the store's Asaas account in use,
+// with account_in_use only (PaymentOpenItem).
+type OpenItem struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+}
+
+// accountInUseFor is the refusal of an unlink: what is open, and the orders
+// behind it named by number.
+func accountInUseFor(err error) Problem {
+	p := Problem{Status: http.StatusConflict, Code: CodeAccountInUse, Title: titleAccountInUse}
+	var inUse *appcharge.AccountInUseError
+	if !errors.As(err, &inUse) {
+		return p
+	}
+	for _, c := range inUse.InUse.Items.Counts() {
+		p.OpenItems = append(p.OpenItems, OpenItem{Kind: string(c.Kind), Count: c.Count})
+	}
+	for _, o := range inUse.InUse.Orders {
+		p.References = append(p.References, Reference{ID: o.ID.String(), Name: o.Number.String()})
+	}
+	return p
+}
 
 // chargeProblemFor maps the errors of the charge context. The second result
 // is false for any other error. It runs before the generic mapping, because
@@ -59,6 +97,8 @@ func chargeProblemFor(err error) (Problem, bool) {
 		return Problem{Status: status, Code: code, Title: title}, true
 	}
 	switch {
+	case errors.Is(err, charge.ErrAccountInUse):
+		return accountInUseFor(err), true
 	case errors.Is(err, appcharge.ErrIdempotencyKeyRequired):
 		return p(http.StatusBadRequest, CodeIdempotencyKeyMissing, "Falta o cabeçalho Idempotency-Key.")
 	case errors.Is(err, appcharge.ErrOrderNotFound):
@@ -108,6 +148,8 @@ func chargeProviderProblem(err error) (Problem, bool) {
 		return Problem{Status: http.StatusServiceUnavailable, Code: CodeProviderUnavailable, Title: text}, true
 	case errors.Is(err, appcharge.ErrUnsupported) && text != "":
 		return Problem{Status: http.StatusConflict, Code: CodeAnticipationUnavailable, Title: text}, true
+	case errors.Is(err, appcharge.ErrDocumentHasAccount):
+		return Problem{Status: http.StatusUnprocessableEntity, Code: CodeDocumentHasAccount, Title: titleDocumentHasAccount}, true
 	case errors.As(err, &refused):
 		return Problem{Status: http.StatusUnprocessableEntity, Code: CodeProviderRefused, Title: refused.Message()}, true
 	case errors.Is(err, appcharge.ErrProviderUnauthorized):

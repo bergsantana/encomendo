@@ -165,3 +165,35 @@ func TestAccount_RecordRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0047: an account is unlinked only when nothing is open, whatever its
+// state, and the refusal lists each open kind in a fixed order.
+func TestAccount_Unlink(t *testing.T) {
+	t.Parallel()
+	a := openAccount(t)
+	if err := a.Unlink(OpenItems{}); err != nil {
+		t.Fatalf("unlink with nothing open = %v", err)
+	}
+	for name, open := range map[string]OpenItems{
+		"open charge": {Charges: 1}, "pending payment": {Payments: 1}, "to refund": {ToRefund: 1},
+		"contested": {Contested: 1}, "refund in progress": {Refunds: 1}, "awaiting checkout": {Checkouts: 1},
+		"webhook event": {WebhookEvents: 1},
+	} {
+		if err := a.Unlink(open); !errors.Is(err, ErrAccountInUse) || !errors.Is(err, shared.ErrConflict) {
+			t.Errorf("%s: unlink = %v, want ErrAccountInUse", name, err)
+		}
+	}
+	got := OpenItems{WebhookEvents: 1, Charges: 2, Checkouts: 3, Contested: 0, Payments: 4, ToRefund: 5, Refunds: 6}.Counts()
+	want := []OpenCount{{OpenCharges, 2}, {OpenPayments, 4}, {OpenToRefund, 5}, {OpenRefunds, 6}, {OpenCheckouts, 3}, {OpenWebhookEvents, 1}}
+	if len(got) != len(want) {
+		t.Fatalf("counts = %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("counts[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if (OpenItems{}).Any() || (OpenItems{}).Counts() != nil {
+		t.Error("nothing open reports something")
+	}
+}

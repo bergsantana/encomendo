@@ -85,6 +85,11 @@ func (s *Service) replay(ctx context.Context, tenant shared.TenantID, key appsha
 // still owes.
 func (s *Service) newStaffCharge(ctx context.Context, by shared.Principal, in CreateChargeInput) (*charge.Charge, error) {
 	tenant := by.TenantID()
+	// Held until the Cobrança commits, so an unlink can't slip in between
+	// this read and the insert (ADR 0047).
+	if err := s.d.Accounts.LockShared(ctx, tenant); err != nil {
+		return nil, fmt.Errorf("lock the payment account: %w", err)
+	}
 	acc, _, err := s.d.Accounts.ByTenant(ctx, tenant)
 	if errors.Is(err, ErrAccountNotFound) {
 		return nil, charge.ErrAccountNotApproved
@@ -424,6 +429,11 @@ func (s *Service) planRefund(ctx context.Context, tenant shared.TenantID, in Ref
 		replayed bool
 	)
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		// An unlink in progress is waited for, and then the account is gone
+		// (ADR 0047).
+		if err := s.d.Accounts.LockShared(ctx, tenant); err != nil {
+			return fmt.Errorf("lock the payment account: %w", err)
+		}
 		c, err := s.d.Charges.ByID(ctx, tenant, in.Charge)
 		if err != nil {
 			return err

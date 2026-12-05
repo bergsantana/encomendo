@@ -37,6 +37,7 @@ describe('the sentence of an entry', () => {
     ['message_template', 'Promo de julho', 'o modelo de mensagem Promo de julho'],
     ['campaign', 'Volta às aulas', 'a campanha Volta às aulas'],
     ['news_consent', undefined, 'um aceite de novidades'],
+    ['payment_account', undefined, 'a conta do Asaas'],
   ] as const)('names %s with its fixed article', (kind, label, phrase) => {
     expect(entrySentence(entry({ subject: { kind, label } }))).toBe(`Ana alterou ${phrase}`)
   })
@@ -62,6 +63,13 @@ describe('the sentence of an entry', () => {
     ['deleted', 'excluiu'],
   ] as const)('says %s as %s', (action, verb) => {
     expect(entrySentence(entry({ action, subject: { kind: 'customer', label: 'Rafael' } }))).toBe(`Ana ${verb} o cliente Rafael`)
+  })
+
+  it('words the Asaas account\'s three actions, unlinking as "desvinculou" and never "excluiu"', () => {
+    const subject = { kind: 'payment_account' } as const
+    expect(entrySentence(entry({ action: 'created', area: 'configuracoes', subject }))).toBe('Ana criou a conta do Asaas')
+    expect(entrySentence(entry({ action: 'changed', area: 'configuracoes', subject }))).toBe('Ana alterou a conta do Asaas')
+    expect(entrySentence(entry({ action: 'deleted', area: 'configuracoes', subject }))).toBe('Ana desvinculou a conta do Asaas')
   })
 
   it.each([
@@ -90,6 +98,7 @@ describe('the sentence of an entry', () => {
     expect(entrySentence(entry({ actor: anonymous, action: 'deleted', subject: { kind: 'category', label: 'Bancos' } }))).toBe('A categoria Bancos foi excluída.')
     expect(entrySentence(entry({ actor: anonymous, action: 'changed', subject: { kind: 'settings' } }))).toBe('As configurações foram alteradas.')
     expect(entrySentence(entry({ actor: anonymous, action: 'deleted', subject: { kind: 'order', label: 'P-0231' } }))).toBe('O pedido P-0231 foi excluído.')
+    expect(entrySentence(entry({ actor: anonymous, action: 'deleted', subject: { kind: 'payment_account' } }))).toBe('A conta do Asaas foi desvinculada.')
   })
 
   it('shows text a client typed as text, untouched', () => {

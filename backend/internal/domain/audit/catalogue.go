@@ -260,12 +260,13 @@ func settingsTable() Table {
 }
 
 // paymentAccountTable is the store's Asaas account, "Conta de recebimento"
-// (ADR 0039), a part of the settings. Its Asaas ids, key id and webhook
-// reference are never shown, and audit_row never stores its key or token.
-// installment_cost says who pays the installments, not a cost, but every
-// column named so is flagged Cost; the setting is the owner's anyway.
+// (ADR 0039), in the settings area with a subject of its own (ADR 0047), so
+// its delete reads "Conta do Asaas desvinculada". Its Asaas ids, key id and
+// webhook reference are never shown, and audit_row never stores its key or
+// token. installment_cost says who pays the installments, not a cost, but
+// every column named so is flagged Cost; the setting is the owner's anyway.
 func paymentAccountTable() Table {
-	return Table{Name: "payment_accounts", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+	return Table{Name: "payment_accounts", Area: AreaSettings, Subject: SubjectPaymentAccount, Fields: []Field{
 		{Column: "state", Label: "Conta de recebimento", Kind: KindText, Values: map[string]string{
 			"awaiting_documents": "Envie os documentos", "under_review": "Em análise", "approved": "Aprovada",
 			"rejected": "Recusada",

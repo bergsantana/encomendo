@@ -3306,7 +3306,8 @@ export interface paths {
         /**
          * Configurações › Pagamento: the store's Asaas account and its settings.
          * @description Needs `payment:account` (owner). A store with no account answers
-         *     `exists: false`. An approved account also says whether automatic
+         *     `exists: false`, and so does one whose account was unlinked
+         *     (`unlinkPaymentAccount`, ADR 0047). An approved account also says whether automatic
          *     anticipation is available and whether the card rates in `cardRates`
          *     are the account's own (`ownRates`) or the server's fallback table.
          *     The key, the webhook reference and its token are never in an answer.
@@ -3325,14 +3326,43 @@ export interface paths {
          *     - `400 invalid`: `errors` lists every field ("Confira o CPF.",
          *       "Informe a data de nascimento.", ...). A CPF needs `birthDate`, a
          *       CNPJ needs `companyType`.
-         *     - `409 account_exists`: one account per store.
-         *     - `422 provider_refused`: Asaas refused the data; `title` is "O Asaas
-         *       recusou estes dados: {motivo}."
+         *     - `409 account_exists`: one account per store. After "Desvincular
+         *       conta do Asaas" the store has none, and this call opens a new
+         *       subaccount (ADR 0047).
+         *     - `422 document_has_account`: Asaas refused the CPF or CNPJ because
+         *       it already has an Asaas account, such as the one the store
+         *       unlinked: "Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não
+         *       abre outra conta para o mesmo documento. Fale com o suporte do
+         *       Encomendo para receber por ela de novo." (ADR 0047).
+         *     - `422 provider_refused`: Asaas refused the data for another reason;
+         *       `title` is "O Asaas recusou estes dados: {motivo}."
          *     - `503 provider_unavailable`: "Não foi possível falar com o Asaas
          *       agora. Tente de novo em instantes."
          */
         post: operations["openPaymentAccount"];
-        delete?: never;
+        /**
+         * "Desvincular conta do Asaas": Encomendo forgets the store's Asaas account.
+         * @description Needs `payment:account` (owner). ADR 0047. The account keeps existing
+         *     at Asaas, with the store's balance; Encomendo deletes its record and
+         *     the sealed key, so online payments stop at once: the store page shows
+         *     the manual PIX key again, "Pagar ao fazer o pedido" pauses, staff
+         *     can no longer create a Cobrança or refund through Asaas, and the old
+         *     account's webhooks are refused (`401`, as an unknown reference). Old
+         *     Cobranças, attempts and payments stay on their orders. Asaas is not
+         *     called, so an Asaas outage never stops it. Afterwards
+         *     `getPaymentAccount` answers `exists: false`, and
+         *     `openPaymentAccount` opens a new account.
+         *
+         *     - `204`: unlinked. Atividade gets "Conta do Asaas desvinculada"
+         *       (subject `payment_account`, action `deleted`).
+         *     - `404 payment_account_not_found`: the store has no account (never
+         *       had one, or another session unlinked it first). `404 not_found`
+         *       with `ASAAS_ENABLED` off.
+         *     - `409 account_in_use`: something is still open. `openItems` counts
+         *       each kind that refuses, and `references` names up to 20 of the
+         *       orders behind them ("P-0231"), newest first. Nothing changed.
+         */
+        delete: operations["unlinkPaymentAccount"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3585,6 +3615,9 @@ export interface paths {
          *       devolvido (R$ {máximo})." and "Informe um valor maior que zero.";
          *       on a card in installments, "Cartão parcelado: só devolução total."
          *     - `409 charge_state`: the attempt holds no money.
+         *     - `404 payment_account_not_found`: the store unlinked its Asaas
+         *       account (ADR 0047); the money can only go back from Asaas's own
+         *       app. The screen hides the button while `approved` is false.
          *     - `503 provider_unavailable`.
          */
         post: operations["refundOrderCharge"];
@@ -5459,7 +5492,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "account_in_use" | "document_has_account";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -5473,7 +5506,9 @@ export interface components {
              *     the draft kept, with its name (ADR 0043). With `phone_taken` on
              *     `createLead`, the Interessado who already has the number, with
              *     its name. With `template_in_use`, the campaigns that use the
-             *     template, with their names.
+             *     template, with their names. With `account_in_use`, up to 20
+             *     orders that hold what is open, named by number ("P-0231"),
+             *     newest first (ADR 0047).
              */
             references?: components["schemas"]["Reference"][];
             /**
@@ -5498,6 +5533,8 @@ export interface components {
             retryAt?: string;
             /** @description With `audience_changed`, the campaign's count and cost as they are now (ADR 0043). */
             audiencePreview?: components["schemas"]["AudiencePreview"];
+            /** @description With `account_in_use` only, what keeps the store's Asaas account in use (ADR 0047). */
+            openItems?: components["schemas"]["PaymentOpenItem"][];
         };
         FieldIssue: {
             /**
@@ -6552,9 +6589,16 @@ export interface components {
          *     5), all under `anuncios`; an aceite never names its number, so the
          *     screen shows the kind's word. The WhatsApp account's changes are
          *     `settings`.
+         *
+         *     `payment_account` is the store's Asaas account ("a conta do Asaas",
+         *     ADR 0047), under `configuracoes`: `created` when it was opened,
+         *     `changed` for its state and settings, and `deleted` when the owner
+         *     unlinked it, which reads "Conta do Asaas desvinculada" ("{nome}
+         *     desvinculou a conta do Asaas"). Servers before ADR 0047 answered
+         *     these entries as `settings`.
          * @enum {string}
          */
-        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront" | "ad" | "lead" | "message_template" | "campaign" | "news_consent";
+        AuditSubjectKind: "membership" | "invitation" | "settings" | "category" | "attribute" | "item" | "kit" | "supplier" | "customer" | "order" | "supplier_order" | "purchase_line" | "stock_item" | "production_job" | "production_stages" | "storefront" | "ad" | "lead" | "message_template" | "campaign" | "news_consent" | "payment_account";
         /** @description What the write was about. The web builds the sentence from the kind, with its fixed article. */
         AuditSubject: {
             kind: components["schemas"]["AuditSubjectKind"];
@@ -9277,7 +9321,9 @@ export interface components {
         /**
          * @description The owner's Configurações › Pagamento. It never carries the account's
          *     key, the webhook reference or its token. A store with no account has
-         *     only `exists: false` and the terms to accept.
+         *     only `exists: false` and the terms to accept; after "Desvincular
+         *     conta do Asaas" the store reads the same, and "Receber pelo Asaas"
+         *     opens a new account (ADR 0047).
          */
         PaymentAccount: {
             exists: boolean;
@@ -9309,6 +9355,30 @@ export interface components {
             needsTerms: boolean;
             /** @description The least an online payment may be. */
             minimum: components["schemas"]["Money"];
+        };
+        /**
+         * @description One kind of thing that keeps the store's Asaas account in use, and
+         *     how many (ADR 0047, section 1). Listed in this order, only with a
+         *     count above zero:
+         *
+         *     - `open_charges`: Cobranças still open ("{n} cobranças abertas").
+         *     - `pending_payments`: a Pix code not paid yet or a card in Asaas's
+         *       analysis ("{n} pagamentos em andamento (Pix gerado ou cartão em
+         *       análise)").
+         *     - `to_refund`: payments "A devolver" ("{n} pagamentos a devolver").
+         *     - `contested`: chargebacks still open ("{n} pagamentos contestados
+         *       no cartão").
+         *     - `refunds_in_progress`: refunds asked in the last 30 days that Asaas
+         *       has not finished ("{n} devoluções em andamento no Asaas").
+         *     - `awaiting_checkout`: orders awaiting a "Pagar ao fazer o pedido"
+         *       payment ("{n} pedidos aguardando pagamento").
+         *     - `webhook_events`: Asaas notices still being processed ("Avisos do
+         *       Asaas ainda em processamento. Tente de novo em alguns minutos.").
+         */
+        PaymentOpenItem: {
+            /** @enum {string} */
+            kind: "open_charges" | "pending_payments" | "to_refund" | "contested" | "refunds_in_progress" | "awaiting_checkout" | "webhook_events";
+            count: number;
         };
         /**
          * @description The Asaas form. Every field is checked, and every failing one
@@ -11656,7 +11726,9 @@ export interface components {
          *     - `conflict`: the same `Idempotency-Key` is still being handled; try
          *       again.
          *     - `account_exists`: the store already has an Asaas account.
-         *     - `account_not_approved`: the call needs an approved account.
+         *     - `account_not_approved`: the call needs an approved account. A
+         *       store that unlinked its account (ADR 0047) has none, and reads the
+         *       same.
          *     - `anticipation_unavailable`: the account does not answer for
          *       automatic anticipation.
          *     - `provider_key_rejected`: Asaas no longer accepts the account's key.
@@ -11680,8 +11752,24 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description `provider_refused`: Asaas understood the data and said no. `title` is "O Asaas recusou estes dados: {motivo}."; the provider's reasons never carry a CPF. */
+        /** @description `provider_refused`: Asaas understood the data and said no. `title` is "O Asaas recusou estes dados: {motivo}."; the provider's reasons never carry a CPF. `document_has_account` (opening an account only): Asaas refused the CPF or CNPJ because it already has an Asaas account; `title` explains it and points to support (ADR 0047). */
         PaymentRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description `account_in_use`: the store's Asaas account can't be unlinked while
+         *     anything is open (ADR 0047). `title` is "Não dá para desvincular
+         *     agora. Resolva antes as cobranças e os pagamentos em aberto.";
+         *     `openItems` lists every kind with a count above zero, in a fixed
+         *     order, and `references` up to 20 orders behind them (`name` is the
+         *     order number, "P-0231"), newest first.
+         */
+        PaymentAccountInUse: {
             headers: {
                 [name: string]: unknown;
             };
@@ -16811,6 +16899,30 @@ export interface operations {
             422: components["responses"]["PaymentRefused"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    unlinkPaymentAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlinked; no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentAccountInUse"];
+            429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

@@ -116,6 +116,17 @@ func (h *Payments) AcceptTerms(w http.ResponseWriter, r *http.Request) {
 	h.account(w, r, http.StatusOK, v, err)
 }
 
+// UnlinkAccount is DELETE /api/v1/admin/payments/account ("Desvincular
+// conta do Asaas", ADR 0047): 204 with no body, or 409 account_in_use
+// naming what is open.
+func (h *Payments) UnlinkAccount(w http.ResponseWriter, r *http.Request) {
+	if err := h.uc.UnlinkAccount(r.Context()); err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // defaultFeeMonths is how many months "Ver por mês" shows when the call
 // names none.
 const defaultFeeMonths = 12

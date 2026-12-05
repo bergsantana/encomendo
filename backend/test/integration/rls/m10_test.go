@@ -34,7 +34,7 @@ const (
 // never sees them.
 var m10Tables = []tenantTable{
 	{
-		name: "payment_accounts", column: "tenant_id", grants: "siu", set: "anticipation = true", seeded: true,
+		name: "payment_accounts", column: "tenant_id", grants: "siud", set: "anticipation = true", seeded: true, // delete: ADR 0047
 		systemOrStaff: true,
 		insert: insertSQL(`INSERT INTO payment_accounts (tenant_id, id, webhook_token_hash, account_ref, installment_cost,
 			terms_version, terms_accepted_by, terms_accepted_at)
@@ -363,6 +363,7 @@ func TestStorePaymentKey(t *testing.T) {
 func TestStoreCharges_TokenReachesOnlyItsOrder(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	newAsaasAccount(t, w.a, "approved") // the store functions charge only for an approved account (0041, ADR 0047)
 	app := env.Open(t, pgtest.App)
 	db := env.Seeder(t).DB()
 	mine, other := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)
@@ -440,6 +441,7 @@ func TestStoreCharges_TokenReachesOnlyItsOrder(t *testing.T) {
 func TestStoreOpenCharge_OnlyWhatTheOrderOwes(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	newAsaasAccount(t, w.a, "approved") // the store functions charge only for an approved account (0041, ADR 0047)
 	app := env.Open(t, pgtest.App)
 	db := env.Seeder(t).DB()
 	paid, cancelled := oldStoreOrder(t, w.a), oldStoreOrder(t, w.a)
@@ -480,6 +482,7 @@ func TestStoreOpenCharge_OnlyWhatTheOrderOwes(t *testing.T) {
 func TestStoreAddChargeAttempt_OpenUnexpiredOnly(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	newAsaasAccount(t, w.a, "approved") // the store functions charge only for an approved account (0041, ADR 0047)
 	app := env.Open(t, pgtest.App)
 	db := env.Seeder(t).DB()
 	p := oldStoreOrder(t, w.a)

@@ -146,6 +146,10 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request, _ *accoun
 		fail(w, http.StatusBadRequest, "invalid_cpfCnpj", "O CPF/CNPJ informado é inválido.")
 		return
 	}
+	if digits(in.CPFCNPJ) == TakenDocument {
+		fail(w, http.StatusBadRequest, "invalid_cpfCnpj", "O CPF/CNPJ informado já possui uma conta no Asaas.")
+		return
+	}
 	s.mu.Lock()
 	for _, a := range s.accounts {
 		if a.email == in.Email {
