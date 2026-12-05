@@ -1,0 +1,27 @@
+{
+ "object": "list",
+ "hasMore": false,
+ "totalCount": 1,
+ "limit": 100,
+ "offset": 0,
+ "data": [
+  {
+   "object": "subscription",
+   "id": "sub_vgcqnnmf2l4cfbft",
+   "dateCreated": "2026-12-02",
+   "customer": "cus_000005219700",
+   "paymentLink": null,
+   "value": 99,
+   "nextDueDate": "2026-12-10",
+   "cycle": "MONTHLY",
+   "description": "Encomendo, plano Profissional (mensal)",
+   "billingType": "UNDEFINED",
+   "status": "ACTIVE",
+   "deleted": false,
+   "externalReference": "01956b0c-0000-7000-8000-0000000000ff",
+   "endDate": null,
+   "maxPayments": null,
+   "split": null
+  }
+ ]
+}

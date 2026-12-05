@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	"github.com/bergsantana/encomendo/backend/internal/app/ads/fake"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
@@ -32,7 +33,7 @@ func TestBuildAds_OnlyWithMetaOn(t *testing.T) {
 	meta := fake.NewConnector()
 	on, err := appads.NewService(appads.Deps{
 		Connector: meta, Publisher: meta, Reporter: meta, Locator: meta, Leads: meta,
-		Vault: fake.Vault{}, Connections: fake.NewConnections(), Settings: fake.NewSettings(), OAuth: fake.NewOAuthStates(clock),
+		Plan: inproc.BillingOff{}, Vault: fake.Vault{}, Connections: fake.NewConnections(), Settings: fake.NewSettings(), OAuth: fake.NewOAuthStates(clock),
 		Access: fake.NewAccess(), Ads: fake.NewAds(), Catalog: fake.NewCatalog(), Store: fake.NewStore(), Photos: fake.NewPhotos(),
 		Names: fake.Names{}, Idempotency: sharedfake.NewIdempotency(clock), Cache: sharedfake.NewCache(clock),
 		Secrets: sharedfake.NewSecrets(), IDs: sharedfake.NewIDs(clock), Tx: sharedfake.NewTxManager(), Clock: clock,

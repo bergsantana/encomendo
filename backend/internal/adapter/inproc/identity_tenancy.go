@@ -61,7 +61,7 @@ func (i *IdentityInvitations) JoinByInvitation(ctx context.Context, j appidentit
 }
 
 func tenantSummary(t apptenancy.TenantSummary) appidentity.TenantSummary {
-	return appidentity.TenantSummary{ID: t.ID, Name: t.Name, Slug: t.Slug, Suspended: t.Suspended}
+	return appidentity.TenantSummary{ID: t.ID, Name: t.Name, Slug: t.Slug, Suspended: t.Suspended, Unpaid: t.Unpaid}
 }
 
 // TenancyUsers implements apptenancy.UserDirectory over identity's

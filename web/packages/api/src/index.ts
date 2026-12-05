@@ -293,6 +293,38 @@ export type {
   VoidPaymentRequest,
 } from './orders'
 export {
+  cancelPlanChange,
+  cancelSubscription,
+  changePlan,
+  getBilling,
+  getStorePlan,
+  keepSubscription,
+  listBillingInvoices,
+  listInvoiceInstallments,
+  payInvoice,
+  previewPlanChange,
+  setBillingDetails,
+} from './billing'
+export type {
+  Billing,
+  BillingDetails,
+  BillingDetailsInput,
+  BillingInstallmentLine,
+  BillingInvoice,
+  BillingInvoicePage,
+  CancelOutcome,
+  PayInvoice,
+  PayInvoiceInput,
+  PendingPlanChange,
+  PlanChangePreview,
+  PlanChoice,
+  PlanCycle,
+  PlanFeature,
+  PlanKey,
+  PlanOffer,
+  StorePlan,
+} from './billing'
+export {
   acceptPaymentTerms,
   cancelOrderCharge,
   createOrderCharge,

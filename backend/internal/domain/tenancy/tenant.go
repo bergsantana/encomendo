@@ -152,6 +152,29 @@ func (t *Tenant) Suspended() bool { return t.status == StatusSuspended }
 // routes.
 func (t *Tenant) Unpaid() bool { return t.status == StatusUnpaid }
 
+// Active reports whether the store works fully: neither suspended by the
+// platform nor unpaid. Only an active store takes orders and payments, and
+// only its OAuth callbacks connect anything (ADR 0049 C4).
+func (t *Tenant) Active() bool { return t.status == StatusActive }
+
+// Admit says whether a member with role may work in the store now: nil
+// while it is active; ErrTenantSuspended while the platform suspended it
+// (ADR 0022); and, while it is unpaid, ErrUnpaidOwner for its Dono, who
+// may still pay, and ErrTenantUnpaid for everyone else (ADR 0049 section
+// 8). ErrUnpaidOwner matches ErrTenantUnpaid, so a caller that tells no
+// route apart refuses the Dono too.
+func (t *Tenant) Admit(role shared.Role) error {
+	switch {
+	case t.Active():
+		return nil
+	case t.Unpaid() && role == shared.RoleOwner:
+		return ErrUnpaidOwner
+	case t.Unpaid():
+		return ErrTenantUnpaid
+	}
+	return ErrTenantSuspended
+}
+
 // FeeBasisPoints returns the store's Taxa do Encomendo in basis points (100
 // is 1%), which only the platform sets until plans arrive (ADR 0048
 // answer 6, choice E).

@@ -152,3 +152,35 @@ func TestReconcile_SupersededAndTrialInvoices(t *testing.T) {
 		t.Errorf("suspended: current %s, next %s, old %s, reactivation %s", current.State(), next.VoidReason(), old.VoidReason(), reactivation.VoidReason())
 	}
 }
+
+// A lost chargeback after an upgrade opens the period's invoice again at
+// the plan it was paid at: it still fits, beside the upgrade's proration,
+// so the period is not issued again at the new plan's whole price (which
+// would charge the upgrade twice), and paying it is accepted.
+func TestReconcile_AChargebackAfterAnUpgradeKeepsTheInvoice(t *testing.T) {
+	t.Parallel()
+
+	s, invs := paidApril(t, basicoMensal)
+	proration := must(t)(change(t, s, profissionalMensal, invs, "2027-04-10")).Issued
+	invs = append(invs, proration)
+	april := invs[0]
+	if err := april.Reopen(day(t, "2027-04-15")); err != nil {
+		t.Fatal(err)
+	}
+	if out := reconcile(t, s, invs, "2027-04-15"); out.Changed() {
+		t.Fatalf("the reopened invoice was voided or re-issued: %+v", out)
+	}
+	if _, err := s.ApplyPaid(cat(t), april, invs, at(t, "2027-04-16")); err != nil {
+		t.Errorf("paying the reopened invoice: %v", err)
+	}
+
+	// Without the upgrade's proration the old plan's invoice no longer fits.
+	s2, invs2 := paidApril(t, basicoMensal)
+	must(t)(change(t, s2, profissionalMensal, invs2, "2027-04-10"))
+	if err := invs2[0].Reopen(day(t, "2027-04-15")); err != nil {
+		t.Fatal(err)
+	}
+	if out := reconcile(t, s2, invs2, "2027-04-15"); len(out.Voided) != 1 {
+		t.Errorf("with no proration in the ledger: %+v", out)
+	}
+}

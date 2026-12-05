@@ -452,6 +452,13 @@ func TestStoreTenant_EmptyScopeOnly(t *testing.T) {
 	if got, err := lookup(appshared.Scope{}, slug); err != nil || got.Status != "suspended" {
 		t.Errorf("a suspended store = %+v (%v), want it with its status", got, err)
 	}
+	// An unpaid store is found too: its page stays published (ADR 0049 C5).
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := lookup(appshared.Scope{}, slug); err != nil || got.ID != w.tenant || got.Status != "unpaid" {
+		t.Errorf("an unpaid store = %+v (%v), want it with its status", got, err)
+	}
 	for name, s := range map[string]appshared.Scope{
 		"staff": w.staff(), "the store page": w.page(), "an invitation": {TenantID: w.tenant},
 		"the system": {TenantID: w.tenant, System: true}, "a client": {ClientAccountID: w.seed.ClientAccount()},
@@ -465,7 +472,7 @@ func TestStoreTenant_EmptyScopeOnly(t *testing.T) {
 
 // TestStoreResolver_FindsTheHostsStoreInNoScope: the adapter the store page
 // middleware uses finds a store by slug through the empty-scope lookup, with
-// its suspension, and an unknown slug is not found.
+// its suspension, an unpaid one served, and an unknown slug is not found.
 func TestStoreResolver_FindsTheHostsStoreInNoScope(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
@@ -481,6 +488,13 @@ func TestStoreResolver_FindsTheHostsStoreInNoScope(t *testing.T) {
 	resolver := postgres.NewStoreResolver(w.tx, postgres.NewTenants())
 	if ref, err := resolver.Resolve(t.Context(), slug); err != nil || ref.Tenant != w.tenant || ref.Suspended {
 		t.Errorf("Resolve = %+v (%v), want the store, not suspended", ref, err)
+	}
+	// An unpaid store is served, as published as before (ADR 0049 C5).
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	if ref, err := resolver.Resolve(t.Context(), slug); err != nil || ref.Tenant != w.tenant || ref.Suspended {
+		t.Errorf("an unpaid store = %+v (%v), want the store, not flagged suspended", ref, err)
 	}
 	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, w.tenant.String()); err != nil {
 		t.Fatal(err)

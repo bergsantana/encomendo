@@ -119,12 +119,16 @@ func newResults(v appads.ResultsView) AdResults {
 // AdSummary is the AdSummary schema: one row of "Anúncios". Staff data,
 // never on the store page (rule 7).
 type AdSummary struct {
-	ID          shared.ID    `json:"id"`
-	Name        string       `json:"name"`
-	Kind        string       `json:"kind"`
-	Target      AdTarget     `json:"target"`
-	Status      string       `json:"status"`
-	Issue       string       `json:"issue,omitempty"`
+	ID     shared.ID `json:"id"`
+	Name   string    `json:"name"`
+	Kind   string    `json:"kind"`
+	Target AdTarget  `json:"target"`
+	Status string    `json:"status"`
+	Issue  string    `json:"issue,omitempty"`
+	// PausedFor is written for a paused ad the system paused (ADR 0049
+	// section 9): "Pausado: o plano Básico não inclui anúncios" or
+	// "Pausado: a loja está suspensa".
+	PausedFor   string       `json:"pausedFor,omitempty"`
 	DailyBudget shared.Money `json:"dailyBudget"`
 	Schedule    AdSchedule   `json:"schedule"`
 	SpendToday  shared.Money `json:"spendToday"`
@@ -143,7 +147,7 @@ type AdSummary struct {
 func NewAdSummary(v appads.AdSummary) AdSummary {
 	return AdSummary{
 		ID: v.ID, Name: v.Name, Kind: string(v.Kind), Target: newAdTarget(v.Target), Status: string(v.Status),
-		Issue: string(v.Issue), DailyBudget: v.DailyBudget, Schedule: newAdSchedule(v.Schedule), SpendToday: v.SpendToday,
+		Issue: string(v.Issue), PausedFor: string(v.PausedFor), DailyBudget: v.DailyBudget, Schedule: newAdSchedule(v.Schedule), SpendToday: v.SpendToday,
 		SpendTotal: v.SpendTotal, KeyResult: AdKeyResult{Metric: string(v.KeyResult.Metric), Count: v.KeyResult.Count},
 		Orders: &v.Orders.Count, OrdersValue: orderValue(v.Orders.Value),
 		ResultsUpdatedAt: timeOrNil(v.ResultsUpdatedAt), CreatedAt: v.CreatedAt.UTC(), Version: v.Version,

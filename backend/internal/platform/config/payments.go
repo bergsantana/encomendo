@@ -215,14 +215,7 @@ func (r *reader) payments(env Environment) Payments {
 	r.checkURL("ASAAS_BASE_URL", p.BaseURL, env)
 	r.checkURL("ASAAS_WEBHOOK_BASE_URL", p.WebhookBaseURL, env)
 	p.AccountKeys = r.keyRing(env, paymentKeyVars)
-	p.CardRates = DefaultCardRates
-	if spec := r.str("ASAAS_CARD_RATES", ""); spec != "" {
-		rates, err := ParseCardRates(spec)
-		r.check(err == nil, "ASAAS_CARD_RATES must look like 1=2.99,2-6=3.49,7-12=3.99,fixed=0.49: %v", err)
-		if err == nil {
-			p.CardRates = rates
-		}
-	}
+	p.CardRates = r.cardRates()
 	p.AnticipationRates = DefaultAnticipationRates
 	if spec := r.str("ASAAS_ANTICIPATION_RATES", ""); spec != "" {
 		rates, err := ParseAnticipationRates(spec)
@@ -232,6 +225,21 @@ func (r *reader) payments(env Environment) Payments {
 		}
 	}
 	return p
+}
+
+// cardRates reads ASAAS_CARD_RATES, or Asaas's public table when unset.
+// Online payments and billing share it (ADR 0049 C11).
+func (r *reader) cardRates() CardRates {
+	spec := r.str("ASAAS_CARD_RATES", "")
+	if spec == "" {
+		return DefaultCardRates
+	}
+	rates, err := ParseCardRates(spec)
+	r.check(err == nil, "ASAAS_CARD_RATES must look like 1=2.99,2-6=3.49,7-12=3.99,fixed=0.49: %v", err)
+	if err != nil {
+		return DefaultCardRates
+	}
+	return rates
 }
 
 // checkURL wants an http(s) URL with a host and no query, and https outside

@@ -19,6 +19,7 @@ import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import AdsTabs from '../components/AdsTabs.vue'
 import CampaignsTable from '../components/CampaignsTable.vue'
 import WhatsAppNotice from '../components/WhatsAppNotice.vue'
+import PlanUpsell from '../../settings/plan/PlanUpsell.vue'
 import { campaignFilters, isCampaignStatus } from '../labels'
 import { useCampanhasStore } from '../store'
 import TemplatesSection from './TemplatesSection.vue'
@@ -43,7 +44,8 @@ const statusOptions = campaignFilters.map((option) => ({ value: option.value, la
 
 onMounted(() => store.open())
 
-// The server turned Meta off while the screen was open: there is nothing left to show.
+// The server turned Meta off while the screen was open: there is nothing left to show. A plan that stops
+// including the feature is not that: the screen stays and shows the upsell (PlanUpsell, ADR 0049).
 watch(adsEnabled, (enabled, was) => {
   if (was && !enabled) void router.replace({ name: 'hoje' })
 })
@@ -72,8 +74,9 @@ function newCampaign(): void {
     </PageHeader>
     <AdsTabs current="campaigns" />
 
+    <PlanUpsell v-if="!available && !features.planIncludes('campaigns')" />
     <p
-      v-if="!available"
+      v-else-if="!available"
       role="status"
       class="muted"
     >

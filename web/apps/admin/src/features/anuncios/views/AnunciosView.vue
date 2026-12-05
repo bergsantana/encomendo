@@ -20,6 +20,7 @@ import { formatTime } from '../../atividade/days'
 import AdsTabs from '../../campanhas/components/AdsTabs.vue'
 import { useAdsSettingsStore } from '../../settings/ads/store'
 import AdsTable from '../components/AdsTable.vue'
+import PlanUpsell from '../../settings/plan/PlanUpsell.vue'
 import ConnectionNotice from '../components/ConnectionNotice.vue'
 import { isAdStatus, statusFilters } from '../labels'
 import { useAnunciosStore } from '../store'
@@ -29,7 +30,7 @@ const { items, filter, connection, loading, loadingMore, loaded, error, availabl
 const settings = useAdsSettingsStore()
 const { connecting, actionError } = storeToRefs(settings)
 const features = useStoreFeaturesStore()
-const { timeZone, adsEnabled, campaignsEnabled } = storeToRefs(features)
+const { timeZone, adsEnabled, campaignsOn } = storeToRefs(features)
 const canManage = usePermission('ads:manage')
 const canConnect = usePermission('ads:connect')
 const router = useRouter()
@@ -52,7 +53,8 @@ const statusOptions = statusFilters.map((option) => ({ value: option.value, labe
 
 onMounted(() => store.open())
 
-// The server turned Meta off while the screen was open: there is nothing left to show.
+// The server turned Meta off while the screen was open: there is nothing left to show. A plan that stops
+// including the feature is not that: the screen stays and shows the upsell (PlanUpsell, ADR 0049).
 watch(adsEnabled, (enabled, was) => {
   if (was && !enabled) void router.replace({ name: 'hoje' })
 })
@@ -80,12 +82,13 @@ function newAd(): void {
       </template>
     </PageHeader>
     <AdsTabs
-      v-if="campaignsEnabled"
+      v-if="campaignsOn"
       current="ads"
     />
 
+    <PlanUpsell v-if="!available && !features.planIncludes('ads')" />
     <p
-      v-if="!available"
+      v-else-if="!available"
       role="status"
       class="muted"
     >

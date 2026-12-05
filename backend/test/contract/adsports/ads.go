@@ -47,6 +47,7 @@ type adsCase struct {
 // AdsCases are the contract of appads.Ads.
 var AdsCases = []adsCase{
 	{"an ad round-trips with everything the store wrote", adsRoundTrip},
+	{"the cause the system paused an ad for round-trips, and Resume clears it", adsPausedFor},
 	{"Update raises the version and refuses a stale one", adsVersion},
 	{"only a draft is deleted, at its version", adsDelete},
 	{"List is newest first, by status, in pages", adsList},
@@ -214,6 +215,52 @@ func adsRoundTrip(t *testing.T, h AdsHarness) {
 	whatsapp := h.stored(t, s, h.draft(t, s, ads.KindWhatsApp))
 	if whatsapp.Creative().WelcomeMessage != "Olá!" || whatsapp.Creative().LeadForm != nil || whatsapp.Totals().HasReach {
 		t.Errorf("whatsapp ad = %+v", whatsapp.Record())
+	}
+}
+
+// adsPausedFor: the system's pause for the plan or a suspension (ADR 0049
+// section 9, 0047's paused_for) is stored with its cause, on an active ad
+// (now paused) and on one in review (still in review); resuming it clears
+// the cause.
+func adsPausedFor(t *testing.T, h AdsHarness) {
+	s := h.NewStore(t)
+	now := h.Now()
+	active := h.moved(t, s, h.stored(t, s, h.draft(t, s, ads.KindTraffic)).ID(), func(a *ads.Ad) error {
+		if err := a.Submit(h.sent(), now); err != nil {
+			return err
+		}
+		return a.Approve(now)
+	})
+	review := h.moved(t, s, h.stored(t, s, h.draft(t, s, ads.KindTraffic)).ID(), func(a *ads.Ad) error {
+		return a.Submit(h.sent(), now)
+	})
+	for _, c := range []struct {
+		ad     *ads.Ad
+		cause  ads.PauseCause
+		status ads.Status
+	}{{active, ads.PausePlan, ads.StatusPaused}, {review, ads.PauseStoreSuspended, ads.StatusInReview}} {
+		var got *ads.Ad
+		h.must(t, s.System(), func(ctx context.Context) error {
+			a, err := h.Ads.ByID(ctx, c.ad.ID())
+			if err != nil {
+				return err
+			}
+			if changed, err := a.PauseFor(c.cause, now); err != nil || !changed {
+				return errors.Join(err, errors.New("PauseFor changed nothing"))
+			}
+			if err := h.Ads.Update(ctx, a); err != nil {
+				return err
+			}
+			got, err = h.Ads.ByID(ctx, a.ID())
+			return err
+		})
+		if got.PausedFor() != c.cause || got.Status() != c.status {
+			t.Errorf("paused for %s: stored %s, %s", c.cause, got.PausedFor(), got.Status())
+		}
+	}
+	resumed := h.moved(t, s, active.ID(), func(a *ads.Ad) error { return a.Resume(shared.DateOf(now, time.UTC), now) })
+	if resumed.PausedFor() != ads.PauseNone || resumed.Status() != ads.StatusActive {
+		t.Errorf("resumed: %s, %s; want active with no cause", resumed.PausedFor(), resumed.Status())
 	}
 }
 

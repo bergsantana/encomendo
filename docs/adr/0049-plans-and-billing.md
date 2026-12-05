@@ -2,7 +2,7 @@
 
 Status: Accepted (2026-12-05).
 - The two tables of answers are the user's (2026-12-05) and bind the design.
-- Everything under "Claude's choices" (C1 to C26) is Claude's, made while planning and writing this record. Each one keeps the answers, the dependency rule and tenant isolation; the user may still change any of them.
+- Everything under "Claude's choices" (C1 to C30) is Claude's, made while planning and writing this record. Each one keeps the answers, the dependency rule and tenant isolation; the user may still change any of them.
 - C7, C11, C20 and C21 were the plan's open questions Q1 to Q4. The user answered them on 2026-12-05. Three answers overrode the plan's defaults: Q1 (Básico, not Profissional), Q2 (the Dono pays the installment cost) and Q3 (the Dono cancels in the app). Q4 kept the default.
 
 Amends:
@@ -76,7 +76,7 @@ Three facts of the code shaped the design:
 | C16 | **`BILLING_ENABLED`, off by default and in production.** Off: the billing routes answer 404 (after authn and the store checks), the worker skips billing, every feature is included and the fee stays the per-store value of ADR 0048. The subscription rows exist (backfilled), but no trial has started | Matches `ASAAS_ENABLED` and `META_ENABLED` |
 | C17 | **API compatibility.** `TenantSummary.status` keeps its enum `[active, suspended]`. An unpaid store answers `status: active` plus a new optional `unpaid: true` | A new enum value would break the frozen KMP app and cached web bundles. Only new fields and codes are added |
 | C18 | **Terms.** The payment terms get a version 2, and the store terms a plans section (section 14). The Dono accepts them in Plano on saving the Dados de cobrança, recorded on the subscription. A version 1 acceptance stays valid, because no plan rate exceeds 1%, so nothing is blocked | — |
-| C19 | **The outbox relay also covers `unpaid` stores** (`status IN ('active', 'unpaid')`). Every other worker loop still skips them | The effects of a suspension or a cancel, and events already in flight, still run |
+| C19 | **The outbox relay also covers `unpaid` stores** (`status IN ('active', 'unpaid')`). Every other worker loop still skips them, but the billing loop and the Asaas jobs of C27 | The effects of a suspension or a cancel, and events already in flight, still run |
 | C20 | **Q4: one trial per store.** A store's subscription row is made once, and a trial starts only from `trialing` with no trial end | The user's answer. A trial per person would need a read across stores |
 | C21 | **Q3: a cancel is a pending fact on the subscription**, like a pending plan change, with its date, who asked and when. "Manter a assinatura" withdraws it until it takes effect. It takes effect at the end of the last paid period (the next period's end when its renewal is already paid), at the trial's end during the trial, and **at once when the current period is unpaid** (its invoice still open, on its due date or past due), because no paid period is left. It is refused while an upgrade's prorated invoice is open (section 5) | The user's answer, made exact for each state. "At once when unpaid" gives the Dono nothing the grace didn't already give, and refusing during an open proration stops a free upgrade |
 | C22 | **A staff request writes the subscription and at most one new open invoice.** Voiding or re-issuing invoices, and every Asaas call except creating a payment for Pay, run in the worker as the system, from the outbox event `billing.subscription_changed` (`appbilling.System.Reconcile`) | `billing_invoices` `UPDATE` stays system-only, and Asaas is never called inside a staff transaction (the ADR 0039 rule). The relay runs every `OUTBOX_INTERVAL`, so the delay is seconds |
@@ -84,6 +84,12 @@ Three facts of the code shaped the design:
 | C24 | **Names:** `billing.PlanKey`, `billing.Cycle`, `billing.PlanPrice`, `billing.Catalogue`, `billing.Feature`, `billing.Subscription`, `billing.Invoice`, `billing.Payment`, `billing.Details`, `billing.Prorate`, `Subscription.ChangePlan` / `CancelChange` / `RequestCancel` / `WithdrawCancel`, `tenancy.StatusUnpaid`, `tenancy.ErrTenantUnpaid`, `identity.PermBillingManage`. pt-BR: "Plano", "Assinatura", "Teste grátis", "Fatura", "Dados de cobrança", "Cancelar assinatura", "Manter a assinatura", "Pagamento pendente" | Each is the word of the user's answers or of the glossary. "Fatura" is never "Cobrança", which is `charge.Charge` |
 | C25 | **The rate never goes down for unpaid days.** Outside the trial, while the current period's invoice is not paid, `billing_sync_tenant` writes the higher of the store's current rate and the plan's. The period's invoice is one of any kind but a proration (a reissued one included) for the period's first and last day, in the subscription's cycle. The plan's own rate applies once it is paid: a second trigger on `billing_invoices` re-syncs the store when an invoice changes state or is re-dated, since paying touches no subscription. The sync locks the store's row first, so two syncs of one store take turns. An upgrade on a paid period still lowers the rate at once (C3). The old invoice of a period changed while unpaid, paid before Reconcile voids it, pays nothing: `ApplyPaid` refuses an invoice of the current period that no longer prices it (`fitsCurrent`), and its payment is refunded (C23) | A change on an unpaid period applies at once (section 3), so without this a store could move to Avançado (0,21%) on its due date, sell through the grace at the lower rate, move back and pay Básico, or pay the stale R$ 50,00 Básico invoice for a year of Avançado. Raising the rate at once is fine: it is never a gift |
 | C26 | **New stores get their subscription row from the worker.** On `tenancy.TenantCreated` the worker inserts `billing.New`'s row in the store's system scope (PR 9); store sign-up runs with no user and no system mark, so it cannot. `0046` repeats the `0045` backfill idempotently (`WHERE NOT EXISTS`) for the stores created between the two releases | The row must exist for every store before billing is switched on, and neither `tenancy` nor the sign-up scope may write billing's tables |
+| C27 | **The Asaas jobs keep the unpaid stores.** The charge inbox (`WithDueChargeEvents`) and the accounts' read-backs (`WithPaymentAccount`) list `status IN ('active', 'unpaid')`, and an unpaid store's expired checkouts stay with the Asaas jobs (`WithExpiredCheckouts`), which cancel their payments at Asaas first. Only the platform's `suspended` is left out (decided while building PR 9) | A client's Pix shown before the store stopped paying Encomendo, or a card already paid, may confirm after the store went unpaid. That money is the client's: it is still read back and credited to the order, a refund or a chargeback still reaches it, and an open Pix of an expired checkout is still cancelled. Nothing of the store's bill reaches the client, and an unpaid store still takes no new payment (0046) |
+| C28 | **The Dono of an unpaid store creates no other store.** `POST /api/v1/admin/tenants` answers `409 owns_unpaid_store` ("Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra.") while the caller is the owner of any store whose status is `unpaid`, whichever store the session has selected. `apptenancy.Service.CreateTenant` reads the caller's memberships in a scope of the user alone (the store picker's read, ADR 0010) before it creates anything; `tenancy.ErrOwnsUnpaidStore` matches `shared.ErrConflict`, not `ErrTenantUnpaid`. A member who owns nothing unpaid, and the Dono of a store the platform `suspended`, are not refused (decided in the security review of PRs 4 to 9, finding L1) | One trial per store (Q4) let a Dono who stopped paying open a new store and a new 14-day trial instead of paying. A cancelled store is unpaid too, so the Dono reactivates it (or asks support to close it for good, store terms 11.1) before opening another. A new person with a new e-mail can still open a store: that is one trial per store, as Q4 chose over one per person |
+| C29 | **A client learns the status of only the stores of its own orders.** In `0046`, `online_fn_read` on `tenants` (the read of `store_takes_online` in a client account's scope) is bounded by `EXISTS` an order of that store linked to the client, as 0021's `store_fn_read` is; `encomendo_online_fn` gets `SELECT (tenant_id, client_account_id)` on `orders` and a policy of the client's own orders for that subquery (finding L2) | `store_takes_online` is callable by `encomendo_app` with any store's id. With approved accounts, a client scope could otherwise tell an active store from an unpaid one anywhere, which section 8 keeps from every client. Minhas encomendas asks only about the stores of the client's orders, so nothing it shows changes |
+| C30 | **Payment terms version 2 is `TermsVersion` 2 for both contexts.** `app/charge.TermsVersion` and `app/billing.TermsVersion` are both 2, the label `2026-12-05` (version 1, `2026-12-02`, stays readable). The two packages may not import each other, so a test in `adapter/http/handler/dto`, which maps both, keeps them equal. The "terms changed" fact already exists: the payment account's `termsAccepted`, `termsCurrent`, `termsLabel` and `needsTerms`, and the billing view's `termsAccepted` and `termsVersion`; nothing new is added to the API. Saving the Dados de cobrança accepts the current version (built in PR 11) | Pagamento's "Ler e aceitar" (ADR 0039) already asks without blocking, which is what C18 needs, and the Dono accepts the same text in Plano |
+| C31 | **A suspended store may choose a plan, as a cancelled one does.** The domain already allowed it: with the current period unpaid (due today, past due or suspended) a change applies at once and the worker voids the open invoice and issues it again at the chosen plan and cycle, with the same due date and grace (section 3). Plano now shows the plan cards to a suspended Dono, and the preview says so with `reissues: true`; paying the new invoice reactivates the store as any payment while suspended does. The dialog's text and the notice after it are in the design document (decided while closing the billing gaps) | A Dono who cannot pay Profissional may still pay Básico to come back, instead of cancelling first. Nothing new was needed in the domain, the database or the worker; only the web hid the cards |
+| C32 | **Every day count, date and amount the billing screens show comes from the API** (CLAUDE.md: the backend calculates dates and prices). `StorePlan` gained `trialDaysLeft`, `cancelDaysLeft`, `firstInvoiceOn`, `suspendedOn`, `overdueOn` and `unpaid`; `PlanOffer` gained `yearlySavingCents` (yearly rows, 12 × the current monthly price less the yearly one, never below zero); `BillingInvoice` gained `overdue`, `paidOn` and, for an invoice paid in installments, `installments` and `surchargeCents` from its confirmed payment; `PlanChangePreview` gained `reissues`, and `daysLeft` and `until` for an upgrade's proration. Days are counted on the billing calendar (`billing.Today`, UTC−3). The web keeps only the windows of the banners (3 and 7 days), compared with the API's counts (decided while closing the billing gaps) | The web had been counting days between two dates, subtracting prices for "Economize" and slicing a UTC timestamp for "Paga em", which gave the wrong day after 21:00 in Brazil. One count, in Go, tested with a fixed clock |
 
 ### 1. The plan catalogue (version 1)
 
@@ -191,6 +197,8 @@ Three facts of the code shaped the design:
   - a second confirmed payment for the same invoice;
   - a payment confirmed for an invoice voided in the meantime, after a cancel or a change.
 - **Chargeback:** once lost, the invoice reopens, due that day, with grace and then suspension.
+  - If the plan was upgraded during that period, the reopened invoice still prices it at the plan it was paid at: the upgrade's proration, open or paid, prices the rest, so `Reconcile` keeps the invoice instead of issuing the period again at the new plan's whole price, which would charge the upgrade twice (decided while building PR 4).
+  - A refund Asaas reports on a confirmed payment that the system did not ask for (one made in Asaas's panel) is read the same way: the money went back, so the invoice is unpaid again.
 
 ### 7. The fee follows the plan (C3)
 
@@ -209,7 +217,7 @@ Three facts of the code shaped the design:
 - **Invitations:** previewing or accepting one is `403 tenant_unpaid`.
 - **The store page** stays published and browsable. Finalizar is off with ADR 0048's sentence "Esta loja ainda não recebe pedidos pelo site.", so nothing reveals the store's bill. Place answers `409 store_not_taking_orders`, and the database refuses the insert (`store_takes_online` requires `tenants.status = 'active'`).
 - **Tracking and Minhas encomendas** of orders already placed stay readable. New Pix or card attempts are refused, as for `suspended`.
-- **Worker loops** skip the store, except the outbox relay (C19).
+- **Worker loops** skip the store, except the outbox relay (C19) and the Asaas jobs of its clients' payments (C27).
 
 ### 9. Feature gating (C12, C13)
 
@@ -221,8 +229,11 @@ Three facts of the code shaped the design:
 
 **Exemptions:**
 - `GET /admin/leads/today` answers no entry, as when leads are off.
-- "Parar de enviar" (closing a consent) and the WhatsApp and Meta opt-out webhooks always work (LGPD).
+- "Parar de enviar" (closing a consent) and the WhatsApp and Meta opt-out webhooks always work (LGPD). Reading an aceite does too; marking one is gated by its use case.
+- A lead's "Apagar dados" (`POST /admin/leads/{leadId}/anonymize`) always works: a person's erasure (LGPD) never waits for the store to pay (decided while building PR 8).
+- Disconnecting Meta (`DELETE /admin/ads/meta/connection`) and the WhatsApp (`DELETE /admin/campaigns/whatsapp/account`) always work, so a store that lost the feature can still take its business and its number back (decided while building PR 8).
 - Meta's lead webhooks are still stored, so no lead is lost.
+- The router's exempt routes are the list `planExempt` in `adapter/http/router.go`; each is also ungated in its use case.
 
 **When features go** (a downgrade or the trial's end on Básico, `billing.features_removed`; a suspension or a cancel taking effect, `billing.store_suspended`), the worker calls `appads.System.PauseForPlan` and `appcampaigns.System.CancelForPlan`:
 - ads that are active or in review are paused at Meta, "Pausado: o plano Básico não inclui anúncios" (or "Pausado: a loja está suspensa");
@@ -251,6 +262,7 @@ An upgrade or a reactivation resumes nothing.
   - installments on parent payments, with `totalValue`;
   - `/myAccount/fees` on the parent answers card bands.
 - **Pay** reads in one transaction, calls Asaas with no transaction open, and writes in another. It inserts a `creating` row with our id as `externalReference` before the call, and the worker reconciles any `creating` row by that reference. The admin call takes an `Idempotency-Key`.
+- **A known gap in "Dados de cobrança"** (found in review, kept for now): `SetDetails` calls `POST /customers` with no transaction open, then saves the customer's id. If Asaas made the customer and that save fails, a retry finds no id and makes a second customer with the same `externalReference`; the first is left unused at Asaas, with `notificationDisabled`, and nothing is charged to it. The fix is a `FindCustomer` on the port (`GET /customers?externalReference=`), looked up before creating, as `FindSubscription` does for subscriptions; it needs the adapter, both fakes and a contract case, so it waits for its own change.
 - **Webhook:** `POST /api/v1/webhooks/asaas-billing`. It is public, capped at 64 KB, and rate-limited per IP (`billing-webhook`).
   - The `asaas-access-token` header is compared in constant time with `ASAAS_BILLING_WEBHOOK_TOKEN`, with no database read.
   - Only the id, the event type and the customer are parsed. `asaas_billing_event(customer, event_id, type, body)`, a definer function owned by `encomendo_webhook_fn`, finds the store from `subscriptions.asaas_customer_id` and stores the event once per Asaas event id. An unknown customer is not stored and still gets 200.
@@ -272,12 +284,20 @@ The billing loop in `cmd/worker`:
   - `ApplyEvents`: the inbox, with ADR 0039's backoff;
   - `Reconcile`, from `billing.subscription_changed` through the relay (C22): void and re-issue invoices, delete or create the Asaas subscription, update its value or cycle.
 - **Every 15 minutes:** `Advance` for stores whose `next_action_at` has passed. It starts and ends trials, issues renewals, rolls periods, applies pending changes and cancels, marks past due, suspends, reads back payments pending for more than 15 minutes, reconciles `creating` rows and cancels duplicate payments. Every step is idempotent on a replay.
+- **When the worker comes back** (decided in the review of PR 9): `next_action_at` is the next dated step, or 15 minutes from now while a payment is unsettled. A pending payment brings it for 48 hours after it was made (a lost webhook); a `refund_due` or `creating` row brings it whatever its age, since only the worker finishes them. A refund that fails, from a webhook or a read-back, therefore comes back in 15 minutes, not on the next dated step. A refund Asaas refuses is read back first: a refund already made there (its answer lost) is recorded, not asked again. "Pagar" sets the next action in the store's system scope, since a staff scope may not set one from none (0045) and a suspended store has none. A trial that cannot start yet has its first day as its next action, so the store is not listed every round until `BILLING_LIVE_SINCE`.
 - **Daily at 09:00:** `Remind` sends the e-mails, kept once each in `billing_notices`.
-- **At start:** `EnsureWebhook`.
+- **At start:** `EnsureWebhook`, tried again every 15 minutes until it succeeds.
+
+Decided while building PR 9:
+- **The schedule.** The loop runs on its own goroutine, beside the relay and the Asaas jobs, and only with `BILLING_ENABLED` on. Its lists come from `encomendo_platform` (`WithDueBillingEvents`, `WithBillingDue`, `WithBillingReminders`), which leave out the stores the platform suspended and keep the unpaid ones. The rounds' deadlines are 5 minutes (inbox), 10 (Advance) and 30 (Remind). 09:00 is in the domain's fixed UTC−3 (`billing.Zone`); a worker started after 09:00 runs Remind at once, which `billing_notices` keeps from sending anything twice.
+- **The relay's billing consumers run whatever the switch says.** `tenancy.tenant_created` → `System.CreateSubscription` (C26), with a System that needs no Asaas while billing is off; `billing.subscription_changed` → `System.Reconcile`, which does nothing while off; and the e-mails, so an event in flight when billing goes off is still told.
+- **The e-mails to the Dono** (the design document's "E-mails to the Dono") are `appbilling.Notices`, run by the relay from `billing.trial_started`, `billing.reminder_due`, `billing.invoice_issued`, `billing.invoice_paid`, `billing.payment_refund_due`, `billing.store_suspended` (both reasons) and `billing.cancel_requested`. They go to the store's owners (`apptenancy.Notices.OwnerAudience`), whatever their "Avisos por e-mail" says, since a bill is not a notice one may turn off. "Pagamento recebido" is the e-mail of `billing.invoice_paid`, also when the payment reactivated the store, so a reactivation sends one e-mail, not two; a cancel at once sends only the cancelled store's e-mail. They carry plans, amounts and dates, never the Dados de cobrança, and link to Configurações › Plano (`/configuracoes/plano`).
+- **Once each.** Remind's notices are recorded before they are published. The e-mails of events are recorded in `billing_notices` after they went out (`NoticeSent` is read first), by kind and day: per invoice or payment for those about one (`invoice_issued_{id}` on its due date, `invoice_paid_{id}` on the day it was paid, `refund_{id}` on the day the payment was made; never the day the relay runs, so a retry the next day sends nothing again), per day for a suspension or an end, per effective date for a cancel marked. A send that reached no Dono fails and is retried by the relay; one that reached a Dono is done (ADR 0034's rule). An invoice voided, a payment taken back or a cancel withdrawn before its e-mail went out is owed none.
+- **`billing.store_suspended`** has two consumers, the plan's effects (C13) and the e-mail: both run, and the event is retried whole when either fails.
 
 ### 12. Data, roles and migrations
 
-- **Migrations:** `0045_billing.sql` (additive, PR 3) and `0046_billing_store_access.sql` (the switch, PR 6). 0044 is ADR 0048's `0044_drop_pix_key.sql`. If it has not landed first, the numbers follow landing order (ADR 0014).
+- **Migrations:** `0045_billing.sql` (additive, PR 3), `0046_billing_store_access.sql` (the switch, PR 6) and `0047_plan_effects.sql` (PR 8: `ads.paused_for` and the campaigns' `plan` and `store_suspended` cancel reasons, the schema of C13's effects). 0044 is ADR 0048's `0044_drop_pix_key.sql`. If it has not landed first, the numbers follow landing order (ADR 0014).
 - **Tables of 0045:**
   - `billing_plans`: global, seeded, read-only to every role.
   - `subscriptions`, one per store. Besides its plan, period, grace, Asaas ids, Dados de cobrança (document masked), terms acceptance and `next_action_at`, it holds `cancel_effective_on`, `cancel_requested_by` and `cancel_requested_at`, all or none.
@@ -306,10 +326,10 @@ The billing loop in `cmd/worker`:
 
 | Operation | Route | Permission | Notes |
 | --- | --- | --- | --- |
-| `getStorePlan` | `GET /api/v1/admin/plan` | `settings:read` | `{plan, cycle, state, trialEndsAt, periodEnd, graceEndsAt, features[], pendingChange{plan, cycle, effectiveOn}, cancelOn}`. Allowed while unpaid. 404 while billing is off |
+| `getStorePlan` | `GET /api/v1/admin/plan` | `settings:read` | `{plan, cycle, state, trialEndsAt, periodEnd, graceEndsAt, features[], pendingChange{plan, cycle, effectiveOn}, cancelOn, trialDaysLeft, cancelDaysLeft, firstInvoiceOn, suspendedOn, overdueOn, unpaid}` (C32). Allowed while unpaid. 404 while billing is off |
 | `getBilling` | `GET /api/v1/admin/billing` | `billing:manage` | The subscription, its Dados de cobrança (document masked), the catalogue with prices and rates, the open invoices, the terms version, and `cancelOutcome{effectiveOn, atOnce}` for the confirmation |
 | `setBillingDetails` | `PUT /api/v1/admin/billing/details` | `billing:manage` | `{name, document, email, acceptedTerms}`. Creates or updates the Asaas customer. `Idempotency-Key` |
-| `previewPlanChange` | `POST /api/v1/admin/billing/plan-change/preview` | `billing:manage` | `{effective: now / period_end / trial_end, effectiveOn, chargeCents, waived, feeBasisPoints, removesFeatures[]}` |
+| `previewPlanChange` | `POST /api/v1/admin/billing/plan-change/preview` | `billing:manage` | `{effective: now / period_end / trial_end, effectiveOn, chargeCents, waived, feeBasisPoints, removesFeatures[], reissues, daysLeft, until}` (C31, C32) |
 | `changePlan` | `PUT /api/v1/admin/billing/plan` | `billing:manage` | `{plan, cycle, version}`. Also the reactivation choice when `cancelled`. `Idempotency-Key` |
 | `cancelPlanChange` | `DELETE /api/v1/admin/billing/plan-change` | `billing:manage` | Takes `version` |
 | `cancelSubscription` | `POST /api/v1/admin/billing/cancel` | `billing:manage` | `{version}`. Answers the billing view with the pending cancel, or the `cancelled` state when it took effect at once. A repeat while pending answers the same view |
@@ -318,6 +338,9 @@ The billing loop in `cmd/worker`:
 | `listInvoiceInstallments` | `GET /api/v1/admin/billing/invoices/{invoiceId}/installments` | `billing:manage` | Yearly-cycle invoices only: `[{installments, installmentCents, totalCents, surchargeCents}]` |
 | `payInvoice` | `POST /api/v1/admin/billing/invoices/{invoiceId}/pay` | `billing:manage` | `{mode: any / card_installments, installments}` → `{invoiceUrl, totalCents, surchargeCents}`. `Idempotency-Key`. Rate rule `billing-pay` |
 | Billing webhook | `POST /api/v1/webhooks/asaas-billing` | public, token | Section 10 |
+
+- `cancelPlanChange` and `keepSubscription` take `version` as a query parameter, since a `DELETE` has no body (decided while building PR 8).
+- Rate rules (decided while building PR 8): `billing-pay`, 20 per user in 10 minutes, after authn and the store check, besides the admin ceiling; `billing-webhook`, 3000 per address a minute, counted by the handler before the token or the body is read, high for the reason of ADR 0039's `asaas-webhook`.
 
 - The session's `TenantSummary` gains the optional `unpaid` (C17).
 - Problem codes:
@@ -332,6 +355,7 @@ The billing loop in `cmd/worker`:
 | 409 | `billing_not_cancellable` | "A assinatura já está cancelada ou suspensa." |
 | 409 | `plan_unchanged` | "Este já é o seu plano." |
 | 409 | `invoice_not_open` | "Esta fatura não está mais em aberto. Recarregue para ver as faturas." |
+| 409 | `plan_upgraded_today` | "O plano já mudou hoje. Tente de novo amanhã." (`billing.ErrUpgradedToday`: one proration per subscription and day; decided while building PR 8) |
 | 400 | `invalid` (reused) | A field error on `installments`: out of 1 to 12, an installment below R$ 5,00, or a monthly invoice |
 | 422 | `provider_refused` (reused) | Asaas refused the Dados de cobrança: its message |
 | 503 | `provider_unavailable` (reused) | Asaas did not answer |
@@ -341,7 +365,8 @@ The billing loop in `cmd/worker`:
 - **`docs/legal/termos-pagamento-asaas.md`, version 2:**
   - 3.1 names "a taxa do plano da loja", with the table of section 1, and says the rate in force shows in Configurações › Pagamento.
   - 3.5: a plan change changes the rate (an upgrade at once, a downgrade at the end of the period), and each payment keeps the rate it was made with.
-  - `app/charge` `TermsVersion` becomes 2, and Pagamento shows the non-blocking "Os termos do pagamento online mudaram".
+  - `app/charge` `TermsVersion` becomes 2, and Pagamento shows the non-blocking "Os termos do pagamento online mudaram" (C30).
+  - Decided while building PR 11: 3.5 also covers a cycle change (at the period's end, like a downgrade), and the old 3.5 (Encomendo changing the rate with 30 days' notice) became 3.6, now about a plan's rate. 3.1 says the trial's rate (Profissional mensal, 0,7%).
 - **`docs/product/store-terms.md`:**
   - 6.1 becomes the plans: the table, the monthly or yearly cycle, the 14-day trial (new and existing stores, one per store), the fall to Básico mensal when no plan was chosen, and invoices through Asaas (Pix, boleto or card; yearly up to 12x with the "Acréscimo do cartão" paid by the Loja).
   - It also covers the due date, the 7 days of grace, suspension, an upgrade prorated at once, a downgrade at the end of the paid period, and no refund of a paid period.
@@ -351,6 +376,8 @@ The billing loop in `cmd/worker`:
   - **11.1** reads: "A Loja pode cancelar a assinatura a qualquer momento, em Configurações › Plano (só o Dono). O cancelamento vale no fim do período já pago; até lá, tudo continua funcionando. Durante o teste grátis, vale no fim do teste, sem nenhuma cobrança. Com uma fatura vencida, vale na hora. Não há multa, e o período já pago não é devolvido, salvo cobrança indevida. Depois do cancelamento, a loja fica suspensa (10.2), com os dados guardados (8.8), e a Loja pode reativá-la escolhendo um plano e pagando a fatura. Para encerrar de vez e pedir a devolução ou a eliminação dos dados, a Loja fala com o suporte."
   - The version is bumped.
 - **`docs/product/privacy-notice.md`:** the Dono's CPF or CNPJ goes to Asaas for billing.
+  - Decided while building PR 11: the store's notice speaks to the store's clients, with the store as controller, so the Dono's billing data is not added to its approved text (which `/privacidade` renders word for word). It is a separate draft section of the file, for Encomendo's own privacy policy (store terms 8.1.2), pending the lawyer.
+  - Also while building PR 11, the store terms: 10.2 said a suspended store's page "sai do ar", which it never did (ADR 0022, ADR 0048, C5); it now says the page stays up without orders. 8.1.2 names the Dados de cobrança sent to Asaas. The store terms' version is "2".
 - **For the lawyer:**
   - the right of withdrawal (CDC art. 49) when the Dono is a person (CPF);
   - the fall to a paid Básico after a free trial nobody acted on;
@@ -360,7 +387,8 @@ The billing loop in `cmd/worker`:
 
 - **Off** (default, and production until the user turns it on): every billing route answers 404, the worker skips billing, `GET /admin/plan` is 404 (the web reads it as "everything included"), and the fee stays the per-store value of ADR 0048.
 - **On:**
-  - requires `ASAAS_BASE_URL` and `ASAAS_API_KEY` (the parent key) even with `ASAAS_ENABLED` off, plus `BILLING_LIVE_SINCE` (a date) and `ASAAS_BILLING_WEBHOOK_TOKEN` (at least 32 characters; the development value is refused outside development);
+  - requires `ASAAS_BASE_URL` and `ASAAS_API_KEY` (the parent key) even with `ASAAS_ENABLED` off, plus `BILLING_LIVE_SINCE` (a date) and `ASAAS_BILLING_WEBHOOK_TOKEN` (at least 32 characters; the development value is refused outside development, and stands in when unset on a local stack);
+  - requires `ASAAS_BILLING_WEBHOOK_EMAIL`, where Asaas warns when the parent webhook's queue pauses (`WebhookInput.Email`; decided while building PR 8);
   - the webhook URL is built from `ASAAS_WEBHOOK_BASE_URL`.
 - **Ship order:** nothing writes `unpaid` or changes a fee until the worker runs with the flag on. Every reader (`tenancy.RestoreTenant` in PR 2, the web in PR 10) ships before the user turns it on.
 

@@ -1,15 +1,19 @@
 <!--
 Draft by Claude, 2026-12-02 (ADR 0039, answer 19); item 1.3 and 6.1 updated 2026-12-04
 (ADR 0042: the client's CPF or CNPJ and address are kept; payment data never is).
-The version line stays 2026-12-02 until the lawyer approves the final text: bumping it
-means a new label in app/charge (TermsVersion) and owners accepting again.
+Version 2, 2026-12-05 (ADR 0049 C18 and section 14): 3.1 names the rate of the store's
+plan, 3.5 says how a plan change moves it, and 7.1 says the Dono turns online
+payment off in the app with "Desvincular conta do Asaas" (ADR 0047) instead of
+asking support. Version 1 was "2026-12-02".
 NOT REVIEWED BY A LAWYER.
 Review before ASAAS_ENABLED is turned on in production. The version below is what
-the admin stores on acceptance; change it whenever the text changes, so owners
-accept again. The admin renders the text under the first heading.
+the admin stores on acceptance; change it whenever the text changes, with a new
+label in app/charge (TermsVersion, termsLabels), so owners accept again. An owner
+who accepted an older version keeps receiving (C18): Pagamento only asks again.
+The admin renders the text under the first heading.
 -->
 
-Versão: 2026-12-02 (rascunho, revisar com advogado)
+Versão: 2026-12-05 (rascunho, revisar com advogado)
 
 # Termos do pagamento online (Asaas)
 
@@ -33,7 +37,15 @@ Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao ace
 
 ## 3. Taxa do Encomendo
 
-3.1. Em cada pagamento online, 1% (um por cento) do valor pago pelo cliente, incluído o acréscimo do cartão quando houver, é repassado automaticamente ao Encomendo no momento do pagamento (split). O valor é arredondado ao centavo.
+3.1. Em cada pagamento online, a taxa do plano da loja, aplicada ao valor pago pelo cliente, incluído o acréscimo do cartão quando houver, é repassada automaticamente ao Encomendo no momento do pagamento (split). O valor é arredondado ao centavo. A taxa de cada plano é:
+
+| Plano | Mensal | Anual |
+| --- | --- | --- |
+| Básico | 1% | 0,85% |
+| Profissional | 0,7% | 0,6% |
+| Avançado | 0,25% | 0,21% |
+
+Durante o teste grátis, vale a taxa do Profissional mensal (0,7%). A taxa em vigor aparece em Configurações › Pagamento.
 
 3.2. A Taxa do Encomendo é separada das tarifas do Asaas, que a loja paga ao Asaas.
 
@@ -41,7 +53,9 @@ Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao ace
 
 3.4. O Encomendo emite à loja a nota fiscal de serviço da Taxa do Encomendo, mensalmente.
 
-3.5. O Encomendo pode mudar a Taxa do Encomendo com aviso de pelo menos 30 dias, no Encomendo e por e-mail. A nova taxa vale só para cobranças criadas depois desse prazo, e a loja pode desligar o pagamento online antes dele (item 7.1).
+3.5. Quando a loja muda de plano, a taxa muda com ele: na hora, quando a loja passa a um plano maior; no fim do período já pago, quando passa a um plano menor ou muda de mensal para anual ou o contrário. Cada pagamento fica com a taxa em vigor quando foi criado, mesmo que o plano mude antes de o cliente pagar.
+
+3.6. O Encomendo pode mudar a taxa de um plano com aviso de pelo menos 30 dias, no Encomendo e por e-mail. A nova taxa vale só para pagamentos criados depois desse prazo, e a loja pode desligar o pagamento online antes dele (item 7.1).
 
 ## 4. Parcelamento e acréscimo do cartão
 
@@ -63,6 +77,6 @@ Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao ace
 
 ## 7. Encerramento
 
-7.1. A loja pode pedir ao suporte do Encomendo para desligar o pagamento online. Cobranças abertas são canceladas; pagamentos já feitos e devoluções em andamento continuam no Asaas.
+7.1. O Dono pode desligar o pagamento online no Encomendo, em Configurações › Pagamento, com "Desvincular conta do Asaas". Isso só é possível quando não há cobranças abertas, pagamentos em análise, devoluções em andamento nem contestações; o Encomendo diz o que falta resolver. A conta continua sendo da loja no Asaas, com o saldo e os pagamentos já feitos, e a loja a acessa pelo Asaas. Depois, a loja pode abrir uma nova conta pelo Encomendo.
 
 7.2. O Encomendo pode suspender o pagamento online de uma loja em caso de fraude, uso indevido ou ordem do Asaas ou de autoridade.

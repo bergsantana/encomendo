@@ -139,7 +139,7 @@ func buildAds(cfg config.Meta, p workerPorts, cache *redis.Client, log *slog.Log
 	return appads.NewService(appads.Deps{
 		Connector: client, Publisher: client, Reporter: client, Locator: client, Leads: client,
 		Conversions: client, Queue: postgres.NewConversionQueue(), TestEventCode: cfg.TestEventCode,
-		Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
+		Plan: p.plan, Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
 		OAuth:  redis.NewMetaOAuthStates(cache),
 		Access: noAdsAccess{}, Ads: postgres.NewAds(), Catalog: noAdsCatalog{}, Store: adsZone{defaults: p.defaults},
 		Photos: noAdsPhotos{}, Names: noAdsNames{}, Idempotency: postgres.NewIdempotency(), Cache: p.cache,

@@ -44,3 +44,13 @@ Each membership in a session answer gains `status`, `active` or `suspended`, so 
 - The access token's store never names a suspended store, because sessions never select one. A token issued before the suspension still names it, and the per-request check stops it.
 - `docs/product/design-document.md` gets the wording beside "Escolha a loja".
 - Web (step 2.9) and Android (step 2.10) mark the store, show the message, and go back to the picker on `tenant_suspended`.
+
+## Amendment: unpaid stores (ADR 0049, 2026-12-05)
+
+ADR 0049 adds a third status, `unpaid`, which only the billing trigger writes; the platform's `suspended` above is unchanged and wins over it. Built in migration 0046 and `apptenancy.Service.CheckStore`:
+
+- `Tenant.Admit` answers `tenancy.ErrUnpaidOwner` to the Dono and `tenancy.ErrTenantUnpaid` to everyone else; both are `403 tenant_unpaid`. The router lets the Dono's answer through only on the routes of `worksWhileUnpaid` (`GET /api/v1/admin/plan`, `/api/v1/admin/billing*` and Minha conta).
+- Sessions keep an unpaid store selectable on login, refresh and switch. The session's `TenantSummary` carries `unpaid: true`, and the membership's `status` stays `active` (ADR 0049 C17).
+- Previewing or accepting an invitation to an unpaid store is `403 tenant_unpaid`.
+- The store page stays published but takes no order and no online payment. `store_takes_online`, `store_payment_settings`, `store_open_charge` and `store_add_charge_attempt` require an active store.
+- The outbox relay still runs for unpaid stores (C19). Every other worker loop skips them.

@@ -26,6 +26,6 @@ describe('the bundled terms of the online payment', () => {
     expect(source).toContain(`Versão: ${paymentTerms.label}`)
     expect(source).toContain(`# ${paymentTerms.title}`)
     // charge.TermsVersion (backend/internal/app/charge); the account view's `termsCurrent` is checked against it on screen.
-    expect(paymentTerms.version).toBe(1)
+    expect(paymentTerms.version).toBe(2)
   })
 })

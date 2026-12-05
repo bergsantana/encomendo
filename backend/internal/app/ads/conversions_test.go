@@ -8,6 +8,7 @@ import (
 
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	"github.com/bergsantana/encomendo/backend/internal/app/ads/fake"
+	billingfake "github.com/bergsantana/encomendo/backend/internal/app/billing/fake"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
@@ -220,7 +221,9 @@ func TestMeasuring_MeasuresIsCachedAndStoreOnly(t *testing.T) {
 	t.Parallel()
 	clock := sharedfake.NewClock(start)
 	reads, queue := fake.NewMeasuringReads(), fake.NewConversionQueue()
-	m, err := appads.NewMeasuring(reads, queue, sharedfake.NewCache(clock), sharedfake.NewTxManager(), clock)
+	m, err := appads.NewMeasuring(appads.MeasuringDeps{
+		Reads: reads, Queue: queue, Plan: billingfake.NewPlan(), Cache: sharedfake.NewCache(clock), Tx: sharedfake.NewTxManager(), Clock: clock,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +260,10 @@ func TestMeasuring_SweepDropsStaleAndClearsClickIDs(t *testing.T) {
 	t.Parallel()
 	clock := sharedfake.NewClock(start)
 	queue := fake.NewConversionQueue()
-	m, err := appads.NewMeasuring(fake.NewMeasuringReads(), queue, sharedfake.NewCache(clock), sharedfake.NewTxManager(), clock)
+	m, err := appads.NewMeasuring(appads.MeasuringDeps{
+		Reads: fake.NewMeasuringReads(), Queue: queue, Plan: billingfake.NewPlan(), Cache: sharedfake.NewCache(clock),
+		Tx: sharedfake.NewTxManager(), Clock: clock,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

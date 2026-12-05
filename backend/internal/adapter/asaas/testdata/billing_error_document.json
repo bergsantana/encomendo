@@ -1,0 +1,8 @@
+{
+ "errors": [
+  {
+   "code": "invalid_cpfCnpj",
+   "description": "O CPF/CNPJ 529.982.247-25 informado é inválido."
+  }
+ ]
+}

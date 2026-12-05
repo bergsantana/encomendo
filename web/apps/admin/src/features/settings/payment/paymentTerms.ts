@@ -1,16 +1,19 @@
 /**
  * The terms of the online payment the owner reads and accepts before the Asaas
- * account is made. The text is `docs/legal/termos-pagamento-asaas.md`, copied
- * here by hand so the admin ships without fetching a document: when that file
- * changes, change this file too. `paymentTerms.test.ts` compares the two, so a
- * difference fails the build. `version` must equal the backend's
- * `charge.TermsVersion` (the account view's `termsCurrent`); `label` is the
- * date after "Versão:" in the file and is what `termsLabel` answers.
+ * account is made, and with the Dados de cobrança in Plano (ADR 0049, C18). The
+ * text is `docs/legal/termos-pagamento-asaas.md`, copied here by hand so the
+ * admin ships without fetching a document: when that file changes, change this
+ * file too. `paymentTerms.test.ts` compares the two, so a difference fails the
+ * build. `version` must equal the backend's `charge.TermsVersion` (the account
+ * view's `termsCurrent`) and `billing.TermsVersion` (Plano's `termsVersion`);
+ * `label` is the date after "Versão:" in the file and is what `termsLabel`
+ * answers. Each clause is a line of the file's markdown (3.1 holds a table),
+ * drawn by `LegalText`.
  */
 export interface PaymentTerms {
   /** version is the number the API calls `termsCurrent`. */
   version: number
-  /** label is the date of this text, such as "2026-12-02". */
+  /** label is the date of this text, such as "2026-12-05". */
   label: string
   title: string
   intro: string
@@ -19,9 +22,9 @@ export interface PaymentTerms {
 
 /** paymentTerms is the current text of the terms. */
 export const paymentTerms: PaymentTerms = {
-  version: 1,
-  label: "2026-12-02",
-  title: 'Termos do pagamento online (Asaas)',
+  version: 2,
+  label: "2026-12-05",
+  title: "Termos do pagamento online (Asaas)",
   intro: "Estes termos valem para a loja que ativa o pagamento online no Encomendo. Ao aceitar, quem representa a loja declara ter poderes para isso.",
   sections: [
     {
@@ -43,11 +46,18 @@ export const paymentTerms: PaymentTerms = {
     {
       heading: "3. Taxa do Encomendo",
       clauses: [
-        "3.1. Em cada pagamento online, 1% (um por cento) do valor pago pelo cliente, incluído o acréscimo do cartão quando houver, é repassado automaticamente ao Encomendo no momento do pagamento (split). O valor é arredondado ao centavo.",
+        "3.1. Em cada pagamento online, a taxa do plano da loja, aplicada ao valor pago pelo cliente, incluído o acréscimo do cartão quando houver, é repassada automaticamente ao Encomendo no momento do pagamento (split). O valor é arredondado ao centavo. A taxa de cada plano é:",
+        "| Plano | Mensal | Anual |",
+        "| --- | --- | --- |",
+        "| Básico | 1% | 0,85% |",
+        "| Profissional | 0,7% | 0,6% |",
+        "| Avançado | 0,25% | 0,21% |",
+        "Durante o teste grátis, vale a taxa do Profissional mensal (0,7%). A taxa em vigor aparece em Configurações › Pagamento.",
         "3.2. A Taxa do Encomendo é separada das tarifas do Asaas, que a loja paga ao Asaas.",
         "3.3. Quando um pagamento é devolvido, no todo ou em parte, a Taxa do Encomendo correspondente é devolvida na mesma proporção, conforme o Asaas processar a devolução.",
         "3.4. O Encomendo emite à loja a nota fiscal de serviço da Taxa do Encomendo, mensalmente.",
-        "3.5. O Encomendo pode mudar a Taxa do Encomendo com aviso de pelo menos 30 dias, no Encomendo e por e-mail. A nova taxa vale só para cobranças criadas depois desse prazo, e a loja pode desligar o pagamento online antes dele (item 7.1).",
+        "3.5. Quando a loja muda de plano, a taxa muda com ele: na hora, quando a loja passa a um plano maior; no fim do período já pago, quando passa a um plano menor ou muda de mensal para anual ou o contrário. Cada pagamento fica com a taxa em vigor quando foi criado, mesmo que o plano mude antes de o cliente pagar.",
+        "3.6. O Encomendo pode mudar a taxa de um plano com aviso de pelo menos 30 dias, no Encomendo e por e-mail. A nova taxa vale só para pagamentos criados depois desse prazo, e a loja pode desligar o pagamento online antes dele (item 7.1).",
       ],
     },
     {
@@ -74,7 +84,7 @@ export const paymentTerms: PaymentTerms = {
     {
       heading: "7. Encerramento",
       clauses: [
-        "7.1. A loja pode pedir ao suporte do Encomendo para desligar o pagamento online. Cobranças abertas são canceladas; pagamentos já feitos e devoluções em andamento continuam no Asaas.",
+        "7.1. O Dono pode desligar o pagamento online no Encomendo, em Configurações › Pagamento, com \"Desvincular conta do Asaas\". Isso só é possível quando não há cobranças abertas, pagamentos em análise, devoluções em andamento nem contestações; o Encomendo diz o que falta resolver. A conta continua sendo da loja no Asaas, com o saldo e os pagamentos já feitos, e a loja a acessa pelo Asaas. Depois, a loja pode abrir uma nova conta pelo Encomendo.",
         "7.2. O Encomendo pode suspender o pagamento online de uma loja em caso de fraude, uso indevido ou ordem do Asaas ou de autoridade.",
       ],
     },

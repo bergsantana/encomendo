@@ -44,7 +44,18 @@
 //     quality); with Campanhas de WhatsApp served too (META_WHATSAPP_CONFIG_ID;
 //     ADR 0043, phase 5), each store's sending campaign goes on from 9h to
 //     20h in its time zone within Meta's limit, and once a day, with the
-//     purges, each WhatsApp account is read from Meta again.
+//     purges, each WhatsApp account is read from Meta again;
+//   - with BILLING_ENABLED on (ADR 0049 section 11), on a loop of its own:
+//     the parent account's webhook registered at start, every
+//     OUTBOX_INTERVAL the billing webhook inbox, every 15 minutes Advance
+//     for the stores whose next billing step is due (trials started from
+//     BILLING_LIVE_SINCE included), and daily at 09:00 in Brazil's time the
+//     dated e-mails (Remind). Among the relay's handlers, whatever the
+//     switch says: each new store's subscription row
+//     (tenancy.tenant_created, C26), Reconcile (billing.subscription_changed,
+//     C22) and the e-mails to the Dono, once each (billing_notices). The
+//     Asaas jobs above keep the unpaid stores, so a client's payment
+//     confirmed after the store stopped paying is still credited (C27).
 package main
 
 import (
@@ -52,6 +63,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"syscall"
@@ -129,7 +141,7 @@ func run() error {
 		return err
 	}
 	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String(),
-		"asaas", cfg.Payments.Enabled, "melhor_envio", cfg.Shipping.Enabled, "meta", cfg.Meta.Enabled)
+		"asaas", cfg.Payments.Enabled, "billing", cfg.Billing.Enabled, "melhor_envio", cfg.Shipping.Enabled, "meta", cfg.Meta.Enabled)
 	return w.loop(ctx, cfg.Interval, cfg.OutboxInterval)
 }
 
@@ -143,8 +155,9 @@ type workerDeps struct {
 }
 
 // buildWorker wires the daily check, the relay and its handlers, the
-// purges and, with Asaas on, the payment jobs over the application role's
-// connection, and the store lists over the platform role's.
+// purges and, with their switches on, the Asaas, Melhor Envio, Meta and
+// billing jobs over the application role's connection, and the store lists
+// over the platform role's.
 func buildWorker(d workerDeps) (worker, error) {
 	docs, err := secretbox.New(d.cfg.PersonalDataKeys.Keys(), d.cfg.PersonalDataKeys.CurrentID())
 	if err != nil {
@@ -158,7 +171,10 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	ports := newWorkerPorts(d.db, d.cache, docs, d.log)
+	ports, billing, err := portsWithBilling(d, docs)
+	if err != nil {
+		return worker{}, err
+	}
 	orders, err := buildOrderSystem(ports)
 	if err != nil {
 		return worker{}, err
@@ -171,27 +187,28 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	if d.cfg.Shipping.Enabled {
-		svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
-		if err != nil {
-			return worker{}, err
-		}
-		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
+	if err := d.addShipping(ports, stores, &w); err != nil {
+		return worker{}, err
 	}
 	campaigns, err := addCampaigns(d, ports, &w)
 	if err != nil {
 		return worker{}, err
 	}
-	leads, err := buildMetaJobs(d, ports, &w, campaigns)
+	meta, err := buildMetaJobs(d, ports, &w, campaigns)
 	if err != nil {
 		return worker{}, err
 	}
-	relays, err := buildRelay(d, ports, handlers(notices, orders, charges))
+	consumers := handlers(notices, orders, charges)
+	maps.Copy(consumers, planHandlers(meta.ads, campaigns))
+	if err := d.addBilling(ports, billing, &w, consumers); err != nil {
+		return worker{}, err
+	}
+	relays, err := buildRelay(d, ports, consumers)
 	if err != nil {
 		return worker{}, err
 	}
 	w.relay = relays
-	if err := addPurgers(ports, &w, relays, purgedContexts{leads: leads, campaigns: campaigns}); err != nil {
+	if err := addPurgers(ports, &w, relays, purgedContexts{leads: meta.leads, campaigns: campaigns}); err != nil {
 		return worker{}, err
 	}
 	return w, nil
@@ -213,6 +230,20 @@ func (d workerDeps) addPayments(ports workerPorts, orders *apporder.System, stor
 	return svc, nil
 }
 
+// addShipping gives w, with MELHOR_ENVIO_ENABLED on, its Melhor Envio
+// jobs (ADR 0038).
+func (d workerDeps) addShipping(ports workerPorts, stores *postgres.PlatformStores, w *worker) error {
+	if !d.cfg.Shipping.Enabled {
+		return nil
+	}
+	svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
+	if err != nil {
+		return err
+	}
+	w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
+	return nil
+}
+
 // addPurgers gives w its retention purges, run after each store's daily
 // check: the audit log, the outbox, the Interessados never converted, and
 // the measuring's sweep, which the measuring loop also runs (ADR 0043,
@@ -222,7 +253,10 @@ func addPurgers(ports workerPorts, w *worker, relays *relay.Service, c purgedCon
 	if err != nil {
 		return err
 	}
-	measuring, err := appads.NewMeasuring(postgres.NewMeasuringReads(), postgres.NewConversionQueue(), ports.cache, ports.tx, ports.clock)
+	measuring, err := appads.NewMeasuring(appads.MeasuringDeps{
+		Reads: postgres.NewMeasuringReads(), Queue: postgres.NewConversionQueue(), Plan: ports.plan, Cache: ports.cache,
+		Tx: ports.tx, Clock: ports.clock,
+	})
 	if err != nil {
 		return err
 	}
@@ -255,26 +289,34 @@ func buildRelay(d workerDeps, ports workerPorts, consumers map[string]relay.Hand
 	return relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, consumers)
 }
 
+// metaContexts are the Meta contexts the relay and the purges reach: the
+// leads context, always, and the ads one, nil with META_ENABLED off.
+type metaContexts struct {
+	leads *appleads.Service
+	ads   adsPauser
+}
+
 // buildMetaJobs wires, with META_ENABLED on, the ads poll and the lead
 // events onto w, and returns the leads context, built whatever the switch
-// says for the daily erasure.
-func buildMetaJobs(d workerDeps, ports workerPorts, w *worker, news appleads.News) (*appleads.Service, error) {
+// says for the daily erasure, with the ads one when it is on.
+func buildMetaJobs(d workerDeps, ports workerPorts, w *worker, news appleads.News) (metaContexts, error) {
 	if !d.cfg.Meta.Enabled {
-		return buildLeads(ports, nil, news)
+		leads, err := buildLeads(ports, nil, news)
+		return metaContexts{leads: leads}, err
 	}
 	ads, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
 	if err != nil {
-		return nil, err
+		return metaContexts{}, err
 	}
 	stores := postgres.NewPlatformStores(d.platformDB)
 	w.measuring.send = ads
 	w.ads = &adsJobs{stores: stores, system: ads, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
 	leads, err := buildLeads(ports, inproc.NewLeadForms(ads), news)
 	if err != nil {
-		return nil, err
+		return metaContexts{}, err
 	}
 	w.leads = &leadJobs{stores: stores, system: leads, log: d.log}
-	return leads, nil
+	return metaContexts{leads: leads, ads: ads}, nil
 }
 
 // buildNotices wires the staff email of store page orders: the order read,
@@ -382,6 +424,8 @@ type worker struct {
 	measuring *measuringJobs
 	// campaigns is nil unless Campanhas de WhatsApp are served.
 	campaigns *campaignJobs
+	// billing is the billing loop; nil while BILLING_ENABLED is off.
+	billing *billingJobs
 	// checkouts expires the unpaid checkouts Asaas can't check (ADR 0046);
 	// nil in tests that do not need it.
 	checkouts *checkoutJobs
@@ -413,6 +457,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.campaigns != nil {
 		g.Go(func() error { return w.campaigns.loop(ctx, relayEvery) })
+	}
+	if w.billing != nil {
+		g.Go(func() error { return w.billing.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

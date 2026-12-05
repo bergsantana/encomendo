@@ -23,6 +23,9 @@ type Deps struct {
 	Forms     Forms
 	Events    Events
 	Publisher appshared.EventPublisher
+	// Plan says whether the store's plan includes Interessados (ADR 0049
+	// section 9): every staff use case asks it right after authorizing.
+	Plan PlanFeatures
 	// News opens and closes aceites de novidades (app/campaigns' ForLeads
 	// through adapter/inproc, ADR 0043, phase 5); nil leaves them alone.
 	News  News
@@ -72,7 +75,7 @@ func NewService(d Deps) (*Service, error) {
 		name    string
 		missing bool
 	}{
-		{"Leads", d.Leads == nil}, {"Refs", d.Refs == nil}, {"Customers", d.Customers == nil}, {"Names", d.Names == nil},
+		{"Leads", d.Leads == nil}, {"Plan", d.Plan == nil}, {"Refs", d.Refs == nil}, {"Customers", d.Customers == nil}, {"Names", d.Names == nil},
 		{"WhatsApp", d.WhatsApp == nil}, {"Store", d.Store == nil}, {"Publisher", d.Publisher == nil},
 		{"Cache", d.Cache == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil}, {"IDs", d.IDs == nil},
 		{"Forms and Events together", (d.Forms == nil) != (d.Events == nil)},

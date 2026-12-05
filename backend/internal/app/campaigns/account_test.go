@@ -18,6 +18,8 @@ func TestNewService_RequiresItsPorts(t *testing.T) {
 	w := newWorld(t)
 	for name, mod := range map[string]func(*appcampaigns.Deps){
 		"Vault":       func(d *appcampaigns.Deps) { d.Vault = nil },
+		"Plan":        func(d *appcampaigns.Deps) { d.Plan = nil },
+		"StorePlan":   func(d *appcampaigns.Deps) { d.StorePlan = nil },
 		"Rate":        func(d *appcampaigns.Deps) { d.Config.Rate = shared.Money{} },
 		"Clock":       func(d *appcampaigns.Deps) { d.Clock = nil },
 		"States":      func(d *appcampaigns.Deps) { d.States = nil },

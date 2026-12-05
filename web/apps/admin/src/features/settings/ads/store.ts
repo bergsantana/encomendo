@@ -5,6 +5,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { api } from '../../../api'
 import { type FieldCheck, useForm } from '../../../composables/useForm'
 import { errorMessage } from '../../../errorMessage'
+import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import { goToAuthorization } from '../shipping/authorize'
 
 /** codes is the screen's wording for the answers Meta's routes add (ADR 0043). Meta's own text never reaches the screen. */
@@ -37,6 +38,8 @@ export const useAdsSettingsStore = defineStore('adsSettings', () => {
   /** available is false once the server answered 404: Meta is off on this server. */
   const available = ref(true)
   const loadError = ref<string | null>(null)
+  /** planGated is true once the read answered `plan_feature_unavailable`: the store's plan has no Anúncios (Básico, ADR 0049), and the section offers the plans instead. */
+  const planGated = ref(false)
   /** assets is what the pickers offer; null until read, and while the Dono is not choosing. */
   const assets = shallowRef<MetaAssets | null>(null)
   const assetsError = ref<string | null>(null)
@@ -81,6 +84,7 @@ export const useAdsSettingsStore = defineStore('adsSettings', () => {
   /** open reads the connection and, while it is `choosing`, the assets; the API refuses them to a role other than the Dono, whose screen never shows the pickers. It forgets the messages of an earlier visit. */
   async function open(): Promise<void> {
     loadError.value = null
+    planGated.value = false
     forgetMessages()
     replacing.value = false
     assets.value = null
@@ -91,6 +95,12 @@ export const useAdsSettingsStore = defineStore('adsSettings', () => {
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
       connection.value = null
+      if (failure.code === 'plan_feature_unavailable') {
+        available.value = true
+        planGated.value = true
+        useStoreFeaturesStore().planFeatureUnavailable()
+        return
+      }
       if (failure.status === 404) {
         available.value = false
         return
@@ -165,6 +175,7 @@ export const useAdsSettingsStore = defineStore('adsSettings', () => {
     connection,
     available,
     loadError,
+    planGated,
     assets,
     assetsError,
     replacing,

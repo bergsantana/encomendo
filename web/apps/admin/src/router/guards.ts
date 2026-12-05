@@ -39,6 +39,14 @@ declare module 'vue-router' {
      * side by side at 1360 px and up (ADR 0036).
      */
     wide?: boolean
+    /**
+     * allowWhenUnpaid keeps the screen open while the store is suspended or
+     * cancelled for not paying Encomendo (ADR 0049): Configurações › Plano and
+     * Minha conta, for the Dono. Every other screen sends the Dono to Plano and
+     * everyone else to the blocking screen. It only hides UI: the API answers
+     * `403 tenant_unpaid` on its own.
+     */
+    allowWhenUnpaid?: boolean
   }
 }
 
@@ -58,6 +66,13 @@ export interface AuthGuardRoutes {
   home: string
   /** storePicker receives the original path in `redirect`. It must not require a store. */
   storePicker: string
+  /**
+   * plan is where the Dono of an unpaid store lands (Configurações › Plano),
+   * and blocked is the screen everyone else gets (ADR 0049). Both are left out
+   * where the app has no billing.
+   */
+  plan?: string
+  blocked?: string
 }
 
 /**
@@ -80,12 +95,29 @@ export function createAuthGuard(routes: AuthGuardRoutes): NavigationGuard {
 
     if ((permissions.length > 0 || anyOf.length > 0 || needs(to, 'requiresAuth')) && !session.isSignedIn) return { name: routes.login, query: back }
     if (needs(to, 'requiresStore') && (session.tenant === null || session.tenantSuspended)) return { name: routes.storePicker, query: back }
+    const unpaid = unpaidDestination(to, session.tenantUnpaid, session.can('billing:manage'), routes)
+    if (unpaid !== null) return { name: unpaid }
     if (!permissions.every((permission) => session.can(permission))) return { name: routes.home }
     if (!anyOf.every((list) => list.some((permission) => session.can(permission)))) return { name: routes.home }
     return true
   }
 }
 
-function needs(to: RouteLocationNormalized, flag: 'guestOnly' | 'requiresAuth' | 'requiresStore'): boolean {
+/**
+ * unpaidDestination says where a member of an unpaid store goes instead of the
+ * screen asked for (ADR 0049): the Dono to Plano, everyone else to the blocking
+ * screen; null when the screen may open as it is. A store that is paid has no
+ * blocking screen, so the blocking screen itself sends its visitor away.
+ */
+export function unpaidDestination(to: Pick<RouteLocationNormalized, 'name' | 'matched'>, unpaid: boolean, owner: boolean, routes: Pick<AuthGuardRoutes, 'home' | 'plan' | 'blocked'>): string | null {
+  if (routes.plan === undefined || routes.blocked === undefined) return null
+  if (!unpaid) return to.name === routes.blocked ? routes.home : null
+  if (to.name === routes.blocked) return owner ? routes.plan : null
+  if (!needs(to, 'requiresStore')) return null
+  if (owner) return to.matched.some((record) => record.meta.allowWhenUnpaid === true) ? null : routes.plan
+  return routes.blocked
+}
+
+function needs(to: Pick<RouteLocationNormalized, 'matched'>, flag: 'guestOnly' | 'requiresAuth' | 'requiresStore'): boolean {
   return to.matched.some((record) => record.meta[flag] === true)
 }

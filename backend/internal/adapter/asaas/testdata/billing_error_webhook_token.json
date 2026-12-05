@@ -1,0 +1,8 @@
+{
+ "errors": [
+  {
+   "code": "invalid_authToken",
+   "description": "O authToken deve ter entre 32 e 255 caracteres."
+  }
+ ]
+}

@@ -4,8 +4,9 @@
  * right. Menu order follows the product: Hoje · Pedidos · Compras (or Receber
  * itens, for a role that receives but does not buy) · Produção ·
  * Estoque · Catálogo · Clientes · Interessados · Financeiro · Página da loja · Anúncios. Each feature adds its entry
- * when it ships; Produção and Estoque show only when the tenant turns them on, and Anúncios
- * only while Meta is on in the server.
+ * when it ships; Produção and Estoque show only when the tenant turns them on, and Anúncios and
+ * Interessados only while Meta is on in the server and the plan includes them (ADR 0049).
+ * In a store suspended for not paying Encomendo the Dono's menu is the one entry "Plano" (ADR 0049).
  * Equipe comes after them, for the roles that manage the team, then
  * Atividade for the roles that read the log (Dono and Admin), then
  * Configurações for the owner. The foot of
@@ -35,6 +36,7 @@ import {
   IconBuildingWarehouse,
   IconCash,
   IconClipboardList,
+  IconCreditCard,
   IconHistory,
   IconHome2,
   IconMenu2,
@@ -59,6 +61,7 @@ import { useAuthStore } from '../features/auth/store'
 import { useSessionStore } from '../stores/session'
 import { useStoreFeaturesStore } from '../stores/storeFeatures'
 import { useWordsStore } from '../words'
+import BillingBanner from './BillingBanner.vue'
 import BottomNav from './BottomNav.vue'
 
 interface MenuItem {
@@ -73,7 +76,9 @@ interface MenuItem {
   /** unless hides the entry from roles that have this permission, whose own entry covers it: "Receber itens" stands in for "Compras". */
   unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
-  feature?: 'stock' | 'production' | 'ads'
+  feature?: 'stock' | 'production' | 'ads' | 'leads'
+  /** unpaid makes the entry the one a store suspended for not paying shows: with it, only entries marked so are drawn. */
+  unpaid?: boolean
   /** icon is drawn beside the entry's word in the menu (v2); the bottom bar uses it too. */
   icon: Component
   /** bar gives the entry a slot in the phone's bottom navigation bar. */
@@ -94,29 +99,34 @@ const items: MenuItem[] = [
   { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read', icon: IconBox },
   { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read', icon: IconUsers },
   // Every role reads the Interessados; the screens hide the actions from roles without order:write. Hidden while Meta is off on the server.
-  { label: 'Interessados', to: { name: 'leads' }, alsoOn: ['lead'], permission: 'order:read', feature: 'ads', icon: IconUserSearch },
+  { label: 'Interessados', to: { name: 'leads' }, alsoOn: ['lead'], permission: 'order:read', feature: 'leads', icon: IconUserSearch },
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read', icon: IconCash },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write', icon: IconBuildingStore, admin: true },
   // Every role reads the ads; the screens hide the buttons from roles without ads:manage. Hidden while Meta is off on the server.
   { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad', 'campaigns', 'new-campaign', 'campaign'], permission: 'ads:read', feature: 'ads', icon: IconSpeakerphone, admin: true },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage', icon: IconUsersGroup, admin: true },
   { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read', icon: IconHistory, admin: true },
-  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'], icon: IconSettings, admin: true },
+  { label: 'Configurações', to: { name: 'settings' }, alsoOn: ['plan'], anyPermission: ['settings:write', 'shipping:fee', 'ads:read'], icon: IconSettings, admin: true },
+  // The Dono's one entry while the store is unpaid (ADR 0049); everything else answers 403 tenant_unpaid.
+  { label: 'Plano', to: { name: 'plan' }, permission: 'billing:manage', icon: IconCreditCard, unpaid: true },
 ]
 
 const session = useSessionStore()
 const { user, tenant, memberships } = storeToRefs(session)
 const features = useStoreFeaturesStore()
-const { stockEnabled, productionEnabled, adsEnabled } = storeToRefs(features)
+const { stockEnabled, productionEnabled, adsOn, leadsOn } = storeToRefs(features)
+const { tenantUnpaid } = storeToRefs(session)
 const menu = computed(() =>
   items.filter(
     (item) =>
+      (item.unpaid === true) === tenantUnpaid.value &&
       (item.permission === undefined || session.can(item.permission)) &&
       (item.anyPermission === undefined || item.anyPermission.some((permission) => session.can(permission))) &&
       (item.unless === undefined || !session.can(item.unless)) &&
       (item.feature !== 'stock' || stockEnabled.value) &&
       (item.feature !== 'production' || productionEnabled.value) &&
-      (item.feature !== 'ads' || adsEnabled.value),
+      (item.feature !== 'ads' || adsOn.value) &&
+      (item.feature !== 'leads' || leadsOn.value),
   ),
 )
 /** firstAdmin is the first entry of the second group the role sees: the rule goes above it. */
@@ -156,7 +166,7 @@ const sheetOpen = useSheetOpen()
 
 // Drawn on a phone only, and not where the screen has its own sticky bottom bar or a sheet covers the page.
 // The one place script chooses what to render: a hidden bar would still be in the page for a screen reader to find.
-const showBottomNav = computed(() => isPhone.value && route.meta.hideBottomNav !== true && !sheetOpen.value)
+const showBottomNav = computed(() => isPhone.value && route.meta.hideBottomNav !== true && !sheetOpen.value && !tenantUnpaid.value)
 const bottomSlots = computed(() =>
   menu.value
     .filter((item) => item.bar !== undefined)
@@ -351,6 +361,7 @@ watch(isPhone, (phone) => {
       tabindex="-1"
       :inert="drawerOpen ? true : undefined"
     >
+      <BillingBanner />
       <RouterView />
     </main>
     <BottomNav

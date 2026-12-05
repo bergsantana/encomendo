@@ -23,6 +23,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
@@ -58,6 +59,12 @@ const (
 	CodeEmailUnavailable   = "email_unavailable"
 	// CodeTenantSuspended is a suspended store (ADR 0022).
 	CodeTenantSuspended = "tenant_suspended"
+	// CodeTenantUnpaid is a store suspended for not paying Encomendo (ADR
+	// 0049 section 8).
+	CodeTenantUnpaid = "tenant_unpaid"
+	// CodeOwnsUnpaidStore is a new store asked for by the Dono of an unpaid
+	// one (ADR 0049 C28).
+	CodeOwnsUnpaidStore = "owns_unpaid_store"
 
 	// The codes of the catalog (ADRs 0025 and 0028).
 	CodeNameTaken        = "name_taken"
@@ -384,6 +391,9 @@ func problemFor(err error) Problem {
 		if p, ok := campaignsProblemFor(err); ok {
 			return p
 		}
+		if p, ok := billingProblemFor(err); ok {
+			return p
+		}
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -420,6 +430,15 @@ func sentinelFor(err error) Problem {
 	case errors.Is(err, tenancy.ErrTenantSuspended):
 		// The wording the user chose (docs/product/design-document.md).
 		return Problem{Status: http.StatusForbidden, Code: CodeTenantSuspended, Title: "Esta loja está suspensa. Fale com o suporte do Encomendo."}
+	case errors.Is(err, tenancy.ErrTenantUnpaid):
+		// The wording of ADR 0049 section 13: it says nothing of the bill's
+		// amount, and the Dono gets it too off the routes that work while
+		// unpaid.
+		return Problem{Status: http.StatusForbidden, Code: CodeTenantUnpaid, Title: "Esta loja está suspensa por falta de pagamento do Encomendo."}
+	case errors.Is(err, billing.ErrFeatureNotInPlan):
+		// It matches ErrForbidden; the plan's own code lets the web show the
+		// upsell (ADR 0049 section 13).
+		return Problem{Status: http.StatusForbidden, Code: "plan_feature_unavailable", Title: "Disponível nos planos Profissional e Avançado."}
 	case errors.Is(err, production.ErrNotAssignee):
 		// It matches ErrForbidden, but the caller may produce: the refusal is
 		// about this job's state (it is someone else's), so it is a 409 that
@@ -582,6 +601,9 @@ func accountConflictFor(err error, p *Problem) {
 		p.Code, p.Title = CodeEmailTaken, "Já existe uma conta com este e-mail."
 	case errors.Is(err, tenancy.ErrSlugTaken):
 		p.Code, p.Title = CodeSlugTaken, "Este link já está em uso. Escolha outro."
+	case errors.Is(err, tenancy.ErrOwnsUnpaidStore):
+		// The wording of the design document ("Planos e assinatura").
+		p.Code, p.Title = CodeOwnsUnpaidStore, titleOwnsUnpaidStore
 	case errors.Is(err, tenancy.ErrAlreadyMember):
 		p.Code, p.Title = CodeAlreadyMember, "Esta pessoa já faz parte da equipe."
 	default:

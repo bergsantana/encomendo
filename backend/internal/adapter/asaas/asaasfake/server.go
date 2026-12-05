@@ -46,6 +46,11 @@ type Options struct {
 	IgnoreSuccessURL bool
 	// MinPaymentCents is the least a payment may be; zero is 500.
 	MinPaymentCents int64
+	// KeepPaymentsOnSubscriptionDelete makes deleting a subscription leave
+	// its pending payments alone; by default Asaas's assumed behaviour is
+	// modelled and they are deleted (adapter/asaas billing_assumptions.go,
+	// check B3).
+	KeepPaymentsOnSubscriptionDelete bool
 }
 
 // AnticipationFees are monthly anticipation rates in basis points (249 is
@@ -60,6 +65,9 @@ type Server struct {
 	mu           sync.Mutex
 	seq          uint64
 	accounts     map[string]*account
+	parent       *account // Encomendo's own account, reached with Options.ParentKey
+	subs         map[string]*subscription
+	subOrder     []string // subscription ids in creation order
 	byKey        map[string]*account
 	payments     map[string]*payment
 	order        []string // payment ids in creation order
@@ -79,9 +87,10 @@ type Delivery struct {
 }
 
 type delivery struct {
-	acc   *account
-	event string
-	body  []byte
+	accountID  string
+	url, token string
+	event      string
+	body       []byte
 }
 
 // New builds a Server.
@@ -97,8 +106,9 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		opts: opts, accounts: map[string]*account{}, byKey: map[string]*account{},
-		payments: map[string]*payment{}, installments: map[string][]string{},
+		payments: map[string]*payment{}, installments: map[string][]string{}, subs: map[string]*subscription{},
 	}
+	s.parent = &account{id: s.uuid(), walletID: s.uuid(), name: "Encomendo (conta principal)", customers: map[string]customer{}}
 	s.mux = s.routes()
 	return s
 }
@@ -146,19 +156,28 @@ func (s *Server) flush() {
 	s.mu.Unlock()
 	for _, d := range q {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := s.opts.Deliver(ctx, d.acc.webhook.url, d.acc.webhook.token, d.body)
+		err := s.opts.Deliver(ctx, d.url, d.token, d.body)
 		cancel()
 		s.mu.Lock()
-		s.deliveries = append(s.deliveries, Delivery{AccountID: d.acc.id, URL: d.acc.webhook.url, Event: d.event, Body: bytes.Clone(d.body), Err: err})
+		s.deliveries = append(s.deliveries, Delivery{AccountID: d.accountID, URL: d.url, Event: d.event, Body: bytes.Clone(d.body), Err: err})
 		s.mu.Unlock()
 	}
 }
 
-// enqueue queues an event for acc if its webhook is on and asks for it; mu
-// is held.
+// enqueue queues an event for every webhook of acc that is on and asks for
+// it (a subaccount has one, the parent any it registered); mu is held.
 func (s *Server) enqueue(acc *account, event string, extra map[string]any) {
-	w := acc.webhook
-	if w.url == "" || !w.enabled || !contains(w.events, event) {
+	hooks := acc.hooks
+	if acc != s.parent {
+		hooks = []hookEntry{{webhook: acc.webhook}}
+	}
+	var targets []webhook
+	for _, h := range hooks {
+		if h.url != "" && h.enabled && contains(h.events, event) {
+			targets = append(targets, h.webhook)
+		}
+	}
+	if len(targets) == 0 {
 		return
 	}
 	body := map[string]any{
@@ -174,7 +193,9 @@ func (s *Server) enqueue(acc *account, event string, extra map[string]any) {
 	if err != nil {
 		return
 	}
-	s.queue = append(s.queue, delivery{acc: acc, event: event, body: raw})
+	for _, w := range targets {
+		s.queue = append(s.queue, delivery{accountID: acc.id, url: w.url, token: w.token, event: event, body: raw})
+	}
 }
 
 func contains(list []string, v string) bool {

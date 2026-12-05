@@ -22,7 +22,7 @@ func TestPayments_AccountFlow(t *testing.T) {
 	f := newPayFixture(t)
 
 	rec := f.asOwner("GET", accountPath, "")
-	if got := body(t, rec); rec.Code != 200 || got["exists"] != false || got["termsLabel"] != "2026-12-02" || got["needsTerms"] != false {
+	if got := body(t, rec); rec.Code != 200 || got["exists"] != false || got["termsLabel"] != "2026-12-05" || got["needsTerms"] != false {
 		t.Fatalf("no account: %d %v", rec.Code, got)
 	}
 
@@ -72,8 +72,8 @@ func TestPayments_AccountFlow(t *testing.T) {
 		t.Fatalf("anticipation: %d %v", rec.Code, got)
 	}
 
-	rec = f.asOwner("POST", accountPath+"/terms", `{"version":1}`)
-	if got = body(t, rec); rec.Code != 200 || got["termsAccepted"] != float64(1) {
+	rec = f.asOwner("POST", accountPath+"/terms", `{"version":2}`)
+	if got = body(t, rec); rec.Code != 200 || got["termsAccepted"] != float64(2) || got["needsTerms"] != false {
 		t.Fatalf("terms: %d %v", rec.Code, got)
 	}
 
@@ -140,7 +140,7 @@ func TestPayments_OpenAccountRefusals(t *testing.T) {
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"birthDate"`) {
 		t.Errorf("bad birth date: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = f.asOwner("POST", accountPath, `{"terms":1,"surprise":true}`)
+	rec = f.asOwner("POST", accountPath, `{"terms":2,"surprise":true}`)
 	if rec.Code != 400 || code(t, rec) != respond.CodeInvalid {
 		t.Errorf("unknown field: %d %s", rec.Code, rec.Body.String())
 	}

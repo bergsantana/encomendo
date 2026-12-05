@@ -159,6 +159,8 @@ func TestRules_MatchTheADR(t *testing.T) {
 		"meta-webhook ip 3000 1m0s",
 		// Conectar o WhatsApp (ADR 0043, phase 5).
 		"whatsapp-signup ip 30 10m0s",
+		// Configurações › Plano (ADR 0049 sections 6 and 10).
+		"billing-pay user 20 10m0s", "billing-webhook ip 3000 1m0s",
 	}
 	rules := ratelimit.Rules()
 	if len(rules) != len(want) {

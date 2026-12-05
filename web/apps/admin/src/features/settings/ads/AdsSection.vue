@@ -9,7 +9,9 @@
  * (phase 5). Back from Meta the callback comes to this
  * page with `?meta=<outcome>#anuncios`: the section shows that one message
  * and drops the query. With the server's `META_ENABLED` off the API answers
- * 404 and nothing is drawn. It composes the store's state; the API checks the
+ * 404 and nothing is drawn. A plan without Anúncios (Básico, ADR 0049) shows
+ * only the upsell: the Dono is offered the plans, everyone else is told to talk
+ * to the Dono. It composes the store's state; the API checks the
  * permission on every call.
  */
 import { BaseButton, PageSection } from '@encomendo/ui'
@@ -18,6 +20,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useSessionStore } from '../../../stores/session'
+import PlanUpsell from '../plan/PlanUpsell.vue'
 import { callbackMessage } from './callbackMessage'
 import MetaAssetsForm from './MetaAssetsForm.vue'
 import MetaConnectionCard from './MetaConnectionCard.vue'
@@ -26,7 +29,7 @@ import { useAdsSettingsStore } from './store'
 import WhatsAppSection from './WhatsAppSection.vue'
 
 const store = useAdsSettingsStore()
-const { connection, available, loadError, assets, assetsError, replacing, choosing, choiceSaving, choiceError, choiceFieldErrors, notice, actionError, connecting, disconnecting } = storeToRefs(store)
+const { connection, available, loadError, planGated, assets, assetsError, replacing, choosing, choiceSaving, choiceError, choiceFieldErrors, notice, actionError, connecting, disconnecting } = storeToRefs(store)
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
@@ -51,11 +54,12 @@ onMounted(async () => {
 
 <template>
   <PageSection
-    v-if="available && (connection !== null || loadError !== null)"
+    v-if="available && (connection !== null || loadError !== null || planGated)"
     id="anuncios"
     title="Anúncios"
     aria-label="Anúncios"
   >
+    <PlanUpsell v-if="planGated" />
     <p
       v-if="returned"
       :role="returned.ok ? 'status' : 'alert'"

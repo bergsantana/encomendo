@@ -317,8 +317,14 @@ func TestStoreSurface_RealServicesWithFakes(t *testing.T) {
 }
 
 // secretsOf is what the scan looks for: the suppliers' names, the costs, the
-// words "Pode atrasar" and "Atrasada", and every expected date.
-var secretWords = []string{surfaceSupplier, surfaceBackup, "Pode atrasar", "Atrasada", "at_risk", "atRisk", "alerts"}
+// words "Pode atrasar" and "Atrasada", every expected date, and anything of
+// the store's own bill with Encomendo, which a client never learns (ADR
+// 0049 section 8).
+var secretWords = []string{
+	surfaceSupplier, surfaceBackup, "Pode atrasar", "Atrasada", "at_risk", "atRisk", "alerts",
+	"trialEndsAt", "graceEndsAt", "periodEnd", "cancelOn", "pendingChange", "feeBasisPoints", "tenant_unpaid",
+	"plan_feature_unavailable", "assinatura", "fatura", "Pagamento pendente",
+}
 
 var (
 	secretCosts = regexp.MustCompile(`(^|[^0-9])(40000|45000)([^0-9]|$)|400,00|450,00`)

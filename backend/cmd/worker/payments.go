@@ -67,7 +67,9 @@ type chargeJobs interface {
 // paymentJobs is the worker's Asaas side, built only when ASAAS_ENABLED is
 // on (ADR 0039 section 12). It runs on its own loop, beside the daily check
 // and the outbox relay, so an Asaas outage never holds up a release or a
-// staff email. Every job runs per store, as that store's system principal,
+// staff email. Its lists keep the unpaid stores (ADR 0049 C27): a client's
+// payment confirmed after the store stopped paying Encomendo is the
+// client's money, still credited to the order. Every job runs per store, as that store's system principal,
 // and one store failing or panicking stops no other:
 //   - inboxRound, every OUTBOX_INTERVAL: each store's webhook events;
 //   - readBackRound, every ReadBackEvery: for each approved account, the

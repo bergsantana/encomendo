@@ -20,8 +20,28 @@ import (
 // WhatsAppSignup).
 const sessionInfoVersion = "3"
 
-// require authorizes perm and refuses when campaigns are not served.
+// require authorizes perm, asks the plan (ADR 0049 section 9), and refuses
+// when campaigns are not served.
 func (s *Service) require(ctx context.Context, perm identity.Permission) (shared.Principal, error) {
+	by, err := authz.Require(ctx, perm)
+	if err != nil {
+		return shared.Principal{}, err
+	}
+	if err := s.inPlan(ctx, by.TenantID()); err != nil {
+		return shared.Principal{}, err
+	}
+	if s.d.WhatsApp == nil {
+		return shared.Principal{}, ErrCampaignsOff
+	}
+	return by, nil
+}
+
+// requireUngated is require without the plan, for what always works
+// whatever the plan (ADR 0049 section 9): reading an aceite and "Parar de
+// enviar" (LGPD; marking one is plan-gated by its use case), and
+// disconnecting the WhatsApp, so a store that lost Campanhas can still
+// take its number back.
+func (s *Service) requireUngated(ctx context.Context, perm identity.Permission) (shared.Principal, error) {
 	by, err := authz.Require(ctx, perm)
 	if err != nil {
 		return shared.Principal{}, err
@@ -268,8 +288,9 @@ func (s *Service) cancel(ctx context.Context, c *campaigns.Campaign, reason camp
 // is cancelled by the system and the account deleted, with its token, in one
 // transaction; then the app is unsubscribed from the account at Meta, best
 // effort. Templates, campaigns and aceites stay. No account is no error.
+// It works whatever the plan (ADR 0049 section 9).
 func (s *Service) Disconnect(ctx context.Context) error {
-	by, err := s.require(ctx, identity.PermAdsConnect)
+	by, err := s.requireUngated(ctx, identity.PermAdsConnect)
 	if err != nil {
 		return err
 	}

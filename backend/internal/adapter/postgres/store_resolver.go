@@ -26,8 +26,12 @@ func NewStoreResolver(tx appshared.TxManager, tenants *Tenants) *StoreResolver {
 	return &StoreResolver{tx: tx, tenants: tenants}
 }
 
-// Resolve returns the store with slug, suspended or not, or an error
-// matching shared.ErrNotFound.
+// Resolve returns the store with slug, suspended, unpaid or not, or an
+// error matching shared.ErrNotFound. An unpaid store is served like an
+// active one: its page stays published, and whether it takes orders is
+// read live from its status by the store functions on every request
+// (store_payment_settings, store_takes_online; ADR 0049 C5), never from
+// this cached answer.
 func (r *StoreResolver) Resolve(ctx context.Context, slug tenancy.Slug) (middleware.StoreRef, error) {
 	var out middleware.StoreRef
 	err := r.tx.WithinTx(ctx, func(ctx context.Context) error {

@@ -31,6 +31,16 @@ var (
 	// Minha conta; everything else, invitations included, is refused. 403
 	// tenant_unpaid.
 	ErrTenantUnpaid = fmt.Errorf("tenancy: store unpaid: %w", shared.ErrForbidden)
+	// ErrUnpaidOwner is ErrTenantUnpaid for the store's Dono, who may still
+	// pay (ADR 0049 section 8): it matches ErrTenantUnpaid, so it is 403
+	// tenant_unpaid wherever it is not let through, and the router lets it
+	// through only on the routes that work while unpaid.
+	ErrUnpaidOwner = fmt.Errorf("tenancy: the owner of an unpaid store: %w", ErrTenantUnpaid)
+	// ErrOwnsUnpaidStore means the person creating a store is the Dono of
+	// a store suspended for not paying Encomendo: a new store would start a
+	// new free trial (ADR 0049 C28). 409 owns_unpaid_store. It does not
+	// match ErrTenantUnpaid: the store selected, if any, may be paid.
+	ErrOwnsUnpaidStore = fmt.Errorf("tenancy: the owner of an unpaid store creates another: %w", shared.ErrConflict)
 )
 
 // Errors the apps map by sentinel, or that signal a bug.

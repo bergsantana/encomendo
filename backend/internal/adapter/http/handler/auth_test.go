@@ -697,3 +697,36 @@ func TestAuth_SessionMarksASuspendedStore(t *testing.T) {
 		t.Errorf("memberships = %v, want the store marked active", ms)
 	}
 }
+
+// An unpaid store is selected and listed with status active and
+// tenant.unpaid true; an active one carries no unpaid field at all (ADR
+// 0049 C17: the status enum stays [active, suspended]).
+func TestAuth_SessionMarksAnUnpaidStore(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, handler.HostRefreshCookie)
+	owed := appidentity.TenantSummary{ID: tenantID, Name: "Alta RPM", Slug: "altarpm", Unpaid: true}
+	f.uc.res.Session = appidentity.SessionView{
+		User:        appidentity.UserView{ID: userID, Name: "Ana", Email: "ana@example.com"},
+		Tenant:      owed,
+		Role:        shared.RoleOwner,
+		Permissions: []identity.Permission{},
+		Memberships: []appidentity.Membership{{Tenant: owed, Role: shared.RoleOwner}},
+	}
+	got := body(t, f.call(t, "/auth/login", bodyFor("/auth/login", "")))
+	selected, _ := got["tenant"].(map[string]any)
+	ms, _ := got["memberships"].([]any)
+	if selected["unpaid"] != true {
+		t.Errorf("tenant = %v, want unpaid: true", selected)
+	}
+	if len(ms) != 1 || ms[0].(map[string]any)["status"] != "active" || ms[0].(map[string]any)["tenant"].(map[string]any)["unpaid"] != true {
+		t.Errorf("memberships = %v, want the store active and marked unpaid", ms)
+	}
+
+	f.uc.res = session()
+	got = body(t, f.call(t, "/auth/login", bodyFor("/auth/login", "")))
+	ms, _ = got["memberships"].([]any)
+	if _, ok := ms[0].(map[string]any)["tenant"].(map[string]any)["unpaid"]; ok {
+		t.Errorf("an active store's summary carries unpaid: %v", ms)
+	}
+}

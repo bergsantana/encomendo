@@ -106,7 +106,7 @@ const canBuyLabel = usePermission('shipping:buy')
 const canManage = usePermission('order:manage')
 const canOverride = usePermission('order:override')
 const canReadAds = usePermission('ads:read')
-const { adsEnabled } = storeToRefs(useStoreFeaturesStore())
+const { adsOn } = storeToRefs(useStoreFeaturesStore())
 const canBuy = usePermission('purchase:write')
 const canReceive = usePermission('receiving:write')
 const route = useRoute()
@@ -591,7 +591,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             :time-zone="timeZone"
             :can-unlink="canManage"
             :can-stop-measurement="canWrite"
-            :ad-linked="adsEnabled && canReadAds"
+            :ad-linked="adsOn && canReadAds"
             :busy="busy"
             @unlink="show('unlink')"
             @stop-measurement="show('stop-measurement')"

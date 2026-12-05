@@ -34,7 +34,7 @@ import (
 // whose plan changed while it was unpaid (Reissues), paid before
 // Reconcile voided it. A payment for one is refunded (C23).
 func (s *Subscription) ApplyPaid(cat *Catalogue, inv *Invoice, invoices []*Invoice, paidAt time.Time) (Outcome, error) {
-	if inv == nil || inv.subscription != s.id || inv.state != InvoiceStateOpen || !s.accepts(cat, inv) {
+	if inv == nil || inv.subscription != s.id || inv.state != InvoiceStateOpen || !s.accepts(cat, inv, s.ledger(invoices).with(inv)) {
 		return Outcome{}, ErrInvoiceNotOpen
 	}
 	today := Today(paidAt)
@@ -72,14 +72,14 @@ func (s *Subscription) deferPending(inv *Invoice) {
 	}
 }
 
-func (s *Subscription) accepts(cat *Catalogue, inv *Invoice) bool {
+func (s *Subscription) accepts(cat *Catalogue, inv *Invoice, l ledger) bool {
 	switch {
 	case s.state == StateTrialing:
 		return false
 	case s.state == StateCancelled:
 		return inv.kind == InvoiceReactivation
 	case (s.state == StateActive || s.state == StatePastDue) && inv.kind.paysPeriod() && inv.periodStart == s.periodStart &&
-		!s.fitsCurrent(cat, inv):
+		!s.fitsCurrent(cat, inv, l):
 		// Paying it would keep the changed plan for the old price, and
 		// Reconcile would issue nothing for a period it finds paid.
 		return false

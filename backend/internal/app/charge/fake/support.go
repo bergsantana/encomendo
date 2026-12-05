@@ -195,7 +195,13 @@ func (o *Orders) RefundOnlinePayment(ctx context.Context, _ shared.TenantID, ord
 
 // Store is an appcharge.Store with fixed facts. A zero FeeRate reads as
 // charge.DefaultFeeRate, the rate every store starts with.
-type Store struct{ Value appcharge.StoreFacts }
+type Store struct {
+	Value appcharge.StoreFacts
+	// FeeRateNow, when set, gives the fee rate at each read instead of
+	// Value's, as tenants.fee_basis_points changes under a payment being
+	// made when the plan changes (ADR 0049 section 7).
+	FeeRateNow func() charge.FeeRate
+}
 
 var _ appcharge.Store = Store{}
 
@@ -205,6 +211,9 @@ func (s Store) Facts(ctx context.Context) (appcharge.StoreFacts, error) {
 		return appcharge.StoreFacts{}, appshared.ErrNoTransaction
 	}
 	v := s.Value
+	if s.FeeRateNow != nil {
+		v.FeeRate = s.FeeRateNow()
+	}
 	if v.FeeRate == 0 {
 		v.FeeRate = charge.DefaultFeeRate
 	}

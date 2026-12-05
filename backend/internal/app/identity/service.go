@@ -118,7 +118,9 @@ func userView(u *identity.User) UserView {
 }
 
 // find returns the membership in tenant, if any, and only when the store is
-// not suspended: a session never selects a suspended store (ADR 0022).
+// not suspended: a session never selects a suspended store (ADR 0022). An
+// unpaid store is still selected, so its Dono can pay (ADR 0049 section 8);
+// the per-request check refuses everything else in it.
 func find(ms []Membership, tenant shared.TenantID) (Membership, bool) {
 	for _, m := range ms {
 		if m.Tenant.ID == tenant && !tenant.IsZero() && !m.Tenant.Suspended {

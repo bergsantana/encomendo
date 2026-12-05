@@ -131,8 +131,14 @@ describe('Pagamento without an account', () => {
 
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.get('h2').text()).toBe('Termos do pagamento online')
-    expect(dialog.text()).toContain('Versão 2026-12-02')
-    expect(dialog.text()).toContain('3.1. Em cada pagamento online, 1% (um por cento)')
+    expect(dialog.text()).toContain('Versão 2026-12-05')
+    expect(dialog.text()).toContain('3.1. Em cada pagamento online, a taxa do plano da loja')
+    expect(dialog.findAll('tbody tr').map((row) => row.findAll('td').map((cell) => cell.text()))).toEqual([
+      ['Básico', '1%', '0,85%'],
+      ['Profissional', '0,7%', '0,6%'],
+      ['Avançado', '0,25%', '0,21%'],
+    ])
+    expect(dialog.text()).toContain('Desvincular conta do Asaas')
     expect(dialog.text()).not.toContain('Li e aceito os termos')
     await button(dialog, 'Fechar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
@@ -221,7 +227,7 @@ describe('Pagamento without an account', () => {
     await flushPromises()
 
     expect(body).toEqual({
-      terms: 1,
+      terms: 2,
       name: 'Ana Souza',
       email: 'ana@loja.com.br',
       cpfCnpj: '52998224725',
@@ -390,7 +396,7 @@ describe('Pagamento with an account', () => {
     server.use(
       http.post('*/api/v1/admin/payments/account/terms', async ({ request }) => {
         body = await request.json()
-        return HttpResponse.json(accountIn('approved', { needsTerms: false, termsAccepted: 1 }))
+        return HttpResponse.json(accountIn('approved', { needsTerms: false, termsAccepted: 2 }))
       }),
     )
     const { wrapper } = await openPayment(accountIn('approved', { needsTerms: true }))
@@ -398,17 +404,17 @@ describe('Pagamento with an account', () => {
 
     await button(section(wrapper), 'Ler e aceitar').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
-    expect(dialog.text()).toContain('Versão 2026-12-02')
+    expect(dialog.text()).toContain('Versão 2026-12-05')
     await button(dialog, 'Li e aceito os termos').trigger('click')
     await flushPromises()
 
-    expect(body).toEqual({ version: 1 })
+    expect(body).toEqual({ version: 2 })
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(section(wrapper).text()).not.toContain('Os termos do pagamento online mudaram')
   })
 
   it('does not offer to accept a text it does not have: the account names a newer version', async () => {
-    const { wrapper } = await openPayment(accountIn('approved', { needsTerms: true, termsCurrent: 2, termsLabel: '2027-01-10' }))
+    const { wrapper } = await openPayment(accountIn('approved', { needsTerms: true, termsCurrent: 3, termsLabel: '2027-01-10' }))
 
     await button(section(wrapper), 'Ler e aceitar').trigger('click')
 

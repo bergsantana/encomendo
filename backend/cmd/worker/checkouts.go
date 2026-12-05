@@ -30,9 +30,9 @@ type checkoutExpirer interface {
 // 0046 section 4): every relay round, the unpaid orders past their 24 hours
 // of a store whose payments can't be checked with Asaas (online payments
 // off, an account no longer approved, or a suspended store) are cancelled
-// at once, since nothing can be paid there. A store active with an approved
-// account is left to the Asaas jobs (paymentJobs), which cancel its
-// payments at Asaas first; asaas says they run. A suspended store whose
+// at once, since nothing can be paid there. A store active or unpaid with an
+// approved account is left to the Asaas jobs (paymentJobs, ADR 0049 C27),
+// which cancel its payments at Asaas first; asaas says they run. A suspended store whose
 // account is still approved is expired here, but through charges, which
 // cancel its payments at Asaas first too: its open Pix codes must not stay
 // payable for an order already cancelled.

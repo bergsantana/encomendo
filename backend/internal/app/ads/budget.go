@@ -7,7 +7,6 @@ import (
 	"time"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
-	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -23,9 +22,9 @@ type linked struct {
 	access Secret
 }
 
-// manager authorizes an ad change: ads:manage, with Meta on.
+// manager authorizes an ad change: ads:manage, in the plan, with Meta on.
 func (s *Service) manager(ctx context.Context) (shared.Principal, error) {
-	by, err := authz.Require(ctx, identity.PermAdsManage)
+	by, err := s.require(ctx, identity.PermAdsManage)
 	if err != nil {
 		return shared.Principal{}, err
 	}

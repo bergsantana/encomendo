@@ -43,6 +43,9 @@ type Deps struct {
 	// development only, so they show in Meta's test tool.
 	TestEventCode string
 
+	// Plan says whether the store's plan includes Anúncios (ADR 0049
+	// section 9): every staff use case asks it right after authorizing.
+	Plan        PlanFeatures
 	Vault       Vault
 	Connections Connections
 	Settings    Settings
@@ -128,6 +131,9 @@ type ForSystem interface {
 	Poll(ctx context.Context) (PollResult, error)
 	// FetchLead reads one form contact back from Meta for Interessados.
 	FetchLead(ctx context.Context, leadgenID string) (MetaLead, error)
+	// PauseForPlan pauses at Meta the store's ads that run, when its plan
+	// no longer includes Anúncios or it became unpaid (ADR 0049, C13).
+	PauseForPlan(ctx context.Context, cause ads.PauseCause) (PauseResult, error)
 }
 
 // NewService returns the service, or an error naming a missing dependency.
@@ -136,7 +142,7 @@ func NewService(d Deps) (*Service, error) {
 		name    string
 		missing bool
 	}{
-		{"Vault", d.Vault == nil}, {"Connections", d.Connections == nil}, {"Settings", d.Settings == nil}, {"OAuth", d.OAuth == nil},
+		{"Plan", d.Plan == nil}, {"Vault", d.Vault == nil}, {"Connections", d.Connections == nil}, {"Settings", d.Settings == nil}, {"OAuth", d.OAuth == nil},
 		{"Access", d.Access == nil}, {"Ads", d.Ads == nil}, {"Catalog", d.Catalog == nil}, {"Store", d.Store == nil},
 		{"Photos", d.Photos == nil}, {"Names", d.Names == nil}, {"Idempotency", d.Idempotency == nil},
 		{"Cache", d.Cache == nil}, {"Secrets", d.Secrets == nil}, {"IDs", d.IDs == nil}, {"Tx", d.Tx == nil},

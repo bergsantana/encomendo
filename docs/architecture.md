@@ -581,6 +581,8 @@ internal/adapter/postgres/migrations/
 │                                   billing_sync_tenant triggers (encomendo_billing_fn); a trialing row per store
 │   0046_billing_store_access.sql   store_tenant returns unpaid; store_takes_online and the store page charge functions
 │                                   require an active store; store_plan(); asaas_billing_event()
+│   0047_plan_effects.sql           ads.paused_for (plan / store_suspended, only on an ad in review, active or paused);
+│                                   campaigns.cancel_reason widens to plan / store_suspended
 └── planned, in the order they are expected to land; each takes the next free number and
     carries its own RLS policies (ADR 0014):
     purchasing       supplier_orders, purchase_lines, receipts, receipt_photos

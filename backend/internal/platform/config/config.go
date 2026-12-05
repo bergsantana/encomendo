@@ -36,6 +36,9 @@ type Config struct {
 	Storage  Storage
 	// Payments is online payments through Asaas (ADR 0039), off by default.
 	Payments Payments
+	// Billing is plans and billing on Encomendo's own Asaas account (ADR
+	// 0049), off by default.
+	Billing Billing
 	// Shipping is the Melhor Envio integration (ADR 0038), off by default.
 	Shipping Shipping
 	// Meta is Anúncios na Meta (ADR 0043), off by default.
@@ -228,6 +231,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SMTP:           r.smtp(env),
 		Storage:        r.storage(env),
 		Payments:       r.payments(env),
+		Billing:        r.billing(env),
 		TrustedProxies: r.proxies(env),
 
 		PersonalDataKeys: r.personalData(env),
@@ -269,6 +273,9 @@ type Worker struct {
 	// Payments is online payments through Asaas (ADR 0039): the worker
 	// processes the webhook inbox and refreshes the accounts when it is on.
 	Payments Payments
+	// Billing is plans and billing (ADR 0049): the worker runs the billing
+	// loop when it is on.
+	Billing Billing
 	// Shipping is the Melhor Envio integration (ADR 0038): the worker applies
 	// tracking events, polls labels and refreshes tokens when it is on.
 	Shipping Shipping
@@ -296,6 +303,7 @@ func LoadWorker(getenv func(string) string) (Worker, error) {
 		Redis: Redis{URL: r.required("REDIS_URL")}, Interval: r.duration("WORKER_INTERVAL", time.Hour),
 		OutboxInterval: r.duration("OUTBOX_INTERVAL", 30*time.Second),
 		SMTP:           r.smtp(env), AdminOrigin: r.required("ADMIN_ORIGIN"), Payments: r.payments(env),
+		Billing:          r.billing(env),
 		PersonalDataKeys: r.personalData(env),
 	}
 	cfg.Shipping = r.shipping(env, cfg.AdminOrigin)

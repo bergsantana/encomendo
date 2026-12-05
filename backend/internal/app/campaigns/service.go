@@ -7,6 +7,7 @@ import (
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
+	"github.com/bergsantana/encomendo/backend/internal/domain/campaigns"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -54,6 +55,11 @@ type Deps struct {
 	WhatsApp WhatsApp
 	Config   Config
 
+	// Plan says whether the store's plan includes Campanhas (ADR 0049
+	// section 9): every staff use case asks it right after authorizing, and
+	// so does the send. StorePlan answers the store page the same.
+	Plan        PlanFeatures
+	StorePlan   StorePlan
 	Vault       Vault
 	States      SignupStates
 	Access      StaffAccess
@@ -183,6 +189,9 @@ type ForSystem interface {
 	// CancelStalled cancels the store's sending campaign that made no
 	// progress for campaigns.StalledAfter, and reports whether it did.
 	CancelStalled(ctx context.Context) (bool, error)
+	// CancelForPlan cancels the store's sending campaign when its plan no
+	// longer includes Campanhas or it became unpaid (ADR 0049, C13).
+	CancelForPlan(ctx context.Context, reason campaigns.CancelReason) (bool, error)
 }
 
 // NewService returns the service, or an error naming a missing dependency.
@@ -194,7 +203,7 @@ func NewService(d Deps) (*Service, error) {
 		name    string
 		missing bool
 	}{
-		{"Vault", d.Vault == nil}, {"Accounts", d.Accounts == nil}, {"Consents", d.Consents == nil},
+		{"Plan", d.Plan == nil}, {"StorePlan", d.StorePlan == nil}, {"Vault", d.Vault == nil}, {"Accounts", d.Accounts == nil}, {"Consents", d.Consents == nil},
 		{"Templates", d.Templates == nil}, {"Campaigns", d.Campaigns == nil}, {"Recipients", d.Recipients == nil},
 		{"Audience", d.Audience == nil}, {"Store", d.Store == nil}, {"Cache", d.Cache == nil}, {"IDs", d.IDs == nil},
 		{"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},

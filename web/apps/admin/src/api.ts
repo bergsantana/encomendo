@@ -7,7 +7,9 @@ import { useSessionStore } from './stores/session'
  * nginx and the dev proxy route /api to the backend, so there is no CORS and
  * the refresh cookie just works. It sends the session's access token and
  * refreshes it once on a 401. A `tenant_suspended` answer to any call ends the
- * session in this page, which then opens the store picker (ADR 0022).
+ * session in this page, which then opens the store picker (ADR 0022). A
+ * `tenant_unpaid` answer (ADR 0049) keeps the session and marks the store
+ * unpaid: the Dono is taken to Plano, everyone else to a blocking screen.
  */
 export const api = createHttpClient({
   baseUrl: window.location.origin,
@@ -20,5 +22,6 @@ export const api = createHttpClient({
   },
   onProblem: (error) => {
     if (error.code === 'tenant_suspended') useSessionStore().storeSuspended()
+    if (error.code === 'tenant_unpaid') useSessionStore().setUnpaid(true)
   },
 })

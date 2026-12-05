@@ -117,6 +117,16 @@ func (l *Ledger) SetFeeRate(tenant shared.TenantID, rate charge.FeeRate) {
 	l.feeRates[tenant] = rate
 }
 
+// SetAcceptedTerms rewrites the store's account as if its owner had
+// accepted t, such as an older version of the terms before a new one
+// shipped. It panics without an account: a test that calls it first opens
+// one.
+func (l *Ledger) SetAcceptedTerms(tenant shared.TenantID, t charge.TermsAcceptance) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.accounts[tenant].rec.Terms = t
+}
+
 // feeRate is the store's rate. Call it with mu held.
 func (l *Ledger) feeRate(tenant shared.TenantID) charge.FeeRate {
 	if r, ok := l.feeRates[tenant]; ok {

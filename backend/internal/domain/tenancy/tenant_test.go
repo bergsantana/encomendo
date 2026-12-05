@@ -137,3 +137,51 @@ func TestErrTenantUnpaid_IsForbiddenAndNotSuspended(t *testing.T) {
 		t.Error("ErrTenantUnpaid and ErrTenantSuspended must stay apart: 403 tenant_unpaid is not tenant_suspended")
 	}
 }
+
+// Admit: an active store admits every role; a suspended one none (ADR
+// 0022); an unpaid one answers its Dono ErrUnpaidOwner, which the routes
+// that work while unpaid let through, and every other role ErrTenantUnpaid
+// (ADR 0049 section 8). Both unpaid answers are 403 tenant_unpaid.
+func TestTenant_Admit(t *testing.T) {
+	t.Parallel()
+
+	roles := []shared.Role{shared.RoleOwner, shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer}
+	for _, status := range []Status{StatusActive, StatusSuspended, StatusUnpaid} {
+		tn, err := RestoreTenant(TenantRecord{ID: tenantID, Slug: "altarpm", Name: "Alta RPM", Status: status, FeeBasisPoints: 100, Version: 1, CreatedAt: t0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tn.Active() != (status == StatusActive) {
+			t.Errorf("%s: Active = %v", status, tn.Active())
+		}
+		for _, role := range roles {
+			err := tn.Admit(role)
+			var want error
+			switch {
+			case status == StatusSuspended:
+				want = ErrTenantSuspended
+			case status == StatusUnpaid && role == shared.RoleOwner:
+				want = ErrUnpaidOwner
+			case status == StatusUnpaid:
+				want = ErrTenantUnpaid
+			}
+			if !errors.Is(err, want) || (want == nil) != (err == nil) {
+				t.Errorf("%s store, %s: Admit = %v, want %v", status, role, err, want)
+			}
+			if status == StatusUnpaid && role != shared.RoleOwner && errors.Is(err, ErrUnpaidOwner) {
+				t.Errorf("an unpaid store lets the %s through as its Dono", role)
+			}
+		}
+	}
+}
+
+func TestErrUnpaidOwner_IsTenantUnpaid(t *testing.T) {
+	t.Parallel()
+
+	if !errors.Is(ErrUnpaidOwner, ErrTenantUnpaid) || !errors.Is(ErrUnpaidOwner, shared.ErrForbidden) {
+		t.Error("ErrUnpaidOwner must match ErrTenantUnpaid, so a route that tells none apart refuses the Dono")
+	}
+	if errors.Is(ErrTenantUnpaid, ErrUnpaidOwner) || errors.Is(ErrUnpaidOwner, ErrTenantSuspended) {
+		t.Error("ErrTenantUnpaid must not pass as the Dono's answer, nor ErrUnpaidOwner as a suspension")
+	}
+}

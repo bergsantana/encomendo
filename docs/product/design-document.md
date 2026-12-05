@@ -186,6 +186,7 @@ The exact wording of the screens that start, move and end a staff session. Web a
   - Link hint: "Use de 3 a 40 letras minúsculas, números e hífens." until the link is valid, then "Sua loja ficará em {link}.encomendo.com.br."
   - Empty fields: "Informe o nome da loja.", "Informe o link da loja."
   - Link in use, next to the field: "Este link já está em uso. Escolha outro."
+  - The Dono of a store suspended for not paying Encomendo (ADR 0049 C28), above the button: "Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra."
 - A store the member no longer belongs to: "Você não faz mais parte desta loja."
 - In the menu: "Trocar de loja", only for members of two or more stores.
 
@@ -1809,13 +1810,18 @@ Conventions:
   - **To yearly, added:** "O ciclo anual começa na próxima fatura, em {data}: R$ {valor} por ano."
 - **During the trial:** "Durante o teste, o plano escolhido começa quando o teste acabar, em {data}. A primeira fatura vence nesse dia: R$ {valor}." with "Escolher" and "Voltar". To Básico, the Básico sentence above is added.
 - **After a cancel (reactivation):** "Reativar a loja no {plano} {mensal|anual}: R$ {valor}. A loja volta a funcionar assim que o pagamento for confirmado." with "Gerar fatura" and "Voltar". The new invoice opens "Pagar".
+- **With the invoice of the period unpaid** (due today, past due or suspended; the preview's `reissues`, ADR 0049 C31; drafted by Claude): "Mudar para {plano} {mensal|anual} agora. A fatura em aberto é cancelada e emitida de novo nesse plano: R$ {valor}, com o mesmo vencimento." with "Mudar agora" and "Voltar".
+  - **Suspended, added:** "Pague a nova fatura para reativar a loja na hora."
+  - **Past due, added:** "Pague-a até {data} para a loja não ser suspensa."
+  - **To Básico, added:** the Básico sentence above.
+  - A suspended Dono sees the plan cards too: choosing a plan is a way back besides paying the invoice as it is.
 - **Errors:**
   - `billing_invoice_open`: "Há uma fatura da mudança de plano em aberto. Pague-a antes.";
   - `billing_cancel_pending`: "A assinatura está com o cancelamento marcado. Toque em Manter a assinatura para mudar de plano.";
   - `plan_unchanged`: "Este já é o seu plano.";
   - `billing_details_required`: opens "Dados de cobrança";
   - another session first: "O plano mudou em outra sessão. Recarregue para ver a situação atual."
-- **After it:** "Plano alterado para {plano}." / "Mudança marcada para {data}." / "Plano escolhido para depois do teste."
+- **After it:** "Plano alterado para {plano}." / "Mudança marcada para {data}." / "Plano escolhido para depois do teste." / after a reactivation choice, "Fatura gerada. Pague-a para reativar a loja." / with the invoice issued again while suspended, "Plano alterado para {plano}. A nova fatura aparece em instantes: pague-a para reativar a loja." (past due: "Plano alterado para {plano}. A nova fatura aparece em instantes.")
 
 ### Dados de cobrança
 
@@ -1823,7 +1829,8 @@ Conventions:
 - **Fields:** "Nome ou razão social", "CPF ou CNPJ" and "E-mail para as faturas".
 - **Note:** "Usamos estes dados só para as faturas do Encomendo, cobradas pelo Asaas."
 - **Afterwards** the document shows masked ("***.456.789-**"). Changing it means typing it again.
-- **Box:** "Li e aceito os Termos de uso e os Termos do pagamento online (versão {v})." with links to both.
+- **Box:** "Li e aceito os Termos de uso e os Termos do pagamento online (versão {v})." Each name opens its text inside the app, to read only, with "Fechar": the store terms (`docs/product/store-terms.md`) and the payment terms (`docs/legal/termos-pagamento-asaas.md`), both bundled with the admin. No page outside the app.
+- **When the terms change** (the version accepted is below the current one; drafted by Claude): Dados de cobrança reads "Os termos de uso e do pagamento online mudaram (versão {v}). Leia e aceite para manter os dados de cobrança em dia." with "Ler e aceitar", which opens the form with the box unchecked. Nothing stops meanwhile (ADR 0049 C18).
 - Button "Salvar dados".
 - **Errors:**
   - the field messages of Clientes, "Confira o CPF." and "Confira o CNPJ.";
@@ -1840,7 +1847,8 @@ Conventions:
   - "Cancelada".
 - **Kinds** as a second line: "Primeira fatura", "Renovação", "Mudança de plano" and "Reativação".
 - **Per open invoice:** "Pagar", with "Pix, boleto ou cartão à vista, na página do Asaas.", and, on a yearly invoice, "Pagar no cartão em até 12x".
-- **Paid in installments**, a line under the invoice: "Paga no cartão em {n}x · Acréscimo do cartão: R$ {valor}."
+- **Paid in installments**, a line under the invoice: "Paga no cartão em {n}x · Acréscimo do cartão: R$ {valor}." The count and the amount come from the confirmed payment (the API's `installments` and `surchargeCents`).
+- **Back on the tab** after paying on Asaas's page, Plano reads the subscription again while an invoice is open or the store is unpaid, so a confirmed payment shows, and reactivates the store, with no reload.
 - **Opening the payment:** "Pagar" opens Asaas's page in a new tab, with "Abrindo a página do Asaas…". Back in Plano: "Quando o Asaas confirmar o pagamento, a fatura aparece como paga. O Pix confirma em instantes; o boleto, em até 3 dias úteis."
 
 ### Pagar no cartão em até 12x (yearly invoices; Q2)
@@ -1881,6 +1889,7 @@ Conventions:
 - **Blocking screen** (everyone but the Dono, in a suspended or cancelled store): "Esta loja está suspensa por falta de pagamento do Encomendo. Fale com o Dono da loja." with "Trocar de loja".
 - **The Dono, in a suspended or cancelled store,** lands on Configurações › Plano from any other screen.
 - **Store picker:** "Pagamento pendente" beside the store. It can still be entered.
+- **Look:** the past-due banner has the alert tone, as Plano's "Fatura vencida" tag; the others the waiting tone. Its action is a link to Configurações › Plano, drawn as a button. No banner shows once the store is suspended or cancelled: the Dono is on Plano and everyone else on the blocking screen.
 
 ### Features the plan doesn't include (Básico)
 
@@ -1916,6 +1925,7 @@ Conventions:
 - `billing_not_cancellable`: "A assinatura já está cancelada ou suspensa."
 - `plan_unchanged`: "Este já é o seu plano."
 - `invoice_not_open`: "Esta fatura não está mais em aberto. Recarregue para ver as faturas."
+- `owns_unpaid_store` (on "Criar loja" in the store picker, C28): "Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra." It shows on the create form, like "Este link já está em uso".
 
 ### Atividade
 

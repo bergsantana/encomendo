@@ -63,6 +63,13 @@ func tenancyHarness(t *testing.T) identityports.TenancyHarness {
 				t.Fatal(err)
 			}
 		},
+		MarkUnpaid: func(t *testing.T, store shared.TenantID) {
+			// Only billing_sync_tenant marks a store unpaid; the superuser
+			// stands in for it (ADR 0049 C4).
+			if _, err := s.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, store.String()); err != nil {
+				t.Fatal(err)
+			}
+		},
 		AddMember: func(_ *testing.T, store shared.TenantID, user shared.UserID, role shared.Role) {
 			s.Member(store, user, role)
 		},

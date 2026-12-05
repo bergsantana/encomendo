@@ -54,6 +54,20 @@ func TestPlatformStores_WithExpiredCheckouts(t *testing.T) {
 	if !byAsaas[approved] || byAsaas[plain] {
 		t.Errorf("by Asaas = %v, want the approved store's only", byAsaas)
 	}
+	// Unpaid (ADR 0049), the approved store's orders stay the Asaas jobs':
+	// they list it, and cancel its open payments at Asaas first (C27).
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, approved.String()); err != nil {
+		t.Fatal(err)
+	}
+	got, err = postgres.NewPlatformStores(openPlatform(t)).WithExpiredCheckouts(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range got {
+		if c.Tenant == approved && !c.ByAsaas {
+			t.Error("an unpaid store is left to the stores' loop")
+		}
+	}
 	// Suspended, the approved store's orders are the stores' loop's: Asaas
 	// takes no payment for it.
 	if _, err := s.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, approved.String()); err != nil {

@@ -138,6 +138,8 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
    - An outbox consumer of `tenancy.tenant_created` that inserts `billing.New`'s subscription in the store's system scope (C26), idempotent on the store's unique row.
    - The e-mail templates, including the trial e-mails that say "Básico mensal" when nothing was chosen, and the cancel e-mails.
    - Tests: `cmd/worker/main_test.go` (schedule and deadline); each e-mail once (`billing_notices`).
+   - Also (decided while building, ADR 0049 C27 and section 11): the Asaas jobs keep the unpaid stores, so a client's payment confirmed after the store went unpaid is still credited; `deploy/docker-compose.prod.yml` passes the `ASAAS_*` and `BILLING_*` variables to the api and the worker; the contract cases of `ads.paused_for` and the plan's cancel reasons left by PR 8.
+   - **Built** on `feat/billing-worker`. Hand-off to PR 10: the e-mails link to `/configuracoes/plano`, so the web's `plan` route should live there (or `appbilling.PlanPath` changes with it).
 
 10. **S — web: Configurações › Plano.**
     - The API client and types; `storeFeatures` (`loadPlan`, `planIncludes`, a 404 meaning everything included); the menu gating.
@@ -157,6 +159,7 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
     - `docs/product/store-terms.md`: 6.1, 6.2, 8.1.2, 10.1, 10.2, and 11.1 as worded in ADR 0049 section 14.
     - `docs/product/privacy-notice.md`.
     - `app/charge` `TermsVersion` 2 and the Pagamento re-accept prompt. The terms acceptance is kept on the subscription.
+    - **Built** (backend and docs) on `feat/billing-terms`: both `TermsVersion`s are 2 (ADR 0049 C30); the API already carried the "terms changed" fact, so only descriptions changed. With it, the security review's two fix-ups: C28 (no new store for the Dono of an unpaid one, `409 owns_unpaid_store`) and C29 (0046's `online_fn_read` on `tenants` bounded to the client's own stores). Hand-off to the web: `paymentTerms.ts` becomes version 2 with the new text and label `2026-12-05` (its test reads `docs/legal/termos-pagamento-asaas.md`), the open-account form sends `terms: 2`, Plano shows that the terms changed when `termsAccepted < termsVersion`, and the create-store form shows `owns_unpaid_store`.
 
 12. **S — e2e.**
     - Backend e2e with `fakeasaas` and `BILLING_ENABLED`:
@@ -165,6 +168,39 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
       - cancel → (SQL moves the period end) → unpaid → choose a plan → pay → active;
       - a yearly invoice in 12x with the surcharge.
     - Playwright flows. The CI env for the billing profile, which needs the `workflow` token scope to push.
+    - **Built (backend)** on `feat/billing-e2e`, in `backend/test/e2e/billing_test.go`; the Playwright flows stay with PR 10. Decided while building:
+      - **Time is moved by SQL, the worker by a restart.** The cases move a date of the subscription into the past as the platform could (the trial's end, an invoice's due date, the grace, the period), with triggers off for that one statement, then restart the worker, whose first round takes every step due. The loop alone waits 15 minutes (`AdvanceEvery`), and no setting shortens it. They never write a state.
+      - **Flows covered:**
+        - the trial starts at 70 basis points and ends on Básico mensal (Q1) with the first invoice, due that day; paying needs the Dados de cobrança (`billing_details_required`); the Dono pays on the fake, the store is active at 100;
+        - an unpaid invoice makes the store past due, then suspended (`tenants.status = unpaid`): staff and the Dono get `tenant_unpaid` on admin routes, only the Dono reads Plano, the store page takes no order (`store_not_taking_orders`); paying the payment Asaas still holds reactivates it;
+        - Básico answers `plan_feature_unavailable` on the ads routes; the upgrade to Profissional takes effect at once, drops the rate to 70, opens them and issues the proration invoice (a second change is `billing_invoice_open`);
+        - a cancel at the period's end, `billing_cancel_pending` on a change, "Manter a assinatura"; the cancel taking effect makes the store unpaid, then choosing a plan and paying the reactivation brings it back;
+        - a yearly first invoice in 12x: the lines, the "Acréscimo do cartão" on the payment and never on the invoice, the rate of Básico anual.
+      - **The cases skip** without `E2E_WORKER_RESTART_CMD`, without the fake Asaas, or when `GET /admin/plan` answers 404 for a minute (billing off, decided once for all cases). The ads gate is checked only with `META_ENABLED`, the store page's `takesOrders` only with `ASAAS_ENABLED`.
+      - `approveAccount` of the payment cases sends `terms: 2`: PR 11's version 2 left it refused.
+      - **Not covered:** a chargeback, the e-mails (the worker's own tests keep each once), and Asaas's real sandbox (the go-live checks).
+    - **The CI env for the e2e job** (a commit to `.github/workflows/backend.yml`, which needs the `workflow` token scope to push; the user authorizes it). The job today starts `postgres redis api` only; the billing cases and the payment cases need the worker and the fakes. The whole suite passes this way (89 s locally).
+      - Start step:
+        ```bash
+        cp .env.example .env
+        cat >> .env <<'EOF'
+        ASAAS_ENABLED=true
+        BILLING_ENABLED=true
+        BILLING_LIVE_SINCE=2026-12-01
+        META_ENABLED=true
+        COMPOSE_PROFILES=payments,ads
+        OUTBOX_INTERVAL=5s
+        EOF
+        docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --wait api worker fakeasaas fakemeta
+        ```
+        `BILLING_LIVE_SINCE` is any day up to today. The billing webhook token and e-mail, the fake Asaas keys and the sealing keys are the compose file's development defaults. `OUTBOX_INTERVAL` is optional (the minimum is 5s, the default 30s; every wait is 90 s).
+      - Test step, from the repository root, with the defaults of `harness_test.go` for every address:
+        ```bash
+        E2E_WORKER_RESTART_CMD="docker compose --env-file .env -f deploy/docker-compose.yml restart -t 2 worker" \
+          go test -count=1 -tags e2e ./test/e2e/...   # working-directory: backend
+        ```
+      - On failure, print the logs of `api worker fakeasaas`, not only `api migrate`.
+      - Locally in a worktree: `scripts/worktree-env.sh <slot>`, the lines above in `.env` plus `FAKEASAAS_PORT`, `FAKEASAAS_TLS_PORT` and `FAKEMETA_PORT` of its own, and `E2E_API_URL`, `E2E_MAILPIT_URL`, `E2E_PLATFORM_DATABASE_URL`, `E2E_REDIS_URL`, `E2E_FAKEASAAS_URL` and `E2E_FAKEMETA_URL` pointing at those ports.
 
 ## Before go-live (the user turns `BILLING_ENABLED` on)
 

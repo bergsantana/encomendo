@@ -45,7 +45,7 @@ func (noLeadNames) Members(context.Context, []shared.UserID) (map[shared.UserID]
 // applied, and the events wait.
 func buildLeads(p workerPorts, forms appleads.Forms, news appleads.News) (*appleads.Service, error) {
 	d := appleads.Deps{
-		Leads: postgres.NewLeads(p.ids), Refs: postgres.NewLeadRefs(), Customers: noLeadCustomers{}, Names: noLeadNames{},
+		Leads: postgres.NewLeads(p.ids), Plan: p.plan, Refs: postgres.NewLeadRefs(), Customers: noLeadCustomers{}, Names: noLeadNames{},
 		WhatsApp: notify.NewWhatsAppLinks(), Store: inproc.NewLeadStore(p.defaults), Publisher: postgres.NewOutbox(),
 		Cache: p.cache, Tx: p.tx, Clock: p.clock, IDs: p.ids, News: news,
 	}

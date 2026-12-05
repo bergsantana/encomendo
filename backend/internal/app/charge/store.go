@@ -307,22 +307,13 @@ func (f *Storefront) PayPix(ctx context.Context, in PixInput) (PixView, error) {
 		}
 		return PixView{}, err
 	}
-	created, err := s.createAtProvider(ctx, p, p.payer, "")
+	m, err := s.payAtProvider(ctx, p, s.mintPix)
 	if err != nil {
-		return PixView{}, err
-	}
-	code, err := s.d.Provider.PixCode(ctx, p.secret, created.ID)
-	if err != nil {
-		s.cancelQuietly(ctx, p.secret, charge.ProviderRefs{Payment: created.ID})
-		return PixView{}, s.storeProviderError(ctx, p, "read the Pix code", err)
-	}
-	refs := charge.ProviderRefs{Payment: created.ID, PixExpiry: code.ExpiresAt}
-	if err := s.addAttempt(ctx, p, refs, code.Payload, code.ImagePNGBase64); err != nil {
 		return PixView{}, err
 	}
 	v := PixView{
-		Charge: p.charge.ID, Attempt: p.attempt, Amount: p.charge.Amount, Payload: code.Payload, ImagePNG: code.ImagePNGBase64,
-		ExpiresAt: code.ExpiresAt,
+		Charge: p.charge.ID, Attempt: p.attempt, Amount: p.charge.Amount, Payload: m.payload, ImagePNG: m.image,
+		ExpiresAt: m.refs.PixExpiry,
 	}
 	p.capPix(&v, s.d.Clock.Now())
 	return v, nil
@@ -352,25 +343,14 @@ func (f *Storefront) PayCard(ctx context.Context, in CardInput) (CardView, error
 		}
 	}
 	p.terms = s.cardTerms(ctx, p.tenant, p.settings, p.secret)
-	price, err := charge.PriceOf(charge.PriceSpec{
-		Amount: p.charge.Amount, Method: charge.MethodCard, Installments: in.Installments, Terms: p.terms, FeeRate: p.facts.FeeRate,
-	})
-	if err != nil {
-		return CardView{}, err
-	}
-	p.price = price
 	site := s.d.StoreOrigin(p.facts.Slug) + "/p/" + in.Token.Reveal()
-	created, err := s.createAtProvider(ctx, p, p.payer, site)
+	m, err := s.payAtProvider(ctx, p, s.mintCard(site))
 	if err != nil {
-		return CardView{}, err
-	}
-	refs := charge.ProviderRefs{Payment: created.ID, Installment: created.InstallmentID, InvoiceURL: created.InvoiceURL}
-	if err := s.addAttempt(ctx, p, refs, "", ""); err != nil {
 		return CardView{}, err
 	}
 	return CardView{
-		Charge: p.charge.ID, Attempt: p.attempt, InvoiceURL: created.InvoiceURL, Installments: in.Installments, Amount: price.Amount,
-		CardCost: price.CardCost, Total: price.Total, ReturnDropped: created.ReturnDropped,
+		Charge: p.charge.ID, Attempt: p.attempt, InvoiceURL: m.created.InvoiceURL, Installments: in.Installments, Amount: p.price.Amount,
+		CardCost: p.price.CardCost, Total: p.price.Total, ReturnDropped: m.created.ReturnDropped,
 	}, nil
 }
 
@@ -554,19 +534,115 @@ func (s *Service) orderDocument(ctx context.Context, p *prepared) error {
 	return nil
 }
 
-// createAtProvider creates the Asaas customer and payment of an attempt, in
-// no transaction. The attempt's id is the payment's external reference. A
-// price not set yet (a Pix) is computed here, at the store's fee rate.
-func (s *Service) createAtProvider(ctx context.Context, p *prepared, payer Payer, successURL string) (ProviderPayment, error) {
-	if p.price.Total.IsZero() {
-		price, err := charge.PriceOf(charge.PriceSpec{
-			Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Terms: p.terms, FeeRate: p.facts.FeeRate,
-		})
-		if err != nil {
-			return ProviderPayment{}, err
-		}
-		p.price = price
+// minted is a provider payment made for an attempt, ready to record: its
+// refs, and a Pix's code.
+type minted struct {
+	created        ProviderPayment
+	refs           charge.ProviderRefs
+	payload, image string
+}
+
+// mintFunc makes the provider payment of a priced attempt.
+type mintFunc func(ctx context.Context, p *prepared) (minted, error)
+
+// mintPix makes a Pix payment and reads its code; a code that can't be
+// read cancels the payment.
+func (s *Service) mintPix(ctx context.Context, p *prepared) (minted, error) {
+	created, err := s.createAtProvider(ctx, p, p.payer, "")
+	if err != nil {
+		return minted{}, err
 	}
+	code, err := s.d.Provider.PixCode(ctx, p.secret, created.ID)
+	if err != nil {
+		s.cancelQuietly(ctx, p.secret, charge.ProviderRefs{Payment: created.ID})
+		return minted{}, s.storeProviderError(ctx, p, "read the Pix code", err)
+	}
+	refs := charge.ProviderRefs{Payment: created.ID, PixExpiry: code.ExpiresAt}
+	return minted{created: created, refs: refs, payload: code.Payload, image: code.ImagePNGBase64}, nil
+}
+
+// mintCard makes a card payment on Asaas's page, which returns the client
+// to site once paid.
+func (s *Service) mintCard(site string) mintFunc {
+	return func(ctx context.Context, p *prepared) (minted, error) {
+		created, err := s.createAtProvider(ctx, p, p.payer, site)
+		if err != nil {
+			return minted{}, err
+		}
+		refs := charge.ProviderRefs{Payment: created.ID, Installment: created.InstallmentID, InvoiceURL: created.InvoiceURL}
+		return minted{created: created, refs: refs}, nil
+	}
+}
+
+// payAtProvider prices the attempt at the store's fee rate, makes its provider
+// payment with mint and records it. A payment that can't be recorded is
+// cancelled at Asaas, so no code is left that nobody can match.
+//
+// The race of ADR 0049 section 7: a plan change between pricing and
+// recording changes tenants.fee_basis_points, and store_add_charge_attempt
+// then refuses the attempt, whose Asaas payment already carries the old
+// split. When the store's rate did change, the attempt is priced once more
+// at the new rate, under a new id (the external reference of the new
+// payment), and made again; a second refusal is final.
+func (s *Service) payAtProvider(ctx context.Context, p *prepared, mint mintFunc) (minted, error) {
+	for retried := false; ; retried = true {
+		if err := s.price(p); err != nil {
+			return minted{}, err
+		}
+		m, err := mint(ctx, p)
+		if err != nil {
+			return minted{}, err
+		}
+		ok, err := s.addAttempt(ctx, p, m)
+		if err == nil && ok {
+			return m, nil
+		}
+		s.cancelQuietly(ctx, p.secret, m.refs)
+		if err != nil {
+			return minted{}, messageFor(MsgPaymentUnavailable, fmt.Errorf("record the attempt: %w", err))
+		}
+		if retried || !s.rateMoved(ctx, p) {
+			return minted{}, s.whyRefused(ctx, p)
+		}
+		p.attempt = shared.ChargeAttemptID(s.d.IDs.NewID())
+	}
+}
+
+// price prices the attempt at p.facts.FeeRate, with the card terms for a
+// card (a Pix ignores them).
+func (s *Service) price(p *prepared) error {
+	price, err := charge.PriceOf(charge.PriceSpec{
+		Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Terms: p.terms, FeeRate: p.facts.FeeRate,
+	})
+	if err != nil {
+		return err
+	}
+	p.price = price
+	return nil
+}
+
+// rateMoved reads the store's facts again and reports whether its fee rate
+// is no longer the one the attempt was priced at, keeping the new facts in
+// p when it moved. A read that fails reports no move: the refusal then
+// stands as it was.
+func (s *Service) rateMoved(ctx context.Context, p *prepared) bool {
+	var facts StoreFacts
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		facts, err = s.d.Store.Facts(ctx)
+		return err
+	})
+	if err != nil || facts.FeeRate == p.price.FeeRate {
+		return false
+	}
+	p.facts = facts
+	return true
+}
+
+// createAtProvider creates the Asaas customer and payment of an attempt
+// priced by price, in no transaction. The attempt's id is the payment's
+// external reference.
+func (s *Service) createAtProvider(ctx context.Context, p *prepared, payer Payer, successURL string) (ProviderPayment, error) {
 	customer, err := s.d.Provider.CreateCustomer(ctx, p.secret, CustomerInput{
 		Name: strings.TrimSpace(payer.Name), CPFCNPJ: NewSecret(payerChars(payer.CPFCNPJ.Reveal())), Email: strings.TrimSpace(payer.Email),
 	})
@@ -607,27 +683,19 @@ func (s *Service) storeProviderError(ctx context.Context, p *prepared, doing str
 	return messageFor(MsgPaymentUnavailable, fmt.Errorf("%s: %w", doing, err))
 }
 
-// addAttempt records the attempt in its own transaction. If it can't be
-// recorded the Asaas payment is cancelled, so no code is left that nobody
-// can match.
-func (s *Service) addAttempt(ctx context.Context, p *prepared, refs charge.ProviderRefs, payload, image string) error {
+// addAttempt records the attempt in its own transaction. It answers false
+// when the store function refuses it.
+func (s *Service) addAttempt(ctx context.Context, p *prepared, m minted) (bool, error) {
 	var ok bool
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		var err error
 		ok, err = s.d.StoreCharges.AddAttempt(ctx, p.token, NewAttempt{
-			ID: p.attempt, Charge: p.charge.ID, Method: p.method, Installments: p.installs, Price: p.price, Refs: refs,
-			PixPayload: payload, PixImage: image,
+			ID: p.attempt, Charge: p.charge.ID, Method: p.method, Installments: p.installs, Price: p.price, Refs: m.refs,
+			PixPayload: m.payload, PixImage: m.image,
 		})
 		return err
 	})
-	if err == nil && ok {
-		return nil
-	}
-	s.cancelQuietly(ctx, p.secret, refs)
-	if err != nil {
-		return messageFor(MsgPaymentUnavailable, fmt.Errorf("record the attempt: %w", err))
-	}
-	return s.whyRefused(ctx, p)
+	return ok, err
 }
 
 // whyRefused tells apart why the store function refused an attempt it was

@@ -33,7 +33,7 @@ import { useLeadStore } from '../leadStore'
 const store = useLeadStore()
 const { lead, loading, loadError, notFound, notice, actionError, conflict, busy, offerTalking, moves, editError, editFieldErrors, noteError, noteFieldErrors } = storeToRefs(store)
 const features = useStoreFeaturesStore()
-const { timeZone, campaignsEnabled } = storeToRefs(features)
+const { timeZone, campaignsOn } = storeToRefs(features)
 const canWrite = usePermission('order:write')
 const canManage = usePermission('order:manage')
 const route = useRoute()
@@ -41,7 +41,7 @@ const router = useRouter()
 
 const eraseMessage = computed(
   () =>
-    `O nome, o WhatsApp, o e-mail, as respostas e as observações são apagados para sempre. Os pedidos e os clientes não mudam.${campaignsEnabled.value ? ' Se recebia novidades pelo WhatsApp, deixa de receber.' : ''}`,
+    `O nome, o WhatsApp, o e-mail, as respostas e as observações são apagados para sempre. Os pedidos e os clientes não mudam.${campaignsOn.value ? ' Se recebia novidades pelo WhatsApp, deixa de receber.' : ''}`,
 )
 const asking = ref<'edit' | 'note' | 'erase' | 'converted' | null>(null)
 const leadId = computed(() => String(route.params.leadId))
@@ -275,7 +275,7 @@ async function reload(): Promise<void> {
           </div>
 
           <div
-            v-if="!lead.anonymized && campaignsEnabled"
+            v-if="!lead.anonymized && campaignsOn"
             class="sheet"
           >
             <NewsConsentSection

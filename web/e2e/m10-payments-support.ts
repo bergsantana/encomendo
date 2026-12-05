@@ -139,7 +139,7 @@ export function paymentBlock(page: Page, heading: string | RegExp): Locator {
 /** accountInput is the "Dados da conta" form of a person, as the API takes it. */
 export function accountInput(email: string): Record<string, unknown> {
   return {
-    terms: 1,
+    terms: 2,
     name: 'Elisa Prado',
     email,
     cpfCnpj: testCpf,

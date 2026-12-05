@@ -33,7 +33,12 @@ type ChangePreview struct {
 	// due today or overdue): no proration, and the worker issues the
 	// period's invoice again at the new price, with the same due date and
 	// grace (ADR 0049 section 3).
-	Reissues        bool
+	Reissues bool
+	// DaysLeft and Until are the days an upgrade's proration prices, from
+	// today to the current period's end ("pelos {n} dias que faltam até
+	// {data}"); unset for every other change.
+	DaysLeft        int
+	Until           shared.CivilDate
 	RemovesFeatures []Feature
 }
 
@@ -127,8 +132,9 @@ func (s *Subscription) previewUpgrade(cat *Catalogue, out ChangePreview, l ledge
 	if err != nil {
 		return ChangePreview{}, err
 	}
+	out.DaysLeft, out.Until = today.DaysUntil(s.periodEnd), s.periodEnd
 	p, err := Prorate(ProrationInput{
-		From: from.Price, To: out.To.Price, DaysLeft: today.DaysUntil(s.periodEnd),
+		From: from.Price, To: out.To.Price, DaysLeft: out.DaysLeft,
 		DaysInPeriod: s.periodStart.DaysUntil(s.periodEnd), NextPeriodPaid: s.nextPaid(l),
 	})
 	if err != nil {

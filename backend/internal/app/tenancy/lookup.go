@@ -42,10 +42,15 @@ type TenantSummary struct {
 	Slug string
 	// Suspended is set when the platform suspended the store (ADR 0022).
 	Suspended bool
+	// Unpaid is set when the store is suspended for not paying Encomendo
+	// (ADR 0049 C4): it stays selectable, marked "Pagamento pendente".
+	Unpaid bool
 }
 
 func summary(t *tenancy.Tenant) TenantSummary {
-	return TenantSummary{ID: t.ID(), Name: t.Name().String(), Slug: t.Slug().String(), Suspended: t.Suspended()}
+	return TenantSummary{
+		ID: t.ID(), Name: t.Name().String(), Slug: t.Slug().String(), Suspended: t.Suspended(), Unpaid: t.Unpaid(),
+	}
 }
 
 // StoreRole is one store a user belongs to, with their role.

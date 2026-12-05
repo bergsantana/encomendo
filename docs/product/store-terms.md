@@ -1,8 +1,8 @@
 # Termos de uso do Encomendo para lojas
 
-Rascunho, 2026-12-04 — escrito pelo Claude para revisão do advogado; não é aconselhamento jurídico; não aparece no app até ser aprovado.
+Rascunho, 2026-12-04, revisto em 2026-12-05 com os planos (ADR 0049) — escrito pelo Claude para revisão do advogado; não é aconselhamento jurídico; não aparece no app até ser aprovado.
 
-Versão: {data}
+Versão: 2 ({data})
 
 Estes termos regem o uso do Encomendo pela loja. De um lado, **{razão social do Encomendo}**, CNPJ {CNPJ}, com sede em {endereço} ("Encomendo"). Do outro, a pessoa física ou jurídica que cria uma loja no Encomendo ("Loja"). Quem aceita estes termos ao criar a loja declara ter poderes para representá-la.
 
@@ -88,11 +88,51 @@ A Loja se obriga a:
 
 5.4. O software, a marca e os modelos do Encomendo são do Encomendo. Estes termos não transferem nenhum direito sobre eles além do uso do serviço.
 
-## 6. Preço e Taxa do Encomendo
+## 6. Planos, preço e Taxa do Encomendo
 
-6.1. **Mensalidade.** O uso do Encomendo segue o plano {plano e preço}. Uma mudança de preço é avisada com pelo menos 30 dias de antecedência e vale a partir do período seguinte.
+### 6.1. Planos
 
-6.2. **Taxa do Encomendo.** Quando a Loja usa o pagamento online pelo Asaas, **1% (um por cento) de cada valor pago pelo Cliente** é repassado automaticamente ao Encomendo no momento do pagamento (split). O valor inclui o frete e o acréscimo do cartão, quando houver, e é arredondado ao centavo.
+6.1.1. O uso do Encomendo é pago por assinatura, num destes planos:
+
+| Plano | Mensal | Anual | Inclui |
+| --- | --- | --- | --- |
+| Básico | R$ 50,00 por mês | R$ 500,00 por ano | Pedidos, compras, estoque, produção, página da loja, pagamento online e envio |
+| Profissional | R$ 110,00 por mês | R$ 800,00 por ano | Tudo do Básico, mais Anúncios na Meta (Instagram, Facebook e WhatsApp), Interessados e Campanhas de WhatsApp |
+| Avançado | R$ 220,00 por mês | R$ 1.800,00 por ano | Tudo do Profissional, com a menor Taxa do Encomendo |
+
+A Loja escolhe o plano e o ciclo (mensal ou anual) em Configurações › Plano. Só o Dono escolhe, muda ou cancela o plano.
+
+6.1.2. **Teste grátis.** Toda loja começa com **14 dias de teste grátis do plano Profissional**, sem cobrança. As lojas que já existiam quando os planos começaram ganham o seu teste no mesmo dia. Há **um teste por loja**.
+
+6.1.3. **Fim do teste.** No fim do teste, a loja passa ao plano escolhido. **Se nenhum plano foi escolhido, a loja passa ao Básico mensal** (R$ 50,00 por mês), e Anúncios, Interessados e Campanhas de WhatsApp são desligados: os anúncios no ar são pausados e as campanhas agendadas são canceladas. Nada é apagado.
+
+6.1.4. **Faturas.** As faturas são cobradas pelo Asaas, em nome do Encomendo, e pagas por Pix, boleto ou cartão de crédito, na página do Asaas. A primeira fatura vence no dia em que o teste termina; as seguintes, no fim de cada período, e ficam disponíveis 7 dias antes. A fatura de um plano anual pode ser paga no cartão em até 12 vezes, com o **"Acréscimo do cartão"**, o custo do parcelamento, **pago pela Loja** e mostrado antes do pagamento. Pix, boleto e cartão à vista não têm acréscimo.
+
+6.1.5. **Atraso e suspensão.** Uma fatura não paga no vencimento deixa a assinatura em atraso. A Loja tem **7 dias de tolerância** depois do vencimento; passado esse prazo, a loja é suspensa (10.2) até o pagamento.
+
+6.1.6. **Mudança de plano.**
+
+- A passagem a um plano maior vale **na hora**. A Loja paga a diferença proporcional aos dias que faltam no período, numa fatura que vence no mesmo dia; uma diferença menor que R$ 5,00 não é cobrada.
+- A passagem a um plano menor, ou a troca entre mensal e anual, vale **no fim do período já pago**. Até lá, nada muda.
+- **O período já pago não é devolvido** numa mudança de plano ou num cancelamento, salvo cobrança indevida.
+
+6.1.7. **Cancelamento.** A Loja cancela a assinatura em Configurações › Plano, conforme a cláusula 11.1.
+
+6.1.8. **Mudança de preço.** Uma mudança no preço de um plano é avisada com pelo menos 30 dias de antecedência e vale a partir do período seguinte ao aviso.
+
+### 6.2. Taxa do Encomendo
+
+6.2.1. Quando a Loja usa o pagamento online pelo Asaas, **a taxa do plano da Loja, aplicada a cada valor pago pelo Cliente**, é repassada automaticamente ao Encomendo no momento do pagamento (split). O valor inclui o frete e o acréscimo do cartão, quando houver, e é arredondado ao centavo. A taxa de cada plano é:
+
+| Plano | Mensal | Anual |
+| --- | --- | --- |
+| Básico | 1% | 0,85% |
+| Profissional | 0,7% | 0,6% |
+| Avançado | 0,25% | 0,21% |
+
+6.2.2. Durante o teste grátis, vale a taxa do Profissional mensal (0,7%). Numa mudança de plano, a taxa muda quando o plano muda (6.1.6), e cada pagamento fica com a taxa em vigor quando foi criado. A taxa em vigor aparece em Configurações › Pagamento.
+
+6.2.3. Além disso:
 
 - Pagamentos que a Loja recebe por fora e registra à mão (chave PIX, dinheiro, maquininha) não pagam a Taxa do Encomendo.
 - Numa devolução, a Taxa correspondente volta na mesma proporção.
@@ -138,7 +178,9 @@ A Loja se obriga a:
 
 - os dados de cadastro e acesso das pessoas da Equipe;
 - a conta de Cliente usada em Minhas encomendas (e-mail ou login com Google), que serve a várias lojas;
-- os dados de cobrança da Taxa do Encomendo e da mensalidade.
+- os dados de cobrança da Taxa do Encomendo e da assinatura.
+
+Os **dados de cobrança da assinatura** ("Dados de cobrança": nome ou razão social, CPF ou CNPJ e e-mail para as faturas), informados pelo Dono em Configurações › Plano, são enviados ao Asaas, que emite e cobra as faturas do Encomendo. O Encomendo guarda o CPF ou CNPJ apenas mascarado; o número completo fica com o Asaas.
 
 Esses dados são descritos na política de privacidade do Encomendo, em {link da política de privacidade do Encomendo}.
 
@@ -240,19 +282,27 @@ O Encomendo fornece à Loja, a pedido e em prazo razoável, as informações nec
 - suspeita fundada de fraude ou uso ilícito;
 - risco à segurança do sistema ou de outras lojas;
 - ordem de autoridade;
-- {falta de pagamento da mensalidade, quando houver plano pago}.
+- falta de pagamento da assinatura: uma fatura vencida há mais de 7 dias (6.1.5), ou o fim de uma assinatura cancelada (11.1).
 
 10.2. Enquanto a Loja estiver suspensa:
 
 - a Equipe não acessa a área de gestão;
-- a página da loja sai do ar;
-- **os Clientes continuam acompanhando os pedidos já feitos**, pelo link do pedido e em Minhas encomendas.
+- a página da loja continua no ar, mas **não recebe pedidos nem pagamentos online**;
+- **os Clientes continuam acompanhando os pedidos já feitos**, pelo link do pedido e em Minhas encomendas;
+- os dados da Loja ficam guardados (8.8).
+
+Na suspensão por falta de pagamento, além disso:
+
+- **o Dono continua acessando Configurações › Plano**, para pagar a fatura ou escolher um plano;
+- os anúncios no ar são pausados e as campanhas agendadas são canceladas;
+- os Clientes não são informados do motivo;
+- **o pagamento confirmado reativa a loja na hora**.
 
 10.3. A suspensão termina quando a causa for resolvida.
 
 ## 11. Encerramento
 
-11.1. A Loja pode encerrar o uso a qualquer momento, pedindo ao suporte. Não há multa. Valores já pagos não são devolvidos, salvo cobrança indevida.
+11.1. A Loja pode cancelar a assinatura a qualquer momento, em Configurações › Plano (só o Dono). O cancelamento vale no fim do período já pago; até lá, tudo continua funcionando. Durante o teste grátis, vale no fim do teste, sem nenhuma cobrança. Com uma fatura vencida, vale na hora. Não há multa, e o período já pago não é devolvido, salvo cobrança indevida. Depois do cancelamento, a loja fica suspensa (10.2), com os dados guardados (8.8), e a Loja pode reativá-la escolhendo um plano e pagando a fatura. Para encerrar de vez e pedir a devolução ou a eliminação dos dados, a Loja fala com o suporte.
 
 11.2. O Encomendo pode encerrar o contrato:
 
@@ -279,7 +329,7 @@ O Encomendo fornece à Loja, a pedido e em prazo razoável, as informações nec
 - atos de terceiros, incluindo Asaas, Melhor Envio e Meta;
 - danos causados por acesso indevido com as credenciais da Equipe.
 
-12.4. A responsabilidade total do Encomendo, por qualquer causa ligada a estes termos, fica limitada ao total que a Loja pagou ao Encomendo (mensalidade e Taxa do Encomendo) nos **12 meses** anteriores ao fato. A limitação não se aplica a dolo ou a casos em que a lei não a permita.
+12.4. A responsabilidade total do Encomendo, por qualquer causa ligada a estes termos, fica limitada ao total que a Loja pagou ao Encomendo (assinatura e Taxa do Encomendo) nos **12 meses** anteriores ao fato. A limitação não se aplica a dolo ou a casos em que a lei não a permita.
 
 ## 13. Mudanças nestes termos
 
@@ -307,10 +357,12 @@ The **facts** come from the built product and its records:
 
 - roles and who sees what: ADR 0017, ADR 0042, ADR 0039 section 10, ADR 0038, ADR 0043;
 - the Dono can't be removed and there is no ownership transfer: ADR 0011;
-- the 1% Taxa, its base, its refund and its monthly NFS-e: ADR 0039, `docs/legal/termos-pagamento-asaas.md`;
+- the Taxa, its base, its refund and its monthly NFS-e: ADR 0039, `docs/legal/termos-pagamento-asaas.md`;
+- the plans, their prices and rates, the 14-day trial (one per store), the fall to Básico mensal, invoices through Asaas (Pix, boleto, card; a yearly invoice in up to 12x with the Dono paying the "Acréscimo do cartão"), the 7 days of grace, suspension, proration of an upgrade at once (none under R$ 5,00), a downgrade or cycle change at the period's end, no refund of a paid period, the cancel in Configurações › Plano, and an unpaid store's page staying up without orders: ADR 0049 (the user's answers of 2026-12-05 and section 14);
+- the Dono's Dados de cobrança sent to Asaas, the document kept masked only: ADR 0049 C15;
 - labels from the store's Melhor Envio balance and no Encomendo fee: ADR 0038, ADR 0040;
 - Meta billing the store directly, with no Encomendo fee: ADR 0043, answer 9;
-- what a suspension does: ADR 0022 and ADR 0033;
+- what a suspension does: ADR 0022 and ADR 0033; for non-payment, ADR 0049 C4 and C5. 10.2 used to say the store page "sai do ar"; it never did (ADR 0022 keeps the page and the order links of a suspended store, ADR 0048 and ADR 0049 C5 keep it up without orders), so the text now says what the product does;
 - the security measures:
   - three-layer tenant isolation: architecture section 2;
   - CPF/CNPJ sealed with AES-GCM: ADR 0042;
@@ -342,7 +394,13 @@ Everything below is **Claude's choice**. The lawyer should treat each one as a p
 
 ### Open decisions for the user
 
-- **Plan prices** (`{plano e preço}`, 6.1, 10.1). "Plans and billing" is still open (architecture section 12) and there is no billing milestone. Until there is one, the clause could say there is no monthly fee.
+- **Plans** (6.1, 6.2, 10, 11.1) are now written from ADR 0049. For the lawyer (ADR 0049 section 14):
+  - the right of withdrawal (CDC art. 49) when the Dono is a person (CPF) and pays online;
+  - the fall to a paid Básico after a free trial nobody acted on (6.1.3);
+  - the NFS-e for the plan's price, besides the one of the Taxa (6.2.3);
+  - 6.1.6 and 11.1 keep a paid period with no refund; the lawyer should confirm this against the CDC for a Dono with a CPF.
+- **Billing while it is off.** Until the operator turns `BILLING_ENABLED` on, no store has a plan and the Taxa stays the per-store value of ADR 0048 (1% by default). This text describes billing on; it should not be shown before then.
+- **Where the admin shows it.** The text above the notes is bundled in the admin (`web/apps/admin/src/features/settings/plan/storeTerms.ts`, kept equal to this file by `storeTerms.test.ts`) and opens, to read only, from the box of the Dados de cobrança in Configurações › Plano. That screen exists only with `BILLING_ENABLED` on, so the draft, placeholders included, is seen only once billing is turned on: the lawyer's review and the placeholders must be done before then.
 - **SLA** (`{nível de serviço, se houver}`, 9.1). The draft promises reasonable effort only.
 - **Data return period** (`{prazo de devolução dos dados}`). Claude suggests 30 days.
 - **Placeholders to fill:**

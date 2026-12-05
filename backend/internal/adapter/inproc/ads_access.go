@@ -9,7 +9,7 @@ import (
 
 // AdsAccess implements appads.StaffAccess for the Meta login's callback,
 // which has no session (ADR 0043). It reads the same standing as
-// ShippingAccess: the store is not suspended, the user exists, and the user
+// ShippingAccess: the store is active, the user exists, and the user
 // is a member with a role. The caller then asks Access.Allows for
 // ads:connect.
 type AdsAccess struct{ standings standingReader }

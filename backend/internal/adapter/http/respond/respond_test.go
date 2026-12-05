@@ -113,11 +113,14 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"invalid credentials", identity.ErrInvalidCredentials, 401, CodeInvalidCredentials},
 		{"tenant required", authz.ErrTenantRequired, 403, CodeTenantRequired},
 		{"tenant suspended", fmt.Errorf("switch: %w", tenancy.ErrTenantSuspended), 403, CodeTenantSuspended},
+		{"tenant unpaid", fmt.Errorf("switch: %w", tenancy.ErrTenantUnpaid), 403, CodeTenantUnpaid},
+		{"the owner of an unpaid store", fmt.Errorf("check: %w", tenancy.ErrUnpaidOwner), 403, CodeTenantUnpaid},
 		{"scope mismatch", authz.ErrScopeMismatch, 403, CodeForbidden},
 		{"owner fixed", tenancy.ErrOwnerFixed, 403, CodeForbidden},
 		{"version conflict", fmt.Errorf("save settings: %w", shared.ErrVersionConflict), 409, CodeVersionConflict},
 		{"email taken", identity.ErrEmailTaken, 409, CodeEmailTaken},
 		{"slug taken", tenancy.ErrSlugTaken, 409, CodeSlugTaken},
+		{"owns an unpaid store", fmt.Errorf("create: %w", tenancy.ErrOwnsUnpaidStore), 409, CodeOwnsUnpaidStore},
 		{"already member", tenancy.ErrAlreadyMember, 409, CodeAlreadyMember},
 		{"invalid code", identity.ErrInvalidCode, 400, CodeInvalidCode},
 		{"invitation not pending", tenancy.ErrInvitationNotPending, 404, CodeNotFound},
@@ -463,7 +466,7 @@ func TestCodes_AreInTheContract(t *testing.T) {
 	codes := []string{
 		CodeInvalid, CodeNotFound, CodeConflict, CodeForbidden, CodeInternal, CodeNotReady, CodeMethodNotAllowed,
 		CodeUnauthenticated, CodeInvalidCredentials, CodeTenantRequired, CodeVersionConflict, CodeRateLimited,
-		CodeEmailTaken, CodeSlugTaken, CodeAlreadyMember, CodeInvalidCode, CodeEmailUnavailable, CodeTenantSuspended,
+		CodeEmailTaken, CodeSlugTaken, CodeAlreadyMember, CodeInvalidCode, CodeEmailUnavailable, CodeTenantSuspended, CodeTenantUnpaid,
 		CodeNameTaken, CodeCategoryInUse, CodeItemInKit, CodeItemArchived, CodePhotoLimit, CodePhotoInvalid, CodePhotoNotUploaded,
 		CodeInvalidTransition, CodeGuardFailed, CodeOrderNotEditable, CodeOrderClosed, CodeApprovalRequired, CodePaymentExceedsDue,
 		CodeInvalidItemMove, CodeNoBackupSupplier, CodeItemUnavailable, CodePhoneTaken, CodeWorkflowNotFound,
@@ -473,6 +476,8 @@ func TestCodes_AreInTheContract(t *testing.T) {
 		CodeStoreNotPublished, CodeTrackingNotFound, CodeNotOnStore, CodeStoreQuoteChanged, CodeClaimedByOther, CodeNotLinked, CodeNothingPublished,
 		CodeShippingNotConnected, CodeShippingReconnect, CodeShippingNoOrigin, CodeShippingBalance, CodeShippingOptionGone,
 		CodeShippingQuoteChanged, CodeLabelState, CodeShipmentState,
+		CodeBillingDetailsRequired, CodeBillingInvoiceOpen, CodeBillingCancelPending, CodeBillingNotCancellable,
+		CodePlanUnchanged, CodePlanUpgradedToday, CodeInvoiceNotOpen,
 	}
 	for _, code := range codes {
 		if !listed[code] {

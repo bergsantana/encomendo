@@ -12,6 +12,7 @@ type Record struct {
 	Status        Status
 	Reason        string
 	Issue         Issue
+	PausedFor     PauseCause
 	Progress      Progress
 	Submitting    time.Time
 	EndedAt       time.Time
@@ -30,7 +31,7 @@ func (a *Ad) Record() Record {
 			TenantID: a.tenantID, ID: a.id, Kind: a.kind, Name: a.name, Text: a.text, Target: a.target, Photo: a.photo,
 			Creative: a.Creative(), Budget: a.budget, Area: a.area, Schedule: a.schedule, CreatedBy: a.createdBy,
 		},
-		Status: a.status, Reason: a.reason, Issue: a.issue, Progress: a.progress, Submitting: a.submitting,
+		Status: a.status, Reason: a.reason, Issue: a.issue, PausedFor: a.pausedFor, Progress: a.progress, Submitting: a.submitting,
 		EndedAt: a.endedAt, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt, Version: a.version,
 		Totals: a.totals, FetchedAt: a.fetchedAt, BudgetChanges: a.BudgetChanges(),
 	}
@@ -53,12 +54,17 @@ func Restore(r Record) (*Ad, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidAd, err)
 	}
-	a.status, a.reason, a.issue, a.progress = r.Status, r.Reason, r.Issue, r.Progress
+	a.status, a.reason, a.issue, a.progress, a.pausedFor = r.Status, r.Reason, r.Issue, r.Progress, r.PausedFor
 	a.submitting, a.endedAt, a.updatedAt, a.version = r.Submitting, r.EndedAt, r.UpdatedAt, r.Version
 	a.totals, a.fetchedAt = totals, r.FetchedAt
 	a.budgetChanges = append([]time.Time(nil), r.BudgetChanges...)
 	return a, nil
 }
+
+// pausable are the statuses an ad the system paused may be in: paused, in
+// review until Meta approves it, and active for the moment between Meta's
+// approval and the poll reading its PAUSED campaign.
+var pausable = map[Status]bool{StatusInReview: true, StatusActive: true, StatusPaused: true}
 
 func (r Record) check() error {
 	known := map[Status]bool{
@@ -77,6 +83,8 @@ func (r Record) check() error {
 		return fmt.Errorf("%w: a %s ad being sent", ErrInvalidAd, r.Status)
 	case !r.Issue.Valid():
 		return fmt.Errorf("%w: issue %q", ErrInvalidAd, r.Issue)
+	case !r.PausedFor.Valid() || (r.PausedFor != PauseNone && !pausable[r.Status]):
+		return fmt.Errorf("%w: paused for %q on a %s ad", ErrInvalidAd, r.PausedFor, r.Status)
 	case r.Version < 1:
 		return fmt.Errorf("%w: version %d", ErrInvalidAd, r.Version)
 	}

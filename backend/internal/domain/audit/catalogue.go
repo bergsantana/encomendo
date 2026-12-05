@@ -115,6 +115,11 @@ func adTable() Table {
 			{Column: "issue", Label: "Aviso da Meta", Kind: KindText, Values: map[string]string{
 				"billing": "Forma de pagamento", "account_disabled": "Conta de anúncios desativada",
 			}, Null: "Nenhum"},
+			// The system's pause (ADR 0049 section 9, 0047): an ad in review
+			// changes only here, so the entry says why.
+			{Column: "paused_for", Label: "Pausado pelo sistema", Kind: KindText, Values: map[string]string{
+				"plan": "O plano não inclui anúncios", "store_suspended": "Loja suspensa",
+			}, Null: "Não"},
 		}}
 }
 
@@ -206,6 +211,7 @@ func campaignTables() []Table {
 				{Column: "cancel_reason", Label: "Motivo do cancelamento", Kind: KindText, Values: map[string]string{
 					"staff": "Pela equipe", "whatsapp_disconnected": "WhatsApp desconectado",
 					"template_disabled": "Modelo desativado pela Meta", "stalled": "Parada há mais de 30 dias",
+					"plan": "O plano não inclui campanhas", "store_suspended": "Loja suspensa",
 				}},
 			}},
 	}

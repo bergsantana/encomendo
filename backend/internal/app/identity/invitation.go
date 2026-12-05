@@ -47,6 +47,11 @@ func (s *Service) readInvitation(ctx context.Context, tok tenancy.InvitationToke
 		// Joining writes into the store, so a suspended one refuses it.
 		return PendingInvitation{}, nil, fmt.Errorf("read invitation: %w", tenancy.ErrTenantSuspended)
 	}
+	if inv.Tenant.Unpaid {
+		// Nobody but the Dono works in an unpaid store, so nobody joins it
+		// (ADR 0049 section 8).
+		return PendingInvitation{}, nil, fmt.Errorf("read invitation: %w", tenancy.ErrTenantUnpaid)
+	}
 	u, err := s.users.UserByEmail(ctx, inv.Email)
 	if errors.Is(err, shared.ErrNotFound) {
 		return inv, nil, nil

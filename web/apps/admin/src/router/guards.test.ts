@@ -8,7 +8,7 @@ import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type RouteRecordRaw } from 'vue-router'
 
 import { altaRpm, authSession, problem } from '../testing/fixtures'
-import { createAuthGuard } from './guards'
+import { createAuthGuard, unpaidDestination } from './guards'
 
 const page = (title: string) => defineComponent({ render: () => h('h1', title) })
 
@@ -231,5 +231,39 @@ describe('a screen that any of several permissions opens', () => {
 
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query.redirect).toBe('/config')
+  })
+})
+
+describe('where a member of an unpaid store goes (ADR 0049)', () => {
+  const routes = { home: 'hoje', plan: 'plan', blocked: 'unpaid' }
+  const record = (meta: Record<string, unknown>) => ({ meta }) as never
+  const inStore = { name: 'orders', matched: [record({ requiresStore: true }), record({ permission: 'order:read' })] }
+  const plan = { name: 'plan', matched: [record({ requiresStore: true }), record({ allowWhenUnpaid: true, permission: 'billing:manage' })] }
+  const blocking = { name: 'unpaid', matched: [record({ requiresAuth: true })] }
+  const picker = { name: 'stores', matched: [record({ requiresAuth: true })] }
+
+  it('sends the Dono to Plano from every screen of the store but the ones that stay open', () => {
+    expect(unpaidDestination(inStore, true, true, routes)).toBe('plan')
+    expect(unpaidDestination(plan, true, true, routes)).toBeNull()
+  })
+
+  it('sends everyone else to the blocking screen, whatever they asked for', () => {
+    expect(unpaidDestination(inStore, true, false, routes)).toBe('unpaid')
+    expect(unpaidDestination(plan, true, false, routes)).toBe('unpaid')
+    expect(unpaidDestination(blocking, true, false, routes)).toBeNull()
+  })
+
+  it('leaves the picker and the Dono\'s way out of the blocking screen alone', () => {
+    expect(unpaidDestination(picker, true, false, routes)).toBeNull()
+    expect(unpaidDestination(blocking, true, true, routes)).toBe('plan')
+  })
+
+  it('lets a paid store through, and sends a visitor of the blocking screen home', () => {
+    expect(unpaidDestination(inStore, false, false, routes)).toBeNull()
+    expect(unpaidDestination(blocking, false, false, routes)).toBe('hoje')
+  })
+
+  it('does nothing in an app that has no billing screens', () => {
+    expect(unpaidDestination(inStore, true, true, { home: 'hoje' })).toBeNull()
   })
 })

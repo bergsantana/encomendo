@@ -18,7 +18,7 @@ const minSearchDigits = 4
 // data were erased are never listed. It returns a ValidationError on
 // "status" for an unknown status.
 func (s *Service) List(ctx context.Context, q ListQuery, page shared.PageRequest) (shared.Page[Summary], error) {
-	if _, err := authz.Require(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.require(ctx, identity.PermOrderRead); err != nil {
 		return shared.Page[Summary]{}, err
 	}
 	f, err := filterOf(q)
@@ -70,7 +70,7 @@ func filterOf(q ListQuery) (ListFilter, error) {
 // WhatsApp (order:read). An erased lead answers without the person's data.
 // It returns ErrLeadNotFound.
 func (s *Service) Get(ctx context.Context, id shared.ID) (View, error) {
-	if _, err := authz.Require(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.require(ctx, identity.PermOrderRead); err != nil {
 		return View{}, err
 	}
 	var out View
@@ -109,14 +109,20 @@ func (s *Service) viewOf(ctx context.Context, l *leads.Lead) (View, error) {
 }
 
 // Today counts the leads in "Novo" for Hoje (order:write, like the other
-// Hoje entries a Visualizador cannot act on).
+// Hoje entries a Visualizador cannot act on). A plan without Interessados
+// answers no entry, as with META_ENABLED off, so Hoje can always ask (ADR
+// 0049 section 9).
 func (s *Service) Today(ctx context.Context) (TodayView, error) {
-	if _, err := authz.Require(ctx, identity.PermOrderWrite); err != nil {
+	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	if err != nil {
 		return TodayView{}, err
 	}
 	var n int
-	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		var err error
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		in, err := s.inPlan(ctx, by.TenantID())
+		if err != nil || !in {
+			return err
+		}
 		n, err = s.d.Leads.CountNew(ctx)
 		return err
 	})

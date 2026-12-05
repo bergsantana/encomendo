@@ -7,6 +7,15 @@
 // image. Contract tests run adapter/asaas against it, so a fake that
 // contradicts docs/plans/m10-asaas-api-notes.md is a bug here.
 //
+// Encomendo's own (parent) account is served too: its key, Options.
+// ParentKey, reaches the customers, payments, installments and fees APIs
+// like a subaccount's, plus /subscriptions and /webhooks (ADR 0049 section
+// 10). A subscription generates a payment only when asked (GenerateNext, the
+// dev action "Gerar próxima fatura"), a payment of billingType UNDEFINED is
+// chosen on its invoice page (Pix, boleto or card), and the parent's
+// webhooks are delivered with their authToken. Where Asaas's behaviour is
+// unverified the fake follows adapter/asaas/billing_assumptions.go.
+//
 // Besides the API it serves dev pages, labelled "FAKE ASAAS", to approve an
 // account, pay, refund and charge back a payment, and an invoice page where
 // a card payment is paid and the client returns to callback.successUrl. They

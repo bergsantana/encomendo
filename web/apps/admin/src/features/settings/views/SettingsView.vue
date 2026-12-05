@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * SettingsView is Configurações, the owner's screen (`settings:write`): the
- * status list the store uses for new orders, the store defaults and, while
+ * plan (while billing is on, ADR 0049), the status list the store uses for new orders, the store defaults and, while
  * the server offers online payment, "Pagamento", "Envio" and "Anúncios". The
  * Admin (`shipping:fee` alone) gets only "Remuneração por postagem" under
  * "Envio" (ADR 0040), and nothing here reads what the Admin may not. Every
@@ -16,6 +16,7 @@ import { computed, onMounted } from 'vue'
 import AdsSection from '../ads/AdsSection.vue'
 import DefaultsForm from '../components/DefaultsForm.vue'
 import PaymentSection from '../payment/PaymentSection.vue'
+import PlanSection from '../plan/PlanSection.vue'
 import PostingFeeSection from '../shipping/PostingFeeSection.vue'
 import ShippingSection from '../shipping/ShippingSection.vue'
 import WorkflowChoice from '../components/WorkflowChoice.vue'
@@ -83,6 +84,7 @@ onMounted(() => {
       </p>
 
       <template v-if="settings !== null">
+        <PlanSection />
         <WorkflowChoice
           :workflows="workflows"
           :current-id="settings.statusWorkflow.id"

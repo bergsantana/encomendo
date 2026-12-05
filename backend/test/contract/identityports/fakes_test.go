@@ -128,6 +128,13 @@ func fakeTenancy(*testing.T) TenancyHarness {
 			members.Suspend(store)
 			invites.Suspend(store)
 		},
+		MarkUnpaid: func(_ *testing.T, store shared.TenantID) {
+			s := stores[store]
+			s.Unpaid = true
+			stores[store] = s
+			members.MarkUnpaid(store)
+			invites.MarkUnpaid(store)
+		},
 		Invite: func(t *testing.T, store shared.TenantID, email string, role shared.Role, expires time.Time) shared.SecretHash {
 			addr, err := identity.ParseEmail(email)
 			if err != nil {

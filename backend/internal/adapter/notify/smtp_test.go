@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	appbilling "github.com/bergsantana/encomendo/backend/internal/app/billing"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -518,6 +519,33 @@ func TestSendLeadNotice_SendsWhatItIsGivenAndHidesTheAddress(t *testing.T) {
 		t.Errorf("subject %q (%v), body %q", subject, err, body)
 	}
 	err = newMailer(t, "127.0.0.1:1", slog.New(slog.DiscardHandler)).SendLeadNotice(t.Context(), n)
+	if !errors.Is(err, ErrDelivery) || strings.Contains(err.Error(), "dona@") {
+		t.Errorf("err = %v; want an ErrDelivery without the address", err)
+	}
+}
+
+func TestSendBillingNotice_SendsWhatItIsGivenAndHidesTheAddress(t *testing.T) {
+	t.Parallel()
+	srv := startServer(t, nil)
+	m := newMailer(t, srv.addr, slog.New(slog.DiscardHandler))
+	to, err := identity.ParseEmail("dona@loja.com.br")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := appbilling.Notice{To: to, Subject: "Sua fatura do Encomendo está disponível", Body: "A Alta RPM tem uma fatura do Encomendo em aberto.\n"}
+	if err := m.SendBillingNotice(t.Context(), n); err != nil {
+		t.Fatalf("SendBillingNotice: %v", err)
+	}
+	got := srv.received()
+	if len(got) != 1 || got[0].to != "dona@loja.com.br" {
+		t.Fatalf("received %+v; want one mail to the Dono", got)
+	}
+	h, body := parse(t, got[0].data)
+	subject, err := new(mime.WordDecoder).DecodeHeader(h.Get("Subject"))
+	if err != nil || subject != n.Subject || !strings.Contains(body, "fatura do Encomendo em aberto") {
+		t.Errorf("subject %q (%v), body %q", subject, err, body)
+	}
+	err = newMailer(t, "127.0.0.1:1", slog.New(slog.DiscardHandler)).SendBillingNotice(t.Context(), n)
 	if !errors.Is(err, ErrDelivery) || strings.Contains(err.Error(), "dona@") {
 		t.Errorf("err = %v; want an ErrDelivery without the address", err)
 	}

@@ -26,6 +26,10 @@ import { vi } from 'vitest'
  * reading the WhatsApp account; the default is a server without them, 404, so
  * a screen has no campaigns tab, no "WhatsApp para campanhas" and no aceite lines
  * until a test turns them on.
+ *
+ * The store's plan (ADR 0049) is read once per store too, for every role; the
+ * default is a server with billing off, 404, which means every feature is
+ * included, so no screen is gated unless a test turns billing on.
  */
 vi.mock('msw/node', async (importOriginal) => {
   const original = await importOriginal<typeof MswNode>()
@@ -39,5 +43,6 @@ vi.mock('msw/node', async (importOriginal) => {
   // Hoje reads the count of new Interessados (ADR 0043); a server with Meta off answers 0, and that is the default here.
   const leadsToday = http.get('*/api/v1/admin/leads/today', () => HttpResponse.json({ newCount: 0 }))
   const campaignsOff = http.get('*/api/v1/admin/campaigns/whatsapp/account', off)
-  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, leadsToday, campaignsOff, ...handlers) }
+  const billingOff = http.get('*/api/v1/admin/plan', off)
+  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, leadsToday, campaignsOff, billingOff, ...handlers) }
 })

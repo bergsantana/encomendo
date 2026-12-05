@@ -64,8 +64,9 @@ func NewService(d Deps) *Service {
 // settings and the default status workflow (ADR 0006). It works with or
 // without a store selected, and leaves the session as it is: the app
 // switches to the new store next (ADR 0010). It returns a ValidationError
-// for the name or slug and tenancy.ErrSlugTaken when another store has the
-// slug.
+// for the name or slug, tenancy.ErrSlugTaken when another store has the
+// slug, and tenancy.ErrOwnsUnpaidStore while the caller is the Dono of a
+// store suspended for not paying Encomendo (ADR 0049 C28).
 func (s *Service) CreateTenant(ctx context.Context, in CreateTenantInput) (TenantView, error) {
 	by, err := authz.RequireUser(ctx)
 	if err != nil {
@@ -74,6 +75,9 @@ func (s *Service) CreateTenant(ctx context.Context, in CreateTenantInput) (Tenan
 	name, nameErr := tenancy.ParseStoreName(in.Name)
 	slug, slugErr := s.slugs.Parse(in.Slug)
 	if err := shared.MergeValidation(nameErr, slugErr); err != nil {
+		return TenantView{}, err
+	}
+	if err := s.refuseUnpaidOwner(ctx, by.UserID()); err != nil {
 		return TenantView{}, err
 	}
 	t, err := tenancy.NewTenant(shared.TenantID(s.ids.NewID()), name, slug, s.clock.Now())
@@ -87,6 +91,28 @@ func (s *Service) CreateTenant(ctx context.Context, in CreateTenantInput) (Tenan
 		return TenantView{}, err
 	}
 	return tenantView(t), nil
+}
+
+// refuseUnpaidOwner returns tenancy.ErrOwnsUnpaidStore when user is the
+// Dono of an unpaid store. Each store gets one free trial (ADR 0049 Q4), so
+// a Dono who stopped paying could otherwise open a new store and trial
+// instead of paying (C28). Only the Dono is refused: a member of an unpaid
+// store who owns nothing there is not the one who pays. It reads in a scope
+// of the user alone, which alone shows every store of theirs (ADR 0010).
+func (s *Service) refuseUnpaidOwner(ctx context.Context, user shared.UserID) error {
+	ctx = appshared.WithScope(ctx, appshared.Scope{UserID: user})
+	return s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		stores, err := s.members.MembershipsOfUser(ctx, user)
+		if err != nil {
+			return fmt.Errorf("read the caller's stores: %w", err)
+		}
+		for _, sm := range stores {
+			if sm.Membership.Role() == shared.RoleOwner && sm.Tenant.Unpaid() {
+				return tenancy.ErrOwnsUnpaidStore
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Service) createTenant(ctx context.Context, t *tenancy.Tenant, owner shared.UserID) error {
@@ -128,14 +154,19 @@ func mustExist(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// CheckStore returns tenancy.ErrTenantSuspended when the caller's selected
-// store is suspended, and nil when it is active or none is selected. The
-// router calls it before every tenant-scoped admin route (ADR 0022); it is
-// not on UseCases, which the handlers call. It reads the status uncached,
-// under the caller's own scope, because only SQL suspends a store and no
-// event could clear a cache. A failed read is
-// an ErrUnavailable, a 503 the client retries, so the request fails closed
-// as it does when the denylist cannot be read (ADR 0013).
+// CheckStore says whether the caller may work in their selected store now
+// (Tenant.Admit): nil when it is active or none is selected;
+// tenancy.ErrTenantSuspended when the platform suspended it (ADR 0022); and
+// when it is unpaid (ADR 0049 section 8), tenancy.ErrUnpaidOwner for its
+// Dono, which the router lets through only on the routes that work while
+// unpaid, and tenancy.ErrTenantUnpaid for every other role. The router
+// calls it before every tenant-scoped admin route; it is not on UseCases,
+// which the handlers call. It reads the status uncached, under the caller's
+// own scope, because only SQL suspends a store or marks it unpaid and no
+// event could clear a cache. The role is the token's, as every use case's
+// authorization reads it. A failed read is an ErrUnavailable, a 503 the
+// client retries, so the request fails closed as it does when the denylist
+// cannot be read (ADR 0013).
 func (s *Service) CheckStore(ctx context.Context) error {
 	by, err := authz.RequireUser(ctx)
 	if err != nil {
@@ -152,9 +183,6 @@ func (s *Service) CheckStore(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("read store status: %w: %w", shared.ErrUnavailable, err)
 		}
-		if t.Suspended() {
-			return tenancy.ErrTenantSuspended
-		}
-		return nil
+		return t.Admit(by.Role())
 	})
 }

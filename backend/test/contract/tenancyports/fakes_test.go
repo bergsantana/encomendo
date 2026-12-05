@@ -30,9 +30,10 @@ func TestFakeRepository_Contract(t *testing.T) {
 			OtherWorkflow: tenancy.WorkflowRef{
 				ID: shared.WorkflowID(ids.NewID()), Version: 2, Name: "Orçamento primeiro",
 			},
-			Now:     start,
-			Suspend: func(_ *testing.T, id shared.TenantID) { store.Suspend(id) },
-			Niche:   func(_ *testing.T, id shared.TenantID) string { return store.Niche(id) },
+			Now:        start,
+			Suspend:    func(_ *testing.T, id shared.TenantID) { store.Suspend(id) },
+			MarkUnpaid: func(_ *testing.T, id shared.TenantID) { store.MarkUnpaid(id) },
+			Niche:      func(_ *testing.T, id shared.TenantID) string { return store.Niche(id) },
 		}
 	})
 }

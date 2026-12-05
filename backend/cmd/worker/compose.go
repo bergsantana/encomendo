@@ -12,6 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/redis"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
+	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appinventory "github.com/bergsantana/encomendo/backend/internal/app/inventory"
@@ -34,6 +35,16 @@ type workerPorts struct {
 	defaults *apptenancy.Defaults
 	// docs opens the orders' CPFs and CNPJs (PERSONAL_DATA_KEYS, ADR 0042).
 	docs postgres.DocumentBox
+	// plan is what the contexts billing gates ask of a store's plan (ADR
+	// 0049 section 9): the campaign sends and the conversions check it.
+	plan storePlan
+}
+
+// storePlan is the plan ports of app/ads, app/leads and app/campaigns, all
+// the same shape: Includes for the system, StoreIncludes for the store page.
+type storePlan interface {
+	appads.PlanFeatures
+	appads.StorePlan
 }
 
 func newWorkerPorts(db *postgres.DB, cache *redis.Client, docs postgres.DocumentBox, log *slog.Logger) workerPorts {
@@ -41,6 +52,9 @@ func newWorkerPorts(db *postgres.DB, cache *redis.Client, docs postgres.Document
 	return workerPorts{
 		tx: tx, clock: system.NewClock(), ids: system.NewIDs(), cache: redis.NewCache(cache, log),
 		defaults: apptenancy.NewDefaults(postgres.NewTenants(), tx), docs: docs,
+		// Every feature until buildWorker wires billing (buildBilling), as ADR
+		// 0049 C16 says of BILLING_ENABLED off.
+		plan: inproc.BillingOff{},
 	}
 }
 

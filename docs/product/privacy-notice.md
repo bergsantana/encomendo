@@ -107,6 +107,20 @@ Como recusar ou mudar de ideia:
 - A qualquer momento, em **"Preferências de privacidade"**, no fim da página da loja.
 - A mudança vale para os próximos pedidos. Para que a loja pare de enviar dados de um pedido já feito, fale com a loja pelos contatos em "Seus direitos". O que já foi enviado fica com a Meta.
 
+
+---
+
+## Dados do Dono para a cobrança do Encomendo (ADR 0049; rascunho, pendente de revisão do advogado)
+
+Escrito pelo Claude em 2026-12-05 para os planos (ADR 0049, seção 14). **Não faz parte do aviso da loja acima**, nem é mostrado em `/privacidade`: aquele aviso fala aos clientes e interessados da loja, e aqui o titular é o Dono, e o controlador é o Encomendo (`docs/product/store-terms.md`, 8.1.2). Este texto vai para a política de privacidade do próprio Encomendo, que ainda não existe; até lá, os Termos de uso (8.1.2) e a nota de "Dados de cobrança" em Configurações › Plano o dizem.
+
+### Dados de cobrança da assinatura
+
+- Para cobrar a assinatura do Encomendo, o Dono informa em Configurações › Plano o nome ou a razão social, o CPF ou o CNPJ e um e-mail para as faturas.
+- O Encomendo envia esses dados ao **Asaas** (Asaas Gestão Financeira Instituição de Pagamento S.A.), que emite e cobra as faturas do Encomendo por Pix, boleto ou cartão. O cartão é digitado na página do Asaas e não passa pelo Encomendo.
+- O Encomendo **guarda o CPF ou o CNPJ apenas mascarado** (por exemplo, "\*\*\*.456.789-\*\*"); o número completo fica com o Asaas. Para mudá-lo, o Dono digita de novo.
+- Usamos esses dados só para emitir, cobrar e registrar as faturas da assinatura, e para os avisos de cobrança por e-mail ao Dono. Base legal: a execução do contrato com a Loja (LGPD, art. 7º, V) e o cumprimento de obrigação legal, como a nota fiscal (art. 7º, II).
+- Guardamos os registros das faturas pelo prazo que a lei exige, mesmo depois do cancelamento.
 ---
 
 ## Notes for the build (phase 3, English)

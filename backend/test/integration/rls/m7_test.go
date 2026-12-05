@@ -370,7 +370,7 @@ func TestStoreFnRole(t *testing.T) {
 		"store_customer true", "store_customer_document true", "store_first_deposit_status true", "store_measures_ads true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_checkout_check true", "store_order_claimed_now true", "store_order_deposit_check true", "store_order_document true",
 		"store_order_is_new true", "store_order_payable false", "store_payment_key true", "store_payment_settings true",
-		"store_privacy true", "store_shipping_choice_ok true", "store_shipping_source true",
+		"store_plan true", "store_privacy true", "store_shipping_choice_ok true", "store_shipping_source true",
 		"store_started_units true", "store_stock_available true", "store_tenant true",
 	}
 	if !slices.Equal(owned, want) {
@@ -431,6 +431,7 @@ func TestSplitPolicies(t *testing.T) {
 		"order_lines.system_upsert INSERT public",
 		"order_lines.tenant_insert INSERT public",
 		"order_lines.tenant_read SELECT public",
+		"orders.online_fn_read SELECT encomendo_online_fn", // store_takes_online's bound in a client scope (0046, ADR 0049 C29)
 		"orders.platform_list SELECT encomendo_platform",
 		"orders.staff_delete DELETE public", "orders.staff_update UPDATE public",
 		"orders.store_fn_link UPDATE encomendo_store_fn", "orders.store_fn_read SELECT encomendo_store_fn",
@@ -450,6 +451,7 @@ func TestSplitPolicies(t *testing.T) {
 		"stock_reservations.store_fn_read SELECT encomendo_store_fn",
 		"storefronts.staff_insert INSERT public", "storefronts.staff_update UPDATE public",
 		"storefronts.store_fn_read SELECT encomendo_store_fn", "storefronts.tenant_read SELECT public",
+		"subscriptions.store_fn_read SELECT encomendo_store_fn",
 		"tenant_settings.store_fn_client_read SELECT encomendo_store_fn",
 		"tenant_settings.store_fn_read SELECT encomendo_store_fn", "tenants.store_fn_read SELECT encomendo_store_fn",
 		"whatsapp_accounts.store_fn_read SELECT encomendo_store_fn",

@@ -41,6 +41,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
   },
   {
+    // Every role but the Dono lands here while the store is suspended or cancelled for not paying Encomendo (ADR 0049).
+    path: '/loja-suspensa',
+    name: 'unpaid',
+    component: () => import('../features/settings/plan/UnpaidView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/',
     component: DashboardLayout,
     meta: { requiresAuth: true, requiresStore: true },
@@ -208,6 +215,15 @@ export const routes: RouteRecordRaw[] = [
         path: 'minha-conta',
         name: 'account',
         component: () => import('../features/conta/views/ContaView.vue'),
+        // The Dono reaches it while the store is unpaid (ADR 0049).
+        meta: { allowWhenUnpaid: true },
+      },
+      {
+        // The Dono's own bill (ADR 0049): the one screen of an unpaid store.
+        path: 'configuracoes/plano',
+        name: 'plan',
+        component: () => import('../features/settings/plan/PlanView.vue'),
+        meta: { permission: 'billing:manage', allowWhenUnpaid: true },
       },
       {
         path: 'configuracoes',
@@ -224,6 +240,6 @@ export const routes: RouteRecordRaw[] = [
 /** createAppRouter builds the admin router with the auth guard. Tests pass a memory history. */
 export function createAppRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({ history, routes })
-  router.beforeEach(createAuthGuard({ login: 'login', home: 'hoje', storePicker: 'stores' }))
+  router.beforeEach(createAuthGuard({ login: 'login', home: 'hoje', storePicker: 'stores', plan: 'plan', blocked: 'unpaid' }))
   return router
 }
