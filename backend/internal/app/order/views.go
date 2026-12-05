@@ -141,6 +141,10 @@ type View struct {
 
 	// Origin is where the order was made: "Da loja" for a store page order.
 	Origin order.Origin
+	// OnlineOnly says the order is paid only through Asaas: a store page
+	// order, old ones included, takes no payment by hand (order.OnlineOnly,
+	// ADR 0048). The screen hides "Registrar pagamento" with it.
+	OnlineOnly bool
 	// Contact is what the client typed on the store page; nil for an order
 	// made by the team.
 	Contact *ContactView
@@ -248,7 +252,7 @@ func toView(o *order.Order, p viewParts, r readCtx) View {
 		DepositDue: o.DepositDue(), DepositOwed: o.DepositOwed(), Paid: o.Paid(), BalanceDue: o.BalanceDue(), RefundDue: o.RefundDue(),
 		DepositPaid: o.DepositPaid(), DeliveryDate: o.Promise(), DateByHand: o.PromiseChangedByHand(),
 		ArrivalLimit: o.ArrivalLimit(), Editable: o.Editable(), CreatedAt: o.CreatedAt(), Version: o.Version(),
-		Origin: o.Origin(), Contact: contactView(o, c), ClientLinked: !o.ClientAccount().IsZero(),
+		Origin: o.Origin(), OnlineOnly: o.OnlineOnly(), Contact: contactView(o, c), ClientLinked: !o.ClientAccount().IsZero(),
 		SourcingPending: o.HasPendingSourcing(),
 		Document:        o.Document(), DocumentWhole: identity.SeesDocument(by.Role()),
 	}

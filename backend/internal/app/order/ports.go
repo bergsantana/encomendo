@@ -343,16 +343,12 @@ type StoreFacts struct {
 	ProductionEnabled bool
 	// WeeklyCapacity is "Capacidade por semana", in units; 0 for no limit.
 	WeeklyCapacity int
-	// PaysAtCheckout is "Pagar ao fazer o pedido" as the store chose it
-	// (ADR 0046): nil when it never chose. A store page order takes it only
-	// while the store's account is approved too (OnlineAccount).
-	PaysAtCheckout *bool
 }
 
 // OnlineAccount answers whether the store of the scope takes online
 // payments now: its Asaas account is approved (adapter/postgres over
 // store_takes_online). The Service's port is nil while ASAAS_ENABLED is
-// off, when "Pagar ao fazer o pedido" is paused (ADR 0046 section 1).
+// off, when no store page takes orders (ADR 0048 choice I).
 type OnlineAccount interface {
 	TakesOnline(ctx context.Context) (bool, error)
 }

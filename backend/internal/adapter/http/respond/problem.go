@@ -133,6 +133,14 @@ const (
 	// at checkout; only cancelling, "Liberar sem o pagamento" and a new
 	// link are accepted (ADR 0046 choice J).
 	CodeAwaitingCheckoutPayment = "awaiting_checkout_payment"
+
+	// CodeOnlinePaymentOnly: a payment by hand on a store page order, which
+	// is paid only through Asaas (ADR 0048 choice C).
+	CodeOnlinePaymentOnly = "online_payment_only"
+	// CodeStoreNotTakingOrders: the store page can't take an order now,
+	// online payments are off or the store's account is not approved (ADR
+	// 0048 answer 4).
+	CodeStoreNotTakingOrders = "store_not_taking_orders"
 )
 
 // StatusClientClosedRequest is the status logged for a request whose client
@@ -539,6 +547,12 @@ func conflictFor(err error) Problem {
 		p.References = referencesOf(err)
 	case errors.Is(err, order.ErrInvalidTransition):
 		p.Code, p.Title = CodeInvalidTransition, "Este pedido não pode ir para este status."
+	case errors.Is(err, order.ErrOnlineOnly):
+		// The wording of the design document, "Asaas como única forma de
+		// pagamento" (ADR 0048).
+		p.Code, p.Title = CodeOnlinePaymentOnly, "Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."
+	case errors.Is(err, apporder.ErrStoreNotTakingOrders):
+		p.Code, p.Title = CodeStoreNotTakingOrders, "Esta loja ainda não recebe pedidos pelo site."
 	case errors.Is(err, apppurchasing.ErrItemNotToBuy):
 		p.Code, p.Title = CodeItemNotToBuy, "Algum item não está mais em A comprar para este fornecedor. Recarregue a lista."
 	case errors.Is(err, purchasing.ErrSupplierOrderReceived):

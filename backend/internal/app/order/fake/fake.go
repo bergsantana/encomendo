@@ -289,6 +289,17 @@ func (r *Orders) DropDocument(tenant shared.TenantID, id shared.OrderID) {
 	r.rows[k] = rec
 }
 
+// DropCheckout removes a store page order's checkout term, so a test holds
+// an order placed before ADR 0048, which keeps none (choice B).
+func (r *Orders) DropCheckout(tenant shared.TenantID, id shared.OrderID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := orderKey{tenant, id}
+	rec := r.rows[k]
+	rec.Checkout = nil
+	r.rows[k] = rec
+}
+
 // Written returns the history written for an order, oldest first, for
 // assertions; History is the repository query.
 func (r *Orders) Written(tenant shared.TenantID, id shared.OrderID) []order.HistoryEntry {

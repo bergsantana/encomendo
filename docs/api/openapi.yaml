@@ -2891,6 +2891,14 @@ paths:
         `400 payment_exceeds_due`. The payment that makes the deposit paid
         sets the release date to today, and the dates count from it.
 
+        Only on an order made by the team (`origin: admin`). A store page
+        order (`Order.onlineOnly`), placed before ADR 0048 or after, is paid
+        only through Asaas: `409 online_payment_only` ("Pedidos da página
+        da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."), and
+        nothing is saved; the database refuses the row too. One awaiting
+        its checkout payment answers `409 awaiting_checkout_payment` first.
+        Voiding an older payment by hand (`voidPayment`) stays allowed.
+
         A retry with the same key and body answers `201` with the order as
         it is now; the same key with another body is
         `422 idempotency_key_reused`.
@@ -4761,18 +4769,24 @@ paths:
       summary: '"Fazer pedido": place an order on the store page, no account needed.'
       description: |
         Public. The order starts at the first "awaiting the sinal" status of
-        the store's list and waits for staff to record the sinal, whatever
-        "Liberar compras antes do sinal" says (ADR 0033).
+        the store's list, whatever "Liberar compras antes do sinal" says
+        (ADR 0033), and waits for its payment at checkout (below).
+
+        **Taking orders** (ADR 0048). A store takes store page orders only
+        while online payments are on (`ASAAS_ENABLED`) and its Asaas
+        account is approved, as `StorePage.takesOrders` says. Otherwise the
+        answer is `409 store_not_taking_orders` ("Esta loja ainda não
+        recebe pedidos pelo site."), whatever the page showed, and nothing
+        is saved; the database refuses such an order at commit too.
 
         **Pedido mínimo** (ADR 0046). The items, the frete left out, must
         add up to at least `StoreQuote.minimum` (R$ 5,00) on every store
         page order; below it nothing is saved and the answer is `400
         below_minimum` ("O pedido mínimo é R$ 5,00.") with the `quote`.
 
-        **"Pagar ao fazer o pedido"** (ADR 0046). While the store's option
-        is on and its Asaas account approved, the order is placed waiting
-        for that payment: the answer
-        carries `checkout` and no `pix`, and the page goes straight to the
+        **Paid when it is made** (ADR 0046, ADR 0048). Every store page
+        order is placed waiting for that payment (`StoreQuote.checkout`):
+        the answer carries `checkout` and no `pix`, and the page goes straight to the
         payment block (`getStorePayment`). Until the system records the
         payment from Asaas, the order is "Aguardando pagamento": it is not
         released, even with no sinal due, nothing is bought, reserved or
@@ -10353,6 +10367,9 @@ components:
           pagamento" and a new tracking link are accepted ("Este pedido
           aguarda o pagamento do cliente. Libere sem o pagamento ou
           cancele.").
+        - `online_payment_only`: a payment by hand on a store page order,
+          which is paid only through Asaas (ADR 0048): "Pedidos da página
+          da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."
 
         The shipping codes (ADR 0038):
 
@@ -10469,8 +10486,11 @@ components:
         changed since the client saw them; `quote` has the new ones, and
         nothing was saved. `shipping_option_gone`: the chosen frete option is
         not offered any more ("Esta opção de frete não está mais disponível.
-        Escolha outra."). `conflict`: a retry while the first call is still
-        running.
+        Escolha outra."). `store_not_taking_orders`: the store can't take
+        orders through its page now, its Asaas account is not approved or
+        online payments are off ("Esta loja ainda não recebe pedidos pelo
+        site."; ADR 0048); nothing was saved. `conflict`: a retry while the
+        first call is still running.
       content:
         application/problem+json:
           schema:
@@ -10963,6 +10983,8 @@ components:
             - campaign_sending
             - audience_changed
             - awaiting_checkout_payment
+            - online_payment_only
+            - store_not_taking_orders
             - account_in_use
             - document_has_account
         detail:
@@ -13891,6 +13913,13 @@ components:
         origin:
           $ref: "#/components/schemas/OrderOrigin"
           description: "`admin` for an order made by the team."
+        onlineOnly:
+          type: boolean
+          description: |
+            Always sent. True for a store page order (`origin: store`), old
+            ones included: it is paid only through Asaas, so the screen has
+            no "Registrar pagamento" and `recordPayment` answers `409
+            online_payment_only` (ADR 0048).
         contact:
           $ref: "#/components/schemas/PlacedContact"
           description: A store page order's typed contact.
@@ -16037,6 +16066,16 @@ components:
             otherwise, so a store that cannot send campaigns never asks. It
             is the only thing of campaigns the store page ever receives
             (rule 7).
+        takesOrders:
+          type: boolean
+          description: |
+            Always sent. Finalizar's "Fazer pedido e pagar" is on: a
+            published page while online payments are on (`ASAAS_ENABLED`)
+            and the store's Asaas account is approved, read on every request
+            and never cached (ADR 0048). False otherwise, also when the read
+            fails: the page stays browsable and says "Esta loja ainda não
+            recebe pedidos pelo site."; `placeStoreOrder` answers `409
+            store_not_taking_orders`. Never more of the account.
     StoreChoice:
       type: object
       additionalProperties: false
@@ -16365,11 +16404,14 @@ components:
       additionalProperties: false
       required: [kind, amount]
       description: |
-        What a store page order placed under "Pagar ao fazer o pedido" asks
-        at once (ADR 0046): `deposit` and the sinal when one is due (the frete
-        outside it; a sinal under the online minimum is raised to it, never
-        above the total, and the rest stays as balance), else `balance` and
-        the whole order, frete included.
+        What a store page order asks at once (ADR 0046; every store page
+        order since ADR 0048): `deposit` and the sinal when one is due (the
+        frete outside it; a sinal under the online minimum is raised to it,
+        never above the total, and the rest stays as balance), else
+        `balance` and the whole order, frete included. With a sinal due,
+        the whole order too when what would be left is above zero and
+        below the online minimum (ADR 0048 choice D): `kind` stays
+        `deposit` and `wholeOrder` is true.
       properties:
         kind:
           $ref: "#/components/schemas/PaymentKind"
@@ -16377,7 +16419,10 @@ components:
           $ref: "#/components/schemas/Money"
         raised:
           type: boolean
-          description: 'The sinal was raised to the online minimum ("Sinal mínimo"). Absent when false.'
+          description: 'The sinal was raised to the online minimum ("Sinal mínimo") and is still less than the whole order. Absent when false; never with `wholeOrder`.'
+        wholeOrder:
+          type: boolean
+          description: 'The ask is the whole order, frete included ("Pedido todo, com o frete"; "pague o pedido"), whatever `kind` says. Absent when false.'
     StoreCheckout:
       type: object
       additionalProperties: false

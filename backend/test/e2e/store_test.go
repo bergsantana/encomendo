@@ -143,14 +143,17 @@ func tokenOfURL(t *testing.T, url string) string {
 
 // Milestone 7's flow against the real stack, from a store page that is not
 // open yet to a client account that owns its order (ADR 0033, code design
-// 5.6): publish, quote, order with no account, track, the team records the
-// sinal, a client claims the order by an emailed code, Minhas encomendas
-// lists it, a second account is refused, the team unlinks, and the second
-// account claims with the new link.
+// 5.6): publish, quote, order with no account, track, the client pays the
+// sinal through Asaas (ADR 0048: the team can't record it by hand), a
+// client claims the order by an emailed code, Minhas encomendas lists it, a
+// second account is refused, the team unlinks, and the second account
+// claims with the new link.
 func TestStore_FromPublishToClaim(t *testing.T) {
 	t.Parallel()
 
 	s := newStoreSeller(t)
+	skipWithoutPayments(t, s.owner)
+	approveAccount(t, s.owner, s.slug)
 
 	// Before it is published the page is "Loja em preparação": no catalog,
 	// no quote and no order, and its head is Encomendo's own.
@@ -168,7 +171,7 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	s.publish(t)
 
 	page = must(t, site(t, "GET", s.slug, "/api/v1/store/page", nil, ""), 200, "page")
-	if page.Body["published"] != true || page.str("name") != "Alta <RPM> & Filhos" {
+	if page.Body["published"] != true || page.str("name") != "Alta <RPM> & Filhos" || page.Body["takesOrders"] != true {
 		t.Errorf("page = %v", page.Body)
 	}
 	catalog := must(t, site(t, "GET", s.slug, "/api/v1/store/catalog", nil, ""), 200, "catalog")
@@ -193,8 +196,8 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	// Monte o seu: the live total, the sinal and the ready-by date.
 	quote := must(t, site(t, "POST", s.slug, "/api/v1/store/quote", map[string]any{"lines": cart, "handover": "pickup"}, ""), 200, "quote")
 	total := cents(quote.Body, "total")
-	if total != 210000 || cents(quote.Body, "deposit") <= 0 || quote.str("readyBy") == "" {
-		t.Errorf("quote = %v", quote.Body)
+	if total != 210000 || cents(quote.Body, "deposit") <= 0 || quote.str("readyBy") == "" || quote.Body["checkout"] == nil {
+		t.Errorf("quote = %v, want the sinal asked at checkout", quote.Body)
 	}
 
 	// An order with no account. A stale quote saves nothing.
@@ -229,20 +232,20 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	placed := must(t, place(placing(total), key), 201, "place the order")
 	number, trackingURL := placed.str("number"), placed.str("trackingUrl")
 	token := tokenOfURL(t, trackingURL)
-	if !strings.HasPrefix(number, "P-") || placed.Body["replayed"] != false || placed.Body["pix"] != nil && placed.Body["whatsappUrl"] == nil {
-		t.Errorf("placed = %v", placed.Body)
+	if !strings.HasPrefix(number, "P-") || placed.Body["replayed"] != false || placed.Body["checkout"] == nil {
+		t.Errorf("placed = %v, want the payment it waits for", placed.Body)
 	}
 	replay := must(t, place(placing(total), key), 201, "the same order again")
 	if replay.str("number") != number || replay.Body["replayed"] != true || replay.str("trackingUrl") != "" {
 		t.Errorf("a replay = %v", replay.Body)
 	}
 
-	// The tracking page: the order awaits its sinal, with no date, and
+	// The tracking page: the order awaits its payment, with no date, and
 	// holds nothing of the supplier or the cost.
 	track, raw := siteCall(t, "GET", s.slug, "/api/v1/store/track/"+token, nil, "", "", nil)
 	must(t, track, 200, "track")
 	order, _ := track.Body["order"].(map[string]any)
-	if order["awaitingDeposit"] != true || order["deliveryDate"] != nil || order["number"] != number {
+	if term, _ := order["checkout"].(map[string]any); term["state"] != "awaiting" || order["deliveryDate"] != nil || order["number"] != number {
 		t.Errorf("tracking = %v", track.Body)
 	}
 	for _, secret := range []string{sellerSupplier, "40000", "costCents", "expected", "Pode atrasar"} {
@@ -261,9 +264,9 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 		t.Errorf("another store's tracking = %d %v", a.Status, a.Body)
 	}
 
-	// The team sees a store order waiting for its sinal, with no supplier
-	// or cost yet; recording the sinal fixes both.
-	list := must(t, call(t, "GET", "/api/v1/admin/orders?origin=store", nil, s.owner.access), 200, "list store orders")
+	// The team sees a store order waiting for its payment, with no supplier
+	// or cost yet; the sinal, paid through Asaas, fixes both.
+	list := must(t, call(t, "GET", "/api/v1/admin/orders?origin=store&scope=all", nil, s.owner.access), 200, "list store orders")
 	var id string
 	for _, it := range list.Body["items"].([]any) {
 		if o := it.(map[string]any); o["number"] == number {
@@ -278,13 +281,26 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	}
 	staff := s.order(t, id)
 	contact, _ := staff["contact"].(map[string]any)
-	if staff["origin"] != "store" || staff["sourcingPending"] != true || staff["clientLinked"] != false || contact["name"] != "Maria Souza" || contact["email"] != email {
-		t.Errorf("staff view = origin %v pending %v linked %v contact %v", staff["origin"], staff["sourcingPending"], staff["clientLinked"], staff["contact"])
+	if staff["origin"] != "store" || staff["sourcingPending"] != true || staff["clientLinked"] != false || contact["name"] != "Maria Souza" || contact["email"] != email ||
+		staff["onlineOnly"] != true {
+		t.Errorf("staff view = origin %v pending %v linked %v contact %v onlineOnly %v", staff["origin"], staff["sourcingPending"], staff["clientLinked"], staff["contact"], staff["onlineOnly"])
 	}
-	must(t, callWith(t, "POST", "/api/v1/admin/orders/"+id+"/payments", map[string]any{
-		"kind": "deposit", "amountCents": cents(staff, "depositOwed"), "method": "pix", "version": version(staff),
-	}, s.owner.access, map[string]string{"Idempotency-Key": unique("sinal")}), 201, "record the sinal")
+	byHand := func(kind string, amount float64) answer {
+		return callWith(t, "POST", "/api/v1/admin/orders/"+id+"/payments", map[string]any{
+			"kind": kind, "amountCents": amount, "method": "pix", "version": version(s.order(t, id)),
+		}, s.owner.access, map[string]string{"Idempotency-Key": unique("a-mao")})
+	}
+	if a := byHand("deposit", cents(staff, "depositOwed")); a.Status != 409 || a.str("code") != "awaiting_checkout_payment" {
+		t.Errorf("the sinal by hand while the client pays = %d %v, want 409 awaiting_checkout_payment", a.Status, a.Body)
+	}
+	// The client pays the sinal by Pix; the worker records it from Asaas.
+	payByPix(t, s.slug, token)
+	eventually(t, "the sinal paid through Asaas", func() bool { return s.order(t, id)["depositPaid"] == true })
 	staff = s.order(t, id)
+	// The saldo too goes through Asaas only (ADR 0048 answer 2).
+	if a := byHand("balance", cents(staff, "balanceDue")); a.Status != 409 || a.str("code") != "online_payment_only" {
+		t.Errorf("the saldo by hand = %d %v, want 409 online_payment_only", a.Status, a.Body)
+	}
 	items, _ := staff["items"].([]any)
 	if staff["sourcingPending"] != false || len(items) == 0 || items[0].(map[string]any)["supplier"] == nil {
 		t.Errorf("after the sinal the sourcing is missing: pending %v, items %v", staff["sourcingPending"], staff["items"])
@@ -375,6 +391,35 @@ func TestStore_FromPublishToClaim(t *testing.T) {
 	mine, _ = clientCall(t, "GET", "/api/v1/me/orders", nil, second)
 	if listed, _ := mine.Body["items"].([]any); len(listed) != 1 {
 		t.Errorf("the second account's orders = %v", mine.Body)
+	}
+}
+
+// A store without an approved Asaas account keeps its page published and
+// browsable, but takes no order through it: the page says so, and Place
+// answers 409 store_not_taking_orders and saves nothing (ADR 0048 answer 4,
+// choice I). It holds with online payments on or off.
+func TestStore_WithoutAnApprovedAccountTakesNoOrders(t *testing.T) {
+	t.Parallel()
+
+	s := newStoreSeller(t)
+	s.publish(t)
+	page := must(t, site(t, "GET", s.slug, "/api/v1/store/page", nil, ""), 200, "page")
+	if page.Body["published"] != true || page.Body["takesOrders"] != false {
+		t.Errorf("page = %v, want published and taking no orders", page.Body)
+	}
+	cart := []any{map[string]any{"itemId": s.item, "quantity": 1}}
+	quote := must(t, site(t, "POST", s.slug, "/api/v1/store/quote", map[string]any{"lines": cart, "handover": "pickup"}, ""), 200, "the cart still quotes")
+	a, _ := siteCall(t, "POST", s.slug, "/api/v1/store/orders", map[string]any{
+		"lines": cart, "handover": "pickup",
+		"contact":  map[string]any{"name": "Maria Souza", "phone": "5592988887777", "document": e2eDocument},
+		"expected": map[string]any{"totalCents": cents(quote.Body, "total"), "readyBy": quote.str("readyBy")},
+	}, "", "", map[string]string{"Idempotency-Key": unique("sem-conta")})
+	if a.Status != 409 || a.str("code") != "store_not_taking_orders" || a.str("title") != "Esta loja ainda não recebe pedidos pelo site." {
+		t.Errorf("an order on a store without an approved account = %d %v, want 409 store_not_taking_orders", a.Status, a.Body)
+	}
+	list := must(t, call(t, "GET", "/api/v1/admin/orders?origin=store&scope=all", nil, s.owner.access), 200, "list store orders")
+	if items, _ := list.Body["items"].([]any); len(items) != 0 {
+		t.Errorf("store orders after the refusal = %v, want none", items)
 	}
 }
 

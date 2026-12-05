@@ -84,8 +84,9 @@ type StorePlacedView struct {
 	// ContactEmail is the email the client typed, for "Enviamos a
 	// confirmação para {email}"; empty on a replay.
 	ContactEmail string
-	// PaymentTerm is the payment the order waits for, under "Pagar ao fazer
-	// o pedido" (ADR 0046); nil for an order that waits for none.
+	// PaymentTerm is the payment the order waits for (ADR 0046); every new
+	// order has one (ADR 0048), a replay of one already paid or released
+	// has none.
 	PaymentTerm *StoreCheckoutView
 }
 
@@ -104,6 +105,9 @@ const (
 //     store's, the customer is found by phone only and keeps its name;
 //   - the order starts at the first awaiting_deposit status, whatever
 //     "Liberar compras antes do sinal" says, with no sourcing;
+//   - a store that does not take orders now (takesOrders) saves nothing and
+//     returns ErrStoreNotTakingOrders, checked before anything is built;
+//   - every order is placed under the checkout term (ADR 0048 section 2);
 //   - a total or ready-by date other than in.Expected saves nothing and
 //     returns a *QuoteChangedError with the new quote;
 //   - a logged-in client's account claims it in the same transaction.
@@ -150,7 +154,6 @@ type placing struct {
 	phone    string
 	document customer.Document
 	address  *order.DeliveryAddress
-	checkout bool // the store's "Pagar ao fazer o pedido" is active (ADR 0046)
 }
 
 // checkPlace checks what the client typed: every field error at once.
@@ -268,11 +271,13 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 // before the claim, as store_order_is_new needs (code design 2.2,
 // Amendments).
 func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w writeCtx) (StorePlacedView, error) {
-	active, err := s.checkoutActive(ctx, w.facts)
+	takes, err := s.takesOrders(ctx)
 	if err != nil {
 		return StorePlacedView{}, err
 	}
-	p.checkout = active
+	if !takes {
+		return StorePlacedView{}, ErrStoreNotTakingOrders
+	}
 	o, token, onShelf, err := s.buildStore(ctx, in, p, w)
 	if err != nil {
 		return StorePlacedView{}, err
@@ -368,7 +373,6 @@ func (s *Service) buildStore(ctx context.Context, in StorePlaceInput, p placing,
 	o, onShelf, err := s.newStoreOrder(ctx, storeDraft{
 		tenant: p.caller.Tenant, lines: lines, terms: terms, customer: cust,
 		number: number, tracking: token.Hash(), contact: &contact, document: p.document, differs: differs,
-		checkout: p.checkout,
 	}, w)
 	return o, token, onShelf, err
 }

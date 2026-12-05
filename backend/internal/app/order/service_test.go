@@ -41,6 +41,9 @@ type harness struct {
 	shipping  *fake.Shipping
 	// measures is the store's measuring (ADR 0043, phase 4).
 	measures *fake.Measurements
+	// approval is the store's Asaas approval; storeHarness approves it, so
+	// the store page takes orders (ADR 0048 choice I).
+	approval *fake.Online
 	// banco is a to_order item (R$ 1.000,00, 15 days, cost R$ 400,00) with a
 	// backup supplier; joao is a customer with an address.
 	banco  shared.ItemID

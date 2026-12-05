@@ -167,7 +167,9 @@ func TestSystem_RecordOnlinePayment_ReleasesAStorePageOrder(t *testing.T) {
 	if err != nil || !got.DepositConfirmed {
 		t.Fatalf("RecordOnlinePayment = %+v, %v; want the sinal confirmed", got, err)
 	}
-	want := []string{"order.payment_recorded", "order.deposit_confirmed", "order.advanced"}
+	// Every new store page order waits for its payment at checkout (ADR
+	// 0048), which the sinal settles.
+	want := []string{"order.payment_recorded", "order.deposit_confirmed", "order.checkout_paid", "order.advanced"}
 	if names := h.newEvents(before); !slices.Equal(names, want) {
 		t.Errorf("events = %v, want %v", names, want)
 	}
@@ -267,14 +269,15 @@ func TestSystem_RefundOnlinePayment(t *testing.T) {
 	}
 }
 
-// A store page order placed with no sinal due is released by the worker:
-// dated today, sourced, moved on, with the events of a release; a
-// redelivery and an order that asks for a sinal leave nothing to do.
+// A store page order placed with no sinal due before ADR 0048 is released
+// by the worker: dated today, sourced, moved on, with the events of a
+// release; a redelivery and an order that asks for a sinal leave nothing
+// to do.
 func TestSystem_ReleaseWithoutDeposit(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	h.catalog.SetAsksDeposit(h.banco, false)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	y, ctx := h.orderSystem(t), asSystem(t, h.store)
 	before := len(h.events.Names())
 	if err := y.ReleaseWithoutDeposit(ctx, h.store, id); err != nil {
@@ -296,7 +299,7 @@ func TestSystem_ReleaseWithoutDeposit(t *testing.T) {
 		t.Errorf("redelivery: %v, events %v; want nil and nothing new", err, h.newEvents(before))
 	}
 	h2 := storeHarness(t)
-	_, withSinal := h2.place(h2.page(), t, nil)
+	_, withSinal := h2.placeBeforeTheTerm(h2.page(), t, nil)
 	before = len(h2.events.Names())
 	if err := h2.orderSystem(t).ReleaseWithoutDeposit(asSystem(t, h2.store), h2.store, withSinal); err != nil || len(h2.newEvents(before)) != 0 {
 		t.Errorf("an order that asks for a sinal: %v, events %v; want nil and nothing", err, h2.newEvents(before))

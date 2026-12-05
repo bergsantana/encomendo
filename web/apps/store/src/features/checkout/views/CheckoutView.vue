@@ -314,7 +314,7 @@ async function send(): Promise<void> {
         v-if="checkoutDue"
         class="checkout__pay-now"
       >
-        Para confirmar, pague {{ checkoutThing(checkoutDue.kind) }} de {{ formatMoney(checkoutDue.amount) }} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado.
+        Para confirmar, pague {{ checkoutThing(checkoutDue.kind, checkoutDue.wholeOrder) }} de {{ formatMoney(checkoutDue.amount) }} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado.
       </p>
       <BaseButton
         type="submit"

@@ -99,9 +99,9 @@ type StoreQuoteView struct {
 	// FreightToAgree is "Frete a combinar com a loja", on a delivery with no
 	// option chosen.
 	FreightToAgree bool
-	// Checkout is "Pagar agora" (ADR 0046): this cart, placed now, is paid
-	// online at "Fazer pedido e pagar"; nil while the option is off or
-	// paused.
+	// PayNow is "Pagar agora" (ADR 0046): this cart, placed now, is paid
+	// online at "Fazer pedido e pagar". Every store page quote has it (ADR
+	// 0048 section 2), whether or not the store takes orders now.
 	//
 	// The field is not named Checkout: no client type's field may read
 	// "check", the staff word for an item's conference (rule 7's test).
@@ -201,20 +201,16 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 }
 
 // quoteOrder makes, in memory, the order a quote of lines on terms
-// stands for: a stand-in customer, contact and number, and the store's
-// "Pagar ao fazer o pedido" when it is active (ADR 0046).
+// stands for: a stand-in customer, contact and number, under the checkout
+// term every store page order is placed with (ADR 0048 section 2).
 func (s *Service) quoteOrder(ctx context.Context, tenant shared.TenantID, lines []order.LineSpec, terms order.Terms, w writeCtx) (*order.Order, map[shared.OrderItemID]bool, error) {
 	contact, err := quoteContact()
 	if err != nil {
 		return nil, nil, err
 	}
-	checkout, err := s.checkoutActive(ctx, w.facts)
-	if err != nil {
-		return nil, nil, err
-	}
 	return s.newStoreOrder(ctx, storeDraft{
 		tenant: tenant, lines: lines, terms: terms, customer: shared.CustomerID(s.d.IDs.NewID()),
-		number: 1, tracking: quoteTracking(), contact: contact, checkout: checkout,
+		number: 1, tracking: quoteTracking(), contact: contact,
 	}, w)
 }
 
@@ -322,8 +318,6 @@ type storeDraft struct {
 	// the customer keeps another one.
 	document customer.Document
 	differs  bool
-	// checkout places it under "Pagar ao fazer o pedido" (ADR 0046).
-	checkout bool
 }
 
 // newStoreOrder makes the store page order of d on the store's current
@@ -339,7 +333,8 @@ func (s *Service) newStoreOrder(ctx context.Context, d storeDraft, w writeCtx) (
 		Tenant: d.tenant, ID: shared.OrderID(s.d.IDs.NewID()), Number: d.number, Customer: d.customer,
 		Workflow: wf, Lines: d.lines, Terms: d.terms, Tracking: d.tracking, Now: w.now, Today: w.today,
 		Origin: order.OriginStore, Contact: d.contact, Document: d.document, DocumentDiffers: d.differs,
-		Checkout: d.checkout,
+		// Every store page order is paid when it is made (ADR 0048 section 2).
+		Checkout: true,
 	})
 	if err != nil {
 		return nil, nil, err

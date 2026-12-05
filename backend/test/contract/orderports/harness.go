@@ -52,11 +52,10 @@ type Harness struct {
 	// superuser, since the payment's attempt is a foreign key and its
 	// installments are read from it; the fake needs only the ids.
 	NewChargeAttempt func(t *testing.T, tenant shared.TenantID, order shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID)
-	// EnableCheckout turns the store's "Pagar ao fazer o pedido" on with an
-	// approved Asaas account, so a store page order may be placed under it
-	// (ADR 0046). Postgres writes the setting and the account as the
-	// superuser; the fake needs nothing.
-	EnableCheckout func(t *testing.T, tenant shared.TenantID)
+	// ApproveAccount gives the store an approved Asaas account, so its page
+	// takes orders, each under the checkout term (ADR 0048 choice I).
+	// Postgres writes the account as the superuser; the fake needs nothing.
+	ApproveAccount func(t *testing.T, tenant shared.TenantID)
 }
 
 // store is one store of the suite with the staff user that acts in it.
@@ -156,10 +155,12 @@ type build struct {
 	choice    *shipping.Choice  // the quoted frete option the order took (ADR 0038): a delivery
 	document  customer.Document // the order's own CPF or CNPJ (ADR 0042)
 	differs   bool              // a store page order's "not the customer's" mark
-	checkout  bool              // placed under "Pagar ao fazer o pedido" (ADR 0046)
+	checkout  bool              // keeps the checkout term it is placed under (ADR 0046)
 }
 
-// atCheckout places a store page order under "Pagar ao fazer o pedido".
+// atCheckout keeps a store page order's checkout term, as every new one is
+// placed (ADR 0048 section 2). Without it newOrder stores the order as one
+// placed before ADR 0048: no term, and no pending history.
 func atCheckout() buildOpt { return func(b *build) { b.checkout = true } }
 
 // buildOpt changes a build.
@@ -306,6 +307,16 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 	if err != nil {
 		t.Fatalf("build order: %v", err)
 	}
+	if !b.fromStore || b.checkout {
+		return o
+	}
+	// A store page order placed before ADR 0048, which keeps no term: only
+	// a restore makes one now. Its pending history goes with the restore.
+	r := o.Record()
+	r.Checkout = nil
+	if o, err = order.Restore(r, h.Workflow); err != nil {
+		t.Fatalf("restore the store page order without its term: %v", err)
+	}
 	return o
 }
 
@@ -326,7 +337,7 @@ func asStoreOrder(t *testing.T, spec *order.NewSpec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec.Origin, spec.Contact, spec.By = order.OriginStore, &contact, shared.Principal{}
+	spec.Origin, spec.Contact, spec.By, spec.Checkout = order.OriginStore, &contact, shared.Principal{}, true
 	spec.Terms.Freight, spec.Terms.Discount = brl(t, 0), brl(t, 0)
 	for i := range spec.Lines {
 		spec.Lines[i].Items = slices.Clone(spec.Lines[i].Items)

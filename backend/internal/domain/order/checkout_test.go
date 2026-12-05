@@ -289,9 +289,16 @@ func TestNoteLatePayment(t *testing.T) {
 
 func TestNew_CheckoutOnlyForStorePageOrders(t *testing.T) {
 	t.Parallel()
-	s := testkit.NewOrder().PaidAtCheckout().Spec(t)
+	s := testkit.NewOrder().Spec(t)
+	s.Checkout = true
 	if _, err := order.New(s); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("a staff order paid at checkout: %v, want ErrInvalid", err)
+	}
+	// ADR 0048 section 2: every new store page order is paid when it is made.
+	s = testkit.NewOrder().FromStore().Spec(t)
+	s.Checkout = false
+	if _, err := order.New(s); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("a store page order without the checkout term: %v, want ErrInvalid", err)
 	}
 	o := testkit.NewOrder().FromStore().PaidAtCheckout().Build(t)
 	created := o.PendingHistory()[0]

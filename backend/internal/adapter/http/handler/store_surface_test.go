@@ -71,10 +71,14 @@ func newSurface(t *testing.T) *surface {
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
 	stock, measures, tx, events := orderfake.NewStockReserver(), orderfake.NewMeasurements(), sharedfake.NewTxManager(), sharedfake.NewEvents()
+	// The store's Asaas account is approved, so its page takes orders (ADR
+	// 0048 choice I).
+	online := orderfake.NewOnline()
+	online.Set(s.tenant, true)
 	s.orders, err = apporder.NewService(apporder.Deps{
 		Stock: stock, Repo: repo, Measurements: measures, Catalog: items, Customers: customers, Workflows: workflows, Store: facts,
 		Tracking: orderfake.Tracking{}, WhatsApp: orderfake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(clock),
-		Secrets: sharedfake.NewSecrets(), Tx: tx, Events: events, Clock: clock, IDs: ids,
+		Secrets: sharedfake.NewSecrets(), Tx: tx, Events: events, Clock: clock, IDs: ids, Online: online,
 	})
 	if err != nil {
 		t.Fatal(err)

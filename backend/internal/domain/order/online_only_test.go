@@ -15,7 +15,7 @@ import (
 // team's first save.
 func oldStoreOrder(t *testing.T, preset string) *order.Order {
 	t.Helper()
-	o := testkit.NewOrder().WithPreset(preset).FromStore().WithItem(testkit.ItemOpts{Price: 2_000, LeadDays: 5}).Build(t)
+	o := testkit.NewOrder().WithPreset(preset).FromStore().PlacedBeforeTheTerm().WithItem(testkit.ItemOpts{Price: 2_000, LeadDays: 5}).Build(t)
 	fillAll(t, o)
 	return o
 }
@@ -29,7 +29,7 @@ func TestOnlineOnly_IsTheStorePageOrigin(t *testing.T) {
 	}{
 		"staff order": {build: func(t *testing.T) *order.Order { return testkit.NewOrder().Build(t) }},
 		"store page order without the checkout term": {
-			build: func(t *testing.T) *order.Order { return testkit.NewOrder().FromStore().Build(t) }, want: true,
+			build: func(t *testing.T) *order.Order { return testkit.NewOrder().FromStore().PlacedBeforeTheTerm().Build(t) }, want: true,
 		},
 		"store page order under the checkout term": {
 			build: func(t *testing.T) *order.Order { return testkit.NewOrder().FromStore().PaidAtCheckout().Build(t) }, want: true,

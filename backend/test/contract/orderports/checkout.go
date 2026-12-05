@@ -11,7 +11,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// "Pagar ao fazer o pedido" (ADR 0046): the order's checkout term, the
+// The checkout term (ADR 0046, every new store page order since ADR 0048): the
 // worker's list of unpaid orders past their deadline, and the list's
 // scopes.
 var checkoutCases = []contractCase{
@@ -21,11 +21,19 @@ var checkoutCases = []contractCase{
 	{"active leaves unpaid checkout orders out; awaiting_payment lists them", checkoutScopes},
 }
 
-// placeAtCheckout places a store page order of s under the option.
+// placeAtCheckout places a store page order of s, under its checkout term
+// as every new one is (ADR 0048).
 func (h Harness) placeAtCheckout(t *testing.T, s store) (*order.Order, shared.Secret) {
 	t.Helper()
-	h.EnableCheckout(t, s.id)
 	return h.place(t, s, atCheckout())
+}
+
+// placedBefore stores a store page order as one placed before ADR 0048:
+// no checkout term (choice B). The store page can't place one any more, so
+// it goes in through the staff insert.
+func (h Harness) placedBefore(t *testing.T, s store) *order.Order {
+	t.Helper()
+	return h.insert(t, s, fromStore())
 }
 
 func checkoutRoundTrip(t *testing.T, h Harness) {
@@ -47,9 +55,9 @@ func checkoutRoundTrip(t *testing.T, h Harness) {
 	if rec.Checkout == nil || rec.Checkout.State != order.CheckoutAwaiting || !rec.Checkout.ExpiresAt.Equal(c.ExpiresAt) {
 		t.Errorf("client read %+v, want the same term", rec.Checkout)
 	}
-	plain, _ := h.place(t, s)
+	plain := h.placedBefore(t, s)
 	if _, ok := h.load(t, s, plain.ID()).Checkout(); ok {
-		t.Error("an order placed without the option reads a term")
+		t.Error("an order placed before ADR 0048 reads a term")
 	}
 }
 
@@ -85,7 +93,7 @@ func checkoutExpired(t *testing.T, h Harness) {
 	second, _ := h.placeAtCheckout(t, s)
 	cancelled, _ := h.placeAtCheckout(t, s)
 	h.placeAtCheckout(t, other)
-	h.place(t, s) // placed without the option
+	h.placedBefore(t, s) // no term
 	c := h.load(t, s, cancelled.ID())
 	if err := c.Cancel("Desistiu", s.principal(t), epoch.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -124,7 +132,7 @@ func compareIDs(a, b shared.OrderID) int {
 func checkoutScopes(t *testing.T, h Harness) {
 	s := h.newStore(t)
 	waiting, _ := h.placeAtCheckout(t, s)
-	plain, _ := h.place(t, s)
+	plain := h.placedBefore(t, s)
 	ids := func(scope apporder.ListScope) []shared.OrderID {
 		t.Helper()
 		var out []shared.OrderID

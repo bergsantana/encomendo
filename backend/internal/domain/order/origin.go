@@ -67,8 +67,9 @@ func NewPlacedContact(name, email, note string) (PlacedContact, error) {
 // breaks what the store page may ask (ADR 0033): a staff author, no contact,
 // a discount, a frete that is not the price of a quoted option (the client
 // sends no terms; with no quote the frete is "a combinar", zero, ADR 0038),
-// or a sourcing snapshot (a store page scope reads no supplier
-// or cost). An admin order is made by the team: it needs a staff author and
+// a sourcing snapshot (a store page scope reads no supplier or cost), or no
+// checkout term (every new store page order is paid when it is made, ADR
+// 0048 section 2; an older one without it is only ever restored). An admin order is made by the team: it needs a staff author and
 // no contact, so an order with no author is always a store page order
 // (review of PR B; 0021's orders_store_creator holds the same rule).
 func (s NewSpec) checkOrigin() error {
@@ -83,6 +84,8 @@ func (s NewSpec) checkOrigin() error {
 			return fmt.Errorf("order: a store page order has no discount: %w", shared.ErrInvalid)
 		case !freightFromQuote(s.Terms):
 			return fmt.Errorf("order: a store page order's frete comes from a quote: %w", shared.ErrInvalid)
+		case !s.Checkout:
+			return fmt.Errorf("order: a store page order is placed under the checkout term: %w", shared.ErrInvalid)
 		}
 		for _, l := range s.Lines {
 			for _, i := range l.Items {

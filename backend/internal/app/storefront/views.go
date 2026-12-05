@@ -35,6 +35,12 @@ type PageView struct {
 	// needs_reconnect (ADR 0043, phase 5). The only thing of campaigns the
 	// store page receives (rule 7).
 	AsksWhatsappNews bool
+	// TakesOrders says Finalizar's "Fazer pedido e pagar" is on: a published
+	// page while online payments are on and the store's Asaas account is
+	// approved, read on every page request, never cached (ADR 0048 answer 4,
+	// choice I). False otherwise: the page stays browsable and says "Esta
+	// loja ainda não recebe pedidos pelo site.". Place checks it again.
+	TakesOrders bool
 }
 
 // PixView is the store's PIX key as the client sees it after an order and

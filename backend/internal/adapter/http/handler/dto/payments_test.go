@@ -9,6 +9,7 @@ import (
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
+	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -195,5 +196,27 @@ func TestHistoryEntry_OnlinePaymentsSayAsaasAndTheInstallments(t *testing.T) {
 	byHand, _ := json.Marshal(dto.NewHistoryEntry(apporder.HistoryView{Kind: order.HistoryPayment, PaymentMethod: order.MethodPix}))
 	if strings.Contains(string(byHand), "online") || strings.Contains(string(byHand), "installments") {
 		t.Errorf("a payment by hand = %s, want neither key", byHand)
+	}
+}
+
+// ADR 0048: the staff order says it is paid only online; the store page
+// quote says when its ask is the whole order, never with "raised"; the page
+// says whether it takes orders, false included.
+func TestAsaasOnly_Fields(t *testing.T) {
+	t.Parallel()
+	staff, err := json.Marshal(dto.NewOrder(apporder.View{OnlineOnly: true}, false))
+	if err != nil || !strings.Contains(string(staff), `"onlineOnly":true`) {
+		t.Errorf("staff order %s, %v", staff, err)
+	}
+	if b, _ := json.Marshal(dto.NewOrder(apporder.View{}, false)); !strings.Contains(string(b), `"onlineOnly":false`) {
+		t.Errorf("a staff order made by the team = %s, want onlineOnly false", b)
+	}
+	whole, err := json.Marshal(dto.NewStoreQuote(apporder.StoreQuoteView{PayNow: &apporder.StoreCheckoutDue{Kind: order.PaymentDeposit, Whole: true}}))
+	if err != nil || !strings.Contains(string(whole), `"wholeOrder":true`) || strings.Contains(string(whole), "raised") {
+		t.Errorf("store page quote %s, %v", whole, err)
+	}
+	page, err := json.Marshal(dto.NewStorePage(storefront.PageView{}))
+	if err != nil || !strings.Contains(string(page), `"takesOrders":false`) {
+		t.Errorf("store page %s, %v", page, err)
 	}
 }

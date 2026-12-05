@@ -25,6 +25,13 @@ var (
 	// shared.ErrConflict; Place returns it inside a *QuoteChangedError
 	// carrying the new quote, and the API answers 409 store_quote_changed.
 	ErrQuoteChanged = fmt.Errorf("order: the store page quote changed: %w", shared.ErrConflict)
+	// ErrStoreNotTakingOrders means the store page can't take an order now:
+	// online payments are off on the server, or the store's Asaas account is
+	// missing or not approved (ADR 0048 answer 4, choice I). Place returns it
+	// before building anything, so nothing is saved. It matches
+	// shared.ErrConflict; the API answers 409 store_not_taking_orders ("Esta
+	// loja ainda não recebe pedidos pelo site.").
+	ErrStoreNotTakingOrders = fmt.Errorf("order: the store does not take orders through its page: %w", shared.ErrConflict)
 )
 
 // QuoteChangedError is Place's refusal when the client's expected total or

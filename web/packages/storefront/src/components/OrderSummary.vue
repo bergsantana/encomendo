@@ -243,7 +243,7 @@ const titleId = useId()
           Pagamento ao fazer o pedido, por Pix ou cartão.
         </p>
         <p
-          v-if="handover === 'delivery' && quote.checkout.kind === 'deposit'"
+          v-if="handover === 'delivery' && quote.checkout.kind === 'deposit' && quote.checkout.wholeOrder !== true"
           class="summary__hint"
         >
           O frete não entra no sinal.

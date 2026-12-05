@@ -117,7 +117,7 @@ func historyPages(t *testing.T, h Harness) {
 
 func historyUnnamed(t *testing.T, h Harness) {
 	s := h.newStore(t)
-	o := h.insert(t, s, fromStore())
+	o := h.insert(t, s, fromStore(), atCheckout())
 	loaded := h.load(t, s, o.ID())
 	stranger, err := shared.NewBackofficePrincipal(shared.UserID(h.NewID()), s.id, shared.RoleOwner)
 	if err != nil {

@@ -45,6 +45,21 @@ func (s *Service) cardPlan(ctx context.Context) CardPlan {
 	}
 }
 
+// takesOrders reports whether the store takes store page orders now: online
+// payments are on (Payments is nil while ASAAS_ENABLED is off) and its Asaas
+// account is approved (ADR 0048 choice I). The read is one indexed row of the
+// store's own account, made on every page request and never cached, so an
+// approval or an unlink shows at the next load. A failed read answers false
+// and never fails the page: the catalog stays open, and Place, which re-reads
+// the account, decides.
+func (s *Service) takesOrders(ctx context.Context) bool {
+	if s.d.Payments == nil {
+		return false
+	}
+	online, err := s.d.Payments.Settings(ctx)
+	return err == nil && online.Approved
+}
+
 // WithCardOffers returns c with the card line of every item and kit that has
 // a price, by plan. A product on request never gets one (ADR 0037 section
 // 8). The slices are new, because c may be the catalog's cached copy.
