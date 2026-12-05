@@ -15,21 +15,26 @@ func (s *Server) routes() *http.ServeMux {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /v3/accounts", s.parentOnly(s.createAccount))
 	m.HandleFunc("GET /v3/myAccount/status", s.withAccount(s.accountStatus))
-	m.HandleFunc("GET /v3/myAccount/fees", s.withAccount(s.accountFees))
 	m.HandleFunc("GET /v3/anticipations/configurations", s.withAccount(s.getAnticipation))
 	m.HandleFunc("PUT /v3/anticipations/configurations", s.withAccount(s.putAnticipation))
-	m.HandleFunc("POST /v3/customers", s.withAccount(s.createCustomer))
-	m.HandleFunc("POST /v3/payments", s.withAccount(s.createPayment))
-	m.HandleFunc("GET /v3/payments", s.withAccount(s.listPayments))
-	m.HandleFunc("GET /v3/payments/{id}", s.withAccount(s.getPayment))
-	m.HandleFunc("DELETE /v3/payments/{id}", s.withAccount(s.deletePayment))
-	m.HandleFunc("GET /v3/payments/{id}/pixQrCode", s.withAccount(s.pixQrCode))
-	m.HandleFunc("POST /v3/payments/{id}/refund", s.withAccount(s.refundPayment))
-	m.HandleFunc("GET /v3/installments/{id}/payments", s.withAccount(s.listInstallmentPayments))
-	m.HandleFunc("DELETE /v3/installments/{id}/payments", s.withAccount(s.deleteInstallmentPayments))
-	m.HandleFunc("POST /v3/installments/{id}/refund", s.withAccount(s.refundInstallment))
 	m.HandleFunc("POST /v3/sandbox/myAccount/approve", s.withAccount(s.sandboxApprove))
 	m.HandleFunc("POST /v3/sandbox/payment/{id}/confirm", s.withAccount(s.sandboxConfirm))
+	// What a subaccount's key and the parent's both reach: the payments API
+	// of Encomendo's own account is the same API (ADR 0049 section 10).
+	m.HandleFunc("GET /v3/myAccount/fees", s.withAny(s.accountFees))
+	m.HandleFunc("POST /v3/customers", s.withAny(s.createCustomer))
+	m.HandleFunc("GET /v3/customers/{id}", s.withAny(s.getCustomer))
+	m.HandleFunc("PUT /v3/customers/{id}", s.withAny(s.updateCustomer))
+	m.HandleFunc("POST /v3/payments", s.withAny(s.createPayment))
+	m.HandleFunc("GET /v3/payments", s.withAny(s.listPayments))
+	m.HandleFunc("GET /v3/payments/{id}", s.withAny(s.getPayment))
+	m.HandleFunc("DELETE /v3/payments/{id}", s.withAny(s.deletePayment))
+	m.HandleFunc("GET /v3/payments/{id}/pixQrCode", s.withAny(s.pixQrCode))
+	m.HandleFunc("POST /v3/payments/{id}/refund", s.withAny(s.refundPayment))
+	m.HandleFunc("GET /v3/installments/{id}/payments", s.withAny(s.listInstallmentPayments))
+	m.HandleFunc("DELETE /v3/installments/{id}/payments", s.withAny(s.deleteInstallmentPayments))
+	m.HandleFunc("POST /v3/installments/{id}/refund", s.withAny(s.refundInstallment))
+	s.parentRoutes(m)
 	s.pages(m)
 	return m
 }
@@ -88,6 +93,30 @@ func (s *Server) withAccount(h handler) http.HandlerFunc {
 		}
 		s.mu.Lock()
 		acc := s.byKey[r.Header.Get("access_token")]
+		s.mu.Unlock()
+		if acc == nil || acc.keyDisabled {
+			fail(w, http.StatusUnauthorized, "invalid_access_token", "A chave de API informada é inválida.")
+			return
+		}
+		h(w, r, acc)
+		s.flush()
+	}
+}
+
+// withAny serves a call made with a subaccount's key or with the parent
+// key, the account being the one the key belongs to. With no Options.
+// ParentKey any key no subaccount holds is the parent's.
+func (s *Server) withAny(h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !precheck(w, r) {
+			return
+		}
+		key := r.Header.Get("access_token")
+		s.mu.Lock()
+		acc := s.byKey[key]
+		if acc == nil && key != "" && (s.opts.ParentKey == "" || key == s.opts.ParentKey) {
+			acc = s.parent
+		}
 		s.mu.Unlock()
 		if acc == nil || acc.keyDisabled {
 			fail(w, http.StatusUnauthorized, "invalid_access_token", "A chave de API informada é inválida.")
@@ -259,28 +288,98 @@ func (s *Server) putAnticipation(w http.ResponseWriter, r *http.Request, acc *ac
 	writeJSON(w, http.StatusOK, map[string]any{"creditCardAutomaticEnabled": in.Enabled})
 }
 
-func (s *Server) createCustomer(w http.ResponseWriter, r *http.Request, acc *account) {
-	var in struct {
-		Name    string `json:"name"`
-		CPFCNPJ string `json:"cpfCnpj"`
-		Email   string `json:"email"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
+type customerIn struct {
+	Name                 string `json:"name"`
+	CPFCNPJ              string `json:"cpfCnpj"`
+	Email                string `json:"email"`
+	ExternalReference    string `json:"externalReference"`
+	NotificationDisabled bool   `json:"notificationDisabled"`
+}
+
+// checkCustomer applies what Asaas checks on a customer.
+func checkCustomer(w http.ResponseWriter, in customerIn) bool {
 	if strings.TrimSpace(in.Name) == "" {
 		fail(w, http.StatusBadRequest, "invalid_name", "O campo name deve ser informado.")
-		return
+		return false
 	}
 	if n := digits(in.CPFCNPJ); len(n) != 11 && len(n) != 14 {
 		fail(w, http.StatusBadRequest, "invalid_cpfCnpj", "O CPF/CNPJ informado é inválido.")
+		return false
+	}
+	return true
+}
+
+func (in customerIn) record() customer {
+	return customer{
+		name: in.Name, cpf: digits(in.CPFCNPJ), email: in.Email,
+		externalReference: in.ExternalReference, notificationDisabled: in.NotificationDisabled,
+	}
+}
+
+func customerJSON(id string, c customer) map[string]any {
+	return map[string]any{
+		"object": "customer", "id": id, "name": c.name, "email": ptr(c.email), "cpfCnpj": c.cpf, "deleted": false,
+		"externalReference": ptr(c.externalReference), "notificationDisabled": c.notificationDisabled,
+	}
+}
+
+func (s *Server) createCustomer(w http.ResponseWriter, r *http.Request, acc *account) {
+	var in customerIn
+	if !decode(w, r, &in) || !checkCustomer(w, in) {
 		return
 	}
 	s.mu.Lock()
 	id := s.newID("cus_")
-	acc.customers[id] = customer{name: in.Name, cpf: digits(in.CPFCNPJ), email: in.Email}
+	acc.customers[id] = in.record()
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"object": "customer", "id": id, "name": in.Name, "email": ptr(in.Email), "cpfCnpj": digits(in.CPFCNPJ), "deleted": false})
+	writeJSON(w, http.StatusOK, customerJSON(id, in.record()))
+}
+
+func (s *Server) getCustomer(w http.ResponseWriter, r *http.Request, acc *account) {
+	id := r.PathValue("id")
+	s.mu.Lock()
+	c, ok := acc.customers[id]
+	s.mu.Unlock()
+	if !ok {
+		notFound(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, customerJSON(id, c))
+}
+
+func (s *Server) updateCustomer(w http.ResponseWriter, r *http.Request, acc *account) {
+	var in customerIn
+	if !decode(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	s.mu.Lock()
+	old, ok := acc.customers[id]
+	s.mu.Unlock()
+	if !ok {
+		notFound(w)
+		return
+	}
+	// A field the call leaves out keeps its value, as in Asaas's PUT.
+	if in.Name == "" {
+		in.Name = old.name
+	}
+	if in.CPFCNPJ == "" {
+		in.CPFCNPJ = old.cpf
+	}
+	if in.Email == "" {
+		in.Email = old.email
+	}
+	if in.ExternalReference == "" {
+		in.ExternalReference = old.externalReference
+	}
+	if !checkCustomer(w, in) {
+		return
+	}
+	s.mu.Lock()
+	acc.customers[id] = in.record()
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, customerJSON(id, in.record()))
 }
 
 // Payments.
@@ -533,6 +632,7 @@ func (s *Server) listPayments(w http.ResponseWriter, r *http.Request, acc *accou
 		p := s.payments[id]
 		if p.accountID != acc.id || (q.Get("installment") != "" && p.installmentID != q.Get("installment")) ||
 			(q.Get("externalReference") != "" && p.externalReference != q.Get("externalReference")) ||
+			(q.Get("subscription") != "" && p.subscriptionID != q.Get("subscription")) ||
 			(q.Get("status") != "" && p.status != q.Get("status")) {
 			continue
 		}
@@ -581,7 +681,8 @@ func (s *Server) listInstallmentPayments(w http.ResponseWriter, r *http.Request,
 func (s *Server) deletePayment(w http.ResponseWriter, r *http.Request, acc *account) {
 	s.mu.Lock()
 	p := s.owned(acc, r.PathValue("id"))
-	if p == nil {
+	if p == nil || p.deleted {
+		// A deleted payment is gone: Asaas answers 404 for it.
 		s.mu.Unlock()
 		notFound(w)
 		return
@@ -612,7 +713,7 @@ func (s *Server) deleteInstallmentPayments(w http.ResponseWriter, r *http.Reques
 	known := false
 	for _, pid := range s.installments[id] {
 		p := s.owned(acc, pid)
-		if p == nil {
+		if p == nil || p.deleted {
 			continue
 		}
 		known = true
@@ -669,7 +770,7 @@ func (s *Server) sandboxConfirm(w http.ResponseWriter, r *http.Request, acc *acc
 		notFound(w)
 		return
 	}
-	err := s.pay(p, s.base(r))
+	err := s.pay(p, s.base(r), "")
 	var out map[string]any
 	if err == nil {
 		out = s.paymentJSON(p, s.base(r))

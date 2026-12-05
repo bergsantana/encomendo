@@ -10,7 +10,10 @@
 //	FAKEASAAS_PUBLIC_URL  the address a browser reaches it at, for invoice
 //	                      links, such as http://localhost:8082; default: the
 //	                      Host of each request
-//	FAKEASAAS_PARENT_KEY  the key POST /v3/accounts expects; default any
+//	FAKEASAAS_PARENT_KEY  the key POST /v3/accounts expects, and the key of
+//	                      Encomendo's own account, which also reaches the
+//	                      customers, subscriptions, payments, webhooks and
+//	                      fees APIs (ADR 0049 section 10); default any
 //	FAKEASAAS_TLS_ADDR    when set, also serve everything over TLS on this
 //	                      address, with a certificate made at start for
 //	                      FAKEASAAS_TLS_HOSTS (comma separated, default
@@ -25,7 +28,10 @@
 //	                      with ASAAS_ANTICIPATION_RATES, its table (ADR 0048
 //	                      choice F); a rate above 400 is the suspect case.
 //
-// The pages are at /dev (accounts and payments) and /i/{id} (an invoice).
+// The pages are at /dev (accounts, subscriptions and payments, with the dev
+// actions "Gerar próxima fatura", overdue, pay by Pix, boleto or card,
+// refund and charge back) and /i/{id} (an invoice, where a payment with no
+// method chosen offers Pix, boleto and card).
 package main
 
 import (

@@ -27,9 +27,22 @@ type account struct {
 	anticipation bool
 	keyDisabled  bool
 	customers    map[string]customer
+	// hooks are the webhooks of the parent account, which registers them
+	// through /webhooks; a subaccount has its one webhook set when it is
+	// opened.
+	hooks []hookEntry
 }
 
-type customer struct{ name, cpf, email string }
+// hookEntry is a webhook registered on the parent account.
+type hookEntry struct {
+	id, name, email string
+	webhook
+}
+
+type customer struct {
+	name, cpf, email, externalReference string
+	notificationDisabled                bool
+}
 
 type split struct {
 	id, walletID string
@@ -58,6 +71,7 @@ type payment struct {
 	installmentID             string
 	installmentNumber         int
 	installmentCount          int
+	subscriptionID            string
 	externalReference         string
 	description               string
 	successURL                string
@@ -136,7 +150,7 @@ func dateOnly(t time.Time) any {
 // fee is the fake's Asaas fee on a payment, for netValue: Pix R$ 0,99, card
 // 2,99% plus R$ 0,49 (the public rates).
 func fee(p *payment) int64 {
-	if p.billingType == "PIX" {
+	if p.billingType == "PIX" || p.billingType == "UNDEFINED" || p.billingType == "BOLETO" {
 		return 99
 	}
 	return (p.value*299+5000)/10000 + 49
@@ -169,7 +183,7 @@ func (s *Server) paymentJSON(p *payment, base string) map[string]any {
 	}
 	out := map[string]any{
 		"object": "payment", "id": p.id, "dateCreated": dateOnly(p.created),
-		"customer": p.customerID, "subscription": nil, "installment": ptr(p.installmentID), "paymentLink": nil,
+		"customer": p.customerID, "subscription": ptr(p.subscriptionID), "installment": ptr(p.installmentID), "paymentLink": nil,
 		"value": decimal(p.value), "netValue": decimal(p.value - fee(p)), "originalValue": nil, "interestValue": nil,
 		"description": ptr(p.description), "billingType": p.billingType, "canBePaidAfterDueDate": true,
 		"status": p.status, "dueDate": dateOnly(p.dueDate), "originalDueDate": dateOnly(p.dueDate),

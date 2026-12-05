@@ -4,6 +4,13 @@
 // test/integration/postgres/billing_contract_test.go, as encomendo_app with
 // 0045's RLS, grants and triggers, so a fake that drifts from Postgres
 // fails (backend/CLAUDE.md, Testing).
+//
+// RunProviderContract is the suite of the Provider port, Encomendo's Asaas
+// parent account. It runs against adapter/asaas talking to fixtures copied
+// from Asaas's documentation and against the same adapter talking to the dev
+// fake (adapter/asaas/asaasfake), so a fake that drifts from what the
+// adapter expects, or an adapter that drifts from the fixtures, fails there.
+// It never calls Asaas.
 package billingports
 
 import (

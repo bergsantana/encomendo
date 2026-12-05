@@ -32,6 +32,7 @@ type paymentDTO struct {
 	ID                string      `json:"id"`
 	Customer          string      `json:"customer"`
 	Installment       string      `json:"installment"`
+	Subscription      string      `json:"subscription"`
 	InstallmentNumber flexInt     `json:"installmentNumber"`
 	Value             money       `json:"value"`
 	NetValue          money       `json:"netValue"`

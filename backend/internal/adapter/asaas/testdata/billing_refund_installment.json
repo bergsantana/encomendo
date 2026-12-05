@@ -1,0 +1,10 @@
+{
+ "object": "installment",
+ "id": "2765d086-c7c5-5cca-898a-4262d212587d",
+ "value": 808.34,
+ "installmentCount": 12,
+ "billingType": "CREDIT_CARD",
+ "customer": "cus_000005219700",
+ "deleted": false,
+ "refunds": []
+}

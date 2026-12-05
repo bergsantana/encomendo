@@ -1,0 +1,66 @@
+{
+ "deleted": true,
+ "id": "2765d086-c7c5-5cca-898a-4262d212587d",
+ "deletedPayments": [
+  {
+   "id": "pay_1_inst0000000001",
+   "installmentNumber": "1",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000002",
+   "installmentNumber": "2",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000003",
+   "installmentNumber": "3",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000004",
+   "installmentNumber": "4",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000005",
+   "installmentNumber": "5",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000006",
+   "installmentNumber": "6",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000007",
+   "installmentNumber": "7",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000008",
+   "installmentNumber": "8",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000009",
+   "installmentNumber": "9",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000010",
+   "installmentNumber": "10",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000011",
+   "installmentNumber": "11",
+   "deleted": true
+  },
+  {
+   "id": "pay_1_inst0000000012",
+   "installmentNumber": "12",
+   "deleted": true
+  }
+ ]
+}

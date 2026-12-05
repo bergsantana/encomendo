@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +113,24 @@ func TestAnticipationFees(t *testing.T) {
 		var opts asaasfake.Options
 		if err := anticipationFees(&opts, bad); err == nil {
 			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+// The dev page shows the parent account's subscriptions, which the billing
+// worker and the dev stack drive with "Gerar próxima fatura".
+func TestDevPageHasTheSubscriptionsSection(t *testing.T) {
+	srv := httptest.NewServer(asaasfake.New(asaasfake.Options{}).Handler())
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, _ := io.ReadAll(res.Body)
+	for _, want := range []string{"Assinaturas", "Nenhuma assinatura ainda", "Webhooks da conta principal"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("/dev lacks %q", want)
 		}
 	}
 }

@@ -1,0 +1,8 @@
+{
+ "errors": [
+  {
+   "code": "invalid_value",
+   "description": "O valor mínimo da assinatura é R$ 5,00."
+  }
+ ]
+}

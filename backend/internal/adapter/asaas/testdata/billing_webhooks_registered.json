@@ -1,0 +1,23 @@
+{
+ "object": "list",
+ "hasMore": false,
+ "totalCount": 1,
+ "limit": 100,
+ "offset": 0,
+ "data": [
+  {
+   "id": "4f6b4c3a-6b5a-4f0e-9d1e-0c1b7e5a9f10",
+   "name": "Encomendo assinaturas",
+   "url": "https://api.encomendo.com.br/api/v1/webhooks/asaas-billing",
+   "email": "ops@encomendo.com.br",
+   "enabled": true,
+   "interrupted": false,
+   "apiVersion": 3,
+   "hasAuthToken": true,
+   "sendType": "SEQUENTIALLY",
+   "events": [
+    "PAYMENT_CONFIRMED"
+   ]
+  }
+ ]
+}
