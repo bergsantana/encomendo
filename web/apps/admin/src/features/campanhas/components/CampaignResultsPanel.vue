@@ -8,6 +8,7 @@
  * falharam" lists only the reasons that happened.
  */
 import type { CampaignResults } from '@encomendo/api'
+import { PageSection } from '@encomendo/ui'
 
 import { formatMoney } from '../../../format'
 import { formatCount, updatedAtLine } from '../labels'
@@ -19,13 +20,12 @@ defineProps<{
 </script>
 
 <template>
-  <section
+  <PageSection
     class="results"
-    aria-labelledby="results-heading"
+    aria-label="Resultados"
+    title="Resultados"
+    surface
   >
-    <h2 id="results-heading">
-      Resultados
-    </h2>
     <dl class="counts">
       <div>
         <dt>Pessoas</dt>
@@ -123,25 +123,16 @@ defineProps<{
     >
       {{ updatedAtLine(results.updatedAt, timeZone) }}
     </p>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.results {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-3);
-}
-h2,
 h3,
 p,
 dl,
 dd,
 ul {
   margin: 0;
-}
-h2 {
-  font-size: var(--enc-text-section);
 }
 h3 {
   font-size: inherit;

@@ -93,8 +93,9 @@ describe('the ad', () => {
     const { wrapper } = await openAd(ad())
 
     expect(wrapper.get('h1').text()).toBe('Banco Scrambler')
+    // The status sits beside the title (the header's status slot), the kind and target on the line under it.
+    expect(wrapper.get('.enc-page-header__title-row').text()).toContain('Ativo')
     const context = wrapper.get('.enc-page-header__meta').text()
-    expect(context).toContain('Ativo')
     expect(context).toContain('Visitar a página')
     expect(link(wrapper, 'Banco de couro Scrambler').attributes('href')).toBe('/catalogo')
     expect(wrapper.get('img').attributes('src')).toBe('https://files.test/foto-1.jpg')

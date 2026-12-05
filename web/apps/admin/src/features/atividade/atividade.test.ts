@@ -136,6 +136,18 @@ describe('the Atividade screen', () => {
     expect(query(seen[0])).toEqual({ limit: '50' })
   })
 
+  it('puts each day on its own sheet and keeps the time first in every entry, as the row reads', async () => {
+    signedInAs(audit)
+    serveAudit({ items: [first, second, third] })
+    const { wrapper } = await openActivity()
+
+    const days = wrapper.findAll('section.enc-section--surface')
+    expect(days.map((day) => day.get('h2').text())).toEqual(['Hoje', 'Ontem', '20/11/2026'])
+    const row = days[0]?.get('li.entry')
+    const parts = Array.from(row?.element.children ?? []).map((child) => child.tagName.toLowerCase() + (child.classList.contains('tag') ? '.tag' : ''))
+    expect(parts).toEqual(['time', 'p', 'span.tag', 'button'])
+  })
+
   it('opens the changes of an entry with "Ver alterações", one line per field', async () => {
     signedInAs(audit)
     serveAudit({ items: [first, second] })

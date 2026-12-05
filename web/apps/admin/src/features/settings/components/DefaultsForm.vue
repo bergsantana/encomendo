@@ -128,189 +128,191 @@ function turnOffAsksDeposit(): void {
       </BaseButton>
     </div>
 
-    <fieldset class="group">
-      <legend>Prazos e sinal</legend>
-      <label class="enc-check">
-        <input
-          type="checkbox"
-          role="switch"
-          :checked="draft.asksDeposit"
-          :aria-describedby="depositHintId"
-          @change="toggleAsksDeposit"
-        >
-        Pedir sinal
-      </label>
-      <p
-        :id="depositHintId"
-        class="hint"
-      >
-        Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito.
-      </p>
-      <BaseInput
-        v-if="draft.asksDeposit"
-        v-model="draft.depositPercent"
-        label="Sinal (%)"
-        hint="Quanto o cliente paga para confirmar o pedido."
-        inputmode="numeric"
-        :error="fieldErrors.depositPercent ?? null"
-      />
-      <template v-if="paysAvailable !== undefined">
+    <div class="sheets">
+      <fieldset class="group">
+        <legend>Prazos e sinal</legend>
         <label class="enc-check">
           <input
-            v-model="draft.paysAtCheckout"
             type="checkbox"
             role="switch"
-            :disabled="paysLocked"
-            :aria-describedby="`${paysHintId} ${paysNoteId}`"
+            :checked="draft.asksDeposit"
+            :aria-describedby="depositHintId"
+            @change="toggleAsksDeposit"
           >
-          Pagar ao fazer o pedido
+          Pedir sinal
         </label>
         <p
-          :id="paysHintId"
+          :id="depositHintId"
           class="hint"
         >
-          {{ paysHint }}
+          Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito.
         </p>
+        <BaseInput
+          v-if="draft.asksDeposit"
+          v-model="draft.depositPercent"
+          label="Sinal (%)"
+          hint="Quanto o cliente paga para confirmar o pedido."
+          inputmode="numeric"
+          :error="fieldErrors.depositPercent ?? null"
+        />
+        <template v-if="paysAvailable !== undefined">
+          <label class="enc-check">
+            <input
+              v-model="draft.paysAtCheckout"
+              type="checkbox"
+              role="switch"
+              :disabled="paysLocked"
+              :aria-describedby="`${paysHintId} ${paysNoteId}`"
+            >
+            Pagar ao fazer o pedido
+          </label>
+          <p
+            :id="paysHintId"
+            class="hint"
+          >
+            {{ paysHint }}
+          </p>
+          <p
+            :id="paysNoteId"
+            class="hint"
+          >
+            Vale para pedidos da página da loja. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção.
+          </p>
+          <p
+            v-if="paysPaused"
+            class="hint hint--strong"
+          >
+            Pagar ao fazer o pedido está pausado: a conta do Asaas não está aprovada. Pedidos novos seguem sem o pagamento antecipado.
+          </p>
+          <p
+            v-else-if="paysLocked"
+            class="hint hint--strong"
+          >
+            Disponível com a conta do Asaas aprovada.
+            <a
+              href="#pagamento"
+              @click.prevent="goToPayment"
+            >Ir para Pagamento</a>
+          </p>
+        </template>
+        <PaysAtCheckoutSuggestion
+          v-if="settings.paysAtCheckoutSuggested === true"
+          :busy="choosingPays === true"
+          :error="paysError ?? null"
+          @choose="emit('choosePays', $event)"
+        />
+        <BaseInput
+          v-model="draft.assemblyDays"
+          :label="`Dias de ${words.assembly}`"
+          inputmode="numeric"
+          :error="fieldErrors.assemblyDays ?? null"
+        />
+        <BaseInput
+          v-model="draft.safetyMarginDays"
+          label="Margem de segurança (dias)"
+          hint="Folga somada ao prazo para não prometer em cima da hora."
+          inputmode="numeric"
+          :error="fieldErrors.safetyMarginDays ?? null"
+        />
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Compras</legend>
+        <label class="enc-check">
+          <input
+            v-model="draft.purchaseBeforeDeposit"
+            type="checkbox"
+            :aria-describedby="purchaseHintId"
+          >
+          Liberar compras antes do sinal
+        </label>
         <p
-          :id="paysNoteId"
+          :id="purchaseHintId"
           class="hint"
         >
-          Vale para pedidos da página da loja. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção.
+          Desligado: nada é comprado antes de o cliente pagar o sinal.
         </p>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Estoque e Produção</legend>
+        <label class="enc-check">
+          <input
+            v-model="draft.stockEnabled"
+            type="checkbox"
+            :aria-describedby="sourcingHintId"
+          >
+          Usar Estoque
+        </label>
+        <label class="enc-check">
+          <input
+            v-model="draft.productionEnabled"
+            type="checkbox"
+            :aria-describedby="sourcingHintId"
+          >
+          Usar Produção própria
+        </label>
         <p
-          v-if="paysPaused"
-          class="hint hint--strong"
+          :id="sourcingHintId"
+          class="hint"
         >
-          Pagar ao fazer o pedido está pausado: a conta do Asaas não está aprovada. Pedidos novos seguem sem o pagamento antecipado.
+          Desligados, os menus e as origens ficam escondidos.
         </p>
+        <BaseInput
+          v-if="draft.productionEnabled"
+          v-model="draft.weeklyCapacity"
+          label="Capacidade por semana"
+          hint="Quantas unidades a oficina começa por semana. Vazio: sem limite."
+          inputmode="numeric"
+          :error="fieldErrors.weeklyCapacity ?? null"
+        />
+      </fieldset>
+
+      <StagesEditor
+        v-if="draft.productionEnabled && stages !== null"
+        v-model="stageRows"
+        :issues="stageIssues"
+        :error="stagesError"
+        :notice="stagesNotice"
+        :conflict="stagesConflict"
+        @reload="emit('reload')"
+      />
+
+      <div class="group">
+        <BaseInput
+          v-model="draft.whatsapp"
+          label="WhatsApp da loja"
+          hint="Com DDD, como (92) 99123-4567."
+          inputmode="tel"
+          autocomplete="tel"
+          :error="fieldErrors.whatsappPhone ?? null"
+        />
+      </div>
+
+      <fieldset class="group">
+        <legend>Fuso horário</legend>
         <p
-          v-else-if="paysLocked"
-          class="hint hint--strong"
+          :id="zoneHintId"
+          class="hint"
         >
-          Disponível com a conta do Asaas aprovada.
-          <a
-            href="#pagamento"
-            @click.prevent="goToPayment"
-          >Ir para Pagamento</a>
+          Decide quando um dia começa para os prazos e alertas.
         </p>
-      </template>
-      <PaysAtCheckoutSuggestion
-        v-if="settings.paysAtCheckoutSuggested === true"
-        :busy="choosingPays === true"
-        :error="paysError ?? null"
-        @choose="emit('choosePays', $event)"
-      />
-      <BaseInput
-        v-model="draft.assemblyDays"
-        :label="`Dias de ${words.assembly}`"
-        inputmode="numeric"
-        :error="fieldErrors.assemblyDays ?? null"
-      />
-      <BaseInput
-        v-model="draft.safetyMarginDays"
-        label="Margem de segurança (dias)"
-        hint="Folga somada ao prazo para não prometer em cima da hora."
-        inputmode="numeric"
-        :error="fieldErrors.safetyMarginDays ?? null"
-      />
-    </fieldset>
-
-    <fieldset class="group">
-      <legend>Compras</legend>
-      <label class="enc-check">
-        <input
-          v-model="draft.purchaseBeforeDeposit"
-          type="checkbox"
-          :aria-describedby="purchaseHintId"
+        <label
+          v-for="zone in timeZoneChoices"
+          :key="zone.value"
+          class="enc-check"
         >
-        Liberar compras antes do sinal
-      </label>
-      <p
-        :id="purchaseHintId"
-        class="hint"
-      >
-        Desligado: nada é comprado antes de o cliente pagar o sinal.
-      </p>
-    </fieldset>
-
-    <fieldset class="group">
-      <legend>Estoque e Produção</legend>
-      <label class="enc-check">
-        <input
-          v-model="draft.stockEnabled"
-          type="checkbox"
-          :aria-describedby="sourcingHintId"
-        >
-        Usar Estoque
-      </label>
-      <label class="enc-check">
-        <input
-          v-model="draft.productionEnabled"
-          type="checkbox"
-          :aria-describedby="sourcingHintId"
-        >
-        Usar Produção própria
-      </label>
-      <p
-        :id="sourcingHintId"
-        class="hint"
-      >
-        Desligados, os menus e as origens ficam escondidos.
-      </p>
-      <BaseInput
-        v-if="draft.productionEnabled"
-        v-model="draft.weeklyCapacity"
-        label="Capacidade por semana"
-        hint="Quantas unidades a oficina começa por semana. Vazio: sem limite."
-        inputmode="numeric"
-        :error="fieldErrors.weeklyCapacity ?? null"
-      />
-    </fieldset>
-
-    <StagesEditor
-      v-if="draft.productionEnabled && stages !== null"
-      v-model="stageRows"
-      :issues="stageIssues"
-      :error="stagesError"
-      :notice="stagesNotice"
-      :conflict="stagesConflict"
-      @reload="emit('reload')"
-    />
-
-    <div class="group">
-      <BaseInput
-        v-model="draft.whatsapp"
-        label="WhatsApp da loja"
-        hint="Com DDD, como (92) 99123-4567."
-        inputmode="tel"
-        autocomplete="tel"
-        :error="fieldErrors.whatsappPhone ?? null"
-      />
+          <input
+            v-model="draft.timeZone"
+            type="radio"
+            :name="zoneName"
+            :value="zone.value"
+            :aria-describedby="zoneHintId"
+          >
+          {{ zone.label }}
+        </label>
+      </fieldset>
     </div>
-
-    <fieldset class="group">
-      <legend>Fuso horário</legend>
-      <p
-        :id="zoneHintId"
-        class="hint"
-      >
-        Decide quando um dia começa para os prazos e alertas.
-      </p>
-      <label
-        v-for="zone in timeZoneChoices"
-        :key="zone.value"
-        class="enc-check"
-      >
-        <input
-          v-model="draft.timeZone"
-          type="radio"
-          :name="zoneName"
-          :value="zone.value"
-          :aria-describedby="zoneHintId"
-        >
-        {{ zone.label }}
-      </label>
-    </fieldset>
 
     <div class="buttons">
       <BaseButton
@@ -359,7 +361,23 @@ function turnOffAsksDeposit(): void {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 560px;
+}
+/* The sheets are one column, and two from 1100 px, read top to bottom then across (the DOM order is the reading order). */
+.sheets {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    display: block;
+    columns: 2;
+    column-gap: 16px;
+  }
+  .sheets > .group {
+    break-inside: avoid;
+    margin-bottom: 16px;
+  }
 }
 .group {
   display: flex;
@@ -367,13 +385,26 @@ function turnOffAsksDeposit(): void {
   gap: 12px;
   min-width: 0;
   margin: 0;
-  padding: 12px 16px 16px;
-  border: 1px solid var(--enc-hairline);
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
+  border: 0;
   border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 .hint {
   margin: 0;
@@ -396,11 +427,21 @@ legend {
 
 /* Phone: "Salvar" is as wide as the screen. */
 @media (max-width: 640px) {
-  .form {
-    max-width: none;
+  .group {
+    padding: 13px 14px;
   }
   .alert {
     flex-wrap: wrap;
+  }
+  /* "Salvar" stays in reach above the bottom bar while the sheets scroll. */
+  .buttons {
+    position: sticky;
+    bottom: var(--bottom-nav-height, 0px);
+    z-index: 1;
+    margin: 0 calc(var(--enc-space-4) * -1);
+    padding: var(--enc-space-3) var(--enc-space-4);
+    border-top: 1px solid var(--enc-hairline);
+    background: var(--enc-surface);
   }
   .buttons > .enc-button {
     width: 100%;

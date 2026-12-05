@@ -6,7 +6,7 @@
  * as HTML: a label can hold what a client typed on the store page.
  */
 import type { AuditEntry } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, IconChevronDown } from '@encomendo/ui'
 import { computed, ref, useId } from 'vue'
 
 import { changeText } from '../changes'
@@ -31,21 +31,26 @@ const lines = computed(() =>
 
 <template>
   <li class="entry">
-    <div class="head">
-      <p class="sentence">
-        {{ entrySentence(entry) }}
-      </p>
-      <span class="meta">
-        <time :datetime="entry.at">{{ formatTime(entry.at, timeZone) }}</time>
-        <span class="tag">{{ areaLabels[entry.area] }}</span>
-      </span>
-    </div>
+    <time
+      class="time"
+      :datetime="entry.at"
+    >{{ formatTime(entry.at, timeZone) }}</time>
+    <p class="sentence">
+      {{ entrySentence(entry) }}
+    </p>
+    <span class="tag">{{ areaLabels[entry.area] }}</span>
     <BaseButton
       variant="quiet"
       :aria-expanded="open"
       :aria-controls="changesId"
       @click="open = !open"
     >
+      <IconChevronDown
+        class="chevron"
+        :class="{ 'chevron--open': open }"
+        :size="16"
+        aria-hidden="true"
+      />
       Ver alterações
     </BaseButton>
     <ul
@@ -65,34 +70,33 @@ const lines = computed(() =>
 </template>
 
 <style scoped>
+/*
+ * One row of the day's sheet: when, what happened, the area, and the quiet button that opens the field changes
+ * under the sentence. The DOM order is the reading order (time, sentence, area, button, changes).
+ */
 .entry {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--enc-space-1) var(--enc-space-3);
+  padding: var(--enc-space-3) 0;
+  border-top: 1px solid var(--enc-hairline);
 }
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
-  width: 100%;
+.entry:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.entry:last-child {
+  padding-bottom: 0;
+}
+.time {
+  color: var(--enc-ink-secondary);
+  font-variant-numeric: tabular-nums;
 }
 .sentence {
   margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-.meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--enc-ink-secondary);
 }
 .tag {
   padding: 1px 8px;
@@ -103,37 +107,38 @@ const lines = computed(() =>
   font-size: 12px;
   font-weight: 600;
 }
+.chevron {
+  transition: transform var(--enc-duration) var(--enc-ease);
+}
+.chevron--open {
+  transform: rotate(180deg);
+}
 .changes {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: 100%;
+  grid-column: 2 / -1;
+  gap: var(--enc-space-1);
   margin: 0;
-  padding: 8px 0 0;
+  padding: var(--enc-space-2) 0 0;
   border-top: 1px solid var(--enc-hairline);
   list-style: none;
   overflow-wrap: anywhere;
 }
 
-/*
- * Phone: two or three lines. The sentence takes the first, then the time, the area and the quiet
- * "Ver alterações" share one; the head's wrapper steps aside so its parts line up with the button.
- */
+/* Phone: the sentence takes the line after the time, then the area and the quiet button share the next one. */
 @media (max-width: 640px) {
   .entry {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 12px;
-  }
-  .head {
-    display: contents;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
   .sentence {
-    flex: 0 0 100%;
+    grid-column: 2 / -1;
   }
-  .entry > :deep(.enc-button) {
-    margin-left: auto;
+  .tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .changes {
+    grid-column: 1 / -1;
   }
 }
 </style>

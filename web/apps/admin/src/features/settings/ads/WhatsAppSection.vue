@@ -29,6 +29,7 @@ onMounted(() => store.open())
     v-if="available && (account !== null || loadError !== null)"
     title="WhatsApp para campanhas"
     :level="3"
+    surface
     aria-label="WhatsApp para campanhas"
   >
     <p

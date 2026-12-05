@@ -68,11 +68,16 @@ test.describe('Anúncios at phone size, with the API mocked', () => {
     await page.getByLabel('Sem data para terminar').uncheck()
     await page.getByLabel('Começa em').fill('2026-12-10')
     await page.getByLabel('Termina em').fill('2026-12-29')
-    await expect(page.getByText('Até R$ 500,00 em 20 dias')).toBeVisible()
+    await expect(page.getByRole('status').getByText('Até R$ 500,00 em 20 dias')).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(48, page.getByLabel('Orçamento por dia (R$)'), page.getByLabel('Buscar cidade'), page.getByLabel('Raio (km)'), page.getByLabel('Começa em'), page.getByLabel('Termina em'), page.getByLabel('Sem data para terminar'))
     const create = page.getByRole('button', { name: 'Criar anúncio' })
     await expect(create).toBeInViewport({ ratio: 1 })
+    // On a phone the review sits in the column right above the buttons that send the ad.
+    const review = page.getByRole('region', { name: 'Revise antes de criar' })
+    await expect(review).toContainText('Até R$ 500,00 em 20 dias')
+    const [reviewBox, stepBox] = [await review.boundingBox(), await page.getByRole('region', { name: 'Orçamento, região e duração' }).boundingBox()]
+    expect(stepBox === null || reviewBox === null ? 0 : reviewBox.y - stepBox.y).toBeGreaterThan(0)
     await expectThumbSized(48, create, page.getByRole('button', { name: 'Voltar' }))
 
     await create.click()
@@ -93,7 +98,7 @@ test.describe('Anúncios at phone size, with the API mocked', () => {
     await expect(answers).toHaveCount(2)
     await expectThumbSized(48, answers.first(), answers.last())
     await answers.last().click()
-    await expect(page.getByText('Manacapuru, Amazonas')).toBeVisible()
+    await expect(page.getByText('Manacapuru, Amazonas', { exact: true })).toBeVisible()
     await expectNoSideScroll(page)
   })
 

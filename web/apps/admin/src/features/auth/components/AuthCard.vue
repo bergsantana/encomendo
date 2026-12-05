@@ -1,7 +1,10 @@
 <script setup lang="ts">
 /**
- * AuthCard is the centred card the screens outside the management shell
- * share: login, sign-up and the store picker.
+ * AuthCard is the one focused column the screens outside the management
+ * shell share (login, sign-up, forgot password, invitation, store picker):
+ * the brand, then a single task on a white sheet. The slot's `h1` names the
+ * task; a `role="alert"` or `role="status"` paragraph is drawn as a notice
+ * that says its state in words, never in colour alone.
  */
 </script>
 
@@ -31,10 +34,10 @@
 .auth__card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--enc-space-4);
   width: 100%;
-  max-width: 400px;
-  padding: 24px;
+  max-width: 420px;
+  padding: 28px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -42,7 +45,8 @@
 .auth__brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--enc-space-2);
+  font-size: 16px;
   font-weight: 600;
 }
 .auth__mark {
@@ -53,16 +57,30 @@
 }
 :slotted(h1) {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 :slotted(form) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--enc-space-4);
 }
 :slotted([role='alert']) {
   margin: 0;
-  color: var(--enc-ink);
+  padding: var(--enc-space-2) var(--enc-space-3);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-status-alert-fill);
+  color: var(--enc-status-alert-text);
+  font-weight: 600;
+}
+:slotted([role='status']) {
+  margin: 0;
+  padding: var(--enc-space-2) var(--enc-space-3);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-ground);
   font-weight: 600;
 }
 
@@ -71,11 +89,12 @@
   .auth {
     place-items: start stretch;
     padding: 0;
+    background: var(--enc-surface);
   }
   .auth__card {
     box-sizing: border-box;
     max-width: none;
-    padding: 16px;
+    padding: 24px 16px;
     border: 0;
     border-radius: 0;
   }

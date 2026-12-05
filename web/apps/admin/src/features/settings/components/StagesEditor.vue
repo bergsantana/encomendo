@@ -141,13 +141,26 @@ const message = computed(() => props.error ?? props.issues.general)
   gap: 12px;
   min-width: 0;
   margin: 0;
-  padding: 12px 16px 16px;
-  border: 1px solid var(--enc-hairline);
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
+  border: 0;
   border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 .hint {
   margin: 0;
@@ -193,6 +206,9 @@ legend {
 }
 
 @media (max-width: 640px) {
+  .group {
+    padding: 13px 14px;
+  }
   .buttons .enc-button {
     flex: 1 1 auto;
     justify-content: center;

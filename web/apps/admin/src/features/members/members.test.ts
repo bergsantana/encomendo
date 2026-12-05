@@ -363,17 +363,21 @@ describe('invitations', () => {
     expect(invited.text()).toContain('02/12/2026')
   })
 
-  it('keeps the invite form after the list, as the right column of the wide layout', async () => {
+  it('keeps the members, then the invite form, then the pending invitations, each on its own sheet', async () => {
     team()
 
     const { wrapper } = await openTeam('carla@example.com')
 
-    // The wide layout puts the form beside the list with CSS; the DOM order does not move.
-    const page = wrapper.get('section.members').element
-    const children = Array.from(page.children)
-    const form = wrapper.get('form.members-invite').element
+    // The wide layout puts the form beside the two lists with CSS grid; the DOM order does not move.
+    const grid = wrapper.get('.members__grid').element
+    const children = Array.from(grid.children)
+    const form = wrapper.get('form.members__invite').element
     expect(form.querySelector('h2')?.textContent?.trim()).toBe('Convidar para a equipe')
-    expect(children.indexOf(wrapper.get('table').element)).toBeLessThan(children.indexOf(form))
+    const members = wrapper.get('table').element.closest('section')
+    const pending = wrapper.findAll('section').find((each) => each.find('h2').text() === 'Convites pendentes')?.element
+    expect(members?.querySelector('h2')?.textContent?.trim()).toBe('Membros')
+    expect(children.map((child) => child.querySelector('h2')?.textContent?.trim())).toEqual(['Membros', 'Convidar para a equipe', 'Convites pendentes'])
+    expect(pending).toBe(children[2])
   })
 
   it('invites by email with a role, and lists the invitation', async () => {

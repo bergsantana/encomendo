@@ -6,7 +6,7 @@
  * the server, the one for new Interessados (ADR 0043). A switch saves at once
  * and is per store.
  */
-import { BaseButton, PageHeader } from '@encomendo/ui'
+import { BaseButton, PageHeader, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 
@@ -59,33 +59,43 @@ async function toggled(event: Event, which: 'orders' | 'leads'): Promise<void> {
   <section class="conta">
     <PageHeader title="Minha conta" />
 
-    <dl class="facts">
-      <div>
-        <dt>Nome</dt>
-        <dd>{{ user?.name }}</dd>
-      </div>
-      <div>
-        <dt>E-mail</dt>
-        <dd>{{ user?.email }}</dd>
-      </div>
-    </dl>
+    <div class="sheets">
+      <PageSection
+        title="Seus dados"
+        surface
+      >
+        <dl class="facts">
+          <div>
+            <dt>Nome</dt>
+            <dd>{{ user?.name }}</dd>
+          </div>
+          <div>
+            <dt>E-mail</dt>
+            <dd>{{ user?.email }}</dd>
+          </div>
+        </dl>
+      </PageSection>
 
-    <div
-      v-if="loadError"
-      class="alert"
-    >
-      <p role="alert">
-        {{ loadError }}
-      </p>
-      <BaseButton @click="store.open()">
-        Tentar de novo
-      </BaseButton>
-    </div>
+      <div
+        v-if="loadError"
+        class="alert"
+      >
+        <p role="alert">
+          {{ loadError }}
+        </p>
+        <BaseButton @click="store.open()">
+          Tentar de novo
+        </BaseButton>
+      </div>
 
-    <div class="rest">
       <template v-if="membership">
-        <p>Loja: {{ membership.storeName }}</p>
-        <p>Papel: {{ roleLabel(membership.role) }}</p>
+        <PageSection
+          title="Nesta loja"
+          surface
+        >
+          <p>Loja: {{ membership.storeName }}</p>
+          <p>Papel: {{ roleLabel(membership.role) }}</p>
+        </PageSection>
 
         <fieldset>
           <legend>Avisos por e-mail</legend>
@@ -136,11 +146,11 @@ async function toggled(event: Event, which: 'orders' | 'leads'): Promise<void> {
           </div>
         </fieldset>
       </template>
-      <!-- Always in the page, so a screen reader hears the text arrive: "Carregando…", "Aviso ligado.". -->
-      <p role="status">
-        {{ statusText }}
-      </p>
     </div>
+    <!-- Always in the page, so a screen reader hears the text arrive: "Carregando…", "Aviso ligado.". -->
+    <p role="status">
+      {{ statusText }}
+    </p>
   </section>
 </template>
 
@@ -149,20 +159,26 @@ async function toggled(event: Event, which: 'orders' | 'leads'): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--enc-space-4);
 }
 p {
   margin: 0;
 }
-.rest {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* Who you are, what you are in this store, and the notices you chose: one sheet each, two to a row from 900 px. */
+.sheets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+  width: 100%;
+}
+.sheets > .alert {
+  grid-column: 1 / -1;
 }
 .facts {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--enc-space-2);
   margin: 0;
 }
 .facts dt {
@@ -176,16 +192,29 @@ p {
 fieldset {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 8px 0 0;
-  padding: 12px 16px;
-  border: 1px solid var(--enc-hairline);
+  gap: var(--enc-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
+  border: 0;
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -194,7 +223,7 @@ legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--enc-space-2) var(--enc-space-3);
 }
 [role='alert'] {
   color: var(--enc-status-alert-text);
@@ -204,10 +233,19 @@ legend {
   font-weight: 600;
 }
 
+@media (min-width: 900px) {
+  .sheets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Phone: one full-width column. */
 @media (max-width: 640px) {
   .conta {
     align-items: stretch;
+  }
+  fieldset {
+    padding: 13px 14px;
   }
 }
 </style>

@@ -91,39 +91,60 @@ onMounted(async () => {
       </BaseButton>
     </template>
 
-    <template v-else-if="connection !== null">
-      <MetaAssetsForm
-        v-if="choosing && canConnect"
-        :assets="assets"
-        :assets-error="assetsError"
-        :current="connection"
-        :saving="choiceSaving"
-        :error="choiceError"
-        :field-errors="choiceFieldErrors"
-        :cancellable="replacing"
-        @save="(draft) => store.saveChoice(draft)"
-        @cancel="store.keep()"
-        @retry="store.loadAssets()"
-      />
-      <MetaConnectionCard
-        v-else
-        :connection="connection"
-        :can-connect="canConnect"
-        :connecting="connecting"
-        :disconnecting="disconnecting"
-        @connect="store.connect()"
-        @replace="store.replace()"
-        @disconnect="store.disconnect()"
-      />
+    <div
+      v-else-if="connection !== null"
+      class="sheets"
+    >
+      <PageSection
+        title="Conta da Meta"
+        :level="3"
+        surface
+      >
+        <MetaAssetsForm
+          v-if="choosing && canConnect"
+          :assets="assets"
+          :assets-error="assetsError"
+          :current="connection"
+          :saving="choiceSaving"
+          :error="choiceError"
+          :field-errors="choiceFieldErrors"
+          :cancellable="replacing"
+          @save="(draft) => store.saveChoice(draft)"
+          @cancel="store.keep()"
+          @retry="store.loadAssets()"
+        />
+        <MetaConnectionCard
+          v-else
+          :connection="connection"
+          :can-connect="canConnect"
+          :connecting="connecting"
+          :disconnecting="disconnecting"
+          @connect="store.connect()"
+          @replace="store.replace()"
+          @disconnect="store.disconnect()"
+        />
+      </PageSection>
       <PrivacySettings />
       <WhatsAppSection />
-    </template>
+    </div>
   </PageSection>
 </template>
 
 <style scoped>
 p {
   margin: 0;
+}
+/* Conta da Meta, Privacidade and WhatsApp para campanhas are sheets, two to a row from 1100 px in reading order. */
+.sheets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--enc-space-4);
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .sheets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .strong {
   font-weight: 600;

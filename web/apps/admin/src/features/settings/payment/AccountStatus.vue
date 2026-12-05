@@ -6,7 +6,7 @@
  * to Encomendo). The state is the API's; nothing is decided here.
  */
 import type { PaymentAccount } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import PaymentTag from '../../../components/PaymentTag.vue'
@@ -38,37 +38,42 @@ const sentence = computed(() => {
 </script>
 
 <template>
-  <div class="status">
-    <h3>Conta no Asaas</h3>
-    <PaymentTag
-      v-if="view"
-      :label="view.label"
-      :icon="view.icon"
-      :tone="view.tone"
-    />
-    <p>{{ sentence }}</p>
-    <div class="buttons">
-      <a
-        v-if="account.state === 'awaiting_documents'"
-        class="link-button"
-        href="https://www.asaas.com/login"
-        target="_blank"
-        rel="noopener"
-      >Abrir o Asaas</a>
-      <BaseButton
-        :disabled="busy"
-        @click="emit('refresh')"
+  <PageSection
+    surface
+    :level="3"
+    title="Conta no Asaas"
+  >
+    <div class="status">
+      <PaymentTag
+        v-if="view"
+        :label="view.label"
+        :icon="view.icon"
+        :tone="view.tone"
+      />
+      <p>{{ sentence }}</p>
+      <div class="buttons">
+        <a
+          v-if="account.state === 'awaiting_documents'"
+          class="link-button"
+          href="https://www.asaas.com/login"
+          target="_blank"
+          rel="noopener"
+        >Abrir o Asaas</a>
+        <BaseButton
+          :disabled="busy"
+          @click="emit('refresh')"
+        >
+          Atualizar situação
+        </BaseButton>
+      </div>
+      <p
+        v-if="!account.approved"
+        class="muted"
       >
-        Atualizar situação
-      </BaseButton>
+        Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja.
+      </p>
     </div>
-    <p
-      v-if="!account.approved"
-      class="muted"
-    >
-      Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja.
-    </p>
-  </div>
+  </PageSection>
 </template>
 
 <style scoped>
@@ -78,12 +83,8 @@ const sentence = computed(() => {
   align-items: flex-start;
   gap: var(--enc-space-2);
 }
-h3,
 p {
   margin: 0;
-}
-h3 {
-  font-size: var(--enc-text-section);
 }
 .muted {
   color: var(--enc-ink-secondary);

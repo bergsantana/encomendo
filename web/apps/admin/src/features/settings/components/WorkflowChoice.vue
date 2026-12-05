@@ -5,7 +5,7 @@
  * the others. The hint says the choice only applies to new orders.
  */
 import type { StatusWorkflow } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 import { useId } from 'vue'
 
 import WorkflowPreview from './WorkflowPreview.vue'
@@ -32,13 +32,10 @@ const prefix = useId()
 </script>
 
 <template>
-  <section
-    class="section"
-    aria-labelledby="lista-de-status"
+  <PageSection
+    title="Lista de status"
+    surface
   >
-    <h2 id="lista-de-status">
-      Lista de status
-    </h2>
     <p class="hint">
       Os status que você e seus clientes veem em cada pedido. Vale para os pedidos novos; os pedidos que já existem continuam com a lista em que foram criados.
     </p>
@@ -90,22 +87,13 @@ const prefix = useId()
         <WorkflowPreview :statuses="workflow.statuses" />
       </article>
     </div>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-h2,
 h3,
 p {
   margin: 0;
-}
-h2 {
-  font-size: 18px;
 }
 h3 {
   font-size: 15px;
@@ -132,10 +120,10 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
+  padding: 14px 16px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  background: var(--enc-surface-tint);
 }
 .preset--current {
   border-color: var(--enc-secondary-border);

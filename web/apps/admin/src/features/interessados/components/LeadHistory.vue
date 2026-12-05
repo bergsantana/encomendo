@@ -8,6 +8,7 @@
  * are shown.
  */
 import type { LeadEntry } from '@encomendo/api'
+import { PageSection } from '@encomendo/ui'
 import { RouterLink } from 'vue-router'
 
 import { formatDate } from '../../../format'
@@ -22,13 +23,11 @@ defineProps<{
 </script>
 
 <template>
-  <section
+  <PageSection
     class="history"
-    aria-labelledby="history-heading"
+    title="Histórico"
+    surface
   >
-    <h2 id="history-heading">
-      Histórico
-    </h2>
     <ol>
       <li
         v-for="(entry, index) in entries"
@@ -72,19 +71,10 @@ defineProps<{
     >
       Mostrando os 100 eventos mais recentes.
     </p>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--enc-space-3);
-}
-h2 {
-  margin: 0;
-  font-size: var(--enc-text-section);
-}
 ol {
   display: flex;
   flex-direction: column;

@@ -11,8 +11,7 @@ import type { AdBudgetPlan, MetaCity } from '@encomendo/api'
 import { BaseButton, BaseInput } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
-import { formatDays, formatMoney } from '../../../format'
-import { budgetCents, type Errors, type NewAdDraft } from '../newAdForm'
+import { type Errors, type NewAdDraft, planSentence } from '../newAdForm'
 
 const draft = defineModel<NewAdDraft>('draft', { required: true })
 
@@ -38,12 +37,7 @@ const emit = defineEmits<{
 const typedCity = ref('')
 
 /** total is the line under the fields: the server's plan, or the budget per day when the ad has no end. */
-const total = computed(() => {
-  if (props.plan !== null && !draft.value.noEnd) return `Até ${formatMoney(props.plan.total.cents, props.plan.total.currency)} em ${formatDays(props.plan.days)}`
-  const cents = budgetCents(draft.value)
-  if (draft.value.noEnd && cents !== null) return `${formatMoney(cents, 'BRL')} por dia, até você pausar ou encerrar`
-  return null
-})
+const total = computed(() => planSentence(draft.value, props.plan))
 
 function typeCity(text: string): void {
   typedCity.value = text

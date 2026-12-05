@@ -87,6 +87,19 @@ describe('the data and the history', () => {
     expect(wrapper.text()).toContain('Sem pedido, os dados são apagados em 04/12/2027.')
   })
 
+  it('keeps the actions in the header, and the facts, then the history on their own sheets below', async () => {
+    serveLead(lead())
+    const { wrapper } = await openLead()
+
+    expect(wrapper.get('.enc-page-header').findAll('button').map((each) => each.text())).toContain('Chamar no WhatsApp')
+    const sheets = wrapper.get('.sheets').element
+    expect(sheets.querySelector('.facts.sheet')?.textContent).toContain('Sem pedido, os dados são apagados em 04/12/2027.')
+    expect(sheets.querySelector('section.history h2')?.textContent?.trim()).toBe('Histórico')
+    const facts = sheets.querySelector('.facts') as Node
+    const history = sheets.querySelector('section.history') as Node
+    expect(facts.compareDocumentPosition(history)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('lists the form with its answers and the opt-in answer, newest first', async () => {
     serveLead(
       lead({

@@ -83,6 +83,17 @@ describe('the Configurações menu entry and route', () => {
 })
 
 describe('Lista de status', () => {
+  it('puts the status list, then each group of defaults, on a sheet of its own, in this order', async () => {
+    const { wrapper } = await openSettings()
+
+    expect(wrapper.get('section.enc-section--surface h2').text()).toBe('Lista de status')
+    const groups = wrapper.get('.sheets').findAll('fieldset').map((each) => each.get('legend').text())
+    expect(groups).toEqual(['Prazos e sinal', 'Compras', 'Estoque e Produção', 'Fuso horário'])
+    expect(wrapper.get('.sheets').findAll('fieldset')).toHaveLength(4)
+    const status = wrapper.get('section.enc-section--surface').element
+    expect(status.compareDocumentPosition(wrapper.get('.sheets').element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('previews each preset with its staff labels, the phase badges and what the client sees', async () => {
     const { wrapper } = await openSettings()
 

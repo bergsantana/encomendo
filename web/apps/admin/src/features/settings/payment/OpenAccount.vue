@@ -216,12 +216,20 @@ function chooseCompanyType(value: string): void {
   align-items: flex-start;
   gap: var(--enc-space-3);
 }
+.open {
+  align-self: stretch;
+}
+/* The two steps sit side by side from 1100 px; the DOM order (Termos, then Dados da conta) is the reading order. */
 .steps {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--enc-space-4);
+  align-items: start;
   width: 100%;
-  max-width: 560px;
+}
+.steps > .error,
+.steps > .buttons {
+  grid-column: 1 / -1;
 }
 .step,
 .document {
@@ -231,20 +239,45 @@ function chooseCompanyType(value: string): void {
   gap: var(--enc-space-3);
   min-width: 0;
   margin: 0;
-  padding: var(--enc-space-3) var(--enc-space-4) var(--enc-space-4);
-  border: 1px solid var(--enc-hairline);
+}
+.step {
+  padding: 19px 21px;
+  /* A ring and no border, so the legend sits inside the sheet as its title (a border would cut through it). */
+  border: 0;
   border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+  box-shadow: 0 0 0 1px var(--enc-hairline);
 }
 .document {
   padding: 0;
   border: 0;
 }
+@media (min-width: 1100px) {
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .step > :deep(.enc-field) {
   align-self: stretch;
 }
+/* Floated, the legend is an ordinary line of the sheet, so the sheet's top edge is not drawn through it. */
 legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+legend + * {
+  clear: both;
+}
+.document legend {
+  margin-bottom: var(--enc-space-1);
+  font-size: inherit;
+  letter-spacing: normal;
 }
 p {
   margin: 0;
@@ -256,8 +289,8 @@ p {
 
 /* Phone: "Criar conta no Asaas" is as wide as the screen. */
 @media (max-width: 640px) {
-  .steps {
-    max-width: none;
+  .step {
+    padding: 13px 14px;
   }
   .buttons > .enc-button {
     width: 100%;

@@ -26,84 +26,93 @@ function countsWord(campaign: CampaignSummary): string {
 </script>
 
 <template>
-  <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
-    <caption class="enc-visually-hidden">
-      Campanhas de WhatsApp
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col">
-          Campanha
-        </th>
-        <th scope="col">
-          Modelo
-        </th>
-        <th scope="col">
-          Quem recebe
-        </th>
-        <th scope="col">
-          Status
-        </th>
-        <th scope="col">
-          Envio
-        </th>
-        <th scope="col">
-          Data
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr
-        v-for="campaign in items"
-        :key="campaign.id"
-      >
-        <th
-          scope="row"
-          class="enc-cards__title"
+  <div class="sheet">
+    <table class="enc-cards enc-cards--rows enc-cards--aside enc-rows-linked">
+      <caption class="enc-visually-hidden">
+        Campanhas de WhatsApp
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">
+            Campanha
+          </th>
+          <th scope="col">
+            Modelo
+          </th>
+          <th scope="col">
+            Quem recebe
+          </th>
+          <th scope="col">
+            Status
+          </th>
+          <th scope="col">
+            Envio
+          </th>
+          <th scope="col">
+            Data
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="campaign in items"
+          :key="campaign.id"
         >
-          <RouterLink
-            class="enc-row-link name"
-            :to="{ name: 'campaign', params: { campaignId: campaign.id } }"
+          <th
+            scope="row"
+            class="enc-cards__title"
           >
-            {{ campaign.name }}
-          </RouterLink>
-        </th>
-        <td
-          class="enc-cards__line"
-          data-label="Modelo"
-        >
-          {{ campaign.template.name }}
-        </td>
-        <td
-          class="enc-cards__line"
-          data-label="Quem recebe"
-        >
-          {{ audienceWord(campaign.audience) }}
-        </td>
-        <td
-          class="enc-cards__aside"
-          data-label="Status"
-        >
-          <CampaignStatusBadge :status="campaign.status" />
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Envio"
-        >
-          {{ countsWord(campaign) || '—' }}
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Data"
-        >
-          {{ formatDate(campaign.startedAt ?? campaign.createdAt, timeZone) }}
-        </td>
-      </tr>
-    </tbody>
-  </table>
+            <RouterLink
+              class="enc-row-link name"
+              :to="{ name: 'campaign', params: { campaignId: campaign.id } }"
+            >
+              {{ campaign.name }}
+            </RouterLink>
+          </th>
+          <td
+            class="enc-cards__line"
+            data-label="Modelo"
+          >
+            {{ campaign.template.name }}
+          </td>
+          <td
+            class="enc-cards__line"
+            data-label="Quem recebe"
+          >
+            {{ audienceWord(campaign.audience) }}
+          </td>
+          <td
+            class="enc-cards__aside"
+            data-label="Status"
+          >
+            <CampaignStatusBadge :status="campaign.status" />
+          </td>
+          <td
+            class="enc-cards__meta"
+            data-label="Envio"
+          >
+            {{ countsWord(campaign) || '—' }}
+          </td>
+          <td
+            class="enc-cards__meta"
+            data-label="Data"
+          >
+            {{ formatDate(campaign.startedAt ?? campaign.createdAt, timeZone) }}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <style scoped>
+/* The list is a white sheet on the ground (admin v2); on a phone each campaign is its own card instead. */
+.sheet {
+  padding: 4px 8px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -123,12 +132,23 @@ thead th {
 tbody th {
   font-weight: 400;
 }
+@media (min-width: 641px) {
+  tbody tr:last-child > th,
+  tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+}
 .name {
   color: var(--enc-ink);
   font-weight: 600;
 }
 
 @media (max-width: 640px) {
+  .sheet {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   tbody th {
     display: flex;
     align-items: center;

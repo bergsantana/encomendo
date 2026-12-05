@@ -57,7 +57,7 @@ defineEmits<{ choose: [on: boolean] }>()
   padding: var(--enc-space-3);
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  background: var(--enc-surface-tint);
 }
 .suggestion p {
   margin: 0;

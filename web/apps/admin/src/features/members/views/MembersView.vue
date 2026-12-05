@@ -6,7 +6,7 @@
  * own role), they are sent to Hoje.
  */
 import type { Invitation, InvitableRole, Member } from '@encomendo/api'
-import { BaseButton, PageHeader } from '@encomendo/ui'
+import { BaseButton, PageHeader, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -93,82 +93,99 @@ async function revoke(invitation: Invitation): Promise<void> {
     </p>
     <BaseButton
       v-if="error && members.length === 0 && !membersLoading"
+      class="members__retry"
       @click="store.open()"
     >
       Tentar de novo
     </BaseButton>
 
-    <table
-      v-if="members.length > 0"
-      class="enc-cards enc-cards--rows"
-    >
-      <thead>
-        <tr>
-          <th scope="col">
-            Nome
-          </th>
-          <th scope="col">
-            E-mail
-          </th>
-          <th scope="col">
-            Papel
-          </th>
-          <th scope="col">
-            <span class="enc-visually-hidden">Ações</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <MemberRow
-          v-for="member in members"
-          :key="member.userId"
-          :member="member"
-          :is-me="member.userId === user?.id"
-          :busy="busy === member.userId"
-          :error="rowError?.key === member.userId ? rowError.message : null"
-          @change-role="(role) => changeRole(member, role)"
-          @remove="remove(member)"
-        />
-      </tbody>
-    </table>
-    <p
-      v-else-if="membersLoading"
-      class="loading"
-    >
-      Carregando a equipe…
-    </p>
-    <BaseButton
-      v-if="hasMoreMembers"
-      @click="store.loadMoreMembers()"
-    >
-      Carregar mais
-    </BaseButton>
-
-    <InviteForm
-      ref="inviteForm"
-      class="members-invite"
-      :submitting="inviting"
-      :error="inviteError"
-      :field-errors="inviteFieldErrors"
-      @submit="invite"
-    />
-
-    <template v-if="invitations.length > 0">
-      <h2>Convites pendentes</h2>
-      <InvitationsTable
-        :invitations="invitations"
-        :busy="busy"
-        :row-error="rowError"
-        @resend="resend"
-        @revoke="revoke"
-      />
-      <BaseButton
-        v-if="hasMoreInvitations"
-        @click="store.loadMoreInvitations()"
+    <div class="members__grid">
+      <PageSection
+        class="members__list"
+        title="Membros"
+        surface
       >
-        Carregar mais convites
-      </BaseButton>
-    </template>
+        <table
+          v-if="members.length > 0"
+          class="enc-cards enc-cards--rows"
+        >
+          <thead>
+            <tr>
+              <th scope="col">
+                Nome
+              </th>
+              <th scope="col">
+                E-mail
+              </th>
+              <th scope="col">
+                Papel
+              </th>
+              <th scope="col">
+                <span class="enc-visually-hidden">Ações</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <MemberRow
+              v-for="member in members"
+              :key="member.userId"
+              :member="member"
+              :is-me="member.userId === user?.id"
+              :busy="busy === member.userId"
+              :error="rowError?.key === member.userId ? rowError.message : null"
+              @change-role="(role) => changeRole(member, role)"
+              @remove="remove(member)"
+            />
+          </tbody>
+        </table>
+        <p
+          v-else-if="membersLoading"
+          class="loading"
+        >
+          Carregando a equipe…
+        </p>
+        <div
+          v-if="hasMoreMembers"
+          class="more"
+        >
+          <BaseButton @click="store.loadMoreMembers()">
+            Carregar mais
+          </BaseButton>
+        </div>
+      </PageSection>
+
+      <InviteForm
+        ref="inviteForm"
+        class="members__invite"
+        :submitting="inviting"
+        :error="inviteError"
+        :field-errors="inviteFieldErrors"
+        @submit="invite"
+      />
+
+      <PageSection
+        v-if="invitations.length > 0"
+        class="members__pending"
+        title="Convites pendentes"
+        surface
+      >
+        <InvitationsTable
+          :invitations="invitations"
+          :busy="busy"
+          :row-error="rowError"
+          @resend="resend"
+          @revoke="revoke"
+        />
+        <div
+          v-if="hasMoreInvitations"
+          class="more"
+        >
+          <BaseButton @click="store.loadMoreInvitations()">
+            Carregar mais convites
+          </BaseButton>
+        </div>
+      </PageSection>
+    </div>
   </section>
 </template>
 
@@ -177,13 +194,7 @@ async function revoke(invitation: Invitation): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
-}
-h2 {
-  margin: 0;
-}
-h2 {
-  font-size: 16px;
+  gap: var(--enc-space-4);
 }
 p {
   margin: 0;
@@ -191,6 +202,12 @@ p {
 [role='alert'],
 [role='status'] {
   font-weight: 600;
+}
+.members__grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  width: 100%;
 }
 table {
   width: 100%;
@@ -206,41 +223,42 @@ th {
 .loading {
   color: var(--enc-ink-secondary);
 }
+.more {
+  display: flex;
+}
 
 /*
- * Desktop: the list is the left column and the invite form sits beside it.
- * The DOM order stays (list, then form); the grid puts the form in the right
- * column from the first row under the title. It spans as many rows as the page
- * can have (9 left children at most); the left children carry their own bottom
- * margin because a row gap would also open up the empty rows the span creates.
+ * Desktop: the members and the pending invitations are the left column and the
+ * invite form is a 320 px sheet beside them, as tall as both. The DOM order
+ * stays the reading order (members, invite form, pending invitations).
  */
 @media (min-width: 1024px) {
-  .members {
+  .members__grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 320px;
-    justify-items: start;
-    column-gap: var(--enc-space-6);
-    row-gap: 0;
+    align-items: start;
   }
-  .members > :not(.members-invite) {
+  .members__list {
     grid-column: 1;
-    margin-bottom: var(--enc-space-4);
+    grid-row: 1;
   }
-  .members > :first-child {
-    grid-column: 1 / -1;
-  }
-  .members > .members-invite {
+  .members__invite {
     grid-column: 2;
-    grid-row: 2 / span 9;
-    align-self: start;
-    justify-self: stretch;
+    grid-row: 1 / span 2;
+  }
+  .members__pending {
+    grid-column: 1;
+    grid-row: 2;
   }
 }
 
-/* Phone: the page is one column of full-width pieces; the tables are cards (enc-cards). */
+/* Phone: the page is one column of full-width sheets; the tables are cards (enc-cards). */
 @media (max-width: 640px) {
   .members {
     align-items: stretch;
+  }
+  .more > .enc-button {
+    flex: 1 1 auto;
   }
 }
 </style>

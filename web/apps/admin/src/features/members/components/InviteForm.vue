@@ -5,7 +5,7 @@
  * `clear`. Every role but owner can be invited; Funcionário is the default.
  */
 import type { InvitableRole } from '@encomendo/api'
-import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
+import { BaseButton, BaseInput, BaseSelect, PageSection } from '@encomendo/ui'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
 import { invitableRoleOptions, isInvitableRole } from '../roles'
@@ -49,55 +49,50 @@ defineExpose({
 <template>
   <form
     novalidate
-    aria-labelledby="invite-title"
+    aria-label="Convidar para a equipe"
     class="invite"
     @submit.prevent="emit('submit', { email, role: chosen })"
   >
-    <h2 id="invite-title">
-      Convidar para a equipe
-    </h2>
-    <p
-      v-if="error"
-      role="alert"
+    <PageSection
+      title="Convidar para a equipe"
+      surface
     >
-      {{ error }}
-    </p>
-    <div class="fields">
-      <BaseInput
-        ref="emailField"
-        v-model="email"
-        label="E-mail"
-        type="email"
-        autocomplete="off"
-        required
-        :error="fieldErrors.email"
-      />
-      <BaseSelect
-        v-model="role"
-        label="Papel"
-        :options="invitableRoleOptions"
-      />
-      <BaseButton
-        variant="primary"
-        type="submit"
-        :disabled="submitting"
+      <p
+        v-if="error"
+        role="alert"
       >
-        Enviar convite
-      </BaseButton>
-    </div>
+        {{ error }}
+      </p>
+      <div class="fields">
+        <BaseInput
+          ref="emailField"
+          v-model="email"
+          label="E-mail"
+          type="email"
+          autocomplete="off"
+          required
+          :error="fieldErrors.email"
+        />
+        <BaseSelect
+          v-model="role"
+          label="Papel"
+          :options="invitableRoleOptions"
+        />
+        <BaseButton
+          variant="primary"
+          type="submit"
+          :disabled="submitting"
+        >
+          Enviar convite
+        </BaseButton>
+      </div>
+    </PageSection>
   </form>
 </template>
 
 <style scoped>
 .invite {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   max-width: 640px;
-}
-h2 {
-  margin: 0;
-  font-size: 16px;
 }
 p {
   margin: 0;
@@ -114,10 +109,6 @@ p {
 @media (min-width: 1024px) {
   .invite {
     max-width: none;
-    padding: var(--enc-space-4);
-    border: 1px solid var(--enc-hairline);
-    border-radius: var(--enc-radius-card);
-    background: var(--enc-surface);
   }
   .fields {
     flex-direction: column;
@@ -127,6 +118,9 @@ p {
 
 /* Phone: one field per row, the button last and full width. */
 @media (max-width: 640px) {
+  .invite {
+    max-width: none;
+  }
   .fields {
     flex-direction: column;
     align-items: stretch;
