@@ -8,6 +8,8 @@
  * The `title` slot replaces the plain title text when part of it is a code
  * (set it in `enc-code`, such as "Pedido de compra C-0012"); `title` stays
  * required because it is the page's name for the document and for tests.
+ * The `status` slot sits beside the title, outside the `<h1>`, for a badge
+ * that says the record's state (admin v2) without joining its name.
  */
 defineProps<{
   /** pt-BR screen name; the page's only h1. */
@@ -18,7 +20,21 @@ defineProps<{
 <template>
   <header class="enc-page-header">
     <div class="enc-page-header__text">
-      <h1 class="enc-page-header__title">
+      <div
+        v-if="$slots.status"
+        class="enc-page-header__title-row"
+      >
+        <h1 class="enc-page-header__title">
+          <slot name="title">
+            {{ title }}
+          </slot>
+        </h1>
+        <slot name="status" />
+      </div>
+      <h1
+        v-else
+        class="enc-page-header__title"
+      >
         <slot name="title">
           {{ title }}
         </slot>
@@ -56,9 +72,17 @@ defineProps<{
 }
 .enc-page-header__title {
   margin: 0;
-  font-size: var(--enc-text-page, 24px);
+  font-size: var(--enc-text-page, 32px);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.enc-page-header__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 .enc-page-header__meta {
   color: var(--enc-ink-secondary);

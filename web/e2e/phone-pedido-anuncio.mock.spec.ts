@@ -18,6 +18,8 @@ test.describe('the order\'s ad and measuring at phone size, with the API mocked'
     await mockPedidoAnuncio(page)
     await page.goto(orderUrl)
 
+    // On a phone the ad and the measuring sit behind "Dados da conta e do pedido" (admin v2).
+    await page.getByText('Dados da conta e do pedido').click()
     const block = page.getByRole('region', { name: 'Pedido da loja' })
     await expect(block.getByText('Veio do anúncio')).toBeVisible()
     await expect(block.getByText('Medição dos anúncios: o cliente aceitou em 28/11/2026.')).toBeVisible()
@@ -30,6 +32,7 @@ test.describe('the order\'s ad and measuring at phone size, with the API mocked'
     const mock = await mockPedidoAnuncio(page)
     await page.goto(orderUrl)
 
+    await page.getByText('Dados da conta e do pedido').click()
     await page.getByRole('region', { name: 'Pedido da loja' }).getByRole('button', { name: 'Parar a medição' }).click()
     const sheet = await expectSheetFits(page, 'Parar a medição?', ['Parar a medição', 'Voltar'])
     await sheet.getByRole('button', { name: 'Parar a medição' }).click()

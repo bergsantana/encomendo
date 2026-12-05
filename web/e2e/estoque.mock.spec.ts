@@ -108,7 +108,7 @@ test.describe('Estoque with the API mocked', () => {
     expect(mock.counts).toHaveLength(1)
   })
 
-  test('Contagem uses the admin sizes on a desktop: 14 px text, 32 px controls', async ({ page }) => {
+  test('Contagem uses the admin sizes on a desktop: 14 px text, 38 px controls', async ({ page }) => {
     await mockEstoque(page, 'admin')
     await page.goto('/estoque?tab=contagem')
 
@@ -126,7 +126,7 @@ test.describe('Estoque with the API mocked', () => {
       const px = await text.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))
       expect(px, 'text size in px').toBe(14)
     }
-    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '24px')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '32px')
   })
 
   test('a Funcionário only reads: Movimentos, and no Entrada, no actions, no Contagem', async ({ page }) => {

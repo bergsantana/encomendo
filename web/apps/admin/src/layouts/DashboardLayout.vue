@@ -28,7 +28,29 @@
  * lifts that to 1680 px.
  */
 import type { Permission } from '@encomendo/api'
-import { BaseButton, IconClipboardList, IconHome2, IconMenu2, IconShoppingCart, IconX, trapTab, useIsPhone, useSheetOpen } from '@encomendo/ui'
+import {
+  BaseButton,
+  IconBox,
+  IconBuildingStore,
+  IconBuildingWarehouse,
+  IconCash,
+  IconClipboardList,
+  IconHistory,
+  IconHome2,
+  IconMenu2,
+  IconPackageImport,
+  IconSettings,
+  IconShoppingCart,
+  IconSpeakerphone,
+  IconTool,
+  IconUserSearch,
+  IconUsers,
+  IconUsersGroup,
+  IconX,
+  trapTab,
+  useIsPhone,
+  useSheetOpen,
+} from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { type Component, computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
@@ -52,30 +74,34 @@ interface MenuItem {
   unless?: Permission
   /** feature hides the entry while the store has that optional part off (Configurações, "Estoque e Produção"). */
   feature?: 'stock' | 'production' | 'ads'
-  /** bar gives the entry a slot in the phone's bottom navigation bar, with this icon. */
-  bar?: Component
+  /** icon is drawn beside the entry's word in the menu (v2); the bottom bar uses it too. */
+  icon: Component
+  /** bar gives the entry a slot in the phone's bottom navigation bar. */
+  bar?: boolean
+  /** admin puts the entry in the second group, under a rule: the store's page and its administration follow the daily work. */
+  admin?: boolean
 }
 
 const items: MenuItem[] = [
-  { label: 'Hoje', to: { name: 'hoje' }, bar: IconHome2 },
-  { label: 'Pedidos', to: { name: 'orders' }, alsoOn: ['order', 'new-order', 'change-order'], permission: 'order:read', bar: IconClipboardList },
-  { label: 'Compras', to: { name: 'purchasing' }, alsoOn: ['supplier-order', 'receive'], permission: 'purchase:write', bar: IconShoppingCart },
-  { label: 'Receber itens', to: { name: 'receive' }, permission: 'receiving:write', unless: 'purchase:write' },
+  { label: 'Hoje', to: { name: 'hoje' }, bar: true, icon: IconHome2 },
+  { label: 'Pedidos', to: { name: 'orders' }, alsoOn: ['order', 'new-order', 'change-order'], permission: 'order:read', bar: true, icon: IconClipboardList },
+  { label: 'Compras', to: { name: 'purchasing' }, alsoOn: ['supplier-order', 'receive'], permission: 'purchase:write', bar: true, icon: IconShoppingCart },
+  { label: 'Receber itens', to: { name: 'receive' }, permission: 'receiving:write', unless: 'purchase:write', icon: IconPackageImport },
   // Every role reads the board; the screen hides the moves from roles without production:write.
-  { label: 'Produção', to: { name: 'production' }, permission: 'order:read', feature: 'production' },
+  { label: 'Produção', to: { name: 'production' }, permission: 'order:read', feature: 'production', icon: IconTool },
   // Every role reads the stock; the screen hides its actions from roles without inventory:adjust.
-  { label: 'Estoque', to: { name: 'stock' }, permission: 'order:read', feature: 'stock' },
-  { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read' },
-  { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read' },
+  { label: 'Estoque', to: { name: 'stock' }, permission: 'order:read', feature: 'stock', icon: IconBuildingWarehouse },
+  { label: 'Catálogo', to: { name: 'catalog' }, permission: 'catalog:read', icon: IconBox },
+  { label: 'Clientes', to: { name: 'customers' }, alsoOn: ['customer'], permission: 'order:read', icon: IconUsers },
   // Every role reads the Interessados; the screens hide the actions from roles without order:write. Hidden while Meta is off on the server.
-  { label: 'Interessados', to: { name: 'leads' }, alsoOn: ['lead'], permission: 'order:read', feature: 'ads' },
-  { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
-  { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
+  { label: 'Interessados', to: { name: 'leads' }, alsoOn: ['lead'], permission: 'order:read', feature: 'ads', icon: IconUserSearch },
+  { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read', icon: IconCash },
+  { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write', icon: IconBuildingStore, admin: true },
   // Every role reads the ads; the screens hide the buttons from roles without ads:manage. Hidden while Meta is off on the server.
-  { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad', 'campaigns', 'new-campaign', 'campaign'], permission: 'ads:read', feature: 'ads' },
-  { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
-  { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
-  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'] },
+  { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad', 'campaigns', 'new-campaign', 'campaign'], permission: 'ads:read', feature: 'ads', icon: IconSpeakerphone, admin: true },
+  { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage', icon: IconUsersGroup, admin: true },
+  { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read', icon: IconHistory, admin: true },
+  { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'], icon: IconSettings, admin: true },
 ]
 
 const session = useSessionStore()
@@ -93,6 +119,8 @@ const menu = computed(() =>
       (item.feature !== 'ads' || adsEnabled.value),
   ),
 )
+/** firstAdmin is the first entry of the second group the role sees: the rule goes above it. */
+const firstAdmin = computed(() => menu.value.find((item) => item.admin === true)?.label)
 const auth = useAuthStore()
 const { loggingOut, logOutError } = storeToRefs(auth)
 
@@ -135,7 +163,7 @@ const bottomSlots = computed(() =>
     .map((item) => ({
       label: item.label,
       to: item.to,
-      icon: item.bar as Component,
+      icon: item.icon,
       current: route.name === item.to.name || isOnScreen(item),
     })),
 )
@@ -244,7 +272,12 @@ watch(isPhone, (phone) => {
         <span
           class="mark"
           aria-hidden="true"
-        />
+        >
+          <IconBox
+            :size="17"
+            stroke-width="1.9"
+          />
+        </span>
         Encomendo
         <button
           ref="closeButton"
@@ -270,9 +303,15 @@ watch(isPhone, (phone) => {
         :key="item.label"
         :to="item.to"
         class="menu-link"
-        :class="{ 'menu-link--active': isOnScreen(item) }"
+        :class="{ 'menu-link--active': isOnScreen(item), 'menu-link--group': item.label === firstAdmin }"
         active-class="menu-link--active"
       >
+        <component
+          :is="item.icon"
+          :size="19"
+          stroke-width="1.65"
+          aria-hidden="true"
+        />
         {{ item.label }}
       </RouterLink>
       <div class="account">
@@ -335,44 +374,79 @@ watch(isPhone, (phone) => {
 .menu__close {
   display: none;
 }
+/* The menu stays put while the page scrolls, and its sheet runs the window's full height (v2). */
 .menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 16px 12px;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 220px;
+  overflow-y: auto;
+  padding: 24px 16px 18px;
   background: var(--enc-surface);
   border-right: 1px solid var(--enc-hairline);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: 9px;
+  margin: 0 6px;
+  font-size: 18px;
   font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .mark {
-  width: 20px;
-  height: 20px;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
   border-radius: 6px;
   background: var(--enc-accent);
+  color: var(--enc-ink);
 }
 .store {
-  margin: 0 0 12px;
+  margin: 12px 6px 19px;
   color: var(--enc-ink-secondary);
 }
 .menu-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 40px;
+  box-sizing: border-box;
   padding: 8px 10px;
   border-radius: var(--enc-radius-card);
-  color: var(--enc-ink);
+  color: var(--enc-ink-secondary);
   text-decoration: none;
   transition: background-color var(--enc-duration, 120ms) var(--enc-ease, ease-out);
 }
 .menu-link:hover:not(.menu-link--active) {
   background: var(--enc-hover);
 }
+.menu-link:hover {
+  color: var(--enc-ink);
+}
+.menu-link svg {
+  flex: none;
+}
+/* The store's page and its administration sit under a rule, after the daily work. */
+.menu-link--group {
+  position: relative;
+  margin-top: 25px;
+}
+.menu-link--group::before {
+  position: absolute;
+  inset: -13px 0 auto;
+  border-top: 1px solid var(--enc-hairline);
+  content: '';
+}
 .menu-link--active {
   box-shadow: inset 3px 0 0 var(--enc-accent);
   background: var(--enc-ground);
+  color: var(--enc-ink);
   font-weight: 600;
 }
 .account {
@@ -393,10 +467,19 @@ watch(isPhone, (phone) => {
   color: var(--enc-ink);
 }
 .page {
+  --page-gutter: 32px;
+
+  grid-column: 2;
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--enc-content-max, 1200px);
-  padding: var(--enc-space-5, 24px) var(--enc-space-6, 32px);
+  max-width: calc(var(--enc-content-max, 1200px) + 2 * var(--page-gutter));
+  padding: 34px var(--page-gutter) 64px;
+}
+/* Whole pixels, so a row that scrolls into view lands exactly on the edge. */
+@media (min-width: 1440px) {
+  .page {
+    --page-gutter: 48px;
+  }
 }
 .page--wide {
   /* `meta.wide`: the screen holds three zones side by side (Página da loja); see router/guards.ts. */
@@ -481,6 +564,7 @@ watch(isPhone, (phone) => {
     padding: 0 10px;
   }
   .page {
+    grid-column: auto;
     padding: 16px;
   }
   /* The bar is fixed, so the page leaves its height (safe area included) free at the bottom. */

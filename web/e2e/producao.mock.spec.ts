@@ -37,7 +37,7 @@ test.describe('Produção with the API mocked', () => {
     await expect(page.getByRole('article', { name: '1× Estante' }).getByText('Atrasada')).toBeVisible()
   })
 
-  test('the board uses the admin sizes on a desktop: 14 px text, 32 px controls, a 32 px main move', async ({ page }) => {
+  test('the board uses the admin sizes on a desktop: 14 px text, 38 px controls, a 38 px main move', async ({ page }) => {
     await mockProducao(page, 'owner')
     await page.goto('/producao')
 
@@ -52,7 +52,7 @@ test.describe('Produção with the API mocked', () => {
       const px = await text.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize))
       expect(px, 'text size in px').toBe(14)
     }
-    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '24px')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '32px')
   })
 
   test('"Iniciar" moves a job to the first stage and says so', async ({ page }) => {

@@ -177,3 +177,20 @@ describe('the menu drawer', () => {
     }
   })
 })
+
+describe('the side menu (admin v2)', () => {
+  it('draws an icon beside every entry, hidden from screen readers, so each entry is named by its word', async () => {
+    const { wrapper } = await openApp('/hoje')
+
+    const entries = wrapper.get('nav[aria-label="Menu principal"]').findAll('a.menu-link')
+    expect(entries.map((entry) => entry.text())).toEqual(['Hoje', 'Pedidos', 'Clientes', 'Equipe'])
+    for (const entry of entries) expect(entry.get('svg').attributes('aria-hidden')).toBe('true')
+  })
+
+  it('puts the rule above the first entry of the store\'s administration that the role sees', async () => {
+    const { wrapper } = await openApp('/hoje')
+
+    const grouped = wrapper.get('nav[aria-label="Menu principal"]').findAll('a.menu-link--group')
+    expect(grouped.map((entry) => entry.text())).toEqual(['Equipe'])
+  })
+})

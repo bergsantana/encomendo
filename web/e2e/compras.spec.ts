@@ -150,7 +150,7 @@ test.describe('Compras against the real stack', () => {
     expect(pair.map((button) => button.height), 'Tudo certo / Com defeito are 48 px tall on a desktop').toEqual([48, 48])
     expect(pair.map((button) => button.weight)).toEqual(['600', '600'])
     expect(pair[0]?.top, 'side by side').toBe(pair[1]?.top)
-    expect((await save.evaluate((node) => node.getBoundingClientRect().height)), 'Salvar recebimento uses the admin control height').toBe(32)
+    expect((await save.evaluate((node) => node.getBoundingClientRect().height)), 'Salvar recebimento uses the admin control height').toBe(38)
     await page.getByRole('button', { name: `Com defeito: ${bought.item}` }).click()
     // A defect needs its note.
     await save.click()

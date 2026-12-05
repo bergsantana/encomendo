@@ -77,10 +77,14 @@ test.describe('Store page orders at phone size, with the API mocked', () => {
     })
     await page.goto(`/pedidos/${order.id}`)
 
+    // On a phone the promise and the next step come first: the client's note stays in view, the rest is one tap away (admin v2).
+    await expect(page.getByRole('region', { name: 'Cliente' }).getByText('Pode ligar depois das 18h')).toBeVisible()
+    const details = page.getByText('Dados da conta e do pedido')
+    await expectThumbSized(48, details)
+    await details.click()
     const block = page.getByLabel('Pedido da loja')
     await expect(block.getByText('Feito pela página da loja em 28/11/2026')).toBeVisible()
     await expect(block.getByText('Pedido feito como Ana Souza')).toBeVisible()
-    await expect(block.getByText('Pode ligar depois das 18h')).toBeVisible()
     await expect(block.getByText('Na conta do cliente')).toBeVisible()
     await expect(page.getByText('Fornecedor e custo são fixados no sinal.')).toBeVisible()
     await expectNoSideScroll(page)

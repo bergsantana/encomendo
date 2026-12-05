@@ -14,7 +14,7 @@
  * shown to a client.
  */
 import type { Order, OrderShipments, Shipment, ShipmentState } from '@encomendo/api'
-import { ActionMenu, BaseButton, IconAlertTriangle, IconBan, IconCircleCheck, IconClock, PageSection } from '@encomendo/ui'
+import { ActionMenu, BaseButton, IconAlertTriangle, IconBan, IconCircleCheck, IconClock, IconTruckDelivery, PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -22,6 +22,7 @@ import PaymentTag from '../../../components/PaymentTag.vue'
 import TrackingCode from '../../../components/TrackingCode.vue'
 import { formatMoney } from '../../../format'
 import { daysLine, eventLine, optionName, shipmentStateLabels } from '../../../shippingLabels'
+import { shippedStatusLabel, waitsForTrackingCode } from '../tracking'
 
 const props = defineProps<{
   order: Order
@@ -64,21 +65,23 @@ const tags: Readonly<Record<ShipmentState, { icon: typeof IconClock; tone: 'read
 const list = computed(() => props.shipments?.shipments ?? [])
 const open = computed(() => props.order.status.phase !== 'cancelled')
 const labelBought = computed(() => list.value.some((shipment) => shipment.kind === 'label' && shipment.state !== 'cancelled'))
-/** hasCode is true when a live shipment of the order has a tracking code: a posted label's or a typed one. */
-const hasCode = computed(() => list.value.some((shipment) => shipment.state !== 'cancelled' && shipment.tracking !== undefined))
 /**
  * shippedHint says how a carrier order in Pronto reaches Enviado (ADR 0041),
  * using the label of the first status of phase shipped in the order's own
- * workflow; null when the order is not waiting for a code, or its workflow
- * (an old version) has no such status. It waits for the shipments to be read,
- * so it never shows over a code that is on its way.
+ * workflow; null when the order is not waiting for a code. It waits for the
+ * shipments to be read, so it never shows over a code that is on its way.
  */
-const shippedHint = computed<string | null>(() => {
-  if (props.order.status.phase !== 'ready' || props.order.shipping?.source !== 'melhor_envio') return null
-  if (props.shipments === null || hasCode.value) return null
-  const shipped = props.order.workflow.statuses.find((status) => status.phase === 'shipped')
-  return shipped === undefined ? null : `Informe o código de rastreio ou compre a etiqueta para marcar como ${shipped.label}.`
-})
+const shippedHint = computed<string | null>(() =>
+  waitsForTrackingCode(props.order, props.shipments)
+    ? `Informe o código de rastreio ou compre a etiqueta para marcar como ${shippedStatusLabel(props.order) ?? ''}.`
+    : null,
+)
+/**
+ * promote makes "Informar código de rastreio" the order's next action while
+ * a code is what moves it on (admin v2): the one primary button of the
+ * screen, with "Comprar etiqueta" quiet beside it.
+ */
+const promote = computed(() => shippedHint.value !== null && props.canWrite)
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 
 /**
@@ -134,17 +137,25 @@ const nameOf = (shipment: Shipment): string => optionName({ carrierName: shipmen
       #actions
     >
       <BaseButton
+        v-if="canWrite"
+        :variant="promote ? 'primary' : 'secondary'"
+        @click="emit('addCode')"
+      >
+        <IconTruckDelivery
+          v-if="promote"
+          :size="19"
+          stroke-width="1.65"
+          aria-hidden="true"
+        />
+        Informar código de rastreio
+      </BaseButton>
+      <BaseButton
         v-if="showBuy"
+        :variant="promote ? 'quiet' : 'secondary'"
         :disabled="buyReason !== null || busy"
         @click="emit('buy')"
       >
         Comprar etiqueta
-      </BaseButton>
-      <BaseButton
-        v-if="canWrite"
-        @click="emit('addCode')"
-      >
-        Informar código de rastreio
       </BaseButton>
     </template>
 

@@ -54,10 +54,15 @@
   /* The widest the content column grows: past it a wide screen shows more ground, not longer lines. */
   --enc-content-max: 1200px;
 
-  /* Type scale (admin): page title, section title and the big stat on a summary card. */
-  --enc-text-page: 24px;
-  --enc-text-section: 16px;
+  /*
+   * Type scale (admin, v2: docs/design/admin-ui-v2): page title, section
+   * title, the big stat on a summary card, and the one display figure a
+   * screen leads with (an order's "Entrega prevista", "A receber").
+   */
+  --enc-text-page: 32px;
+  --enc-text-section: 19px;
   --enc-text-stat: 28px;
+  --enc-text-display: 36px;
 
   /* Motion: short and quiet, only for state changes; reduced-motion users get none of it. */
   --enc-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -69,11 +74,11 @@
   --enc-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
-/* Admin app sizes: 14 px body, 13 px tables, 32 px controls. */
+/* Admin app sizes: 14 px body, 13 px tables, 38 px controls (v2). */
 .enc-density-admin {
   --enc-body-size: 14px;
   --enc-table-size: 13px;
-  --enc-control-height: 32px;
+  --enc-control-height: 38px;
 }
 
 /* Store page sizes (client phones): 16–17 px body, 48 px controls. */
@@ -95,7 +100,7 @@
 @media (max-width: 1023px) {
   .enc-workshop {
     /* The title and the section headings keep a clear step over the 18 px text. */
-    --enc-text-page: 28px;
+    --enc-text-page: 32px;
     --enc-text-section: 22px;
     --enc-body-size: 18px;
     --enc-control-height: 56px;
@@ -129,6 +134,19 @@ body {
 :focus-visible {
   outline: 2px solid var(--enc-accent);
   outline-offset: 2px;
+}
+/*
+ * The admin's ring (v2): a graphite line with a yellow halo, so focus reads
+ * on the white sheets and on the ground alike. The store page keeps its own.
+ */
+.enc-density-admin :focus-visible {
+  outline: 2px solid var(--enc-ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--enc-accent);
+}
+.enc-density-admin ::selection {
+  background: #fff0a7;
+  color: var(--enc-ink);
 }
 
 /*
@@ -283,7 +301,9 @@ table.enc-rows-linked tbody tr :is(a, button, input, select, label):not(.enc-row
   /* Thumb-sized controls: every BaseButton, BaseInput and BaseSelect follows. */
   .enc-density-admin {
     --enc-control-height: 48px;
-    --enc-text-page: 20px;
+    --enc-text-page: 24px;
+    --enc-text-section: 17px;
+    --enc-text-display: 30px;
   }
   .enc-density-admin input[type='search']::-webkit-search-cancel-button {
     width: 28px;

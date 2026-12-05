@@ -51,7 +51,6 @@ function barWidth(day: string): string {
     class="timeline"
     title="Linha do tempo"
     aria-label="Linha do tempo"
-    :level="3"
   >
     <ul class="legend">
       <li>

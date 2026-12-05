@@ -79,26 +79,28 @@ describe('the order\'s CPF or CNPJ (ADR 0042)', () => {
   it('shows the whole document under the customer when the API gave it', async () => {
     const { wrapper } = await openOrder(asOwner('aguardando_sinal', { document: whole }))
 
-    expect(wrapper.get('.context').text()).toContain('CPF 529.982.247-25')
-    expect(wrapper.text()).not.toContain('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')
+    expect(wrapper.get('.customer').text()).toContain('CPF 529.982.247-25')
+    expect(wrapper.text()).not.toContain('O documento deste pedido não é o do cadastro do cliente.')
   })
 
   it('shows the masked document to a role that may not read it whole, and never the value', async () => {
     const { wrapper } = await openOrder(asAdmin('aguardando_sinal', { document: { kind: 'cnpj', masked: '**.222.333/0001-**' } }), 'staff')
 
-    expect(wrapper.get('.context').text()).toContain('CNPJ **.222.333/0001-**')
+    expect(wrapper.get('.customer').text()).toContain('CNPJ **.222.333/0001-**')
   })
 
-  it('says a store page order typed another document than the customer\'s', async () => {
+  it('says a store page order typed another document than the customer\'s, with the way to the customer\'s record', async () => {
     const { wrapper } = await openOrder(asOwner('aguardando_sinal', { document: whole, documentDiffers: true }))
 
-    expect(wrapper.get('.context').text()).toContain('O documento deste pedido não é o do cadastro do cliente. Confira em Clientes.')
+    const callout = wrapper.get('.customer .callout')
+    expect(callout.text()).toContain('O documento deste pedido não é o do cadastro do cliente.')
+    expect(link(callout, 'Conferir cadastro em Clientes').attributes('href')).toBe(`/clientes/${orderAsAdmin().customer.id}`)
   })
 
   it('shows nothing for an order made before the document was asked', async () => {
     const { wrapper } = await openOrder(asOwner())
 
-    expect(wrapper.get('.context').text()).not.toMatch(/CPF|CNPJ/)
+    expect(wrapper.get('.customer').text()).not.toMatch(/CPF|CNPJ/)
   })
 })
 
@@ -142,14 +144,22 @@ describe('the route', () => {
 })
 
 describe('the header', () => {
-  it('shows the number, the status, the customer and when it was created', async () => {
+  it('shows the number with the status beside it, outside the heading, then the customer and when it was created', async () => {
     const { wrapper } = await openOrder(asAdmin())
 
     expect(plain(wrapper.get('h1').text())).toBe('Pedido P-0231')
-    expect(wrapper.get('.order .header .enc-status-badge').text()).toBe('Aguardando sinal')
-    expect(plain(wrapper.get('.order .header').text())).toContain('João Pereira')
-    expect(plain(wrapper.get('.order .header').text())).toContain('(92) 99123-4567')
-    expect(wrapper.get('.order .header').text()).toContain('Criado em 27/11/2026')
+    expect(wrapper.get('.order .header .enc-page-header__title-row > .enc-status-badge').text()).toBe('Aguardando sinal')
+    expect(plain(wrapper.get('.order .header .context').text())).toBe('João Pereira · Criado em 27/11/2026')
+  })
+
+  it('puts the customer\'s name, WhatsApp number and record beside the order', async () => {
+    const { wrapper } = await openOrder(asAdmin())
+
+    const customer = wrapper.get('.customer')
+    expect(customer.get('h2').text()).toBe('Cliente')
+    expect(plain(customer.text())).toContain('João Pereira')
+    expect(plain(customer.text())).toContain('(92) 99123-4567')
+    expect(link(customer, 'Ver cadastro').attributes('href')).toBe(`/clientes/${orderAsAdmin().customer.id}`)
   })
 
   it("shows the day the store lived for 'Criado em'", async () => {
@@ -180,12 +190,14 @@ describe('the header', () => {
 })
 
 describe('"Entrega"', () => {
-  it('shows the promised date, the date it must arrive by and a pickup', async () => {
+  it('leads with the promised date, then the pickup and the date it must arrive by, as separate facts', async () => {
     const { wrapper } = await openOrder(asAdmin())
 
-    const text = plain(wrapper.get('.delivery').text())
-    expect(text).toContain('Entrega prevista: 12/12/2026')
-    expect(text).toContain('Precisa chegar até: 09/12/2026')
+    const delivery = wrapper.get('.delivery')
+    expect(delivery.get('h2').text()).toBe('Entrega prevista')
+    expect(delivery.get('.date').text()).toBe('12/12/2026')
+    const text = plain(delivery.text())
+    expect(text).toContain('Precisa chegar até 09/12/2026')
     expect(text).toContain('Retirada na loja')
   })
 
@@ -209,15 +221,22 @@ describe('"Entrega"', () => {
 })
 
 describe('"Entrega" and its timeline, as one block', () => {
-  it('holds the dates and "Linha do tempo" under one title, with "Alterar data" once, in the title row', async () => {
+  it('puts the promise and the next valid action in one band, with "Alterar data" once, under the promise', async () => {
     const { wrapper } = await openOrder(asAdmin())
 
-    const block = wrapper.get('.delivery')
-    expect(block.get('h2').text()).toBe('Entrega')
-    expect(block.get('h3').text()).toBe('Linha do tempo')
-    expect(block.find('.timeline .row').exists()).toBe(true)
+    const band = wrapper.get('.summary')
+    expect(band.get('.delivery h2').text()).toBe('Entrega prevista')
+    expect(band.get('.summary__next h2').text()).toBe('Próximo status')
     expect(wrapper.findAll('button').filter((b) => b.text() === 'Alterar data')).toHaveLength(1)
-    expect(block.get('.enc-section__head').text()).toContain('Alterar data')
+    expect(button(band.get('.delivery'), 'Alterar data').exists()).toBe(true)
+  })
+
+  it('gives "Linha do tempo" its own block in the main column, with the order\'s rows', async () => {
+    const { wrapper } = await openOrder(asAdmin())
+
+    const timeline = wrapper.get('.main .timeline')
+    expect(timeline.get('h2').text()).toBe('Linha do tempo')
+    expect(timeline.find('.row').exists()).toBe(true)
   })
 
   it('starts each legend entry with a sample of its mark on the band, hidden from screen readers, with the dates as text', async () => {
@@ -235,8 +254,7 @@ describe('"Entrega" and its timeline, as one block', () => {
     const { wrapper } = await openOrder(asAdmin())
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.findAll('main h2').map((h) => h.text())).toEqual(['Próximo status', 'Entrega', 'Itens', 'Pagamentos', 'Histórico'])
-    expect(wrapper.findAll('main h3').map((h) => h.text())).toEqual(['Linha do tempo'])
+    expect(wrapper.findAll('main h2').map((h) => h.text())).toEqual(['Entrega prevista', 'Próximo status', 'Linha do tempo', 'Itens', 'Pagamentos', 'Histórico', 'Cliente'])
   })
 
   it('keeps "Alterar a data de entrega" on the delay banner, which is a way to fix a delay', async () => {
@@ -443,16 +461,16 @@ describe('"Abrir conversa no WhatsApp"', () => {
     const state = asAdmin('aguardando_sinal', { customer: { ...orderAsAdmin().customer, whatsappUrl: 'https://wa.me/5592991234567' } })
     const { wrapper } = await openOrder(state, 'viewer')
 
-    await button(wrapper.get('.order .header'), 'Abrir conversa no WhatsApp').trigger('click')
+    await button(wrapper.get('.customer'), 'Abrir conversa no WhatsApp').trigger('click')
 
     expect(window.open).toHaveBeenCalledOnce()
     expect(window.open).toHaveBeenCalledWith('https://wa.me/5592991234567', '_blank', 'noopener')
   })
 
-  it('is a quiet button on the customer\'s line, in the same paragraph as the name and the phone', async () => {
+  it('is a quiet button in the customer panel, under the name and the phone', async () => {
     const { wrapper } = await openOrder(asAdmin(), 'viewer')
 
-    const chat = button(wrapper.get('.order .header'), 'Abrir conversa no WhatsApp')
+    const chat = button(wrapper.get('.customer'), 'Abrir conversa no WhatsApp')
     expect(chat.classes()).toContain('enc-button--quiet')
     expect(chat.get('svg').attributes('aria-hidden')).toBe('true')
     expect(chat.element.parentElement?.textContent).toContain(orderAsAdmin().customer.name)

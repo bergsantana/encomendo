@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * StoreOrderBlock sits under the customer on the order screen. For an order
- * made on the store page it says when, as whom (when the client typed a name
- * other than the customer's), the client's e-mail and "Observação do
- * cliente". For an order a client account holds it says "Na conta do
+ * StoreOrderBlock sits in the customer panel of the order screen, behind
+ * "Dados da conta e do pedido" (admin v2). For an order made on the store
+ * page it says when, as whom (when the client typed a name other than the
+ * customer's) and the client's e-mail; "Observação do cliente" stays in view
+ * in the panel itself (CustomerPanel). For an order a client account holds it says "Na conta do
  * cliente", and the Dono and Admin may "Desvincular da conta do cliente". It
  * shows nothing for an order the team made that no account holds. Everything
  * the client typed is plain text.
@@ -63,10 +64,6 @@ const titleId = useId()
       </p>
       <p v-if="order.contact?.email">
         E-mail do cliente: {{ order.contact.email }}
-      </p>
-      <p v-if="order.contact?.note">
-        <strong>Observação do cliente</strong>
-        <span class="note">{{ order.contact.note }}</span>
       </p>
     </template>
     <p
@@ -128,11 +125,6 @@ const titleId = useId()
 }
 p {
   margin: 0;
-}
-.note {
-  display: block;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .linked,
 .measuring {

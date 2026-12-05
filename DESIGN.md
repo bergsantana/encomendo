@@ -31,9 +31,14 @@ typography:
     fontWeight: 600
     lineHeight: "32px"
     fontFeature: "tnum"
+  display:
+    fontFamily: "IBM Plex Sans, system-ui, sans-serif"
+    fontSize: "36px"
+    fontWeight: 600
+    fontFeature: "tnum"
   headline:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "1.5rem"
+    fontSize: "32px"
     fontWeight: 600
   title:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
@@ -41,7 +46,7 @@ typography:
     fontWeight: 600
   section:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "15px"
+    fontSize: "19px"
     fontWeight: 600
   body:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
@@ -80,19 +85,19 @@ components:
     backgroundColor: "{colors.graphite-ink}"
     textColor: "{colors.clean-sheet}"
     rounded: "{rounded.card}"
-    height: "32px"
+    height: "38px"
     padding: "0 14px"
   button-secondary:
     backgroundColor: "{colors.clean-sheet}"
     textColor: "{colors.graphite-ink}"
     rounded: "{rounded.card}"
-    height: "32px"
+    height: "38px"
     padding: "0 14px"
   input-field:
     backgroundColor: "{colors.clean-sheet}"
     textColor: "{colors.graphite-ink}"
     rounded: "{rounded.card}"
-    height: "32px"
+    height: "38px"
     padding: "0 10px"
   card:
     backgroundColor: "{colors.clean-sheet}"
@@ -150,7 +155,7 @@ components:
 
 The system is a tidy bench: graphite tools laid out on a warm grey ground, every one with a job. The words are the product's own (P-0231, C-0012, "Pode atrasar", "Tudo certo") and the surfaces stay out of their way. Calm, plain and trustworthy. Nothing decorates; a thing is on the bench because it is used. The name and the intent come from the shared tokens file, which describes the system as "calm, a well-kept workshop: graphite does actions, color only means status".
 
-One system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 32 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque "Contagem", Produção) enlarges everything for dirty hands on a phone or tablet (1023 px and narrower): 18 px text, 56 px controls, a 64 px primary button. On a desktop monitor those screens use the admin sizes, and only "Tudo certo" / "Com defeito" stays large.
+One system serves three situations. The **admin** is dense and quiet, for an owner at a desk or a counter (14 px body, 13 px tables, 38 px controls, 48 px on a phone). The **store page** is the same language at client-phone size (16 px body, 48 px controls), with one place for the shop's own colour. The **workshop tier** (Receber itens, Estoque "Contagem", Produção) enlarges everything for dirty hands on a phone or tablet (1023 px and narrower): 18 px text, 56 px controls, a 64 px primary button. On a desktop monitor those screens use the admin sizes, and only "Tudo certo" / "Com defeito" stays large.
 
 The following rejections are confirmed by the project's own rules: gradients, glass effects, emoji, stock photos and donut charts.
 
@@ -221,9 +226,10 @@ Style tokens live below the store page root (`.enc-store[data-presentation=…]`
 Line height is set only on badges (16 px) and the stat number (32 px); everything else uses the browser's normal line height.
 
 - **Stat** (600, 28 px, 32 px line): the big number on a summary card (Hoje, Financeiro). A sentence such as "12 de 40 unidades" drops to 18 px.
-- **Headline** (600, 24 px, 20 px on a phone): the admin page title (`PageHeader`) and a store-page screen title (1.5 rem). Always the screen's one h1.
+- **Display** (600, 36 px, 30 px on a phone, tabular): the one figure an admin screen leads with, such as an order's "Entrega prevista" (`--enc-text-display`, admin v2).
+- **Headline** (600, 32 px, 24 px on a phone, −0.025 em): the admin page title (`PageHeader`), with a record's status badge beside it, outside the h1. A store-page screen title stays 1.5 rem. Always the screen's one h1.
 - **Title** (600, 18 px): a dialog title, store section titles at 1.25 rem, and the workshop body size.
-- **Section** (600, 16 px): a block heading under the page title (`PageSection`, an h2). Some older panels still set 15 px; they move to 16 px as they are touched.
+- **Section** (600, 19 px, 17 px on a phone, −0.012 em): a block heading under the page title (`PageSection`, an h2). Some older panels still set 15 or 16 px; they move to the token as they are touched.
 - **Body** (400, 14 px admin, 16 px store, 18 px workshop): running text and field values.
 - **Table** (400, 13 px, Condensed): the cells of a table.
 - **Label** (600, 12 px): badges and chips. The small caption above a value in a phone card is 12 px, 400, Slate Text.
@@ -234,7 +240,7 @@ Line height is set only on badges (16 px) and the stat number (32 px); everythin
 
 ## Layout
 
-A fixed 220 px left menu and a fluid content column on desktop; the content has 24 px of padding above and below and 32 px at the sides. There is one breakpoint, **640 px**, below which the menu becomes a drawer behind a "Menu" button in a sticky top bar, content padding drops to 16 px and every control grows to 48 px. A 390 × 844 phone is the design size. Tables become stacked cards (the `enc-cards` class): each cell carries its column name above the value, and actions sit in a wrapping row.
+A fixed 220 px left menu (an icon beside every entry, and a rule above the store's page and its administration) and a fluid content column on desktop; the content has 34 px of padding above, 64 px below and 32 px at the sides (48 px from 1440 px). Blocks that stand side by side are white sheets on the ground (`PageSection` with `surface`: hairline edge, 8 px corners, 19 × 21 px inside, 13 × 14 px on a phone); a sheet never holds another sheet (admin v2, `docs/design/admin-ui-v2/`). There is one breakpoint, **640 px**, below which the menu becomes a drawer behind a "Menu" button in a sticky top bar, content padding drops to 16 px and every control grows to 48 px. A 390 × 844 phone is the design size. Tables become stacked cards (the `enc-cards` class): each cell carries its column name above the value, and actions sit in a wrapping row.
 
 Spacing is built from a 4 px base with six named steps, `--enc-space-1` to `--enc-space-6`: 4, 8, 12, 16, 24, 32. Small steps hold a group together, large ones separate groups. Older components still write their own pixel values; they move to the steps as they are touched. Every admin screen opens with `PageHeader` (title, context line, actions), titles its blocks with `PageSection` and puts its filters in `PageToolbar`. The content column stops at 1200 px (`--enc-content-max`).
 
@@ -258,15 +264,15 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 ## Components
 
 ### Buttons
-- **Shape:** 8 px corners, 600 weight, 32 px high (48 px on a phone, 56 px in the workshop tier), 14 px side padding.
+- **Shape:** 8 px corners, 600 weight, 38 px high (48 px on a phone, 56 px in the workshop tier), 14 px side padding.
 - **Primary:** Graphite Ink fill, white text, graphite border. One per screen. In the workshop tier it is 64 px high.
 - **Secondary:** Clean Sheet fill, Graphite Ink text, 1 px Worn Steel border. Every other action.
 - **Disabled:** 50 % opacity, `not-allowed` cursor.
 - **Quiet:** transparent, no visible border, graphite text, for the low-weight action beside a primary or secondary ("Cancelar", "Ver todos"). Alone in its block it starts with an icon (a chevron when it opens something), because without a border the icon is what shows it can be pressed.
-- **States:** hover fills secondary and quiet buttons with Hover Grey (#eceae4) and lightens the primary to Graphite Lift; pressed uses Pressed Grey (#e3e1da). Fills change over 120 ms with an ease-out curve, and not at all for people who ask for reduced motion. Keyboard focus is the 2 px yellow outline with 2 px offset, the same on every element.
+- **States:** hover fills secondary and quiet buttons with Hover Grey (#eceae4) and lightens the primary to Graphite Lift; pressed uses Pressed Grey (#e3e1da). Fills change over 120 ms with an ease-out curve, and not at all for people who ask for reduced motion. Keyboard focus in the admin is a 2 px Graphite Ink outline 3 px out with a 5 px Safety Yellow halo, the same on every element, so it reads on the sheets and on the ground alike; the store page keeps the 2 px yellow outline.
 
 ### Fields
-- **Style:** white, 1 px Worn Steel border, 8 px corners, 10 px side padding, 32 px high (48 px on a phone). The label is always visible above the field in 600 weight; the gap between them is 4 px.
+- **Style:** white, 1 px Worn Steel border, 8 px corners, 10 px side padding, 38 px high (48 px on a phone). A password field has a "Mostrar senha" / "Ocultar senha" button inside it, on the right, as tall as the field. The label is always visible above the field in 600 weight; the gap between them is 4 px.
 - **Error:** the border turns Alert text red and a message with an alert icon sits under the field. **Hint:** Slate Text under the field.
 
 ### Status and alert badges
@@ -307,9 +313,9 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - **Do** show every status as an icon plus a word, with the colour taken from the order's phase.
 - **Do** format money from integer cents in bold tabular figures, and set codes in Plex Mono.
 - **Do** open every admin screen with `PageHeader`, title its blocks with `PageSection` and build gaps from the `--enc-space-*` steps.
-- **Do** keep controls at 32 px on desktop, 48 px on a phone, 56 px in workshop screens, and add the sheet footer to every dialog form.
+- **Do** keep controls at 38 px on desktop, 48 px on a phone, 56 px in workshop screens, and add the sheet footer to every dialog form.
 - **Do** keep each store style's layout fixed in code; the shop picks a style and fills its words, photos and switches, never moves blocks.
-- **Do** draw selection with Safety Yellow (an inset bar, underline or ring) and focus with the 2 px yellow outline.
+- **Do** draw selection with Safety Yellow (an inset bar, underline or ring) and focus with the graphite outline and its yellow halo.
 
 ### Don't:
 - **Don't** use gradients, glass effects, emoji, stock photos or donut charts.

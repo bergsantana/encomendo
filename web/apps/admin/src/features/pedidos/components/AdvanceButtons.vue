@@ -24,6 +24,8 @@ const props = defineProps<{
   statuses: Order['workflow']['statuses']
   guardMessage: string | null
   busy: boolean
+  /** secondary drops the move to an outlined button while another action is the order's next step, such as a tracking code that moves it by itself (admin v2). */
+  secondary?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -67,7 +69,7 @@ function choose(move: Move): void {
     <div class="buttons">
       <BaseButton
         v-if="primary"
-        variant="primary"
+        :variant="secondary ? 'secondary' : 'primary'"
         :disabled="busy"
         @click="choose(primary)"
       >
