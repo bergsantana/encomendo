@@ -508,7 +508,7 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
   - Produção própria: "Planejado", "Em produção", "Pronto", "Instalado".
   - Actions, one step at a time: "Marcar como enviada ao fornecedor", "Marcar como em trânsito", "Marcar como recebida", "Marcar como instalada"; "Iniciar produção", "Marcar como pronto"; on receiving, "Tudo certo" or "Com defeito". A defective item goes back: "{item} voltou para A comprar." / "{item} voltou para Em produção."
 - **Pagamentos:** "Total {valor}", "Sinal {valor} ({n}%)", "Pago {valor}", "Saldo {valor}", and "Valor a devolver {valor}" when it applies. List "Data", "Tipo" ("Sinal", "Saldo"), "Forma", "Valor", "Registrado por", with "Anulado" on a voided one.
-  - "Registrar pagamento": "Tipo", "Valor" (filled with what is still owed: of the deposit for "Sinal", the balance for "Saldo"), "Forma" ("Pix", "Dinheiro", "Cartão de crédito", "Cartão de débito", "Transferência", "Outro"), "Registrar". "O valor passa do que falta pagar ({valor})." "Informe um valor maior que zero."
+  - "Registrar pagamento": "Tipo", "Valor" (filled with what is still owed: of the deposit for "Sinal", the balance for "Saldo"), "Forma" ("Pix", "Dinheiro", "Cartão de crédito", "Cartão de débito", "Transferência", "Outro"), "Registrar". "O valor passa do que falta pagar ({valor})." "Informe um valor maior que zero." Only on orders made by the team: a store page order is paid only through Asaas and has no "Registrar pagamento" (ADR 0048, "Asaas como única forma de pagamento").
   - After it: "Pagamento registrado." Every dialog has "Voltar" or "Cancelar" next to its button.
   - "Anular" (Dono): "Anular o pagamento de {valor}?" with "Motivo" and "Anular pagamento". "Informe o motivo." After it: "Pagamento anulado."
   - "Liberar sem sinal" (Dono, while waiting for the deposit): "Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.", "Liberar pedido" (the dialog is titled "Liberar o pedido sem o sinal?"). After it: "Pedido liberado."
@@ -870,21 +870,20 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - "Como você recebe": "Retirar na loja" (shows the pickup address when the store has one) or "Entrega" (the address fields of the Clientes form: "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF", whose list starts with "Escolha") with the frete options of milestone 11, or "Frete a combinar com a loja" when the store has none.
 - "Observação para a loja" (optional, up to 500 characters).
 - The summary again (total, sinal, "Pronto até").
-- Button "Fazer pedido". While it sends: "Enviando seu pedido…".
+- Button "Fazer pedido e pagar" (every store page order is paid when it is made, ADR 0046 and ADR 0048). While it sends: "Enviando seu pedido…". While the store does not take orders through the site, the button is off (see "Asaas como única forma de pagamento").
 - Errors: "Informe seu nome.", "Informe seu WhatsApp.", "Confira o número: use DDD e 8 ou 9 dígitos.", "Confira o e-mail.", the address messages of Clientes, "Use uma observação de até 500 caracteres.".
 - Fields to fix: "Confira os campos destacados." above the button.
-- The cart changed on the server (a price, a date, an item gone): "Algo mudou no seu pedido. Confira o resumo e envie de novo." and the summary shows the new values. With an item gone the summary names it ("{peça} não está mais disponível. Remova para continuar.") and "Voltar ao pedido" leads to where it is removed; "Fazer pedido" waits until it is.
+- The cart changed on the server (a price, a date, an item gone): "Algo mudou no seu pedido. Confira o resumo e envie de novo." and the summary shows the new values. With an item gone the summary names it ("{peça} não está mais disponível. Remova para continuar.") and "Voltar ao pedido" leads to where it is removed; "Fazer pedido e pagar" waits until it is.
 - The same order still being sent (the first try has not finished): "Seu pedido ainda está sendo enviado. Tente de novo em instantes." Another refusal of the key: "Não foi possível enviar o pedido. Tente de novo."
-- While the total cannot be updated, "Fazer pedido" is off: the page never sends the total of an earlier order.
+- While the total cannot be updated, "Fazer pedido e pagar" is off: the page never sends the total of an earlier order.
 - Too many orders from this connection or this number (429): "Muitos pedidos em pouco tempo. Tente de novo em {wait} ou fale com a loja."
 
 ### Pedido feito (confirmation)
 
 - Title "Pedido P-0231 feito!". "Guarde o link do seu pedido para acompanhar." with the link and "Copiar link" ("Link copiado."). When the browser refuses to copy: "Não foi possível copiar. Selecione o texto e copie."
-- **"Pague o sinal para confirmar"**: "R$ {sinal}". With a PIX key: "Chave PIX ({tipo}): {chave}" with "Copiar chave" ("Chave copiada."), and "Nome: {nome do recebedor}" when the store set one. Then "Enviar o comprovante pelo WhatsApp" (opens `wa.me` to the store: "Olá! Fiz o pedido P-0231 pela página da loja. Segue o comprovante do sinal de R$ {sinal}."). Without a PIX key: "Combine o pagamento do sinal com a loja." and "Falar com a loja" with the same text less the receipt sentence.
-- "Pronto até {data}, se o sinal for pago hoje."
+- **The payment:** the page goes straight to the payment of the order, through Asaas (see "Store page: after Fazer pedido e pagar", ADR 0046). The PIX key of milestone 7 and "Enviar o comprovante pelo WhatsApp" were removed by ADR 0048: the page never shows a PIX key.
 - With an e-mail: "Enviamos a confirmação para {email}."
-- When the same order is sent twice (a retry after the connection dropped), the second answer has no link: "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja". The sinal and the PIX key show as above.
+- When the same order is sent twice (a retry after the connection dropped), the second answer has no link: "Seu pedido P-0231 já foi feito. Peça o link do pedido à loja pelo WhatsApp." with "Falar com a loja". The deadline to pay shows as above; the payment is made on the link.
 - Not logged in: "Quer ver todos os seus pedidos num lugar só?" with "Entrar" (after login the order is added to the account at once). Logged in: "Este pedido está em Minhas encomendas."
 
 ### Acompanhar pedido (`/p/{token}`)
@@ -893,7 +892,7 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
 - "Entrega prevista: {dia da semana}, {data}" (the promise). Before the sinal: "Aguardando o sinal. A data é confirmada quando a loja recebe o sinal." Retirada: "Retirada na loja" and the pickup address; Entrega: "Entrega no endereço combinado".
 - **Etapas:** the client labels of the order's list, in order, the current one marked "Agora" and the earlier ones with a check. A cancelled order shows one step: "Cancelado".
 - **Itens:** "{qtd}× {nome}", its options, and one word: "A caminho", "Em produção", "Separado para você" or "Pronto". Before the sinal the items show no word.
-- **Pagamento:** "Total R$ {total}", "Pago R$ {pago}", "Falta R$ {saldo}". With the sinal unpaid and a PIX key, the PIX block of the confirmation.
+- **Pagamento:** "Total R$ {total}", "Pago R$ {pago}", "Falta R$ {saldo}". With something to pay, the payment block of milestone 10 (Pix or card, through Asaas); never a PIX key (ADR 0048).
 - "Falar com a loja" (wa.me: "Olá! Sobre o pedido P-0231…").
 - Not logged in: "Adicionar às minhas encomendas" opens Entrar, then adds it. Logged in: "Adicionar às minhas encomendas". After it: "Pedido adicionado às suas encomendas." Already in this account: "Este pedido já está nas suas encomendas." In another account: "Este pedido já está em outra conta. Se foi engano, fale com a loja."
 - **Acompanhar pedido** box on the store page (section on): "Tem o link do pedido? Cole aqui." with "Abrir". A link from another store or an unknown one: "Não achamos este pedido. Confira o link que a loja enviou."
@@ -918,19 +917,19 @@ Drafted by Claude on 2026-11-28 for milestone 7, for the user to review in the p
   - Under the title, "Conta: {e-mail}". While loading: "Carregando suas encomendas…". When it cannot be read, the connection or server sentence with "Tentar de novo".
   - Empty: "Você ainda não tem encomendas aqui. Ao fazer um pedido logado, ou abrir o link de um pedido e tocar em Adicionar às minhas encomendas, ele aparece aqui."
   - "Seu nome" (editable, "Salvar") and "Sair". After "Salvar": "Nome salvo." (it goes away when the client types again). If the name was changed elsewhere: "Seu nome foi alterado em outro lugar. Confira e salve de novo." and the field shows the name as it is now. After Sair: "Você saiu da sua conta." with "Entrar", and nothing typed in Entrar is kept. If "Sair" cannot reach the server, the client stays signed in and sees the connection or server sentence.
-  - One order, from a card: the tracking view above, with "Minhas encomendas" as the way back, no "Adicionar às minhas encomendas", and the PIX key while the sinal is due. An order that is not this account's: "Não achamos este pedido nas suas encomendas." With no session: Entrar, then back to the order. If the connection fails before the session is known: "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo". If the session ends while the list is open, the client goes to Entrar and back to the list.
+  - One order, from a card: the tracking view above, with "Minhas encomendas" as the way back, no "Adicionar às minhas encomendas", and, while something is due, "Pague pelo link do pedido que a loja enviou." (no PIX key, ADR 0048). An order that is not this account's: "Não achamos este pedido nas suas encomendas." With no session: Entrar, then back to the order. If the connection fails before the session is known: "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo". If the session ends while the list is open, the client goes to Entrar and back to the list.
 
 ### E-mails to clients
 
 - **Código:** subject "Seu código Encomendo: {código}"; body "Use o código {código} para entrar. Ele vale por 10 minutos. Se não foi você, ignore este e-mail."
-- **Pedido feito:** subject "Pedido P-0231 na {loja}"; body: "Recebemos seu pedido P-0231 na {loja}.", the items in plain words, "Total R$ {total}", "Sinal para confirmar R$ {sinal}", the PIX key when the store has one, "Acompanhe seu pedido: {link}", "Pronto até {data}, se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal." Nothing else is ever sent to a client by e-mail.
+- **Pedido feito:** subject "Pedido P-0231 na {loja}"; body: "Recebemos seu pedido P-0231 na {loja}.", the items in plain words, "Total R$ {total}", then the payment lines of "E-mail Pedido feito" (ADR 0046: what to pay, the 24 hours and the order's link), "Pronto até {data}, se for pago hoje." Since ADR 0048 every store page order is paid when it is made, and the e-mail never carries a PIX key. Nothing else is ever sent to a client by e-mail.
 
 ### Página da loja (portal builder, admin)
 
 Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · Financeiro · **Página da loja** · Equipe · Configurações. "Página da loja" needs `portal:write` (Dono, Admin).
 
 - Title "Página da loja" with the state badge ("No ar" or "Em preparação") beside it, and under it the address `{slug}.encomendo.com.br` and "Estilo da página: {estilo}" with the save state. The actions are one group on the right: "Abrir" (opens outside the Android shell), "Copiar" (after it: "Endereço copiado."; when the browser refuses: "Não foi possível copiar. Selecione o endereço e copie."), "Ver prévia" (below 901 px only) and "Publicar" or "Tirar do ar". On the phone they are two rows of two, in that order.
-- **Prévia ao lado** (ADR 0036): the screen is a preview-first workspace. The head shows the store address, the page style in use, the save state and "Publicar" or "Tirar do ar". Below it the groups "Modelo", "Identidade e cores", "Cabeçalho", "Banner principal", "Faixa", "Catálogo", "Rodapé", "Informações" and "Pagamento" (ADR 0037; "Aparência" became the first five and "Seções" moved into "Catálogo") sit beside a live preview of the store with the owner's own catalog, drawn by the same composition as the real page and following the unsaved values. The preview and the open group each stand on their own sheet: the preview's is titled "Prévia da loja" and holds the device control "Computador" / "Celular" (only where the window is wide enough to hold a desktop page beside the form, 1360 px and up; anywhere narrower the preview is a phone), which changes the preview's own layout, not only its size. The open group's sheet is titled by the group's name ("Modelo do negócio" for "Modelo").
+- **Prévia ao lado** (ADR 0036): the screen is a preview-first workspace. The head shows the store address, the page style in use, the save state and "Publicar" or "Tirar do ar". Below it the groups "Modelo", "Identidade e cores", "Cabeçalho", "Banner principal", "Faixa", "Catálogo", "Rodapé" and "Informações" (ADR 0037; "Aparência" became the first five and "Seções" moved into "Catálogo"; the "Pagamento" group, with the PIX key, was removed by ADR 0048) sit beside a live preview of the store with the owner's own catalog, drawn by the same composition as the real page and following the unsaved values. The preview and the open group each stand on their own sheet: the preview's is titled "Prévia da loja" and holds the device control "Computador" / "Celular" (only where the window is wide enough to hold a desktop page beside the form, 1360 px and up; anywhere narrower the preview is a phone), which changes the preview's own layout, not only its size. The open group's sheet is titled by the group's name ("Modelo do negócio" for "Modelo").
   - Save state: "Alterações não salvas" while the form differs from what is saved; "Salvando…" while it saves; "Página da loja salva." after it. "Alterações não salvas" and "No ar" / "Em preparação" are separate indicators: an unsaved field never makes the live store a draft.
   - On the phone, and in a window narrower than 900 px, one group is edited at a time and the preview opens full screen with the existing "Ver prévia" (dialog title "Prévia da página") and closes with "Fechar", back to the same group with the unsaved values kept.
   - Hint over the preview, before the frame: "Prévia: mostra só o que está marcado No portal. Clique em uma parte da prévia para editá-la." While it loads: "Carregando a prévia…"; when it cannot be read: "Não foi possível carregar a prévia." with "Tentar de novo", and the form keeps working.
@@ -943,8 +942,7 @@ Menu: Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Client
 - **Seções:** switches "Kits prontos", "Monte o seu", "Acompanhar pedido", each with its hint ("Kits montados por você, com preço fechado.", "O cliente escolhe {peça} por {peça}.", "Campo para o cliente abrir o pedido pelo link."). At least one of the first two: "Deixe Kits prontos ou Monte o seu ligado." "Filtro da página": the store's fields, or "Nenhum", hint "O cliente escolhe primeiro: {Serve em}.".
 - **Informações:** "Descrição curta" (hint "Aparece sob o nome e quando o link é compartilhado. Até 160 caracteres."), "Horário" (hint "Como Seg a sex, 9h às 18h."), "Endereço para retirada"; "WhatsApp da loja" shows the number of Configurações ("Não informado" when none is set) with "Alterar em Configurações" (only for the Dono, who opens Configurações); "Mais informações": up to five, each "Título" and "Texto", "Adicionar informação", "Remover".
   - Errors: "Use até 160 caracteres.", "Use até 120 caracteres.", "Use um endereço de até 200 caracteres.", "Informe o título.", "Use um título de até 30 caracteres.", "Informe o texto.", "Use um texto de até 300 caracteres.", "Use até 5 informações.".
-- **Pagamento:** "Chave PIX" with "Tipo" ("CPF", "CNPJ", "E-mail", "Telefone", "Chave aleatória") and "Chave", and "Nome de quem recebe" (optional). Hint "Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido." Under it: "Quem fizer um pedido vê esta chave e o nome de quem recebe. Prefira uma chave aleatória ou o CNPJ."
-  - Errors: "Confira o CPF.", "Confira o CNPJ.", "Confira o e-mail.", "Confira o telefone: use DDD e 8 ou 9 dígitos.", "Confira a chave aleatória.", "Use um nome de até 60 caracteres.".
+- **Pagamento:** removed by ADR 0048, with the PIX key ("Chave PIX", "Nome de quem recebe"). The store page is paid only through Asaas, set up in Configurações › Pagamento. While the store does not take orders through the site, the page bar says so (see "Asaas como única forma de pagamento").
 - Buttons "Salvar" (each tab, Aparência included; after it: "Página da loja salva.") and, at the top, "Publicar" or "Tirar do ar".
   - "Publicar": "Publicar a página da loja? Ela fica aberta para qualquer pessoa em {slug}.encomendo.com.br." "Publicar" / "Voltar". After it: "Página publicada." Without anything No portal: "Marque ao menos um item ou kit No portal antes de publicar." with "Ir para Catálogo".
   - "Tirar do ar": "Tirar a página do ar? Os clientes veem Loja em preparação. Os links de pedidos continuam funcionando." "Tirar do ar" / "Voltar". After it: "Página fora do ar."
@@ -967,7 +965,7 @@ Drafted by Claude on 2026-12-02 from the owner's request (IRON GARAGE is only th
 - **Importar estilo / Exportar estilo (arquivo de estilo, ADR 0037 seção 10):** two secondary buttons in "Identidade e cores", under "Estilo da página", in the group "Arquivo de estilo" ("Exporte o estilo do formulário para guardar ou levar a outra loja. Importe um arquivo para preencher o formulário."): "Importar estilo" and "Exportar estilo".
   - "Importar estilo" opens the dialog "Importar estilo (JSON)": "Arquivo de estilo" (the file field) with the hint "Arquivo .json exportado do Encomendo, até 64 KB. Fotos não vêm no arquivo: envie-as no editor." and "Cancelar". A good file leads to "Importar estilo?": "O arquivo substitui no formulário: {grupos}. Nada é salvo até você clicar em Salvar." with "Importar estilo" and "Voltar". After it: "Estilo importado. Confira a prévia e clique em Salvar." (and, when the file has the price display: "O Catálogo tem o seu próprio Salvar."); the preview changes at once and the page says "Alterações não salvas". The five look groups share one "Salvar"; Catálogo has its own.
   - A file with any problem changes nothing: "Nada foi importado." under "O arquivo tem valores que não podem ser usados.", with the problems under the group names ("Identidade e cores", "Cabeçalho", "Banner principal", "Faixa", "Catálogo", "Rodapé") and the field of each. Other refusals: "Este arquivo não é um JSON válido.", "Este arquivo não é um estilo do Encomendo.", "Esta versão do arquivo de estilo não é suportada.", "Este arquivo é grande demais. O limite é 64 KB.", "Campos desconhecidos: {caminhos}." (até 5, then "e mais {n}"), "Este arquivo de estilo não tem nenhum grupo para aplicar.", "Não foi possível ler o arquivo.", "Este estilo de página não existe no Modelo da loja.", "Use uma cor no formato #RRGGBB.", "Campo obrigatório.", "Use um destes valores: {lista}.".
-  - "Exportar estilo" downloads the form as it is now, as "{loja}-estilo.json". The file holds no photos, sections, filter, Informações, PIX, Modelo or publish state.
+  - "Exportar estilo" downloads the form as it is now, as "{loja}-estilo.json". The file holds no photos, sections, filter, Informações, Modelo or publish state.
 - Errors: "Use um texto de até {n} caracteres.", "Informe o texto.", "Escolha um destino da lista.", "Use um endereço que comece com https://.", "Use um endereço do {Instagram}.", "Confira o endereço.", "Confira o e-mail.", "Confira o telefone: use DDD e 8 ou 9 dígitos.", "Use até 3 links.", "Use até 4 itens.", "Use até 6 redes.", "Esta rede já está na lista.", "Informe o endereço.", "Escreva em uma linha só, sem quebras de linha.", "Use só texto, sem caracteres de controle.".
 
 ### Detalhe do item (store page)
@@ -1053,20 +1051,21 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 ### Configurações › Pagamento (Dono)
 
 - New section "Pagamento" in Configurações, after "Prazos e sinal". The Admin, Funcionário and Visualizador don't see it.
-- **Without an account:** "Receba Pix e cartão pela página da loja e por link de pagamento. O dinheiro cai na conta da loja no Asaas." with "Receber pelo Asaas".
-  - Step 1, "Termos": "O Encomendo cria uma conta no Asaas em nome da loja. Em cada pagamento online, 1% fica com o Encomendo (Taxa do Encomendo); o restante, menos as tarifas do Asaas, é da loja." with the box "Li e aceito os termos" and the link "Ler os termos" (the text of `docs/legal/termos-pagamento-asaas.md`, version {n}). When the terms change, the Dono sees "Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo." with "Ler e aceitar"; until then nothing stops, the banner stays.
+- **Without an account:** "Receba Pix e cartão pela página da loja e por link de pagamento. O dinheiro cai na conta da loja no Asaas." and "Sem a conta aprovada, a página da loja fica no ar, mas não recebe pedidos." (ADR 0048) with "Receber pelo Asaas".
+  - Step 1, "Termos": "O Encomendo cria uma conta no Asaas em nome da loja. Em cada pagamento online, {taxa} fica com o Encomendo (Taxa do Encomendo); o restante, menos as tarifas do Asaas, é da loja." ({taxa} is the store's rate, "1%" by default, ADR 0048) with the box "Li e aceito os termos" and the link "Ler os termos" (the text of `docs/legal/termos-pagamento-asaas.md`, version {n}). When the terms change, the Dono sees "Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo." with "Ler e aceitar"; until then nothing stops, the banner stays.
   - Step 2, "Dados da conta": "Nome ou razão social", "E-mail" (hint "O Asaas envia o acesso da conta para este e-mail."), "CPF ou CNPJ", "Data de nascimento" (CPF) or "Tipo de empresa" ("MEI", "Limitada", "Individual", "Associação"; CNPJ), "Celular", the address fields of Clientes, "Renda ou faturamento mensal". Button "Criar conta no Asaas". While it sends: "Criando a conta…".
   - Errors: the field messages of Clientes, "Confira o CPF.", "Confira o CNPJ.", "Informe a data de nascimento.", "Informe a renda ou o faturamento mensal.", and from Asaas: "O Asaas recusou estes dados: {motivo}." Asaas down: "Não foi possível falar com o Asaas agora. Tente de novo em instantes."
 - **With an account:** "Conta no Asaas" with its state, in words and an icon:
   - "Envie os documentos": "O Asaas enviou um e-mail para o endereço informado, com o acesso à conta. Crie a senha e envie os documentos da loja pelo app ou site do Asaas." with "Abrir o Asaas" (Asaas's login, in a new tab).
+  - Under every state but "Aprovada" (ADR 0048): "Até a conta ser aprovada, a página da loja fica no ar, mas não recebe pedidos."
   - "Em análise": "O Asaas está analisando a conta. Avisamos aqui quando terminar."
   - "Aprovada": "A loja recebe pagamentos online."
   - "Recusada": "O Asaas recusou a conta: {motivo}. Fale com o suporte do Encomendo."
   - "Atualizar situação" reads the state again.
-- **"Juros do parcelamento"** (approved accounts): "A loja paga (parcelado sem juros)" or "O cliente paga (o valor da parcela aumenta)". Hint: "Vale para o cartão em até 12x. Pix e cartão à vista não têm acréscimo." When the store's own rates can't be read: "As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui."
-- **"Antecipação automática do cartão"** (switch; when Asaas doesn't answer for it: "Antecipação automática: indisponível no momento."): "Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão, com o custo informado pelo Asaas: {custo}." (the timing and cost come from Asaas, sandbox check 7) Saved at once: "Antecipação ligada." / "Antecipação desligada."
-- **"Taxa do Encomendo"**: "Este mês: R$ {valor} em {n} pagamentos." with "Ver por mês": a list "Mês", "Pagamentos", "Recebido pela loja", "Taxa do Encomendo", "Devolvida". Hint "1% de cada pagamento online, já descontado no Asaas."
-- "Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja." After approval, Página da loja › Chave PIX says: "Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."
+- **"Juros do parcelamento"** (approved accounts): "A loja paga (parcelado sem juros)" or "O cliente paga (o valor da parcela aumenta)". Hint: "Vale para o cartão em até 12x. Pix não tem acréscimo. O cartão à vista só tem acréscimo quando o cliente paga a antecipação." When the store's own rates can't be read: "As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui."
+- **"Antecipação automática do cartão"** (switch; when Asaas doesn't answer for it: "Antecipação automática: indisponível no momento."): "Desligada: o cartão à vista cai em 32 dias e o parcelado, uma parcela por mês. Ligada: o Asaas adianta o dinheiro do cartão." (the timing comes from Asaas, sandbox check 7) Saved at once: "Antecipação ligada." / "Antecipação desligada." Its cost note and "Taxa de antecipação" are in "Asaas como única forma de pagamento" (ADR 0048).
+- **"Taxa do Encomendo"**: "Este mês: R$ {valor} em {n} pagamentos." with "Ver por mês": a list "Mês", "Pagamentos", "Recebido pela loja", "Taxa do Encomendo", "Devolvida". Hint "{taxa} de cada pagamento online, já descontado no Asaas. Pagamentos registrados à mão, só em pedidos feitos pela equipe, não pagam a taxa." ({taxa}: the store's rate, ADR 0048)
+- "Pix e cartão aparecem na página da loja quando a conta for aprovada. Só então a página recebe pedidos." (ADR 0048; the PIX key of Página da loja no longer exists.)
 
 ### Desvincular conta do Asaas (Dono; ADR 0047)
 
@@ -1074,8 +1073,7 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 - **The confirmation:** title "Desvincular a conta do Asaas?", then:
   - "O Encomendo deixa de usar a conta do Asaas desta loja. A conta continua existindo no Asaas, com o saldo da loja: os saques e extratos seguem pelo app ou site do Asaas."
   - "A partir de agora:" followed by the list
-    - "Pix e cartão saem da página da loja, que volta a mostrar a chave PIX de Página da loja.";
-    - "\"Pagar ao fazer o pedido\" fica pausado.";
+    - "A página da loja continua no ar, mas deixa de receber pedidos.";
     - "Não é possível criar cobranças nem devolver pagamentos pelo Encomendo. Devoluções e contestações feitas no Asaas depois disso não aparecem no Encomendo.";
     - "As cobranças e os pagamentos já feitos continuam nos pedidos.";
     - "O Asaas pode avisar por e-mail que deixou de enviar avisos ao Encomendo."
@@ -1090,8 +1088,9 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
   - "{n} pagamento contestado no cartão" / "{n} pagamentos contestados no cartão";
   - "{n} devolução em andamento no Asaas" / "{n} devoluções em andamento no Asaas";
   - "{n} pedido aguardando pagamento" / "{n} pedidos aguardando pagamento";
+  - "{n} pedido da loja com saldo a receber" / "{n} pedidos da loja com saldo a receber" (ADR 0048);
   - "Avisos do Asaas ainda em processamento. Tente de novo em alguns minutos." (no number).
-  - Then "Pedidos:" with each order number named ("P-0231"), each a link to the order, and the hint "Cancele as cobranças abertas no pedido, ou espere o cliente pagar. Pedidos aguardando pagamento são cancelados sozinhos em até 24 horas." Button "Entendi".
+  - Then "Pedidos:" with each order number named ("P-0231"), each a link to the order, and the hint "Cancele as cobranças abertas no pedido, ou espere o cliente pagar. Pedidos aguardando pagamento são cancelados sozinhos em até 24 horas. Pedidos da loja com saldo a receber: cobre o saldo pelo Asaas ou cancele o pedido." Button "Entendi".
 - **Asaas down never stops it:** unlinking does not call Asaas.
 - **Already gone** (another session unlinked first, `404`): the screen reloads the account and shows "Conta do Asaas desvinculada."
 - **Opening a new account** after it is the usual "Receber pelo Asaas", terms included. When Asaas refuses the CPF or CNPJ because it already has an account (`422 document_has_account`), the form shows above the button: "Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não abre outra conta para o mesmo documento. Fale com o suporte do Encomendo para receber por ela de novo." with the link "Falar com o suporte".
@@ -1100,12 +1099,12 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 
 ### Changes to Configurações › Prazos e sinal
 
-- Switch "Pedir sinal" above "Sinal (%)", on by default. Hint "Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito." Off, "Sinal (%)" is hidden.
-- Turning it off: "Desligar o sinal? Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal." with "Desligar" and "Voltar".
+- Switch "Pedir sinal" above "Sinal (%)", on by default. Hint "Desligado: nenhum pedido novo pede sinal. Na página da loja, o cliente paga o pedido todo ao fazer o pedido; o pedido feito pela equipe é confirmado assim que é feito." (reworded by ADR 0048) Off, "Sinal (%)" is hidden.
+- Turning it off: "Desligar o sinal? Na página da loja, o cliente passa a pagar o pedido todo ao fazer o pedido. Pedidos feitos pela equipe são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal." with "Desligar" and "Voltar".
 
 ### Changes to Catálogo
 
-- Item form, while "Pedir sinal" is on: box "Pede sinal", checked by default, hint "Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede."
+- Item form, while "Pedir sinal" is on: box "Pede sinal", checked by default, hint "Se nenhum item do pedido pede sinal, o cliente da página da loja paga o pedido todo ao fazer o pedido, e o pedido feito pela equipe é confirmado ao ser feito. Se um pede, o pedido inteiro pede." (reworded by ADR 0048)
 - Kit form: no box; the line "Pede sinal: sim (um item do kit pede)" or "Pede sinal: não".
 
 ### Changes to Novo pedido and Pedido (the order screen)
@@ -1129,59 +1128,47 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 
 ### Changes to the store page
 
-- **O seu pedido and Finalizar:** "Sinal para confirmar R$ {sinal} ({p}%)", or with no sinal due "Sem sinal: o pedido é confirmado ao ser feito." The cart bar's hint becomes "Se o pedido for feito hoje." when no sinal is due.
-- **Product price display (ADR 0037):** with an approved account, "Parcelamento no cartão" stops being disabled. A card shows "ou {n}x de R$ {parcela} sem juros" (the store pays) or "ou até {n}x no cartão" (the client pays). The values come from the backend: {n} is the most installments the price allows with at least R$ 5,00 each (up to 12), and a product that doesn't split in two shows no line. When the client pays the interest the line has no value, because it depends on the store's card rates. A product "sob consulta" never shows one.
+- **O seu pedido and Finalizar:** since ADR 0048 every store page order is paid when it is made; the summary is the one of "Pagar ao fazer o pedido" ("Pagar agora R$ {valor}"). The milestone 10 lines "Sem sinal: o pedido é confirmado ao ser feito." and "Se o pedido for feito hoje." are no longer used on the store page.
+- **Product price display (ADR 0037):** with an approved account, "Parcelamento no cartão" stops being disabled. A card shows "ou {n}x de R$ {parcela} sem juros" (the store pays the installments and, while anticipation is on, the anticipation too) or "ou até {n}x no cartão" (the client pays either; ADR 0048). The values come from the backend: {n} is the most installments the price allows with at least R$ 5,00 each (up to 12), and a product that doesn't split in two shows no line. When the client pays the interest the line has no value, because it depends on the store's card rates. A product "sob consulta" never shows one.
 - **Pedido feito, Acompanhar pedido and Minhas encomendas**, while something is due and the account is approved:
   - With an open Cobrança from the store: "A loja pediu o pagamento do {sinal | saldo}: R$ {valor}", "Vale até {data}.", and the Pix and card choices below for that amount.
-  - With a sinal due: "Pague o sinal para confirmar", "R$ {sinal}". With none: "Pedido confirmado!" and the option "Pagar o pedido agora", "R$ {total}", next to "Pagar depois, direto com a loja" (which only closes the block).
+  - An order awaiting its checkout payment: the block of "Pagar ao fazer o pedido". An order placed before ADR 0048 with its sinal due: "Pague o sinal para confirmar", "R$ {sinal}"; with none: "Pedido confirmado!" and "Pagar o pedido agora", "R$ {total}". "Pagar depois, direto com a loja" was removed by ADR 0048.
   - "Pagar com Pix" and "Pagar com cartão" first ask "Nome de quem paga" (filled with the order's contact name when there is one) and "CPF de quem paga" (hint "O CPF vai só para o Asaas, para gerar o pagamento. O Encomendo não guarda."); errors "Informe o nome de quem paga.", "Confira o CPF.". Then "Pagar com Pix" shows then the QR code, "Copiar código Pix" ("Código copiado."), "Este código vale até {hora}." and "Esperando o pagamento…". After it: "Sinal recebido!" or "Pagamento recebido!", and the page shows the order's new state. An expired code: "Este código venceu." with "Gerar outro código".
-  - "Pagar com cartão": "Em quantas vezes?" with one line per option ("1x de R$ {valor}", "3x de R$ 100,00 sem juros" or "3x de R$ 100,52 (total R$ 301,56)"), then "Continuar para o pagamento" ("Você vai para a página segura do Asaas para digitar o cartão."). Back from Asaas: "Pagamento em análise. Avisamos aqui assim que for aprovado." or the paid state.
+  - "Pagar com cartão": "Em quantas vezes?" with one line per option ("1x de R$ {valor}", "3x de R$ 100,00 sem juros" or "3x de R$ 100,52 (total R$ 301,56)"; "sem juros" only when the store pays the installments and the anticipation, ADR 0048), then "Continuar para o pagamento" ("Você vai para a página segura do Asaas para digitar o cartão."). Back from Asaas: "Pagamento em análise. Avisamos aqui assim que for aprovado." or the paid state.
   - Errors: "Confira o CPF.", "Não foi possível abrir o pagamento agora. Tente de novo em instantes.", "O valor do pedido mudou. Confira e tente de novo.", and too many tries (429) "Muitas tentativas. Tente de novo em {tempo}."
   - **Added during the build (steps 10.9 and 10.10), with no spec before:**
     - After "Continuar para o pagamento", below "Pagamento em análise. Avisamos aqui assim que for aprovado.": the link "Abrir a página de pagamento" (Asaas's page again, in a new tab, while the card is not approved) and the quiet button "Escolher outra forma de pagar" (back to "Pagar com Pix" and "Pagar com cartão").
     - "Voltar" on the payer step ("Nome de quem paga" and "CPF de quem paga"), back to the choice of Pix or card.
-    - "Pedido confirmado!" is also the title of the block of an order with no sinal due when online payment is off: the page asks nothing and, on Pedido feito, shows no PIX key.
     - "Pronto até {data}." with no condition, when no sinal is due or the payment was received; "Pronto até {data}, se o sinal for pago hoje." stays for an order still waiting for its sinal.
-- Without an approved account, the PIX key block of milestone 7 stays as it is. The same block shows for an amount below Asaas's minimum (R$ 5,00 until checked): after an order and on the tracking page the API keeps the PIX key for a sinal under it.
-- **Minhas encomendas** has no payment block of its own (it has no tracking link to pay by). With an approved account and an amount due that reaches the minimum, it shows no PIX key and says "Pague pelo link do pedido que a loja enviou." with "Falar com a loja"; below the minimum the PIX key shows as before.
-- **E-mail "Pedido feito"**: with an approved account and a sinal of at least the minimum, "Pague o sinal pelo link do pedido: {link}" in place of the PIX key; with no sinal due, "Seu pedido está confirmado.", no sinal line and no PIX key, and "Pronto até {data}." without the sinal's condition.
+- **No PIX key, ever (ADR 0048).** Without an approved account the store page takes no new orders; the orders already placed show their amounts, and the payment block only while the store takes online payments. An amount below Asaas's minimum (R$ 5,00) is never offered by hand: see "Asaas como única forma de pagamento".
+- **Minhas encomendas** has no payment block of its own (it has no tracking link to pay by). With something due, it says "Pague pelo link do pedido que a loja enviou." with "Falar com a loja".
+- **E-mail "Pedido feito"**: the one of "Pagar ao fazer o pedido" (every store page order since ADR 0048), with no PIX key.
 
 ### Pagar ao fazer o pedido (ADR 0046)
 
 Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**. The name "Pagar ao fazer o pedido", the minimum order, the automatic refund and the Pedidos filter are the user's; the other texts below are to confirm with the user.
 
-- The option exists only while `ASAAS_ENABLED` is on, and works only with the store's Conta de recebimento approved.
+- **Since ADR 0048 it is not an option:** every new store page order is paid when it is made. A store takes store page orders only while `ASAAS_ENABLED` is on and its Conta de recebimento is approved; otherwise its page stays up and takes no orders.
 - It applies to store page orders only. Novo pedido is unchanged.
-- "Aguardando pagamento" is never a status of the store's list. It is shown in place of the status while an order placed under the option waits for its payment, as "Cancelado" is.
+- "Aguardando pagamento" is never a status of the store's list. It is shown in place of the status while a store page order waits for its payment, as "Cancelado" is.
 - Nothing here shows a client a supplier, a cost, the Taxa do Encomendo or "Pode atrasar".
 
 **What the client pays:**
 - with a sinal due on the order, the sinal (the frete stays out of it, as always); a sinal under R$ 5,00 is raised to R$ 5,00, and the rest stays as balance;
-- with none, the whole order, frete included.
+- with none, the whole order, frete included;
+- in both cases, the whole order when what would be left to pay is under R$ 5,00 (ADR 0048, choice D, confirmed by the user).
 
 #### Pedido mínimo (every store page order)
 
-- Every store page cart needs at least **R$ 5,00** in items (the frete does not count), whether "Pagar ao fazer o pedido" is on or not. Novo pedido in the admin has no minimum.
+- Every store page cart needs at least **R$ 5,00** in items (the frete does not count). Novo pedido in the admin has no minimum.
 - "O seu pedido", the cart bar and Finalizar, below it: "O pedido mínimo é R$ 5,00." with "Faltam R$ {valor}." "Continuar" and "Fazer pedido" are off until the cart reaches it.
 - If the server refuses ("Fazer pedido" with a cart below it, for example after a price changed): "O pedido mínimo é R$ 5,00." above the button, and the summary shows the values as they are now.
 
 #### Configurações › Prazos e sinal (Dono)
 
-- Switch **"Pagar ao fazer o pedido"** below "Pedir sinal" (and below "Sinal (%)" when it shows). Its hint depends on "Pedir sinal":
-  - "Pedir sinal" on: "O cliente paga o sinal pelo Asaas ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho.";
-  - "Pedir sinal" off: "O cliente paga o pedido todo pelo Asaas, com o frete, ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho."
-- Under it, always: "Vale para pedidos da página da loja. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção."
-- **Unavailable:**
-  - The account is not approved: the switch is off and disabled, with "Disponível com a conta do Asaas aprovada." and "Ir para Pagamento".
-  - The option is on but the account is no longer approved: "Pagar ao fazer o pedido está pausado: a conta do Asaas não está aprovada. Pedidos novos seguem sem o pagamento antecipado."
-- **Turning "Pedir sinal" off:**
-  - When the option is available, the form turns "Pagar ao fazer o pedido" on, and the owner may turn it off before saving.
-  - The confirmation then reads: "Desligar o sinal? Pedidos novos da página da loja só entram na fila depois que o cliente paga o pedido todo. Pedidos já feitos continuam pedindo o sinal." with "Desligar" and "Voltar".
-  - With the option off or unavailable, the dialog stays as in "Changes to Configurações › Prazos e sinal".
-- **The suggestion** shows for a store with "Pedir sinal" off that never chose, while the option is available. It appears in Prazos e sinal, and in Configurações › Pagamento under "Aprovada":
-  - "Sua loja não pede sinal. Quer que o cliente pague ao fazer o pedido? Assim o pedido só entra na fila depois de pago." with "Ligar" and "Agora não";
-  - "Agora não" saves the option off, and the suggestion does not come back.
-- After saving: the existing "Configurações salvas.". When the server refuses because the account is not approved: "A conta no Asaas ainda não foi aprovada."
+- **No switch.** ADR 0046's "Pagar ao fazer o pedido" switch, its paused state and its suggestion ("Sua loja não pede sinal. Quer que o cliente pague ao fazer o pedido?") were removed by ADR 0048. "Pedir sinal" alone decides what the client pays: the sinal, or the whole order.
+- Under "Pedir sinal", always: "Na página da loja, o cliente paga ao fazer o pedido, pelo Asaas. Sem o pagamento em 24 horas, o pedido é cancelado sozinho. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção."
+- Turning "Pedir sinal" off uses the dialog of "Changes to Configurações › Prazos e sinal".
 
 #### Store page: O seu pedido and Finalizar
 
@@ -1195,7 +1182,8 @@ Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**
 - **Finalizar:**
   - Above the button: "Para confirmar, pague {o sinal | o pedido} de R$ {valor} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado."
   - The button reads **"Fazer pedido e pagar"**. While it sends: "Enviando seu pedido…".
-  - If the server decided otherwise since the quote (the store changed the option or its account): the usual "Algo mudou no seu pedido. Confira o resumo e envie de novo." with the new summary.
+  - If the server decided otherwise since the quote (the store changed "Pedir sinal" or the items): the usual "Algo mudou no seu pedido. Confira o resumo e envie de novo." with the new summary.
+  - If the store stopped taking orders since the page was opened (`409 store_not_taking_orders`): "Esta loja ainda não recebe pedidos pelo site." above the button, which turns off; nothing is saved (ADR 0048).
 
 #### Store page: after "Fazer pedido e pagar"
 
@@ -1226,7 +1214,7 @@ Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**
 
 #### E-mail "Pedido feito"
 
-- With the option, the e-mail reads:
+- For every store page order (ADR 0048), the e-mail reads:
   - "Recebemos seu pedido P-0231 na {loja}.";
   - the items, and "Total R$ {total}";
   - "Pague {o sinal de R$ {sinal} | o pedido} em até 24 horas pelo link do pedido: {link}. Sem o pagamento, o pedido é cancelado.";
@@ -1243,7 +1231,7 @@ Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**
   - the banner "Aguardando pagamento do cliente. O pedido entra na fila quando for pago, e é cancelado sozinho em {dia}, {hora}.";
   - "Cancelar pedido" (Dono, Admin);
   - "Enviar link": a new link, on which the client still pays;
-  - for the Dono, **"Liberar sem o pagamento"**: "Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois, direto com a loja." with "Liberar" and "Voltar";
+  - for the Dono, **"Liberar sem o pagamento"**: "Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois pelo link do pedido, por Pix ou cartão." with "Liberar" and "Voltar" (reworded by ADR 0048);
   - no moves, "Alterar pedido", "Registrar pagamento" or "Cobrar pelo Asaas";
   - a refused call (another tab, an old screen): "Este pedido aguarda o pagamento do cliente. Libere sem o pagamento ou cancele."
 - **Pedido, afterwards**, by how it ended:
@@ -1263,6 +1251,61 @@ Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**
 
 - **Pedido feito, when the payment cannot be opened:** "Não foi possível abrir o pagamento agora. Tente de novo em instantes." with "Tentar de novo".
 - **Admin order screen, when the automatic refund failed:** "A devolver: o pagamento veio depois do cancelamento e a devolução automática falhou. Devolva pelo Asaas."
+
+### Asaas como única forma de pagamento (ADR 0048)
+
+Drafted by Claude on 2026-12-05 from the user's answers (ADR 0048, accepted). Asaas is the only way a client pays through Encomendo; the PIX key of milestone 7 is gone everywhere. Money is written "R$ 1.234,56" and rates "2,00% ao mês". The anticipation's cost and the Taxa do Encomendo are shown to the Dono only. Nothing here shows a client a supplier, a cost, the Taxa do Encomendo or "Pode atrasar".
+
+**Who pays how:**
+- A store page order is paid only through Asaas: the sinal (or the whole order) when it is made, and the saldo through a Cobrança. This holds for store page orders already open when ADR 0048 shipped too.
+- An order made by the team (Novo pedido) may be paid by hand ("Registrar pagamento": Pix direto, dinheiro, cartão na maquininha…) or through a Cobrança. A payment by hand pays no Taxa do Encomendo.
+
+#### Store page: a store that does not take orders
+
+A store takes orders through its page only while online payment is on for Encomendo and its Conta de recebimento is "Aprovada". Otherwise (no account, "Envie os documentos", "Em análise", "Recusada", or the account unlinked):
+- The page stays published. The catalog, the kits, Monte o seu, the cart and "Calcular frete" work as usual.
+- Under the header, a quiet notice: **"Esta loja ainda não recebe pedidos pelo site."** with "Falar com a loja" (`wa.me` to the store, "Olá! Vim pela página da loja.") when the store has a WhatsApp.
+- Finalizar: the same sentence above **"Fazer pedido e pagar"**, which is off. The fields can still be filled.
+- If the server refuses an order for this reason (the page was opened before): the same sentence, the button turns off, and nothing is saved.
+- Acompanhar pedido and Minhas encomendas keep working for orders already made. The payment block shows only while the store takes online payments; otherwise the amounts show with "Falar com a loja".
+
+#### Admin: Página da loja
+
+- When the page is "No ar" and the store does not take orders, under the state badge: "A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada." with "Ir para Pagamento" (the Dono; the Admin sees the sentence only). When online payment is off on the server: "A página está no ar, mas ainda não recebe pedidos pelo site."
+- "Publicar" is allowed either way. Its confirmation adds, in that case: "A página ainda não recebe pedidos: falta a conta do Asaas aprovada."
+
+#### Pedido (the order screen): a store page order
+
+- **Pagamentos** has no "Registrar pagamento". In its place: **"Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas."**
+- Without an approved account: "Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada." with "Ir para Pagamento" (the Dono).
+- A refusal from an old screen or another tab (`409 online_payment_only`): **"Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."**
+- Payments recorded by hand before ADR 0048 stay in the list and count; "Anular" (Dono) stays on them.
+- **A saldo below the online minimum** (to confirm with the user, ADR 0048 choice D): "Cobrar pelo Asaas" is off with "O saldo de R$ {valor} fica abaixo do mínimo para pagamento online (R$ 5,00)." and, for the Dono and the Admin, "Para fechar o pedido, dê esse valor como desconto em Alterar pedido."
+- An order made by the team is unchanged: "Registrar pagamento" and "Cobrar pelo Asaas" both stay.
+
+#### Pedido: the anticipation of a card payment (Dono)
+
+- Under each card payment made through Asaas while "Antecipação automática do cartão" was on: **"Antecipação: cerca de R$ {valor}"**, with **" (estimado)"** when the rates came from the safety table, and **", paga pelo cliente no Acréscimo do cartão"** when the client paid it. For example: "Antecipação: cerca de R$ 49,80 (estimado), paga pelo cliente no Acréscimo do cartão".
+- Pix payments and payments by hand have no such line. The Admin, Funcionário and Visualizador never see it.
+
+#### Configurações › Pagamento: anticipation (Dono)
+
+- **The cost note**, under "Antecipação automática do cartão", whether it is on or off:
+  - "Receber antes tem custo. O Asaas cobra por mês antecipado: {a} ao mês no cartão à vista e {b} ao mês no parcelado." ({a} and {b} as "2,00%"). When the rates come from the safety table, the sentence ends "… no parcelado (estimado)."
+  - "Exemplo: R$ 1.000,00 à vista: cerca de R$ {x}. R$ 1.000,00 em 3x: cerca de R$ {y}." With the safety table: "cerca de R$ 20,00" and "cerca de R$ 49,80".
+  - Hint: "O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente."
+  - **A suspect rate** (above 4,00% ao mês): "O Asaas informou {taxa} ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo."
+- **"Taxa de antecipação"**, only while the switch is on: "A loja paga" or "O cliente paga (entra no Acréscimo do cartão)". Hint: "Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja." Saved at once: "Taxa de antecipação: a loja paga." / "Taxa de antecipação: o cliente paga." The choice is kept while the switch is off, and has no effect then.
+
+#### Store page: the card lines
+
+- "{n}x de R$ {parcela} sem juros" only when the store pays the installments and the anticipation. Otherwise each line carries what the client pays: "1x de R$ {valor}" (with the anticipation when the client pays it) or "3x de R$ {parcela} (total R$ {total})".
+- Pix never has a surcharge.
+
+#### Sentences of the new problem codes
+
+- `online_payment_only`: "Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."
+- `store_not_taking_orders`: "Esta loja ainda não recebe pedidos pelo site."
 
 ## Milestone 11 screens
 
