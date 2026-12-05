@@ -275,6 +275,7 @@ func snapshotOf(item string) string {
 func TestStoreOrderDepositCheck(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	app := env.Open(t, pgtest.App)
 	no, yes := catalogItem(t, w.a, false), catalogItem(t, w.a, true)
 	unknown := pgtest.NewID().String()

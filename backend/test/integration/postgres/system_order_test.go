@@ -69,7 +69,10 @@ func systemOrders(t *testing.T, w *storeWorld) *apporder.System {
 // store has, seeded as the superuser: an in-house item with its cost, one
 // bought from a supplier, and a stock item of that supplier with nothing on
 // the shelf, with the store's Estoque on. asks sets every item's "Pede sinal", and the
-// order's percent follows it as the store page's quote would.
+// order's percent follows it as the store page's quote would. The order is
+// one placed before ADR 0048, with no checkout term: its sinal is paid
+// through Asaas, or the worker releases it with none due, and the store
+// needs no Asaas account to hold it.
 func placeCatalogOrder(t *testing.T, w *storeWorld, asks bool) *order.Order {
 	t.Helper()
 	var made, bought, stocked string
@@ -96,7 +99,7 @@ func placeCatalogOrder(t *testing.T, w *storeWorld, asks bool) *order.Order {
 	if asks {
 		percent = 50
 	}
-	o, _ := w.placeWith(t, func(s *order.NewSpec) {
+	o, _ := w.placeBeforeTheTerm(t, func(s *order.NewSpec) {
 		s.Lines = nil
 		for _, item := range []struct {
 			id   string

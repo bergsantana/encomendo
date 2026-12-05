@@ -15,8 +15,9 @@ import (
 
 // placeStockDelivery places a store page delivery order of one stock item
 // with five units on the shelf, seeded as the superuser, in a store that
-// asks for no sinal and has Estoque on. It returns the order and the stock
-// item's id.
+// asks for no sinal and has Estoque on, as one placed before ADR 0048 (no
+// checkout term), which the worker releases. It returns the order and the
+// stock item's id.
 func placeStockDelivery(t *testing.T, w *storeWorld) (*order.Order, string) {
 	t.Helper()
 	var item, stock string
@@ -40,7 +41,7 @@ func placeStockDelivery(t *testing.T, w *storeWorld) (*order.Order, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, _ := w.placeWith(t, func(s *order.NewSpec) {
+	o, _ := w.placeBeforeTheTerm(t, func(s *order.NewSpec) {
 		spec := testkit.NewOrder().FromStore().WithItem(testkit.ItemOpts{Mode: catalog.ModeStock, LeadDays: 5}).Spec(t)
 		spec.Lines[0].Items[0].Snapshot.CatalogItem = id
 		s.Lines = spec.Lines

@@ -96,6 +96,7 @@ const storeConsentSQL = `INSERT INTO consents (tenant_id, id, phone, source, giv
 func TestConsents_StorePagePlacesItsOwnOrdersOnly(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	app := env.Open(t, pgtest.App)
 	phone := newPhone()
 	var p placed

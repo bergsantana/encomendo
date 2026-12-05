@@ -16,28 +16,38 @@ import (
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
-// placeStoreOrder stores a store page order of two items for the store, as
-// the store page does, and returns it with its token and what it owes: its
-// whole total, since nothing is paid.
+// placeStoreOrder stores a store page order of two items for the store and
+// returns it with its token and what it owes: its whole total, since
+// nothing is paid. It is stored as one placed before ADR 0048, with no
+// checkout term, so it owes a saldo payable only through Asaas whatever
+// the store's account; the store page itself places an order only under the
+// term with an approved account (0043), so it goes in through the staff
+// insert, without its pending history.
 func placeStoreOrder(t *testing.T, w *orderWorld, tenant shared.TenantID) chargeports.StoreOrder {
 	t.Helper()
 	w.mu.Lock()
-	customer := w.customers[tenant]
+	customer, user := w.customers[tenant], w.staff[tenant]
 	w.mu.Unlock()
 	var tok shared.Secret
 	copy(tok[:], pgtest.RandomHash())
 	var o *order.Order
-	err := w.tx.WithinTx(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, Store: true}), func(ctx context.Context) error {
+	err := w.tx.WithinTx(appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenant, UserID: user}), func(ctx context.Context) error {
 		n, err := w.orders.NextNumber(ctx, tenant)
 		if err != nil {
 			return err
 		}
 		spec := testkit.NewOrder().FromStore().WithItems(2).Spec(t)
 		spec.Tenant, spec.Customer, spec.Number, spec.Tracking, spec.Workflow = tenant, customer, n, tok.Hash(), w.wf
-		if o, err = order.New(spec); err != nil {
+		placed, err := order.New(spec)
+		if err != nil {
 			return err
 		}
-		return w.orders.InsertFromStore(ctx, o)
+		r := placed.Record()
+		r.Checkout = nil
+		if o, err = order.Restore(r, w.wf); err != nil {
+			return err
+		}
+		return w.orders.Insert(ctx, o)
 	})
 	if err != nil {
 		t.Fatalf("place a store page order: %v", err)

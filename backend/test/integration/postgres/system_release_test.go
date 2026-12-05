@@ -134,7 +134,8 @@ func TestOrders_SystemReleasesAStoreOrder(t *testing.T) {
 		w.tenant.String()); err != nil {
 		t.Fatal(err)
 	}
-	placed, _ := w.placeWith(t, func(s *order.NewSpec) { s.Terms.DepositPercent = 0 })
+	// Placed before ADR 0048: a new one waits for its payment at checkout.
+	placed, _ := w.placeBeforeTheTerm(t, func(s *order.NewSpec) { s.Terms.DepositPercent = 0 })
 	if !placed.AwaitsSystemRelease() {
 		t.Fatal("a store page order at 0% does not wait for the system's release")
 	}

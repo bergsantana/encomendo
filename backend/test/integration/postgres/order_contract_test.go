@@ -70,9 +70,11 @@ func clientStoreOf(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID) appor
 	var c apporder.ClientStore
 	var logo, pickup, kind, value, receiver, phone *string
 	if err := s.DB().QueryRowContext(t.Context(), `SELECT t.name, t.slug, f.logo_key, f.info ->> 'pickupAddress',
-		f.pix_kind, f.pix_value, f.pix_receiver, ts.whatsapp_phone
+		f.pix_kind, f.pix_value, f.pix_receiver, ts.whatsapp_phone,
+		EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = t.id AND a.state = 'approved')
 		FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id LEFT JOIN storefronts f ON f.tenant_id = t.id
-		WHERE t.id = $1`, tenant.String()).Scan(&c.Name, &c.Slug, &logo, &pickup, &kind, &value, &receiver, &phone); err != nil {
+		WHERE t.id = $1`, tenant.String()).Scan(&c.Name, &c.Slug, &logo, &pickup, &kind, &value, &receiver, &phone,
+		&c.PaysOnline); err != nil {
 		t.Fatal(err)
 	}
 	c.LogoKey, c.PickupAddress, c.WhatsApp = text(logo), text(pickup), text(phone)
@@ -164,19 +166,16 @@ func TestOrderRepository_Contract(t *testing.T) {
 			NewChargeAttempt: func(t *testing.T, tenant shared.TenantID, o shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID) {
 				return seedChargeAttempt(t, s.DB(), tenant, o, "card", installments)
 			},
-			EnableCheckout: func(t *testing.T, tenant shared.TenantID) { enableCheckout(t, s.DB(), tenant) },
+			ApproveAccount: func(t *testing.T, tenant shared.TenantID) { approveAccount(t, s.DB(), tenant) },
 		}
 	})
 }
 
-// enableCheckout turns tenant's "Pagar ao fazer o pedido" on with an
-// approved Asaas account, as the superuser (0040, ADR 0046).
-func enableCheckout(t *testing.T, db *sql.DB, tenant shared.TenantID) {
+// approveAccount gives tenant an approved Asaas account, as the superuser,
+// so its store page takes orders (0043, ADR 0048).
+func approveAccount(t *testing.T, db *sql.DB, tenant shared.TenantID) {
 	t.Helper()
 	ctx := t.Context()
-	if _, err := db.ExecContext(ctx, `UPDATE tenant_settings SET pays_at_checkout = true WHERE tenant_id = $1`, tenant.String()); err != nil {
-		t.Fatal(err)
-	}
 	_, err := db.ExecContext(ctx, `INSERT INTO payment_accounts (tenant_id, id, provider_account_id, wallet_id,
 		api_key_ciphertext, api_key_key_id, webhook_token_hash, account_ref, state, installment_cost, terms_version,
 		terms_accepted_by, terms_accepted_at)

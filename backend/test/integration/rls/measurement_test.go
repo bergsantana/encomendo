@@ -107,6 +107,7 @@ const (
 func TestMeasurement_StorePagePlacesItsOwnOrdersOnly(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	app := env.Open(t, pgtest.App)
 	var p placed
 	err := inScopeCommit(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {

@@ -67,22 +67,19 @@ func (w *storeWorld) place(t *testing.T) (*order.Order, shared.Secret) {
 	return w.placeWith(t, nil)
 }
 
-// placeWith is place with the order's spec changed by change first.
+// placeWith is place with the order's spec changed by change first. The
+// store gets an approved Asaas account first: the store page places an
+// order, under its checkout term, only then (0043, ADR 0048).
 func (w *storeWorld) placeWith(t *testing.T, change func(*order.NewSpec)) (*order.Order, shared.Secret) {
 	t.Helper()
+	approveAccount(t, w.seed.DB(), w.tenant)
 	var tok shared.Secret
 	copy(tok[:], pgtest.RandomHash())
 	var o *order.Order
 	w.in(t, w.page(), func(ctx context.Context) error {
-		n, err := w.orders.NextNumber(ctx, w.tenant)
+		spec, err := w.storeSpec(ctx, t, tok, change)
 		if err != nil {
 			return err
-		}
-		spec := testkit.NewOrder().FromStore().WithItems(2).Spec(t)
-		spec.Tenant, spec.Customer, spec.Number, spec.Tracking = w.tenant, w.customer, n, tok.Hash()
-		spec.Workflow = defaultWorkflow(t, w.tx)
-		if change != nil {
-			change(&spec)
 		}
 		if o, err = order.New(spec); err != nil {
 			return err
@@ -90,6 +87,51 @@ func (w *storeWorld) placeWith(t *testing.T, change func(*order.NewSpec)) (*orde
 		return w.orders.InsertFromStore(ctx, o)
 	})
 	return o, tok
+}
+
+// placeBeforeTheTerm stores a store page order as one placed before ADR
+// 0048: no checkout term (choice B), and no Asaas account needed. The store
+// page can't place one any more, so it goes in through the staff insert,
+// without its pending history.
+func (w *storeWorld) placeBeforeTheTerm(t *testing.T, change func(*order.NewSpec)) (*order.Order, shared.Secret) {
+	t.Helper()
+	var tok shared.Secret
+	copy(tok[:], pgtest.RandomHash())
+	var o *order.Order
+	w.in(t, w.staff(), func(ctx context.Context) error {
+		spec, err := w.storeSpec(ctx, t, tok, change)
+		if err != nil {
+			return err
+		}
+		placed, err := order.New(spec)
+		if err != nil {
+			return err
+		}
+		r := placed.Record()
+		r.Checkout = nil
+		if o, err = order.Restore(r, spec.Workflow); err != nil {
+			return err
+		}
+		return w.orders.Insert(ctx, o)
+	})
+	return o, tok
+}
+
+// storeSpec is a store page order's spec of two to_order items with the
+// store's next number and tok, changed by change.
+func (w *storeWorld) storeSpec(ctx context.Context, t *testing.T, tok shared.Secret, change func(*order.NewSpec)) (order.NewSpec, error) {
+	t.Helper()
+	n, err := w.orders.NextNumber(ctx, w.tenant)
+	if err != nil {
+		return order.NewSpec{}, err
+	}
+	spec := testkit.NewOrder().FromStore().WithItems(2).Spec(t)
+	spec.Tenant, spec.Customer, spec.Number, spec.Tracking = w.tenant, w.customer, n, tok.Hash()
+	spec.Workflow = defaultWorkflow(t, w.tx)
+	if change != nil {
+		change(&spec)
+	}
+	return spec, nil
 }
 
 // rowsOf counts, past RLS, the rows of table that belong to order id.
@@ -460,9 +502,14 @@ func TestStoreResolver_FindsTheHostsStoreInNoScope(t *testing.T) {
 // order.placed_without_deposit, which the worker turns into the release (ADR
 // 0039 section 9). Bug found by the step 10.11 end to end: the outbox refused
 // the second event in the store page scope, and the order failed with a 500.
+//
+// Since ADR 0048 a new store page order waits for its payment at checkout
+// instead, and Place no longer publishes the second event; the store page
+// scope's right to publish it stays pinned here.
 func TestOutbox_StorePagePublishesTheReleaseOfItsOrderWithNoSinal(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
+	approveAccount(t, w.seed.DB(), w.tenant)
 	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenant_settings SET asks_deposit = false WHERE tenant_id = $1`,
 		w.tenant.String()); err != nil {
 		t.Fatal(err)
