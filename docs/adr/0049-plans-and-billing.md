@@ -106,6 +106,8 @@ Three facts of the code shaped the design:
 
 **Timings (C6).** D is the due date of the invoice in question.
 
+**Month ends.** A period ends on the same day one month or one year later, or on the month's last day when that month has no such day (31 January → 28 February; 29 February → 28 February a year later). The next period counts from that end, so a period that started on the 31st stays on the 28th after February and never returns to the 31st (`billing.Cycle.End`).
+
 | Event | When (Brazil dates) | Effect |
 | --- | --- | --- |
 | Trial start | Billing is live: the later of the store's `created_at` and `BILLING_LIVE_SINCE` | `trial_ends_at` = start + 14 days. The rate becomes 70 basis points. The Dono gets an e-mail |
@@ -122,6 +124,7 @@ Three facts of the code shaped the design:
 
 - **First invoice paid:** the period is [D, D + cycle). The Asaas subscription is created with `nextDueDate` = the period's end.
 - **Renewal paid on time or within grace:** the dates don't move.
+- **Each period's end** comes from its start by `billing.Cycle.End`, clamped to the month's last day (section 2), so re-dated periods never return to the 31st either.
 - **Paid while `suspended`:** the invoice is re-dated to [payment date, payment date + cycle), the state returns to `active`, and the trigger sets the store `active`. `billing.store_reactivated` is published and the Asaas subscription is created again.
 - **Reactivation after a cancel (`cancelled`):** the Dono chooses a plan and cycle. That writes the choice as pending and inserts one open `reactivation` invoice, due that day. Paying it starts the period on the payment date, as above. An unpaid `reactivation` invoice never suspends anything: the store already is.
 - **A plan change while overdue** (`past_due` or `suspended`): the worker voids the overdue invoice and issues it again at the chosen plan and cycle, with the same due date and grace. There is no proration.
@@ -225,7 +228,7 @@ Three facts of the code shaped the design:
 
 An upgrade or a reactivation resumes nothing.
 
-**Dependency directions:** `app/ads`, `app/leads` and `app/campaigns` → `app/billing`, through `PlanFeatures` (`adapter/inproc/plan_features.go`). Billing reaches them only through the outbox. `app/charge` reads the fee from `tenants` as before, with no port to billing. In the domain, `billing` imports `charge`'s card value types and `CardCost` (section 6), as catalog and order import shipping's; `charge` never imports `billing`.
+**Dependency directions:** `app/ads`, `app/leads` and `app/campaigns` → `app/billing`, through `PlanFeatures` (`adapter/inproc/plan_features.go`). Billing reaches them only through the outbox. `app/charge` reads the fee from `tenants` as before, with no port to billing. In the domain, `billing` imports `charge`'s card value types and `CardCost` (section 6), as catalog and order import shipping's; `charge` never imports `billing`. It also imports the domain value types `customer.Document` (the CPF or CNPJ of the Dados de cobrança, parsed and masked as on Clientes) and `identity.Email` (the e-mail for invoices).
 
 ### 10. Asaas on the parent account (C9)
 

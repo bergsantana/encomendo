@@ -11076,6 +11076,7 @@ components:
         - ads:manage
         - ads:read
         - audit:read
+        - billing:manage
         - catalog:read
         - catalog:write
         - customer:document
@@ -11098,7 +11099,7 @@ components:
         - shipping:buy
         - shipping:connect
         - shipping:fee
-      description: New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
+      description: New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040). `billing:manage`, Configurações › Plano, is the Dono's alone (ADR 0049).
     RefreshTransport:
       type: string
       enum: [cookie, body]
