@@ -47,7 +47,7 @@ const {
   timeZone,
 } = storeToRefs(store)
 const canWrite = usePermission('customer:write')
-const { campaignsEnabled } = storeToRefs(useStoreFeaturesStore())
+const { campaignsOn } = storeToRefs(useStoreFeaturesStore())
 const route = useRoute()
 const router = useRouter()
 const status = useTemplateRef<HTMLElement>('status')
@@ -200,7 +200,7 @@ async function clearSearch(): Promise<void> {
       @reload="store.reloadCustomer()"
     >
       <template
-        v-if="editing && campaignsEnabled"
+        v-if="editing && campaignsOn"
         #news
       >
         <NewsConsentSection

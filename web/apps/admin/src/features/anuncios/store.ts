@@ -54,6 +54,12 @@ export const useAnunciosStore = defineStore('anuncios', () => {
   }
 
   function fail(failure: ApiError): void {
+    if (failure.status === 403 && failure.code === 'plan_feature_unavailable') {
+      // The store's plan has no such feature (Básico, ADR 0049): the screen offers the plans instead.
+      available.value = false
+      useStoreFeaturesStore().planFeatureUnavailable()
+      return
+    }
     if (failure.status === 404) {
       available.value = false
       useStoreFeaturesStore().adsTurnedOff()

@@ -5,13 +5,16 @@
  * Opening a store is a full page load, so nothing of another store stays in
  * memory. A suspended store stays in the list, marked "Suspensa": choosing it
  * says so and stays here. The page also says so when it is opened from a
- * store that was just suspended (`?suspended=1`, ADR 0022).
+ * store that was just suspended (`?suspended=1`, ADR 0022). A store suspended
+ * for not paying Encomendo is marked "Pagamento pendente" and can be entered:
+ * its Dono lands on Configurações › Plano (ADR 0049).
  */
-import { BaseButton, BaseInput, SuspendedBadge } from '@encomendo/ui'
+import { BaseButton, BaseInput, IconClockExclamation, SuspendedBadge } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import PaymentTag from '../../../components/PaymentTag.vue'
 import AuthCard from '../components/AuthCard.vue'
 import { useFirstErrorFocus } from '../../../composables/useFirstErrorFocus'
 import { loadPage } from '../../../pageLoad'
@@ -96,6 +99,12 @@ async function create(): Promise<void> {
         <SuspendedBadge
           v-if="membership.status === 'suspended'"
           :id="`suspended-${membership.tenant.id}`"
+        />
+        <PaymentTag
+          v-else-if="membership.tenant.unpaid === true"
+          label="Pagamento pendente"
+          :icon="IconClockExclamation"
+          tone="waiting"
         />
       </li>
     </ul>

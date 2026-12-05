@@ -1,6 +1,6 @@
-import { ApiError, getMetaConnection, getSettings, getWhatsAppAccount, type TenantSettings } from '@encomendo/api'
+import { ApiError, getMetaConnection, getSettings, getStorePlan, getWhatsAppAccount, type PlanFeature, type StorePlan, type TenantSettings } from '@encomendo/api'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 import { api } from '../api'
 import { useSessionStore } from './session'
@@ -31,6 +31,27 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   /** campaignsEnabled is true once the server answered the WhatsApp account read (ADR 0043, phase 5); false until read, when it answered 404 and when the read failed. */
   const campaignsEnabled = ref(false)
 
+  /** plan is the store's plan as `GET /admin/plan` answered; null until read, when billing is off (404) and when the read failed. */
+  const plan = shallowRef<StorePlan | null>(null)
+  /** planRead says how the plan read ended: `unread`, `off` (404, billing is off), `on` or `failed`. */
+  const planRead = ref<'unread' | 'off' | 'on' | 'failed'>('unread')
+  /** planRefused is set once a Meta call answered `plan_feature_unavailable`: the plan lacks the features, whatever an older read said. */
+  const planRefused = ref(false)
+
+  /** planIncludes says whether the plan has a feature; a store with billing off has them all, and nothing is claimed before the read. */
+  function planIncludes(feature: PlanFeature): boolean {
+    if (planRefused.value) return false
+    if (planRead.value === 'unread') return false
+    if (planRead.value !== 'on') return true
+    return plan.value?.features.includes(feature) ?? false
+  }
+  /** adsOn is Anúncios: Meta is on in the server and the plan has ads. */
+  const adsOn = computed(() => adsEnabled.value && planIncludes('ads'))
+  /** leadsOn is Interessados: Meta is on in the server and the plan has leads. */
+  const leadsOn = computed(() => adsEnabled.value && planIncludes('leads'))
+  /** campaignsOn is the Campanhas tab and the aceite lines: WhatsApp campaigns are on in the server and the plan has them. */
+  const campaignsOn = computed(() => campaignsEnabled.value && planIncludes('campaigns'))
+
   /** apply takes the settings as the API sent them. */
   function apply(settings: Pick<TenantSettings, 'stockEnabled' | 'productionEnabled' | 'timeZone'>): void {
     stockEnabled.value = settings.stockEnabled
@@ -45,6 +66,32 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
     timeZone.value = undefined
     adsEnabled.value = false
     campaignsEnabled.value = false
+    plan.value = null
+    planRead.value = 'unread'
+    planRefused.value = false
+  }
+
+  /**
+   * loadPlan reads the store's plan, for every role. A 404 is billing off: every
+   * feature is included. A 403 `tenant_unpaid` is an unpaid store's non-Dono,
+   * who is sent to the blocking screen; any other failure leaves the features to
+   * the server.
+   */
+  async function loadPlan(): Promise<void> {
+    try {
+      plan.value = await getStorePlan(api)
+      planRead.value = 'on'
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      plan.value = null
+      planRead.value = failure.status === 404 ? 'off' : 'failed'
+    }
+  }
+
+  /** refreshPlan reads the plan again after the Dono changed it (Plano): a refusal learnt before no longer stands, since the plan may have the feature now. */
+  async function refreshPlan(): Promise<void> {
+    planRefused.value = false
+    await loadPlan()
   }
 
   /** loadAds asks the server whether Meta is on, for a role that reads Anúncios; only a 404 says it is off. */
@@ -55,6 +102,12 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
       adsEnabled.value = true
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
+      if (failure.code === 'plan_feature_unavailable') {
+        planFeatureUnavailable()
+        // The switch is on in the server; only the plan lacks the feature.
+        adsEnabled.value = true
+        return
+      }
       // Any other failure leaves the entry on: the screen says what went wrong.
       adsEnabled.value = failure.status !== 404
       return
@@ -76,7 +129,12 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   /** load reads the settings (every role may). It starts from everything off, so a failed read leaves the features off, and the next page load tries again. */
   async function load(): Promise<void> {
     reset()
-    await Promise.all([loadSettings(), loadAds()])
+    // An unpaid store refuses every call but the Dono's plan (ADR 0049): reading the rest would only meet 403s.
+    if (useSessionStore().tenantUnpaid) {
+      await loadPlan()
+      return
+    }
+    await Promise.all([loadSettings(), loadPlan(), loadAds()])
   }
 
   async function loadSettings(): Promise<void> {
@@ -103,10 +161,36 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
     campaignsEnabled.value = false
   }
 
+  /** planFeatureUnavailable records that a Meta call answered `plan_feature_unavailable` (403): the plan does not include ads, Interessados or campaigns, so the menu stops offering them. */
+  function planFeatureUnavailable(): void {
+    planRefused.value = true
+  }
+
   /** campaignsTurnedOff records that a campaigns call answered 404 (WhatsApp campaigns are off on the server), so their tab and sections go away. */
   function campaignsTurnedOff(): void {
     campaignsEnabled.value = false
   }
 
-  return { stockEnabled, productionEnabled, timeZone, adsEnabled, campaignsEnabled, apply, load, stockTurnedOff, productionTurnedOff, adsTurnedOff, campaignsTurnedOff }
+  return {
+    stockEnabled,
+    productionEnabled,
+    timeZone,
+    adsEnabled,
+    campaignsEnabled,
+    plan,
+    planRead,
+    adsOn,
+    leadsOn,
+    campaignsOn,
+    planIncludes,
+    apply,
+    load,
+    loadPlan,
+    refreshPlan,
+    stockTurnedOff,
+    productionTurnedOff,
+    adsTurnedOff,
+    campaignsTurnedOff,
+    planFeatureUnavailable,
+  }
 })

@@ -50,5 +50,7 @@ export { IconTruckDelivery } from '@tabler/icons-vue'
 export { IconBan, IconCircleCheck, IconCircleX, IconClock, IconFileUpload, IconReceiptRefund, IconUnlink } from '@tabler/icons-vue'
 // Icons for the admin's Anúncios statuses (ADR 0043): Rascunho, Pausado, Ativo and Encerrado, always beside their word.
 export { IconAlertCircle, IconFlag, IconPencil, IconPlayerPause, IconPlayerPlay } from '@tabler/icons-vue'
+// Icons for Configurações › Plano (ADR 0049): the menu entry of an unpaid store and the state of a Fatura, always beside their word.
+export { IconCreditCard, IconReceipt2 } from '@tabler/icons-vue'
 // Icon for the admin's Interessados status "Em conversa" (ADR 0043), always beside its word.
 export { IconMessageCircle } from '@tabler/icons-vue'

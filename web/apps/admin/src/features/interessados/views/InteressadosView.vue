@@ -17,6 +17,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePermission } from '../../../composables/usePermission'
 import { openWhatsapp } from '../../../openLink'
 import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
+import PlanUpsell from '../../settings/plan/PlanUpsell.vue'
 import LeadsTable from '../components/LeadsTable.vue'
 import LeadsToolbar from '../components/LeadsToolbar.vue'
 import NewLeadDialog from '../components/NewLeadDialog.vue'
@@ -25,7 +26,8 @@ import { useLeadsStore } from '../store'
 
 const store = useLeadsStore()
 const { items, filter, query, ad, loading, loadingMore, loaded, error, available, hasMore, saving, formError, fieldErrors, taken } = storeToRefs(store)
-const { timeZone, adsEnabled } = storeToRefs(useStoreFeaturesStore())
+const features = useStoreFeaturesStore()
+const { timeZone, leadsOn } = storeToRefs(features)
 const canWrite = usePermission('order:write')
 const route = useRoute()
 const router = useRouter()
@@ -67,7 +69,7 @@ watch(
 )
 
 // The server turned Meta off while the screen was open: there is nothing left to show.
-watch(adsEnabled, (enabled, was) => {
+watch(leadsOn, (enabled, was) => {
   if (was && !enabled) void router.replace({ name: 'hoje' })
 })
 
@@ -107,8 +109,9 @@ async function dropAd(): Promise<void> {
       Pessoas que pediram contato pelos formulários dos seus anúncios ou que a equipe cadastrou.
     </PageHeader>
 
+    <PlanUpsell v-if="!available && !features.planIncludes('leads')" />
     <p
-      v-if="!available"
+      v-else-if="!available"
       role="status"
       class="muted"
     >

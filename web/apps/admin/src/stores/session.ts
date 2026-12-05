@@ -72,6 +72,20 @@ export const useSessionStore = defineStore('session', () => {
     if (selected === undefined) return false
     return memberships.value.some((membership) => membership.tenant.id === selected.id && membership.status === 'suspended')
   })
+  /**
+   * unpaidSeen is what this page learned after the session began: a call answered
+   * `tenant_unpaid` (true), or the Plano screen read the subscription and found
+   * the store paid again (false). Null until then, so the session's own
+   * `tenant.unpaid` stands (ADR 0049, C17).
+   */
+  const unpaidSeen = ref<boolean | null>(null)
+  /**
+   * tenantUnpaid says the selected store is suspended or cancelled for not
+   * paying Encomendo (ADR 0049). Its Dono reaches only Configurações › Plano and
+   * Minha conta; everyone else reaches a blocking screen. Unlike a platform
+   * suspension, the store stays selected so the Dono can pay.
+   */
+  const tenantUnpaid = computed(() => unpaidSeen.value ?? current.value?.tenant?.unpaid === true)
   const granted = computed(() => new Set<Permission>(current.value?.permissions ?? []))
 
   /** start begins a session, or replaces it after a refresh. Calls that log in go through `begin`. */
@@ -88,6 +102,7 @@ export const useSessionStore = defineStore('session', () => {
     }
     ended.value = null
     restoreError.value = null
+    unpaidSeen.value = null
     if (auth.tenant !== undefined && !tenantSuspended.value) rememberStore(auth.tenant.id)
   }
 
@@ -96,7 +111,18 @@ export const useSessionStore = defineStore('session', () => {
     generation += 1
     token.value = null
     current.value = null
+    unpaidSeen.value = null
     ended.value = reason
+  }
+
+  /**
+   * setUnpaid records what this page learned about the store's bill: a call
+   * answered `tenant_unpaid` (true), or Plano read a subscription that is paid
+   * again (false), so the Dono's payment frees the screens without a new login.
+   */
+  function setUnpaid(unpaid: boolean): void {
+    if (current.value === null) return
+    unpaidSeen.value = unpaid
   }
 
   /**
@@ -296,6 +322,8 @@ export const useSessionStore = defineStore('session', () => {
     role,
     memberships,
     tenantSuspended,
+    tenantUnpaid,
+    setUnpaid,
     start,
     end,
     storeSuspended,
