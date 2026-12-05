@@ -245,6 +245,70 @@ describe('the search', () => {
     expect(wrapper.text()).toContain('Nenhum cliente encontrado.')
     expect(wrapper.text()).not.toContain('Nenhum cliente ainda.')
   })
+
+  it('offers "Limpar a busca" after an empty result: it empties the box and reads the whole list (focus back in the box: clientes-financeiro.mock.spec.ts)', async () => {
+    const { wrapper } = await openClientes()
+    server.use(http.get('*/api/v1/admin/customers', () => HttpResponse.json({ items: [] })))
+    await field(wrapper, 'Buscar por nome ou WhatsApp').setValue('zzz')
+    await wrapper.get('form[role=search]').trigger('submit')
+    await flushPromises()
+    const seen = serve()
+
+    await button(wrapper, 'Limpar a busca').trigger('click')
+    await waitFor(() => expect(wrapper.text()).toContain('João Pereira'))
+
+    expect((field(wrapper, 'Buscar por nome ou WhatsApp').element as HTMLInputElement).value).toBe('')
+    expect(seen.lists.at(-1)?.searchParams.has('q')).toBe(false)
+    expect(wrapper.text()).not.toContain('Nenhum cliente encontrado.')
+  })
+
+  it('offers no way back when the store simply has no customers', async () => {
+    server.use(http.get('*/api/v1/admin/customers', () => HttpResponse.json({ items: [] })))
+    const { wrapper } = await openApp('/clientes')
+    await waitFor(() => expect(wrapper.text()).toContain('Nenhum cliente ainda.'))
+
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Limpar a busca')
+  })
+})
+
+describe('the screen layout (admin v2)', () => {
+  it('puts "Novo cliente" in the page header, once, and not in the search row', async () => {
+    const { wrapper } = await openClientes()
+
+    expect(wrapper.findAll('button').filter((b) => b.text() === 'Novo cliente')).toHaveLength(1)
+    expect(button(wrapper.get('header.enc-page-header'), 'Novo cliente').exists()).toBe(true)
+    expect(wrapper.get('[role=group]').findAll('button')).toHaveLength(0)
+  })
+
+  it('puts the search above the table and the table on a white sheet', async () => {
+    const { wrapper } = await openClientes()
+
+    const html = wrapper.html()
+    expect(html.indexOf('role="search"')).toBeLessThan(html.indexOf('<table'))
+    expect(wrapper.find('.sheet table.enc-cards').exists()).toBe(true)
+    expect(wrapper.get('form[role=search] input').attributes('placeholder')).toBe('Nome ou WhatsApp')
+  })
+
+  it('keeps the name as the one link in a row, before WhatsApp, orders and the last order', async () => {
+    const { wrapper } = await openClientes()
+
+    const row = wrapper.get('tbody tr')
+    expect(row.findAll('a')).toHaveLength(1)
+    expect(row.findAll('th, td').map((cell) => cell.attributes('data-label') ?? 'Nome')).toEqual(['Nome', 'WhatsApp', 'Pedidos', 'Último pedido'])
+  })
+
+  it('reads the drawer as contact first, then the orders, then the notes and addresses', async () => {
+    const { wrapper } = await openClientes()
+
+    const dialog = await openCustomer(wrapper)
+
+    const text = dialog.text()
+    const at = (word: string) => text.indexOf(word)
+    expect(at('WhatsApp')).toBeLessThan(at('Pedidos deste cliente'))
+    expect(at('E-mail')).toBeLessThan(at('Pedidos deste cliente'))
+    expect(at('Pedidos deste cliente')).toBeLessThan(at('Observações'))
+    expect(at('Observações')).toBeLessThan(at('Endereços'))
+  })
 })
 
 describe('a new customer', () => {
@@ -843,7 +907,7 @@ describe.each([
     expect(dialog.get('h2').text()).toBe('Cliente')
     expect(dialog.findAll('input, textarea, select')).toHaveLength(0)
     const lines = dialog.findAll('dt').map((term) => [term.text(), dialog.findAll('dt').indexOf(term)])
-    expect(lines.map(([term]) => term)).toEqual(['Nome', 'WhatsApp', 'Documento', 'E-mail', 'Observações', 'Endereços'])
+    expect(lines.map(([term]) => term)).toEqual(['Nome', 'WhatsApp', 'Documento', 'E-mail', 'Endereços', 'Observações'])
     const text = plain(dialog.text())
     expect(text).toContain('CPF ***.982.247-**')
     expect(text).not.toContain('52998224725')

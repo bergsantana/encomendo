@@ -1,23 +1,20 @@
 <script setup lang="ts">
 /**
- * CustomersToolbar is the row above the customer list: the search box and
- * "Novo cliente" (only for roles that may write customers). Typing waits a
- * moment before asking for a new page; Enter asks at once.
+ * CustomersToolbar is the search above the customer list: one box, full width
+ * on the phone. Typing waits a moment before asking for a new page; Enter asks
+ * at once. "Novo cliente" is the screen's action, in its header (admin v2).
  */
-import { BaseButton, PageToolbar } from '@encomendo/ui'
-import { onBeforeUnmount, useId } from 'vue'
-
-defineProps<{
-  canWrite: boolean
-}>()
+import { PageToolbar } from '@encomendo/ui'
+import { onBeforeUnmount, useId, useTemplateRef } from 'vue'
 
 const query = defineModel<string>({ required: true })
 
 const emit = defineEmits<{
   /** search asks the parent to read the first page with the text in the box. */
   search: []
-  newCustomer: []
 }>()
+
+const input = useTemplateRef<HTMLInputElement>('input')
 
 const searchId = useId()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,6 +32,11 @@ function searchNow(): void {
 }
 
 onBeforeUnmount(() => clearTimeout(timer))
+
+defineExpose({
+  /** focus puts the cursor in the search box, for "Limpar a busca" to hand it back. */
+  focus: (): void => input.value?.focus(),
+})
 </script>
 
 <template>
@@ -47,23 +49,14 @@ onBeforeUnmount(() => clearTimeout(timer))
       <label :for="searchId">Buscar por nome ou WhatsApp</label>
       <input
         :id="searchId"
+        ref="input"
         type="search"
+        placeholder="Nome ou WhatsApp"
         autocomplete="off"
         :value="query"
         @input="typed"
       >
     </form>
-    <template
-      v-if="canWrite"
-      #end
-    >
-      <BaseButton
-        variant="primary"
-        @click="emit('newCustomer')"
-      >
-        Novo cliente
-      </BaseButton>
-    </template>
   </PageToolbar>
 </template>
 
@@ -72,7 +65,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: min(320px, 100%);
+  width: min(360px, 100%);
 }
 .search label {
   font-weight: 600;
@@ -85,5 +78,15 @@ onBeforeUnmount(() => clearTimeout(timer))
   background: var(--enc-surface);
   color: var(--enc-ink);
   font: inherit;
+}
+.search input::placeholder {
+  color: var(--enc-ink-secondary);
+}
+
+/* Phone: the search takes the whole width. */
+@media (max-width: 640px) {
+  .search {
+    width: 100%;
+  }
 }
 </style>

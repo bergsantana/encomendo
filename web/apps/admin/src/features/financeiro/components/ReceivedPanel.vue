@@ -6,7 +6,8 @@
  * the ones made through Asaas ("Pix (Asaas)", "Cartão (Asaas)"). Voided
  * payments are not in it. "Acréscimo do cartão", what clients paid on top for
  * the card installments, is a line of its own, in no total. A period with
- * nothing says "Nenhum pagamento neste período."
+ * nothing says "Nenhum pagamento neste período." It is a report inside the
+ * "Resultado do período" sheet: a heading and a hairline above, never a sheet.
  */
 import type { FinanceSummary } from '@encomendo/api'
 
@@ -25,9 +26,9 @@ const empty = (): boolean => props.received.byKind.length === 0 && props.receive
     class="received"
     aria-labelledby="received-title"
   >
-    <h2 id="received-title">
+    <h3 id="received-title">
       Recebido no período
-    </h2>
+    </h3>
     <p
       v-if="empty()"
       class="muted"
@@ -93,19 +94,21 @@ const empty = (): boolean => props.received.byKind.length === 0 && props.receive
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-top: 13px;
+  border-top: 1px solid var(--enc-hairline);
 }
-h2,
+h3,
 p {
   margin: 0;
 }
-h2 {
+h3 {
   font-size: 15px;
 }
 .muted {
   color: var(--enc-ink-secondary);
 }
 .total {
-  font-size: 28px;
+  font-size: var(--enc-text-stat, 28px);
   line-height: 32px;
 }
 .surcharge {
@@ -117,10 +120,11 @@ h2 {
 .groups {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 48px;
+  gap: 8px 32px;
 }
 table {
-  min-width: 240px;
+  flex: 1 1 160px;
+  min-width: 0;
   border-collapse: collapse;
   font-family: var(--enc-font-condensed);
   font-size: var(--enc-table-size, 13px);
@@ -147,6 +151,7 @@ td {
     flex-direction: column;
   }
   table {
+    flex: none;
     width: 100%;
   }
 }

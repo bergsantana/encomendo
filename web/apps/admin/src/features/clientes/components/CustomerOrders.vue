@@ -88,7 +88,8 @@ p {
   margin: 0;
 }
 h2 {
-  font-size: 15px;
+  font-size: var(--enc-text-section, 19px);
+  letter-spacing: -0.012em;
 }
 .muted {
   color: var(--enc-ink-secondary);

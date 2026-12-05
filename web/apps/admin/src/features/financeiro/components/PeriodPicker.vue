@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * PeriodPicker is the period of Financeiro: "Este mês", "Mês passado",
- * "Últimos 30 dias" or "Escolher período", which shows "De" and "Até". It
- * only reports what the owner chose; the store turns a preset into days and
+ * "Últimos 30 dias" or "Escolher período", which shows "De" and "Até" side by
+ * side (one under the other on the phone). It lives inside "Resultado do
+ * período" and only reports what the owner chose; the store turns a preset into days and
  * the API checks the period.
  */
 import { BaseInput, BaseSelect } from '@encomendo/ui'
@@ -78,13 +79,17 @@ const toDay = computed({
 
 <style scoped>
 .picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
 }
+/* The choice takes the row; "De" and "Até" share the next one. */
+.picker > :first-child,
 .error {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+}
+.error {
   margin: 0;
   font-weight: 600;
   color: var(--enc-status-alert-text);
@@ -92,8 +97,8 @@ const toDay = computed({
 
 /* Phone: every field takes the full width. */
 @media (max-width: 640px) {
-  .picker > * {
-    flex: 1 1 100%;
+  .picker {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

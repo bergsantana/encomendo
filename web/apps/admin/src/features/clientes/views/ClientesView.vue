@@ -2,7 +2,9 @@
 /**
  * ClientesView is the customer list. Every role that reads orders
  * (`order:read`) opens it; only owner and admin (`customer:write`) get the
- * form and "Novo cliente", the others read the customer as lines. A customer
+ * form and "Novo cliente" (the one action, in the header), the others read the
+ * customer as lines. The search sits above the table, which sits on a sheet;
+ * a search with no result offers "Limpar a busca". A customer
  * has an address of its own (`/clientes/:customerId`) that opens the drawer
  * over the list, so a link or a reload lands on the same customer.
  */
@@ -49,6 +51,7 @@ const { campaignsEnabled } = storeToRefs(useStoreFeaturesStore())
 const route = useRoute()
 const router = useRouter()
 const status = useTemplateRef<HTMLElement>('status')
+const toolbar = useTemplateRef<InstanceType<typeof CustomersToolbar>>('toolbar')
 
 function routeCustomerId(): string | null {
   const id = route.params.customerId
@@ -91,11 +94,31 @@ async function save(draft: CustomerDraft): Promise<void> {
 }
 
 const noSearch = (): boolean => query.value.trim() === ''
+
+// The way back from an empty result: the box is emptied, the whole list is read
+// and focus returns to the box, since the button that had it goes away.
+async function clearSearch(): Promise<void> {
+  query.value = ''
+  await store.search()
+  toolbar.value?.focus()
+}
 </script>
 
 <template>
   <section class="clientes">
-    <PageHeader title="Clientes" />
+    <PageHeader title="Clientes">
+      <template
+        v-if="canWrite"
+        #actions
+      >
+        <BaseButton
+          variant="primary"
+          @click="store.openNew()"
+        >
+          Novo cliente
+        </BaseButton>
+      </template>
+    </PageHeader>
     <p
       v-if="notice"
       ref="status"
@@ -118,10 +141,9 @@ const noSearch = (): boolean => query.value.trim() === ''
     </BaseButton>
 
     <CustomersToolbar
+      ref="toolbar"
       v-model="query"
-      :can-write="canWrite"
       @search="store.search()"
-      @new-customer="store.openNew()"
     />
 
     <CustomerTable
@@ -136,11 +158,22 @@ const noSearch = (): boolean => query.value.trim() === ''
       Carregando os clientes…
     </p>
     <p
-      v-else-if="!error"
+      v-else-if="!error && noSearch()"
       class="muted"
     >
-      {{ noSearch() ? 'Nenhum cliente ainda.' : 'Nenhum cliente encontrado.' }}
+      Nenhum cliente ainda.
     </p>
+    <div
+      v-else-if="!error"
+      class="empty"
+    >
+      <p class="muted">
+        Nenhum cliente encontrado.
+      </p>
+      <BaseButton @click="clearSearch">
+        Limpar a busca
+      </BaseButton>
+    </div>
     <BaseButton
       v-if="hasMore"
       :disabled="loading"
@@ -183,8 +216,25 @@ const noSearch = (): boolean => query.value.trim() === ''
 .clientes {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 16px;
+}
+.clientes > button {
+  align-self: flex-start;
+}
+/* The title gets a little more air above the search than the page's 16 px gap (v2). */
+.clientes :deep(.enc-page-header) {
+  margin-bottom: 8px;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 p {
   margin: 0;
@@ -195,5 +245,22 @@ p {
 }
 .muted {
   color: var(--enc-ink-secondary);
+}
+
+/* Phone: the creation action stays beside the title, as in the v2 capture, not under it. */
+@media (max-width: 640px) {
+  .clientes :deep(.enc-page-header) {
+    align-items: center;
+    margin-bottom: 0;
+  }
+  .clientes :deep(.enc-page-header__actions) {
+    width: auto;
+  }
+  .clientes :deep(.enc-page-header__actions > *) {
+    flex: 0 0 auto;
+  }
+  .empty {
+    padding: 13px 14px;
+  }
 }
 </style>
