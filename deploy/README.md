@@ -167,6 +167,24 @@ SQL
 
 If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before it needs the same, or `make dev-down` with its volume removed.
 
+### The billing trigger's role
+
+Plans and billing (ADR 0049) add `encomendo_billing_fn`, one more role nobody logs in as. It owns `billing_sync_tenant`, the `SECURITY DEFINER` trigger of migration `0045_billing` that writes a store's Taxa do Encomendo and its `unpaid` status from its subscription. It may read a store's id, status and fee and the plan catalogue's rates, and write only the fee and the status. `encomendo_owner` is granted it `WITH INHERIT FALSE`, as the other function roles.
+
+A new data volume gets it from `init-prod.sh`. A database created before that release needs it once, by hand, **before** deploying the release with `0045`, or `migrate` stops there with "role encomendo_billing_fn does not exist":
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_billing_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_billing_fn TO encomendo_owner WITH INHERIT FALSE;
+SQL
+```
+
+If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before it needs the same, or `make dev-down` with its volume removed.
+
+The trigger never touches a store the platform suspended (ADR 0022): that suspension wins. So lifting one by hand must not simply set `active`. Set the status and fee from the store's subscription in the same transaction: `unpaid` when its state is `suspended` or `cancelled`, else `active`, with the plan's rate (70 during a started trial; leave the fee alone while the trial has not started).
+
 ### Meta (ads)
 
 Stores connect their own Meta business ("Conectar a Meta") to run Instagram and Facebook ads from Encomendo (ADR 0043). There is **one Encomendo app** at Meta, under Encomendo's verified business portfolio. Keep `META_ENABLED=false` in production until Meta's App Review grants the permissions the ADR lists.

@@ -68,11 +68,12 @@ var extraPolicies = []string{"memberships.own_memberships", "tenants.member_stor
 
 // notM7Store leaves out of a pg_policies query what milestone 7 pins in
 // m7_test.go (and the webhook roles' policies, pinned by TestWebhookFnRole
-// and TestMetaFnRole): the store page fence (restrictive), the policies of
+// TestMetaFnRole and TestBillingFnRole): the store page fence (restrictive), the policies of
 // encomendo_store_fn, the identity tables' "everyone", and the per-command
 // policies of the split tables.
 const notM7Store = ` AND permissive = 'PERMISSIVE' AND roles <> '{encomendo_store_fn}'
 	AND roles <> '{encomendo_webhook_fn}' AND roles <> '{encomendo_online_fn}' AND roles <> '{encomendo_meta_fn}'
+	AND roles <> '{encomendo_billing_fn}'
 	AND policyname <> 'everyone'
 	AND NOT (policyname = 'store_place' AND tablename IN ('order_ad_sources', 'ad_conversions', 'consents'))
 	AND tablename NOT IN ('orders', 'order_lines', 'order_items', 'payments', 'storefronts', 'shipping_rules')`

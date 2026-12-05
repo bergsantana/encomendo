@@ -514,13 +514,15 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	// webhook inbox. 0038 adds the orders' ad sources, never their click id,
 	// not the queued conversions (they hold the user agent and IP). 0039
 	// adds the WhatsApp account (never its token), the aceites (never their
-	// phone), the templates and the campaigns, not their recipients.
+	// phone), the templates and the campaigns, not their recipients. 0045
+	// adds the subscription and its invoices, not the payments, the billing
+	// inbox or the notices (ADR 0049).
 	want := []string{
-		"ads", "ads_settings", "attributes", "campaigns", "categories", "charges", "consents", "customer_addresses", "customers",
+		"ads", "ads_settings", "attributes", "billing_invoices", "campaigns", "categories", "charges", "consents", "customer_addresses", "customers",
 		"invitations", "item_costs", "items", "kits", "leads", "memberships", "message_templates", "meta_connections", "order_ad_sources", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
 		"purchase_line_costs", "purchase_lines", "shipments", "shipping_connections", "shipping_rules", "shipping_settings",
-		"stock_items", "stock_movements", "storefronts", "supplier_items", "supplier_orders", "suppliers", "tenant_settings",
-		"whatsapp_accounts",
+		"stock_items", "stock_movements", "storefronts", "subscriptions", "supplier_items", "supplier_orders", "suppliers",
+		"tenant_settings", "whatsapp_accounts",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("audited tables = %v, want %v", got, want)
