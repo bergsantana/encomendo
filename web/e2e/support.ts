@@ -413,9 +413,9 @@ export async function moveOrderTo(page: Page, label: string): Promise<void> {
 /**
  * stockRowAction presses one of the actions of a row of Estoque "Itens"
  * ("Ajustar", "Movimentos", "Estoque mínimo", "Repor estoque"). For the roles
- * that change the stock those four sit behind the row's "Mais ações", which is
- * opened first when the action is not on screen; a role that only reads has
- * "Movimentos" in view and no menu. `row` is the row's text (such as
+ * that change the stock "Movimentos" is in view and the other three sit behind
+ * the row's "Mais ações", which is opened first when the action is not on
+ * screen; a role that only reads has "Movimentos" in view and no menu. `row` is the row's text (such as
  * "Tamanho: M") or the row's locator.
  */
 export async function stockRowAction(page: Page, row: string | Locator, action: string): Promise<void> {
@@ -423,7 +423,7 @@ export async function stockRowAction(page: Page, row: string | Locator, action: 
   const button = line.getByRole('button', { name: new RegExp(`^${action}`) })
   const more = line.getByRole('button', { name: /^Mais ações/ })
   // Right after a page load the row may not be drawn yet: wait for the action or the menu button first.
-  await expect(button.or(more)).toBeVisible()
+  await expect(button.or(more).first()).toBeVisible()
   if (!(await button.isVisible())) await more.click()
   await button.click()
 }

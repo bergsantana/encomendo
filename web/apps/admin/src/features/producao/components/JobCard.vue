@@ -199,7 +199,7 @@ const canDrop = computed(() => props.canWrite && !props.canAssign && open.value 
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
-  padding: 12px;
+  padding: 13px 14px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -211,6 +211,7 @@ p {
 }
 h3 {
   font-size: 1em;
+  font-weight: 600;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -237,7 +238,7 @@ h3 {
  */
 .actions .enc-button.assign {
   align-self: flex-start;
-  margin-left: -12px;
+  margin-left: -14px;
 }
 /* The main move is the card's one primary-height target (64 px in the workshop tier, the control height above 1023 px); it is not the screen's primary button. */
 .actions .enc-button.main {

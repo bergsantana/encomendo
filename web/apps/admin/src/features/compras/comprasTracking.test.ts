@@ -152,7 +152,8 @@ describe('the code on the pedido de compra', () => {
     const site = wrapper.findAll('a').find((a) => a.text() === 'Abrir site da transportadora')
     expect(site?.attributes('href')).toBe('https://rastreamento.correios.com.br/')
     expect(site?.attributes('target')).toBe('_blank')
-    expect(wrapper.text()).toContain('Prazo do fornecedor: Sem prazo')
+    expect(wrapper.get('.summary__promise').text()).toContain('Prazo do fornecedor')
+    expect(wrapper.get('.summary__promise .date').text()).toBe('Sem prazo')
   })
 
   it('has no site link for "Outra"', async () => {

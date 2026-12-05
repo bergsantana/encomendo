@@ -298,21 +298,28 @@ export const useProducaoStore = defineStore('producao', () => {
   const weeksError = ref<string | null>(null)
   let weeksRead = 0
 
-  /** loadWeeks reads "Semanas": the next six weeks against the capacity. */
-  async function loadWeeks(): Promise<void> {
+  /**
+   * loadWeeks reads the next six weeks against the capacity. "Semanas" shows
+   * their loading and failure; with `quiet` (the capacity panel of "Quadro")
+   * a failure says nothing and a good answer never turns Produção back on
+   * over a move that just found it off.
+   */
+  async function loadWeeks(quiet = false): Promise<void> {
     const read = ++weeksRead
-    weeksLoading.value = true
-    weeksError.value = null
+    if (!quiet) {
+      weeksLoading.value = true
+      weeksError.value = null
+    }
     try {
       const answer = await productionWeeks(api)
       if (read !== weeksRead) return
       weeks.value = answer
-      disabled.value = false
+      if (!quiet) disabled.value = false
     } catch (failure) {
       if (read !== weeksRead) return
       const refusal = failureOf(failure)
       if (refusal.code === 'production_disabled') productionOff()
-      else weeksError.value = errorMessage(refusal)
+      else if (!quiet) weeksError.value = errorMessage(refusal)
     } finally {
       if (read === weeksRead) weeksLoading.value = false
     }

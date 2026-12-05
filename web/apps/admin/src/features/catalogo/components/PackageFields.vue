@@ -91,12 +91,14 @@ function update(field: keyof PackageDraft, value: string): void {
   gap: var(--enc-space-3);
   min-width: 0;
   margin: 0;
-  padding: var(--enc-space-3);
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
+  padding: 0;
+  border: 0;
 }
+/* The legend is the heading of its FormGroup, at the size of the group titles. */
 legend {
-  padding: 0 var(--enc-space-1);
+  padding: 0;
+  margin-bottom: var(--enc-space-3);
+  font-size: 16px;
   font-weight: 600;
 }
 p {

@@ -159,14 +159,19 @@ const okOnly = computed(() => props.mark?.check === 'ok' && !kept.value)
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--enc-space-2);
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
 }
 p {
   margin: 0;
+}
+/* What to receive is the first thing on the card; the supplier's group and the order sit right under it, above the two checks. */
+.what {
+  font-size: 1.1em;
+  font-weight: 600;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -188,6 +193,11 @@ p {
 @media (min-width: 1024px) {
   .check {
     flex: 0 1 220px;
+  }
+}
+@media (max-width: 640px) {
+  .line {
+    padding: 13px 14px;
   }
 }
 /* Selection is the one use of the accent besides focus: a ring, plus the icon and the heavier border, never color alone. */

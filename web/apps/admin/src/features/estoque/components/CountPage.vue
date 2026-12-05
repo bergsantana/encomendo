@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * CountPage is Estoque, "Contagem": one row per item de estoque with "Em
- * estoque" and the field "Contado". Only the rows with a difference ("+2",
+ * estoque" (and "Reservado", when some is promised) and the field "Contado". Only the rows with a difference ("+2",
  * "−1") become adjustments, and "Salvar contagem" saves them all or none. A
  * row that moved meanwhile, or was counted under what is reserved, says so
  * and keeps what was typed. It is built at workshop sizes on a phone or tablet: 18 px text, 56 px
@@ -120,7 +120,11 @@ watch(
           >{{ choicesText(item.choices) }}</span>
         </div>
         <p class="on-hand">
-          Em estoque: <span class="enc-number">{{ item.onHand }}</span>
+          <span>Em estoque: <span class="enc-number">{{ item.onHand }}</span></span>
+          <span
+            v-if="item.reserved > 0"
+            class="reserved"
+          >Reservado: <span class="enc-number">{{ item.reserved }}</span></span>
         </p>
         <BaseInput
           :model-value="typedValue(item)"
@@ -174,7 +178,7 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 16px;
+  gap: var(--enc-space-4);
 }
 p {
   margin: 0;
@@ -209,7 +213,7 @@ p {
   grid-template-columns: minmax(0, 1fr) auto minmax(140px, 200px) 64px;
   align-items: start;
   gap: 8px 16px;
-  padding: 12px;
+  padding: 13px 14px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -224,7 +228,13 @@ p {
   color: var(--enc-ink-secondary);
 }
 .on-hand {
+  display: flex;
+  flex-direction: column;
   align-self: center;
+}
+/* What is already promised to orders, so a count under it is understood before the field says so. */
+.reserved {
+  color: var(--enc-ink-secondary);
 }
 .delta {
   align-self: center;

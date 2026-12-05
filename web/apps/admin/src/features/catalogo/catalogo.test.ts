@@ -335,6 +335,31 @@ describe('the item form', () => {
     expect(field(second.wrapper, 'Origem').findAll('option').map((o) => o.text())).toEqual(['Sob encomenda', 'Estoque', 'Produção própria'])
   })
 
+  it('groups the fields by identity, origin and lead time, price and the store page, never boxing a group in a sheet', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openCatalog()
+    await button(wrapper, 'Novo item').trigger('click')
+    const dialog = wrapper.get('[role=dialog]')
+
+    const titles = dialog.findAll('h3').map((heading) => heading.text())
+    expect(titles).toEqual(['Identificação', 'Origem e prazo', 'Preço', 'Na página da loja'])
+    const groupOf = (title: string) => dialog.findAll('.form-group').find((block) => block.find('h3').exists() && block.get('h3').text() === title)
+    expect(groupOf('Identificação')?.text()).toContain('Nome')
+    expect(groupOf('Origem e prazo')?.text()).toContain('Origem')
+    expect(groupOf('Origem e prazo')?.text()).toContain('Prazo do fornecedor (dias)')
+    expect(groupOf('Preço')?.text()).toContain('Preço sob consulta')
+    expect(groupOf('Na página da loja')?.text()).toContain('Mostrar na página da loja')
+    // The drawer is the sheet: no group sits inside another sheet.
+    expect(dialog.findAll('.form-group .form-group')).toHaveLength(0)
+  })
+
+  it('stands the Itens table on a list sheet', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openCatalog()
+
+    expect(wrapper.get('.list-sheet').find('table').exists()).toBe(true)
+  })
+
   it('titles a new item and an edited one', async () => {
     signedInAs('admin', writer)
     server.use(http.get(`*/api/v1/admin/catalog/items/${bancoId}`, () => HttpResponse.json(item())))

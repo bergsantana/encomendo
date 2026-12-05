@@ -7,7 +7,7 @@
  * the capacity are the API's plan; nothing is worked out here.
  */
 import type { ProductionWeeks } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageSection } from '@encomendo/ui'
 import { RouterLink } from 'vue-router'
 
 import { emptyWeekMessage, loadingMessage, noCapacityMessage, weekJob, weekTitle, weekUsed } from '../labels'
@@ -61,19 +61,17 @@ const emit = defineEmits<{ retry: [] }>()
           v-for="(week, index) in weeks.weeks"
           :key="week.start"
         >
-          <section
+          <PageSection
             class="week"
-            :aria-labelledby="`week-${week.start}`"
+            :title="weekTitle(week)"
+            surface
           >
-            <header>
-              <h2 :id="`week-${week.start}`">
-                {{ weekTitle(week) }}
-              </h2>
-              <span
-                v-if="index === 0"
-                class="now"
-              >Esta semana</span>
-            </header>
+            <template
+              v-if="index === 0"
+              #actions
+            >
+              <span class="now">Esta semana</span>
+            </template>
             <p class="enc-number">
               {{ weekUsed(week.used, weeks.capacity) }}
             </p>
@@ -94,7 +92,7 @@ const emit = defineEmits<{ retry: [] }>()
             >
               {{ emptyWeekMessage }}
             </p>
-          </section>
+          </PageSection>
         </li>
       </ol>
     </template>
@@ -105,7 +103,7 @@ const emit = defineEmits<{ retry: [] }>()
 .weeks {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-3);
   min-width: 0;
 }
 p {
@@ -124,33 +122,22 @@ p {
   color: var(--enc-status-alert-text);
   font-weight: 600;
 }
+/* Six sheets, two to a row where they fit (the v2 weeks), one under the other on a phone. */
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--enc-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.list > li {
+  display: flex;
+  min-width: 0;
+}
 .week {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
-}
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-h2 {
-  margin: 0;
-  font-size: 1em;
-  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  gap: var(--enc-space-2);
 }
 /* Selection, not status: the accent marks the current week. */
 .now {

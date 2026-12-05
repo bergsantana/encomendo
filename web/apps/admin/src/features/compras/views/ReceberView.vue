@@ -14,7 +14,7 @@
  * pedido de compra, with "Mostrar todos" to see the rest.
  */
 import type { TrackingRef } from '@encomendo/api'
-import { BaseButton, BaseInput, PageHeader } from '@encomendo/ui'
+import { BaseButton, BaseInput, PageHeader, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -176,12 +176,12 @@ const sections = computed<Section[]>(() => {
           Nenhum item encontrado.
         </p>
 
-        <section
+        <PageSection
           v-for="section in sections"
           :key="section.key"
           class="group"
+          :title="section.title"
         >
-          <h2>{{ section.title }}</h2>
           <TrackingCode
             v-if="section.tracking"
             :tracking="section.tracking"
@@ -203,7 +203,7 @@ const sections = computed<Section[]>(() => {
               @remove-photo="store.removePhoto(entryKey(line), $event)"
             />
           </ul>
-        </section>
+        </PageSection>
 
         <PhotoPicker
           class="invoice"
@@ -257,14 +257,10 @@ const sections = computed<Section[]>(() => {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 16px;
+  gap: 18px;
 }
-h2,
 p {
   margin: 0;
-}
-h2 {
-  font-size: 1.1em;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -277,8 +273,8 @@ h2 {
 .result {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--enc-space-2);
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -311,15 +307,10 @@ h2 {
   align-items: center;
   gap: 8px 12px;
 }
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .lines {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -341,6 +332,12 @@ h2 {
 }
 
 @media (max-width: 640px) {
+  .receber {
+    gap: 13px;
+  }
+  .result {
+    padding: 13px 14px;
+  }
   .buttons > button {
     flex: 1 1 auto;
   }

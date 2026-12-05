@@ -174,7 +174,15 @@ function removeChoice(index: number, choiceIndex: number): void {
 </template>
 
 <style scoped>
-.options,
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .option,
 .choice {
   display: flex;
@@ -191,6 +199,12 @@ function removeChoice(index: number, choiceIndex: number): void {
 legend {
   padding: 0 4px;
   font-weight: 600;
+}
+/* The group's own legend is its heading, at the size of the group titles. */
+.options > legend {
+  margin-bottom: var(--enc-space-3);
+  padding: 0;
+  font-size: 16px;
 }
 .hint {
   margin: 0;

@@ -358,7 +358,7 @@ describe('a pedido de compra with restock lines', () => {
     await flushPromises()
 
     expect(sent).toEqual([{ version: 1, date: '2026-12-03' }])
-    expect(wrapper.text()).toContain('Prazo do fornecedor: 03/12/2026')
+    expect(wrapper.get('.summary__promise .date').text()).toBe('03/12/2026')
   })
 
   it('lists a restock line beside the items of orders for a date of its own in "Informar prazo"', async () => {

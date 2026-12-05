@@ -74,9 +74,9 @@ const margin = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
+  padding: 12px 14px;
   border-radius: var(--enc-radius-card);
+  background: var(--enc-ground);
 }
 p {
   margin: 0;

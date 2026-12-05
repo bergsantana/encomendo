@@ -242,7 +242,7 @@ function openSupplier(supplier: Supplier | null): void {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: 18px;
 }
 .panel {
   width: 100%;
@@ -251,6 +251,13 @@ function openSupplier(supplier: Supplier | null): void {
 .panel--stacked {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+}
+
+@media (max-width: 640px) {
+  .compras,
+  .panel--stacked {
+    gap: 13px;
+  }
 }
 </style>

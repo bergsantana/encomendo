@@ -11,11 +11,12 @@
  * it never fills "Previsto". Compras needs `purchase:write`; the API checks every
  * write again. Cost and paid price show only when the API sent them.
  */
-import { BaseButton, PageHeader, StatusBadge } from '@encomendo/ui'
+import { BaseButton, PageHeader, PageSection, StatusBadge } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
+import ListSheet from '../../../components/ListSheet.vue'
 import TrackingCode from '../../../components/TrackingCode.vue'
 import TrackingCodeDialog from '../../../components/TrackingCodeDialog.vue'
 import { usePermission } from '../../../composables/usePermission'
@@ -51,6 +52,18 @@ const canMarkInTransit = computed(() => openLines.value.some((line) => line.stat
 const dateLines = computed(() => [...openLines.value, ...openRestock.value])
 /** pricedLines are the lines that are not cancelled, restock lines included; only the owner opens "Informar preço pago". */
 const pricedLines = computed(() => [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled'))
+
+/**
+ * remainingText is "{open} de {all} itens", or "Tudo recebido": what the
+ * supplier still owes, cancelled lines left out. A pedido whose every line was
+ * cancelled received nothing, so it says nothing (null).
+ */
+const remainingText = computed<string | null>(() => {
+  const all = [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled')
+  if (all.length === 0) return null
+  const open = openLines.value.length + openRestock.value.length
+  return open === 0 ? 'Tudo recebido' : `${open} de ${all.length} itens`
+})
 
 function show(next: 'date' | 'prices' | 'undo' | 'transit' | 'code'): void {
   store.clearDialogError()
@@ -94,107 +107,140 @@ async function done(write: Promise<boolean>): Promise<void> {
     </template>
 
     <template v-else-if="detail">
-      <header class="header">
-        <PageHeader :title="`Pedido de compra ${detail.number}`">
-          <template #title>
-            Pedido de compra <span class="enc-code">{{ detail.number }}</span>
-          </template>
+      <PageHeader :title="`Pedido de compra ${detail.number}`">
+        <template #title>
+          Pedido de compra <span class="enc-code">{{ detail.number }}</span>
+        </template>
+        <template #status>
           <StatusBadge
             :label="orderStateLabel(detail.state)"
             :phase="orderStateTone(detail.state)"
           />
-        </PageHeader>
-        <p class="supplier">
+        </template>
+        <p class="who">
           <strong>{{ detail.supplierName }}</strong>
-          <BaseButton @click="store.openChat()">
-            Abrir conversa no WhatsApp
-          </BaseButton>
         </p>
         <p class="muted">
           Enviado em {{ formatDate(detail.sentAt, timeZone) }} por {{ detail.sentBy.name }}
         </p>
-        <p class="muted">
-          Prazo do fornecedor: {{ detail.promisedDate ? formatCivilDate(detail.promisedDate) : 'Sem prazo' }}
-        </p>
-        <div
-          v-if="detail.tracking"
-          class="tracking"
-        >
-          <TrackingCode :tracking="detail.tracking" />
-          <div
-            v-if="!undone && hasOpenLines"
-            class="code-actions"
+        <template #actions>
+          <BaseButton @click="store.openChat()">
+            Abrir conversa no WhatsApp
+          </BaseButton>
+        </template>
+      </PageHeader>
+
+      <!-- Admin v2: the supplier's promise and what is still to come share one band; the next steps stand beside them, apart from the WhatsApp chat in the header. -->
+      <div
+        class="summary"
+        :class="{ 'summary--single': undone }"
+      >
+        <div class="summary__promise">
+          <h2 class="title">
+            Prazo do fornecedor
+          </h2>
+          <p class="date">
+            {{ detail.promisedDate ? formatCivilDate(detail.promisedDate) : 'Sem prazo' }}
+          </p>
+          <p
+            v-if="!undone && remainingText === 'Tudo recebido'"
+            class="remaining"
           >
-            <BaseButton
-              variant="quiet"
-              :disabled="busy"
-              @click="show('code')"
+            <strong>Tudo recebido</strong>
+          </p>
+          <p
+            v-else-if="!undone && remainingText !== null"
+            class="remaining"
+          >
+            <span class="caption">Falta receber</span>{{ ' ' }}<strong class="enc-number">{{ remainingText }}</strong>
+          </p>
+          <div
+            v-if="detail.tracking"
+            class="tracking"
+          >
+            <TrackingCode :tracking="detail.tracking" />
+            <div
+              v-if="!undone && hasOpenLines"
+              class="code-actions"
             >
-              Alterar código
-            </BaseButton>
-            <BaseButton
-              variant="quiet"
-              :disabled="busy"
-              @click="done(store.saveTracking())"
-            >
-              Remover código
-            </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :disabled="busy"
+                @click="show('code')"
+              >
+                Alterar código
+              </BaseButton>
+              <BaseButton
+                variant="quiet"
+                :disabled="busy"
+                @click="done(store.saveTracking())"
+              >
+                Remover código
+              </BaseButton>
+            </div>
           </div>
         </div>
         <div
           v-if="!undone"
-          class="actions"
+          class="summary__next"
         >
-          <BaseButton
-            v-if="hasOpenLines"
-            :disabled="busy"
-            @click="show('date')"
+          <h2 class="title">
+            Próximo passo
+          </h2>
+          <div class="actions">
+            <BaseButton
+              v-if="canMarkInTransit"
+              variant="primary"
+              :disabled="busy"
+              @click="show('transit')"
+            >
+              Marcar como em trânsito
+            </BaseButton>
+            <RouterLink
+              v-if="canReceive && hasOpenLines"
+              class="link-button"
+              :class="{ 'link-button--primary': !canMarkInTransit }"
+              :to="{ name: 'receive', query: { pedido: detail.id } }"
+            >
+              Receber itens
+            </RouterLink>
+            <BaseButton
+              v-if="hasOpenLines"
+              :disabled="busy"
+              @click="show('date')"
+            >
+              Informar prazo
+            </BaseButton>
+            <BaseButton
+              v-if="hasOpenLines && !detail.tracking"
+              :disabled="busy"
+              @click="show('code')"
+            >
+              Informar código
+            </BaseButton>
+            <BaseButton
+              v-if="sendsCosts && pricedLines.length > 0"
+              :disabled="busy"
+              @click="show('prices')"
+            >
+              Informar preço pago
+            </BaseButton>
+            <BaseButton
+              v-if="detail.canUndo"
+              :disabled="busy"
+              @click="show('undo')"
+            >
+              Desfazer envio
+            </BaseButton>
+          </div>
+          <p
+            v-if="!detail.canUndo"
+            class="muted"
           >
-            Informar prazo
-          </BaseButton>
-          <BaseButton
-            v-if="hasOpenLines && !detail.tracking"
-            :disabled="busy"
-            @click="show('code')"
-          >
-            Informar código
-          </BaseButton>
-          <BaseButton
-            v-if="canMarkInTransit"
-            :disabled="busy"
-            @click="show('transit')"
-          >
-            Marcar como em trânsito
-          </BaseButton>
-          <RouterLink
-            v-if="canReceive && hasOpenLines"
-            class="link-button"
-            :to="{ name: 'receive', query: { pedido: detail.id } }"
-          >
-            Receber itens
-          </RouterLink>
-          <BaseButton
-            v-if="sendsCosts && pricedLines.length > 0"
-            :disabled="busy"
-            @click="show('prices')"
-          >
-            Informar preço pago
-          </BaseButton>
-          <BaseButton
-            v-if="detail.canUndo"
-            :disabled="busy"
-            @click="show('undo')"
-          >
-            Desfazer envio
-          </BaseButton>
+            {{ receivedMessage }}
+          </p>
         </div>
-        <p
-          v-if="!undone && !detail.canUndo"
-          class="muted"
-        >
-          {{ receivedMessage }}
-        </p>
-      </header>
+      </div>
 
       <p
         v-if="notice"
@@ -236,18 +282,14 @@ async function done(write: Promise<boolean>): Promise<void> {
         </BaseButton>
       </div>
 
-      <section
-        class="items"
-        aria-labelledby="supplier-order-items"
-      >
-        <h2 id="supplier-order-items">
-          Itens
-        </h2>
-        <SupplierOrderLines
-          :lines="detail.lines"
-          :restock-lines="detail.restockLines ?? []"
-        />
-      </section>
+      <PageSection title="Itens">
+        <ListSheet>
+          <SupplierOrderLines
+            :lines="detail.lines"
+            :restock-lines="detail.restockLines ?? []"
+          />
+        </ListSheet>
+      </PageSection>
 
       <InTransitDialog
         v-if="dialog === 'transit'"
@@ -302,15 +344,12 @@ async function done(write: Promise<boolean>): Promise<void> {
 .supplier-order {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: stretch;
+  gap: 18px;
 }
 h2,
 p {
   margin: 0;
-}
-h2 {
-  font-size: 16px;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -322,22 +361,56 @@ h2 {
   color: var(--enc-status-alert-text);
   font-weight: 600;
 }
-.header {
+.who {
+  color: var(--enc-ink);
+}
+/* Admin v2: the promise and the next steps share one band, as on the order screen. */
+.summary {
+  display: grid;
+  grid-template-columns: minmax(225px, 0.83fr) minmax(330px, 1.17fr);
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+.summary--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.summary__promise,
+.summary__next {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 100%;
+  align-items: flex-start;
+  gap: var(--enc-space-1);
+  box-sizing: border-box;
+  padding: 21px 23px;
+  min-width: 0;
 }
-.supplier {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
+.summary__next {
+  gap: var(--enc-space-3);
+  border-left: 1px solid var(--enc-hairline);
+  border-radius: 0 var(--enc-radius-card) var(--enc-radius-card) 0;
+  background: var(--enc-surface-tint);
+}
+.title {
+  font-size: var(--enc-text-section, 19px);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+/* The supplier's promise is the figure the screen leads with. */
+.date {
+  margin: 4px 0 5px;
+  font-size: var(--enc-text-display, 36px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+.caption {
+  color: var(--enc-ink-secondary);
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--enc-space-2);
 }
 .alert {
   display: flex;
@@ -350,6 +423,7 @@ h2 {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--enc-space-2) var(--enc-space-4);
+  margin-top: var(--enc-space-2);
 }
 .code-actions {
   display: flex;
@@ -364,12 +438,6 @@ h2 {
   padding: 0;
   list-style: none;
 }
-.items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
 .link-button {
   display: inline-flex;
   align-items: center;
@@ -382,11 +450,41 @@ h2 {
   font-weight: 600;
   text-decoration: none;
 }
+.link-button--primary {
+  border-color: var(--enc-primary);
+  background: var(--enc-primary);
+  color: var(--enc-primary-text);
+}
+/* As BaseButton's primary: lighter under the pointer. */
+.link-button--primary:hover,
+.link-button--primary:active {
+  background: var(--enc-primary-hover);
+}
 
-/* Phone: the actions one under the other, as wide as the screen. */
+/* Where the two cells stop fitting (the 880 px of v2 plus the 220 px menu), they stack in reading order. */
+@media (max-width: 1100px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .summary__next {
+    border-left: 0;
+    border-top: 1px solid var(--enc-hairline);
+    border-radius: 0 0 var(--enc-radius-card) var(--enc-radius-card);
+  }
+}
+
+/* Phone: the next steps one under the other, as wide as the band. */
 @media (max-width: 640px) {
-  .actions > .enc-button {
-    flex: 1 1 100%;
+  .supplier-order {
+    gap: 13px;
+  }
+  .summary__promise,
+  .summary__next {
+    padding: 13px 14px;
+  }
+  .actions {
+    flex-direction: column;
+    align-self: stretch;
   }
   .link-button {
     justify-content: center;

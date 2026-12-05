@@ -45,8 +45,8 @@ function row(wrapper: VueWrapper, text: string) {
 }
 
 /**
- * rowAction presses a row's action by its visible text. "Ajustar", "Movimentos", "Estoque mínimo" and "Repor
- * estoque" sit behind the row's "Mais ações" for the roles that change the stock, so it opens that menu first.
+ * rowAction presses a row's action by its visible text. "Ajustar", "Estoque mínimo" and "Repor estoque" sit
+ * behind the row's "Mais ações" for the roles that change the stock, so it opens that menu first; "Movimentos" stays in view.
  */
 async function rowAction(wrapper: VueWrapper, text: string, action: string) {
   const tr = row(wrapper, text)
@@ -136,6 +136,19 @@ describe('Itens', () => {
     // An item with no minimum shows a dash, and one without choices shows none.
     expect(row(wrapper, 'Caneca branca').find('.choices').exists()).toBe(false)
     expect(row(wrapper, 'Caneca branca').findAll('td')[3]?.text()).toBe('—')
+  })
+
+  it('stands the list on a sheet and keeps the three quantities side by side, each named, with the numbers on the right', async () => {
+    use()
+    const { wrapper } = await openEstoque()
+
+    expect(wrapper.get('.list-sheet').find('table').exists()).toBe(true)
+    const heads = wrapper.findAll('thead th').map((th) => th.text())
+    expect(heads.slice(1, 4)).toEqual(['Em estoque', 'Reservado', 'Disponível'])
+    for (const label of ['Em estoque', 'Reservado', 'Disponível', 'Mínimo']) {
+      expect(wrapper.get(`thead th.num:nth-of-type(${heads.indexOf(label) + 1})`).text()).toBe(label)
+      expect(row(wrapper, 'Tamanho: M').get(`td[data-label="${label}"]`).classes()).toContain('num')
+    }
   })
 
   it('makes each item a compact row on the phone: the name on its own line, the counts as meta cells, the actions last', async () => {
@@ -235,14 +248,15 @@ describe('Itens', () => {
     expect(wrapper.get('section.count').text()).toContain('Nenhum item em estoque ainda. Use Entrada para registrar o que você tem.')
   })
 
-  it('shows "Entrada" and "Mais ações" on every row, with names a screen reader can tell apart', async () => {
+  it('shows "Entrada", "Movimentos" and "Mais ações" on every row, with names a screen reader can tell apart', async () => {
     use()
     const { wrapper } = await openEstoque()
 
     const g = row(wrapper, 'Tamanho: G')
-    expect(g.findAll('button').map((b) => b.text())).toEqual(['Entrada', 'Mais ações'])
+    expect(g.findAll('button').map((b) => b.text())).toEqual(['Entrada', 'Movimentos', 'Mais ações'])
     expect(g.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
       'Entrada de Camiseta Tamanho: G',
+      'Movimentos de Camiseta Tamanho: G',
       'Mais ações de Camiseta Tamanho: G',
     ])
     // A quiet button with a plus, so it does not read as a second copy of the toolbar's "Entrada".
@@ -250,17 +264,16 @@ describe('Itens', () => {
     expect(button(g, 'Entrada').find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 
-  it('holds Ajustar, Movimentos, Estoque mínimo and Repor estoque, as quiet buttons, in the row menu', async () => {
+  it('holds Ajustar, Estoque mínimo and Repor estoque, as quiet buttons, in the row menu', async () => {
     use()
     const { wrapper } = await openEstoque()
 
     const g = row(wrapper, 'Tamanho: G')
     await button(g, 'Mais ações').trigger('click')
     const panel = g.get('.enc-action-menu__panel')
-    expect(panel.findAll('button').map((b) => b.text())).toEqual(['Ajustar', 'Movimentos', 'Estoque mínimo', 'Repor estoque'])
+    expect(panel.findAll('button').map((b) => b.text())).toEqual(['Ajustar', 'Estoque mínimo', 'Repor estoque'])
     expect(panel.findAll('button').map((b) => b.attributes('aria-label'))).toEqual([
       'Ajustar Camiseta Tamanho: G',
-      'Movimentos de Camiseta Tamanho: G',
       'Estoque mínimo de Camiseta Tamanho: G',
       'Repor estoque de Camiseta Tamanho: G',
     ])
@@ -916,6 +929,9 @@ describe('Contagem', () => {
     const m = countRow(count, 'Tamanho: M')
     expect(m.text()).toContain('Camiseta')
     expect(m.text()).toContain('Em estoque: 10')
+    // What is reserved is named beside what is on the shelf; an item with nothing reserved says nothing of it.
+    expect(m.text()).toContain('Reservado: 2')
+    expect(countRow(count, 'Caneca branca').text()).not.toContain('Reservado')
     expect(field(m, 'Contado').attributes('aria-label')).toBe('Contado: Camiseta Tamanho: M')
     expect(count.findAll('li.row')).toHaveLength(3)
   })

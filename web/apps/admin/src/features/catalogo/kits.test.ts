@@ -177,6 +177,14 @@ describe('the Kits table', () => {
     expect(row.get('[role=switch]').attributes('aria-label')).toBe('Mostrar Kit Scrambler CB 500X na página da loja')
   })
 
+  it('stands the Kits table on a list sheet and the toolbar in a labelled group', async () => {
+    signedInAs('admin', writer)
+    const { wrapper } = await openKits()
+
+    expect(wrapper.get('.list-sheet').find('table').exists()).toBe(true)
+    expect(wrapper.get('[role=group][aria-label="Filtros dos kits"]').text()).toContain('Novo kit')
+  })
+
   it('makes the whole Kits row the click target through the name, and leaves "No portal" a switch of its own', async () => {
     signedInAs('admin', writer)
     const { wrapper } = await openKits()
@@ -434,6 +442,22 @@ describe('the kit editor', () => {
 
     expect(swap.findAll('legend').map((legend) => legend.text())).toEqual(['Pode trocar por'])
     expect(swap.findAll('label').map((l) => l.text())).toEqual(['Banco de couro Scrambler', 'Banco de couro Premium', 'Guidão alto'])
+  })
+
+  it('groups the kit form by identity, its items and swaps, price and lead time, and the store page', async () => {
+    signedInAs('admin', writer)
+    serveKit(kit())
+    const { wrapper } = await openKits()
+    const drawer = await openKit(wrapper)
+
+    expect(drawer.findAll('h3').map((heading) => heading.text())).toEqual(['Identificação', 'Preço e prazo', 'Na página da loja'])
+    const blocks = drawer.findAll('.form-group')
+    const itemsBlock = blocks.find((block) => block.find('legend').exists() && block.get('legend').text() === 'Itens do kit')
+    expect(itemsBlock?.text()).toContain('Ao trocar um item')
+    const priceBlock = blocks.find((block) => block.find('h3').exists() && block.get('h3').text() === 'Preço e prazo')
+    expect(priceBlock?.text()).toContain('Preço do kit')
+    expect(priceBlock?.text()).toContain('Margem de segurança (dias)')
+    expect(drawer.findAll('.form-group .form-group')).toHaveLength(0)
   })
 
   it('saves both swap modes, and starts a new kit on "Manter o desconto do kit"', async () => {

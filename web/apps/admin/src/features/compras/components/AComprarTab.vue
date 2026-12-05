@@ -170,7 +170,7 @@ function statusFor(supplierId: string): string | null {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: 18px;
   width: 100%;
 }
 p {
@@ -189,10 +189,10 @@ p {
 .sent {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--enc-space-3);
   width: 100%;
   box-sizing: border-box;
-  padding: 12px 16px;
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -200,7 +200,19 @@ p {
 .sent__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--enc-space-2);
+}
+/* Nothing to buy: the empty state is a sheet too, so the tab never looks unfinished. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-1);
+  width: 100%;
+  box-sizing: border-box;
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 .link-button {
   display: inline-flex;
@@ -217,6 +229,13 @@ p {
 
 /* Phone: the three actions one under the other, full width. */
 @media (max-width: 640px) {
+  .tab {
+    gap: 13px;
+  }
+  .sent,
+  .empty {
+    padding: 13px 14px;
+  }
   .sent__actions > * {
     flex: 1 1 100%;
     justify-content: center;

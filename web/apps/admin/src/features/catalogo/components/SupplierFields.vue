@@ -150,13 +150,14 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
   margin: 0;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
+  padding: 0;
+  border: 0;
 }
 legend {
-  padding: 0 4px;
+  padding: 0;
+  margin-bottom: var(--enc-space-2);
   font-weight: 600;
 }
 .new {

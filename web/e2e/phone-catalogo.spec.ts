@@ -295,6 +295,8 @@ test.describe('without an API', () => {
       // The form is far taller than the screen, and the buttons are on it anyway.
       const body = sheet.locator('.enc-dialog__body')
       expect(await body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(400)
+      // The groups stack in the order the owner decides: identity, origin and lead time, price, the store page.
+      expect(await sheet.locator('h3').allTextContents()).toEqual(['Identificação', 'Origem e prazo', 'Preço', 'Na página da loja'])
       const save = sheet.getByRole('button', { name: 'Salvar', exact: true })
       // The sheet's own buttons: "Novo fornecedor" has a "Cancelar" of its own.
       const cancel = sheet.locator('.enc-sheet-actions').getByRole('button', { name: 'Cancelar', exact: true })

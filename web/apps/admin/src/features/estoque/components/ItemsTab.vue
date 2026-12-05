@@ -6,7 +6,7 @@
  * and the table itself. The API decides what is low and what needs a review.
  */
 import type { StockItem, StockReview } from '@encomendo/api'
-import { BaseButton, PageToolbar } from '@encomendo/ui'
+import { BaseButton, PageSection, PageToolbar } from '@encomendo/ui'
 import { computed, ref, useId } from 'vue'
 
 import { emptyMessage, loadingMessage, noMatchMessage, reviewText, stockName } from '../labels'
@@ -87,14 +87,12 @@ const filtered = computed(() => props.query.trim() !== '' || props.filter === 'l
       </template>
     </PageToolbar>
 
-    <section
+    <PageSection
       v-if="review.length > 0"
       class="review"
-      aria-labelledby="review-title"
+      title="Revise o estoque"
+      surface
     >
-      <h2 id="review-title">
-        Revise o estoque
-      </h2>
       <ul>
         <li
           v-for="entry in review"
@@ -110,7 +108,7 @@ const filtered = computed(() => props.query.trim() !== '' || props.filter === 'l
           </BaseButton>
         </li>
       </ul>
-    </section>
+    </PageSection>
 
     <div
       v-if="error"
@@ -154,11 +152,10 @@ const filtered = computed(() => props.query.trim() !== '' || props.filter === 'l
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--enc-space-4);
   width: 100%;
 }
-p,
-h2 {
+p {
   margin: 0;
 }
 .muted {
@@ -177,19 +174,12 @@ h2 {
 }
 .review {
   align-self: stretch;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
-}
-.review h2 {
-  font-size: 15px;
 }
 .review ul {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 8px 0 0;
+  gap: var(--enc-space-2);
+  margin: 0;
   padding: 0;
   list-style: none;
 }

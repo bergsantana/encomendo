@@ -660,6 +660,82 @@ describe('the responsável', () => {
   })
 })
 
+describe('Capacidade desta semana', () => {
+  it('shows this week\'s units against the capacity above the board, in the same view', async () => {
+    const kit = use()
+    const { wrapper } = await openProducao()
+    await waitFor(() => expect(wrapper.find('section.capacity').exists()).toBe(true))
+
+    const panel = wrapper.get('section.capacity')
+    expect(panel.get('h2').text()).toBe('Capacidade desta semana')
+    expect(panel.text()).toContain('12 de 40 unidades')
+    expect(panel.text()).toContain('Semana de 30/11/2026 a 06/12/2026')
+    expect(panel.get('.meter span').attributes('style')).toContain('width: 30%')
+    // It stands above the board it limits.
+    expect(panel.element.compareDocumentPosition(wrapper.get('[role=tablist][aria-label="Colunas do quadro"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(kit.seen.weeks).toBe(1)
+  })
+
+  it('leads to "Semanas" with "Ver as próximas semanas"', async () => {
+    use()
+    const { wrapper, router } = await openProducao()
+    await waitFor(() => expect(wrapper.find('section.capacity').exists()).toBe(true))
+
+    await wrapper.get('section.capacity').findAll('button').find((b) => b.text() === 'Ver as próximas semanas')?.trigger('click')
+    await waitFor(() => expect(wrapper.text()).toContain('Esta semana'))
+
+    expect(router.currentRoute.value.query.tab).toBe('semanas')
+    expect(wrapper.find('section.capacity').exists()).toBe(false)
+  })
+
+  it('without a capacity says there is no limit and draws no bar', async () => {
+    use({ capacity: null })
+    const { wrapper } = await openProducao()
+    await waitFor(() => expect(wrapper.find('section.capacity').exists()).toBe(true))
+
+    const panel = wrapper.get('section.capacity')
+    expect(panel.text()).toContain('12 unidades')
+    expect(panel.text()).toContain('Sem limite por semana.')
+    expect(panel.find('.meter').exists()).toBe(false)
+  })
+
+  it('caps the bar at its full width when the week is over the capacity, and still says the units', async () => {
+    use({ capacity: 10 })
+    const { wrapper } = await openProducao()
+    await waitFor(() => expect(wrapper.find('section.capacity').exists()).toBe(true))
+
+    const panel = wrapper.get('section.capacity')
+    expect(panel.text()).toContain('12 de 10 unidades')
+    expect(panel.get('.meter span').attributes('style')).toContain('width: 100%')
+  })
+
+  it('links "Configurações" for whoever sets the capacity, and names it as text for the rest', async () => {
+    signedInAs('owner', [...manager, 'settings:write'])
+    use({ capacity: null })
+    const owner = await openProducao()
+    await waitFor(() => expect(owner.wrapper.find('section.capacity').exists()).toBe(true))
+    expect(owner.wrapper.get('section.capacity').find('a').text()).toBe('Configurações')
+    closeApps()
+
+    signedInAs('admin', manager)
+    use({ capacity: null })
+    const admin = await openProducao()
+    await waitFor(() => expect(admin.wrapper.find('section.capacity').exists()).toBe(true))
+    expect(admin.wrapper.get('section.capacity').find('a').exists()).toBe(false)
+    expect(admin.wrapper.get('section.capacity').text()).toContain('Configurações')
+  })
+
+  it('keeps the board when the capacity cannot be read', async () => {
+    use({}, http.get('*/api/v1/admin/production/weeks', () => new HttpResponse(null, { status: 500 })))
+    const { wrapper } = await openProducao()
+
+    await flushPromises()
+    expect(wrapper.find('section.capacity').exists()).toBe(false)
+    expect(wrapper.findAll('article')).toHaveLength(4)
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  })
+})
+
 describe('Semanas', () => {
   it('lists the next six weeks, this one first and marked, with units and jobs', async () => {
     const kit = use()
@@ -706,7 +782,7 @@ describe('Semanas', () => {
     const { wrapper } = await openProducao()
 
     await wrapper.get('#tab-semanas').trigger('click')
-    await waitFor(() => expect(wrapper.text()).toContain('Semana de 30/11/2026'))
+    await waitFor(() => expect(wrapper.findAll('section.week')).toHaveLength(6))
     expect(wrapper.get('#tab-semanas').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('fieldset.filter').exists()).toBe(false)
 

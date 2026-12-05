@@ -347,7 +347,7 @@ function submitRestock(quantity: string): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--enc-space-4);
 }
 p {
   margin: 0;

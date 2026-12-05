@@ -146,6 +146,19 @@ describe('A comprar', () => {
     for (const box of first.findAll('input[type=checkbox]')) expect((box.element as HTMLInputElement).checked).toBe(true)
   })
 
+  it('counts the checked lines next to the send, and sets an unchecked line apart', async () => {
+    const { wrapper } = await openCompras()
+    const first = card(wrapper, 'Couros Paulista')
+    expect(first.get('.picked').text()).toBe('2 de 2 marcados')
+    expect(first.findAll('li.line--off')).toHaveLength(0)
+
+    await field(first, '1× Capa de banco').setValue(false)
+
+    expect(first.get('.picked').text()).toBe('1 de 2 marcados')
+    expect(first.findAll('li.line--off')).toHaveLength(1)
+    expect(first.get('.foot').text()).toContain('Enviar pelo WhatsApp')
+  })
+
   it('opens the order from "Pedido P-0231"', async () => {
     const { wrapper } = await openCompras()
 

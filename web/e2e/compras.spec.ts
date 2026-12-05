@@ -115,7 +115,8 @@ test.describe('Compras against the real stack', () => {
     await page.getByRole('link', { name: 'Ver pedido de compra' }).click()
     await expect(page.getByRole('heading', { name: 'Pedido de compra C-0001' })).toBeVisible()
     await expect(page.getByText(/Enviado em \d{2}\/\d{2}\/\d{4} por Elisa Prado/)).toBeVisible()
-    await expect(page.getByText('Prazo do fornecedor: Sem prazo')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Prazo do fornecedor' })).toBeVisible()
+    await expect(page.locator('.summary__promise .date')).toHaveText('Sem prazo')
     const lines = page.getByRole('table', { name: 'Itens do pedido de compra' })
     await expect(lines.getByRole('row', { name: new RegExp(bought.item) })).toContainText('Enviada ao fornecedor')
     // The owner sees the cost and may record the price paid.
@@ -130,7 +131,7 @@ test.describe('Compras against the real stack', () => {
     await dateDialog.getByLabel('Data prometida pelo fornecedor').fill(promised)
     await dateDialog.getByRole('button', { name: 'Salvar prazo' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Prazo salvo. As datas previstas dos pedidos foram atualizadas.' })).toBeVisible()
-    await expect(page.getByText(`Prazo do fornecedor: ${day}/${month}/${year}`)).toBeVisible()
+    await expect(page.locator('.summary__promise .date')).toHaveText(`${day}/${month}/${year}`)
 
     // Receber itens, narrowed to this pedido de compra: the item arrives defective, with a note and a photo.
     await page.getByRole('link', { name: 'Receber itens' }).click()

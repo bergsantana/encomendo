@@ -306,7 +306,7 @@ Quiet and squared-off: 8 px corners on buttons, fields, cards and dialogs, 4 px 
 - White, 8 px corners (drawers square), a header with a hairline, an 18 px title, scrolling body. Full-screen on a phone with the actions in a sticky footer.
 
 ### Tables
-- Condensed 13 px. On a phone the table becomes a stack of cards using the `enc-cards` class. Lists the owner scans (orders, upcoming deliveries, stock, catalogue, receivables, customers) become compact rows of two or three lines (`enc-cards--rows`): the code and status on the first line, the customer on the second, and the numbers inline with short labels. Their less important fields wrap onto later lines, so a record is about four lines at most.
+- Condensed 13 px. A table of records stands on a white sheet (`ListSheet`: hairline edge, 8 px corners, 19 px at the sides) on a desk; at phone width the sheet drops its chrome and the table becomes a stack of cards using the `enc-cards` class. Lists the owner scans (orders, upcoming deliveries, stock, catalogue, receivables, customers) become compact rows of two or three lines (`enc-cards--rows`): the code and status on the first line, the customer on the second, and the numbers inline with short labels. Their less important fields wrap onto later lines, so a record is about four lines at most.
 
 ## Do's and Don'ts
 
