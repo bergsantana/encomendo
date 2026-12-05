@@ -34,6 +34,8 @@ x-asaas-local: &asaas-local
   # The fake calls the api from inside the compose network.
   ASAAS_WEBHOOK_BASE_URL: http://api:8080
   PAYMENT_ACCOUNT_KEYS: dev:ZGV2LW9ubHktcGF5bWVudC1hY2NvdW50LWtleS0zMmI=
+  # The anticipation table used when Asaas reports no rate (ADR 0048).
+  ASAAS_ANTICIPATION_RATES: ${ASAAS_ANTICIPATION_RATES:-200,249}
 
 # Shipping against the fake Melhor Envio (ADR 0038, amendment A16), for local
 # stacks and the shipping e2e only. MELHOR_ENVIO_ENABLED is off by default,
@@ -248,6 +250,11 @@ services:
       # The address a browser reaches it at, for invoice links.
       FAKEASAAS_PUBLIC_URL: https://localhost:${FAKEASAAS_TLS_PORT:-8083}
       FAKEASAAS_PARENT_KEY: ${ASAAS_API_KEY:-fakeasaas-parent-key}
+      # The anticipation rates /myAccount/fees reports (ADR 0048): the same
+      # numbers as the table, so prices match either way, read as Asaas's
+      # own. Set FAKEASAAS_ANTICIPATION_BP= (empty) in .env to report none
+      # and see the table's "(estimado)", or above 400 for the suspect case.
+      FAKEASAAS_ANTICIPATION_BP: ${FAKEASAAS_ANTICIPATION_BP-200,249}
     ports:
       - "${FAKEASAAS_PORT:-8082}:8082" # API and the /dev pages, plain HTTP
       - "${FAKEASAAS_TLS_PORT:-8083}:8443" # the same over TLS: invoice pages

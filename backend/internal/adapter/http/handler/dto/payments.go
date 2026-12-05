@@ -99,6 +99,22 @@ func (r InstallmentCostRequest) Input() (charge.InstallmentCost, error) {
 	return cost, f.err()
 }
 
+// AnticipationPayerRequest is PUT
+// /api/v1/admin/payments/account/anticipation-payer ("Taxa de
+// antecipação").
+type AnticipationPayerRequest struct {
+	Payer *string `json:"payer"`
+}
+
+// Input returns who pays anticipation with the Idempotency-Key, or a
+// ValidationError naming payer. An unknown value is the use case's to
+// refuse.
+func (r AnticipationPayerRequest) Input(key appshared.IdempotencyKey) (appcharge.AnticipationPayerInput, error) {
+	var f fields
+	payer := charge.AnticipationPayer(need(&f, r.Payer, "payer"))
+	return appcharge.AnticipationPayerInput{Payer: payer, Key: key}, f.err()
+}
+
 // AnticipationRequest is PUT /api/v1/admin/payments/account/anticipation.
 type AnticipationRequest struct {
 	Enabled *bool `json:"enabled"`
@@ -143,6 +159,44 @@ type AnticipationCost struct {
 	CardInstallmentMonthlyBasisPoints int `json:"cardInstallmentMonthlyBasisPoints"`
 }
 
+// AnticipationExample is "R$ 1.000,00 em 3x: cerca de R$ 49,80".
+type AnticipationExample struct {
+	Installments int          `json:"installments"`
+	Amount       shared.Money `json:"amount"`
+	Cost         shared.Money `json:"cost"`
+}
+
+// AnticipationEstimate is the note by "Antecipação automática do cartão"
+// (ADR 0048 section 5): the rates that price anticipation, their source
+// ("table" reads "(estimado)"), whether Asaas reported a suspect rate, and
+// the examples.
+type AnticipationEstimate struct {
+	CardOneMonthlyBasisPoints         int                       `json:"cardOneMonthlyBasisPoints"`
+	CardInstallmentMonthlyBasisPoints int                       `json:"cardInstallmentMonthlyBasisPoints"`
+	Source                            charge.AnticipationSource `json:"source"`
+	Suspect                           bool                      `json:"suspect"`
+	SuspectBasisPoints                *int                      `json:"suspectBasisPoints,omitempty"`
+	Examples                          []AnticipationExample     `json:"examples"`
+}
+
+func newAnticipationEstimate(e *appcharge.AnticipationEstimate) *AnticipationEstimate {
+	if e == nil {
+		return nil
+	}
+	out := &AnticipationEstimate{
+		CardOneMonthlyBasisPoints: e.Rates.OneBP(), CardInstallmentMonthlyBasisPoints: e.Rates.InstallmentBP(),
+		Source: e.Rates.Source(), Suspect: e.Rates.Suspect(), Examples: make([]AnticipationExample, 0, len(e.Examples)),
+	}
+	if e.SuspectBP > 0 {
+		bp := e.SuspectBP
+		out.SuspectBasisPoints = &bp
+	}
+	for _, x := range e.Examples {
+		out.Examples = append(out.Examples, AnticipationExample(x))
+	}
+	return out
+}
+
 // PaymentAccount is the PaymentAccount schema: the owner's Pagamento screen.
 // It never carries the key, the webhook reference or its token.
 type PaymentAccount struct {
@@ -154,6 +208,9 @@ type PaymentAccount struct {
 	Anticipation          bool                     `json:"anticipation"`
 	AnticipationAvailable bool                     `json:"anticipationAvailable"`
 	AnticipationCost      *AnticipationCost        `json:"anticipationCost"`
+	AnticipationEstimate  *AnticipationEstimate    `json:"anticipationEstimate"`
+	AnticipationPayer     *string                  `json:"anticipationPayer,omitempty"`
+	FeeBasisPoints        int                      `json:"feeBasisPoints"`
 	InstallmentCost       *string                  `json:"installmentCost,omitempty"`
 	OwnRates              bool                     `json:"ownRates"`
 	CardRates             *CardRates               `json:"cardRates,omitempty"`
@@ -169,6 +226,7 @@ func NewPaymentAccount(v appcharge.AccountView) PaymentAccount {
 	out := PaymentAccount{
 		Exists: v.Exists, Approved: v.Approved, Anticipation: v.Anticipation, AnticipationAvailable: v.AnticipationAvailable,
 		OwnRates: v.OwnRates, TermsAccepted: v.TermsAccepted, TermsCurrent: v.TermsCurrent, NeedsTerms: v.NeedsTerms, Minimum: v.Minimum,
+		FeeBasisPoints: v.FeeRate.BasisPoints(), AnticipationEstimate: newAnticipationEstimate(v.AnticipationEstimate),
 	}
 	out.TermsLabel, _ = appcharge.TermsLabel(v.TermsCurrent)
 	if c := v.AnticipationCost; c != nil {
@@ -186,6 +244,10 @@ func NewPaymentAccount(v appcharge.AccountView) PaymentAccount {
 	if v.InstallmentCost != "" {
 		cost := string(v.InstallmentCost)
 		out.InstallmentCost = &cost
+	}
+	if v.AnticipationPayer != "" {
+		payer := string(v.AnticipationPayer)
+		out.AnticipationPayer = &payer
 	}
 	if bands := v.Rates.Bands(); len(bands) > 0 {
 		table := &CardRates{Bands: make([]CardRateBand, 0, len(bands))}
@@ -274,6 +336,12 @@ type ChargeAttempt struct {
 	CreatedAt     time.Time              `json:"createdAt"`
 	Fee           *shared.Money          `json:"fee,omitempty"`
 	FeeRefunded   *shared.Money          `json:"feeRefunded,omitempty"`
+	// AnticipationCents and AnticipationEstimated are what anticipating a
+	// card made with anticipation on costs the store, and whether the
+	// server's table priced it: the owner's alone, like the fee, and absent
+	// for a Pix or a card made with anticipation off (ADR 0048 section 5).
+	AnticipationCents     *int64 `json:"anticipationCents,omitempty"`
+	AnticipationEstimated *bool  `json:"anticipationEstimated,omitempty"`
 	// Refundable is the most "Devolver pelo Asaas" may ask for now ("Até R$
 	// {máximo}"), zero while the payment holds no money; RefundWholeOnly is
 	// true for a card in installments ("Cartão parcelado: só devolução
@@ -337,6 +405,10 @@ func NewOrderCharge(v appcharge.OrderCharge) OrderCharge {
 		}
 		if !a.PixExpiresAt.IsZero() {
 			at.PixExpiresAt = &a.PixExpiresAt
+		}
+		if a.Anticipation != nil {
+			cents, estimated := a.Anticipation.Cents(), a.AnticipationEstimated
+			at.AnticipationCents, at.AnticipationEstimated = &cents, &estimated
 		}
 		out.Attempts = append(out.Attempts, at)
 	}

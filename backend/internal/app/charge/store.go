@@ -96,8 +96,9 @@ type OptionsView struct {
 	// Installments are the lines of "Em quantas vezes?", 1x to 12x, priced
 	// by the store's setting. Empty when Due is nil or below the minimum.
 	Installments []charge.InstallmentLine
-	// ClientPaysInterest is the store's setting: a line costs more than the
-	// amount.
+	// ClientPaysInterest is true when a card line may cost more than the
+	// amount: the client pays the installment cost, or anticipation while
+	// it is on (ADR 0048 section 5). False means "sem juros".
 	ClientPaysInterest bool
 	// Pix is the client's own open Pix code, if one is pending.
 	Pix *PixView
@@ -151,7 +152,7 @@ func (f *Storefront) PaymentOptions(ctx context.Context, token shared.Secret) (O
 	if err != nil || !found {
 		return v, err
 	}
-	v.Number, v.ClientPaysInterest = t.due.Number, t.settings.InstallmentCost == charge.InstallmentCostClient
+	v.Number, v.ClientPaysInterest = t.due.Number, t.settings.clientPays()
 	v.Due = &DueView{Kind: t.kind, Amount: t.amount, Charge: t.staff, ExpiresAt: t.expires}
 	v.BelowMinimum = !charge.PayableOnline(t.amount)
 	v.Enabled = !v.BelowMinimum
@@ -164,14 +165,14 @@ func (f *Storefront) PaymentOptions(ctx context.Context, token shared.Secret) (O
 	return v, nil
 }
 
-// lines prices the installments of the amount due with the store's own card
-// rates, or the configured table.
+// lines prices the installments of the amount due with the store's card
+// terms (cardTerms), or the configured tables when its key can't be opened.
 func (f *Storefront) lines(ctx context.Context, t target) []charge.InstallmentLine {
-	rates := f.s.d.FallbackRates
+	terms := f.s.fallbackTerms(t.settings)
 	if plain, err := f.s.d.Vault.Open(t.key.Ciphertext, t.key.KeyID, AccountBind(t.tenant, t.key.Account)); err == nil {
-		rates, _ = f.s.rates(ctx, t.tenant, NewSecret(string(plain)))
+		terms = f.s.cardTerms(ctx, t.tenant, t.settings, NewSecret(string(plain)))
 	}
-	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallmentsFor(t.amount), t.settings.cardTerms(rates))
+	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallmentsFor(t.amount), terms)
 	if err != nil {
 		return nil
 	}
@@ -329,8 +330,10 @@ func (f *Storefront) PayPix(ctx context.Context, in PixInput) (PixView, error) {
 
 // PayCard implements ForStorefront: PayPix for a card in in.Installments (1
 // to 12). The card is typed on Asaas's page, so no card number reaches
-// Encomendo. Who pays the installment cost is the store's setting; the card
-// cost is computed here from the store's rates, never sent by the client.
+// Encomendo. Who pays the installment cost and anticipation are the store's
+// settings; the card cost is computed here from the store's card terms
+// (cardTerms), never sent by the client, and the attempt keeps the
+// anticipation estimate while anticipation is on (ADR 0048 section 5).
 // It returns the invoice URL, and ReturnDropped when Asaas would not return
 // the client to the tracking page. A card attempt for the same installments
 // that is still pending and unpaid at Asaas is reused.
@@ -348,18 +351,15 @@ func (f *Storefront) PayCard(ctx context.Context, in CardInput) (CardView, error
 			return v, nil
 		}
 	}
+	p.terms = s.cardTerms(ctx, p.tenant, p.settings, p.secret)
 	price, err := charge.PriceOf(charge.PriceSpec{
-		Amount: p.charge.Amount, Method: charge.MethodCard, Installments: in.Installments, Terms: p.settings.cardTerms(p.rates),
-		FeeRate: p.settings.feeRate(),
+		Amount: p.charge.Amount, Method: charge.MethodCard, Installments: in.Installments, Terms: p.terms, FeeRate: p.facts.FeeRate,
 	})
 	if err != nil {
 		return CardView{}, err
 	}
 	p.price = price
-	site, err := s.returnURL(ctx, in.Token)
-	if err != nil {
-		return CardView{}, err
-	}
+	site := s.d.StoreOrigin(p.facts.Slug) + "/p/" + in.Token.Reveal()
 	created, err := s.createAtProvider(ctx, p, p.payer, site)
 	if err != nil {
 		return CardView{}, err
@@ -372,20 +372,6 @@ func (f *Storefront) PayCard(ctx context.Context, in CardInput) (CardView, error
 		Charge: p.charge.ID, Attempt: p.attempt, InvoiceURL: created.InvoiceURL, Installments: in.Installments, Amount: price.Amount,
 		CardCost: price.CardCost, Total: price.Total, ReturnDropped: created.ReturnDropped,
 	}, nil
-}
-
-// returnURL is the tracking page Asaas returns the client to.
-func (s *Service) returnURL(ctx context.Context, token shared.Secret) (string, error) {
-	var facts StoreFacts
-	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		var err error
-		facts, err = s.d.Store.Facts(ctx)
-		return err
-	})
-	if err != nil {
-		return "", fmt.Errorf("read the store: %w", err)
-	}
-	return s.d.StoreOrigin(facts.Slug) + "/p/" + token.Reveal(), nil
 }
 
 // reuseCard returns the pending card attempt as the page's answer, once
@@ -412,9 +398,14 @@ type prepared struct {
 	method   charge.Method
 	installs int
 	price    charge.Price
-	rates    charge.Rates
-	token    shared.Secret
-	reuse    *StoreAttempt
+	// terms are the card terms a new card attempt is priced with; a Pix
+	// ignores them.
+	terms charge.CardTerms
+	// facts are the store's: the slug of the return address and the fee
+	// rate every new attempt is priced at (ADR 0048 choice E).
+	facts StoreFacts
+	token shared.Secret
+	reuse *StoreAttempt
 }
 
 // prepare runs the checks and the database work before the provider call:
@@ -440,6 +431,9 @@ func (s *Service) prepare(ctx context.Context, in PixInput, method charge.Method
 			return refuse(charge.ErrBelowMinimum, "amount", belowMinimumMessage())
 		}
 		p.target = t
+		if p.facts, err = s.d.Store.Facts(ctx); err != nil {
+			return fmt.Errorf("read the store: %w", err)
+		}
 		if err := s.orderDocument(ctx, p); err != nil {
 			return err
 		}
@@ -449,7 +443,7 @@ func (s *Service) prepare(ctx context.Context, in PixInput, method charge.Method
 		return nil, err
 	}
 	p.attempt = shared.ChargeAttemptID(s.d.IDs.NewID())
-	return p, s.openSecret(ctx, p)
+	return p, s.openSecret(p)
 }
 
 // cobranca finds the Cobrança to pay, opening the store page's own when
@@ -504,18 +498,13 @@ func pixExpired(a StoreAttempt, now time.Time) bool {
 	return a.Method == charge.MethodPix && !a.PixExpiresAt.IsZero() && !now.Before(a.PixExpiresAt)
 }
 
-// openSecret opens the account key and the rates just before the provider
-// call.
-func (s *Service) openSecret(ctx context.Context, p *prepared) error {
+// openSecret opens the account key just before the provider call.
+func (s *Service) openSecret(p *prepared) error {
 	plain, err := s.d.Vault.Open(p.key.Ciphertext, p.key.KeyID, AccountBind(p.tenant, p.key.Account))
 	if err != nil {
 		return fmt.Errorf("open the account key: %w", err)
 	}
 	p.secret = NewSecret(string(plain))
-	p.rates = s.d.FallbackRates
-	if p.method == charge.MethodCard && p.reuse == nil {
-		p.rates, _ = s.rates(ctx, p.tenant, p.secret)
-	}
 	return nil
 }
 
@@ -566,12 +555,12 @@ func (s *Service) orderDocument(ctx context.Context, p *prepared) error {
 }
 
 // createAtProvider creates the Asaas customer and payment of an attempt, in
-// no transaction. The attempt's id is the payment's external reference.
+// no transaction. The attempt's id is the payment's external reference. A
+// price not set yet (a Pix) is computed here, at the store's fee rate.
 func (s *Service) createAtProvider(ctx context.Context, p *prepared, payer Payer, successURL string) (ProviderPayment, error) {
 	if p.price.Total.IsZero() {
 		price, err := charge.PriceOf(charge.PriceSpec{
-			Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Terms: p.settings.cardTerms(p.rates),
-			FeeRate: p.settings.feeRate(),
+			Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Terms: p.terms, FeeRate: p.facts.FeeRate,
 		})
 		if err != nil {
 			return ProviderPayment{}, err

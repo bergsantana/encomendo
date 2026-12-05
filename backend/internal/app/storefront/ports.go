@@ -121,10 +121,13 @@ type OnlinePayments interface {
 }
 
 // OnlineSettings is all the store page learns of the store's Asaas account:
-// never a key, a rate or a fee.
+// whether it is approved and who pays what a card costs, which decides
+// "sem juros" (ADR 0048 section 5); never a key, a rate or a fee.
 type OnlineSettings struct {
-	Approved        bool
-	InstallmentCost charge.InstallmentCost
+	Approved          bool
+	InstallmentCost   charge.InstallmentCost
+	Anticipation      bool
+	AnticipationPayer charge.AnticipationPayer
 }
 
 // AdMeasuring answers whether the store measures its Meta ads (app/ads'

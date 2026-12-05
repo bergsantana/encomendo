@@ -53,7 +53,8 @@ func TestLoad_PaymentsOn(t *testing.T) {
 	}
 	p := cfg.Payments
 	if !p.Enabled || p.BaseURL != "http://fakeasaas:8082/v3" || p.APIKey.Value() != "$aact_hmlg_parent-secret-0001" ||
-		p.WalletID == "" || p.WebhookBaseURL != "http://api:8080" || p.CardRates != DefaultCardRates {
+		p.WalletID == "" || p.WebhookBaseURL != "http://api:8080" || p.CardRates != DefaultCardRates ||
+		p.AnticipationRates != (AnticipationRates{OneBP: 200, InstallmentBP: 249}) {
 		t.Errorf("Payments = %+v", p)
 	}
 	if p.AccountKeys.CurrentID() != "k1" || len(p.AccountKeys.Keys()["k1"]) != 32 {
@@ -101,6 +102,8 @@ func TestLoad_PaymentsOnRefuses(t *testing.T) {
 		"a current that is not":   {withEnvs("PAYMENT_ACCOUNT_KEYS", "k1:"+keyA, "PAYMENT_ACCOUNT_KEY_ID", "k9"), `"k9"`},
 		"not a URL":               {withEnv("ASAAS_BASE_URL", "api.asaas.com"), "ASAAS_BASE_URL must be an http(s) URL"},
 		"a card table, partial":   {withEnv("ASAAS_CARD_RATES", "1=2.99"), "ASAAS_CARD_RATES"},
+		"anticipation above 4%":   {withEnv("ASAAS_ANTICIPATION_RATES", "200,450"), "ASAAS_ANTICIPATION_RATES"},
+		"anticipation in percent": {withEnv("ASAAS_ANTICIPATION_RATES", "2.00,2.49"), "ASAAS_ANTICIPATION_RATES"},
 		"production over http":    {prod(func(e map[string]string) { e["ASAAS_BASE_URL"] = "http://api.asaas.com/v3" }), "must be https outside development"},
 		"production webhook http": {prod(func(e map[string]string) { e["ASAAS_WEBHOOK_BASE_URL"] = "http://api.encomendo.com.br" }), "ASAAS_WEBHOOK_BASE_URL must be https"},
 		"production dev key":      {prod(func(e map[string]string) { e["PAYMENT_ACCOUNT_KEYS"] = DevPaymentAccountKey }), "development key"},
@@ -127,6 +130,7 @@ func TestLoad_PaymentsProductionAccepts(t *testing.T) {
 	e["PAYMENT_ACCOUNT_KEYS"] = "2026-12:" + keyA + ",2026-06:" + keyB
 	e["PAYMENT_ACCOUNT_KEY_ID"] = "2026-12"
 	e["ASAAS_CARD_RATES"] = "1=2.89,2-6=3.29,7-12=3.99,fixed=0.29"
+	e["ASAAS_ANTICIPATION_RATES"] = " 180 , 230 "
 	cfg, err := Load(env(e))
 	if err != nil {
 		t.Fatal(err)
@@ -134,8 +138,24 @@ func TestLoad_PaymentsProductionAccepts(t *testing.T) {
 	p := cfg.Payments
 	if p.BaseURL != "https://api-sandbox.asaas.com/v3" || p.WebhookBaseURL != "https://api.encomendo.com.br" ||
 		p.AccountKeys.CurrentID() != "2026-12" || len(p.AccountKeys.IDs()) != 2 ||
-		p.CardRates != (CardRates{FixedCents: 29, OneBP: 289, UpToSixBP: 329, UpToTwelveBP: 399}) {
+		p.CardRates != (CardRates{FixedCents: 29, OneBP: 289, UpToSixBP: 329, UpToTwelveBP: 399}) ||
+		p.AnticipationRates != (AnticipationRates{OneBP: 180, InstallmentBP: 230}) {
 		t.Errorf("Payments = %+v", p)
+	}
+}
+
+func TestParseAnticipationRates(t *testing.T) {
+	t.Parallel()
+	if got, err := ParseAnticipationRates("200,249"); err != nil || got != DefaultAnticipationRates {
+		t.Errorf("ParseAnticipationRates(200,249) = %+v, %v", got, err)
+	}
+	if got, err := ParseAnticipationRates("1,400"); err != nil || got != (AnticipationRates{OneBP: 1, InstallmentBP: 400}) {
+		t.Errorf("ParseAnticipationRates(1,400) = %+v, %v", got, err)
+	}
+	for _, spec := range []string{"", "200", "200,", ",249", "0,249", "200,401", "-1,249", "2.00,2.49", "200,249,300", "a,b"} {
+		if got, err := ParseAnticipationRates(spec); err == nil {
+			t.Errorf("ParseAnticipationRates(%q) = %+v, want an error", spec, got)
+		}
 	}
 }
 

@@ -22,6 +22,18 @@ type AccountView struct {
 	Approved        bool
 	Anticipation    bool
 	InstallmentCost charge.InstallmentCost
+	// AnticipationPayer is who pays card anticipation ("Taxa de
+	// antecipação", ADR 0048 choice H); it acts only while Anticipation is
+	// on. Empty for a store with no account.
+	AnticipationPayer charge.AnticipationPayer
+	// FeeRate is the store's Taxa do Encomendo, for "{taxa} de cada
+	// pagamento online" and the terms step, so it is set with no account too
+	// (ADR 0048 section 4).
+	FeeRate charge.FeeRate
+	// AnticipationEstimate is what anticipating a card costs the store, for
+	// the note by "Antecipação automática do cartão" (ADR 0048 section 5).
+	// Nil for an account that is not approved.
+	AnticipationEstimate *AnticipationEstimate
 	// AnticipationAvailable is false when the account does not answer for
 	// automatic anticipation (the screen says it is unavailable).
 	AnticipationAvailable bool
@@ -57,6 +69,47 @@ type StatusView struct {
 // 2,49% a month) for a card in 1x and for a card in installments.
 type AnticipationCost struct{ OneBP, InstallmentBP int }
 
+// AnticipationEstimate is the cost of anticipating a card as the store's
+// card terms price it (ADR 0048 choices F and G): the rates in use, where
+// they came from ("(estimado)" for the table), whether Asaas reported a
+// rate so high the table replaced it, and the cost of R$ 1.000,00 in 1x
+// and in 3x.
+type AnticipationEstimate struct {
+	Rates charge.AnticipationRates
+	// SuspectBP is the highest rate Asaas reported, in basis points per
+	// month, when it is above charge.MaxAnticipationBasisPoints ("O Asaas
+	// informou {taxa} ao mês…"); zero otherwise.
+	SuspectBP int
+	Examples  []AnticipationExample
+}
+
+// AnticipationExample is "R$ 1.000,00 em 3x: cerca de R$ 49,80".
+type AnticipationExample struct {
+	Installments int
+	Amount, Cost shared.Money
+}
+
+// exampleCents is the amount of the examples: R$ 1.000,00.
+const exampleCents = 100_000
+
+// estimateOf returns the estimate of the rates resolved from what Asaas
+// reported.
+func estimateOf(rates charge.AnticipationRates, reported Fees) *AnticipationEstimate {
+	out := &AnticipationEstimate{Rates: rates}
+	if rates.Suspect() {
+		out.SuspectBP = max(reported.AnticipationOneBP, reported.AnticipationInstallmentBP)
+	}
+	amount := money(exampleCents, Currency)
+	for _, n := range []int{1, 3} {
+		cost, err := charge.AnticipationEstimate(amount, n, rates)
+		if err != nil {
+			return nil // resolved rates always price; a failure leaves the note out
+		}
+		out.Examples = append(out.Examples, AnticipationExample{Installments: n, Amount: amount, Cost: cost})
+	}
+	return out
+}
+
 // MonthFeeView is one row of "Taxa do Encomendo › Ver por mês".
 type MonthFeeView struct {
 	Month                      shared.CivilDate
@@ -80,6 +133,14 @@ type AttemptView struct {
 	CreatedAt    time.Time
 	Fee          *shared.Money
 	FeeRefunded  *shared.Money
+	// Anticipation is the estimate of what anticipating a card made while
+	// anticipation was on costs the store ("Antecipação: cerca de R$ …"),
+	// and AnticipationEstimated is true when the server's table priced it
+	// ("(estimado)"). The owner's alone (ADR 0048 section 5): nil and false
+	// in every other role's view, and for a Pix or a card made with
+	// anticipation off.
+	Anticipation          *shared.Money
+	AnticipationEstimated bool
 	// Refundable is the most "Devolver pelo Asaas" may ask for now, towards
 	// the order, zero while the attempt holds no money. RefundWholeOnly is
 	// true for a card in installments: it goes back whole.
@@ -155,6 +216,10 @@ func chargeView(c *charge.Charge, role shared.Role, now time.Time) OrderCharge {
 		if owner {
 			fee := p.Fee
 			av.Fee, av.FeeRefunded = &fee, &feeBack
+			if p.AnticipationSource != "" {
+				est := p.Anticipation
+				av.Anticipation, av.AnticipationEstimated = &est, p.AnticipationSource == charge.AnticipationFromTable
+			}
 		}
 		v.Attempts = append(v.Attempts, av)
 	}

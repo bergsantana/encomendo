@@ -6120,6 +6120,64 @@ paths:
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
+  /api/v1/admin/payments/account/anticipation-payer:
+    put:
+      tags: [payments]
+      operationId: setPaymentAnticipationPayer
+      summary: '"Taxa de antecipação": who pays card anticipation.'
+      description: |
+        Needs `payment:account` (owner). Requires `Idempotency-Key`. ADR 0048
+        choice H. `store` is "A loja paga", `client` is "O cliente paga
+        (entra no Acréscimo do cartão)": the card amount is grossed up so the
+        client pays anticipation in the one "Acréscimo do cartão" line, also
+        in 1x. It counts for the card only, and only while "Antecipação
+        automática do cartão" is on; the choice is kept while it is off. A
+        Cobrança already open keeps the prices of its attempts.
+
+        - `400 invalid` on `payer`; `400 idempotency_key_required`.
+        - `404 payment_account_not_found`: the store has no account;
+          `404 not_found` with `ASAAS_ENABLED` off.
+        - `409 account_not_approved`: the account is not approved.
+        - `422 idempotency_key_reused`: the key came with another body.
+
+        A retry with the same key and body changes nothing and answers the
+        account as it is now.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentAnticipationPayerRequest"
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentAccount"
+        "400":
+          $ref: "#/components/responses/PaymentInvalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
   /api/v1/admin/payments/account/terms:
     post:
       tags: [payments]
@@ -17785,10 +17843,63 @@ components:
           type: integer
           minimum: 0
           description: A card in installments.
+    AnticipationPayer:
+      type: string
+      enum: [store, client]
+      description: '"Taxa de antecipação": `store` is "A loja paga", `client` "O cliente paga (entra no Acréscimo do cartão)". It counts only while anticipation is on (ADR 0048 choice H).'
+    AnticipationEstimate:
+      type: object
+      additionalProperties: false
+      required: [cardOneMonthlyBasisPoints, cardInstallmentMonthlyBasisPoints, source, suspect, examples]
+      description: |
+        What anticipating a card costs the store, as its cards are priced
+        (ADR 0048 choices F and G). "Receber antes tem custo. O Asaas cobra
+        por mês antecipado: {a} ao mês no cartão à vista e {b} ao mês no
+        parcelado." The examples are about the cost, "cerca de": the
+        estimate is ⌈amount × rate × (n + 1) ÷ 20000⌉.
+      properties:
+        cardOneMonthlyBasisPoints:
+          type: integer
+          minimum: 1
+          maximum: 400
+          description: The monthly rate of a card in 1x, in hundredths of a percent (200 is 2,00% ao mês).
+        cardInstallmentMonthlyBasisPoints:
+          type: integer
+          minimum: 1
+          maximum: 400
+          description: The monthly rate of a card in installments.
+        source:
+          type: string
+          enum: [asaas, table]
+          description: '`asaas` when both rates are the ones Asaas reports for the account; `table` when the server''s table (`ASAAS_ANTICIPATION_RATES`) gave either, shown "(estimado)".'
+        suspect:
+          type: boolean
+          description: True when Asaas reported a rate above 4,00% ao mês, which the table replaced ("… acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado).").
+        suspectBasisPoints:
+          type: integer
+          minimum: 401
+          description: With `suspect`, the highest rate Asaas reported, for "O Asaas informou {taxa} ao mês".
+        examples:
+          type: array
+          description: R$ 1.000,00 in 1x and in 3x, in that order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [installments, amount, cost]
+            properties:
+              installments:
+                type: integer
+                minimum: 1
+                maximum: 12
+              amount:
+                $ref: "#/components/schemas/Money"
+              cost:
+                $ref: "#/components/schemas/Money"
+                description: About what anticipating it costs.
     PaymentAccount:
       type: object
       additionalProperties: false
-      required: [exists, approved, anticipation, anticipationAvailable, anticipationCost, ownRates, termsAccepted, termsCurrent, termsLabel, needsTerms, minimum]
+      required: [exists, approved, anticipation, anticipationAvailable, anticipationCost, anticipationEstimate, feeBasisPoints, ownRates, termsAccepted, termsCurrent, termsLabel, needsTerms, minimum]
       description: |
         The owner's Configurações › Pagamento. It never carries the account's
         key, the webhook reference or its token. A store with no account has
@@ -17818,7 +17929,19 @@ components:
           oneOf:
             - $ref: "#/components/schemas/AnticipationCost"
             - type: "null"
-          description: 'What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account''s fees don''t say.'
+          description: 'What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account''s fees don''t say. Replaced by `anticipationEstimate`; removed once the web stops reading it (ADR 0048 section 7).'
+        anticipationEstimate:
+          oneOf:
+            - $ref: "#/components/schemas/AnticipationEstimate"
+            - type: "null"
+          description: The cost note by "Antecipação automática do cartão", shown on or off (ADR 0048 section 5). Null while the account is not approved.
+        anticipationPayer:
+          $ref: "#/components/schemas/AnticipationPayer"
+        feeBasisPoints:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 'The store''s Taxa do Encomendo in hundredths of a percent (100 is 1%), for "{taxa} de cada pagamento online" and the terms step; set with no account too. Only the platform changes it (ADR 0048 section 4).'
         installmentCost:
           $ref: "#/components/schemas/InstallmentCost"
         ownRates:
@@ -17863,12 +17986,17 @@ components:
           has not finished ("{n} devoluções em andamento no Asaas").
         - `awaiting_checkout`: orders awaiting a "Pagar ao fazer o pedido"
           payment ("{n} pedidos aguardando pagamento").
+        - `store_balances`: store page orders, not cancelled, not handed
+          over and not awaiting their checkout payment, with a saldo still
+          to receive, which only the account can collect ("{n} pedido da
+          loja com saldo a receber" / "{n} pedidos da loja com saldo a
+          receber"; ADR 0048 choice J).
         - `webhook_events`: Asaas notices still being processed ("Avisos do
           Asaas ainda em processamento. Tente de novo em alguns minutos.").
       properties:
         kind:
           type: string
-          enum: [open_charges, pending_payments, to_refund, contested, refunds_in_progress, awaiting_checkout, webhook_events]
+          enum: [open_charges, pending_payments, to_refund, contested, refunds_in_progress, awaiting_checkout, store_balances, webhook_events]
         count:
           type: integer
           minimum: 1
@@ -17940,6 +18068,13 @@ components:
       properties:
         installmentCost:
           $ref: "#/components/schemas/InstallmentCost"
+    PaymentAnticipationPayerRequest:
+      type: object
+      additionalProperties: false
+      required: [payer]
+      properties:
+        payer:
+          $ref: "#/components/schemas/AnticipationPayer"
     PaymentAnticipationRequest:
       type: object
       additionalProperties: false
@@ -18045,6 +18180,14 @@ components:
         feeRefunded:
           $ref: "#/components/schemas/Money"
           description: The fee given back by refunds. Owner only; absent for every other role.
+        anticipationCents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: '"Antecipação: cerca de R$ {valor}": the estimate of what anticipating this card costs the store, kept when the card was made with anticipation on (ADR 0048 section 5). Owner only; absent for every other role, for a Pix and for a card made with anticipation off.'
+        anticipationEstimated:
+          type: boolean
+          description: With `anticipationCents`, true when the server's table priced it ("(estimado)").
     OrderCharge:
       type: object
       additionalProperties: false
@@ -18307,7 +18450,7 @@ components:
             $ref: "#/components/schemas/StoreInstallmentLine"
         clientPaysInterest:
           type: boolean
-          description: The store's setting, true when a line costs more than the amount.
+          description: True when a line may cost more than the amount, because the client pays the installment cost or anticipation (ADR 0048 section 5); false is "sem juros".
         pix:
           oneOf:
             - $ref: "#/components/schemas/StorePix"

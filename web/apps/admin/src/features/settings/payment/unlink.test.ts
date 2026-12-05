@@ -314,8 +314,13 @@ describe('openItemLines', () => {
     expect(lines.map((line) => line.text)).toEqual(['2 cobranças abertas', '1 pedido aguardando pagamento'])
   })
 
+  it('words the store page orders with a saldo, singular and plural (ADR 0048)', () => {
+    expect(openItemLines([{ kind: 'store_balances', count: 1 }]).map((line) => line.text)).toEqual(['1 pedido da loja com saldo a receber'])
+    expect(openItemLines([{ kind: 'store_balances', count: 3 }]).map((line) => line.text)).toEqual(['3 pedidos da loja com saldo a receber'])
+  })
+
   it('words every kind the contract names, once each', () => {
-    const kinds = ['open_charges', 'pending_payments', 'to_refund', 'contested', 'refunds_in_progress', 'awaiting_checkout', 'webhook_events'] as const
+    const kinds = ['open_charges', 'pending_payments', 'to_refund', 'contested', 'refunds_in_progress', 'awaiting_checkout', 'store_balances', 'webhook_events'] as const
 
     const lines = openItemLines(kinds.map((kind) => ({ kind, count: 2 })))
 

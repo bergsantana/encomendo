@@ -70,12 +70,16 @@ func newPayFixture(t *testing.T) *payFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	anticipation, err := charge.NewAnticipationTable(200, 249)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.svc, err = appcharge.NewService(appcharge.Deps{
 		Provider: f.provider, Vault: fake.Vault{}, Accounts: f.ledger.Accounts(), Charges: f.ledger.Charges(),
 		StoreCharges: f.ledger.StoreCharges(), Reports: f.ledger.Reports(), Orders: f.orders,
 		Store:   fake.Store{Value: appcharge.StoreFacts{Slug: "altarpm", Zone: time.FixedZone("BRT", -3*3600)}},
 		Secrets: sharedfake.NewSecrets(), Idempotency: sharedfake.NewIdempotency(clock), Tx: sharedfake.NewTxManager(), Clock: clock, IDs: ids,
-		Events: sharedfake.NewEvents(), Cache: sharedfake.NewCache(clock), Limiter: fake.NewLimiter(2), FallbackRates: rates,
+		Events: sharedfake.NewEvents(), Cache: sharedfake.NewCache(clock), Limiter: fake.NewLimiter(2), FallbackRates: rates, FallbackAnticipation: anticipation,
 		WebhookBaseURL: "https://api.encomendo.test", StoreOrigin: func(slug string) string { return "https://" + slug + ".encomendo.test" },
 		FeeWalletID: "wallet-encomendo",
 	})
@@ -102,7 +106,8 @@ func (f *payFixture) adminRoutes() map[string]http.HandlerFunc {
 		"GET " + account: p.GetAccount, "POST " + account: p.OpenAccount, "DELETE " + account: p.UnlinkAccount,
 		"POST " + account + "/refresh":     p.RefreshAccount,
 		"PUT " + account + "/anticipation": p.SetAnticipation, "PUT " + account + "/installment-cost": p.SetInstallmentCost,
-		"POST " + account + "/terms": p.AcceptTerms, "GET /api/v1/admin/payments/fees": p.Fees,
+		"PUT " + account + "/anticipation-payer": p.SetAnticipationPayer,
+		"POST " + account + "/terms":             p.AcceptTerms, "GET /api/v1/admin/payments/fees": p.Fees,
 		"GET /api/v1/admin/payments/attention": p.Attention,
 		"GET " + charges:                       p.ListCharges, "POST " + charges: p.CreateCharge,
 		"POST " + charges + "/{chargeId}/cancel": p.CancelCharge, "POST " + charges + "/{chargeId}/refund": p.RefundCharge,

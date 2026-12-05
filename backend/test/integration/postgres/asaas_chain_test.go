@@ -20,6 +20,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
+	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/secretbox"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
@@ -286,18 +287,6 @@ func (o *chainOrders) NoteLatePayment(ctx context.Context, n appcharge.LateNote)
 	})
 }
 
-// chainStore is the charge context's store facts over the store's defaults.
-type chainStore struct{ defaults *apptenancy.Defaults }
-
-func (s chainStore) Facts(ctx context.Context) (appcharge.StoreFacts, error) {
-	v, err := s.defaults.StoreDefaults(ctx)
-	if err != nil {
-		return appcharge.StoreFacts{}, err
-	}
-	zone, err := v.TimeZone.Location()
-	return appcharge.StoreFacts{Slug: v.Slug, Zone: zone}, err
-}
-
 // chain is the whole payment chain over the world's database: a fake
 // Asaas over HTTP, the webhook over HTTP, the charge service and the inbox
 // processor wired as cmd/worker wires them.
@@ -332,14 +321,18 @@ func newChain(t *testing.T, w *storeWorld) *chain {
 	if err != nil {
 		t.Fatal(err)
 	}
+	anticipation, err := charge.NewAnticipationTable(200, 249)
+	if err != nil {
+		t.Fatal(err)
+	}
 	clock, ids := system.NewClock(), system.NewIDs()
 	c.orders = &chainOrders{system: systemOrders(t, w)}
 	c.svc, err = appcharge.NewService(appcharge.Deps{
 		Provider: provider, Vault: vault, Accounts: postgres.NewPaymentAccounts(), Charges: postgres.NewCharges(),
 		StoreCharges: postgres.NewStoreCharges(), Reports: postgres.NewChargeReports(), Orders: c.orders,
-		Store: chainStore{defaults: apptenancy.NewDefaults(postgres.NewTenants(), w.tx)}, Secrets: auth.NewSecrets(),
+		Store: inproc.NewChargeStore(apptenancy.NewDefaults(postgres.NewTenants(), w.tx)), Secrets: auth.NewSecrets(),
 		Idempotency: postgres.NewIdempotency(), Tx: w.tx, Clock: clock, IDs: ids, Events: postgres.NewOutbox(),
-		Cache: sharedfake.NewCache(clock), FallbackRates: rates, WebhookBaseURL: c.webhook.URL,
+		Cache: sharedfake.NewCache(clock), FallbackRates: rates, FallbackAnticipation: anticipation, WebhookBaseURL: c.webhook.URL,
 		StoreOrigin: func(slug string) string { return "https://" + slug + ".encomendo.test" }, FeeWalletID: "wallet-encomendo",
 	})
 	if err != nil {

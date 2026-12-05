@@ -106,6 +106,29 @@ func (h *Payments) SetInstallmentCost(w http.ResponseWriter, r *http.Request) {
 	h.account(w, r, http.StatusOK, v, err)
 }
 
+// SetAnticipationPayer is PUT
+// /api/v1/admin/payments/account/anticipation-payer ("Taxa de
+// antecipação", ADR 0048 choice H), with an Idempotency-Key.
+func (h *Payments) SetAnticipationPayer(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r, h.log, respond.DefaultMaxBodyBytes)
+	if !ok {
+		return
+	}
+	key, err := idempotencyKey(r, body)
+	if err != nil {
+		respond.Error(w, r, h.log, err)
+		return
+	}
+	in, ok := decode(w, r, h.log, func(req dto.AnticipationPayerRequest) (appcharge.AnticipationPayerInput, error) {
+		return req.Input(key)
+	})
+	if !ok {
+		return
+	}
+	v, err := h.uc.SetAnticipationPayer(r.Context(), in)
+	h.account(w, r, http.StatusOK, v, err)
+}
+
 // AcceptTerms is POST /api/v1/admin/payments/account/terms.
 func (h *Payments) AcceptTerms(w http.ResponseWriter, r *http.Request) {
 	version, ok := decode(w, r, h.log, func(req dto.AcceptTermsRequest) (int, error) { return req.Input() })

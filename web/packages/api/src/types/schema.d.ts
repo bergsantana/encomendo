@@ -3436,6 +3436,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/payments/account/anticipation-payer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Taxa de antecipação": who pays card anticipation.
+         * @description Needs `payment:account` (owner). Requires `Idempotency-Key`. ADR 0048
+         *     choice H. `store` is "A loja paga", `client` is "O cliente paga
+         *     (entra no Acréscimo do cartão)": the card amount is grossed up so the
+         *     client pays anticipation in the one "Acréscimo do cartão" line, also
+         *     in 1x. It counts for the card only, and only while "Antecipação
+         *     automática do cartão" is on; the choice is kept while it is off. A
+         *     Cobrança already open keeps the prices of its attempts.
+         *
+         *     - `400 invalid` on `payer`; `400 idempotency_key_required`.
+         *     - `404 payment_account_not_found`: the store has no account;
+         *       `404 not_found` with `ASAAS_ENABLED` off.
+         *     - `409 account_not_approved`: the account is not approved.
+         *     - `422 idempotency_key_reused`: the key came with another body.
+         *
+         *     A retry with the same key and body changes nothing and answers the
+         *     account as it is now.
+         */
+        put: operations["setPaymentAnticipationPayer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/payments/account/terms": {
         parameters: {
             query?: never;
@@ -9319,6 +9354,40 @@ export interface components {
             cardInstallmentMonthlyBasisPoints: number;
         };
         /**
+         * @description "Taxa de antecipação": `store` is "A loja paga", `client` "O cliente paga (entra no Acréscimo do cartão)". It counts only while anticipation is on (ADR 0048 choice H).
+         * @enum {string}
+         */
+        AnticipationPayer: "store" | "client";
+        /**
+         * @description What anticipating a card costs the store, as its cards are priced
+         *     (ADR 0048 choices F and G). "Receber antes tem custo. O Asaas cobra
+         *     por mês antecipado: {a} ao mês no cartão à vista e {b} ao mês no
+         *     parcelado." The examples are about the cost, "cerca de": the
+         *     estimate is ⌈amount × rate × (n + 1) ÷ 20000⌉.
+         */
+        AnticipationEstimate: {
+            /** @description The monthly rate of a card in 1x, in hundredths of a percent (200 is 2,00% ao mês). */
+            cardOneMonthlyBasisPoints: number;
+            /** @description The monthly rate of a card in installments. */
+            cardInstallmentMonthlyBasisPoints: number;
+            /**
+             * @description `asaas` when both rates are the ones Asaas reports for the account; `table` when the server's table (`ASAAS_ANTICIPATION_RATES`) gave either, shown "(estimado)".
+             * @enum {string}
+             */
+            source: "asaas" | "table";
+            /** @description True when Asaas reported a rate above 4,00% ao mês, which the table replaced ("… acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado)."). */
+            suspect: boolean;
+            /** @description With `suspect`, the highest rate Asaas reported, for "O Asaas informou {taxa} ao mês". */
+            suspectBasisPoints?: number;
+            /** @description R$ 1.000,00 in 1x and in 3x, in that order. */
+            examples: {
+                installments: number;
+                amount: components["schemas"]["Money"];
+                /** @description About what anticipating it costs. */
+                cost: components["schemas"]["Money"];
+            }[];
+        };
+        /**
          * @description The owner's Configurações › Pagamento. It never carries the account's
          *     key, the webhook reference or its token. A store with no account has
          *     only `exists: false` and the terms to accept; after "Desvincular
@@ -9337,8 +9406,13 @@ export interface components {
             anticipation: boolean;
             /** @description False when the account does not answer for it ("indisponível no momento"). */
             anticipationAvailable: boolean;
-            /** @description What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account's fees don't say. */
+            /** @description What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account's fees don't say. Replaced by `anticipationEstimate`; removed once the web stops reading it (ADR 0048 section 7). */
             anticipationCost: components["schemas"]["AnticipationCost"] | null;
+            /** @description The cost note by "Antecipação automática do cartão", shown on or off (ADR 0048 section 5). Null while the account is not approved. */
+            anticipationEstimate: components["schemas"]["AnticipationEstimate"] | null;
+            anticipationPayer?: components["schemas"]["AnticipationPayer"];
+            /** @description The store's Taxa do Encomendo in hundredths of a percent (100 is 1%), for "{taxa} de cada pagamento online" and the terms step; set with no account too. Only the platform changes it (ADR 0048 section 4). */
+            feeBasisPoints: number;
             installmentCost?: components["schemas"]["InstallmentCost"];
             /** @description False when the installment lines use the server's table ("Se a loja negociou outra tarifa, ela não aparece aqui"). */
             ownRates: boolean;
@@ -9372,12 +9446,17 @@ export interface components {
          *       has not finished ("{n} devoluções em andamento no Asaas").
          *     - `awaiting_checkout`: orders awaiting a "Pagar ao fazer o pedido"
          *       payment ("{n} pedidos aguardando pagamento").
+         *     - `store_balances`: store page orders, not cancelled, not handed
+         *       over and not awaiting their checkout payment, with a saldo still
+         *       to receive, which only the account can collect ("{n} pedido da
+         *       loja com saldo a receber" / "{n} pedidos da loja com saldo a
+         *       receber"; ADR 0048 choice J).
          *     - `webhook_events`: Asaas notices still being processed ("Avisos do
          *       Asaas ainda em processamento. Tente de novo em alguns minutos.").
          */
         PaymentOpenItem: {
             /** @enum {string} */
-            kind: "open_charges" | "pending_payments" | "to_refund" | "contested" | "refunds_in_progress" | "awaiting_checkout" | "webhook_events";
+            kind: "open_charges" | "pending_payments" | "to_refund" | "contested" | "refunds_in_progress" | "awaiting_checkout" | "store_balances" | "webhook_events";
             count: number;
         };
         /**
@@ -9412,6 +9491,9 @@ export interface components {
         };
         PaymentInstallmentCostRequest: {
             installmentCost: components["schemas"]["InstallmentCost"];
+        };
+        PaymentAnticipationPayerRequest: {
+            payer: components["schemas"]["AnticipationPayer"];
         };
         PaymentAnticipationRequest: {
             enabled: boolean;
@@ -9473,6 +9555,13 @@ export interface components {
             fee?: components["schemas"]["Money"];
             /** @description The fee given back by refunds. Owner only; absent for every other role. */
             feeRefunded?: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description "Antecipação: cerca de R$ {valor}": the estimate of what anticipating this card costs the store, kept when the card was made with anticipation on (ADR 0048 section 5). Owner only; absent for every other role, for a Pix and for a card made with anticipation off.
+             */
+            anticipationCents?: number;
+            /** @description With `anticipationCents`, true when the server's table priced it ("(estimado)"). */
+            anticipationEstimated?: boolean;
         };
         /** @description A Cobrança on the order screen. */
         OrderCharge: {
@@ -9630,7 +9719,7 @@ export interface components {
             belowMinimum: boolean;
             /** @description 1x to 12x; empty when nothing can be paid online. */
             installments: components["schemas"]["StoreInstallmentLine"][];
-            /** @description The store's setting, true when a line costs more than the amount. */
+            /** @description True when a line may cost more than the amount, because the client pays the installment cost or anticipation (ADR 0048 section 5); false is "sem juros". */
             clientPaysInterest: boolean;
             /** @description The client's own open Pix code, if one is pending. */
             pix: components["schemas"]["StorePix"] | null;
@@ -17018,6 +17107,46 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["PaymentConflict"];
             429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setPaymentAnticipationPayer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentAnticipationPayerRequest"];
+            };
+        };
+        responses: {
+            /** @description The account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccount"];
+                };
+            };
+            400: components["responses"]["PaymentInvalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PaymentConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
             "5XX": components["responses"]["ServerFailure"];
         };
     };

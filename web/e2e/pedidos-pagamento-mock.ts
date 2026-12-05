@@ -160,7 +160,7 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
     if (path === '/payments/account') {
       if (options.available === undefined) return problem(route, 404, 'not_found', 'Não encontrado')
       return route.fulfill({
-        json: { exists: true, id: id(7001), state: options.available ? 'approved' : 'under_review', approved: options.available, anticipation: false, anticipationAvailable: options.available, installmentCost: 'store', ownRates: options.available, termsAccepted: 1, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: brl(500), anticipationCost: null },
+        json: { exists: true, id: id(7001), state: options.available ? 'approved' : 'under_review', approved: options.available, anticipation: false, anticipationAvailable: options.available, installmentCost: 'store', ownRates: options.available, termsAccepted: 1, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: brl(500), anticipationCost: null, anticipationEstimate: null, feeBasisPoints: 100, anticipationPayer: 'store' },
       })
     }
     if (path === '/payments/fees') return route.fulfill({ json: { items: [] } })

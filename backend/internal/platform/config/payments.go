@@ -38,6 +38,10 @@ type Payments struct {
 	// CardRates is the fallback table of card rates, used when Asaas does not
 	// give a store's own (ADR 0039, answer 21).
 	CardRates CardRates
+	// AnticipationRates is the fallback table of anticipation rates, used
+	// when Asaas reports none for a store, or one above 4% ao mês (ADR 0048
+	// choice F).
+	AnticipationRates AnticipationRates
 }
 
 // KeyRing is a set of encryption keys by id and the id that seals. Printing
@@ -142,6 +146,44 @@ func ParseCardRates(spec string) (CardRates, error) {
 	return rates, nil
 }
 
+// AnticipationRates is the table of ASAAS_ANTICIPATION_RATES: what
+// anticipating a card costs a month, in basis points (2,00% is 200), for a
+// card in 1x and for a card in installments.
+type AnticipationRates struct {
+	OneBP, InstallmentBP int
+}
+
+// DefaultAnticipationRates is ADR 0048's safety table: 2,00% ao mês in 1x
+// and 2,49% ao mês in installments.
+var DefaultAnticipationRates = AnticipationRates{OneBP: 200, InstallmentBP: 249}
+
+// maxAnticipationBP is 4% ao mês, the bound above which a rate Asaas
+// reports is suspect (charge.MaxAnticipationBasisPoints): the table that
+// replaces it must stay within it.
+const maxAnticipationBP = 400
+
+// ParseAnticipationRates reads ASAAS_ANTICIPATION_RATES: two whole numbers
+// of basis points a month, comma separated, the 1x rate first ("200,249"
+// is 2,00% and 2,49% ao mês). Each is 1 to 400.
+func ParseAnticipationRates(spec string) (AnticipationRates, error) {
+	one, installments, ok := strings.Cut(spec, ",")
+	if !ok {
+		return AnticipationRates{}, fmt.Errorf("want two rates, comma separated, got %q", spec)
+	}
+	var rates AnticipationRates
+	for _, part := range []struct {
+		text string
+		into *int
+	}{{one, &rates.OneBP}, {installments, &rates.InstallmentBP}} {
+		bp, err := strconv.Atoi(strings.TrimSpace(part.text))
+		if err != nil || bp < 1 || bp > maxAnticipationBP {
+			return AnticipationRates{}, fmt.Errorf("%q must be whole basis points from 1 to %d", part.text, maxAnticipationBP)
+		}
+		*part.into = bp
+	}
+	return rates, nil
+}
+
 var decimalText = regexp.MustCompile(`^(\d{1,6})(?:\.(\d{1,2}))?$`)
 
 // hundredths reads "2.99" as 299 and "3" as 300, exactly.
@@ -179,6 +221,14 @@ func (r *reader) payments(env Environment) Payments {
 		r.check(err == nil, "ASAAS_CARD_RATES must look like 1=2.99,2-6=3.49,7-12=3.99,fixed=0.49: %v", err)
 		if err == nil {
 			p.CardRates = rates
+		}
+	}
+	p.AnticipationRates = DefaultAnticipationRates
+	if spec := r.str("ASAAS_ANTICIPATION_RATES", ""); spec != "" {
+		rates, err := ParseAnticipationRates(spec)
+		r.check(err == nil, "ASAAS_ANTICIPATION_RATES must look like 200,249 (basis points a month, 1x then installments): %v", err)
+		if err == nil {
+			p.AnticipationRates = rates
 		}
 	}
 	return p

@@ -83,7 +83,7 @@ func (s *Service) OpenAccount(ctx context.Context, in OpenAccountInput) (Account
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.accountView(out), nil
+	return s.accountView(out, facts.FeeRate), nil
 }
 
 // freshStore reads the store's facts and checks that it has no account yet.
@@ -193,14 +193,32 @@ func (s *Service) Account(ctx context.Context) (AccountView, error) {
 	if err != nil {
 		return AccountView{}, err
 	}
+	rate, err := s.feeRate(ctx)
+	if err != nil {
+		return AccountView{}, err
+	}
 	acc, key, err := s.keyOf(ctx, by.TenantID())
 	if errors.Is(err, ErrAccountNotFound) {
-		return s.accountView(nil), nil
+		return s.accountView(nil, rate), nil
 	}
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.enrich(ctx, by.TenantID(), acc, key), nil
+	return s.enrich(ctx, by.TenantID(), acc, key, rate), nil
+}
+
+// feeRate reads the store's Taxa do Encomendo in a transaction of its own.
+func (s *Service) feeRate(ctx context.Context) (charge.FeeRate, error) {
+	var rate charge.FeeRate
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+		f, err := s.d.Store.Facts(ctx)
+		rate = f.FeeRate
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("read the store: %w", err)
+	}
+	return rate, nil
 }
 
 // Status says whether the store takes online payments and the online
@@ -231,9 +249,11 @@ func (s *Service) Status(ctx context.Context) (StatusView, error) {
 	return out, nil
 }
 
-// enrich adds what only Asaas knows to the view of an approved account.
-func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.Account, key Secret) AccountView {
-	v := s.accountView(a)
+// enrich adds what only Asaas knows to the view of an approved account:
+// whether anticipation is available, the card rates and what anticipation
+// costs, resolved against the configured table as a card is priced.
+func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.Account, key Secret, rate charge.FeeRate) AccountView {
+	v := s.accountView(a, rate)
 	if !a.Approved() {
 		return v
 	}
@@ -245,17 +265,18 @@ func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.
 	if fees.AnticipationOneBP > 0 || fees.AnticipationInstallmentBP > 0 {
 		v.AnticipationCost = &AnticipationCost{OneBP: fees.AnticipationOneBP, InstallmentBP: fees.AnticipationInstallmentBP}
 	}
+	v.AnticipationEstimate = estimateOf(s.anticipationRates(fees), fees)
 	return v
 }
 
-func (s *Service) accountView(a *charge.Account) AccountView {
-	v := AccountView{TermsCurrent: TermsVersion, Minimum: money(charge.MinOnlineCents, Currency)}
+func (s *Service) accountView(a *charge.Account, rate charge.FeeRate) AccountView {
+	v := AccountView{TermsCurrent: TermsVersion, Minimum: money(charge.MinOnlineCents, Currency), FeeRate: rate}
 	if a == nil {
 		return v
 	}
 	state, reason := a.State()
 	v.Exists, v.ID, v.State, v.Reason, v.Approved = true, a.ID(), state, reason, a.Approved()
-	v.Anticipation, v.InstallmentCost = a.Anticipation(), a.InstallmentCost()
+	v.Anticipation, v.InstallmentCost, v.AnticipationPayer = a.Anticipation(), a.InstallmentCost(), a.AnticipationPayer()
 	v.TermsAccepted, v.NeedsTerms = a.Terms().Version, a.NeedsTerms(TermsVersion)
 	return v
 }
@@ -279,11 +300,15 @@ func (s *Service) refreshView(ctx context.Context, tenant shared.TenantID) (Acco
 	if err := s.refresh(ctx, tenant); err != nil {
 		return AccountView{}, err
 	}
+	rate, err := s.feeRate(ctx)
+	if err != nil {
+		return AccountView{}, err
+	}
 	acc, key, err := s.keyOf(ctx, tenant)
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.enrich(ctx, tenant, acc, key), nil
+	return s.enrich(ctx, tenant, acc, key, rate), nil
 }
 
 // refresh reads the provider's state and anticipation and saves what
@@ -396,7 +421,7 @@ func (s *Service) SetAnticipation(ctx context.Context, on bool) (AccountView, er
 	if err != nil {
 		return AccountView{}, s.keyFailure(ctx, tenant, "set anticipation", err)
 	}
-	return s.saveAccount(ctx, tenant, func(a *charge.Account) error { return a.SetAnticipation(state) })
+	return s.saveAccount(ctx, tenant, func(_ context.Context, a *charge.Account) error { return a.SetAnticipation(state) })
 }
 
 // SetInstallmentCost chooses who pays the card installment cost ("Juros do
@@ -407,8 +432,41 @@ func (s *Service) SetInstallmentCost(ctx context.Context, cost charge.Installmen
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.saveAccount(ctx, by.TenantID(), func(a *charge.Account) error { return a.SetInstallmentCost(cost) })
+	return s.saveAccount(ctx, by.TenantID(), func(_ context.Context, a *charge.Account) error { return a.SetInstallmentCost(cost) })
 }
+
+// SetAnticipationPayer chooses who pays card anticipation ("Taxa de
+// antecipação: a loja paga / o cliente paga", ADR 0048 choice H), for the
+// owner. It may be chosen while anticipation is off, and acts only once it
+// is on. A retry with the same Idempotency-Key changes nothing and answers
+// the account as it is now. It returns ErrIdempotencyKeyRequired, a
+// ValidationError on "anticipationPayer", charge.ErrAccountNotApproved
+// before approval, ErrAccountNotFound for a store with no account and
+// shared.ErrIdempotencyKeyReused for a key sent with another body.
+func (s *Service) SetAnticipationPayer(ctx context.Context, in AnticipationPayerInput) (AccountView, error) {
+	by, err := authz.Require(ctx, identity.PermPaymentAccount)
+	if err != nil {
+		return AccountView{}, err
+	}
+	if in.Key.IsZero() {
+		return AccountView{}, ErrIdempotencyKeyRequired
+	}
+	return s.saveAccount(ctx, by.TenantID(), func(ctx context.Context, a *charge.Account) error {
+		if _, replay, err := s.d.Idempotency.Recall(ctx, in.Key); err != nil {
+			return err
+		} else if replay {
+			return errReplayed
+		}
+		if err := a.SetAnticipationPayer(in.Payer); err != nil {
+			return err
+		}
+		return s.d.Idempotency.Remember(ctx, in.Key, a.ID().String(), idempotencyTTL)
+	})
+}
+
+// errReplayed tells saveAccount that an Idempotency-Key already made the
+// change: nothing is saved, and the account is answered as it is.
+var errReplayed = errors.New("charge: the change was already made with this key")
 
 // AcceptTerms records that the owner accepted the current terms, when
 // Asaas changed them ("Ler e aceitar"). version must be TermsVersion.
@@ -421,32 +479,49 @@ func (s *Service) AcceptTerms(ctx context.Context, version int) (AccountView, er
 		return AccountView{}, invalid("terms", "Leia e aceite os termos para continuar.")
 	}
 	now := s.d.Clock.Now()
-	return s.saveAccount(ctx, by.TenantID(), func(a *charge.Account) error {
+	return s.saveAccount(ctx, by.TenantID(), func(_ context.Context, a *charge.Account) error {
 		return a.AcceptTerms(charge.TermsAcceptance{Version: version, By: by.UserID(), At: now})
 	})
 }
 
-// saveAccount changes the store's account with change and saves it.
-func (s *Service) saveAccount(ctx context.Context, tenant shared.TenantID, change func(*charge.Account) error) (AccountView, error) {
-	var out *charge.Account
+// saveAccount changes the store's account with change and saves it, then
+// answers the account as Account does, with what only Asaas knows: the
+// screen replaces its account with the answer, so a leaner view would hide
+// the anticipation switch, the rates and the cost note. A change that
+// returns errReplayed saves nothing.
+func (s *Service) saveAccount(ctx context.Context, tenant shared.TenantID, change func(context.Context, *charge.Account) error) (AccountView, error) {
+	var (
+		out   *charge.Account
+		key   Secret
+		facts StoreFacts
+	)
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		a, _, err := s.d.Accounts.ByTenant(ctx, tenant)
+		a, sec, err := s.d.Accounts.ByTenant(ctx, tenant)
 		if err != nil {
 			return err
 		}
-		if err := change(a); err != nil {
+		if facts, err = s.d.Store.Facts(ctx); err != nil {
+			return fmt.Errorf("read the store: %w", err)
+		}
+		if key, err = s.openKey(tenant, a, sec); err != nil {
+			return err
+		}
+		out = a
+		switch err := change(ctx, a); {
+		case errors.Is(err, errReplayed):
+			return nil
+		case err != nil:
 			return err
 		}
 		if err := s.d.Accounts.Save(ctx, a); err != nil {
 			return fmt.Errorf("save the account: %w", err)
 		}
-		out = a
 		return nil
 	})
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.accountView(out), nil
+	return s.enrich(ctx, tenant, out, key, facts.FeeRate), nil
 }
 
 // MonthFees returns the Taxa do Encomendo per month for the last months

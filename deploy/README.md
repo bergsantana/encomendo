@@ -222,6 +222,21 @@ To rotate, add a second entry, point `SHIPPING_TOKEN_KEY_ID` at it and deploy: t
 
 With the integration on, the worker also runs the shipping jobs: it applies tracking events, polls labels without a final event every 6 hours, and refreshes tokens daily. After a deploy, the owner connects the store under Configurações > Envio.
 
+### Asaas (online payments)
+
+Clients pay through each store's own Asaas subaccount (ADR 0039, ADR 0048). The variables (`deploy/.env.prod`; none is read while `ASAAS_ENABLED` is false, which is the default):
+
+| Variable | What it is |
+| --- | --- |
+| `ASAAS_ENABLED` | `true` turns online payments on. Set it only with the parent account homologated and split on (ADR 0039 section 14) |
+| `ASAAS_BASE_URL` | `https://api.asaas.com/v3`, or the sandbox `https://api-sandbox.asaas.com/v3`. Must be https outside development |
+| `ASAAS_API_KEY` | Encomendo's own (parent) key, which opens the stores' subaccounts. Treat it like a password |
+| `ASAAS_WALLET_ID` | Encomendo's wallet, which receives the Taxa do Encomendo split of every payment |
+| `ASAAS_WEBHOOK_BASE_URL` | The public base of the stores' webhook URLs: `https://api.{BASE_DOMAIN}`. Must be https outside development |
+| `PAYMENT_ACCOUNT_KEYS`, `PAYMENT_ACCOUNT_KEY_ID` | The key ring that seals each store's Asaas key at rest, made like `SHIPPING_TOKEN_KEYS` below and separately from it |
+| `ASAAS_CARD_RATES` | Optional. The card rates used when Asaas does not give a store's own: `1=2.99,2-6=3.49,7-12=3.99,fixed=0.49` (the default, Asaas's public table) |
+| `ASAAS_ANTICIPATION_RATES` | Optional. The monthly anticipation rates, in basis points, for a card in 1x and in installments, used when Asaas reports none for a store or one above 400 (4% ao mês), and shown "(estimado)": `200,249` (the default). Each is 1 to 400; the API and the worker refuse to start otherwise |
+
 ### Store pages
 
 A store's page lives at `{slug}.{BASE_DOMAIN}`, and `conta.{BASE_DOMAIN}` is the client area and the Google sign-in (ADR 0033). Caddy serves every name under `BASE_DOMAIN` with one wildcard certificate, which Let's Encrypt only gives through a DNS challenge. So Caddy runs from `deploy/caddy/Dockerfile`, the stock image plus the Cloudflare DNS module (pinned there), and `release.yml` publishes it as `{IMAGE_REPO}/caddy` next to `api` and `web`. Do these once, before the release that carries milestone 7:

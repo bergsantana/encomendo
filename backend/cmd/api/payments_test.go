@@ -9,6 +9,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
 )
 
@@ -37,4 +38,18 @@ type nopLimiter struct{}
 
 func (nopLimiter) Allow(context.Context, string, int, time.Duration) (bool, time.Duration) {
 	return true, 0
+}
+
+// TestAnticipationRates_TheConfiguredTable: ASAAS_ANTICIPATION_RATES
+// becomes the domain's table, and one the domain refuses stops the API at
+// start.
+func TestAnticipationRates_TheConfiguredTable(t *testing.T) {
+	t.Parallel()
+	r, err := anticipationRates(config.DefaultAnticipationRates)
+	if err != nil || r.OneBP() != 200 || r.InstallmentBP() != 249 || r.Source() != charge.AnticipationFromTable {
+		t.Fatalf("rates = %+v, %v", r, err)
+	}
+	if _, err := anticipationRates(config.AnticipationRates{OneBP: 200, InstallmentBP: 401}); err == nil {
+		t.Error("a rate above 4%% ao mês was accepted")
+	}
 }

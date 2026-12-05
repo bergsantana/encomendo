@@ -53,6 +53,12 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldOf(t, appcharge.StoreFacts{Slug: "motopecas", Zone: storeZone, FeeRate: charge.DefaultFeeRate})
+}
+
+// newWorldOf is newWorld for a store with facts, such as its own fee rate.
+func newWorldOf(t *testing.T, facts appcharge.StoreFacts) *world {
+	t.Helper()
 	clock := sharedfake.NewClock(start)
 	ids := sharedfake.NewIDs(clock)
 	w := &world{
@@ -65,12 +71,16 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	anticipation, err := charge.NewAnticipationTable(200, 249)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w.svc, err = appcharge.NewService(appcharge.Deps{
 		Provider: w.provider, Vault: fake.Vault{}, Accounts: w.ledger.Accounts(), Charges: w.ledger.Charges(),
 		StoreCharges: w.ledger.StoreCharges(), Reports: w.ledger.Reports(), Orders: w.orders,
-		Store:  fake.Store{Value: appcharge.StoreFacts{Slug: "motopecas", Zone: storeZone}},
+		Store:  fake.Store{Value: facts},
 		Actors: w.names, Secrets: w.secrets, Idempotency: sharedfake.NewIdempotency(clock), Tx: w.tx, Clock: clock, IDs: ids,
-		Events: w.events, Cache: w.cache, Limiter: w.limiter, FallbackRates: rates, WebhookBaseURL: "https://api.encomendo.test",
+		Events: w.events, Cache: w.cache, Limiter: w.limiter, FallbackRates: rates, FallbackAnticipation: anticipation, WebhookBaseURL: "https://api.encomendo.test",
 		OrderDocuments: w.docs,
 		StoreOrigin:    func(slug string) string { return "https://" + slug + ".encomendo.test" }, FeeWalletID: "wallet-encomendo",
 	})

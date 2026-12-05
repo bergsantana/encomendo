@@ -29,6 +29,8 @@ func TestFakeRepositories_Contract(t *testing.T) {
 				id := ids.NewID()
 				o := StoreOrder{ID: shared.OrderID(id), Token: shared.Secret(sha256.Sum256(id[:])), Owed: 100000}
 				ledger.AddOrder(tenant, o.ID, o.Token, o.Owed)
+				// A store page order owing all of it has a saldo (ADR 0048).
+				ledger.SetStoreBalance(tenant, o.ID, 1, true)
 				return o
 			},
 			Deliver: func(t *testing.T, s Store, providerEventID, body string) bool {

@@ -33,7 +33,11 @@ func (s *Service) cardPlan(ctx context.Context) CardPlan {
 		return nil
 	}
 	return func(price shared.Money) *charge.CardOffer {
-		offer, ok := charge.OfferCard(price, charge.CardTerms{InstallmentCost: online.InstallmentCost})
+		// The line reads no rate: "sem juros" depends on who pays only.
+		terms := charge.CardTerms{
+			InstallmentCost: online.InstallmentCost, Anticipation: online.Anticipation, AnticipationPayer: online.AnticipationPayer,
+		}
+		offer, ok := charge.OfferCard(price, terms)
 		if !ok {
 			return nil
 		}

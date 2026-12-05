@@ -52,6 +52,9 @@ func (u *paymentsReached) SetAnticipation(context.Context, bool) (appcharge.Acco
 func (u *paymentsReached) SetInstallmentCost(context.Context, charge.InstallmentCost) (appcharge.AccountView, error) {
 	return appcharge.AccountView{}, u.hit()
 }
+func (u *paymentsReached) SetAnticipationPayer(context.Context, appcharge.AnticipationPayerInput) (appcharge.AccountView, error) {
+	return appcharge.AccountView{}, u.hit()
+}
 func (u *paymentsReached) AcceptTerms(context.Context, int) (appcharge.AccountView, error) {
 	return appcharge.AccountView{}, u.hit()
 }
@@ -143,6 +146,7 @@ var adminPaymentOperations = []struct{ method, path, body string }{
 	{"POST", "/api/v1/admin/payments/account/refresh", `{}`},
 	{"PUT", "/api/v1/admin/payments/account/anticipation", `{"enabled":true}`},
 	{"PUT", "/api/v1/admin/payments/account/installment-cost", `{"installmentCost":"store"}`},
+	{"PUT", "/api/v1/admin/payments/account/anticipation-payer", `{"payer":"client"}`},
 	{"POST", "/api/v1/admin/payments/account/terms", `{"version":1}`},
 	{"GET", "/api/v1/admin/payments/fees", ""},
 	{"GET", "/api/v1/admin/payments/attention", ""},

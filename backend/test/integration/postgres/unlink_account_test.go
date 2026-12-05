@@ -9,6 +9,8 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/test/contract/chargeports"
@@ -132,5 +134,66 @@ func TestUnlink_CheckoutOrdersAndTheAuditEntry(t *testing.T) {
 		FROM audit_log WHERE tenant_id = $1 AND table_name = 'payment_accounts'`, s.Tenant.String()).Scan(&deletes, &secrets)
 	if err != nil || deletes != 1 || secrets != 0 {
 		t.Errorf("audit: %d deletes, %d with secrets, %v", deletes, secrets, err)
+	}
+}
+
+// Store page orders with a saldo keep the account in use, named by number
+// (ADR 0048 choice J): one owing, one whose payment was voided and one
+// partly paid count; a cancelled one, one handed over, one paid in
+// full, a staff order and an order awaiting its checkout payment (counted
+// as that) do not.
+func TestUnlink_StorePageOrdersWithASaldo(t *testing.T) {
+	t.Parallel()
+	w, s := unlinkWorld(t)
+	db := w.seed.DB()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pay := func(o chargeports.StoreOrder, cents int64, extra string) {
+		exec(`INSERT INTO payments (tenant_id, id, order_id, kind, amount_cents, currency, method, recorded_at, recorded_by`+extra,
+			s.Tenant.String(), o.ID.String(), cents)
+	}
+	const values = `) VALUES ($1, gen_random_uuid(), $2, 'balance', $3, 'BRL', 'pix', now(), gen_random_uuid()`
+	owing := placeStoreOrder(t, w, s.Tenant)
+	voided := placeStoreOrder(t, w, s.Tenant)
+	pay(voided, voided.Owed, `, voided_at, void_reason`+values+`, now(), 'Errado')`)
+	partly := placeStoreOrder(t, w, s.Tenant)
+	pay(partly, partly.Owed-100, values+`)`)
+	paid := placeStoreOrder(t, w, s.Tenant)
+	pay(paid, paid.Owed, values+`)`)
+	cancelled := placeStoreOrder(t, w, s.Tenant)
+	exec(`UPDATE orders SET cancelled_at = now(), cancel_reason = 'Desistiu' WHERE id = $1`, cancelled.ID.String())
+	handed := placeStoreOrder(t, w, s.Tenant)
+	exec(`UPDATE orders SET handed_over_at = now(), handed_over_as = 'pickup' WHERE id = $1`, handed.ID.String())
+	w.order(t, s.Tenant, catalog.ModeToOrder, 1) // a staff order owing all of it
+	seedCheckoutOrder(t, w.seed, s.Tenant, 900, time.Now().Add(time.Hour))
+
+	err := w.tx.WithinTx(appshared.WithScope(context.Background(), s.Staff()), func(ctx context.Context) error {
+		got, err := postgres.NewPaymentAccounts().InUse(ctx, s.Tenant, time.Now().Add(-time.Hour), 20)
+		if err != nil {
+			return err
+		}
+		if want := (charge.OpenItems{Checkouts: 1, StoreBalances: 3}); got.Items != want {
+			t.Errorf("open = %+v, want %+v", got.Items, want)
+		}
+		named := map[shared.OrderID]bool{}
+		for _, o := range got.Orders {
+			named[o.ID] = true
+		}
+		for name, o := range map[string]chargeports.StoreOrder{"owing": owing, "voided": voided, "partly paid": partly} {
+			if !named[o.ID] {
+				t.Errorf("the %s order is not named: %+v", name, got.Orders)
+			}
+		}
+		if len(got.Orders) != 4 || got.Orders[0].Number != 900 {
+			t.Errorf("orders = %+v, want the checkout order first, then the three", got.Orders)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
