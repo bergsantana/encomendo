@@ -67,13 +67,16 @@ defineExpose({
         :aria-required="required ? 'true' : undefined"
         :aria-invalid="invalid ? 'true' : undefined"
         :aria-describedby="describedBy"
+        :autocapitalize="isPassword ? 'off' : undefined"
+        :autocorrect="isPassword ? 'off' : undefined"
+        :spellcheck="isPassword ? 'false' : undefined"
       >
+      <!-- The label alone says the state; aria-pressed as well would read "Ocultar senha, pressed". -->
       <button
         v-if="isPassword"
         type="button"
         class="enc-field__reveal"
         :aria-label="revealed ? 'Ocultar senha' : 'Mostrar senha'"
-        :aria-pressed="revealed ? 'true' : 'false'"
         :aria-controls="id"
         @click="revealed = !revealed"
       >
@@ -133,6 +136,10 @@ defineExpose({
   /* Room for the button, so a long password never runs under it. */
   padding-right: var(--enc-control-height, 32px);
 }
+/* Edge draws its own eye in a password field; one button is enough. */
+.enc-field__input--revealable::-ms-reveal {
+  display: none;
+}
 .enc-field__reveal {
   position: absolute;
   inset: 0 0 0 auto;
@@ -147,6 +154,7 @@ defineExpose({
   cursor: pointer;
 }
 .enc-field__reveal:hover {
+  background: var(--enc-hover);
   color: var(--enc-ink);
 }
 .enc-field__reveal:focus-visible {

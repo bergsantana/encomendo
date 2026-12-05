@@ -235,15 +235,18 @@ describe('BaseInput', () => {
       const reveal = wrapper.get('button')
 
       expect(input.attributes('type')).toBe('password')
-      expect(reveal.attributes()).toMatchObject({ type: 'button', 'aria-label': 'Mostrar senha', 'aria-pressed': 'false', 'aria-controls': input.attributes('id') })
+      expect(reveal.attributes()).toMatchObject({ type: 'button', 'aria-label': 'Mostrar senha', 'aria-controls': input.attributes('id') })
+      // The changing label says the state; aria-pressed too would read as a double negative.
+      expect(reveal.attributes('aria-pressed')).toBeUndefined()
     })
 
     it('shows the password as text and hides it again, keeping what was typed and the autofill hint', async () => {
       const wrapper = password()
 
       await wrapper.get('button').trigger('click')
-      expect(wrapper.get('input').attributes()).toMatchObject({ type: 'text', autocomplete: 'current-password' })
-      expect(wrapper.get('button').attributes()).toMatchObject({ 'aria-label': 'Ocultar senha', 'aria-pressed': 'true' })
+      // Shown as text, it still never autocorrects or capitalises what was typed.
+      expect(wrapper.get('input').attributes()).toMatchObject({ type: 'text', autocomplete: 'current-password', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' })
+      expect(wrapper.get('button').attributes('aria-label')).toBe('Ocultar senha')
       expect((wrapper.get('input').element as HTMLInputElement).value).toBe('segredo123')
 
       await wrapper.get('button').trigger('click')

@@ -113,12 +113,12 @@ test.describe('without an API', () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
     await expectNoSideScroll(page)
-    await expectThumbSized(page.getByLabel('E-mail'), page.getByLabel('Senha', { exact: true }), page.getByRole('button', { name: 'Entrar' }), page.getByRole('link', { name: 'Criar conta' }))
+    await expectThumbSized(page.getByLabel('E-mail'), page.getByLabel('Senha', { exact: true }), page.getByRole('button', { name: 'Mostrar senha' }), page.getByRole('button', { name: 'Entrar' }), page.getByRole('link', { name: 'Criar conta' }))
 
     await page.getByRole('link', { name: 'Criar conta' }).click()
     await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible()
     await expectNoSideScroll(page)
-    await expectThumbSized(page.getByLabel('Nome'), page.getByLabel('Senha', { exact: true }), page.getByRole('button', { name: 'Criar conta' }))
+    await expectThumbSized(page.getByLabel('Nome'), page.getByLabel('Senha', { exact: true }), page.getByLabel('Confirmar senha'), page.getByRole('button', { name: 'Mostrar senha' }).first(), page.getByRole('button', { name: 'Criar conta' }))
 
     await page.goto('/esqueci-a-senha')
     await expect(page.getByRole('heading', { name: 'Esqueci a senha' })).toBeVisible()
