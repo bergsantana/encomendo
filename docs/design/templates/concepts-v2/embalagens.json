@@ -1,0 +1,41 @@
+{
+  "key": "embalagens",
+  "name": "Embalagens personalizadas",
+  "brand": "DOBRA EMBALAGENS",
+  "status": "proposed",
+  "styles": [
+    "Varejo",
+    "Alimentos",
+    "Premium"
+  ],
+  "job": "A business specifies packaging dimensions, material, quantity and print finish.",
+  "layout": "A packaging sample desk: one beautiful three-dimensional box photograph beside a flat specification form, paper/material samples underneath, and a clear quantity/quotation ledger. Mobile uses one object then stacked measurements and finish options; no fantasy 3D editor.",
+  "world": "Rust #945239, white and charcoal; confident typographic sans headings, clean paper-product photography, material colour comes from the boxes rather than a beige page wash.",
+  "products": "Caixas, sacolas, etiquetas, divisórias, displays. Copy: 'A forma da sua marca.', 'Escolha a embalagem', 'Material e quantidade', 'Solicitar orçamento'.",
+  "gap": "Minimum quantities, dieline/artwork files, proof approval and quantity-tier pricing need implementation.",
+  "prompt": "Use case: precise-object-edit, text-localization. Edit this existing UI comparison board surgically. Preserve the full canvas size, the desktop panel at left and phone panel at right, all photographs, visual identity, spacing and existing controls. Change ONLY the specified problematic customer-facing copy and sample dates. Replace the desktop card headed 'O que precisa de implementação' with a customer-facing 'Como funciona' card. Its rows must read 'Escolha o modelo e a quantidade', 'Envie a arte para avaliação', 'Aprove a prova antes de produzir', and 'Receba o orçamento final'. Replace the mobile bottom implementation note with 'Envie sua arte e confira a prova antes de confirmar a produção.' Do not mention implementation, backend, resources, capabilities or feature development in the customer UI. Keep the packaging photographs, all form controls, sample quantity table, rust/white identity and paired desktop/mobile layout unchanged. Render crisp accurate Portuguese. The comparison board remains a visual concept using fictional 'Demonstração' data. Do not add extra warnings or explanatory panels.",
+  "file": "embalagens.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-519201bd-60ff-4acb-b869-399e4873f56b.png",
+  "preservedSource": "sources/embalagens.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "e9599a593458218e24a22d4e93ab6220d9d8d2ebcea0f8bab4d77b8c576bff73",
+  "initialPrompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Embalagens personalizadas. Illustrative storefront name: 'DOBRA EMBALAGENS'. Visitor job: A business specifies packaging dimensions, material, quantity and print finish.\nREQUIRED COMPOSITION: A packaging sample desk: one beautiful three-dimensional box photograph beside a flat specification form, paper/material samples underneath, and a clear quantity/quotation ledger. Mobile uses one object then stacked measurements and finish options; no fantasy 3D editor.\nVISUAL WORLD: Rust #945239, white and charcoal; confident typographic sans headings, clean paper-product photography, material colour comes from the boxes rather than a beige page wash.\nCONTENT AND EXACT SHORT COPY: Caixas, sacolas, etiquetas, divisórias, displays. Copy: 'A forma da sua marca.', 'Escolha a embalagem', 'Material e quantidade', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Minimum quantities, dieline/artwork files, proof approval and quantity-tier pricing need implementation.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-51fa431e-17a8-4415-98f1-1d402153bf2b.png",
+  "correction": "Customer-facing copy cleanup; original retained in sources/"
+}

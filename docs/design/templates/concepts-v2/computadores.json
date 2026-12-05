@@ -1,0 +1,38 @@
+{
+  "key": "computadores",
+  "name": "Computadores personalizados",
+  "brand": "NÚCLEO PC",
+  "status": "documented",
+  "styles": [
+    "Gaming",
+    "Workstation",
+    "Escritório"
+  ],
+  "job": "A buyer chooses a computer platform and swaps components in a store-defined build.",
+  "layout": "A component workbench rather than a hero landing page: left ordered component rail, central photographed assembled PC and current component choices, right sticky build specification and quote. A compact platform selector leads. Mobile uses an accordion of CPU, motherboard, memory and graphics with one visible current component and persistent quote.",
+  "world": "Ink blue #14243A, cool pale grey, white, restrained cyan #157B89; crisp upright technical sans and neat numeric alignment, authentic unbranded PC product photography without glowing RGB overload.",
+  "products": "Processador, placa-mãe, memória, placa de vídeo, armazenamento, fonte. Copy: 'Monte o seu próximo PC.', 'Escolha a plataforma', 'Seu computador', 'Revisar configuração'.",
+  "gap": "Cross-component compatibility, power sizing and testing must be added; do not invent an automatic compatibility pass.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Computadores personalizados. Illustrative storefront name: 'NÚCLEO PC'. Visitor job: A buyer chooses a computer platform and swaps components in a store-defined build.\nREQUIRED COMPOSITION: A component workbench rather than a hero landing page: left ordered component rail, central photographed assembled PC and current component choices, right sticky build specification and quote. A compact platform selector leads. Mobile uses an accordion of CPU, motherboard, memory and graphics with one visible current component and persistent quote.\nVISUAL WORLD: Ink blue #14243A, cool pale grey, white, restrained cyan #157B89; crisp upright technical sans and neat numeric alignment, authentic unbranded PC product photography without glowing RGB overload.\nCONTENT AND EXACT SHORT COPY: Processador, placa-mãe, memória, placa de vídeo, armazenamento, fonte. Copy: 'Monte o seu próximo PC.', 'Escolha a plataforma', 'Seu computador', 'Revisar configuração'.\nPRODUCT BOUNDARY: Cross-component compatibility, power sizing and testing must be added; do not invent an automatic compatibility pass.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "computadores.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-5b2bf005-4578-45f8-90cc-2c7946b949bd.png",
+  "preservedSource": "sources/computadores.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "cdf2d21c5a98797bd85e5164e11be68910f3786c7fd371f552af8b9d4446d2b9"
+}

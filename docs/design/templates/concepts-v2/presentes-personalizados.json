@@ -1,0 +1,38 @@
+{
+  "key": "presentes-personalizados",
+  "name": "Presentes personalizados",
+  "brand": "FEITO PRA VOCÊ",
+  "status": "documented",
+  "styles": [
+    "Afetivo",
+    "Artesanal",
+    "Datas especiais"
+  ],
+  "job": "A buyer selects a gift and specifies personalisation before reviewing the order.",
+  "layout": "An intimate gift-customisation studio: one large product close-up, a clean personalisation panel and a small proof-preview region. Desktop has an explicit recipient/occasion selector and a quiet order ledger; mobile shows the object, name/message fields and concise deadline guidance.",
+  "world": "Burnt plum #713D64, pale lavender-grey and white; warm expressive display lettering with readable sans controls, tactile gift photography, vivid packaging used as product content rather than decoration.",
+  "products": "Canecas, quadros, caixas, chaveiros, lembranças. Copy: 'Um presente com a sua história.', 'Escolha a ocasião', 'Personalize', 'Revisar presente'.",
+  "gap": "Free-text personalisation, artwork uploads and explicit proof approval are proposed additions.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Presentes personalizados. Illustrative storefront name: 'FEITO PRA VOCÊ'. Visitor job: A buyer selects a gift and specifies personalisation before reviewing the order.\nREQUIRED COMPOSITION: An intimate gift-customisation studio: one large product close-up, a clean personalisation panel and a small proof-preview region. Desktop has an explicit recipient/occasion selector and a quiet order ledger; mobile shows the object, name/message fields and concise deadline guidance.\nVISUAL WORLD: Burnt plum #713D64, pale lavender-grey and white; warm expressive display lettering with readable sans controls, tactile gift photography, vivid packaging used as product content rather than decoration.\nCONTENT AND EXACT SHORT COPY: Canecas, quadros, caixas, chaveiros, lembranças. Copy: 'Um presente com a sua história.', 'Escolha a ocasião', 'Personalize', 'Revisar presente'.\nPRODUCT BOUNDARY: Free-text personalisation, artwork uploads and explicit proof approval are proposed additions.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "presentes-personalizados.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-24582e4d-cd90-4b19-8ae8-433418b7ac55.png",
+  "preservedSource": "sources/presentes-personalizados.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "238d15653946b2d52555f3aaf0bf84e20129b01dd13b9f021c60904778b95093"
+}

@@ -1,0 +1,226 @@
+[
+  {
+    "key": "solar",
+    "name": "Energia solar",
+    "width": 1536,
+    "height": 1024,
+    "file": "solar.png"
+  },
+  {
+    "key": "confeitaria",
+    "name": "Confeitaria e bolos",
+    "width": 1536,
+    "height": 1024,
+    "file": "confeitaria.png"
+  },
+  {
+    "key": "moveis",
+    "name": "Móveis planejados",
+    "width": 1536,
+    "height": 1024,
+    "file": "moveis.png"
+  },
+  {
+    "key": "presentes-personalizados",
+    "name": "Presentes personalizados",
+    "width": 1536,
+    "height": 1024,
+    "file": "presentes-personalizados.png"
+  },
+  {
+    "key": "automotivo",
+    "name": "Acessórios automotivos",
+    "width": 1536,
+    "height": 1024,
+    "file": "automotivo.png"
+  },
+  {
+    "key": "impressao-3d",
+    "name": "Impressão 3D",
+    "width": 1536,
+    "height": 1024,
+    "file": "impressao-3d.png"
+  },
+  {
+    "key": "joalheria",
+    "name": "Joalheria personalizada",
+    "width": 1536,
+    "height": 1024,
+    "file": "joalheria.png"
+  },
+  {
+    "key": "computadores",
+    "name": "Computadores personalizados",
+    "width": 1536,
+    "height": 1024,
+    "file": "computadores.png"
+  },
+  {
+    "key": "oticas",
+    "name": "Óticas",
+    "width": 1536,
+    "height": 1024,
+    "file": "oticas.png"
+  },
+  {
+    "key": "moda-sob-medida",
+    "name": "Moda sob medida",
+    "width": 1536,
+    "height": 1024,
+    "file": "moda-sob-medida.png"
+  },
+  {
+    "key": "festas-eventos",
+    "name": "Festas e eventos",
+    "width": 1536,
+    "height": 1024,
+    "file": "festas-eventos.png"
+  },
+  {
+    "key": "nautica",
+    "name": "Equipamentos náuticos",
+    "width": 1536,
+    "height": 1024,
+    "file": "nautica.png"
+  },
+  {
+    "key": "reformas",
+    "name": "Reformas de cozinha e banheiro",
+    "width": 1536,
+    "height": 1024,
+    "file": "reformas.png"
+  },
+  {
+    "key": "uniformes",
+    "name": "Uniformes",
+    "width": 1536,
+    "height": 1024,
+    "file": "uniformes.png"
+  },
+  {
+    "key": "vidros-pedras-esquadrias",
+    "name": "Vidros, pedras e esquadrias",
+    "width": 1536,
+    "height": 1024,
+    "file": "vidros-pedras-esquadrias.png"
+  },
+  {
+    "key": "cortinas-persianas",
+    "name": "Cortinas, persianas e toldos",
+    "width": 1536,
+    "height": 1024,
+    "file": "cortinas-persianas.png"
+  },
+  {
+    "key": "graficas-comunicacao-visual",
+    "name": "Gráficas e comunicação visual",
+    "width": 1536,
+    "height": 1024,
+    "file": "graficas-comunicacao-visual.png"
+  },
+  {
+    "key": "bicicletas",
+    "name": "Bicicletas e e-bikes",
+    "width": 1536,
+    "height": 1024,
+    "file": "bicicletas.png"
+  },
+  {
+    "key": "audio-home-cinema",
+    "name": "Áudio e home cinema",
+    "width": 1536,
+    "height": 1024,
+    "file": "audio-home-cinema.png"
+  },
+  {
+    "key": "irrigacao",
+    "name": "Sistemas de irrigação",
+    "width": 1536,
+    "height": 1024,
+    "file": "irrigacao.png"
+  },
+  {
+    "key": "seguranca-automacao",
+    "name": "Segurança e automação residencial",
+    "width": 1536,
+    "height": 1024,
+    "file": "seguranca-automacao.png"
+  },
+  {
+    "key": "embalagens",
+    "name": "Embalagens personalizadas",
+    "width": 1536,
+    "height": 1024,
+    "file": "embalagens.png"
+  },
+  {
+    "key": "cozinhas-comerciais",
+    "name": "Cozinhas comerciais e cafeterias",
+    "width": 1536,
+    "height": 1024,
+    "file": "cozinhas-comerciais.png"
+  },
+  {
+    "key": "servidores-redes",
+    "name": "Servidores e redes empresariais",
+    "width": 1536,
+    "height": 1024,
+    "file": "servidores-redes.png"
+  },
+  {
+    "key": "instrumentos-musicais",
+    "name": "Instrumentos musicais e pedalboards",
+    "width": 1536,
+    "height": 1024,
+    "file": "instrumentos-musicais.png"
+  },
+  {
+    "key": "pets",
+    "name": "Produtos personalizados para pets",
+    "width": 1536,
+    "height": 1024,
+    "file": "pets.png"
+  },
+  {
+    "key": "aquarios-terrarios",
+    "name": "Aquários e terrários",
+    "width": 1536,
+    "height": 1024,
+    "file": "aquarios-terrarios.png"
+  },
+  {
+    "key": "estofados-restauracao",
+    "name": "Estofados e restauração",
+    "width": 1536,
+    "height": 1024,
+    "file": "estofados-restauracao.png"
+  },
+  {
+    "key": "academias-estudios",
+    "name": "Academias e estúdios",
+    "width": 1536,
+    "height": 1024,
+    "file": "academias-estudios.png"
+  },
+  {
+    "key": "cervejarias",
+    "name": "Equipamentos para pequenas cervejarias",
+    "width": 1536,
+    "height": 1024,
+    "file": "cervejarias.png"
+  },
+  {
+    "key": "flores-cestas",
+    "name": "Flores, arranjos e cestas",
+    "width": 1536,
+    "height": 1024,
+    "file": "flores-cestas.png"
+  },
+  {
+    "key": "brindes-corporativos",
+    "name": "Brindes corporativos",
+    "width": 1536,
+    "height": 1024,
+    "file": "brindes-corporativos.png"
+  }
+]

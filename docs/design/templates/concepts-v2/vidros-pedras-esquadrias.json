@@ -1,0 +1,38 @@
+{
+  "key": "vidros-pedras-esquadrias",
+  "name": "Vidros, pedras e esquadrias",
+  "brand": "MEDIDA EXATA",
+  "status": "proposed",
+  "styles": [
+    "Vidraçaria",
+    "Marmoraria",
+    "Esquadrias"
+  ],
+  "job": "A customer defines a fabricated item, material, measurements and site survey requirements.",
+  "layout": "A fabrication quotation sheet: a precise item-type rail, a strong real stone/glass/window installation photo, material samples and clearly grouped measurement fields. Desktop provides a specification ledger; mobile favours the measurement brief and survey request over visual complexity.",
+  "world": "Graphite #323E48, white and muted steel blue; upright technical sans and small measured numeric labels, honest architectural photography without blueprint-grid decoration.",
+  "products": "Bancadas, boxes, janelas, portas, divisórias, acabamentos. Copy: 'Cada detalhe na medida.', 'O que vamos fazer?', 'Material e medidas', 'Solicitar orçamento'.",
+  "gap": "Measured pricing, drawings, site surveys, transport and installation approvals are additional features.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Vidros, pedras e esquadrias. Illustrative storefront name: 'MEDIDA EXATA'. Visitor job: A customer defines a fabricated item, material, measurements and site survey requirements.\nREQUIRED COMPOSITION: A fabrication quotation sheet: a precise item-type rail, a strong real stone/glass/window installation photo, material samples and clearly grouped measurement fields. Desktop provides a specification ledger; mobile favours the measurement brief and survey request over visual complexity.\nVISUAL WORLD: Graphite #323E48, white and muted steel blue; upright technical sans and small measured numeric labels, honest architectural photography without blueprint-grid decoration.\nCONTENT AND EXACT SHORT COPY: Bancadas, boxes, janelas, portas, divisórias, acabamentos. Copy: 'Cada detalhe na medida.', 'O que vamos fazer?', 'Material e medidas', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Measured pricing, drawings, site surveys, transport and installation approvals are additional features.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "vidros-pedras-esquadrias.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-91e2a862-f0d5-4e6b-a4d5-d7ba5d389a0d.png",
+  "preservedSource": "sources/vidros-pedras-esquadrias.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "4af5fa5ab3aac9e5c8c1a5d75d5f27620e71f974560b2f17d5f332392c14c1a4"
+}

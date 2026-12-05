@@ -1,0 +1,38 @@
+{
+  "key": "bicicletas",
+  "name": "Bicicletas e e-bikes",
+  "brand": "ROTA BIKES",
+  "status": "documented",
+  "styles": [
+    "Urbana",
+    "Mountain bike",
+    "Elétrica"
+  ],
+  "job": "A rider picks a riding style and a store-defined bicycle build with allowed swaps.",
+  "layout": "A bicycle build studio: slim navigation, large full bicycle side-profile on a bright background, compact purpose selector, and clearly grouped component choices along a bottom specification strip. Desktop puts the build ledger beside the bike; mobile brings riding purpose, frame choice and compact component rows forward.",
+  "world": "Forest #245340, warm light grey and a restrained lime selection accent; bold upright sans, bright clean bicycle product photographs and restrained outdoor imagery.",
+  "products": "Quadro, rodas, transmissão, freios, selim, acessórios. Copy: 'Uma bike para o seu caminho.', 'Como você pedala?', 'Monte a sua', 'Sua configuração'.",
+  "gap": "Component/frame compatibility and e-bike electrical sizing need validation beyond a single fit attribute.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Bicicletas e e-bikes. Illustrative storefront name: 'ROTA BIKES'. Visitor job: A rider picks a riding style and a store-defined bicycle build with allowed swaps.\nREQUIRED COMPOSITION: A bicycle build studio: slim navigation, large full bicycle side-profile on a bright background, compact purpose selector, and clearly grouped component choices along a bottom specification strip. Desktop puts the build ledger beside the bike; mobile brings riding purpose, frame choice and compact component rows forward.\nVISUAL WORLD: Forest #245340, warm light grey and a restrained lime selection accent; bold upright sans, bright clean bicycle product photographs and restrained outdoor imagery.\nCONTENT AND EXACT SHORT COPY: Quadro, rodas, transmissão, freios, selim, acessórios. Copy: 'Uma bike para o seu caminho.', 'Como você pedala?', 'Monte a sua', 'Sua configuração'.\nPRODUCT BOUNDARY: Component/frame compatibility and e-bike electrical sizing need validation beyond a single fit attribute.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "bicicletas.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-700e3af5-7ce7-40a4-9e5a-d72e1baec53a.png",
+  "preservedSource": "sources/bicicletas.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "7781961784a060d72f04d978654ca729686175a052086785e790e9180addb29c"
+}

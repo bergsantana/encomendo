@@ -1,0 +1,38 @@
+{
+  "key": "irrigacao",
+  "name": "Sistemas de irrigação",
+  "brand": "ÁGUA NO PONTO",
+  "status": "proposed",
+  "styles": [
+    "Jardins",
+    "Estufas",
+    "Pequenas propriedades"
+  ],
+  "job": "A grower selects a use case and a store-designed irrigation kit for review.",
+  "layout": "A practical field-equipment catalog: use-case selection, real irrigation-in-use photograph, a clean kit component checklist and an installation/scope ledger. Mobile keeps application and kit choices first; do not simulate engineering design.",
+  "world": "Deep green #28513D, white and water blue #236F8A; durable clear sans, real pipes/drip lines/pump photographs and well-spaced specification tables.",
+  "products": "Bombas, tubos, gotejamento, filtros, conexões, controle. Copy: 'Água no lugar certo.', 'Qual a aplicação?', 'Conheça os kits', 'Solicitar orçamento'.",
+  "gap": "Hydraulic sizing, site assessment and installation design require professional rules outside the template.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Sistemas de irrigação. Illustrative storefront name: 'ÁGUA NO PONTO'. Visitor job: A grower selects a use case and a store-designed irrigation kit for review.\nREQUIRED COMPOSITION: A practical field-equipment catalog: use-case selection, real irrigation-in-use photograph, a clean kit component checklist and an installation/scope ledger. Mobile keeps application and kit choices first; do not simulate engineering design.\nVISUAL WORLD: Deep green #28513D, white and water blue #236F8A; durable clear sans, real pipes/drip lines/pump photographs and well-spaced specification tables.\nCONTENT AND EXACT SHORT COPY: Bombas, tubos, gotejamento, filtros, conexões, controle. Copy: 'Água no lugar certo.', 'Qual a aplicação?', 'Conheça os kits', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Hydraulic sizing, site assessment and installation design require professional rules outside the template.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "irrigacao.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-afac8c2d-606d-4de6-b8a1-7c023b7e2174.png",
+  "preservedSource": "sources/irrigacao.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "d8e6e9c56c0aceb090b81d57ce5365754fb9855665f0990720b11391758261ba"
+}

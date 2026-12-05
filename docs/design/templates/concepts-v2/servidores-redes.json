@@ -1,0 +1,38 @@
+{
+  "key": "servidores-redes",
+  "name": "Servidores e redes empresariais",
+  "brand": "BASE INFRA",
+  "status": "proposed",
+  "styles": [
+    "Pequenos escritórios",
+    "Servidores",
+    "Redes e racks"
+  ],
+  "job": "A business chooses a store-approved infrastructure package and adjusts permitted components.",
+  "layout": "A technical specification catalog: clear purpose selector, a photographed rack/server unit, a readable component table and configuration ledger. Desktop is dense but calm; mobile turns specification rows into labelled groups without unreadable tiny tables.",
+  "world": "Deep navy #18304D, cool white and cobalt #285BB5; compact upright sans headings, strong tabular figures, actual rack/network product photography.",
+  "products": "Servidor, armazenamento, memória, switches, rack, nobreak. Copy: 'Uma base para o seu negócio.', 'Qual a necessidade?', 'Configure seu conjunto', 'Revisar especificação'.",
+  "gap": "Compatibility, capacity sizing, software licensing and deployment/testing are additional capabilities.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Servidores e redes empresariais. Illustrative storefront name: 'BASE INFRA'. Visitor job: A business chooses a store-approved infrastructure package and adjusts permitted components.\nREQUIRED COMPOSITION: A technical specification catalog: clear purpose selector, a photographed rack/server unit, a readable component table and configuration ledger. Desktop is dense but calm; mobile turns specification rows into labelled groups without unreadable tiny tables.\nVISUAL WORLD: Deep navy #18304D, cool white and cobalt #285BB5; compact upright sans headings, strong tabular figures, actual rack/network product photography.\nCONTENT AND EXACT SHORT COPY: Servidor, armazenamento, memória, switches, rack, nobreak. Copy: 'Uma base para o seu negócio.', 'Qual a necessidade?', 'Configure seu conjunto', 'Revisar especificação'.\nPRODUCT BOUNDARY: Compatibility, capacity sizing, software licensing and deployment/testing are additional capabilities.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "servidores-redes.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-5a6000d5-e101-4aa4-8c82-0d98fac85b00.png",
+  "preservedSource": "sources/servidores-redes.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "79902383feef0922eacfa3a449d83afea705ea3d3ab9d37ad0b701acc5f8716d"
+}

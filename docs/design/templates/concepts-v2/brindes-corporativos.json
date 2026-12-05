@@ -1,0 +1,38 @@
+{
+  "key": "brindes-corporativos",
+  "name": "Brindes corporativos",
+  "brand": "MARCA PRESENTE",
+  "status": "documented",
+  "styles": [
+    "Eventos",
+    "Equipe",
+    "Clientes"
+  ],
+  "job": "A business chooses a merchandise kit, quantity and brand personalisation, then approves a proof.",
+  "layout": "A business merchandise procurement sheet: occasion/quantity selector, a photographed coordinated kit of bottle/notebook/bag, a product/branding checklist and a quotation ledger. Mobile leads with quantity and kit selection, not a giant marketing banner.",
+  "world": "Cobalt #264D84, white and light slate; assertive readable sans headings, real unbranded merchandise photography, strong alignment and minimal decoration.",
+  "products": "Garrafas, cadernos, ecobags, canetas, kits, embalagens. Copy: 'Sua marca em bons momentos.', 'Para qual ocasião?', 'Escolha seu kit', 'Solicitar orçamento'.",
+  "gap": "Quantity pricing, artwork upload, proof approval and batch specifications require dedicated support.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Brindes corporativos. Illustrative storefront name: 'MARCA PRESENTE'. Visitor job: A business chooses a merchandise kit, quantity and brand personalisation, then approves a proof.\nREQUIRED COMPOSITION: A business merchandise procurement sheet: occasion/quantity selector, a photographed coordinated kit of bottle/notebook/bag, a product/branding checklist and a quotation ledger. Mobile leads with quantity and kit selection, not a giant marketing banner.\nVISUAL WORLD: Cobalt #264D84, white and light slate; assertive readable sans headings, real unbranded merchandise photography, strong alignment and minimal decoration.\nCONTENT AND EXACT SHORT COPY: Garrafas, cadernos, ecobags, canetas, kits, embalagens. Copy: 'Sua marca em bons momentos.', 'Para qual ocasião?', 'Escolha seu kit', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Quantity pricing, artwork upload, proof approval and batch specifications require dedicated support.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "brindes-corporativos.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-36ea21a3-deb4-4c5c-a4cf-5771ab5b5358.png",
+  "preservedSource": "sources/brindes-corporativos.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "9a838203dfe4f6e84a66e44b5fdcb7f96606c9667883ccfd41129326275ae593"
+}

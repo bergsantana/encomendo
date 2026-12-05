@@ -1,0 +1,38 @@
+{
+  "key": "festas-eventos",
+  "name": "Festas e eventos",
+  "brand": "DIA MARCADO",
+  "status": "documented",
+  "styles": [
+    "Casamentos",
+    "Infantil",
+    "Corporativo"
+  ],
+  "job": "An organiser specifies an event date and assembles a purchased decoration/supply package.",
+  "layout": "An event plan with a prominent date field, a beautiful real table-setting photograph and a structured package checklist grouped by table, signage and favours. Desktop has a visible event summary; mobile keeps the date and package choices before the long gallery.",
+  "world": "Deep blue #304C70, white and restrained coral #BA5A4A; welcoming editorial serif with readable sans fields, stylish real event photography without confetti graphics.",
+  "products": "Kits de decoração, papelaria, lembranças, mesa, sinalização. Copy: 'Tudo para o seu dia.', 'Qual a data?', 'Monte seu conjunto', 'Revisar evento'.",
+  "gap": "Reverse scheduling, venue/resource capacity and service booking require separate rules. Do not imply rental-return management.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Festas e eventos. Illustrative storefront name: 'DIA MARCADO'. Visitor job: An organiser specifies an event date and assembles a purchased decoration/supply package.\nREQUIRED COMPOSITION: An event plan with a prominent date field, a beautiful real table-setting photograph and a structured package checklist grouped by table, signage and favours. Desktop has a visible event summary; mobile keeps the date and package choices before the long gallery.\nVISUAL WORLD: Deep blue #304C70, white and restrained coral #BA5A4A; welcoming editorial serif with readable sans fields, stylish real event photography without confetti graphics.\nCONTENT AND EXACT SHORT COPY: Kits de decoração, papelaria, lembranças, mesa, sinalização. Copy: 'Tudo para o seu dia.', 'Qual a data?', 'Monte seu conjunto', 'Revisar evento'.\nPRODUCT BOUNDARY: Reverse scheduling, venue/resource capacity and service booking require separate rules. Do not imply rental-return management.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "festas-eventos.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-1edfe8f4-15e3-466e-80e1-562f7904ff41.png",
+  "preservedSource": "sources/festas-eventos.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "f2349535b2992fc5667fbe5725a443e0626d17ae9f3ea2cf355da15952f6b17d"
+}

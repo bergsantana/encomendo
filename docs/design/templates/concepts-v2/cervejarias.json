@@ -1,0 +1,38 @@
+{
+  "key": "cervejarias",
+  "name": "Equipamentos para pequenas cervejarias",
+  "brand": "OFÍCIO CERVEJEIRO",
+  "status": "proposed",
+  "styles": [
+    "Artesanal",
+    "Microcervejaria",
+    "Expansão"
+  ],
+  "job": "A producer chooses a store-designed brewing equipment package and specifies the installation scope.",
+  "layout": "A brewery equipment specification desk: package/capacity intent selector, a real stainless-steel tank system photograph, component list grouped by process and a technical quotation ledger. Mobile stacks process groups with clear equipment facts.",
+  "world": "Deep brown #46382D, white and muted amber #A46E24; substantial upright serif section headings and very clear sans specifications, real stainless fabrication photography.",
+  "products": "Tanques, resfriamento, bombas, conexões, controle, acessórios. Copy: 'Equipe a sua próxima produção.', 'Qual o seu projeto?', 'Conheça os conjuntos', 'Solicitar orçamento'.",
+  "gap": "Process sizing, utilities, commissioning and technical approvals require separate implementation; no invented output guarantees.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Equipamentos para pequenas cervejarias. Illustrative storefront name: 'OFÍCIO CERVEJEIRO'. Visitor job: A producer chooses a store-designed brewing equipment package and specifies the installation scope.\nREQUIRED COMPOSITION: A brewery equipment specification desk: package/capacity intent selector, a real stainless-steel tank system photograph, component list grouped by process and a technical quotation ledger. Mobile stacks process groups with clear equipment facts.\nVISUAL WORLD: Deep brown #46382D, white and muted amber #A46E24; substantial upright serif section headings and very clear sans specifications, real stainless fabrication photography.\nCONTENT AND EXACT SHORT COPY: Tanques, resfriamento, bombas, conexões, controle, acessórios. Copy: 'Equipe a sua próxima produção.', 'Qual o seu projeto?', 'Conheça os conjuntos', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Process sizing, utilities, commissioning and technical approvals require separate implementation; no invented output guarantees.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "cervejarias.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-fed4400f-2e55-4d5e-840d-906b9cf11fde.png",
+  "preservedSource": "sources/cervejarias.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "be962dc27b0d32f9bf177c8e3c261741ab445ffb2340acd697d0fed8ba64d836"
+}

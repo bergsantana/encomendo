@@ -1,0 +1,38 @@
+{
+  "key": "flores-cestas",
+  "name": "Flores, arranjos e cestas",
+  "brand": "ENTRE FLORES",
+  "status": "proposed",
+  "styles": [
+    "Flores",
+    "Cestas",
+    "Celebrações"
+  ],
+  "job": "A buyer chooses an occasion/date and customises an arrangement or gift basket.",
+  "layout": "A date-and-occasion order book: clear date selection, rich natural floral still-life and concise arrangement/content choices with a delivery brief. Desktop pairs the still-life with a compact order ledger; mobile puts date, arrangement and message choices before long image content.",
+  "world": "Deep rose #7D3D52, white and fresh green product imagery; warm editorial serif and readable sans, beautiful real flowers/basket photographs without decorative floral frame art.",
+  "products": "Buquês, arranjos, cestas, embalagens, cartões. Copy: 'Um gesto para a sua data.', 'Qual a ocasião?', 'Monte sua cesta', 'Revisar encomenda'.",
+  "gap": "Perishable capacity, delivery windows, substitutions and free-text messages require additional rules.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Flores, arranjos e cestas. Illustrative storefront name: 'ENTRE FLORES'. Visitor job: A buyer chooses an occasion/date and customises an arrangement or gift basket.\nREQUIRED COMPOSITION: A date-and-occasion order book: clear date selection, rich natural floral still-life and concise arrangement/content choices with a delivery brief. Desktop pairs the still-life with a compact order ledger; mobile puts date, arrangement and message choices before long image content.\nVISUAL WORLD: Deep rose #7D3D52, white and fresh green product imagery; warm editorial serif and readable sans, beautiful real flowers/basket photographs without decorative floral frame art.\nCONTENT AND EXACT SHORT COPY: Buquês, arranjos, cestas, embalagens, cartões. Copy: 'Um gesto para a sua data.', 'Qual a ocasião?', 'Monte sua cesta', 'Revisar encomenda'.\nPRODUCT BOUNDARY: Perishable capacity, delivery windows, substitutions and free-text messages require additional rules.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "flores-cestas.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-795cbf9d-c975-46f9-b484-020e2844d9df.png",
+  "preservedSource": "sources/flores-cestas.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "78f55a863e1b701da1b958b487df3b24e8ce0128cd5fbc6fb7a8a68d19158ef9"
+}

@@ -1,0 +1,205 @@
+{
+  "generator": "built-in image_gen",
+  "results": [
+    {
+      "key": "solar",
+      "name": "Energia solar",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-a1eab749-1924-40c2-8877-df0ff2c9e532.png",
+      "status": "generated"
+    },
+    {
+      "key": "confeitaria",
+      "name": "Confeitaria e bolos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-f429e7a5-b814-4e27-9a1e-89b9b84b70c9.png",
+      "status": "generated"
+    },
+    {
+      "key": "moveis",
+      "name": "Móveis planejados",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-0878ddbf-e1fd-4618-85cc-8bda71c883bd.png",
+      "status": "generated"
+    },
+    {
+      "key": "presentes-personalizados",
+      "name": "Presentes personalizados",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-24582e4d-cd90-4b19-8ae8-433418b7ac55.png",
+      "status": "generated"
+    },
+    {
+      "key": "automotivo",
+      "name": "Acessórios automotivos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-f350e038-2719-474b-9be2-408bf476b531.png",
+      "status": "generated"
+    },
+    {
+      "key": "impressao-3d",
+      "name": "Impressão 3D",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-ac40f879-b3ef-468a-befb-88132a35c01d.png",
+      "status": "generated",
+      "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-604e2f1c-6665-49d7-b1e6-922c2ba30a2d.png",
+      "corrected": true
+    },
+    {
+      "key": "joalheria",
+      "name": "Joalheria personalizada",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-8840baf2-c025-442b-8881-6db30c7abd98.png",
+      "status": "generated"
+    },
+    {
+      "key": "computadores",
+      "name": "Computadores personalizados",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-5b2bf005-4578-45f8-90cc-2c7946b949bd.png",
+      "status": "generated"
+    },
+    {
+      "key": "oticas",
+      "name": "Óticas",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-400366f2-67e3-4e4d-aaab-e1a87ee978ad.png",
+      "status": "generated"
+    },
+    {
+      "key": "moda-sob-medida",
+      "name": "Moda sob medida",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-221d605a-1c4a-4447-8e4e-38ce1e3fea21.png",
+      "status": "generated"
+    },
+    {
+      "key": "festas-eventos",
+      "name": "Festas e eventos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-1edfe8f4-15e3-466e-80e1-562f7904ff41.png",
+      "status": "generated"
+    },
+    {
+      "key": "nautica",
+      "name": "Equipamentos náuticos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-d5428b80-9a84-4ac0-97f1-be81222bf3a8.png",
+      "status": "generated"
+    },
+    {
+      "key": "reformas",
+      "name": "Reformas de cozinha e banheiro",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-284ecc1a-4d77-4a93-9269-16cd2faa6164.png",
+      "status": "generated"
+    },
+    {
+      "key": "uniformes",
+      "name": "Uniformes",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-9e7e610e-c4aa-4b95-b61a-296c56f09f5c.png",
+      "status": "generated"
+    },
+    {
+      "key": "vidros-pedras-esquadrias",
+      "name": "Vidros, pedras e esquadrias",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-91e2a862-f0d5-4e6b-a4d5-d7ba5d389a0d.png",
+      "status": "generated"
+    },
+    {
+      "key": "cortinas-persianas",
+      "name": "Cortinas, persianas e toldos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-111e00c8-5854-4b4f-be9c-8b1c970368e1.png",
+      "status": "generated"
+    },
+    {
+      "key": "graficas-comunicacao-visual",
+      "name": "Gráficas e comunicação visual",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-37d83b72-564f-4f58-a7d4-ca08b930c580.png",
+      "status": "generated"
+    },
+    {
+      "key": "bicicletas",
+      "name": "Bicicletas e e-bikes",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-700e3af5-7ce7-40a4-9e5a-d72e1baec53a.png",
+      "status": "generated"
+    },
+    {
+      "key": "audio-home-cinema",
+      "name": "Áudio e home cinema",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-4ca5d910-b0ff-4f8b-99e8-33e1df8eb5ab.png",
+      "status": "generated"
+    },
+    {
+      "key": "irrigacao",
+      "name": "Sistemas de irrigação",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-afac8c2d-606d-4de6-b8a1-7c023b7e2174.png",
+      "status": "generated"
+    },
+    {
+      "key": "seguranca-automacao",
+      "name": "Segurança e automação residencial",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-f975e74f-d33a-4154-bf02-5db338e2f809.png",
+      "status": "generated"
+    },
+    {
+      "key": "embalagens",
+      "name": "Embalagens personalizadas",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-519201bd-60ff-4acb-b869-399e4873f56b.png",
+      "status": "generated",
+      "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-51fa431e-17a8-4415-98f1-1d402153bf2b.png",
+      "corrected": true
+    },
+    {
+      "key": "cozinhas-comerciais",
+      "name": "Cozinhas comerciais e cafeterias",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-397c1ba4-ae0d-40a6-a177-82ffabbd6097.png",
+      "status": "generated",
+      "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-105f0e54-c106-4b0c-abcb-887393c65822.png",
+      "corrected": true
+    },
+    {
+      "key": "servidores-redes",
+      "name": "Servidores e redes empresariais",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-5a6000d5-e101-4aa4-8c82-0d98fac85b00.png",
+      "status": "generated"
+    },
+    {
+      "key": "instrumentos-musicais",
+      "name": "Instrumentos musicais e pedalboards",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-910a79b2-446d-4b8d-ba30-aa15970082f2.png",
+      "status": "generated",
+      "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-702a560e-a13c-4e49-a84f-f33840bd662b.png",
+      "corrected": true
+    },
+    {
+      "key": "pets",
+      "name": "Produtos personalizados para pets",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-a31d557e-1aaa-4fcd-863d-5b008eb7cb68.png",
+      "status": "generated"
+    },
+    {
+      "key": "aquarios-terrarios",
+      "name": "Aquários e terrários",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-62214ffa-3e77-4b7c-a3dd-8bb3aeab530b.png",
+      "status": "generated"
+    },
+    {
+      "key": "estofados-restauracao",
+      "name": "Estofados e restauração",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-1806ea36-e697-4922-abea-61b6fd6243d3.png",
+      "status": "generated"
+    },
+    {
+      "key": "academias-estudios",
+      "name": "Academias e estúdios",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-ce6bc45d-28fd-4f54-b85b-24e6d0c0df5f.png",
+      "status": "generated"
+    },
+    {
+      "key": "cervejarias",
+      "name": "Equipamentos para pequenas cervejarias",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-fed4400f-2e55-4d5e-840d-906b9cf11fde.png",
+      "status": "generated"
+    },
+    {
+      "key": "flores-cestas",
+      "name": "Flores, arranjos e cestas",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-795cbf9d-c975-46f9-b484-020e2844d9df.png",
+      "status": "generated"
+    },
+    {
+      "key": "brindes-corporativos",
+      "name": "Brindes corporativos",
+      "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-36ea21a3-deb4-4c5c-a4cf-5771ab5b5358.png",
+      "status": "generated"
+    }
+  ]
+}

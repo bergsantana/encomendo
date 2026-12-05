@@ -1,0 +1,38 @@
+{
+  "key": "estofados-restauracao",
+  "name": "Estofados e restauração",
+  "brand": "NOVO ASSENTO",
+  "status": "proposed",
+  "styles": [
+    "Residencial",
+    "Automotivo",
+    "Restauro"
+  ],
+  "job": "A customer identifies an item to restore, chooses fabric/material and requests inspection-based pricing.",
+  "layout": "An upholsterer's material book: one real restored chair/sofa photograph, a fabric library strip and a clear item/condition brief beside an estimate summary. Mobile puts item, condition and fabric choices before the long gallery.",
+  "world": "Burgundy #693E48, white and soft textile grey; elegant upright serif headings with robust sans labels, authentic fabric/leather/restoration photographs.",
+  "products": "Sofás, poltronas, cadeiras, bancos, tecidos, espumas. Copy: 'Uma nova história para a sua peça.', 'O que vamos restaurar?', 'Escolha o tecido', 'Solicitar avaliação'.",
+  "gap": "Photo uploads, inspection, measurements and condition-based quotation require new capabilities.",
+  "prompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Estofados e restauração. Illustrative storefront name: 'NOVO ASSENTO'. Visitor job: A customer identifies an item to restore, chooses fabric/material and requests inspection-based pricing.\nREQUIRED COMPOSITION: An upholsterer's material book: one real restored chair/sofa photograph, a fabric library strip and a clear item/condition brief beside an estimate summary. Mobile puts item, condition and fabric choices before the long gallery.\nVISUAL WORLD: Burgundy #693E48, white and soft textile grey; elegant upright serif headings with robust sans labels, authentic fabric/leather/restoration photographs.\nCONTENT AND EXACT SHORT COPY: Sofás, poltronas, cadeiras, bancos, tecidos, espumas. Copy: 'Uma nova história para a sua peça.', 'O que vamos restaurar?', 'Escolha o tecido', 'Solicitar avaliação'.\nPRODUCT BOUNDARY: Photo uploads, inspection, measurements and condition-based quotation require new capabilities.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "file": "estofados-restauracao.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-1806ea36-e697-4922-abea-61b6fd6243d3.png",
+  "preservedSource": "sources/estofados-restauracao.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "2c476448dcd5c51ffd1bfea9e6c6aec2e556620b1cda5cf2a5eab767b0cdfab7"
+}

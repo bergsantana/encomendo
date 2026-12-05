@@ -1,0 +1,41 @@
+{
+  "key": "impressao-3d",
+  "name": "Impressão 3D",
+  "brand": "CAMADA 3D",
+  "status": "documented",
+  "styles": [
+    "Protótipos",
+    "Peças funcionais",
+    "Decorativo"
+  ],
+  "job": "A customer supplies a model and chooses material/finish before receiving a production quotation.",
+  "layout": "A compact fabrication brief: clear model-file area, one photographed printed object, material swatches and a production specification ledger. Avoid fantasy slicer simulation. Mobile leads with the model and material fields, a real printed-object photo and a request-quotation action.",
+  "world": "Midnight #172A36, white and controlled violet #6150A8; industrial clear sans, crisp fine rules, real visible-layer prototype photography on an orderly fabrication bench.",
+  "products": "Protótipo, peça funcional, decoração, acabamento. Copy: 'Da ideia à peça.', 'Seu modelo', 'Material e acabamento', 'Solicitar orçamento'.",
+  "gap": "Model uploads, geometry analysis, print-time estimation and material consumption are proposed capabilities.",
+  "prompt": "Use case: precise-object-edit, text-localization. Edit this existing UI comparison board surgically. Preserve the full canvas size, the desktop panel at left and phone panel at right, all photographs, visual identity, spacing and existing controls. Change ONLY the specified problematic customer-facing copy and sample dates. Remove all internal product-development commentary from the customer storefront. Under 'Seu modelo', use only 'Envie seu arquivo 3D (.STL, .3MF ou .OBJ). A equipe analisa o modelo antes de enviar o orçamento.' In the production specification table replace the row 'Capacidades propostas' with 'Avaliação do modelo' and value 'Geometria, material e acabamento conferidos pela equipe antes da aprovação.' No text anywhere may say 'recursos propostos', 'capacidades propostas', 'implementação', 'backend', or discuss future features. Preserve the purple/white fabrication identity, gear photograph, material and finish controls, quote action and paired desktop/mobile composition. Render crisp accurate Portuguese. The comparison board remains a visual concept using fictional 'Demonstração' data. Do not add extra warnings or explanatory panels.",
+  "file": "impressao-3d.png",
+  "generator": "built-in image_gen",
+  "approved": false,
+  "source": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-ac40f879-b3ef-468a-befb-88132a35c01d.png",
+  "preservedSource": "sources/impressao-3d.png",
+  "rasterDimensions": {
+    "width": 1536,
+    "height": 1024
+  },
+  "logicalViewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 960
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "artifact": "desktop/mobile comparison board",
+  "sha256": "4fd08dcf414162b3dad8dedb1c72f7b1572353762377367f42ecee23f3134e7c",
+  "initialPrompt": "Use case: ui-mockup. Create ONE high-fidelity UI CONCEPT COMPARISON BOARD for an Encomendo-powered Brazilian made-to-order store. The board is a design deliverable, not a live site screenshot. Wide landscape canvas around2048x1152. On the LEFT show one complete realistic DESKTOP browser-content viewport in3:2 proportion, representing1440x960. On the RIGHT show its thoughtfully reflowed MOBILE browser-content viewport, tall narrow390:844 proportion, representing390x844. Keep both views complete, aligned at the top, straight-on and readable. No perspective, no phone hardware/bezel, no decorative browser chrome. Small external board labels 'Desktop · 1440 × 960' and 'Mobile · 390 × 844' identify the viewports. A quiet top board title gives the market. A narrow neutral board background separates the two screens. Design actual shopping/quotation UI in each screen, with region hierarchy and enough real subject imagery to identify the market at a glance. Use the provided niche-specific structure and materials: do NOT make a generic ecommerce hero+six cards for every market. All customer-facing copy is Brazilian Portuguese. Use the specified illustrative business name and an unobtrusive 'Demonstração' label. Product photos are photorealistic generated illustrations, never evidence of a real business. No reviews, star ratings, sales counts, testimonials, unsupported discounts, instalment claims, shipping promises, trust-badge strip, supplier names, costs, margins or internal delay alerts. Use clear16px-equivalent utility text, labelled48px-equivalent mobile controls, consistent outline icons, tabular amounts and clean flat action fills. For standard purchasable kit concepts, include a compact illustrative 'Seu pedido' summary with 'Total', 'Sinal para confirmar', a date and the condition 'Se o sinal for pago hoje.' For measurement/technical quotation concepts, use 'Seu projeto', a clear specification summary and 'Solicitar orçamento' with 'Prazo após aprovação'; do not pretend an engineering or measurement calculator exists. Give each screen one primary next action and truthful contextual help. The mobile UI must reflow and simplify secondary regions rather than shrink the desktop. No admin/editor interface, no source code, no excessive callouts, no made-up compatibility validation. Both screens must belong to the same authored visual identity. This is a proposed product design using fixture content.\n\nMarket and external board title: Impressão 3D. Illustrative storefront name: 'CAMADA 3D'. Visitor job: A customer supplies a model and chooses material/finish before receiving a production quotation.\nREQUIRED COMPOSITION: A compact fabrication brief: clear model-file area, one photographed printed object, material swatches and a production specification ledger. Avoid fantasy slicer simulation. Mobile leads with the model and material fields, a real printed-object photo and a request-quotation action.\nVISUAL WORLD: Midnight #172A36, white and controlled violet #6150A8; industrial clear sans, crisp fine rules, real visible-layer prototype photography on an orderly fabrication bench.\nCONTENT AND EXACT SHORT COPY: Protótipo, peça funcional, decoração, acabamento. Copy: 'Da ideia à peça.', 'Seu modelo', 'Material e acabamento', 'Solicitar orçamento'.\nPRODUCT BOUNDARY: Model uploads, geometry analysis, print-time estimation and material consumption are proposed capabilities.\nCreate an outstanding carefully typeset design, faithful to the stated composition, with coherent desktop and phone views.",
+  "initialSource": "/home/berg/.codex/generated_images/01a23466-de3c-7cd0-8336-f40838b07f9b/exec-604e2f1c-6665-49d7-b1e6-922c2ba30a2d.png",
+  "correction": "Customer-facing copy cleanup; original retained in sources/"
+}
