@@ -16439,6 +16439,9 @@ components:
           type: string
           format: date-time
           description: 24 hours after the order was placed. The system cancels it unpaid within 15 minutes after.
+        wholeOrder:
+          type: boolean
+          description: 'The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false.'
     StoreAddressInput:
       type: object
       additionalProperties: false
@@ -16797,6 +16800,9 @@ components:
         expiresAt:
           type: string
           format: date-time
+        wholeOrder:
+          type: boolean
+          description: 'The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false.'
         latePayment:
           type: string
           enum: [refunding, refunded, store_refunds]

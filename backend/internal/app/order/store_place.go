@@ -261,7 +261,7 @@ func (s *Service) replayPlace(ctx context.Context, k appshared.IdempotencyKey) (
 		Deposit: a.deposit, NoDepositDue: a.deposit.IsZero(), ReadyBy: rec.Promise, Replayed: true,
 	}
 	if c := clientCheckout(rec, a); c != nil && c.State == order.CheckoutAwaiting {
-		v.PaymentTerm = &StoreCheckoutView{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt}
+		v.PaymentTerm = &StoreCheckoutView{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt, Whole: c.Whole}
 	}
 	return v, true, nil
 }

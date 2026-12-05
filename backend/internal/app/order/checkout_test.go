@@ -387,6 +387,10 @@ func TestClientCheckout_MatchesTheDomain(t *testing.T) {
 				if v.PaymentTerm == nil || v.PaymentTerm.Amount != o.CheckoutDue() || v.PaymentTerm.Kind != o.CheckoutKind() {
 					t.Errorf("%d%% of %d + %d: client %+v, domain %s %s", percent, price, freight, v.PaymentTerm, o.CheckoutKind(), o.CheckoutDue().PtBR())
 				}
+				// The whole order is never called the sinal after the order is placed either (ADR 0048 choice D).
+				if want := o.CheckoutDue().Cents() == v.Total.Cents(); v.PaymentTerm != nil && v.PaymentTerm.Whole != want {
+					t.Errorf("%d%% of %d + %d: Whole = %v, want %v (asked %s of %s)", percent, price, freight, v.PaymentTerm.Whole, want, o.CheckoutDue().PtBR(), v.Total.PtBR())
+				}
 			}
 		}
 	}

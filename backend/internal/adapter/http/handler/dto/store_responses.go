@@ -493,16 +493,17 @@ type StoreCheckoutDue struct {
 // StoreCheckout is the StoreCheckout schema: the payment a placed order
 // waits for, until when.
 type StoreCheckout struct {
-	Kind      order.PaymentKind `json:"kind"`
-	Amount    shared.Money      `json:"amount"`
-	ExpiresAt time.Time         `json:"expiresAt"`
+	Kind       order.PaymentKind `json:"kind"`
+	Amount     shared.Money      `json:"amount"`
+	ExpiresAt  time.Time         `json:"expiresAt"`
+	WholeOrder bool              `json:"wholeOrder,omitempty"`
 }
 
 func newStoreCheckout(c *apporder.StoreCheckoutView) *StoreCheckout {
 	if c == nil {
 		return nil
 	}
-	return &StoreCheckout{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC()}
+	return &StoreCheckout{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), WholeOrder: c.Whole}
 }
 
 func newStoreQuoteLines(in []apporder.StoreQuoteLine) []StoreQuoteLine {
@@ -680,6 +681,7 @@ type ClientCheckout struct {
 	Amount      shared.Money        `json:"amount"`
 	ExpiresAt   time.Time           `json:"expiresAt"`
 	LatePayment string              `json:"latePayment,omitempty"`
+	WholeOrder  bool                `json:"wholeOrder,omitempty"`
 }
 
 func newClientCheckout(c *apporder.ClientCheckoutView) *ClientCheckout {
@@ -690,7 +692,7 @@ func newClientCheckout(c *apporder.ClientCheckoutView) *ClientCheckout {
 	if c.Late == order.LateToRefund {
 		late = "store_refunds"
 	}
-	return &ClientCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: late}
+	return &ClientCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: late, WholeOrder: c.Whole}
 }
 
 // NewClientOrder maps the client's view of an order.

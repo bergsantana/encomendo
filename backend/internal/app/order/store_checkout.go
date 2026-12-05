@@ -47,11 +47,13 @@ type StoreCheckoutDue struct {
 
 // StoreCheckoutView is the payment a placed order waits for: what, how
 // much, and until when ("Pague até {dia}, {hora} para confirmar o
-// pedido.").
+// pedido."). Whole says the amount is the whole order, frete included, so
+// the page never calls it the sinal (ADR 0048 choice D).
 type StoreCheckoutView struct {
 	Kind      order.PaymentKind
 	Amount    shared.Money
 	ExpiresAt time.Time
+	Whole     bool
 }
 
 // takesOrders reports whether the store of the scope takes store page
@@ -100,7 +102,8 @@ func placedCheckout(o *order.Order) *StoreCheckoutView {
 	if !ok || c.State != order.CheckoutAwaiting {
 		return nil
 	}
-	return &StoreCheckoutView{Kind: o.CheckoutKind(), Amount: o.CheckoutDue(), ExpiresAt: c.ExpiresAt}
+	amount := o.CheckoutDue()
+	return &StoreCheckoutView{Kind: o.CheckoutKind(), Amount: amount, ExpiresAt: c.ExpiresAt, Whole: amount.Cents() == total(o).Cents()}
 }
 
 // checkPlaced refuses a cart below the minimum, then a quote the client saw

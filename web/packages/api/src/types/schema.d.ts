@@ -8588,6 +8588,8 @@ export interface components {
              * @description 24 hours after the order was placed. The system cancels it unpaid within 15 minutes after.
              */
             expiresAt: string;
+            /** @description The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false. */
+            wholeOrder?: boolean;
         };
         /** @description Where to deliver. Kept on the order only, never added to the customer. */
         StoreAddressInput: {
@@ -8818,6 +8820,8 @@ export interface components {
             amount: components["schemas"]["Money"];
             /** Format: date-time */
             expiresAt: string;
+            /** @description The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false. */
+            wholeOrder?: boolean;
             /**
              * @description With `expired`, a payment of the client that Asaas confirmed after
              *     the cancel, which the system refunds whole on its own. Absent
