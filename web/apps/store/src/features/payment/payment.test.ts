@@ -207,6 +207,8 @@ describe('the payment block of Acompanhar pedido', () => {
     // The PIX key still travels in the answer until the backend drops it (ADR 0048): the page never draws it.
     expect(say(wrapper)).not.toMatch(/Chave PIX|chave-aleatoria-123|Alta RPM Ltda|Combine o pagamento|Pagar com Pix/)
     expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
+    // An order made before ADR 0048 still says what its sinal is, from the API's depositDue.
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
   })
 
@@ -222,6 +224,7 @@ describe('the payment block of Acompanhar pedido', () => {
 
     expect(say(wrapper)).not.toMatch(/Chave PIX|chave-aleatoria-123|Combine o pagamento/)
     expect(say(wrapper)).toMatch(/Falta\s*R\$ 8,00/)
+    expect(say(wrapper)).toContain('Sinal: R$ 3,00')
     expect(say(wrapper)).not.toContain('Pagar com Pix')
     expect(say(wrapper)).not.toContain('Pagar com cartão')
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
@@ -238,6 +241,21 @@ describe('the payment block of Acompanhar pedido', () => {
     expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
     expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows no "Sinal:" line while the online block is open, nor once the sinal is paid', async () => {
+    serveOrder()
+    const open = await openStore('/p/tok_abc123')
+    await settle()
+    expect(say(open.wrapper)).toContain('Pague o sinal para confirmar')
+    expect(say(open.wrapper)).not.toContain('Sinal: R$')
+    open.wrapper.unmount()
+
+    serveOrder({ tracking: anotherTracking({ awaitingDeposit: false, deliveryDate: '2026-12-12', depositDue: money(0), paid: money(4000), balanceDue: money(4000) }) })
+    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'not_found')))
+    const paid = await openStore('/p/tok_abc123')
+    await settle()
+    expect(say(paid.wrapper)).not.toContain('Sinal: R$')
   })
 
   it('says the store asked for a payment, with the day it is good until', async () => {
@@ -862,16 +880,45 @@ describe('Pedido feito', () => {
     expect(button(wrapper, 'Pagar com Pix').exists()).toBe(true)
   })
 
-  it('says the payment cannot be opened, with "Tentar de novo", when the store no longer takes online payment', async () => {
+  it('says the payment cannot be opened, with "Tentar de novo", when reading it failed, and asks again on the button', async () => {
     placedOrderKept(placedOrder())
     serveOrder()
-    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'not_found')))
+    let reads = 0
+    server.use(
+      http.get('*/api/v1/store/track/:token/payment', () => {
+        reads += 1
+        return reads === 1 ? problem(503, 'unavailable') : HttpResponse.json(storePayment())
+      }),
+    )
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 
     expect(say(wrapper)).toContain('Não foi possível abrir o pagamento agora. Tente de novo em instantes.')
-    expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
     expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento/)
+
+    await button(wrapper, 'Tentar de novo').trigger('click')
+    await settle()
+
+    expect(say(wrapper)).not.toContain('Não foi possível abrir o pagamento agora.')
+    expect(button(wrapper, 'Pagar com Pix').exists()).toBe(true)
+  })
+
+  it.each([
+    ['a 404 (online payment is off)', () => problem(404, 'not_found')],
+    ['nothing due', () => HttpResponse.json(storePayment({ enabled: false, due: null, installments: [] }))],
+  ])('offers "Falar com a loja", not an alert, when the store offers no way to pay: %s', async (_name, answer) => {
+    placedOrderKept(placedOrder())
+    serveOrder()
+    server.use(http.get('*/api/v1/store/track/:token/payment', answer))
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(say(wrapper)).not.toContain('Tentar de novo')
+    const talk = wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')
+    expect(talk).toHaveLength(1)
+    expect(talk[0]?.attributes('href')).toContain('https://wa.me/')
   })
 
   it('shows what is asked, and asks nothing of the payment route, for a retried order, which has no link and so no token', async () => {

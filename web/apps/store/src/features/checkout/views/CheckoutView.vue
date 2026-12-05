@@ -38,6 +38,8 @@ const form = useTemplateRef<HTMLFormElement>('form')
 const noteId = useId()
 const noteErrorId = `${noteId}-error`
 const newsHintId = `${noteId}-news`
+const notTakingId = `${noteId}-not-taking`
+const notTaking = useTemplateRef<HTMLElement>('notTaking')
 
 const draft = computed(() => checkout.draft)
 const errors = computed(() => checkout.errors)
@@ -80,6 +82,11 @@ async function send(): Promise<void> {
     return
   }
   await nextTick()
+  // A refusal because the store stopped taking orders is explained by its sentence, so the focus goes there (and the button is off).
+  if (page.orderRefused) {
+    notTaking.value?.focus()
+    return
+  }
   form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
 }
 </script>
@@ -317,7 +324,10 @@ async function send(): Promise<void> {
 
       <p
         v-if="!takesOrders"
+        :id="notTakingId"
+        ref="notTaking"
         class="checkout__pay-now"
+        tabindex="-1"
         :role="page.orderRefused ? 'alert' : undefined"
       >
         {{ notTakingOrdersWords }}
@@ -332,6 +342,7 @@ async function send(): Promise<void> {
         type="submit"
         variant="primary"
         :disabled="blocked"
+        :aria-describedby="takesOrders ? undefined : notTakingId"
       >
         {{ cart.submitting ? 'Enviando seu pedido…' : 'Fazer pedido e pagar' }}
       </BaseButton>

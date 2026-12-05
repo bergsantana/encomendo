@@ -5,7 +5,8 @@
  * key: since ADR 0048 a client pays only through Asaas, in the payment panel
  * the page draws beside it while the store takes online payments, and an
  * order the store cannot take online shows only these amounts, with "Falar
- * com a loja" under them. With `payViaLink` (Minhas encomendas of a store
+ * com a loja" under them, and, for an order made before ADR 0048 that still
+ * waits for its sinal, "Sinal: R$ …" so the client knows what to settle. With `payViaLink` (Minhas encomendas of a store
  * that takes online payment, ADR 0039) it says to pay on the link the store
  * sent: that page has the Pix and the card. The amounts come from the API.
  */
@@ -21,6 +22,8 @@ defineProps<{
   shipping?: StoreShippingChoice
   /** payViaLink says the client pays on the order's link that the store sent. */
   payViaLink?: boolean
+  /** sinalDue is the sinal an order made before ADR 0048 still waits for, when no online payment is open; the API's `depositDue`, never worked out here. */
+  sinalDue?: MoneyValue
 }>()
 
 const titleId = useId()
@@ -64,6 +67,13 @@ const titleId = useId()
       class="payment__freight"
     >
       Frete <span class="enc-number">{{ formatMoney(freight) }}</span> ({{ shipping.name }})
+    </p>
+
+    <p
+      v-if="sinalDue && sinalDue.cents > 0"
+      class="payment__sinal"
+    >
+      Sinal: <strong class="enc-number">{{ formatMoney(sinalDue) }}</strong>
     </p>
 
     <p

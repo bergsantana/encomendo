@@ -781,6 +781,14 @@ describe('PaymentBlock', () => {
     expect(read(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
   })
 
+  it('shows the sinal an order made before ADR 0048 still owes, from the API, and nothing for a zero or no sinal', () => {
+    const totals = { total: brl(90000), paid: brl(0), balanceDue: brl(90000) }
+
+    expect(read(mount(PaymentBlock, { props: { totals, sinalDue: brl(45000) } }))).toContain('Sinal: R$ 450,00')
+    expect(read(mount(PaymentBlock, { props: { totals, sinalDue: brl(0) } }))).not.toContain('Sinal:')
+    expect(read(mount(PaymentBlock, { props: { totals } }))).not.toContain('Sinal:')
+  })
+
   it('says nothing about the link when the page does not pay on it', () => {
     const wrapper = mount(PaymentBlock, { props: { totals: { total: brl(90000), paid: brl(45000), balanceDue: brl(45000) } } })
 

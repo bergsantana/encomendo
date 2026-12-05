@@ -191,7 +191,7 @@ async function copy(text: string): Promise<void> {
       :whole-order="wholeOrder"
     />
     <section
-      v-if="awaitingCheckout && payment.unavailable && token !== null"
+      v-if="awaitingCheckout && payment.failed && token !== null"
       class="done__block"
     >
       <p role="alert">
@@ -201,6 +201,16 @@ async function copy(text: string): Promise<void> {
         Tentar de novo
       </BaseButton>
     </section>
+    <section
+      v-else-if="awaitingCheckout && payment.notOffered && token !== null && talkUrl"
+      class="done__block"
+    >
+      <a
+        :href="talkUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Falar com a loja</a>
+    </section>
     <p
       v-if="checkout && paid"
       class="done__confirmed"
@@ -208,6 +218,7 @@ async function copy(text: string): Promise<void> {
       Pedido confirmado.
     </p>
 
+    <!-- The two branches after the first serve only a confirmation kept in sessionStorage from before ADR 0048, which has no checkout term. -->
     <p class="done__ready">
       <template v-if="checkout && !paid">
         Pronto até {{ formatWeekdayDate(placed.readyBy) }}, se for pago hoje.

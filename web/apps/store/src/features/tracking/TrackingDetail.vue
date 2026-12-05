@@ -65,6 +65,12 @@ const checkout = computed(() => order.value.checkout)
 const wholeOrder = computed(() => checkout.value?.wholeOrder === true)
 const awaitingPayment = computed(() => checkout.value?.state === 'awaiting')
 const expired = computed(() => checkout.value?.state === 'expired')
+/**
+ * sinalDue is what an order made before ADR 0048 (no checkout term) still
+ * owes as its sinal while no online payment is open, so the client sees what
+ * to settle with the store; the amount is the API's `depositDue`.
+ */
+const sinalDue = computed(() => (!order.value.cancelled && order.value.awaitingDeposit && checkout.value === undefined && (payment.notOffered || payment.failed) ? order.value.depositDue : undefined))
 const backToStore = computed(() => storeHref(order.value.store, slug))
 /** lateWords is what became of a payment the client made after the cancel; the system gives it back on its own. */
 const lateWords = computed(() => {
@@ -190,6 +196,7 @@ async function copyCode(code: string): Promise<void> {
       :freight="order.freight"
       :shipping="order.shipping"
       :pay-via-link="payViaLink"
+      :sinal-due="sinalDue"
     />
     <PaymentPanel
       :token="order.cancelled ? null : (paymentToken ?? null)"

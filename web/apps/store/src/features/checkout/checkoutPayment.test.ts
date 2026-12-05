@@ -339,7 +339,54 @@ describe('a store that does not take orders (ADR 0048)', () => {
 
     expect(say(wrapper)).not.toContain(sentence)
     expect(say(wrapper)).toContain('Sinal: R$ 40,00')
-    expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento/)
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento|Não foi possível abrir o pagamento/)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    // The header has its own "Falar com a loja": the one under the order is the page's, so look in `main`.
+    const talk = wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')
+    expect(talk).toHaveLength(1)
+    expect(talk[0]?.attributes('href')).toContain('https://wa.me/')
+  })
+
+  it('says the payment could not be opened, with "Tentar de novo", only when reading it failed', async () => {
+    serveStore(server, { page: noOrders })
+    placedOrderKept(placedOrder({ checkout }))
+    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(503, 'unavailable')))
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('Não foi possível abrir o pagamento agora. Tente de novo em instantes.')
+    expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
+    expect(wrapper.get('main').findAll('a').some((a) => a.text() === 'Falar com a loja')).toBe(false)
+  })
+
+  it('names the sentence as the description of the off button, and moves the focus to it after the 409', async () => {
+    saveCart()
+    serveStore(server, { quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')).toBeUndefined()
+    server.use(http.post('*/api/v1/store/orders', () => problem(409, 'store_not_taking_orders', { title: sentence })))
+    await fillFinalizar(wrapper)
+
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
+    await settle()
+
+    const alert = wrapper.get('form [role="alert"]')
+    expect(alert.attributes('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(alert.element)
+    const describedBy = button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')
+    expect(describedBy).toBe(alert.attributes('id'))
+  })
+
+  it('describes the off button by the sentence when the page already says the store takes no orders', async () => {
+    saveCart()
+    serveStore(server, { page: noOrders, quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+
+    const id = button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')
+    expect(id).toBeTruthy()
+    expect(wrapper.get(`#${id}`).text()).toBe(sentence)
   })
 })
 

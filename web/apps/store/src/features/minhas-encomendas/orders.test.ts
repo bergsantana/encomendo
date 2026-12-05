@@ -204,7 +204,7 @@ describe('Minhas encomendas', () => {
     await settle()
 
     expect(say(wrapper)).toContain('Pague pelo link do pedido que a loja enviou.')
-    expect(say(wrapper)).toContain('R$ 120,00')
+    expect(say(wrapper)).toContain('Sinal: R$ 120,00')
     expect(say(wrapper)).not.toContain('Chave PIX')
     expect(say(wrapper)).not.toContain('Combine o pagamento do sinal com a loja.')
     expect(link(wrapper, 'Falar com a loja').attributes('href')).toContain('https://wa.me/')
