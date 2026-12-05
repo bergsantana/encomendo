@@ -100,10 +100,12 @@ func (m PaymentAccount) ToDomain() (*charge.Account, appcharge.AccountSecrets, e
 	if !ok {
 		return nil, sec, fmt.Errorf("payment account %s accepted terms %q, which this build does not know", m.ID, m.TermsVersion)
 	}
+	// The store pays anticipation on every row until payment_accounts has
+	// anticipation_payer (ADR 0048, migration 0042 with PR 4).
 	rec := charge.AccountRecord{
 		ProviderAccount: *m.ProviderAccountID, Wallet: *m.WalletID, State: charge.AccountState(m.State), Anticipation: m.Anticipation,
-		InstallmentCost: charge.InstallmentCost(m.InstallmentCost), CreatedAt: m.CreatedAt.UTC(), Version: m.Version,
-		Terms: charge.TermsAcceptance{Version: version, At: m.TermsAcceptedAt.UTC()},
+		AnticipationPayer: charge.AnticipationPayerStore, InstallmentCost: charge.InstallmentCost(m.InstallmentCost),
+		CreatedAt: m.CreatedAt.UTC(), Version: m.Version, Terms: charge.TermsAcceptance{Version: version, At: m.TermsAcceptedAt.UTC()},
 	}
 	if m.StateReason != nil {
 		rec.Reason = *m.StateReason
@@ -291,6 +293,12 @@ func (a ChargeAttempt) toRecord() (charge.AttemptRecord, error) {
 		return r, err
 	}
 	if r.Price.Total, err = money(a.AmountCents + a.CardCostCents); err != nil {
+		return r, err
+	}
+	// Every attempt so far was priced at 1% with no anticipation estimate,
+	// until charge_attempts keeps both (ADR 0048, migration 0042 with PR 4).
+	r.Price.FeeRate = charge.DefaultFeeRate
+	if r.Price.Anticipation, err = money(0); err != nil {
 		return r, err
 	}
 	if r.Refunded, err = money(a.RefundedCents); err != nil {

@@ -171,7 +171,7 @@ func (f *Storefront) lines(ctx context.Context, t target) []charge.InstallmentLi
 	if plain, err := f.s.d.Vault.Open(t.key.Ciphertext, t.key.KeyID, AccountBind(t.tenant, t.key.Account)); err == nil {
 		rates, _ = f.s.rates(ctx, t.tenant, NewSecret(string(plain)))
 	}
-	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallmentsFor(t.amount), rates, t.settings.InstallmentCost)
+	lines, err := charge.InstallmentLines(t.amount, charge.MaxInstallmentsFor(t.amount), t.settings.cardTerms(rates))
 	if err != nil {
 		return nil
 	}
@@ -349,7 +349,8 @@ func (f *Storefront) PayCard(ctx context.Context, in CardInput) (CardView, error
 		}
 	}
 	price, err := charge.PriceOf(charge.PriceSpec{
-		Amount: p.charge.Amount, Method: charge.MethodCard, Installments: in.Installments, Rates: p.rates, Who: p.settings.InstallmentCost,
+		Amount: p.charge.Amount, Method: charge.MethodCard, Installments: in.Installments, Terms: p.settings.cardTerms(p.rates),
+		FeeRate: p.settings.feeRate(),
 	})
 	if err != nil {
 		return CardView{}, err
@@ -568,7 +569,10 @@ func (s *Service) orderDocument(ctx context.Context, p *prepared) error {
 // no transaction. The attempt's id is the payment's external reference.
 func (s *Service) createAtProvider(ctx context.Context, p *prepared, payer Payer, successURL string) (ProviderPayment, error) {
 	if p.price.Total.IsZero() {
-		price, err := charge.PriceOf(charge.PriceSpec{Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Rates: p.rates, Who: p.settings.InstallmentCost})
+		price, err := charge.PriceOf(charge.PriceSpec{
+			Amount: p.charge.Amount, Method: p.method, Installments: p.installs, Terms: p.settings.cardTerms(p.rates),
+			FeeRate: p.settings.feeRate(),
+		})
 		if err != nil {
 			return ProviderPayment{}, err
 		}

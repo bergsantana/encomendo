@@ -34,13 +34,13 @@ func staffCharge(t *testing.T, cents int64) *Charge {
 
 func pixSpec(id shared.ChargeAttemptID) AttemptSpec {
 	return AttemptSpec{
-		ID: id, Method: MethodPix, Provider: ProviderRefs{Payment: "pay_" + id.String(), PixExpiry: now.Add(2 * time.Hour)}, Now: now,
+		ID: id, Method: MethodPix, FeeRate: DefaultFeeRate, Provider: ProviderRefs{Payment: "pay_" + id.String(), PixExpiry: now.Add(2 * time.Hour)}, Now: now,
 	}
 }
 
 func cardSpec(t *testing.T, id shared.ChargeAttemptID, n int, who InstallmentCost) AttemptSpec {
 	return AttemptSpec{
-		ID: id, Method: MethodCard, Installments: n, Rates: asaasRates(t), Who: who,
+		ID: id, Method: MethodCard, Installments: n, Terms: terms(asaasRates(t), who), FeeRate: DefaultFeeRate,
 		Provider: ProviderRefs{Payment: "pay_" + id.String(), InvoiceURL: "https://www.asaas.com/i/" + id.String()}, Now: now,
 	}
 }

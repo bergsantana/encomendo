@@ -59,9 +59,11 @@ const busyCharges = `WITH busy AS (
 ) `
 
 // inUseRow is one read of the counts; its fields mirror charge.OpenItems,
-// which it converts to.
+// which it converts to. StoreBalances reads zero until the count of store
+// page orders with a saldo lands with its use case (ADR 0048 choice J,
+// docs/plans/asaas-only.md PR 5).
 type inUseRow struct {
-	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, WebhookEvents int
+	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, StoreBalances, WebhookEvents int
 }
 
 // InUse implements appcharge.Accounts, in two reads of the transaction.
@@ -79,6 +81,7 @@ func (*PaymentAccounts) InUse(ctx context.Context, tenant shared.TenantID, refun
 		(SELECT coalesce(sum(contested), 0) FROM busy) AS contested,
 		(SELECT count(*) FROM busy WHERE refunding) AS refunds,
 		(SELECT count(*) FROM orders o WHERE o.tenant_id = ? AND o.checkout_state = 'awaiting' AND o.cancelled_at IS NULL) AS checkouts,
+		0 AS store_balances,
 		(SELECT count(*) FROM charge_events e WHERE e.tenant_id = ? AND e.processed_at IS NULL AND e.failed_at IS NULL) AS webhook_events`,
 		refundsSince.UTC(), t, t, t).Scan(&row).Error
 	if err != nil {

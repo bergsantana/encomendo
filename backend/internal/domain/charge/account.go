@@ -49,17 +49,18 @@ func (t TermsAcceptance) valid() bool { return t.Version >= 1 && !t.By.IsZero() 
 // account's API key lives encrypted in the adapter and never reaches the
 // domain (section 11).
 type Account struct {
-	tenant          shared.TenantID
-	id              shared.PaymentAccountID
-	provider        string // the provider's account id, opaque
-	wallet          string // the provider's wallet id, opaque
-	state           AccountState
-	reason          string // the provider's reason for a rejection
-	anticipation    bool
-	installmentCost InstallmentCost
-	terms           TermsAcceptance
-	createdAt       time.Time
-	version         int
+	tenant            shared.TenantID
+	id                shared.PaymentAccountID
+	provider          string // the provider's account id, opaque
+	wallet            string // the provider's wallet id, opaque
+	state             AccountState
+	reason            string // the provider's reason for a rejection
+	anticipation      bool
+	anticipationPayer AnticipationPayer
+	installmentCost   InstallmentCost
+	terms             TermsAcceptance
+	createdAt         time.Time
+	version           int
 }
 
 // OpenAccountSpec is what OpenAccount needs: the ids the provider answered
@@ -74,10 +75,11 @@ type OpenAccountSpec struct {
 }
 
 // OpenAccount returns a new account, waiting for the owner's documents,
-// with automatic anticipation off and the store paying the installment
-// cost ("parcelado sem juros") until the owner chooses otherwise. It
-// returns shared.ErrInvalid for a missing id, provider account, wallet,
-// time or terms acceptance.
+// with automatic anticipation off and the store paying both the
+// installment cost ("parcelado sem juros") and anticipation until the
+// owner chooses otherwise (ADR 0048 choice H). It returns
+// shared.ErrInvalid for a missing id, provider account, wallet, time or
+// terms acceptance.
 func OpenAccount(s OpenAccountSpec) (*Account, error) {
 	provider, wallet := strings.TrimSpace(s.ProviderAccount), strings.TrimSpace(s.Wallet)
 	if s.Tenant.IsZero() || s.ID.IsZero() || provider == "" || wallet == "" || s.Now.IsZero() || !s.Terms.valid() {
@@ -85,7 +87,7 @@ func OpenAccount(s OpenAccountSpec) (*Account, error) {
 	}
 	return &Account{
 		tenant: s.Tenant, id: s.ID, provider: provider, wallet: wallet,
-		state: AccountAwaitingDocuments, installmentCost: InstallmentCostStore,
+		state: AccountAwaitingDocuments, installmentCost: InstallmentCostStore, anticipationPayer: AnticipationPayerStore,
 		terms: s.Terms, createdAt: s.Now, version: 1,
 	}, nil
 }
@@ -112,6 +114,10 @@ func (a *Account) Approved() bool { return a.state == AccountApproved }
 
 // Anticipation reports whether "Antecipação automática do cartão" is on.
 func (a *Account) Anticipation() bool { return a.anticipation }
+
+// AnticipationPayer returns who pays what card anticipation costs. It acts
+// only while Anticipation is on (ADR 0048 section 5).
+func (a *Account) AnticipationPayer() AnticipationPayer { return a.anticipationPayer }
 
 // InstallmentCost returns who pays the card installment cost.
 func (a *Account) InstallmentCost() InstallmentCost { return a.installmentCost }
@@ -178,6 +184,23 @@ func (a *Account) SetInstallmentCost(c InstallmentCost) error {
 	return nil
 }
 
+// SetAnticipationPayer chooses who pays what card anticipation costs
+// ("Taxa de antecipação", ADR 0048 choice H). It may be chosen while
+// anticipation is off, and acts only once it is on. Charges already open
+// keep their attempts' prices. It returns a ValidationError on
+// "anticipationPayer" for an unknown setting and ErrAccountNotApproved
+// before approval, as the other card settings.
+func (a *Account) SetAnticipationPayer(p AnticipationPayer) error {
+	if !p.Valid() {
+		return fieldError("anticipationPayer", msgAnticipationPayer)
+	}
+	if !a.Approved() {
+		return ErrAccountNotApproved
+	}
+	a.anticipationPayer = p
+	return nil
+}
+
 // AcceptTerms records the owner's acceptance of a version of the terms. It
 // returns shared.ErrInvalid for a missing user or time, or a version below
 // 1 or below the one already accepted.
@@ -191,24 +214,26 @@ func (a *Account) AcceptTerms(t TermsAcceptance) error {
 
 // AccountRecord is an account as a repository stores it, without the key.
 type AccountRecord struct {
-	Tenant          shared.TenantID
-	ID              shared.PaymentAccountID
-	ProviderAccount string
-	Wallet          string
-	State           AccountState
-	Reason          string
-	Anticipation    bool
-	InstallmentCost InstallmentCost
-	Terms           TermsAcceptance
-	CreatedAt       time.Time
-	Version         int
+	Tenant            shared.TenantID
+	ID                shared.PaymentAccountID
+	ProviderAccount   string
+	Wallet            string
+	State             AccountState
+	Reason            string
+	Anticipation      bool
+	AnticipationPayer AnticipationPayer
+	InstallmentCost   InstallmentCost
+	Terms             TermsAcceptance
+	CreatedAt         time.Time
+	Version           int
 }
 
 // Record returns every field of the account.
 func (a *Account) Record() AccountRecord {
 	return AccountRecord{
 		Tenant: a.tenant, ID: a.id, ProviderAccount: a.provider, Wallet: a.wallet, State: a.state, Reason: a.reason,
-		Anticipation: a.anticipation, InstallmentCost: a.installmentCost, Terms: a.terms, CreatedAt: a.createdAt, Version: a.version,
+		Anticipation: a.anticipation, AnticipationPayer: a.anticipationPayer, InstallmentCost: a.installmentCost, Terms: a.terms,
+		CreatedAt: a.createdAt, Version: a.version,
 	}
 }
 
@@ -218,12 +243,13 @@ func RestoreAccount(r AccountRecord) (*Account, error) {
 	a, err := OpenAccount(OpenAccountSpec{
 		Tenant: r.Tenant, ID: r.ID, ProviderAccount: r.ProviderAccount, Wallet: r.Wallet, Terms: r.Terms, Now: r.CreatedAt,
 	})
-	bad := err != nil || !r.State.Valid() || !r.InstallmentCost.Valid() || r.Version < 1 ||
+	bad := err != nil || !r.State.Valid() || !r.InstallmentCost.Valid() || !r.AnticipationPayer.Valid() || r.Version < 1 ||
 		(r.State != AccountRejected && r.Reason != "") || r.ProviderAccount != a.provider || r.Wallet != a.wallet
 	if bad {
 		return nil, fmt.Errorf("%w: account %v", ErrInvalidRecord, r.ID)
 	}
 	a.state, a.reason, a.anticipation, a.installmentCost, a.version = r.State, r.Reason, r.Anticipation, r.InstallmentCost, r.Version
+	a.anticipationPayer = r.AnticipationPayer
 	return a, nil
 }
 
@@ -240,15 +266,19 @@ const (
 	OpenContested     OpenKind = "contested"
 	OpenRefunds       OpenKind = "refunds_in_progress"
 	OpenCheckouts     OpenKind = "awaiting_checkout"
+	OpenStoreBalances OpenKind = "store_balances"
 	OpenWebhookEvents OpenKind = "webhook_events"
 )
 
 // OpenItems counts what still runs through the store's account: Cobranças
 // open; attempts pending (a Pix code not paid yet, a card in analysis), "A
 // devolver" or contested; refunds asked and not finished; orders awaiting
-// their checkout payment (ADR 0046); and webhook events not processed yet.
+// their checkout payment (ADR 0046); store page orders, not cancelled and
+// not awaiting their checkout payment, with a saldo still to receive,
+// which only the account can collect (ADR 0048 choice J); and webhook
+// events not processed yet.
 type OpenItems struct {
-	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, WebhookEvents int
+	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, StoreBalances, WebhookEvents int
 }
 
 // OpenCount is one kind of OpenItems with its count.
@@ -262,7 +292,7 @@ func (o OpenItems) Counts() []OpenCount {
 	var out []OpenCount
 	for _, c := range []OpenCount{
 		{OpenCharges, o.Charges}, {OpenPayments, o.Payments}, {OpenToRefund, o.ToRefund}, {OpenContested, o.Contested},
-		{OpenRefunds, o.Refunds}, {OpenCheckouts, o.Checkouts}, {OpenWebhookEvents, o.WebhookEvents},
+		{OpenRefunds, o.Refunds}, {OpenCheckouts, o.Checkouts}, {OpenStoreBalances, o.StoreBalances}, {OpenWebhookEvents, o.WebhookEvents},
 	} {
 		if c.Count > 0 {
 			out = append(out, c)

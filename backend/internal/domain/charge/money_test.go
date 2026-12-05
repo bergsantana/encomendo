@@ -30,6 +30,10 @@ func asaasRates(t testing.TB) Rates {
 	return r
 }
 
+// terms are the card terms of who pays the installment cost, with
+// anticipation off: the terms of every store before ADR 0048.
+func terms(r Rates, who InstallmentCost) CardTerms { return CardTerms{Rates: r, InstallmentCost: who} }
+
 func TestFee_OnePercentHalfUp(t *testing.T) {
 	t.Parallel()
 
@@ -38,7 +42,7 @@ func TestFee_OnePercentHalfUp(t *testing.T) {
 		{100_000_000_000, 1_000_000_000}, {math.MaxInt64, math.MaxInt64 / 100}, // ...807: the 7 rounds down
 	}
 	for _, tc := range tests {
-		got := Fee(brl(t, tc.paid))
+		got := Fee(brl(t, tc.paid), DefaultFeeRate)
 		if got.Cents() != tc.want || got.Currency() != "BRL" {
 			t.Errorf("Fee(%d) = %v, want %d", tc.paid, got, tc.want)
 		}
@@ -50,7 +54,7 @@ func FuzzFee(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, paid int64) {
-		fee := Fee(brl(t, paid)).Cents()
+		fee := Fee(brl(t, paid), DefaultFeeRate).Cents()
 		if paid <= 0 {
 			if fee != 0 {
 				t.Fatalf("Fee(%d) = %d, want 0", paid, fee)
@@ -111,7 +115,7 @@ func FuzzFeeRefund(f *testing.F) {
 		if paid < MinOnlineCents || paid > maxAmountCents || first <= 0 || second <= 0 || first+second >= paid {
 			t.Skip()
 		}
-		fee := Fee(brl(t, paid))
+		fee := Fee(brl(t, paid), DefaultFeeRate)
 		var back, refunded int64
 		for _, r := range []int64{first, second, paid - first - second} {
 			part := FeeRefund(FeeRefundSpec{
@@ -193,7 +197,7 @@ func TestCardCost(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := CardCost(brl(t, tc.amount), tc.installments, rates, tc.who)
+			got, err := CardCost(brl(t, tc.amount), tc.installments, terms(rates, tc.who))
 			if err != nil || got.Cents() != tc.want || got.Currency() != "BRL" {
 				t.Errorf("CardCost = %v, %v; want %d", got, err, tc.want)
 			}
@@ -205,22 +209,22 @@ func TestCardCost_Refusals(t *testing.T) {
 	t.Parallel()
 
 	rates := asaasRates(t)
-	if _, err := CardCost(brl(t, 30_000), 13, rates, InstallmentCostClient); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := CardCost(brl(t, 30_000), 13, terms(rates, InstallmentCostClient)); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("13x: %v", err)
 	}
-	if _, err := CardCost(brl(t, 30_000), 0, rates, InstallmentCostClient); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := CardCost(brl(t, 30_000), 0, terms(rates, InstallmentCostClient)); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("0x: %v", err)
 	}
-	if _, err := CardCost(brl(t, 30_000), 2, rates, "bank"); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := CardCost(brl(t, 30_000), 2, terms(rates, "bank")); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("unknown setting: %v", err)
 	}
-	if _, err := CardCost(brl(t, -1), 2, rates, InstallmentCostClient); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := CardCost(brl(t, -1), 2, terms(rates, InstallmentCostClient)); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("negative: %v", err)
 	}
-	if _, err := CardCost(brl(t, maxAmountCents+1), 2, rates, InstallmentCostClient); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := CardCost(brl(t, maxAmountCents+1), 2, terms(rates, InstallmentCostClient)); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("above the bound: %v", err)
 	}
-	if _, err := CardCost(brl(t, 30_000), 2, Rates{}, InstallmentCostClient); !errors.Is(err, ErrInvalidRates) {
+	if _, err := CardCost(brl(t, 30_000), 2, terms(Rates{}, InstallmentCostClient)); !errors.Is(err, ErrInvalidRates) {
 		t.Errorf("zero rates: %v", err)
 	}
 	// A band cheaper than 1x never gives a discount.
@@ -228,7 +232,7 @@ func TestCardCost_Refusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := CardCost(brl(t, 30_000), 12, cheap, InstallmentCostClient); err != nil || !got.IsZero() {
+	if got, err := CardCost(brl(t, 30_000), 12, terms(cheap, InstallmentCostClient)); err != nil || !got.IsZero() {
 		t.Errorf("cheaper band: %v, %v", got, err)
 	}
 }
@@ -245,7 +249,7 @@ func FuzzCardCost(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cost, err := CardCost(brl(t, amount), n, rates, InstallmentCostClient)
+		cost, err := CardCost(brl(t, amount), n, terms(rates, InstallmentCostClient))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -287,7 +291,7 @@ func TestInstallmentLines(t *testing.T) {
 	t.Parallel()
 
 	rates := asaasRates(t)
-	lines, err := InstallmentLines(brl(t, 30_000), 12, rates, InstallmentCostClient)
+	lines, err := InstallmentLines(brl(t, 30_000), 12, terms(rates, InstallmentCostClient))
 	if err != nil || len(lines) != 12 {
 		t.Fatalf("lines = %d, %v", len(lines), err)
 	}
@@ -306,7 +310,7 @@ func TestInstallmentLines(t *testing.T) {
 			t.Errorf("%dx = %+v, want %v", l.Count, l, w)
 		}
 	}
-	store, err := InstallmentLines(brl(t, 10_000), 3, rates, InstallmentCostStore)
+	store, err := InstallmentLines(brl(t, 10_000), 3, terms(rates, InstallmentCostStore))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,11 +319,11 @@ func TestInstallmentLines(t *testing.T) {
 		t.Errorf("3x sem juros = %+v", l)
 	}
 	for _, limit := range []int{0, 13} {
-		if _, err := InstallmentLines(brl(t, 10_000), limit, rates, InstallmentCostStore); !errors.Is(err, shared.ErrInvalid) {
+		if _, err := InstallmentLines(brl(t, 10_000), limit, terms(rates, InstallmentCostStore)); !errors.Is(err, shared.ErrInvalid) {
 			t.Errorf("max %d: %v", limit, err)
 		}
 	}
-	if _, err := InstallmentLines(brl(t, 10_000), 3, rates, "bank"); !errors.Is(err, shared.ErrInvalid) {
+	if _, err := InstallmentLines(brl(t, 10_000), 3, terms(rates, "bank")); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("unknown setting: %v", err)
 	}
 }
@@ -336,7 +340,7 @@ func FuzzInstallmentLines(f *testing.F) {
 		if client {
 			who = InstallmentCostClient
 		}
-		lines, err := InstallmentLines(brl(t, amount), MaxInstallments, asaasRates(t), who)
+		lines, err := InstallmentLines(brl(t, amount), MaxInstallments, terms(asaasRates(t), who))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -388,7 +392,7 @@ func TestOfferCard(t *testing.T) {
 		"under the online minimum":  {499, InstallmentCostClient, CardOffer{}, false},
 		"unknown setting":           {120_000, "bank", CardOffer{}, false},
 	} {
-		got, ok := OfferCard(money(tc.cents, "BRL"), tc.who)
+		got, ok := OfferCard(money(tc.cents, "BRL"), CardTerms{InstallmentCost: tc.who})
 		if ok != tc.ok || got != tc.want {
 			t.Errorf("%s: OfferCard(%d, %s) = %+v, %v; want %+v, %v", name, tc.cents, tc.who, got, ok, tc.want, tc.ok)
 		}
@@ -400,11 +404,11 @@ func TestOfferCard(t *testing.T) {
 func TestOfferCard_MatchesTheCheckoutLines(t *testing.T) {
 	t.Parallel()
 	amount := money(87_650, "BRL")
-	offer, ok := OfferCard(amount, InstallmentCostStore)
+	offer, ok := OfferCard(amount, CardTerms{InstallmentCost: InstallmentCostStore})
 	if !ok {
 		t.Fatal("no offer")
 	}
-	lines, err := InstallmentLines(amount, MaxInstallmentsFor(amount), asaasRates(t), InstallmentCostStore)
+	lines, err := InstallmentLines(amount, MaxInstallmentsFor(amount), terms(asaasRates(t), InstallmentCostStore))
 	if err != nil {
 		t.Fatal(err)
 	}
