@@ -5,6 +5,8 @@ interface Phrase {
   text: string
   feminine: boolean
   plural: boolean
+  /** deleted overrides the verb and participle of a `deleted` entry for a subject that is not "excluído": the Asaas account is "desvinculada" (ADR 0047). */
+  deleted?: { verb: string; participle: string }
 }
 
 function named(noun: string, label: string | undefined): string {
@@ -60,6 +62,9 @@ export function subjectPhrase(subject: AuditSubject): Phrase {
     // An aceite is tied to a phone number, which never reaches the audit log (ADR 0043, phase 5).
     case 'news_consent':
       return { text: 'um aceite de novidades', feminine: false, plural: false }
+    // Deleting the row is how the owner leaves Asaas; the account itself stays there (ADR 0047), so it is never "excluída".
+    case 'payment_account':
+      return { text: 'a conta do Asaas', feminine: true, plural: false, deleted: { verb: 'desvinculou', participle: 'desvinculada' } }
     case 'storefront':
       return { text: 'a página da loja', feminine: true, plural: false }
     case 'invitation':
@@ -75,7 +80,12 @@ const verbs: Record<AuditEntry['action'], string> = { created: 'criou', changed:
 // Participle stems by action; the ending agrees with the subject: criado, criada, criados, criadas.
 const stems: Record<AuditEntry['action'], string> = { created: 'criad', changed: 'alterad', deleted: 'excluíd' }
 
+function verb(action: AuditEntry['action'], phrase: Phrase): string {
+  return action === 'deleted' && phrase.deleted !== undefined ? phrase.deleted.verb : verbs[action]
+}
+
 function participle(action: AuditEntry['action'], phrase: Phrase): string {
+  if (action === 'deleted' && phrase.deleted !== undefined) return phrase.deleted.participle
   return `${stems[action]}${phrase.feminine ? 'a' : 'o'}${phrase.plural ? 's' : ''}`
 }
 
@@ -111,7 +121,7 @@ function actorName(entry: AuditEntry): string | null {
 export function entrySentence(entry: AuditEntry): string {
   const who = actorName(entry)
   const phrase = subjectPhrase(entry.subject)
-  if (who !== null) return `${who} ${verbs[entry.action]} ${phrase.text}`
+  if (who !== null) return `${who} ${verb(entry.action, phrase)} ${phrase.text}`
   if (entry.subject.kind === 'membership' && entry.action === 'created') {
     const label = entry.subject.label
     return `${label === undefined || label === '' ? 'Uma pessoa' : label} entrou na equipe pelo convite.`

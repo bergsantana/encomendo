@@ -1055,6 +1055,36 @@ Drafted by Claude on 2026-12-02 for milestone 10 (ADR 0039, accepted), for the u
 - **"Taxa do Encomendo"**: "Este mês: R$ {valor} em {n} pagamentos." with "Ver por mês": a list "Mês", "Pagamentos", "Recebido pela loja", "Taxa do Encomendo", "Devolvida". Hint "1% de cada pagamento online, já descontado no Asaas."
 - "Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja." After approval, Página da loja › Chave PIX says: "Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."
 
+### Desvincular conta do Asaas (Dono; ADR 0047)
+
+- **Where:** at the end of Configurações › Pagamento, under every state of the account (also "Envie os documentos", "Em análise" and "Recusada"), a quiet button "Desvincular conta do Asaas".
+- **The confirmation:** title "Desvincular a conta do Asaas?", then:
+  - "O Encomendo deixa de usar a conta do Asaas desta loja. A conta continua existindo no Asaas, com o saldo da loja: os saques e extratos seguem pelo app ou site do Asaas."
+  - "A partir de agora:" followed by the list
+    - "Pix e cartão saem da página da loja, que volta a mostrar a chave PIX de Página da loja.";
+    - "\"Pagar ao fazer o pedido\" fica pausado.";
+    - "Não é possível criar cobranças nem devolver pagamentos pelo Encomendo. Devoluções e contestações feitas no Asaas depois disso não aparecem no Encomendo.";
+    - "As cobranças e os pagamentos já feitos continuam nos pedidos.";
+    - "O Asaas pode avisar por e-mail que deixou de enviar avisos ao Encomendo."
+  - "Para voltar a receber pelo Encomendo, é preciso criar uma conta nova no Asaas."
+  - Buttons "Desvincular" (destructive) and "Voltar".
+- **While it sends:** "Desvinculando…".
+- **After it:** "Conta do Asaas desvinculada." The section shows the state without an account ("Receber pelo Asaas").
+- **The refusal** (`409 account_in_use`): "Não dá para desvincular agora. Resolva antes:" with one line per kind that has a count, in this order:
+  - "{n} cobrança aberta" / "{n} cobranças abertas";
+  - "{n} pagamento em andamento (Pix gerado ou cartão em análise)" / "{n} pagamentos em andamento (Pix gerado ou cartão em análise)";
+  - "{n} pagamento a devolver" / "{n} pagamentos a devolver";
+  - "{n} pagamento contestado no cartão" / "{n} pagamentos contestados no cartão";
+  - "{n} devolução em andamento no Asaas" / "{n} devoluções em andamento no Asaas";
+  - "{n} pedido aguardando pagamento" / "{n} pedidos aguardando pagamento";
+  - "Avisos do Asaas ainda em processamento. Tente de novo em alguns minutos." (no number).
+  - Then "Pedidos:" with each order number named ("P-0231"), each a link to the order, and the hint "Cancele as cobranças abertas no pedido, ou espere o cliente pagar. Pedidos aguardando pagamento são cancelados sozinhos em até 24 horas." Button "Entendi".
+- **Asaas down never stops it:** unlinking does not call Asaas.
+- **Already gone** (another session unlinked first, `404`): the screen reloads the account and shows "Conta do Asaas desvinculada."
+- **Opening a new account** after it is the usual "Receber pelo Asaas", terms included. When Asaas refuses the CPF or CNPJ because it already has an account (`422 document_has_account`), the form shows above the button: "Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não abre outra conta para o mesmo documento. Fale com o suporte do Encomendo para receber por ela de novo." with the link "Falar com o suporte".
+- **Order screen afterwards:** "Cobrar pelo Asaas" and "Devolver pelo Asaas" are hidden (the store has no approved account); each Cobrança keeps its history.
+- **Atividade:** "{nome} desvinculou a conta do Asaas" ("Conta do Asaas desvinculada"), with the account's last state ("Conta de recebimento: Aprovada"). "Juros do parcelamento" shows for the Dono only, as on every change of the account. The opening and every other change of the account read "a conta do Asaas" too ("{nome} criou a conta do Asaas", "{nome} alterou a conta do Asaas").
+
 ### Changes to Configurações › Prazos e sinal
 
 - Switch "Pedir sinal" above "Sinal (%)", on by default. Hint "Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito." Off, "Sinal (%)" is hidden.

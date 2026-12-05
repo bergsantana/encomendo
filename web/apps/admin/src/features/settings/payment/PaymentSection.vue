@@ -12,6 +12,7 @@ import { storeToRefs } from 'pinia'
 import { onMounted, ref } from 'vue'
 
 import PaysAtCheckoutSuggestion from '../components/PaysAtCheckoutSuggestion.vue'
+import { usePermission } from '../../../composables/usePermission'
 import { useSettingsStore } from '../store'
 import AccountOptions from './AccountOptions.vue'
 import AccountStatus from './AccountStatus.vue'
@@ -19,9 +20,12 @@ import FeeSummary from './FeeSummary.vue'
 import OpenAccount from './OpenAccount.vue'
 import { usePaymentStore } from './store'
 import TermsDialog from './TermsDialog.vue'
+import UnlinkAccount from './UnlinkAccount.vue'
 
 const store = usePaymentStore()
-const { account, available, loadError, busy, notice, error, thisMonth, months, monthsError, createBusy, createError, createFieldErrors } = storeToRefs(store)
+const { account, available, loadError, busy, notice, error, thisMonth, months, monthsError, createBusy, createError, createFieldErrors, unlinking, unlinkRefusal } = storeToRefs(store)
+// Only the Dono unlinks; the API checks it too (ADR 0047).
+const canUnlink = usePermission('payment:account')
 
 const terms = ref(false)
 // The suggestion to pay at checkout is also here, once the account is approved (ADR 0046).
@@ -123,6 +127,13 @@ async function acceptTerms(): Promise<void> {
             @open-months="store.openMonths()"
           />
         </template>
+        <UnlinkAccount
+          v-if="canUnlink"
+          :busy="unlinking"
+          :refusal="unlinkRefusal"
+          @unlink="store.unlink()"
+          @dismiss="store.dismissUnlinkRefusal()"
+        />
       </template>
 
       <TermsDialog

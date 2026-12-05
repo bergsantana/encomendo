@@ -60,6 +60,9 @@ type Ledger struct {
 	tokens   map[shared.SecretHash]orderRow2
 	fail     error
 	clock    appshared.Clock
+	// checkouts are the orders awaiting their checkout payment (ADR 0046),
+	// for InUse.
+	checkouts map[shared.OrderID]checkoutRow
 }
 
 type noteRow struct {
@@ -646,7 +649,9 @@ func (s storeCharges) OpenCharge(ctx context.Context, token shared.Secret, id sh
 	}
 	s.l.mu.Lock()
 	defer s.l.mu.Unlock()
-	if !kind.Valid() || amount.Cents() < 1 || o.closed || amount.Cents() > o.owed {
+	// Since 0041 the store function first checks that the store still has an
+	// approved account (ADR 0047).
+	if !s.l.approved(o.tenant) || !kind.Valid() || amount.Cents() < 1 || o.closed || amount.Cents() > o.owed {
 		return false, nil
 	}
 	for _, r := range s.l.charges {
@@ -677,7 +682,7 @@ func (s storeCharges) AddAttempt(ctx context.Context, token shared.Secret, a app
 	rec, ok := s.l.charges[a.Charge]
 	// As store_add_charge_attempt: an open, unexpired Cobrança of the order
 	// that asks no more than the order still owes.
-	if !ok || rec.Tenant != o.tenant || rec.Order != o.id || rec.State != charge.StateOpen || o.closed ||
+	if !ok || !s.l.approved(o.tenant) || rec.Tenant != o.tenant || rec.Order != o.id || rec.State != charge.StateOpen || o.closed ||
 		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) || rec.Amount.Cents() > o.owed {
 		return false, nil
 	}

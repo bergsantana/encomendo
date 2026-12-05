@@ -226,3 +226,63 @@ func RestoreAccount(r AccountRecord) (*Account, error) {
 	a.state, a.reason, a.anticipation, a.installmentCost, a.version = r.State, r.Reason, r.Anticipation, r.InstallmentCost, r.Version
 	return a, nil
 }
+
+// OpenKind names one kind of thing that keeps a store's account in use, so
+// it can't be unlinked (ADR 0047, section 1). The values are part of the API
+// contract (PaymentOpenItem.kind).
+type OpenKind string
+
+// The open kinds, in the order the refusal lists them.
+const (
+	OpenCharges       OpenKind = "open_charges"
+	OpenPayments      OpenKind = "pending_payments"
+	OpenToRefund      OpenKind = "to_refund"
+	OpenContested     OpenKind = "contested"
+	OpenRefunds       OpenKind = "refunds_in_progress"
+	OpenCheckouts     OpenKind = "awaiting_checkout"
+	OpenWebhookEvents OpenKind = "webhook_events"
+)
+
+// OpenItems counts what still runs through the store's account: Cobranças
+// open; attempts pending (a Pix code not paid yet, a card in analysis), "A
+// devolver" or contested; refunds asked and not finished; orders awaiting
+// their checkout payment (ADR 0046); and webhook events not processed yet.
+type OpenItems struct {
+	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, WebhookEvents int
+}
+
+// OpenCount is one kind of OpenItems with its count.
+type OpenCount struct {
+	Kind  OpenKind
+	Count int
+}
+
+// Counts returns the kinds with a count above zero, in the refusal's order.
+func (o OpenItems) Counts() []OpenCount {
+	var out []OpenCount
+	for _, c := range []OpenCount{
+		{OpenCharges, o.Charges}, {OpenPayments, o.Payments}, {OpenToRefund, o.ToRefund}, {OpenContested, o.Contested},
+		{OpenRefunds, o.Refunds}, {OpenCheckouts, o.Checkouts}, {OpenWebhookEvents, o.WebhookEvents},
+	} {
+		if c.Count > 0 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Any reports whether anything is open.
+func (o OpenItems) Any() bool { return len(o.Counts()) > 0 }
+
+// Unlink checks that the account may be forgotten ("Desvincular conta do
+// Asaas", ADR 0047): nothing may still be open, so no money or event is
+// left on an account Encomendo no longer holds. The account keeps existing
+// at the provider; the repository deletes the store's record of it. It
+// returns ErrAccountInUse when open has anything, whatever the account's
+// state.
+func (a *Account) Unlink(open OpenItems) error {
+	if open.Any() {
+		return ErrAccountInUse
+	}
+	return nil
+}

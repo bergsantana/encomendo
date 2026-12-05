@@ -99,7 +99,8 @@ func (f *payFixture) adminRoutes() map[string]http.HandlerFunc {
 	const charges = "/api/v1/admin/orders/{orderId}/charges"
 	p := f.admin
 	return map[string]http.HandlerFunc{
-		"GET " + account: p.GetAccount, "POST " + account: p.OpenAccount, "POST " + account + "/refresh": p.RefreshAccount,
+		"GET " + account: p.GetAccount, "POST " + account: p.OpenAccount, "DELETE " + account: p.UnlinkAccount,
+		"POST " + account + "/refresh":     p.RefreshAccount,
 		"PUT " + account + "/anticipation": p.SetAnticipation, "PUT " + account + "/installment-cost": p.SetInstallmentCost,
 		"POST " + account + "/terms": p.AcceptTerms, "GET /api/v1/admin/payments/fees": p.Fees,
 		"GET /api/v1/admin/payments/attention": p.Attention,

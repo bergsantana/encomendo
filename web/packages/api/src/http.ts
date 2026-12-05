@@ -10,6 +10,8 @@ type StoreQuote = components['schemas']['StoreQuote']
 type ShippingQuote = components['schemas']['ShippingQuote']
 /** AudiencePreview is the count and cost of an `audience_changed` refusal (ADR 0043, phase 5). */
 type AudiencePreview = components['schemas']['AudiencePreview']
+/** PaymentOpenItem is one kind of open thing, with its count, of an `account_in_use` refusal (ADR 0047). */
+type PaymentOpenItem = components['schemas']['PaymentOpenItem']
 
 /** One invalid field from a 400 problem response. */
 export interface FieldIssue {
@@ -52,6 +54,8 @@ export interface ProblemBody {
   retryAt?: string
   /** audiencePreview is the campaign's count and cost as they are now, with an `audience_changed` refusal (ADR 0043). */
   audiencePreview?: AudiencePreview
+  /** openItems is what keeps the Asaas account in use, with an `account_in_use` refusal (ADR 0047). */
+  openItems?: PaymentOpenItem[]
 }
 
 /**
@@ -64,7 +68,7 @@ export class ApiError extends Error {
   readonly title: string
   readonly detail: string | undefined
   readonly fieldIssues: FieldIssue[]
-  /** references are the rows an `item_in_kit` or `item_archived` refusal names. */
+  /** references are the rows a refusal names: the kits of an `item_in_kit`, the archived items of an `item_archived`, the orders of an `account_in_use` (id and number). */
   readonly references: Reference[]
   /** guard is which guard did not hold, with a `guard_failed` refusal. */
   readonly guard: Guard | undefined
@@ -82,6 +86,8 @@ export class ApiError extends Error {
   readonly retryAt: string | undefined
   /** audiencePreview is the new count and cost when the code is `audience_changed`: nothing was sent, show these numbers (ADR 0043). */
   readonly audiencePreview: AudiencePreview | undefined
+  /** openItems are the kinds of open thing, with counts, behind an `account_in_use` refusal (ADR 0047); empty for any other error. */
+  readonly openItems: PaymentOpenItem[]
   /** retryAfterSeconds is the wait a 429 asks for, from its Retry-After header. */
   readonly retryAfterSeconds: number | undefined
 
@@ -102,6 +108,7 @@ export class ApiError extends Error {
     this.googleLink = body.googleLink
     this.retryAt = body.retryAt
     this.audiencePreview = body.audiencePreview
+    this.openItems = body.openItems ?? []
     this.retryAfterSeconds = retryAfterSeconds
   }
 }

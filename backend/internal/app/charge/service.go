@@ -102,9 +102,9 @@ type Service struct{ d Deps }
 var _ UseCases = (*Service)(nil)
 
 // UseCases is the driving port of the admin: the Pagamento section and the
-// order's Cobranças. Owner use cases need payment:account, creating and
-// cancelling a Cobrança order:write, reading order:read and refunding
-// order:override.
+// order's Cobranças. Owner use cases (UnlinkAccount among them, ADR 0047)
+// need payment:account, creating and cancelling a Cobrança order:write,
+// reading order:read and refunding order:override.
 type UseCases interface {
 	OpenAccount(ctx context.Context, in OpenAccountInput) (AccountView, error)
 	Account(ctx context.Context) (AccountView, error)
@@ -114,6 +114,7 @@ type UseCases interface {
 	SetInstallmentCost(ctx context.Context, cost charge.InstallmentCost) (AccountView, error)
 	AcceptTerms(ctx context.Context, version int) (AccountView, error)
 	MonthFees(ctx context.Context, months int) ([]MonthFeeView, error)
+	UnlinkAccount(ctx context.Context) error
 	CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error)
 	CancelCharge(ctx context.Context, id shared.ChargeID) (OrderCharge, error)
 	Charges(ctx context.Context, order shared.OrderID) ([]OrderCharge, error)
@@ -197,7 +198,7 @@ func (s *Service) rates(ctx context.Context, tenant shared.TenantID, key Secret)
 // fees is rates with the account's own fees as Asaas gave them, for the
 // anticipation cost: zero Fees when the table is the configured one.
 func (s *Service) fees(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, Fees, bool) {
-	ck, ckErr := appshared.TenantKey(tenant, "charge", "fees")
+	ck, ckErr := feesKey(tenant)
 	if s.d.Cache != nil && ckErr == nil {
 		var cached Fees
 		if ok, err := s.d.Cache.Get(ctx, ck, &cached); err == nil && ok {

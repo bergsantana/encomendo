@@ -17,5 +17,13 @@
 //     one gives back only the splits it names;
 //   - a Pix code lasts until the end of the day the payment is due;
 //   - a successUrl must be on the host of the account's site unless
-//     Options.IgnoreSuccessURL is set.
+//     Options.IgnoreSuccessURL is set;
+//   - the CPF TakenDocument (390.533.447-05) is refused as already having an
+//     Asaas account, so the dev stack and Playwright can show "Este CPF ou
+//     CNPJ já tem uma conta no Asaas." (ADR 0047). Other documents may open
+//     any number of accounts, so repeated runs never collide.
 package asaasfake
+
+// TakenDocument is the CPF the fake refuses as already having an Asaas
+// account (ADR 0047). It has valid check digits.
+const TakenDocument = "39053344705"

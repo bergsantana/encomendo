@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -41,7 +42,27 @@ var (
 	// Nothing is recorded. It matches no sentinel: it is a bug or an attack
 	// and becomes a logged 500.
 	ErrPaymentMismatch = errors.New("charge: the provider's payment does not match the attempt")
+	// ErrDocumentHasAccount means the provider refused to open an account
+	// because the CPF or CNPJ already has one, such as the account the store
+	// unlinked (ADR 0047). The error is a *RefusedError with DocumentTaken
+	// set; the owner is pointed to support.
+	ErrDocumentHasAccount = errors.New("charge: the CPF or CNPJ already has an account at the provider")
 )
+
+// AccountInUseError is the refusal of "Desvincular conta do Asaas" while
+// something is still open (ADR 0047): what, and the orders behind it. It
+// matches charge.ErrAccountInUse and shared.ErrConflict.
+type AccountInUseError struct {
+	InUse InUse
+}
+
+// Error implements error.
+func (e *AccountInUseError) Error() string {
+	return fmt.Sprintf("%v: %+v", charge.ErrAccountInUse, e.InUse.Items)
+}
+
+// Unwrap returns charge.ErrAccountInUse.
+func (e *AccountInUseError) Unwrap() error { return charge.ErrAccountInUse }
 
 // MessageError is an error with the pt-BR text the user reads, wrapping the
 // cause the callers match with errors.Is.

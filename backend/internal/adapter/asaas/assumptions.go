@@ -134,9 +134,24 @@ func dueDateFor(now, requested time.Time) time.Time {
 
 // Check 9: a CPF or CNPJ that already has an Asaas account.
 //
-// Assumed: Asaas refuses it with a 400 whose text the owner reads as is, in
-// "O Asaas recusou estes dados: {motivo}." (charge.RefusedError.Message). No
-// code branches on that text.
+// Assumed: Asaas refuses it with a 400 whose description names the CPF or
+// CNPJ and says it is already taken ("O CPF/CNPJ informado já está em uso",
+// "já possui uma conta"). CreateAccount marks such a refusal DocumentTaken,
+// so the owner reads that the document already has an account and is
+// pointed to support (ADR 0047, choice I). Any other refusal is read as is,
+// in "O Asaas recusou estes dados: {motivo}.". A wrong guess here only
+// changes which of the two sentences the owner reads.
+func documentTaken(r *charge.RefusedError) bool {
+	for _, reason := range r.Reasons {
+		text := strings.ToLower(reason)
+		names := strings.Contains(text, "cpf") || strings.Contains(text, "cnpj")
+		taken := strings.Contains(text, "já") || strings.Contains(text, "em uso") || strings.Contains(text, "already")
+		if names && taken {
+			return true
+		}
+	}
+	return false
+}
 
 // MinPaymentCents is the least an online payment may be, R$ 5,00, until the
 // sandbox shows Asaas's own minimum. The use cases read it to offer the

@@ -180,6 +180,9 @@ type Problem struct {
 	// AudiencePreview comes with audience_changed only: the campaign's new
 	// count and cost (dto.AudiencePreview; ADR 0043, phase 5).
 	AudiencePreview any `json:"audiencePreview,omitempty"`
+	// OpenItems comes with account_in_use only: what keeps the store's Asaas
+	// account in use (ADR 0047).
+	OpenItems []OpenItem `json:"openItems,omitempty"`
 
 	// retryAfter is the wait a 429 carries in Retry-After, when the error
 	// that caused it knows one.
@@ -224,7 +227,7 @@ func Error(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) 
 // whatever error comes back (security review of 7.1).
 func StoreError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	p := problemFor(err)
-	p.References, p.Guard = nil, ""
+	p.References, p.Guard, p.OpenItems = nil, "", nil
 	if p.Code == CodeProviderRefused || p.Code == CodeProviderKeyRejected {
 		// Asaas's own reasons, and the state of the store's account, are the
 		// owner's: the client reads only that the payment could not open.

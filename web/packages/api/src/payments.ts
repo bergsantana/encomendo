@@ -13,6 +13,8 @@ export type PaymentAccountState = Schemas['PaymentAccountState']
 export type InstallmentCost = Schemas['InstallmentCost']
 /** OpenPaymentAccountRequest is the Asaas form of "Criar conta no Asaas". */
 export type OpenPaymentAccountRequest = Schemas['OpenPaymentAccountRequest']
+/** PaymentOpenItem is one kind of open thing, with its count, that keeps the Asaas account in use. */
+export type PaymentOpenItem = Schemas['PaymentOpenItem']
 /** MonthFeeList is "Taxa do Encomendo › Ver por mês". */
 export type MonthFeeList = Schemas['MonthFeeList']
 /** PaymentAttentionList is Hoje's online payments "A devolver" and "Contestada". */
@@ -53,11 +55,25 @@ export function getPaymentAccount(client: HttpClient): Promise<PaymentAccount> {
 /**
  * openPaymentAccount calls POST /api/v1/admin/payments/account ("Criar conta
  * no Asaas"). Throws `invalid` with field issues, `account_exists`,
- * `provider_refused` (the title carries Asaas's reason) and
- * `provider_unavailable`.
+ * `document_has_account` (422: the CPF or CNPJ already has an Asaas account,
+ * such as an unlinked one), `provider_refused` (the title carries Asaas's
+ * reason) and `provider_unavailable`.
  */
 export function openPaymentAccount(client: HttpClient, body: OpenPaymentAccountRequest): Promise<PaymentAccount> {
   return client.post<PaymentAccount>(`${admin}/payments/account`, body)
+}
+
+/**
+ * unlinkPaymentAccount calls DELETE /api/v1/admin/payments/account ("Desvincular
+ * conta do Asaas", owner, ADR 0047): Encomendo forgets the account, which
+ * keeps existing at Asaas. Resolves with nothing on a 204. Throws `account_in_use`
+ * (409) with `openItems` (kind and count) and `references` (the orders, named
+ * "P-0231", `id` is the order id) when something is still open, and
+ * `payment_account_not_found` (404) when there is no account any more (another
+ * session unlinked it first), which the screen reads as done.
+ */
+export async function unlinkPaymentAccount(client: HttpClient): Promise<void> {
+  await client.delete<unknown>(`${admin}/payments/account`)
 }
 
 /** refreshPaymentAccount calls POST …/account/refresh ("Atualizar situação"): the state is read again from Asaas. */

@@ -306,6 +306,7 @@ export {
   sendChargeLink,
   setPaymentAnticipation,
   setPaymentInstallmentCost,
+  unlinkPaymentAccount,
 } from './payments'
 export type {
   ChargeAttempt,
@@ -321,6 +322,7 @@ export type {
   PaymentAccountState,
   PaymentAttentionKind,
   PaymentAttentionList,
+  PaymentOpenItem,
   RefundChargeRequest,
 } from './payments'
 export {

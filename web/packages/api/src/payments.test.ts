@@ -17,6 +17,7 @@ import {
   sendChargeLink,
   setPaymentAnticipation,
   setPaymentInstallmentCost,
+  unlinkPaymentAccount,
 } from './payments'
 
 const base = 'http://api.test'
@@ -39,6 +40,46 @@ describe('payments', () => {
 
     server.use(http.get(`${base}/api/v1/admin/payments/account`, () => HttpResponse.json({ status: 404, code: 'not_found', title: 'Não encontrado' }, { status: 404, headers: { 'Content-Type': 'application/problem+json' } })))
     await expect(getPaymentAccount(client)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('unlinks the account with a DELETE and resolves on the empty 204', async () => {
+    const seen: string[] = []
+    server.use(
+      http.delete(`${base}/api/v1/admin/payments/account`, ({ request }) => {
+        seen.push(`${request.method} ${new URL(request.url).pathname} ${request.headers.get('Idempotency-Key') ?? 'no key'}`)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await expect(unlinkPaymentAccount(client)).resolves.toBeUndefined()
+    expect(seen).toEqual(['DELETE /api/v1/admin/payments/account no key'])
+  })
+
+  it('carries what is open, and the orders, with `account_in_use`', async () => {
+    const openItems = [
+      { kind: 'open_charges', count: 2 },
+      { kind: 'webhook_events', count: 1 },
+    ]
+    const references = [{ id: orderId, name: 'P-0231' }]
+    server.use(
+      http.delete(`${base}/api/v1/admin/payments/account`, () =>
+        HttpResponse.json(
+          { status: 409, code: 'account_in_use', title: 'Não dá para desvincular agora.', openItems, references },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+
+    const failure = await unlinkPaymentAccount(client).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(ApiError)
+    expect(failure).toMatchObject({ status: 409, code: 'account_in_use', openItems, references })
+  })
+
+  it('keeps `openItems` empty on any other refusal', async () => {
+    server.use(http.delete(`${base}/api/v1/admin/payments/account`, () => HttpResponse.json({ status: 404, code: 'payment_account_not_found', title: 'Sem conta' }, { status: 404, headers: { 'Content-Type': 'application/problem+json' } })))
+
+    await expect(unlinkPaymentAccount(client)).rejects.toMatchObject({ status: 404, code: 'payment_account_not_found', openItems: [] })
   })
 
   it('opens the account, refreshes it and sets its options', async () => {

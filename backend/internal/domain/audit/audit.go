@@ -133,6 +133,10 @@ const (
 	SubjectMessageTemplate SubjectKind = "message_template"
 	SubjectCampaign        SubjectKind = "campaign"
 	SubjectNewsConsent     SubjectKind = "news_consent"
+	// SubjectPaymentAccount is the store's Asaas account, "a conta do
+	// Asaas": opened, changed, and deleted when the owner unlinks it, which
+	// the screen reads "Conta do Asaas desvinculada" (ADR 0047).
+	SubjectPaymentAccount SubjectKind = "payment_account"
 )
 
 // Row is one audit_log row as the repository reads it. Old is absent on an

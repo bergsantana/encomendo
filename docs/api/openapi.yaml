@@ -5872,7 +5872,8 @@ paths:
       summary: 'Configurações › Pagamento: the store''s Asaas account and its settings.'
       description: |
         Needs `payment:account` (owner). A store with no account answers
-        `exists: false`. An approved account also says whether automatic
+        `exists: false`, and so does one whose account was unlinked
+        (`unlinkPaymentAccount`, ADR 0047). An approved account also says whether automatic
         anticipation is available and whether the card rates in `cardRates`
         are the account's own (`ownRates`) or the server's fallback table.
         The key, the webhook reference and its token are never in an answer.
@@ -5910,9 +5911,16 @@ paths:
         - `400 invalid`: `errors` lists every field ("Confira o CPF.",
           "Informe a data de nascimento.", ...). A CPF needs `birthDate`, a
           CNPJ needs `companyType`.
-        - `409 account_exists`: one account per store.
-        - `422 provider_refused`: Asaas refused the data; `title` is "O Asaas
-          recusou estes dados: {motivo}."
+        - `409 account_exists`: one account per store. After "Desvincular
+          conta do Asaas" the store has none, and this call opens a new
+          subaccount (ADR 0047).
+        - `422 document_has_account`: Asaas refused the CPF or CNPJ because
+          it already has an Asaas account, such as the one the store
+          unlinked: "Este CPF ou CNPJ já tem uma conta no Asaas. O Asaas não
+          abre outra conta para o mesmo documento. Fale com o suporte do
+          Encomendo para receber por ela de novo." (ADR 0047).
+        - `422 provider_refused`: Asaas refused the data for another reason;
+          `title` is "O Asaas recusou estes dados: {motivo}."
         - `503 provider_unavailable`: "Não foi possível falar com o Asaas
           agora. Tente de novo em instantes."
       security:
@@ -5944,6 +5952,48 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/PaymentUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+    delete:
+      tags: [payments]
+      operationId: unlinkPaymentAccount
+      summary: '"Desvincular conta do Asaas": Encomendo forgets the store''s Asaas account.'
+      description: |
+        Needs `payment:account` (owner). ADR 0047. The account keeps existing
+        at Asaas, with the store's balance; Encomendo deletes its record and
+        the sealed key, so online payments stop at once: the store page shows
+        the manual PIX key again, "Pagar ao fazer o pedido" pauses, staff
+        can no longer create a Cobrança or refund through Asaas, and the old
+        account's webhooks are refused (`401`, as an unknown reference). Old
+        Cobranças, attempts and payments stay on their orders. Asaas is not
+        called, so an Asaas outage never stops it. Afterwards
+        `getPaymentAccount` answers `exists: false`, and
+        `openPaymentAccount` opens a new account.
+
+        - `204`: unlinked. Atividade gets "Conta do Asaas desvinculada"
+          (subject `payment_account`, action `deleted`).
+        - `404 payment_account_not_found`: the store has no account (never
+          had one, or another session unlinked it first). `404 not_found`
+          with `ASAAS_ENABLED` off.
+        - `409 account_in_use`: something is still open. `openItems` counts
+          each kind that refuses, and `references` names up to 20 of the
+          orders behind them ("P-0231"), newest first. Nothing changed.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Unlinked; no body.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/PaymentAccountInUse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "5XX":
           $ref: "#/components/responses/ServerFailure"
 
@@ -6366,6 +6416,9 @@ paths:
           devolvido (R$ {máximo})." and "Informe um valor maior que zero.";
           on a card in installments, "Cartão parcelado: só devolução total."
         - `409 charge_state`: the attempt holds no money.
+        - `404 payment_account_not_found`: the store unlinked its Asaas
+          account (ADR 0047); the money can only go back from Asaas's own
+          app. The screen hides the button while `approved` is false.
         - `503 provider_unavailable`.
       security:
         - bearerAuth: []
@@ -10510,7 +10563,9 @@ components:
         - `conflict`: the same `Idempotency-Key` is still being handled; try
           again.
         - `account_exists`: the store already has an Asaas account.
-        - `account_not_approved`: the call needs an approved account.
+        - `account_not_approved`: the call needs an approved account. A
+          store that unlinked its account (ADR 0047) has none, and reads the
+          same.
         - `anticipation_unavailable`: the account does not answer for
           automatic anticipation.
         - `provider_key_rejected`: Asaas no longer accepts the account's key.
@@ -10530,7 +10585,19 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     PaymentRefused:
-      description: "`provider_refused`: Asaas understood the data and said no. `title` is \"O Asaas recusou estes dados: {motivo}.\"; the provider's reasons never carry a CPF."
+      description: "`provider_refused`: Asaas understood the data and said no. `title` is \"O Asaas recusou estes dados: {motivo}.\"; the provider's reasons never carry a CPF. `document_has_account` (opening an account only): Asaas refused the CPF or CNPJ because it already has an Asaas account; `title` explains it and points to support (ADR 0047)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PaymentAccountInUse:
+      description: |
+        `account_in_use`: the store's Asaas account can't be unlinked while
+        anything is open (ADR 0047). `title` is "Não dá para desvincular
+        agora. Resolva antes as cobranças e os pagamentos em aberto.";
+        `openItems` lists every kind with a count above zero, in a fixed
+        order, and `references` up to 20 orders behind them (`name` is the
+        order number, "P-0231"), newest first.
       content:
         application/problem+json:
           schema:
@@ -10838,6 +10905,8 @@ components:
             - campaign_sending
             - audience_changed
             - awaiting_checkout_payment
+            - account_in_use
+            - document_has_account
         detail:
           type: string
         instance:
@@ -10858,7 +10927,9 @@ components:
             the draft kept, with its name (ADR 0043). With `phone_taken` on
             `createLead`, the Interessado who already has the number, with
             its name. With `template_in_use`, the campaigns that use the
-            template, with their names.
+            template, with their names. With `account_in_use`, up to 20
+            orders that hold what is open, named by number ("P-0231"),
+            newest first (ADR 0047).
           items:
             $ref: "#/components/schemas/Reference"
         guard:
@@ -10889,6 +10960,11 @@ components:
         audiencePreview:
           $ref: "#/components/schemas/AudiencePreview"
           description: With `audience_changed`, the campaign's count and cost as they are now (ADR 0043).
+        openItems:
+          type: array
+          description: With `account_in_use` only, what keeps the store's Asaas account in use (ADR 0047).
+          items:
+            $ref: "#/components/schemas/PaymentOpenItem"
     FieldIssue:
       type: object
       additionalProperties: false
@@ -12822,7 +12898,14 @@ components:
         5), all under `anuncios`; an aceite never names its number, so the
         screen shows the kind's word. The WhatsApp account's changes are
         `settings`.
-      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, purchase_line, stock_item, production_job, production_stages, storefront, ad, lead, message_template, campaign, news_consent]
+
+        `payment_account` is the store's Asaas account ("a conta do Asaas",
+        ADR 0047), under `configuracoes`: `created` when it was opened,
+        `changed` for its state and settings, and `deleted` when the owner
+        unlinked it, which reads "Conta do Asaas desvinculada" ("{nome}
+        desvinculou a conta do Asaas"). Servers before ADR 0047 answered
+        these entries as `settings`.
+      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, purchase_line, stock_item, production_job, production_stages, storefront, ad, lead, message_template, campaign, news_consent, payment_account]
     AuditSubject:
       type: object
       additionalProperties: false
@@ -17709,7 +17792,9 @@ components:
       description: |
         The owner's Configurações › Pagamento. It never carries the account's
         key, the webhook reference or its token. A store with no account has
-        only `exists: false` and the terms to accept.
+        only `exists: false` and the terms to accept; after "Desvincular
+        conta do Asaas" the store reads the same, and "Receber pelo Asaas"
+        opens a new account (ADR 0047).
       properties:
         exists:
           type: boolean
@@ -17758,6 +17843,35 @@ components:
         minimum:
           $ref: "#/components/schemas/Money"
           description: The least an online payment may be.
+    PaymentOpenItem:
+      type: object
+      additionalProperties: false
+      required: [kind, count]
+      description: |
+        One kind of thing that keeps the store's Asaas account in use, and
+        how many (ADR 0047, section 1). Listed in this order, only with a
+        count above zero:
+
+        - `open_charges`: Cobranças still open ("{n} cobranças abertas").
+        - `pending_payments`: a Pix code not paid yet or a card in Asaas's
+          analysis ("{n} pagamentos em andamento (Pix gerado ou cartão em
+          análise)").
+        - `to_refund`: payments "A devolver" ("{n} pagamentos a devolver").
+        - `contested`: chargebacks still open ("{n} pagamentos contestados
+          no cartão").
+        - `refunds_in_progress`: refunds asked in the last 30 days that Asaas
+          has not finished ("{n} devoluções em andamento no Asaas").
+        - `awaiting_checkout`: orders awaiting a "Pagar ao fazer o pedido"
+          payment ("{n} pedidos aguardando pagamento").
+        - `webhook_events`: Asaas notices still being processed ("Avisos do
+          Asaas ainda em processamento. Tente de novo em alguns minutos.").
+      properties:
+        kind:
+          type: string
+          enum: [open_charges, pending_payments, to_refund, contested, refunds_in_progress, awaiting_checkout, webhook_events]
+        count:
+          type: integer
+          minimum: 1
     OpenPaymentAccountRequest:
       type: object
       additionalProperties: false

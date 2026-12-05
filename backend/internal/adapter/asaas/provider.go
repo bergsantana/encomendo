@@ -34,6 +34,10 @@ func (cl *Client) CreateAccount(ctx context.Context, in charge.AccountInput) (ch
 	}
 	var out accountResponse
 	if err := cl.do(ctx, call{method: http.MethodPost, path: "/accounts", key: cl.parentKey, body: req, out: &out}); err != nil {
+		var refused *charge.RefusedError
+		if errors.As(err, &refused) && documentTaken(refused) {
+			refused.DocumentTaken = true
+		}
 		return charge.CreatedAccount{}, err
 	}
 	created := charge.CreatedAccount{ProviderAccountID: out.ID, WalletID: out.WalletID}

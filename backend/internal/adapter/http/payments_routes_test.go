@@ -58,6 +58,7 @@ func (u *paymentsReached) AcceptTerms(context.Context, int) (appcharge.AccountVi
 func (u *paymentsReached) MonthFees(context.Context, int) ([]appcharge.MonthFeeView, error) {
 	return nil, u.hit()
 }
+func (u *paymentsReached) UnlinkAccount(context.Context) error { return u.hit() }
 func (u *paymentsReached) CreateCharge(context.Context, appcharge.CreateChargeInput) (appcharge.OrderCharge, error) {
 	return appcharge.OrderCharge{}, u.hit()
 }
@@ -138,6 +139,7 @@ func paymentsRouter(t *testing.T, uc *paymentsReached, store *storeReached, on b
 var adminPaymentOperations = []struct{ method, path, body string }{
 	{"GET", "/api/v1/admin/payments/account", ""},
 	{"POST", "/api/v1/admin/payments/account", `{"terms":1}`},
+	{"DELETE", "/api/v1/admin/payments/account", ""},
 	{"POST", "/api/v1/admin/payments/account/refresh", `{}`},
 	{"PUT", "/api/v1/admin/payments/account/anticipation", `{"enabled":true}`},
 	{"PUT", "/api/v1/admin/payments/account/installment-cost", `{"installmentCost":"store"}`},
