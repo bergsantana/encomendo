@@ -115,7 +115,7 @@ The user wants one path for a client's money: Asaas. A store that cannot take mo
 
   `gross = ⌈amount × (10000 − base) ÷ (10000 − r_n − a)⌉`, computed with both sides doubled so it stays in integers, where:
   - `r_n` is Asaas's card rate for n installments, `r_1` for 1x (ADR 0039);
-  - `base` is `r_1` when the client pays the installments ("Juros do parcelamento: o cliente paga"), else `r_n`;
+  - `base` is `min(r_1, r_n)` when the client pays the installments ("Juros do parcelamento: o cliente paga"), else `r_n`. The minimum keeps ADR 0039's rule that a band cheaper than 1x gives no discount, and stops "o cliente paga" from charging less than "a loja paga" once anticipation is grossed up; it equals `r_1` in the normal case, `r_n > r_1` (amended in the `domain/charge` PR);
   - `a` is the anticipation rate for n times (n + 1) ÷ 2 when the client pays anticipation, else 0.
 
   The "Acréscimo do cartão" is `gross − amount`, one line. A card is "sem juros" only when the store pays both. A 1x card can now carry a surcharge (the anticipation alone). The Taxa do Encomendo is computed on `gross`; the store absorbs that fee on the surcharge, the rounding, and any difference between the estimate and what Asaas really takes.

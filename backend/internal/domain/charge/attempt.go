@@ -24,50 +24,84 @@ func (m Method) Valid() bool { return m == MethodPix || m == MethodCard }
 
 // Price is what one attempt asks the provider for: the amount towards the
 // order, the card cost on top, what the client pays and the Taxa do
-// Encomendo on it, sent as a fixed split (ADR 0039 section 4).
+// Encomendo on it, sent as a fixed split (ADR 0039 section 4), with the
+// rate it was computed at (ADR 0048 choice E). A card made while
+// anticipation is on also keeps the estimate of what anticipating it costs
+// the store and where the rates came from, both or neither (ADR 0048
+// section 5); the owner alone sees them.
 type Price struct {
-	Amount   shared.Money
-	CardCost shared.Money
-	Total    shared.Money // Amount + CardCost: what the client pays
-	Fee      shared.Money // Fee(Total)
+	Amount             shared.Money
+	CardCost           shared.Money
+	Total              shared.Money // Amount + CardCost: what the client pays
+	Fee                shared.Money // Fee(Total, FeeRate)
+	FeeRate            FeeRate
+	Anticipation       shared.Money       // AnticipationEstimate of Total; zero when none
+	AnticipationSource AnticipationSource // "" exactly when Anticipation is zero
 }
 
 // PriceSpec is what PriceOf needs.
 type PriceSpec struct {
 	Amount       shared.Money
 	Method       Method
-	Installments int // 1 to 12 for a card; 1 (or 0) for Pix
-	Rates        Rates
-	Who          InstallmentCost
+	Installments int       // 1 to 12 for a card; 1 (or 0) for Pix
+	Terms        CardTerms // a card's terms; a Pix ignores them
+	FeeRate      FeeRate   // the store's Taxa do Encomendo
 }
 
 // PriceOf prices an attempt: a Pix has no card cost (the store pays the
-// provider's Pix fee, the user's answer 20); a card has CardCost. The app
-// calls it before asking the provider for the payment, and AddAttempt
-// prices the same way, so both agree. It returns ErrBelowMinimum for an
-// amount below MinOnlineCents, a ValidationError on "method" or
-// "installments", and the errors of CardCost.
+// provider's Pix fee, the user's answer 20); a card has CardCost, and,
+// while anticipation is on, the estimate of what anticipating what the
+// client pays costs (AnticipationEstimate on Total, since the provider
+// anticipates the whole card), whoever pays it. The fee is Fee(Total,
+// FeeRate). The app calls it before asking the provider for the payment,
+// and AddAttempt prices the same way, so both agree. It returns
+// ErrBelowMinimum for an amount below MinOnlineCents, ErrInvalidFeeRate, a
+// ValidationError on "method" or "installments", the errors of CardCost,
+// and ErrInvalidAnticipationRates for a card while anticipation is on with
+// no usable rates.
 func PriceOf(s PriceSpec) (Price, error) {
 	if !PayableOnline(s.Amount) {
 		return Price{}, ErrBelowMinimum
 	}
-	cost := money(0, s.Amount.Currency())
+	if !s.FeeRate.Valid() {
+		return Price{}, fmt.Errorf("%w: %d basis points", ErrInvalidFeeRate, s.FeeRate)
+	}
+	zero := money(0, s.Amount.Currency())
+	p := Price{Amount: s.Amount, CardCost: zero, Total: s.Amount, Anticipation: zero, FeeRate: s.FeeRate}
 	switch s.Method {
 	case MethodPix:
 		if s.Installments > 1 || s.Installments < 0 {
 			return Price{}, fieldError("installments", msgInstallments)
 		}
 	case MethodCard:
-		c, err := CardCost(s.Amount, s.Installments, s.Rates, s.Who)
-		if err != nil {
+		if err := p.priceCard(s.Installments, s.Terms); err != nil {
 			return Price{}, err
 		}
-		cost = c
 	default:
 		return Price{}, fieldError("method", msgMethod)
 	}
-	total := money(s.Amount.Cents()+cost.Cents(), s.Amount.Currency())
-	return Price{Amount: s.Amount, CardCost: cost, Total: total, Fee: Fee(total)}, nil
+	p.Fee = Fee(p.Total, s.FeeRate)
+	return p, nil
+}
+
+// priceCard sets the card cost, the total and, while anticipation is on,
+// the anticipation estimate of p.
+func (p *Price) priceCard(installments int, terms CardTerms) error {
+	cost, err := CardCost(p.Amount, installments, terms)
+	if err != nil {
+		return err
+	}
+	p.CardCost = cost
+	p.Total = money(p.Amount.Cents()+cost.Cents(), p.Amount.Currency())
+	if !terms.Anticipation {
+		return nil
+	}
+	est, err := AnticipationEstimate(p.Total, installments, terms.AnticipationRates)
+	if err != nil {
+		return err
+	}
+	p.Anticipation, p.AnticipationSource = est, terms.AnticipationRates.Source()
+	return nil
 }
 
 // ProviderRefs is what the provider answered for one attempt. Every id is

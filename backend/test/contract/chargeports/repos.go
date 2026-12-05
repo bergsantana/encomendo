@@ -173,7 +173,8 @@ func (h ReposHarness) newCharge(t *testing.T, s Store, ord shared.OrderID, cents
 func (h ReposHarness) addPix(t *testing.T, c *charge.Charge, payment string, at time.Time) charge.Attempt {
 	t.Helper()
 	a, err := c.AddAttempt(charge.AttemptSpec{
-		ID: shared.ChargeAttemptID(h.NewID()), Method: charge.MethodPix, Installments: 1, Rates: rates(t), Who: charge.InstallmentCostStore,
+		ID: shared.ChargeAttemptID(h.NewID()), Method: charge.MethodPix, Installments: 1, FeeRate: charge.DefaultFeeRate,
+		Terms:    charge.CardTerms{Rates: rates(t), InstallmentCost: charge.InstallmentCostStore},
 		Provider: charge.ProviderRefs{Payment: payment, PixExpiry: at.Add(10 * time.Hour)}, Now: at,
 	})
 	if err != nil {
@@ -186,7 +187,8 @@ func (h ReposHarness) addPix(t *testing.T, c *charge.Charge, payment string, at 
 func (h ReposHarness) addCard(t *testing.T, c *charge.Charge, payment, installment string, n int, at time.Time) charge.Attempt {
 	t.Helper()
 	a, err := c.AddAttempt(charge.AttemptSpec{
-		ID: shared.ChargeAttemptID(h.NewID()), Method: charge.MethodCard, Installments: n, Rates: rates(t), Who: charge.InstallmentCostClient,
+		ID: shared.ChargeAttemptID(h.NewID()), Method: charge.MethodCard, Installments: n, FeeRate: charge.DefaultFeeRate,
+		Terms:    charge.CardTerms{Rates: rates(t), InstallmentCost: charge.InstallmentCostClient},
 		Provider: charge.ProviderRefs{Payment: payment, Installment: installment, InvoiceURL: "https://asaas.test/i/" + payment}, Now: at,
 	})
 	if err != nil {

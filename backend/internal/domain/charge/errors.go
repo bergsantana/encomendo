@@ -40,13 +40,23 @@ var (
 	// shared.ErrConflict.
 	ErrAccountNotApproved = fmt.Errorf("charge: account not approved: %w", shared.ErrConflict)
 	// ErrAccountInUse means the account can't be unlinked while a Cobrança,
-	// an attempt, a refund, an order awaiting its checkout payment or a
-	// webhook event is still open (ADR 0047). It matches shared.ErrConflict.
+	// an attempt, a refund, an order awaiting its checkout payment, a store
+	// page order with a saldo to receive or a webhook event is still open
+	// (ADR 0047, ADR 0048 choice J). It matches shared.ErrConflict.
 	ErrAccountInUse = fmt.Errorf("charge: the payment account is still in use: %w", shared.ErrConflict)
 	// ErrInvalidRates means a card rates table is not usable: bands that do
 	// not cover 1 to 12 installments in order, or a rate not below 100%. It
 	// matches shared.ErrInvalid.
 	ErrInvalidRates = fmt.Errorf("charge: invalid card rates: %w", shared.ErrInvalid)
+	// ErrInvalidFeeRate means a Taxa do Encomendo rate is outside
+	// MinFeeRate to MaxFeeRate (ADR 0048 choice E). It matches
+	// shared.ErrInvalid.
+	ErrInvalidFeeRate = fmt.Errorf("charge: invalid fee rate: %w", shared.ErrInvalid)
+	// ErrInvalidAnticipationRates means anticipation rates are not usable:
+	// the zero value, or a table rate outside 1 to
+	// MaxAnticipationBasisPoints (ADR 0048 choice F). It matches
+	// shared.ErrInvalid.
+	ErrInvalidAnticipationRates = fmt.Errorf("charge: invalid anticipation rates: %w", shared.ErrInvalid)
 	// ErrInvalidRecord means a stored account or charge can't be restored: a
 	// bug or a broken row, never bad input, so it matches no sentinel.
 	ErrInvalidRecord = errors.New("charge: invalid stored record")
@@ -60,9 +70,10 @@ func fieldError(field, message string) error {
 // pt-BR field messages (docs/product/design-document.md, Milestone 10
 // screens).
 const (
-	msgInstallments    = "Use de 1 a 12 parcelas no cartão."
-	msgMethod          = "Escolha Pix ou cartão."
-	msgInstallmentCost = "Escolha quem paga os juros do parcelamento."
-	msgAmount          = "Informe um valor maior que zero."
-	msgReasonTooLong   = "Use um motivo de até 500 caracteres."
+	msgInstallments      = "Use de 1 a 12 parcelas no cartão."
+	msgMethod            = "Escolha Pix ou cartão."
+	msgInstallmentCost   = "Escolha quem paga os juros do parcelamento."
+	msgAnticipationPayer = "Escolha quem paga a taxa de antecipação."
+	msgAmount            = "Informe um valor maior que zero."
+	msgReasonTooLong     = "Use um motivo de até 500 caracteres."
 )

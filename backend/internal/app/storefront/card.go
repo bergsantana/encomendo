@@ -33,7 +33,7 @@ func (s *Service) cardPlan(ctx context.Context) CardPlan {
 		return nil
 	}
 	return func(price shared.Money) *charge.CardOffer {
-		offer, ok := charge.OfferCard(price, online.InstallmentCost)
+		offer, ok := charge.OfferCard(price, charge.CardTerms{InstallmentCost: online.InstallmentCost})
 		if !ok {
 			return nil
 		}

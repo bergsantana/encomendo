@@ -91,12 +91,12 @@ func Restore(r Record) (*Charge, error) {
 
 // validAttempt reports whether a stored attempt keeps the rules every
 // attempt keeps. The stored fee is not recomputed: it is what was split
-// when the attempt was made.
+// when the attempt was made, at the attempt's own rate.
 func validAttempt(a AttemptRecord, amount shared.Money) bool {
 	p := a.Price
 	cur := amount.Currency()
 	sameCurrency := p.CardCost.Currency() == cur && p.Total.Currency() == cur && p.Fee.Currency() == cur &&
-		a.Refunded.Currency() == cur && a.FeeRefunded.Currency() == cur
+		p.Anticipation.Currency() == cur && a.Refunded.Currency() == cur && a.FeeRefunded.Currency() == cur
 	switch {
 	case a.ID.IsZero(), !a.Method.Valid(), !a.State.Valid(), a.CreatedAt.IsZero(), !sameCurrency:
 		return false
@@ -104,10 +104,20 @@ func validAttempt(a AttemptRecord, amount shared.Money) bool {
 		return false
 	case p.Amount != amount, p.CardCost.IsNegative(), p.Total.Cents() != p.Amount.Cents()+p.CardCost.Cents():
 		return false
-	case p.Fee.IsNegative(), p.Fee.Cents() > p.Total.Cents():
+	case p.Fee.IsNegative(), p.Fee.Cents() > p.Total.Cents(), !p.FeeRate.Valid(), !validAnticipation(a.Method, p):
 		return false
 	case a.Refunded.IsNegative(), a.Refunded.Cents() > p.Amount.Cents(), a.FeeRefunded.IsNegative(), a.FeeRefunded.Cents() > p.Fee.Cents():
 		return false
 	}
 	return checkRefs(a.Method, a.Provider) == nil
+}
+
+// validAnticipation reports whether a stored price keeps the anticipation
+// estimate's rule: an estimate above zero and a known source, both or
+// neither, on a card only (ADR 0048 section 5).
+func validAnticipation(m Method, p Price) bool {
+	if p.AnticipationSource == "" {
+		return p.Anticipation.IsZero()
+	}
+	return m == MethodCard && p.AnticipationSource.Valid() && p.Anticipation.Cents() > 0
 }

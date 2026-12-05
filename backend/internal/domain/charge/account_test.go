@@ -197,3 +197,57 @@ func TestAccount_Unlink(t *testing.T) {
 		t.Error("nothing open reports something")
 	}
 }
+
+// ADR 0048 choice H: the store pays anticipation until the owner chooses
+// otherwise, an approved account only, and the choice is kept while
+// anticipation is off.
+func TestAccount_AnticipationPayer(t *testing.T) {
+	t.Parallel()
+
+	a := openAccount(t)
+	if a.AnticipationPayer() != AnticipationPayerStore {
+		t.Errorf("new account: anticipation payer %q", a.AnticipationPayer())
+	}
+	if err := a.SetAnticipationPayer(AnticipationPayerClient); !errors.Is(err, ErrAccountNotApproved) {
+		t.Errorf("before approval: %v", err)
+	}
+	var ve *shared.ValidationError
+	if err := a.SetAnticipationPayer("bank"); !errors.As(err, &ve) || ve.Fields[0].Field != "anticipationPayer" {
+		t.Errorf("unknown setting: %v", err)
+	}
+	if _, err := a.UpdateState(AccountApproved, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetAnticipationPayer(AnticipationPayerClient); err != nil || a.AnticipationPayer() != AnticipationPayerClient || a.Anticipation() {
+		t.Errorf("while anticipation is off: %v, payer %q", err, a.AnticipationPayer())
+	}
+
+	r := a.Record()
+	back, err := RestoreAccount(r)
+	if err != nil || back.Record() != r || back.AnticipationPayer() != AnticipationPayerClient {
+		t.Errorf("round trip = %+v, %v", back, err)
+	}
+	r.AnticipationPayer = ""
+	if _, err := RestoreAccount(r); !errors.Is(err, ErrInvalidRecord) {
+		t.Errorf("no anticipation payer: %v", err)
+	}
+}
+
+// ADR 0048 choice J: store page orders with a saldo keep the account in
+// use, listed after the orders awaiting their checkout payment.
+func TestAccount_Unlink_StoreBalances(t *testing.T) {
+	t.Parallel()
+
+	a := openAccount(t)
+	if err := a.Unlink(OpenItems{StoreBalances: 1}); !errors.Is(err, ErrAccountInUse) {
+		t.Errorf("unlink with a store balance = %v", err)
+	}
+	got := OpenItems{WebhookEvents: 1, StoreBalances: 2, Checkouts: 3}.Counts()
+	want := []OpenCount{{OpenCheckouts, 3}, {OpenStoreBalances, 2}, {OpenWebhookEvents, 1}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("counts = %+v, want %+v", got, want)
+	}
+	if OpenStoreBalances != "store_balances" {
+		t.Errorf("kind = %q", OpenStoreBalances)
+	}
+}

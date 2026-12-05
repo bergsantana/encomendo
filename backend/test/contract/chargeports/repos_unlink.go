@@ -86,7 +86,7 @@ func accountDeletedStopsTheStorePage(t *testing.T, h ReposHarness) {
 		}
 		return h.Accounts.Delete(ctx, a)
 	})
-	price, err := charge.PriceOf(charge.PriceSpec{Amount: brl(t, 1000), Method: charge.MethodPix, Installments: 1})
+	price, err := charge.PriceOf(charge.PriceSpec{Amount: brl(t, 1000), Method: charge.MethodPix, Installments: 1, FeeRate: charge.DefaultFeeRate})
 	if err != nil {
 		t.Fatal(err)
 	}

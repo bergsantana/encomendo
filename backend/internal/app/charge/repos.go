@@ -174,6 +174,19 @@ type StoreSettings struct {
 	InstallmentCost charge.InstallmentCost
 }
 
+// cardTerms returns the card terms the store prices a card with. They
+// leave anticipation out, so the store pays it as before ADR 0048, until
+// the store's anticipation setting and rates reach the settings
+// (docs/plans/asaas-only.md, PR 5).
+func (s StoreSettings) cardTerms(rates charge.Rates) charge.CardTerms {
+	return charge.CardTerms{Rates: rates, InstallmentCost: s.InstallmentCost}
+}
+
+// feeRate returns the Taxa do Encomendo the store's attempts are priced
+// at: 1%, every store's rate until StoreFacts.FeeRate reads the store's
+// own (docs/plans/asaas-only.md, PR 5).
+func (StoreSettings) feeRate() charge.FeeRate { return charge.DefaultFeeRate }
+
 // StoreKey is the approved account's sealed key, handed to a store page
 // call only for an order of that store that still owes money.
 type StoreKey struct {

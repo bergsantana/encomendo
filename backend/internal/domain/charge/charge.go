@@ -171,8 +171,8 @@ type AttemptSpec struct {
 	ID           shared.ChargeAttemptID
 	Method       Method
 	Installments int
-	Rates        Rates
-	Who          InstallmentCost
+	Terms        CardTerms // the store's card terms when the attempt is made
+	FeeRate      FeeRate   // the store's Taxa do Encomendo when the attempt is made
 	Provider     ProviderRefs
 	Now          time.Time
 }
@@ -189,7 +189,7 @@ func (c *Charge) AddAttempt(s AttemptSpec) (Attempt, error) {
 	if !c.Payable(s.Now) {
 		return Attempt{}, ErrChargeNotOpen
 	}
-	price, err := PriceOf(PriceSpec{Amount: c.amount, Method: s.Method, Installments: s.Installments, Rates: s.Rates, Who: s.Who})
+	price, err := PriceOf(PriceSpec{Amount: c.amount, Method: s.Method, Installments: s.Installments, Terms: s.Terms, FeeRate: s.FeeRate})
 	if err != nil {
 		return Attempt{}, err
 	}
