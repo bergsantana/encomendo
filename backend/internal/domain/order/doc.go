@@ -43,6 +43,9 @@
 //     hand, and goes back only through a refund; its card cost never counts
 //     towards the order, and a partial refund lowers what it counts (ADR
 //     0039 sections 3 and 7).
+//   - A store page order is paid only online (OnlineOnly, its origin; ADR
+//     0048): a payment by hand is refused, even on one placed before, while
+//     voiding an old one stays allowed.
 //   - Events and history entries carry ids, statuses and amounts of the
 //     order, never a customer's name or phone.
 //

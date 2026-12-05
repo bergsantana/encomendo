@@ -566,17 +566,13 @@ func clientCheckout(rec ClientOrderRecord, a clientAmounts) *ClientCheckoutView 
 	return &ClientCheckoutView{State: c.State, Kind: kind, Amount: amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
 }
 
-// checkoutAsk is what the checkout asks of an order with amounts a (ADR
-// 0046 choices D and F): the sinal raised to the minimum and capped at the
-// total, or the total.
+// checkoutAsk is what the checkout asks of an order with amounts a:
+// order.CheckoutAmount, the domain's own rule, so the amount the store page
+// charges is always the one that settles the term (ADR 0046 choices D and
+// F, ADR 0048 choice D).
 func checkoutAsk(a clientAmounts) (order.PaymentKind, shared.Money) {
 	if a.deposit.IsZero() {
 		return order.PaymentBalance, a.total
 	}
-	cents := min(max(a.deposit.Cents(), order.MinStoreOrderCents), a.total.Cents())
-	m, err := shared.NewMoney(cents, a.total.Currency())
-	if err != nil {
-		return order.PaymentDeposit, a.deposit
-	}
-	return order.PaymentDeposit, m
+	return order.PaymentDeposit, order.CheckoutAmount(a.total, a.deposit)
 }

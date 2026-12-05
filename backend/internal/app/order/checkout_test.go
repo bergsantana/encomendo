@@ -66,9 +66,17 @@ func TestStoreQuote_CheckoutAndMinimum(t *testing.T) {
 		t.Error("a cart above the minimum lacks something, or a total was raised")
 	}
 	raised, _ := checkoutHarness(t, true)
-	small := raised.quote(raised.page(), t, []apporder.LineRequest{{Item: raised.cheap(t, 600), Quantity: 1}})
+	raised.facts.Edit(func(f *apporder.StoreFacts) { f.DepositPercent = 20 })
+	small := raised.quote(raised.page(), t, []apporder.LineRequest{{Item: raised.cheap(t, 1_500), Quantity: 1}})
 	if small.PayNow == nil || !small.PayNow.Raised || small.PayNow.Amount.Cents() != 500 || small.Deposit.Cents() != 300 {
 		t.Errorf("a R$ 3,00 sinal: PayNow %+v, want raised to R$ 5,00", small.PayNow)
+	}
+	// ADR 0048 choice D: R$ 8,00 at 50% would leave a R$ 3,00 saldo nobody
+	// could pay, so the checkout asks the total.
+	whole, _ := checkoutHarness(t, true)
+	eight := whole.quote(whole.page(), t, []apporder.LineRequest{{Item: whole.cheap(t, 800), Quantity: 1}})
+	if eight.PayNow == nil || eight.PayNow.Kind != order.PaymentDeposit || eight.PayNow.Amount.Cents() != 800 || eight.Deposit.Cents() != 400 {
+		t.Errorf("R$ 8,00 at 50%%: PayNow %+v, want the total R$ 8,00", eight.PayNow)
 	}
 
 	sinal, _ := checkoutHarness(t, true)

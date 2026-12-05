@@ -652,11 +652,7 @@ func TestTrack_AwaitingDepositHasNoDate(t *testing.T) {
 	if v.Steps[1].State != apporder.StepCurrent || v.Steps[0].State != apporder.StepDone || v.Steps[2].State != apporder.StepUpcoming {
 		t.Errorf("steps = %+v, want the awaiting status current", v.Steps)
 	}
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	paid := h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	paid := h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	v, err = h.svc.Storefront().Track(h.page(), token)
 	if err != nil {
 		t.Fatal(err)
@@ -769,11 +765,7 @@ func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
 	if tracked.Pix != nil || tracked.WhatsApp != "" || tracked.Store.Logo == nil {
 		t.Errorf("tracking = pix %+v, whatsapp %q, logo %v; want the logo only", tracked.Pix, tracked.WhatsApp, tracked.Store.Logo)
 	}
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if v, err = h.svc.MyOrder(clientArea(t, ana), id); err != nil || v.Pix != nil || v.WhatsApp == "" {
 		t.Errorf("after the sinal: pix %+v, whatsapp %q (%v); want no key, the number", v.Pix, v.WhatsApp, err)
 	}
@@ -852,8 +844,10 @@ func TestEnsureSourcing_OnDeposit(t *testing.T) {
 		t.Fatalf("before the first save: %+v", before.Items[0])
 	}
 	// The store commits at the sinal, so the order takes the cost of then.
+	// The sinal comes through Asaas, the only way a store page order is
+	// paid (ADR 0048), and the system's write fills the sourcing as staff's.
 	h.catalog.SetCost(h.banco, brl(t, 42_000))
-	paid := h.pay(h.staff(t), t, before, order.PaymentDeposit, 50_000)
+	paid := h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if paid.SourcingPending || paid.Items[0].Supplier == nil || paid.Items[0].Supplier.Name != "Couros Paulista" {
 		t.Errorf("after the sinal: %+v", paid.Items[0])
 	}
@@ -864,6 +858,32 @@ func TestEnsureSourcing_OnDeposit(t *testing.T) {
 	}
 	if rec.ReleaseDate.IsZero() || rec.DepositConfirmedCents == nil {
 		t.Error("the sinal did not release the order")
+	}
+}
+
+// A store page order is paid only through Asaas (ADR 0048 answers 2 and 3):
+// "Registrar pagamento" is refused and saves nothing.
+func TestRecordPayment_StorePageOrderIsPaidOnlyOnline(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	_, id := h.place(h.page(), t, nil)
+	before, err := h.svc.Get(h.owner(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := len(h.events.Names())
+	_, err = h.svc.RecordPayment(h.owner(t), apporder.PaymentInput{
+		Order: id, Kind: order.PaymentDeposit, AmountCents: 50_000, Method: order.MethodCash, Version: before.Version, Idempotency: h.key(),
+	})
+	if !errors.Is(err, order.ErrOnlineOnly) {
+		t.Fatalf("RecordPayment = %v, want order.ErrOnlineOnly", err)
+	}
+	after, err := h.svc.Get(h.owner(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != before.Version || len(after.Payments) != 0 || len(h.events.Names()) != events {
+		t.Errorf("a refused payment saved version %d, payments %d, events %v", after.Version, len(after.Payments), h.newEvents(events))
 	}
 }
 
@@ -1085,11 +1105,7 @@ func TestStorefront_DueFor(t *testing.T) {
 		t.Errorf("before the sinal = %+v", due)
 	}
 
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if due, err = h.svc.Storefront().DueFor(h.page(), id); err != nil || !due.DepositOwed.IsZero() || due.BalanceDue.Cents() != 50_000 || due.AwaitingDeposit {
 		t.Errorf("after the sinal = %+v, %v", due, err)
 	}

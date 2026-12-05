@@ -172,25 +172,22 @@ func TestOrders_SystemSaveLimits(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
 	placed, _ := w.place(t)
-	sys, err := shared.NewSystemPrincipal(w.tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := epochNow()
-	save := func(scope appshared.Scope, change func(o *order.Order)) error {
-		return w.tx.WithinTx(appshared.WithScope(context.Background(), scope), func(ctx context.Context) error {
-			o := systemLoad(ctx, t, w, placed.ID())
-			change(o)
-			return w.orders.Update(ctx, o)
-		})
-	}
-	err = save(w.system(), func(o *order.Order) {
-		if _, err := o.RecordPayment(order.PaymentSpec{
+	// The domain refuses a payment by hand on a store page order (ADR 0048),
+	// so the row is put on the order's record, as a stored one would read,
+	// to prove RLS refuses it too.
+	err := w.tx.WithinTx(appshared.WithScope(context.Background(), w.system()), func(ctx context.Context) error {
+		o := systemLoad(ctx, t, w, placed.ID())
+		r := o.Record()
+		r.Payments = append(r.Payments, order.PaymentRecord{
 			ID: shared.PaymentID(shared.NewV7(now.UnixMilli(), [10]byte{7})), Kind: order.PaymentDeposit,
-			Amount: o.DepositDue(), Method: order.MethodPix, By: sys, At: now, Today: shared.DateOf(now, nil),
-		}); err != nil {
+			Amount: o.DepositDue(), Method: order.MethodPix, At: now,
+		})
+		withPayment, err := order.Restore(r, o.Workflow())
+		if err != nil {
 			t.Fatal(err)
 		}
+		return w.orders.Update(ctx, withPayment)
 	})
 	if !refusedByRLS(err) {
 		t.Errorf("a payment with no attempt, saved as the system: err = %v, want RLS to refuse it", err)

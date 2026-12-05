@@ -25,7 +25,8 @@ func checkoutOrder(t *testing.T, preset string, priceCents int64, percent int) *
 
 func TestCheckoutDue_SinalRaisedToTheMinimumAndCappedAtTheTotal(t *testing.T) {
 	t.Parallel()
-	// ADR 0046 choices D and F.
+	// ADR 0046 choices D and F, and ADR 0048 choice D: a saldo left above
+	// zero and below R$ 5,00 is taken too.
 	tests := []struct {
 		name        string
 		price       int64
@@ -36,8 +37,14 @@ func TestCheckoutDue_SinalRaisedToTheMinimumAndCappedAtTheTotal(t *testing.T) {
 		wantBalance int64
 	}{
 		{name: "a sinal above the minimum is the sinal", price: 200_000, percent: 50, want: 100_000, wantKind: order.PaymentDeposit},
-		{name: "a sinal below the minimum is raised to it", price: 600, percent: 50, want: 500, wantKind: order.PaymentDeposit},
-		{name: "raised, never above the total", price: 500, percent: 10, want: 500, wantKind: order.PaymentDeposit},
+		{name: "a sinal below the minimum is raised to it", price: 1_200, percent: 10, want: 500, wantKind: order.PaymentDeposit},
+		{name: "raised, never above the total: zero left", price: 500, percent: 10, want: 500, wantKind: order.PaymentDeposit},
+		{name: "R$ 8,00 at 50%: a R$ 3,00 saldo is taken too", price: 800, percent: 50, want: 800, wantKind: order.PaymentDeposit},
+		{name: "exactly R$ 5,00 left stays a saldo", price: 1_000, percent: 10, want: 500, wantKind: order.PaymentDeposit},
+		{name: "one cent under R$ 5,00 left is taken", price: 999, percent: 10, want: 999, wantKind: order.PaymentDeposit},
+		{name: "a sinal above the minimum with a small saldo", price: 1_200, percent: 80, want: 1_200, wantKind: order.PaymentDeposit},
+		{name: "the frete counts in what is left", price: 600, freight: 200, percent: 50, want: 800, wantKind: order.PaymentDeposit},
+		{name: "the frete leaves enough", price: 600, freight: 1_500, percent: 50, want: 500, wantKind: order.PaymentDeposit},
 		{name: "no sinal: the total with the frete", price: 2_000, freight: 1_500, percent: 0, want: 3_500, wantKind: order.PaymentBalance},
 	}
 	for _, tc := range tests {
@@ -132,7 +139,7 @@ func TestCheckout_PaidTotalReleasesAndMovesOn_EveryPreset(t *testing.T) {
 
 func TestCheckout_RaisedSinalPaysTheSinalAndPartOfTheBalance(t *testing.T) {
 	t.Parallel()
-	o := checkoutOrder(t, testkit.PresetEncomendaMontagem, 600, 50)
+	o := checkoutOrder(t, testkit.PresetEncomendaMontagem, 1_200, 25)
 	if o.DepositDue().Cents() != 300 || o.CheckoutDue().Cents() != 500 {
 		t.Fatalf("deposit %d checkout %d, want 300 and 500", o.DepositDue().Cents(), o.CheckoutDue().Cents())
 	}
@@ -143,11 +150,28 @@ func TestCheckout_RaisedSinalPaysTheSinalAndPartOfTheBalance(t *testing.T) {
 	if c, _ := o.Checkout(); c.State != order.CheckoutPaid {
 		t.Errorf("checkout %s, want paid", c.State)
 	}
-	if o.DepositDue().Cents() != 300 || o.BalanceDue().Cents() != 100 {
-		t.Errorf("deposit %d balance %d, want the sinal kept at 300 and 100 left", o.DepositDue().Cents(), o.BalanceDue().Cents())
+	if o.DepositDue().Cents() != 300 || o.BalanceDue().Cents() != 700 {
+		t.Errorf("deposit %d balance %d, want the sinal kept at 300 and 700 left", o.DepositDue().Cents(), o.BalanceDue().Cents())
 	}
 	if o.Phase() == workflow.PhaseAwaitingDeposit {
 		t.Error("a paid checkout sinal left the order waiting")
+	}
+}
+
+func TestCheckout_SmallSaldoIsPaidAtCheckout(t *testing.T) {
+	t.Parallel()
+	// ADR 0048 choice D: R$ 8,00 at 50% would leave R$ 3,00 that nobody
+	// could pay, so the checkout takes the whole order.
+	o := checkoutOrder(t, testkit.PresetEncomendaMontagem, 800, 50)
+	if o.CheckoutKind() != order.PaymentDeposit || o.CheckoutDue().Cents() != 800 {
+		t.Fatalf("checkout %s %d, want the sinal kind for the total, 800", o.CheckoutKind(), o.CheckoutDue().Cents())
+	}
+	confirmed, err := o.RecordOnlinePayment(online(t, o, order.PaymentDeposit, 800))
+	if err != nil || !confirmed {
+		t.Fatalf("confirmed %v err %v", confirmed, err)
+	}
+	if c, _ := o.Checkout(); c.State != order.CheckoutPaid || !o.BalanceDue().IsZero() {
+		t.Errorf("checkout %s balance %s, want paid in full", c.State, o.BalanceDue().PtBR())
 	}
 }
 

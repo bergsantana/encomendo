@@ -48,6 +48,21 @@ func (h *harness) online(id shared.OrderID, kind order.PaymentKind, amount share
 	}
 }
 
+// payOnline records, as the system, a Pix through Asaas of cents on order
+// id, the only way a store page order is paid (ADR 0048), and returns the
+// order as staff read it.
+func (h *harness) payOnline(t *testing.T, id shared.OrderID, kind order.PaymentKind, cents int64) apporder.View {
+	t.Helper()
+	if _, err := h.orderSystem(t).RecordOnlinePayment(asSystem(t, h.store), h.online(id, kind, brl(t, cents))); err != nil {
+		t.Fatalf("RecordOnlinePayment: %v", err)
+	}
+	v, err := h.svc.Get(h.staff(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 // newEvents returns the names of the events published since before.
 func (h *harness) newEvents(before int) []string { return h.events.Names()[before:] }
 

@@ -87,6 +87,11 @@ var (
 	// whose frete is a Melhor Envio option passes through it (ADR 0041). The
 	// error is a *ShippedNotApplicableError naming the status.
 	ErrShippedNotApplicable = errors.New("order: only a carrier order is shipped")
+	// ErrOnlineOnly means a payment by hand was asked of a store page order,
+	// which is paid only through Asaas (ADR 0048 answers 2 and 3, choice C).
+	// It matches shared.ErrConflict: the order is not wrong, it just can't be
+	// paid that way. The API answers 409 online_payment_only.
+	ErrOnlineOnly = fmt.Errorf("order: a store page order is paid only online: %w", shared.ErrConflict)
 )
 
 // ShippedNotApplicableError is ErrShippedNotApplicable with the status the

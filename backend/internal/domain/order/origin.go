@@ -146,6 +146,12 @@ func sourcingEmpty(s Sourcing) bool {
 // Origin returns where the order was made.
 func (o *Order) Origin() Origin { return o.origin }
 
+// OnlineOnly reports whether the order is paid only through Asaas: exactly
+// the store page orders, the ones open before ADR 0048 included, with no
+// column of its own (ADR 0048 choice A). RecordPayment refuses a payment by
+// hand on it; RecordOnlinePayment and VoidPayment are unchanged.
+func (o *Order) OnlineOnly() bool { return o.origin == OriginStore }
+
 // Contact returns what the client typed on the store page, and false for an
 // order made by the team.
 func (o *Order) Contact() (PlacedContact, bool) {
