@@ -5,7 +5,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { button, field, link, openStore, placedOrderKept, problem, say, serveSession, serveStore, settle, signOutEverywhere, typeDocument } from '../../testing/app'
-import { clientOrder, clientProfile, money, orderSummary, placedOrder, quoteOf, storePayment, storePix, storeTracking, ids } from '../../testing/fixtures'
+import { clientOrder, clientProfile, money, orderSummary, placedOrder, quoteOf, storePage, storePayment, storePix, storeTracking, ids } from '../../testing/fixtures'
 import { waitFor } from '../../testing/waits'
 import { pollTiming } from '../payment/usePaymentPolling'
 
@@ -86,7 +86,7 @@ describe('the minimum order (ADR 0046)', () => {
     const { wrapper } = await openStore('/finalizar')
     await waitFor(() => expect(say(wrapper)).toContain('O pedido mínimo é R$ 5,00.'))
 
-    expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
     expect(sent).toBe(0)
   })
 
@@ -101,12 +101,12 @@ describe('the minimum order (ADR 0046)', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
 
     expect(say(wrapper)).toContain('O pedido mínimo é R$ 5,00. Faltam R$ 2,00.')
     expect(say(wrapper)).toContain('R$ 3,00')
-    expect(button(wrapper, 'Fazer pedido').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
     expect(sessionStorage.getItem('encomendo:store:altarpm:confirmation')).toBeNull()
   })
 
@@ -120,7 +120,7 @@ describe('the minimum order (ADR 0046)', () => {
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
 
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await settle()
 
     expect(wrapper.get('[role="alert"]').text()).toBe('O pedido mínimo não foi atingido.')
@@ -169,6 +169,14 @@ describe('Fazer pedido e pagar', () => {
     expect(say(wrapper)).not.toContain('Sem sinal: o pedido é confirmado ao ser feito.')
   })
 
+  it('says "o pedido", not "o sinal", when the sinal takes the whole order (ADR 0048 choice D)', async () => {
+    const { wrapper } = await openFinalizar(quoteWith({ total: money(800), deposit: money(400), checkout: { kind: 'deposit', amount: money(800), wholeOrder: true } }))
+
+    expect(say(wrapper)).toContain('Pedido todo, com o frete')
+    expect(say(wrapper)).toContain('Para confirmar, pague o pedido de R$ 8,00 agora')
+    expect(say(wrapper)).not.toContain('pague o sinal')
+  })
+
   it('on a delivery with the frete to agree, says it is paid later', async () => {
     const { wrapper } = await openFinalizar({ ...totalNow, freightToAgree: true }, 'delivery')
 
@@ -182,7 +190,7 @@ describe('Fazer pedido e pagar', () => {
     await waitFor(() => expect(say(wrapper)).toContain('Sinal para confirmar'))
 
     expect(say(wrapper)).not.toContain('Pagar agora')
-    expect(button(wrapper, 'Fazer pedido').exists()).toBe(true)
+    expect(button(wrapper, 'Fazer pedido e pagar').exists()).toBe(true)
   })
 
   it('sends what the client saw in expected.checkout, and goes straight to the payment step', async () => {
@@ -192,7 +200,7 @@ describe('Fazer pedido e pagar', () => {
     server.use(
       http.post('*/api/v1/store/orders', async ({ request }) => {
         bodies.push(await request.json())
-        return HttpResponse.json(placedOrder({ pix: undefined, checkout }), { status: 201 })
+        return HttpResponse.json(placedOrder({ checkout }), { status: 201 })
       }),
       http.get('*/api/v1/store/track/:token/payment', () => HttpResponse.json(storePayment())),
     )
@@ -222,7 +230,163 @@ describe('Fazer pedido e pagar', () => {
 
     expect(say(wrapper)).toContain('Algo mudou no seu pedido. Confira o resumo e envie de novo.')
     expect(say(wrapper)).not.toContain('Pagar agora')
-    expect(button(wrapper, 'Fazer pedido').exists()).toBe(true)
+    expect(button(wrapper, 'Fazer pedido e pagar').exists()).toBe(true)
+  })
+})
+
+describe('a store that does not take orders (ADR 0048)', () => {
+  const noOrders = storePage({ takesOrders: false })
+  const sentence = 'Esta loja ainda não recebe pedidos pelo site.'
+  const checkout: StoreCheckout = { kind: 'deposit', amount: money(4000), expiresAt: inHours(24) }
+
+  async function fillFinalizar(wrapper: Awaited<ReturnType<typeof openStore>>['wrapper']): Promise<void> {
+    await field(wrapper, 'Nome').setValue('Ana')
+    await field(wrapper, 'WhatsApp').setValue('92991234567')
+    await typeDocument(wrapper, '52998224725')
+  }
+
+  it('says so under the header on the store page, with "Falar com a loja", and keeps the catalog', async () => {
+    serveStore(server, { page: noOrders })
+    const { wrapper } = await openStore('/')
+
+    expect(say(wrapper)).toContain(sentence)
+    expect(link(wrapper, 'Falar com a loja').exists()).toBe(true)
+    expect(say(wrapper)).toContain('Kits prontos')
+  })
+
+  it('shows no "Falar com a loja" in the notice when the store has no WhatsApp', async () => {
+    serveStore(server, { page: storePage({ takesOrders: false, whatsappUrl: undefined }) })
+    const { wrapper } = await openStore('/')
+
+    expect(say(wrapper)).toContain(sentence)
+    expect(wrapper.find('.not-taking a').exists()).toBe(false)
+  })
+
+  it('says nothing while the store takes orders', async () => {
+    serveStore(server)
+    const { wrapper } = await openStore('/')
+
+    expect(say(wrapper)).not.toContain(sentence)
+  })
+
+  it('says nothing on tracking, which keeps working for orders already made', async () => {
+    serveStore(server, { page: noOrders })
+    server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json(storeTracking())))
+    const { wrapper } = await openStore('/p/tok_abc123')
+    await settle()
+
+    expect(say(wrapper)).not.toContain(sentence)
+    expect(say(wrapper)).toContain('Pedido P-0231')
+  })
+
+  it('puts the sentence above "Fazer pedido e pagar", which is off, and sends nothing, while the fields can still be filled', async () => {
+    saveCart()
+    serveStore(server, { page: noOrders, quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    let sent = 0
+    server.use(
+      http.post('*/api/v1/store/orders', () => {
+        sent += 1
+        return problem(500, 'internal')
+      }),
+    )
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+    await fillFinalizar(wrapper)
+
+    expect(say(wrapper.get('form'))).toContain(sentence)
+    expect(say(wrapper)).not.toContain('Para confirmar, pague')
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
+    await settle()
+    expect(sent).toBe(0)
+  })
+
+  it('on 409 store_not_taking_orders says the sentence, turns the button off and saves nothing', async () => {
+    saveCart()
+    serveStore(server, { quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+    expect(say(wrapper)).not.toContain(sentence)
+    server.use(http.post('*/api/v1/store/orders', () => problem(409, 'store_not_taking_orders', { title: sentence })))
+    await fillFinalizar(wrapper)
+
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
+    await settle()
+
+    expect(wrapper.get('form [role="alert"]').text()).toBe(sentence)
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('Algo mudou no seu pedido')
+    expect(sessionStorage.getItem('encomendo:store:altarpm:confirmation')).toBeNull()
+    // The notice under the header says it too, now that the page knows.
+    expect(wrapper.findAll('.not-taking')).toHaveLength(1)
+  })
+
+  it('keeps placing orders when the page does not say (takesOrders absent), leaving the decision to the server', async () => {
+    saveCart()
+    serveStore(server, { page: storePage({ takesOrders: undefined }), quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows the amounts and "Falar com a loja" on Pedido feito for an order already made, with no payment block', async () => {
+    serveStore(server, { page: noOrders })
+    placedOrderKept(placedOrder({ checkout }))
+    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'store_not_found')))
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(say(wrapper)).not.toContain(sentence)
+    expect(say(wrapper)).toContain('Sinal: R$ 40,00')
+    expect(say(wrapper)).not.toMatch(/Chave PIX|Combine o pagamento|Não foi possível abrir o pagamento/)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    // The header has its own "Falar com a loja": the one under the order is the page's, so look in `main`.
+    const talk = wrapper.get('main').findAll('a').filter((a) => a.text() === 'Falar com a loja')
+    expect(talk).toHaveLength(1)
+    expect(talk[0]?.attributes('href')).toContain('https://wa.me/')
+  })
+
+  it('says the payment could not be opened, with "Tentar de novo", only when reading it failed', async () => {
+    serveStore(server, { page: noOrders })
+    placedOrderKept(placedOrder({ checkout }))
+    server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(503, 'unavailable')))
+    const { wrapper } = await openStore('/pedido-feito')
+    await settle()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe('Não foi possível abrir o pagamento agora. Tente de novo em instantes.')
+    expect(button(wrapper, 'Tentar de novo').exists()).toBe(true)
+    expect(wrapper.get('main').findAll('a').some((a) => a.text() === 'Falar com a loja')).toBe(false)
+  })
+
+  it('names the sentence as the description of the off button, and moves the focus to it after the 409', async () => {
+    saveCart()
+    serveStore(server, { quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+    expect(button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')).toBeUndefined()
+    server.use(http.post('*/api/v1/store/orders', () => problem(409, 'store_not_taking_orders', { title: sentence })))
+    await fillFinalizar(wrapper)
+
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
+    await settle()
+
+    const alert = wrapper.get('form [role="alert"]')
+    expect(alert.attributes('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(alert.element)
+    const describedBy = button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')
+    expect(describedBy).toBe(alert.attributes('id'))
+  })
+
+  it('describes the off button by the sentence when the page already says the store takes no orders', async () => {
+    saveCart()
+    serveStore(server, { page: noOrders, quote: quoteWith({ checkout: { kind: 'deposit', amount: money(4000) } }) })
+    const { wrapper } = await openStore('/finalizar')
+    await waitFor(() => expect(say(wrapper)).toContain('Pagar agora'))
+
+    const id = button(wrapper, 'Fazer pedido e pagar').attributes('aria-describedby')
+    expect(id).toBeTruthy()
+    expect(wrapper.get(`#${id}`).text()).toBe(sentence)
   })
 })
 
@@ -240,7 +404,7 @@ describe('Pedido feito, waiting for the payment', () => {
   }
 
   async function openPlaced(checkout: StoreCheckout, overrides = {}) {
-    placedOrderKept(placedOrder({ pix: undefined, noDepositDue: true, deposit: money(0), checkout, ...overrides }), { name: 'Ana Souza', orderDocument: true })
+    placedOrderKept(placedOrder({ noDepositDue: true, deposit: money(0), checkout, ...overrides }), { name: 'Ana Souza', orderDocument: true })
     const opened = await openStore('/pedido-feito')
     await settle()
     return opened
@@ -324,7 +488,7 @@ describe('Pedido feito, waiting for the payment', () => {
   })
 
   it('on a replay with no link, names the deadline and asks the store for the link', async () => {
-    placedOrderKept(placedOrder({ pix: undefined, trackingUrl: undefined, replayed: true, checkout: { kind: 'balance', amount: money(8000), expiresAt: inHours(24) } }))
+    placedOrderKept(placedOrder({ trackingUrl: undefined, replayed: true, checkout: { kind: 'balance', amount: money(8000), expiresAt: inHours(24) } }))
     const { wrapper } = await openStore('/pedido-feito')
     await settle()
 

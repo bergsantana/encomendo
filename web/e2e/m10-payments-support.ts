@@ -169,6 +169,44 @@ export async function openApprovedAccount(api: Api, request: APIRequestContext, 
   await api.send('PUT', '/api/v1/admin/payments/account/installment-cost', { installmentCost })
 }
 
+/**
+ * requirePayments fails (rather than skips) when the stack cannot take store
+ * page orders: since ADR 0048 a store page order is paid only through Asaas,
+ * so every real-stack flow that orders needs `ASAAS_ENABLED=true` on the
+ * stack (compose profile "payments") and `E2E_FAKEASAAS_URL`. `email` is a
+ * signed-up owner of a store.
+ */
+export async function requirePayments(request: APIRequestContext, email: string): Promise<void> {
+  expect(fakeAsaasUrl, 'store page orders are paid only through Asaas (ADR 0048): set E2E_FAKEASAAS_URL to the stack\'s fake Asaas').not.toBe('')
+  const status = await apiStatus(request, email, '/api/v1/admin/payments/account')
+  expect(status, 'GET /admin/payments/account: start the stack with ASAAS_ENABLED=true and COMPOSE_PROFILES=payments').toBe(200)
+}
+
+/**
+ * takeOrders makes the store of `slug` take orders through its page: it opens
+ * its Asaas account through the API and approves it on the fake (ADR 0048).
+ * `email` is the owner's, whose session `api` holds.
+ */
+export async function takeOrders(api: Api, request: APIRequestContext, owner: { email: string; slug: string }): Promise<void> {
+  await requirePayments(request, owner.email)
+  await openApprovedAccount(api, request, owner.slug, 'store')
+}
+
+/**
+ * payCheckout pays the order a client's page waits for, by Pix, through the
+ * fake Asaas: it opens "Forma de pagamento" (Pedido feito or Acompanhar
+ * pedido), pays the code the page showed and waits for "Sinal recebido!" or
+ * "Pagamento recebido!". It returns which one the page said.
+ */
+export async function payCheckout(shop: Page, request: APIRequestContext): Promise<string> {
+  await ownPaymentAddress(shop)
+  const payment = await openPix(shop, paymentBlock(shop, 'Forma de pagamento'))
+  await payOnFake(request, payment)
+  const received = shop.getByRole('heading', { name: /^(Sinal|Pagamento) recebido!$/ })
+  await expect(received).toBeVisible({ timeout: 60_000 })
+  return (await received.innerText()).trim()
+}
+
 /** PaymentStore is a store with a published page and, unless asked otherwise, an approved Asaas account. */
 export interface PaymentStore {
   owner: { email: string; slug: string }

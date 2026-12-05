@@ -8,9 +8,12 @@
  * The page sends the total and the date the client saw; when the server says
  * they moved, the summary shows the new ones and the client sends again.
  *
- * Every cart has a minimum, and "Fazer pedido" waits for it (ADR 0046). When
- * the store takes the payment at checkout ("Pagar ao fazer o pedido") the page
- * says so above the button, which reads "Fazer pedido e pagar".
+ * Every cart has a minimum, and "Fazer pedido e pagar" waits for it (ADR
+ * 0046). Every store page order is paid when it is made (ADR 0048), so the
+ * page says what to pay above the button. While the store takes no order
+ * through the site (its Asaas account is not approved, or the server refused
+ * the order for it) the same sentence as the notice under the header stands
+ * above the button, which is off; the fields can still be filled.
  */
 import { checkoutThing, formatMoney, minimumWords, OrderSummary, ShippingCalculator } from '@encomendo/storefront'
 import { BaseButton, BaseInput, BaseSelect, DocumentField } from '@encomendo/ui'
@@ -18,6 +21,7 @@ import { computed, nextTick, onMounted, useId, useTemplateRef, watch } from 'vue
 import { useRouter } from 'vue-router'
 
 import BackLink from '../../../components/BackLink.vue'
+import { notTakingOrdersWords } from '../../../errors'
 import { useCartStore } from '../../../stores/cart'
 import { usePageStore } from '../../../stores/page'
 import { isUF, ufs } from '../checkoutForm'
@@ -34,15 +38,18 @@ const form = useTemplateRef<HTMLFormElement>('form')
 const noteId = useId()
 const noteErrorId = `${noteId}-error`
 const newsHintId = `${noteId}-news`
+const notTakingId = `${noteId}-not-taking`
+const notTaking = useTemplateRef<HTMLElement>('notTaking')
 
 const draft = computed(() => checkout.draft)
 const errors = computed(() => checkout.errors)
 const pickupAddress = computed(() => page.page?.info?.pickupAddress)
 const ufOptions = [{ value: '', label: 'Escolha' }, ...ufs.map((uf) => ({ value: uf, label: uf }))]
-/** checkoutDue is what "Fazer pedido e pagar" asks at once, when the store takes the payment at checkout (ADR 0046). */
+/** checkoutDue is what "Fazer pedido e pagar" asks at once (ADR 0046, ADR 0048). */
 const checkoutDue = computed(() => cart.quote?.checkout)
 const belowMinimum = computed(() => minimumWords(cart.quote) !== null)
-const blocked = computed(() => cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0 || shipping.view.value.loading || belowMinimum.value)
+const takesOrders = computed(() => page.takesOrders)
+const blocked = computed(() => !takesOrders.value || cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0 || shipping.view.value.loading || belowMinimum.value)
 
 const shippingShown = computed(() => {
   const view = shipping.view.value
@@ -75,6 +82,11 @@ async function send(): Promise<void> {
     return
   }
   await nextTick()
+  // A refusal because the store stopped taking orders is explained by its sentence, so the focus goes there (and the button is off).
+  if (page.orderRefused) {
+    notTaking.value?.focus()
+    return
+  }
   form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
 }
 </script>
@@ -311,7 +323,17 @@ async function send(): Promise<void> {
       </div>
 
       <p
-        v-if="checkoutDue"
+        v-if="!takesOrders"
+        :id="notTakingId"
+        ref="notTaking"
+        class="checkout__pay-now"
+        tabindex="-1"
+        :role="page.orderRefused ? 'alert' : undefined"
+      >
+        {{ notTakingOrdersWords }}
+      </p>
+      <p
+        v-else-if="checkoutDue"
         class="checkout__pay-now"
       >
         Para confirmar, pague {{ checkoutThing(checkoutDue.kind, checkoutDue.wholeOrder) }} de {{ formatMoney(checkoutDue.amount) }} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado.
@@ -320,8 +342,9 @@ async function send(): Promise<void> {
         type="submit"
         variant="primary"
         :disabled="blocked"
+        :aria-describedby="takesOrders ? undefined : notTakingId"
       >
-        {{ cart.submitting ? 'Enviando seu pedido…' : checkoutDue ? 'Fazer pedido e pagar' : 'Fazer pedido' }}
+        {{ cart.submitting ? 'Enviando seu pedido…' : 'Fazer pedido e pagar' }}
       </BaseButton>
     </form>
   </div>

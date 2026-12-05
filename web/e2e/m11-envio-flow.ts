@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
+import { openPix, ownPaymentAddress, payCheckout, paymentBlock, payOnFake, takeOrders } from './m10-payments-support'
 import { ownClientAddresses, publishStorePage, storeOrigin } from './m7-support'
 import { apiSession, createStore, expectNoSideScroll, expectSheetFits, expectThumbSized, fillDocument, moveOrderTo, seedBoughtItem, signUp, unique, validCpf, type Api } from './support'
 
@@ -25,18 +26,9 @@ export interface EnvioFlow {
   phone: boolean
 }
 
-interface Version {
-  version: number
-}
-
 interface OrderRow {
   id: string
   number: string
-}
-
-interface OrderView extends Version {
-  depositOwed: { cents: number }
-  balanceDue: { cents: number }
 }
 
 /** ownQuoteAddress makes the client's quote calls carry an address of their own, so the suite never shares the `store-freight` limit of one IP. */
@@ -56,7 +48,8 @@ interface PlacedFromStore {
 /**
  * placeStoreOrder is a client's order of one `item` on the store page: Calcular frete on the
  * item, Finalizar with the CEP the calculator kept, one option chosen by its `option` name,
- * and "Fazer pedido". It checks the sinal leaves the frete out.
+ * and "Fazer pedido e pagar". It checks the sinal leaves the frete out. The order then waits for
+ * its payment (ADR 0048), which `payOnline` makes.
  */
 async function placeStoreOrder(shop: Page, slug: string, item: string, option: string, phone: boolean): Promise<PlacedFromStore> {
   const sized = async (): Promise<void> => {
@@ -94,11 +87,11 @@ async function placeStoreOrder(shop: Page, slug: string, item: string, option: s
   const freight = shop.getByText(new RegExp(`Frete \\(${option}\\): R\\$`))
   await expect(freight).toBeVisible()
   await expect(shop.getByText('O frete não entra no sinal.')).toBeVisible()
-  await expect(shop.getByText('CPF')).toHaveCount(0)
+  await expect(shop.getByText('CPF de quem')).toHaveCount(0)
   await sized()
   const freightLine = (await freight.textContent())?.trim() ?? ''
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
-  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4} feito!$/ })
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+  const heading = shop.getByRole('heading', { name: /^Pedido P-\d{4}: falta pagar$/ })
   await expect(heading).toBeVisible()
   const number = /P-\d{4}/.exec((await heading.textContent()) ?? '')?.[0] ?? ''
   await sized()
@@ -115,11 +108,22 @@ async function orderIdOf(api: Api, number: string): Promise<string> {
   return found?.id ?? ''
 }
 
-/** pay records the sinal or the saldo of an order by hand, as Financeiro would. */
-async function pay(api: Api, id: string, kind: 'deposit' | 'balance', key: string): Promise<void> {
-  const order = await api.send<OrderView>('GET', `/api/v1/admin/orders/${id}`)
-  const amount = kind === 'deposit' ? order.depositOwed.cents : order.balanceDue.cents
-  await api.send('POST', `/api/v1/admin/orders/${id}/payments`, { kind, amountCents: amount, method: 'pix', version: order.version }, { 'idempotency-key': `${key}-${kind}` })
+/**
+ * payOnline pays the sinal (the checkout the order waits for) or the saldo of a store page order
+ * on its tracking link, by Pix through the fake Asaas: a store page order is paid only through
+ * Asaas (ADR 0048), never recorded by hand.
+ */
+async function payOnline(shop: Page, request: APIRequestContext, link: string, kind: 'deposit' | 'balance'): Promise<void> {
+  await shop.goto(link)
+  if (kind === 'deposit') {
+    expect(await payCheckout(shop, request)).toBe('Sinal recebido!')
+    return
+  }
+  await ownPaymentAddress(shop)
+  const block = paymentBlock(shop, 'Pedido confirmado!')
+  await block.getByRole('button', { name: 'Pagar o pedido agora' }).click()
+  await payOnFake(request, await openPix(shop, block))
+  await expect(shop.getByRole('heading', { name: 'Pagamento recebido!' })).toBeVisible({ timeout: 60_000 })
 }
 
 /** connectMelhorEnvio walks "Conectar Melhor Envio" through the fake's authorize page and back, and returns the account's email. */
@@ -266,6 +270,7 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   // integration test TestSystem_CarrierHandoverConsumesTheReservedStock.)
   const bought = await seedBoughtItem(api)
   await publishStorePage(api, 'Escapamentos e filtros')
+  await takeOrders(api, request, owner)
   await api.send('POST', '/api/v1/admin/customers', {
     name: 'Joana Pereira',
     phone: '5592991230000',
@@ -295,7 +300,19 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   const carrierOrder = await placeStoreOrder(shop, owner.slug, bought.item, 'Correios SEDEX', phone)
   const localOrder = await placeStoreOrder(shop, owner.slug, bought.item, 'Entrega local', phone)
   expect(localOrder.freightLine).toMatch(/R\$\s15,00/)
+  // The orders wait for their sinal, which the client pays through Asaas; the store sees an order once it is paid. The
+  // carrier order first: only its item is bought in Compras below.
+  await payOnline(shop, request, carrierOrder.link, 'deposit')
 
+  // "Calcular frete" in Novo pedido, with a Melhor Envio option kept in the draft.
+  await newOrderWithFreight(admin, 'Joana', bought.item, phone)
+
+  // The carrier order: Compras (in transit with a carrier and a code, received), the saldo through Asaas, Pronto, Comprar etiqueta, Imprimir.
+  const id = await orderIdOf(api, carrierOrder.number)
+  await buyInTransitAndReceive(admin, bought.supplier, bought.item, phone)
+  await payOnline(shop, request, carrierOrder.link, 'balance')
+  // The other order's sinal is paid only now, so Compras above held one line.
+  await payOnline(shop, request, localOrder.link, 'deposit')
   // The store's own option has no label: the order says so, and a code can still be typed.
   const localId = await orderIdOf(api, localOrder.number)
   await admin.goto(`/pedidos/${localId}`)
@@ -305,14 +322,6 @@ export async function runEnvioFlow(admin: Page, request: APIRequestContext, { ph
   await expect(localEnvio.getByRole('button', { name: 'Comprar etiqueta' })).toBeDisabled()
   await expect(localEnvio.getByRole('button', { name: 'Informar código de rastreio' })).toBeVisible()
 
-  // "Calcular frete" in Novo pedido, with a Melhor Envio option kept in the draft.
-  await newOrderWithFreight(admin, 'Joana', bought.item, phone)
-
-  // The carrier order: sinal, Compras (in transit with a carrier and a code, received), saldo, Pronto, Comprar etiqueta, Imprimir.
-  const id = await orderIdOf(api, carrierOrder.number)
-  await pay(api, id, 'deposit', owner.slug)
-  await buyInTransitAndReceive(admin, bought.supplier, bought.item, phone)
-  await pay(api, id, 'balance', owner.slug)
   await admin.goto(`/pedidos/${id}`)
   await expect(admin.getByRole('heading', { name: `Pedido ${carrierOrder.number}` })).toBeVisible()
   await expect(admin.getByRole('region', { name: 'Envio' }).getByRole('button', { name: 'Comprar etiqueta' })).toBeDisabled()

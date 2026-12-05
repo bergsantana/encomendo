@@ -72,13 +72,6 @@ export async function seedPortalCatalog(api: Api, published: boolean, fits: stri
   return { supplier: 'Escapes do Sul', item: 'Escapamento esportivo', itemId: first, kit: 'Kit esportivo', kitId: kit.id, secondItem: 'Filtro de ar' }
 }
 
-/**
- * pixKey is the random PIX key the store page shows after an order. It is a
- * made-up UUID for the test store, not a secret: a store's PIX key is shown to
- * every client who orders, so gitleaks's generic-key rule is a false positive.
- */
-export const pixKey = '3f1c2d4e-5a6b-47c8-9d0e-1a2b3c4d5e6f' // gitleaks:allow
-
 interface Version {
   version: number
 }
@@ -86,8 +79,10 @@ interface Version {
 /**
  * publishStorePage sets a store's page through the API (the Página da loja
  * screen has its own UI flow, portal.spec.ts): a colour, the short
- * description, the pickup address and a PIX key, then Publicar. It returns
- * nothing: the page is read back from the stack by the store specs.
+ * description and the pickup address, then Publicar. There is no PIX key
+ * (ADR 0048): the store takes orders once its Asaas account is approved
+ * (`takeOrders` in m10-payments-support.ts). It returns nothing: the page is
+ * read back from the stack by the store specs.
  */
 export async function publishStorePage(api: Api, description: string): Promise<void> {
   let page = await api.send<Version>('GET', '/api/v1/admin/portal')
@@ -96,7 +91,6 @@ export async function publishStorePage(api: Api, description: string): Promise<v
     info: { description, hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] },
     version: page.version,
   })
-  page = await api.send<Version>('PUT', '/api/v1/admin/portal/pix', { pix: { kind: 'random', key: pixKey, receiver: 'Oficina Teste' }, version: page.version })
   await api.send('POST', '/api/v1/admin/portal/publish', { version: page.version })
 }
 

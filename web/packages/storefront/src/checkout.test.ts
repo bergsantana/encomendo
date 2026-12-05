@@ -77,6 +77,11 @@ describe('what "Pagar agora" is', () => {
     expect(checkoutLabel('deposit')).toBe('Sinal')
     expect(checkoutLabel('balance')).toBe('Total do pedido')
   })
+
+  it('captions a sinal that is the whole order "Total do pedido", never "Sinal" (ADR 0048 choice D)', () => {
+    expect(checkoutLabel('deposit', true)).toBe('Total do pedido')
+    expect(checkoutLabel('deposit', false)).toBe('Sinal')
+  })
 })
 
 describe('formatDeadline', () => {

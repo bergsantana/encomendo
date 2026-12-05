@@ -34,14 +34,14 @@ test.describe('the store page, with the API mocked', () => {
     await bar.getByRole('button', { name: 'Ver pedido' }).click()
 
     await expect(page.getByRole('heading', { name: 'Seu pedido' })).toBeVisible()
-    await expect(page.getByText('Sinal para confirmar')).toBeVisible()
-    await expect(page.getByText('R$ 80,00 (50%)')).toBeVisible()
+    await expect(page.getByText('Pagar agora')).toBeVisible()
+    await expect(page.getByText('Sinal (50%)')).toBeVisible()
     await expect(page.getByText('Pronto até sáb., 12/12/2026')).toBeVisible()
     await expectNoSideScroll(page)
     await page.getByRole('button', { name: 'Continuar' }).click()
 
     await expect(page.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
     await expect(page.getByText('Informe seu nome.')).toBeVisible()
     await expect(page.getByText('Informe seu WhatsApp.')).toBeVisible()
     await expect(page.getByText('Informe o CPF ou o CNPJ.')).toBeVisible()
@@ -58,13 +58,17 @@ test.describe('the store page, with the API mocked', () => {
     await page.getByLabel('UF').selectOption('AM')
     await expectNoSideScroll(page)
     const documentPair = page.getByRole('group', { name: 'CPF ou CNPJ' })
-    await expectThumbSized(48, page.getByLabel('Nome', { exact: true }), page.getByLabel('WhatsApp'), documentPair.getByRole('radio', { name: 'CPF', exact: true }), documentPair.getByRole('radio', { name: 'CNPJ', exact: true }), documentPair.getByRole('textbox', { name: 'CPF', exact: true }), page.getByLabel('CEP'), page.getByLabel('Entrega'), page.getByRole('button', { name: 'Fazer pedido' }))
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
+    await expectThumbSized(48, page.getByLabel('Nome', { exact: true }), page.getByLabel('WhatsApp'), documentPair.getByRole('radio', { name: 'CPF', exact: true }), documentPair.getByRole('radio', { name: 'CNPJ', exact: true }), documentPair.getByRole('textbox', { name: 'CPF', exact: true }), page.getByLabel('CEP'), page.getByLabel('Entrega'), page.getByRole('button', { name: 'Fazer pedido e pagar' }))
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
-    await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Pedido P-0231: falta pagar' })).toBeVisible()
     await expect(page.getByText('https://altarpm.encomendo.com.br/p/tok_abc123')).toBeVisible()
-    await expect(page.getByText('Chave PIX (Chave aleatória): chave-aleatoria-123')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Enviar o comprovante pelo WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\//)
+    await expect(page.getByText('Sinal: R$ 80,00')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Pagar com Pix' })).toBeVisible()
+    // Asaas is the only way to pay (ADR 0048): no PIX key, no receipt, no paying later with the store.
+    await expect(page.getByText('Chave PIX')).toHaveCount(0)
+    await expect(page.getByText('Enviar o comprovante')).toHaveCount(0)
+    await expect(page.getByText('Pagar depois')).toHaveCount(0)
     await expect(page.getByText('Enviamos a confirmação para ana@example.com.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Entrar' })).toHaveAttribute('href', '/entrar')
     await expectNoSideScroll(page)
@@ -76,7 +80,7 @@ test.describe('the store page, with the API mocked', () => {
       handover: 'delivery',
       contact: { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@example.com' },
       address: { cep: '69000000', street: 'Rua A', city: 'Manaus', state: 'AM' },
-      expected: { totalCents: 16000, readyBy: '2026-12-12' },
+      expected: { totalCents: 16000, readyBy: '2026-12-12', checkout: true },
     })
     expect(order?.body).not.toHaveProperty('website')
 
@@ -84,6 +88,49 @@ test.describe('the store page, with the API mocked', () => {
     await page.reload()
     await expect(page.getByText('https://altarpm.encomendo.com.br/p/tok_abc123')).toBeVisible()
     expect(await page.evaluate(() => Object.keys(localStorage).length)).toBe(0)
+  })
+
+  test('a store that does not take orders says so under the header and on Finalizar, whose button is off', async ({ page }) => {
+    const store = await mockStore(page, { takesOrders: false })
+    await page.goto('/')
+
+    const notice = page.getByText('Esta loja ainda não recebe pedidos pelo site.')
+    await expect(notice).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Falar com a loja' }).first()).toHaveAttribute('href', /^https:\/\/wa\.me\//)
+    await expect(page.getByText('Escolha um kit montado pela loja.')).toBeVisible()
+    await expectNoSideScroll(page)
+
+    await page.getByRole('link', { name: /Monte o seu/ }).click()
+    await page.getByRole('button', { name: 'Adicionar Espelho retrovisor' }).click()
+    await page.getByRole('button', { name: 'Ver pedido' }).click()
+    await page.getByRole('button', { name: 'Continuar' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
+    await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
+    await expect(page.locator('form').getByText('Esta loja ainda não recebe pedidos pelo site.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Fazer pedido e pagar' })).toBeDisabled()
+    await expect(page.getByText('Para confirmar, pague')).toHaveCount(0)
+    await expectNoSideScroll(page)
+    expect(store.orders).toHaveLength(0)
+  })
+
+  test('a 409 store_not_taking_orders turns the button off with the same sentence and saves nothing', async ({ page }) => {
+    const store = await mockStore(page, { refuseOrders: true })
+    await page.goto('/monte')
+    await page.getByRole('button', { name: 'Adicionar Espelho retrovisor' }).click()
+    await page.getByRole('button', { name: 'Ver pedido' }).click()
+    await page.getByRole('button', { name: 'Continuar' }).click()
+    await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
+    await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
+    await fillDocument(page, validCpf)
+
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+
+    await expect(page.locator('form').getByRole('alert')).toHaveText('Esta loja ainda não recebe pedidos pelo site.')
+    await expect(page.getByRole('button', { name: 'Fazer pedido e pagar' })).toBeDisabled()
+    await expect(page.getByRole('heading', { name: 'Finalizar' })).toBeVisible()
+    await expectNoSideScroll(page)
+    expect(store.orders).toHaveLength(1)
   })
 
   test('a kit: swap an item, choose the option and add it to the order', async ({ page }) => {

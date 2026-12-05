@@ -21,3 +21,11 @@ export function waitFor(seconds = 60): string {
   const minutes = Math.ceil(seconds / 60)
   return minutes === 1 ? '1 minuto' : `${minutes} minutos`
 }
+
+/**
+ * notTakingOrdersWords is what the page says while the store takes no order
+ * through the site: its Asaas account is not approved, or online payment is
+ * off (ADR 0048). It is also the sentence of the server's
+ * `409 store_not_taking_orders`.
+ */
+export const notTakingOrdersWords = 'Esta loja ainda não recebe pedidos pelo site.'

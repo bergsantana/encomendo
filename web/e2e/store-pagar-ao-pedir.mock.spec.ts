@@ -133,11 +133,11 @@ test.describe('the minimum order and paying at checkout, with the API mocked', (
     await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
     await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
     await fillDocument(page, validCpf)
-    await page.getByRole('button', { name: 'Fazer pedido' }).click()
+    await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
     await expect(page.getByText('O pedido mínimo é R$ 5,00. Faltam R$ 2,00.').first()).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'O pedido mínimo é R$ 5,00.' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Fazer pedido' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Fazer pedido e pagar' })).toBeDisabled()
     expect(store.orders).toHaveLength(0)
     await expectNoSideScroll(page)
   })

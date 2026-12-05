@@ -3,12 +3,13 @@ import { expect, test } from '@playwright/test'
 import { runStoreFlow } from './m7-store-flow'
 import { ownClientAddresses, publishStorePage, storeOrigin } from './m7-support'
 import { seedSwapKit } from './m7-swap'
+import { takeOrders } from './m10-payments-support'
 import { apiSession, createStore, fillDocument, mailpitUrl, signUp, unique, validCpf } from './support'
 
 // The milestone 7 "Done when" flow against the real stack at desktop width
 // (see admin.spec.ts for how to run it, and m7-store-flow.ts for the flow): a
-// client orders from `{slug}.localhost` with no account, the owner records the
-// sinal, and the client signs in with an emailed code and finds the order in
+// client orders from `{slug}.localhost` with no account, pays the sinal through
+// the fake Asaas (ADR 0048), and the client signs in with an emailed code and finds the order in
 // Minhas encomendas on the store host and on `conta`. The phone twin is
 // phone-store.spec.ts. Chromium resolves *.localhost itself; Node does not,
 // so the API calls of the setup go to the stack's address (apiSession).
@@ -23,7 +24,7 @@ test.describe('the store page against the real stack', () => {
 
   test.setTimeout(180_000)
 
-  test('a client orders without an account, the owner records the sinal, and the client finds the order in Minhas encomendas', async ({ page, request }) => {
+  test('a client orders without an account, pays the sinal through Asaas, and the client finds the order in Minhas encomendas', async ({ page, request }) => {
     await runStoreFlow(page, request, { phone: false })
   })
 
@@ -34,6 +35,7 @@ test.describe('the store page against the real stack', () => {
     const api = await apiSession(request, owner.email)
     const swap = await seedSwapKit(api)
     await publishStorePage(api, 'Bancos e manoplas')
+    await takeOrders(api, request, owner)
 
     const shop = await page.context().newPage()
     await ownClientAddresses(shop)
@@ -68,8 +70,8 @@ test.describe('the store page against the real stack', () => {
     await shop.getByLabel('Nome', { exact: true }).fill('Rafael Lima')
     await shop.getByLabel('WhatsApp').fill('(92) 99123-4567')
     await fillDocument(shop, validCpf)
-    await shop.getByRole('button', { name: 'Fazer pedido' }).click()
-    await expect(shop.getByRole('heading', { name: 'Pedido P-0001 feito!' })).toBeVisible()
+    await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+    await expect(shop.getByRole('heading', { name: 'Pedido P-0001: falta pagar' })).toBeVisible()
 
     // What the order holds is what the quote said.
     const link = (await shop.getByText(/\/p\/\S+$/).textContent())?.trim() ?? ''

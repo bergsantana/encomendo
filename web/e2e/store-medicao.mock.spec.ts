@@ -32,8 +32,8 @@ async function placeOrder(page: Page): Promise<void> {
   await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
   await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
   await fillDocument(page, validCpf)
-  await page.getByRole('button', { name: 'Fazer pedido' }).click()
-  await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
+  await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+  await expect(page.getByRole('heading', { name: 'Pedido P-0231: falta pagar' })).toBeVisible()
 }
 
 const stored = (page: Page, key: string) => page.evaluate((name) => localStorage.getItem(`encomendo:store:altarpm:${name}`), key)
@@ -195,7 +195,7 @@ test.describe('the measuring notice, with the API mocked', () => {
     expect((await bar.boundingBox())?.height ?? 0).toBeLessThanOrEqual((viewport?.height ?? 0) * 0.4 + 1)
 
     // A focus by the keyboard (or by the browser, as a phone does when a field is tapped) scrolls the field into view.
-    for (const field of [page.getByLabel('Nome', { exact: true }), page.getByLabel('E-mail'), page.getByLabel('Observação para a loja'), page.getByRole('button', { name: 'Fazer pedido' })]) {
+    for (const field of [page.getByLabel('Nome', { exact: true }), page.getByLabel('E-mail'), page.getByLabel('Observação para a loja'), page.getByRole('button', { name: 'Fazer pedido e pagar' })]) {
       await page.evaluate(() => window.scrollTo(0, 0))
       await field.evaluate((element) => (element as HTMLElement).focus())
       const [at, over] = [await field.boundingBox(), await bar.boundingBox()]

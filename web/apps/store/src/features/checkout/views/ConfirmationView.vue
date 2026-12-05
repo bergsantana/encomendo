@@ -1,22 +1,22 @@
 <script setup lang="ts">
 /**
  * ConfirmationView is "Pedido feito" at `/pedido-feito`: the number, the link
- * to follow the order, the sinal with the store's PIX key (or, once the store's
- * Asaas account is approved, Pix and card, ADR 0039), the frete the client
- * chose with the carrier's days (or "Frete a combinar com a loja", ADR 0038)
- * and "Pronto até".
+ * to follow the order, the payment it waits for (Pix and card through Asaas,
+ * ADR 0039), the frete the client chose with the carrier's days (or "Frete a
+ * combinar com a loja", ADR 0038) and "Pronto até".
  *
- * An order placed under "Pagar ao fazer o pedido" (ADR 0046) has no PIX key
- * and no "feito!": it is "falta pagar", with the deadline, what is asked and
- * the payment step already open. Once the payment is seen it reads "Pedido
- * confirmado." with its date and steps.
+ * Every store page order is paid when it is made (ADR 0046, ADR 0048): the
+ * page reads "falta pagar", with the deadline, what is asked ("Sinal" or
+ * "Total do pedido") and the payment step already open. There is no PIX key
+ * and no "Pagar depois, direto com a loja". Once the payment is seen it reads
+ * "Pedido confirmado." with its date and steps.
  *
  * What it shows comes from the confirmation the cart kept in sessionStorage,
  * so a reload still shows the link. A retried order has no link in its answer
- * (the server shows it once): then the page says to ask the store for it, and
- * still shows the sinal and the PIX key.
+ * (the server shows it once): then the page says to ask the store for it; the
+ * payment is made on the link.
  */
-import { checkoutLabel, daysLine, formatDeadline, formatMoney, formatWeekdayDate, PaymentBlock, safeUrl, safeWhatsappUrl, TrackingSteps } from '@encomendo/storefront'
+import { checkoutLabel, daysLine, formatDeadline, formatMoney, formatWeekdayDate, safeUrl, safeWhatsappUrl, TrackingSteps } from '@encomendo/storefront'
 import { BaseButton } from '@encomendo/ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -46,15 +46,13 @@ const link = computed(() => placed.value?.trackingUrl)
 const replayed = computed(() => placed.value !== undefined && link.value === undefined)
 const linkHref = computed(() => safeUrl(link.value))
 const talkUrl = computed(() => safeWhatsappUrl(placed.value?.whatsappUrl ?? page.page?.whatsappUrl))
-// Without a PIX key the payment block already says "Falar com a loja"; a second link would only repeat it.
-const paymentTalks = computed(
-  () => placed.value !== undefined && checkout.value === undefined && placed.value.pix === undefined && placed.value.deposit.cents > 0 && safeWhatsappUrl(placed.value.whatsappUrl) !== undefined,
-)
-/** token pays the order online. A replayed answer has no link and so no token: the page keeps the manual flow. */
+/** token pays the order online. A replayed answer has no link and so no token: the payment is made on the link. */
 const token = computed(() => tokenOfTrackingUrl(link.value))
 const paid = computed(() => payment.received !== null)
-/** checkout is the payment the order waits for, when it was placed under "Pagar ao fazer o pedido" (ADR 0046). */
+/** checkout is the payment the order waits for (ADR 0046); every store page order has one since ADR 0048. */
 const checkout = computed(() => placed.value?.checkout)
+/** wholeOrder says the payment asked is the whole order, so it reads "Total do pedido" and never "Sinal" (ADR 0048 choice D). */
+const wholeOrder = computed(() => checkout.value?.wholeOrder === true)
 const awaitingCheckout = computed(() => checkout.value !== undefined && !paid.value)
 /** orderSteps are the order's steps, read once its payment was seen: the order entered the flow then. */
 const orderSteps = computed(() => tracking.tracking?.order)
@@ -63,7 +61,6 @@ const readyDate = computed(() => (paid.value && checkout.value !== undefined ? o
 const showEmail = computed(() => placed.value?.confirmationEmail === true && (confirmation.value?.email ?? '') !== '')
 
 const linkCopied = ref(false)
-const keyCopied = ref(false)
 const copyFailed = ref(false)
 
 /** claim is how adding the order to the account ended, after Entrar sent the client back here to do it. */
@@ -92,17 +89,16 @@ onMounted(() => {
 // Read in setup, not on mount, so the first paint never shows the sinal block of the wrong flow.
 payment.reset()
 tracking.reset()
-if (placed.value !== undefined) void payment.load(token.value, { hasKey: placed.value.pix !== undefined })
+if (placed.value !== undefined) void payment.load(token.value)
 
 // The payment was seen: the order is in the flow, so the page shows its steps.
 watch(paid, (now) => {
   if (now && token.value !== null) void tracking.loadByToken(token.value)
 })
 
-async function copy(text: string, what: 'link' | 'key'): Promise<void> {
+async function copy(text: string): Promise<void> {
   const worked = await copyText(text)
-  if (what === 'link') linkCopied.value = worked
-  else keyCopied.value = worked
+  linkCopied.value = worked
   copyFailed.value = !worked
 }
 </script>
@@ -136,7 +132,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
           {{ link }}
         </template>
       </p>
-      <BaseButton @click="copy(link, 'link')">
+      <BaseButton @click="copy(link)">
         Copiar link
       </BaseButton>
       <p
@@ -152,7 +148,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     >
       <p>Seu pedido {{ placed.number }} já foi feito. Peça o link do pedido à loja pelo WhatsApp.</p>
       <a
-        v-if="talkUrl && !paymentTalks"
+        v-if="talkUrl"
         :href="talkUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -184,7 +180,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
     >
       <p>Pague até {{ formatDeadline(checkout.expiresAt) }} para confirmar o pedido.</p>
       <p class="done__due">
-        {{ checkoutLabel(checkout.kind) }}: <strong class="enc-number">{{ formatMoney(checkout.amount) }}</strong>
+        {{ checkoutLabel(checkout.kind, wholeOrder) }}: <strong class="enc-number">{{ formatMoney(checkout.amount) }}</strong>
       </p>
     </section>
     <PaymentPanel
@@ -192,9 +188,10 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       :payer-name="confirmation?.name"
       :order-document="confirmation?.orderDocument"
       :checkout="awaitingCheckout ? checkout : undefined"
+      :whole-order="wholeOrder"
     />
     <section
-      v-if="awaitingCheckout && payment.manual && token !== null"
+      v-if="awaitingCheckout && payment.failed && token !== null"
       class="done__block"
     >
       <p role="alert">
@@ -204,20 +201,16 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
         Tentar de novo
       </BaseButton>
     </section>
-    <PaymentBlock
-      v-else-if="payment.manual && !placed.noDepositDue && !checkout"
-      :deposit="placed.deposit"
-      :pix="placed.pix"
-      :whatsapp-url="placed.whatsappUrl"
-      :copied="keyCopied"
-      @copy-key="copy($event, 'key')"
-    />
-    <h2
-      v-else-if="payment.manual && !checkout"
-      class="done__confirmed"
+    <section
+      v-else-if="awaitingCheckout && payment.notOffered && token !== null && talkUrl"
+      class="done__block"
     >
-      Pedido confirmado!
-    </h2>
+      <a
+        :href="talkUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Falar com a loja</a>
+    </section>
     <p
       v-if="checkout && paid"
       class="done__confirmed"
@@ -225,6 +218,7 @@ async function copy(text: string, what: 'link' | 'key'): Promise<void> {
       Pedido confirmado.
     </p>
 
+    <!-- The two branches after the first serve only a confirmation kept in sessionStorage from before ADR 0048, which has no checkout term. -->
     <p class="done__ready">
       <template v-if="checkout && !paid">
         Pronto até {{ formatWeekdayDate(placed.readyBy) }}, se for pago hoje.

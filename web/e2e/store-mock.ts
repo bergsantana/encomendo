@@ -108,6 +108,9 @@ function quote(lines: Line[], handover: string) {
     total: money(total),
     deposit: money(total / 2),
     depositPercent: 50,
+    noDepositDue: false,
+    // Every store page order is paid when it is made (ADR 0048): the server always asks a payment at once.
+    checkout: { kind: 'deposit', amount: money(total / 2) },
     readyBy: '2026-12-12',
     freightToAgree: handover === 'delivery',
   }
@@ -145,6 +148,10 @@ export interface StoreMockOptions {
   measuresAds?: boolean
   /** asksWhatsappNews makes the page answer `asksWhatsappNews: true`: Finalizar shows the unchecked box "Quero receber novidades da loja pelo WhatsApp" (ADR 0043, phase 5). */
   asksWhatsappNews?: boolean
+  /** takesOrders is what the page says of ordering through the site (ADR 0048); true by default, false shows the notice and turns "Fazer pedido e pagar" off. */
+  takesOrders?: boolean
+  /** refuseOrders makes "Fazer pedido e pagar" answer `409 store_not_taking_orders`, as when the store stopped since the page was read. */
+  refuseOrders?: boolean
   /** privacy is what `getStorePrivacy` answers (ADR 0043); `failing` makes the call fail until `privacyWorks` is set. */
   privacy?: Record<string, unknown>
 }
@@ -177,6 +184,7 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
 export async function mockStore(page: Page, options: StoreMockOptions = {}): Promise<StoreMock> {
   let privacyFails = options.privacy?.failing === true
   const seen: StoreMock = { orders: [], catalogReads: [], privacyWorks: () => (privacyFails = false) }
+  let owed = 0
   await page.route('**/auth/client/refresh', (route) => json(route, { type: 'about:blank', title: 'Sessão encerrada', status: 401, code: 'unauthorized' }, 401))
   await page.route('**/api/v1/store/**', async (route) => {
     const request = route.request()
@@ -211,6 +219,7 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
           ? { filter: { attributeId: id(0xf1), name: 'Moto', question: 'Qual a sua moto?', values: [{ id: ids.cg, label: 'CG 160' }, { id: ids.xre, label: 'XRE 300' }] } }
           : {}),
         whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1',
+        takesOrders: options.takesOrders !== false,
       })
     }
     if (path === '/catalog') {
@@ -232,21 +241,43 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
       const body = request.postDataJSON() as { lines: Line[]; handover: string }
       return json(route, quote(body.lines, body.handover))
     }
+    // The payment block of the order just placed: the sinal, through Asaas, with Pix and a card in 1x to 3x (ADR 0039, ADR 0048).
+    // Before an order is placed there is nothing to pay: the tracking specs see the amounts only.
+    if (/^\/track\/[^/]+\/payment$/.test(path) && owed > 0) {
+      const three = Math.ceil(owed / 3)
+      return json(route, {
+        enabled: true,
+        number: 'P-0231',
+        due: { kind: 'deposit', amount: money(owed) },
+        minimum: money(500),
+        belowMinimum: false,
+        installments: [
+          { count: 1, installment: money(owed), first: money(owed), total: money(owed), cardSurcharge: money(0) },
+          { count: 3, installment: money(three), first: money(owed - three * 2), total: money(owed), cardSurcharge: money(0) },
+        ],
+        clientPaysInterest: false,
+        pix: null,
+        card: null,
+      })
+    }
     if (path === '/orders') {
       const body = request.postDataJSON() as Record<string, unknown>
       seen.orders.push({ body, key: request.headers()['idempotency-key'] ?? null })
+      if (options.refuseOrders === true) return json(route, { type: 'about:blank', title: 'Esta loja ainda não recebe pedidos pelo site.', status: 409, code: 'store_not_taking_orders' }, 409)
       const placed = body.expected as { totalCents: number; readyBy: string }
+      owed = placed.totalCents / 2
       return json(
         route,
         {
           number: 'P-0231',
           total: money(placed.totalCents),
           deposit: money(placed.totalCents / 2),
+          noDepositDue: false,
+          checkout: { kind: 'deposit', amount: money(placed.totalCents / 2), expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() },
           readyBy: placed.readyBy,
           trackingUrl: 'https://altarpm.encomendo.com.br/p/tok_abc123',
           replayed: false,
-          pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' },
-          whatsappUrl: 'https://wa.me/5592991234567?text=Segue%20o%20comprovante',
+          whatsappUrl: 'https://wa.me/5592991234567?text=Ol%C3%A1!%20Sobre%20o%20pedido%20P-0231',
           confirmationEmail: true,
         },
         201,

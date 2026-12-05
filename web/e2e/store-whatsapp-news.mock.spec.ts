@@ -26,8 +26,8 @@ async function place(page: Page): Promise<void> {
   await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
   await page.getByLabel('WhatsApp', { exact: true }).fill('(92) 99123-4567')
   await fillDocument(page, validCpf)
-  await page.getByRole('button', { name: 'Fazer pedido' }).click()
-  await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
+  await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
+  await expect(page.getByRole('heading', { name: 'Pedido P-0231: falta pagar' })).toBeVisible()
 }
 
 test.describe('the aceite de novidades on Finalizar, with the API mocked', () => {

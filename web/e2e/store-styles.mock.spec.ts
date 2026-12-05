@@ -105,9 +105,9 @@ test.describe('the store styles, with the API mocked', () => {
         if (wide) {
           // Where the order column shows the order the bar steps aside: one summary, not two.
           await expect(summary).toHaveCount(1)
-          await expect(page.getByText('Se o sinal for pago hoje.', { exact: true })).toBeHidden()
+          await expect(page.getByText('Se o pedido for pago hoje.', { exact: true })).toBeHidden()
         } else {
-          await expect(page.getByText('Se o sinal for pago hoje.', { exact: true })).toBeVisible()
+          await expect(page.getByText('Se o pedido for pago hoje.', { exact: true })).toBeVisible()
           await expectPinnedToBottom(page, summary)
         }
         await expectNoOverflow(page)
@@ -118,9 +118,9 @@ test.describe('the store styles, with the API mocked', () => {
         await page.getByLabel('Nome', { exact: true }).fill('Ana Souza')
         await page.getByLabel('WhatsApp').fill('(92) 99123-4567')
         await fillDocument(page, validCpf)
-        await page.getByRole('button', { name: 'Fazer pedido' }).click()
+        await page.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
-        await expect(page.getByRole('heading', { name: 'Pedido P-0231 feito!' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Pedido P-0231: falta pagar' })).toBeVisible()
         expect(store.orders).toHaveLength(1)
         expect(store.orders[0]?.body).toMatchObject({ handover: 'pickup', expected: { totalCents: 8000, readyBy: '2026-12-12' } })
       })
@@ -296,7 +296,7 @@ test.describe('the store styles, with the API mocked', () => {
 
     const bar = page.getByRole('complementary', { name: 'Resumo do pedido' })
     await expect(bar).toContainText('Pronto até sáb., 12/12/2026')
-    await expect(bar).toContainText('Se o sinal for pago hoje.')
+    await expect(bar).toContainText('Se o pedido for pago hoje.')
     await expect(page.locator('[data-presentation]')).toHaveCount(0)
   })
 })

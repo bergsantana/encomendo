@@ -17,6 +17,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { api, callOptions, clientSession } from '../api'
 import { storeErrorMessage, waitFor } from '../errors'
 import { createTabStorage, type TabStorage } from '../storage'
+import { usePageStore } from './page'
 import { optionGoneWords, useShippingStore } from './shipping'
 
 /** quoteDelayMs is how long the cart waits after a change before it asks for a new quote. */
@@ -422,6 +423,11 @@ export const useCartStore = defineStore('cart', () => {
       shipping.dropChoice(optionGoneWords)
       placeError.value = optionGoneWords
       refreshShippingOptions(hadPick)
+    } else if (failure.code === 'store_not_taking_orders') {
+      // Nothing was saved. The page turns "Fazer pedido e pagar" off and says the sentence beside it (ADR 0048).
+      forgetAttempt()
+      usePageStore().refuseOrders()
+      placeError.value = null
     } else if (failure.code === 'not_on_store') {
       unavailable.value = lineIndexes(failure)
       placeError.value = somethingChanged

@@ -2,6 +2,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import { signInWithCode } from './m7-store-flow'
 import { storeOrigin } from './m7-support'
+import { payCheckout } from './m10-payments-support'
 import { placeStoreOrder, publishStore } from './m8-support'
 import { expectNoSideScroll, expectThumbSized, unique } from './support'
 
@@ -32,6 +33,8 @@ export async function runDeleteAccountFlow(admin: Page, request: APIRequestConte
 
   // The order, with the client's email, and the claim through the tracking link.
   const order = await placeStoreOrder(shop, store.owner.slug, { name: 'Rafael Lima', phone: '(92) 99123-4567', email: client.email })
+  // The order waits for its payment, which only Asaas takes (ADR 0048); once paid it is in the store's Pedidos.
+  await payCheckout(shop, request)
   await shop.goto(order.trackingLink)
   await expect(shop.getByRole('heading', { name: `Pedido ${order.number}` })).toBeVisible()
   await shop.getByRole('button', { name: 'Adicionar às minhas encomendas' }).click()

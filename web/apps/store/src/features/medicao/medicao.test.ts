@@ -418,7 +418,7 @@ describe('Fazer pedido', () => {
     await field(wrapper, 'Nome').setValue('Ana')
     await field(wrapper, 'WhatsApp').setValue('92991234567')
     await typeDocument(wrapper, '52998224725')
-    await button(wrapper, 'Fazer pedido').trigger('click')
+    await button(wrapper, 'Fazer pedido e pagar').trigger('click')
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
     return seen
   }

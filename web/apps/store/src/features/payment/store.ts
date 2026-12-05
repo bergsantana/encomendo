@@ -16,8 +16,14 @@ import { api } from '../../api'
 import { storeErrorMessage } from '../../errors'
 import type { PayerErrors } from './payer'
 
-/** PaymentStatus is where the payment block stands: not asked yet, being read, the manual PIX key flow, or online payment (ADR 0039). */
-export type PaymentStatus = 'idle' | 'loading' | 'manual' | 'online'
+/**
+ * PaymentStatus is where the payment block stands: not asked yet, being read,
+ * not offered (the store takes no online payment now: the server answered
+ * nothing is due or online payment is off), failed (the read itself failed,
+ * so a retry may help) or online payment (ADR 0039). There is no other way to
+ * pay since ADR 0048.
+ */
+export type PaymentStatus = 'idle' | 'loading' | 'notOffered' | 'failed' | 'online'
 
 /**
  * PayerInput is what the payment step typed: the name, and the CPF without its
@@ -84,8 +90,10 @@ export const usePaymentStore = defineStore('payment', () => {
 
   /** online is true while the page shows the online block: payment is open, or a payment was just received. */
   const online = computed(() => status.value === 'online' || received.value !== null)
-  /** manual is true when the milestone 7 PIX key block is the one to show. */
-  const manual = computed(() => status.value === 'manual' && received.value === null)
+  /** notOffered is true when the store offers no way to pay now: the page then shows the amounts and "Falar com a loja". */
+  const notOffered = computed(() => status.value === 'notOffered' && received.value === null)
+  /** failed is true when the block could not be read (no connection, a server error): the page says so and offers "Tentar de novo". */
+  const failed = computed(() => status.value === 'failed' && received.value === null)
 
   function clearProblem(): void {
     error.value = null
@@ -93,19 +101,19 @@ export const usePaymentStore = defineStore('payment', () => {
   }
 
   /**
-   * load reads the block for a tracking token. A page that holds the store's
-   * manual PIX key (`hasKey`) is a store with no approved account, so it
-   * asks nothing; a page with no token (a replayed order, the client area
-   * until 10.10) keeps the manual flow too. Any failure, a 404 while the
-   * server's online payments are off included, keeps the manual flow: a
-   * payment screen that cannot load must never hide the order.
+   * load reads the block for a tracking token. A page with no token (a
+   * replayed order, the client area) offers nothing to pay, and neither does
+   * a 404 (the server's online payments are off) or an answer with nothing
+   * due: that is `notOffered`. Any other failure is `failed`, which a retry
+   * may mend. Either way a payment screen that cannot load never hides the
+   * order.
    */
-  async function load(token: string | null, options: { hasKey?: boolean } = {}): Promise<void> {
+  async function load(token: string | null): Promise<void> {
     reads += 1
     const mine = reads
     clearProblem()
-    if (token === null || options.hasKey === true) {
-      status.value = 'manual'
+    if (token === null) {
+      status.value = 'notOffered'
       payment.value = null
       return
     }
@@ -116,11 +124,11 @@ export const usePaymentStore = defineStore('payment', () => {
       payment.value = block
       pix.value = block.pix
       card.value = block.card
-      status.value = block.enabled && block.due !== null ? 'online' : 'manual'
-    } catch {
+      status.value = block.enabled && block.due !== null ? 'online' : 'notOffered'
+    } catch (failure) {
       if (mine !== reads) return
       payment.value = null
-      status.value = 'manual'
+      status.value = failure instanceof ApiError && failure.status === 404 ? 'notOffered' : 'failed'
     }
   }
 
@@ -232,5 +240,5 @@ export const usePaymentStore = defineStore('payment', () => {
     clearProblem()
   }
 
-  return { status, payment, pix, card, busy, error, fieldErrors, received, online, manual, load, reset, payWithPix, payWithCard, check, chooseAnotherWay }
+  return { status, payment, pix, card, busy, error, fieldErrors, received, online, notOffered, failed, load, reset, payWithPix, payWithCard, check, chooseAnotherWay }
 })

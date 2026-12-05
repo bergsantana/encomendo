@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
-import { contaOrigin, ownClientAddresses, pixKey, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
+import { payCheckout, takeOrders } from './m10-payments-support'
+import { contaOrigin, ownClientAddresses, publishStorePage, seedPortalCatalog, storeOrigin } from './m7-support'
 import { updateSettings } from './m6-support'
 import { statusAfterDeposit } from './m8-support'
 import {
@@ -19,8 +20,8 @@ import {
 
 // The milestone 7 "Done when" flow, shared by store-real.spec.ts (desktop) and
 // phone-store.spec.ts (390 x 844): a client orders from a store page without
-// an account, the owner records the sinal in the admin, and the client signs
-// in with an emailed code, adds the order to the account and finds it in
+// an account, pays the sinal through Asaas (the fake, ADR 0048) and the owner
+// finds it in the admin, and the client signs in with an emailed code, adds the order to the account and finds it in
 // Minhas encomendas on the store host and on conta. Everything a client's
 // browser receives is checked for what it must never hold (ADR 0033).
 
@@ -139,6 +140,7 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await expect(early.getByRole('link', { name: 'Ir para Minhas encomendas' })).toBeVisible()
   await early.close()
   await publishStorePage(api, description)
+  await takeOrders(api, request, owner)
 
   // The client's browser: no account, WhatsApp watched, the wire recorded.
   // Both client pages exist before the watch, so the only page it may see open is one that escaped.
@@ -214,8 +216,8 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await expect(shop.getByRole('heading', { name: 'Seu pedido' })).toBeVisible()
   await expect(shop.getByText(/Total/).first()).toBeVisible()
   await expect(shop.getByText(/R\$\s640,00/).first()).toBeVisible()
-  await expect(shop.getByText('Sinal para confirmar')).toBeVisible()
-  await expect(shop.getByText(/R\$\s320,00 \(50%\)/)).toBeVisible()
+  await expect(shop.getByText('Pagar agora')).toBeVisible()
+  await expect(shop.getByText('Sinal (50%)')).toBeVisible()
   await expect(shop.getByText(/Pronto até \S+, \d{2}\/\d{2}\/\d{4}/)).toBeVisible()
   await sized()
   if (phone) await expectThumbSized(48, shop.getByRole('button', { name: 'Continuar' }))
@@ -228,24 +230,28 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await fillDocument(shop, validCpf)
   await shop.getByLabel('E-mail').fill(client.email)
   await sized()
-  if (phone) await expectThumbSized(48, shop.getByLabel('Nome', { exact: true }), shop.getByLabel('WhatsApp'), shop.getByLabel('E-mail'), shop.getByRole('button', { name: 'Fazer pedido' }))
-  await shop.getByRole('button', { name: 'Fazer pedido' }).click()
+  if (phone) await expectThumbSized(48, shop.getByLabel('Nome', { exact: true }), shop.getByLabel('WhatsApp'), shop.getByLabel('E-mail'), shop.getByRole('button', { name: 'Fazer pedido e pagar' }))
+  await shop.getByRole('button', { name: 'Fazer pedido e pagar' }).click()
 
-  await expect(shop.getByRole('heading', { name: 'Pedido P-0001 feito!' })).toBeVisible()
-  await expect(shop.getByText(`Chave PIX (Chave aleatória): ${pixKey}`)).toBeVisible()
-  await expect(shop.getByText('Nome: Oficina Teste')).toBeVisible()
-  await expect(shop.getByRole('link', { name: 'Enviar o comprovante pelo WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\//)
+  // Every store page order is paid when it is made: the page asks for the sinal at once, through Asaas, and shows no PIX key (ADR 0048).
+  await expect(shop.getByRole('heading', { name: 'Pedido P-0001: falta pagar' })).toBeVisible()
+  await expect(shop.getByText(/Sinal: R\$\s320,00/)).toBeVisible()
+  await expect(shop.getByRole('button', { name: 'Pagar com Pix' })).toBeVisible()
+  await expect(shop.getByRole('button', { name: 'Pagar com cartão' })).toBeVisible()
+  await expect(shop.getByText('Chave PIX')).toHaveCount(0)
+  await expect(shop.getByText('Enviar o comprovante')).toHaveCount(0)
+  await expect(shop.getByText('Pagar depois')).toHaveCount(0)
   await expect(shop.getByText(`Enviamos a confirmação para ${client.email}.`)).toBeVisible()
   await sized()
-  if (phone) await expectThumbSized(48, shop.getByRole('button', { name: 'Copiar link' }), shop.getByRole('button', { name: 'Copiar chave' }), shop.getByRole('link', { name: 'Enviar o comprovante pelo WhatsApp' }), shop.getByRole('link', { name: 'Entrar' }))
+  if (phone) await expectThumbSized(48, shop.getByRole('button', { name: 'Copiar link' }), shop.getByRole('button', { name: 'Pagar com Pix' }), shop.getByRole('link', { name: 'Entrar' }))
   const link = (await shop.getByText(new RegExp(`^${storeOrigin(owner.slug).replace(/[.]/g, '\\.')}/p/\\S+$`)).textContent())?.trim() ?? ''
   expect(link).toContain('/p/')
 
-  // Acompanhar pedido: waiting for the sinal, no date yet, and no referrer.
+  // Acompanhar pedido: waiting for its payment, no date yet, and no referrer.
   const tracking = await shop.goto(link)
   expect(tracking?.headers()['referrer-policy']).toBe('no-referrer')
   await expect(shop.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
-  await expect(shop.getByText('Aguardando o sinal. A data é confirmada quando a loja recebe o sinal.')).toBeVisible()
+  await expect(shop.getByText('Aguardando pagamento', { exact: true }).first()).toBeVisible()
   await expect(shop.getByText(/Entrega prevista:/)).toHaveCount(0)
   await sized()
 
@@ -256,18 +262,17 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   await shop.goto(link)
   await expect(shop.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
 
-  // The owner sees it in Pedidos with "Da loja", and records the sinal.
+  // The client pays the sinal on the tracking link, by Pix, through the fake Asaas: the worker records it as the system.
+  expect(await payCheckout(shop, request)).toBe('Sinal recebido!')
+  await sized()
+
+  // The owner sees the order in Pedidos with "Da loja"; the sinal is on it, paid through Asaas.
   await admin.goto('/pedidos')
   await expect(admin.getByRole('heading', { name: 'Pedidos', exact: true })).toBeVisible()
   await expect(admin.getByText('Da loja', { exact: true }).first()).toBeVisible()
   await admin.getByRole('link', { name: 'P-0001' }).first().click()
   await expect(admin.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
-  await expect(admin.getByText('Fornecedor e custo são fixados no sinal.')).toBeVisible()
-  await admin.getByRole('button', { name: 'Registrar pagamento' }).click()
-  const payment = admin.getByRole('dialog')
-  await payment.getByLabel('Forma').selectOption({ label: 'Pix' })
-  await payment.getByRole('button', { name: 'Registrar', exact: true }).click()
-  await expect(admin.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
+  await expect(admin.getByRole('region', { name: 'Pagamentos' }).getByText('Pix (Asaas)')).toBeVisible({ timeout: 60_000 })
 
   // The sinal moves the order on its own (ADR 0034): to the first status after the last one that waits for it, read from the store's list.
   const moved = await statusAfterDeposit(api)
@@ -276,10 +281,10 @@ export async function runStoreFlow(admin: Page, request: APIRequestContext, { ph
   // "Histórico" starts closed on the order screen.
   await admin.getByRole('button', { name: 'Histórico', exact: true }).click()
   await expect(admin.getByText(`O sistema moveu para ${moved.label}`)).toBeVisible()
-  // The client's tracking page shows the same step, by its client label, instead of "Aguardando o sinal".
+  // The client's tracking page shows the same step, by its client label, instead of "Aguardando pagamento".
   await shop.reload()
   await expect(shop.getByRole('listitem').filter({ hasText: 'Agora' })).toContainText(moved.clientLabel)
-  await expect(shop.getByText('Aguardando o sinal. A data é confirmada quando a loja recebe o sinal.')).toHaveCount(0)
+  await expect(shop.getByText('Aguardando pagamento', { exact: true })).toHaveCount(0)
   await sized()
 
   // The team moves the order from there: the items get their word then.

@@ -50,7 +50,7 @@ export function checkoutThing(kind: 'deposit' | 'balance', wholeOrder = false): 
   return kind === 'deposit' && !wholeOrder ? 'o sinal' : 'o pedido'
 }
 
-/** checkoutLabel is what a checkout asks as a caption, "Sinal" or "Total do pedido". */
-export function checkoutLabel(kind: 'deposit' | 'balance'): string {
-  return kind === 'deposit' ? 'Sinal' : 'Total do pedido'
+/** checkoutLabel is what a checkout asks as a caption, "Sinal" or "Total do pedido" (the latter whenever the term's `wholeOrder` says it asks the whole order). */
+export function checkoutLabel(kind: 'deposit' | 'balance', wholeOrder = false): string {
+  return kind === 'deposit' && !wholeOrder ? 'Sinal' : 'Total do pedido'
 }

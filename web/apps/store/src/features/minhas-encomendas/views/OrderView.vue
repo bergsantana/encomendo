@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * OrderView is one order of Minhas encomendas at `/minhas-encomendas/{id}`:
- * the same tracking view as `/p/{token}`, with the PIX key and "Falar com a
- * loja". It needs the session; without one it goes to Entrar. An id that is
- * not this account's is the same "not found" as an unknown one.
+ * the same tracking view as `/p/{token}`, which pays on the order's link
+ * (no PIX key, ADR 0048) and has "Falar com a loja". It needs the session;
+ * without one it goes to Entrar. An id that is not this account's is the
+ * same "not found" as an unknown one.
  */
 import { BaseButton } from '@encomendo/ui'
 import { computed } from 'vue'
