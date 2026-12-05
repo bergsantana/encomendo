@@ -84,15 +84,22 @@ func (t tenancyFacts) StoreDefaults(context.Context) (apptenancy.StoreDefaultsVi
 	return t.view, t.err
 }
 
-func TestChargeStore_FactsGiveTheSlugAndTheZone(t *testing.T) {
+func TestChargeStore_FactsGiveTheSlugTheZoneAndTheFeeRate(t *testing.T) {
 	t.Parallel()
-	port := inproc.NewChargeStore(tenancyFacts{view: apptenancy.StoreDefaultsView{Slug: "motopecas", TimeZone: tenancy.ZoneSaoPaulo}})
+	port := inproc.NewChargeStore(tenancyFacts{view: apptenancy.StoreDefaultsView{Slug: "motopecas", TimeZone: tenancy.ZoneSaoPaulo, FeeBasisPoints: 250}})
 	got, err := port.Facts(context.Background())
-	if err != nil || got.Slug != "motopecas" || got.Zone == nil || got.Zone.String() != "America/Sao_Paulo" {
+	if err != nil || got.Slug != "motopecas" || got.Zone == nil || got.Zone.String() != "America/Sao_Paulo" || got.FeeRate != 250 {
 		t.Errorf("facts = %+v, %v", got, err)
 	}
-	if _, err := inproc.NewChargeStore(tenancyFacts{view: apptenancy.StoreDefaultsView{Slug: "x", TimeZone: "Mars/Base"}}).Facts(context.Background()); err == nil {
+	if _, err := inproc.NewChargeStore(tenancyFacts{view: apptenancy.StoreDefaultsView{Slug: "x", TimeZone: "Mars/Base", FeeBasisPoints: 100}}).Facts(context.Background()); err == nil {
 		t.Error("a bad zone was accepted")
+	}
+	// A rate out of 1 to 1000 never prices a payment (ADR 0048 choice E).
+	for _, bp := range []int{0, 1001} {
+		view := apptenancy.StoreDefaultsView{Slug: "x", TimeZone: tenancy.ZoneSaoPaulo, FeeBasisPoints: bp}
+		if _, err := inproc.NewChargeStore(tenancyFacts{view: view}).Facts(context.Background()); !errors.Is(err, charge.ErrInvalidFeeRate) {
+			t.Errorf("rate %d = %v, want an invalid fee rate", bp, err)
+		}
 	}
 	if _, err := inproc.NewChargeStore(tenancyFacts{err: errBoom}).Facts(context.Background()); !errors.Is(err, errBoom) {
 		t.Errorf("tenancy's error = %v", err)
@@ -107,7 +114,9 @@ type settingsOnly struct {
 }
 
 func (s settingsOnly) Settings(context.Context) (appcharge.StoreSettings, error) {
-	return appcharge.StoreSettings{Approved: s.approved, InstallmentCost: s.cost}, s.err
+	return appcharge.StoreSettings{
+		Approved: s.approved, InstallmentCost: s.cost, Anticipation: s.approved, AnticipationPayer: charge.AnticipationPayerClient,
+	}, s.err
 }
 
 func TestStorefrontPayments_SettingsAskTheStoreSettings(t *testing.T) {
@@ -115,7 +124,8 @@ func TestStorefrontPayments_SettingsAskTheStoreSettings(t *testing.T) {
 	ctx := appshared.WithScope(context.Background(), appshared.Scope{TenantID: shared.TenantID{7}, Store: true})
 	tx := sharedfake.NewTxManager()
 	got, err := inproc.NewStorefrontPayments(settingsOnly{approved: true, cost: charge.InstallmentCostClient}, tx).Settings(ctx)
-	if err != nil || !got.Approved || got.InstallmentCost != charge.InstallmentCostClient {
+	if err != nil || !got.Approved || got.InstallmentCost != charge.InstallmentCostClient || !got.Anticipation ||
+		got.AnticipationPayer != charge.AnticipationPayerClient {
 		t.Errorf("approved = %+v, %v", got, err)
 	}
 	if got, err := inproc.NewStorefrontPayments(settingsOnly{}, tx).Settings(ctx); err != nil || got.Approved {

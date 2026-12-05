@@ -79,6 +79,11 @@ type Deps struct {
 	// 21), used when Asaas does not give the store's own. The composition
 	// converts the platform configuration into it.
 	FallbackRates charge.Rates
+	// FallbackAnticipation is the configured anticipation rates table
+	// (ASAAS_ANTICIPATION_RATES, ADR 0048 choice F), from
+	// charge.NewAnticipationTable: it prices anticipation when Asaas reports
+	// no rate for the store, or one above 4% ao mês.
+	FallbackAnticipation charge.AnticipationRates
 	// WebhookBaseURL is the public base of the webhook URLs, with no
 	// trailing slash: https://api.encomendo.com.br.
 	WebhookBaseURL string
@@ -112,6 +117,7 @@ type UseCases interface {
 	RefreshAccount(ctx context.Context) (AccountView, error)
 	SetAnticipation(ctx context.Context, on bool) (AccountView, error)
 	SetInstallmentCost(ctx context.Context, cost charge.InstallmentCost) (AccountView, error)
+	SetAnticipationPayer(ctx context.Context, in AnticipationPayerInput) (AccountView, error)
 	AcceptTerms(ctx context.Context, version int) (AccountView, error)
 	MonthFees(ctx context.Context, months int) ([]MonthFeeView, error)
 	UnlinkAccount(ctx context.Context) error
@@ -136,6 +142,7 @@ func NewService(d Deps) (*Service, error) {
 		{"Idempotency", d.Idempotency == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},
 		{"IDs", d.IDs == nil}, {"Events", d.Events == nil}, {"WebhookBaseURL", d.WebhookBaseURL == ""},
 		{"StoreOrigin", d.StoreOrigin == nil}, {"FeeWalletID", d.FeeWalletID == ""}, {"FallbackRates", len(d.FallbackRates.Bands()) == 0},
+		{"FallbackAnticipation", d.FallbackAnticipation.Source() != charge.AnticipationFromTable},
 	} {
 		if dep.missing {
 			return nil, fmt.Errorf("charge service: %s is required", dep.name)
@@ -187,16 +194,11 @@ func providerError(doing, text string, err error) error {
 	return fmt.Errorf("%s: %w", doing, err)
 }
 
-// rates returns the card rates for the store: its own from Asaas when it
-// answers, else the configured table. own says which. It never fails: a
-// provider that cannot say falls back, and the owner's screen notes it.
-func (s *Service) rates(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, bool) {
-	rates, _, own := s.fees(ctx, tenant, key)
-	return rates, own
-}
-
-// fees is rates with the account's own fees as Asaas gave them, for the
-// anticipation cost: zero Fees when the table is the configured one.
+// fees returns the card rates for the store, its own from Asaas when it
+// answers, else the configured table, with the account's own fees as Asaas
+// gave them (zero Fees with the configured table) and whether they are the
+// store's own. It never fails: a provider that cannot say falls back, and
+// the owner's screen notes it.
 func (s *Service) fees(ctx context.Context, tenant shared.TenantID, key Secret) (charge.Rates, Fees, bool) {
 	ck, ckErr := feesKey(tenant)
 	if s.d.Cache != nil && ckErr == nil {
@@ -219,6 +221,29 @@ func (s *Service) fees(ctx context.Context, tenant shared.TenantID, key Secret) 
 		_ = s.d.Cache.Set(ctx, ck, fees, feesTTL) // a cache that is down only costs another read
 	}
 	return r, fees, true
+}
+
+// cardTerms returns the terms the store prices a card with now: its own
+// card rates from Asaas, or the configured table, and its anticipation
+// rates as Asaas reports them, resolved against the configured table
+// (ADR 0048 choice F). Every card price of the store page, its own or a
+// staff Cobrança's, comes from here. It never fails, as fees.
+func (s *Service) cardTerms(ctx context.Context, tenant shared.TenantID, settings StoreSettings, key Secret) charge.CardTerms {
+	rates, fees, _ := s.fees(ctx, tenant, key)
+	return settings.cardTerms(rates, s.anticipationRates(fees))
+}
+
+// fallbackTerms is cardTerms from the configured tables alone, for when the
+// store's key can't be opened.
+func (s *Service) fallbackTerms(settings StoreSettings) charge.CardTerms {
+	return settings.cardTerms(s.d.FallbackRates, s.d.FallbackAnticipation)
+}
+
+// anticipationRates resolves the anticipation rates Asaas reported for the
+// store (zero when it gave none) against the configured table.
+func (s *Service) anticipationRates(f Fees) charge.AnticipationRates {
+	reported := charge.ReportedAnticipation{OneBP: f.AnticipationOneBP, InstallmentBP: f.AnticipationInstallmentBP}
+	return charge.ResolveAnticipation(reported, s.d.FallbackAnticipation)
 }
 
 // ratesOf builds the domain's Rates from Asaas's three bands.

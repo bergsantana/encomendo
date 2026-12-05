@@ -12,6 +12,7 @@ import (
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -192,7 +193,8 @@ func (o *Orders) RefundOnlinePayment(ctx context.Context, _ shared.TenantID, ord
 	return false, nil
 }
 
-// Store is an appcharge.Store with fixed facts.
+// Store is an appcharge.Store with fixed facts. A zero FeeRate reads as
+// charge.DefaultFeeRate, the rate every store starts with.
 type Store struct{ Value appcharge.StoreFacts }
 
 var _ appcharge.Store = Store{}
@@ -202,7 +204,11 @@ func (s Store) Facts(ctx context.Context) (appcharge.StoreFacts, error) {
 	if !sharedfake.InTx(ctx) {
 		return appcharge.StoreFacts{}, appshared.ErrNoTransaction
 	}
-	return s.Value, nil
+	v := s.Value
+	if v.FeeRate == 0 {
+		v.FeeRate = charge.DefaultFeeRate
+	}
+	return v, nil
 }
 
 // Limiter is an appcharge.CheckLimiter that allows a number of reads of

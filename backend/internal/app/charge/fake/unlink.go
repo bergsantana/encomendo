@@ -24,7 +24,25 @@ func (l *Ledger) SetAwaitingCheckout(tenant shared.TenantID, id shared.OrderID, 
 	if l.checkouts == nil {
 		l.checkouts = map[shared.OrderID]checkoutRow{}
 	}
-	l.checkouts[id] = checkoutRow{tenant: tenant, number: number, awaiting: awaiting}
+	row := l.checkouts[id]
+	row.tenant, row.number, row.awaiting = tenant, number, awaiting
+	l.checkouts[id] = row
+}
+
+// SetStoreBalance marks a store page order, with its number, as having a
+// saldo still to receive (owing) or not, for InUse (ADR 0048 choice J).
+// Postgres reads it from orders and their payments: a store page order not
+// cancelled nor handed over whose total passes what was paid. As there,
+// an order awaiting its checkout payment counts as that only.
+func (l *Ledger) SetStoreBalance(tenant shared.TenantID, id shared.OrderID, number order.Number, owing bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.checkouts == nil {
+		l.checkouts = map[shared.OrderID]checkoutRow{}
+	}
+	row := l.checkouts[id]
+	row.tenant, row.number, row.balance = tenant, number, owing
+	l.checkouts[id] = row
 }
 
 // HasAccount reports whether the store still has an account.
@@ -38,6 +56,7 @@ type checkoutRow struct {
 	tenant   shared.TenantID
 	number   order.Number
 	awaiting bool
+	balance  bool // a store page order with a saldo (SetStoreBalance)
 }
 
 // errNotStaff is the restrictive policy of 0041: only a staff scope deletes
@@ -59,7 +78,7 @@ func (a accounts) LockExclusive(ctx context.Context, tenant shared.TenantID) err
 }
 
 // InUse implements appcharge.Accounts. An order the ledger was not told the
-// number of (SetAwaitingCheckout) is named with number 1.
+// number of (SetAwaitingCheckout, SetStoreBalance) is named with number 1.
 func (a accounts) InUse(ctx context.Context, tenant shared.TenantID, refundsSince time.Time, limit int) (appcharge.InUse, error) {
 	if err := a.l.begin(ctx); err != nil {
 		return appcharge.InUse{}, err
@@ -80,8 +99,13 @@ func (a accounts) InUse(ctx context.Context, tenant shared.TenantID, refundsSinc
 		}
 	}
 	for id, c := range a.l.checkouts {
-		if c.tenant == tenant && c.awaiting {
+		switch {
+		case c.tenant != tenant:
+		case c.awaiting:
 			out.Items.Checkouts++
+			orders[id] = true
+		case c.balance:
+			out.Items.StoreBalances++
 			orders[id] = true
 		}
 	}

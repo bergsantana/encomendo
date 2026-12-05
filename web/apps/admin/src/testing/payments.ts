@@ -25,6 +25,8 @@ export const noAccount: PaymentAccount = {
   needsTerms: false,
   minimum: brl(500),
   anticipationCost: null,
+  anticipationEstimate: null,
+  feeBasisPoints: 100,
 }
 
 /** accountIn is an account in the given state; an approved one has its settings. */

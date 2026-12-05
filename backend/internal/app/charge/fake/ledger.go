@@ -61,8 +61,11 @@ type Ledger struct {
 	fail     error
 	clock    appshared.Clock
 	// checkouts are the orders awaiting their checkout payment (ADR 0046),
-	// for InUse.
+	// and the store page orders with a saldo (ADR 0048), for InUse.
 	checkouts map[shared.OrderID]checkoutRow
+	// feeRates are the stores' own Taxa do Encomendo; a store not in it has
+	// the default.
+	feeRates map[shared.TenantID]charge.FeeRate
 }
 
 type noteRow struct {
@@ -100,6 +103,26 @@ func (l *Ledger) now() time.Time {
 		return l.clock.Now()
 	}
 	return time.Now().UTC()
+}
+
+// SetFeeRate makes rate the store's Taxa do Encomendo, as the platform
+// sets tenants.fee_basis_points: AddAttempt then refuses an attempt priced
+// at any other rate.
+func (l *Ledger) SetFeeRate(tenant shared.TenantID, rate charge.FeeRate) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.feeRates == nil {
+		l.feeRates = map[shared.TenantID]charge.FeeRate{}
+	}
+	l.feeRates[tenant] = rate
+}
+
+// feeRate is the store's rate. Call it with mu held.
+func (l *Ledger) feeRate(tenant shared.TenantID) charge.FeeRate {
+	if r, ok := l.feeRates[tenant]; ok {
+		return r
+	}
+	return charge.DefaultFeeRate
 }
 
 // Fail makes every later call return err; nil heals it.
@@ -685,11 +708,11 @@ func (s storeCharges) AddAttempt(ctx context.Context, token shared.Secret, a app
 	rec, ok := s.l.charges[a.Charge]
 	// As store_add_charge_attempt: an open, unexpired Cobrança of the order
 	// that asks no more than the order still owes, priced at the store's own
-	// fee rate (0042). The fake keeps no stores, so every store's rate is
-	// the default, as tenants.fee_basis_points starts.
+	// fee rate (0042): the default, as tenants.fee_basis_points starts,
+	// unless SetFeeRate said otherwise.
 	if !ok || !s.l.approved(o.tenant) || rec.Tenant != o.tenant || rec.Order != o.id || rec.State != charge.StateOpen || o.closed ||
 		(!rec.ExpiresAt.IsZero() && !s.l.now().Before(rec.ExpiresAt)) || rec.Amount.Cents() > o.owed ||
-		a.Price.FeeRate != charge.DefaultFeeRate {
+		a.Price.FeeRate != s.l.feeRate(o.tenant) {
 		return false, nil
 	}
 	next := rec

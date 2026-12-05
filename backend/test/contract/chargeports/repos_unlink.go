@@ -21,6 +21,7 @@ var unlinkCases = []reposCase{
 	{"the store page opens no Cobrança and adds no attempt once the account is gone", accountDeletedStopsTheStorePage},
 	{"InUse counts what is open and names the orders behind it", accountInUse},
 	{"a store with nothing open is not in use", accountNotInUse},
+	{"InUse counts the store page orders with a saldo and names them", accountInUseStoreBalances},
 	{"the account locks need a transaction and the store's staff or system scope", accountLocks},
 }
 
@@ -216,6 +217,31 @@ func sameOrders(got []appcharge.OrderRef, want []shared.OrderID) bool {
 		}
 	}
 	return true
+}
+
+// A store page order with a saldo can only be paid through the account, so
+// it keeps the account in use (ADR 0048 choice J); another store's never
+// counts.
+func accountInUseStoreBalances(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	h.newAccount(t, s, true)
+	o := h.NewStoreOrder(t, s.Tenant)
+	other := h.NewStore(t)
+	h.newAccount(t, other, true)
+	h.NewStoreOrder(t, other.Tenant)
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		got, err := h.Accounts.InUse(ctx, s.Tenant, when, 20)
+		if err != nil {
+			return err
+		}
+		if want := (charge.OpenItems{StoreBalances: 1}); got.Items != want {
+			t.Errorf("open = %+v, want %+v", got.Items, want)
+		}
+		if !sameOrders(got.Orders, []shared.OrderID{o.ID}) {
+			t.Errorf("orders = %+v, want the store page order", got.Orders)
+		}
+		return nil
+	})
 }
 
 func accountNotInUse(t *testing.T, h ReposHarness) {

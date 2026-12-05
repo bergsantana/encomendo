@@ -10,6 +10,7 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	appstorefront "github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -149,7 +150,11 @@ func (s *ChargeStore) Facts(ctx context.Context) (appcharge.StoreFacts, error) {
 	if err != nil {
 		return appcharge.StoreFacts{}, fmt.Errorf("the store's time zone: %w", err)
 	}
-	return appcharge.StoreFacts{Slug: v.Slug, Zone: zone}, nil
+	rate, err := charge.NewFeeRate(v.FeeBasisPoints)
+	if err != nil {
+		return appcharge.StoreFacts{}, fmt.Errorf("the store's fee rate: %w", err)
+	}
+	return appcharge.StoreFacts{Slug: v.Slug, Zone: zone, FeeRate: rate}, nil
 }
 
 var _ TenancyDefaults = (*apptenancy.Service)(nil)
@@ -178,7 +183,9 @@ func (p *StorefrontPayments) Settings(ctx context.Context) (appstorefront.Online
 	var out appstorefront.OnlineSettings
 	err := p.tx.WithinTx(ctx, func(ctx context.Context) error {
 		s, err := p.settings.Settings(ctx)
-		out = appstorefront.OnlineSettings{Approved: s.Approved, InstallmentCost: s.InstallmentCost}
+		out = appstorefront.OnlineSettings{
+			Approved: s.Approved, InstallmentCost: s.InstallmentCost, Anticipation: s.Anticipation, AnticipationPayer: s.AnticipationPayer,
+		}
 		return err
 	})
 	return out, err

@@ -58,10 +58,21 @@ const busyCharges = `WITH busy AS (
 	GROUP BY c.tenant_id, c.id, c.order_id, c.state
 ) `
 
+// storeBalance is the condition on an order o of the store's: a store page
+// order, not cancelled nor handed over and not awaiting its checkout
+// payment (counted as that instead), whose saldo only the account can
+// collect (ADR 0048 choice J). What it still owes is order_amount_open's
+// expression (0029), repeated here because that function runs only as
+// encomendo_store_fn: the total less the payments not voided, each less
+// what was refunded of it. Keep the two alike.
+const storeBalance = `o.origin = 'store' AND o.cancelled_at IS NULL AND o.handed_over_at IS NULL
+	AND o.checkout_state IS DISTINCT FROM 'awaiting'
+	AND o.subtotal_cents + o.freight_cents - o.discount_cents
+		- coalesce((SELECT sum(p.amount_cents - p.refunded_cents) FROM payments p
+			WHERE p.tenant_id = o.tenant_id AND p.order_id = o.id AND p.voided_at IS NULL), 0) > 0`
+
 // inUseRow is one read of the counts; its fields mirror charge.OpenItems,
-// which it converts to. StoreBalances reads zero until the count of store
-// page orders with a saldo lands with its use case (ADR 0048 choice J,
-// docs/plans/asaas-only.md PR 5).
+// which it converts to.
 type inUseRow struct {
 	Charges, Payments, ToRefund, Contested, Refunds, Checkouts, StoreBalances, WebhookEvents int
 }
@@ -81,9 +92,9 @@ func (*PaymentAccounts) InUse(ctx context.Context, tenant shared.TenantID, refun
 		(SELECT coalesce(sum(contested), 0) FROM busy) AS contested,
 		(SELECT count(*) FROM busy WHERE refunding) AS refunds,
 		(SELECT count(*) FROM orders o WHERE o.tenant_id = ? AND o.checkout_state = 'awaiting' AND o.cancelled_at IS NULL) AS checkouts,
-		0 AS store_balances,
+		(SELECT count(*) FROM orders o WHERE o.tenant_id = ? AND `+storeBalance+`) AS store_balances,
 		(SELECT count(*) FROM charge_events e WHERE e.tenant_id = ? AND e.processed_at IS NULL AND e.failed_at IS NULL) AS webhook_events`,
-		refundsSince.UTC(), t, t, t).Scan(&row).Error
+		refundsSince.UTC(), t, t, t, t).Scan(&row).Error
 	if err != nil {
 		return appcharge.InUse{}, wrap("count what keeps the payment account in use", err)
 	}
@@ -106,6 +117,7 @@ func inUseOrders(ctx context.Context, tenant shared.TenantID, refundsSince time.
 	}
 	err = db.Raw(busyCharges+`SELECT o.id, o.number FROM orders o
 		WHERE o.tenant_id = ? AND ((o.checkout_state = 'awaiting' AND o.cancelled_at IS NULL)
+			OR (`+storeBalance+`)
 			OR o.id IN (SELECT b.order_id FROM busy b
 				WHERE b.open OR b.pending > 0 OR b.to_refund > 0 OR b.contested > 0 OR b.refunding))
 		ORDER BY o.number DESC LIMIT ?`, refundsSince.UTC(), tenant.String(), tenant.String(), limit).Scan(&rows).Error

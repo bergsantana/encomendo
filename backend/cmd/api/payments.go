@@ -69,6 +69,10 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 	if err != nil {
 		return nil, err
 	}
+	anticipation, err := anticipationRates(cfg.AnticipationRates)
+	if err != nil {
+		return nil, err
+	}
 	system, err := apporder.NewSystem(apporder.SystemDeps{
 		Repo: postgres.NewOrders(base.ids, base.docs), Measurements: postgres.NewMeasurements(),
 		Catalog: inproc.NewOrderCatalog(c.catalog), Stock: inproc.NewStockReserver(c.stock),
@@ -89,7 +93,7 @@ func buildCharge(cfg config.Payments, log *slog.Logger, base basePorts, origins 
 		Actors:  inproc.NewProductionMembers(c.tenancy),
 		Secrets: base.secrets, Idempotency: postgres.NewIdempotency(), Tx: base.tx, Clock: base.clock, IDs: base.ids,
 		Events: postgres.NewOutbox(), Cache: base.cache, Limiter: checks, FallbackRates: rates,
-		OrderDocuments: postgres.NewStoreOrderDocuments(base.docs),
+		FallbackAnticipation: anticipation, OrderDocuments: postgres.NewStoreOrderDocuments(base.docs),
 		WebhookBaseURL: cfg.WebhookBaseURL, StoreOrigin: origins.Origin, FeeWalletID: cfg.WalletID,
 	})
 }
@@ -118,6 +122,17 @@ func cardRates(c config.CardRates) (charge.Rates, error) {
 	}, c.FixedCents)
 	if err != nil {
 		return charge.Rates{}, fmt.Errorf("ASAAS_CARD_RATES: %w", err)
+	}
+	return rates, nil
+}
+
+// anticipationRates turns the configured anticipation table
+// (ASAAS_ANTICIPATION_RATES) into the domain's, once at start: a value the
+// domain refuses stops the API from starting (ADR 0048 choice F).
+func anticipationRates(c config.AnticipationRates) (charge.AnticipationRates, error) {
+	rates, err := charge.NewAnticipationTable(c.OneBP, c.InstallmentBP)
+	if err != nil {
+		return charge.AnticipationRates{}, fmt.Errorf("ASAAS_ANTICIPATION_RATES: %w", err)
 	}
 	return rates, nil
 }

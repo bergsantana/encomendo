@@ -688,6 +688,7 @@ func paymentRoutes(p *handler.Payments) map[string]http.HandlerFunc {
 		"POST " + account + "/refresh":                  p.RefreshAccount,
 		"PUT " + account + "/anticipation":              p.SetAnticipation,
 		"PUT " + account + "/installment-cost":          p.SetInstallmentCost,
+		"PUT " + account + "/anticipation-payer":        p.SetAnticipationPayer,
 		"POST " + account + "/terms":                    p.AcceptTerms,
 		"GET /api/v1/admin/payments/fees":               p.Fees,
 		"GET /api/v1/admin/payments/attention":          p.Attention,

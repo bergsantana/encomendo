@@ -12,11 +12,15 @@ import (
 )
 
 // The names no store page answer about payments may have: the Taxa do
-// Encomendo, the account, who made a Cobrança, what was refunded, and the
-// provider's own ids (ADR 0039; backend/CLAUDE.md, client visibility).
+// Encomendo and its rate, the account, its card and anticipation rates and
+// what anticipation costs the store, who made a Cobrança, what was
+// refunded, and the provider's own ids (ADR 0039, ADR 0048; backend/CLAUDE.md,
+// client visibility).
 var forbiddenInStorePayments = []string{
 	"fee", "feeReturned", "feeRefunded", "createdBy", "refunded", "needsRefund", "account", "apiKey", "walletId", "wallet",
 	"webhook", "providerPayment", "installmentId", "paymentId", "origin", "state", "costCents", "cost", "margin", "supplier", "alert",
+	"feeBasisPoints", "basisPoints", "cardRates", "rates", "anticipation", "anticipationCents", "anticipationEstimated",
+	"anticipationEstimate", "anticipationPayer", "anticipationCost", "suspect",
 }
 
 // keysOf collects every object key of a decoded JSON value, at any depth.

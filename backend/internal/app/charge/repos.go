@@ -177,18 +177,26 @@ type StoreSettings struct {
 	AnticipationPayer charge.AnticipationPayer
 }
 
-// cardTerms returns the card terms the store prices a card with. They
-// leave anticipation out, so the store pays it as before ADR 0048, until
-// the store's anticipation setting and rates reach the settings
-// (docs/plans/asaas-only.md, PR 5).
-func (s StoreSettings) cardTerms(rates charge.Rates) charge.CardTerms {
-	return charge.CardTerms{Rates: rates, InstallmentCost: s.InstallmentCost}
+// cardTerms returns the card terms the store prices a card with (ADR 0048
+// section 5): the card rates, who pays the installment cost, and whether
+// anticipation is on, who pays it and its rates. It is the one place the
+// terms are put together, so the store page's lines, a card payment and a
+// staff Cobrança paid by card always price alike. anticipation must be
+// resolved (charge.ResolveAnticipation or the configured table): PriceOf
+// estimates anticipation whenever it is on, even when the store pays it.
+func (s StoreSettings) cardTerms(rates charge.Rates, anticipation charge.AnticipationRates) charge.CardTerms {
+	return charge.CardTerms{
+		Rates: rates, InstallmentCost: s.InstallmentCost, Anticipation: s.Anticipation,
+		AnticipationPayer: s.AnticipationPayer, AnticipationRates: anticipation,
+	}
 }
 
-// feeRate returns the Taxa do Encomendo the store's attempts are priced
-// at: 1%, every store's rate until StoreFacts.FeeRate reads the store's
-// own (docs/plans/asaas-only.md, PR 5).
-func (StoreSettings) feeRate() charge.FeeRate { return charge.DefaultFeeRate }
+// clientPays reports whether a card may cost the client more than the
+// amount: the client pays the installment cost, or anticipation while it
+// is on. Its negation is "sem juros" (ADR 0048 section 5); it reads no rate.
+func (s StoreSettings) clientPays() bool {
+	return !s.cardTerms(charge.Rates{}, charge.AnticipationRates{}).NoInterest()
+}
 
 // StoreKey is the approved account's sealed key, handed to a store page
 // call only for an order of that store that still owes money.
@@ -435,6 +443,11 @@ type StoreFacts struct {
 	// Zone is the store's time zone, which cuts the months of the fee
 	// report.
 	Zone *time.Location
+	// FeeRate is the store's Taxa do Encomendo, tenants.fee_basis_points
+	// (ADR 0048 choice E). Every new attempt is priced at it, and the store
+	// functions refuse an attempt at any other rate. It never reaches a
+	// store page answer (rule 7).
+	FeeRate charge.FeeRate
 }
 
 // Store reads the store of the transaction's scope (staff, store page or

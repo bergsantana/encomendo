@@ -300,8 +300,10 @@ func (l *Limiter) Allow(_ context.Context, recipient string) (bool, error) {
 type Payments struct {
 	// Online is the answer; Err, when set, is returned instead. ClientPays
 	// makes the client pay the installment cost, the store otherwise.
-	Online, ClientPays bool
-	Err                error
+	// ClientPaysAnticipation turns anticipation on with the client paying
+	// it (ADR 0048 choice H).
+	Online, ClientPays, ClientPaysAnticipation bool
+	Err                                        error
 	// Reads counts the calls.
 	Reads int
 }
@@ -313,7 +315,11 @@ func (p *Payments) Settings(context.Context) (storefront.OnlineSettings, error) 
 	if p.ClientPays {
 		who = charge.InstallmentCostClient
 	}
-	return storefront.OnlineSettings{Approved: p.Online, InstallmentCost: who}, p.Err
+	out := storefront.OnlineSettings{Approved: p.Online, InstallmentCost: who, AnticipationPayer: charge.AnticipationPayerStore}
+	if p.ClientPaysAnticipation {
+		out.Anticipation, out.AnticipationPayer = true, charge.AnticipationPayerClient
+	}
+	return out, p.Err
 }
 
 var _ storefront.OnlinePayments = (*Payments)(nil)

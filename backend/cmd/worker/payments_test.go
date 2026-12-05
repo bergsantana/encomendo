@@ -17,6 +17,7 @@ import (
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	"github.com/bergsantana/encomendo/backend/internal/app/relay"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
 )
@@ -506,5 +507,19 @@ func TestSystemOnly_RefusesEveryRead(t *testing.T) {
 	}
 	if _, err := (systemOnly{}).DueFor(context.Background(), id); !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("DueFor: %v", err)
+	}
+}
+
+// TestAnticipationRates_TheConfiguredTable: ASAAS_ANTICIPATION_RATES
+// becomes the domain's table, and one the domain refuses stops the worker at
+// start.
+func TestAnticipationRates_TheConfiguredTable(t *testing.T) {
+	t.Parallel()
+	r, err := anticipationRates(config.DefaultAnticipationRates)
+	if err != nil || r.OneBP() != 200 || r.InstallmentBP() != 249 || r.Source() != charge.AnticipationFromTable {
+		t.Fatalf("rates = %+v, %v", r, err)
+	}
+	if _, err := anticipationRates(config.AnticipationRates{OneBP: 200, InstallmentBP: 401}); err == nil {
+		t.Error("a rate above 4%% ao mês was accepted")
 	}
 }

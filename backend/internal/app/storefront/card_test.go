@@ -76,6 +76,20 @@ func TestCatalog_CardLineWhenTheClientPaysTheInterest(t *testing.T) {
 	}
 }
 
+// The store pays the installments but the client pays anticipation: the
+// line is no longer "sem juros" (ADR 0048 section 5).
+func TestCatalog_CardLineWhenTheClientPaysAnticipation(t *testing.T) {
+	t.Parallel()
+	r := cardRig(t, &fake.Payments{Online: true, ClientPaysAnticipation: true})
+	got, err := r.svc.Catalog(r.page(), [16]byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Items[0].Card; c == nil || c.Count != 12 || c.NoInterest || !c.Installment.IsZero() {
+		t.Errorf("card = %+v, want up to 12x with no value", c)
+	}
+}
+
 func TestCatalog_NoCardLineUnlessApproved(t *testing.T) {
 	t.Parallel()
 	for name, pay := range map[string]*fake.Payments{

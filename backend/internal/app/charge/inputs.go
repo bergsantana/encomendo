@@ -4,6 +4,7 @@ import (
 	"time"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -39,6 +40,14 @@ type CreateChargeInput struct {
 	Order shared.OrderID
 	// Kind says what to charge: the sinal still owed, or the saldo.
 	Kind order.PaymentKind
+	// Key is the Idempotency-Key, required.
+	Key appshared.IdempotencyKey
+}
+
+// AnticipationPayerInput is "Taxa de antecipação": who pays card
+// anticipation (ADR 0048 choice H).
+type AnticipationPayerInput struct {
+	Payer charge.AnticipationPayer
 	// Key is the Idempotency-Key, required.
 	Key appshared.IdempotencyKey
 }

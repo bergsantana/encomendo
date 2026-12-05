@@ -91,12 +91,16 @@ func buildCharges(cfg config.Payments, p workerPorts, orders *apporder.System, l
 	if err != nil {
 		return nil, nil, err
 	}
+	anticipation, err := anticipationRates(cfg.AnticipationRates)
+	if err != nil {
+		return nil, nil, err
+	}
 	svc, err := appcharge.NewService(appcharge.Deps{
 		Provider: provider, Vault: vault, Accounts: postgres.NewPaymentAccounts(), Charges: postgres.NewCharges(),
 		StoreCharges: postgres.NewStoreCharges(), Reports: postgres.NewChargeReports(),
 		Orders: inproc.NewChargeOrders(orders, systemOnly{}, systemOnly{}), Store: inproc.NewChargeStore(p.defaults), Secrets: auth.NewSecrets(), Idempotency: postgres.NewIdempotency(),
 		Tx: p.tx, Clock: p.clock, IDs: p.ids, Events: postgres.NewOutbox(), Cache: p.cache, FallbackRates: rates,
-		WebhookBaseURL: cfg.WebhookBaseURL, FeeWalletID: cfg.WalletID,
+		FallbackAnticipation: anticipation, WebhookBaseURL: cfg.WebhookBaseURL, FeeWalletID: cfg.WalletID,
 		// The worker opens no account and makes no card payment, the two
 		// use cases that build a store page address; it has no
 		// STORE_ORIGIN_TEMPLATE to build one from.
@@ -136,4 +140,15 @@ func cardRates(c config.CardRates) (charge.Rates, error) {
 		{UpTo: 6, BasisPoints: c.UpToSixBP},
 		{UpTo: charge.MaxInstallments, BasisPoints: c.UpToTwelveBP},
 	}, c.FixedCents)
+}
+
+// anticipationRates converts the configured anticipation table
+// (ASAAS_ANTICIPATION_RATES) into the charge domain's, once at start: a
+// value the domain refuses stops the worker (ADR 0048 choice F).
+func anticipationRates(c config.AnticipationRates) (charge.AnticipationRates, error) {
+	rates, err := charge.NewAnticipationTable(c.OneBP, c.InstallmentBP)
+	if err != nil {
+		return charge.AnticipationRates{}, fmt.Errorf("ASAAS_ANTICIPATION_RATES: %w", err)
+	}
+	return rates, nil
 }

@@ -10,7 +10,7 @@ export interface OpenItemLine {
 
 /**
  * wordings are the design document's lines ("Desvincular conta do Asaas",
- * ADR 0047) in the order the refusal lists them: the singular and the plural
+ * ADR 0047; `store_balances`, ADR 0048) in the order the refusal lists them: the singular and the plural
  * of each kind. `webhook_events` has no number: the wait is the point.
  */
 const wordings: Record<Kind, { one: string; many: string } | { fixed: string }> = {
@@ -20,6 +20,7 @@ const wordings: Record<Kind, { one: string; many: string } | { fixed: string }> 
   contested: { one: 'pagamento contestado no cartão', many: 'pagamentos contestados no cartão' },
   refunds_in_progress: { one: 'devolução em andamento no Asaas', many: 'devoluções em andamento no Asaas' },
   awaiting_checkout: { one: 'pedido aguardando pagamento', many: 'pedidos aguardando pagamento' },
+  store_balances: { one: 'pedido da loja com saldo a receber', many: 'pedidos da loja com saldo a receber' },
   webhook_events: { fixed: 'Avisos do Asaas ainda em processamento. Tente de novo em alguns minutos.' },
 }
 
