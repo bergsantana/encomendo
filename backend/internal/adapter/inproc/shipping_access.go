@@ -32,8 +32,8 @@ type ShippingUsers interface {
 // ShippingAccess implements appshipping.StaffAccess for the Melhor Envio
 // callback, which has no session (ADR 0038, amendment A6; security review of
 // the design, M3). It re-reads, afresh and in the scope the callback set, what
-// the authn middleware and the team's own checks stand for: the store is not
-// suspended, the user exists, and the user is a member with a role. The
+// the authn middleware and the team's own checks stand for: the store is
+// active (neither suspended nor unpaid), the user exists, and the user is a member with a role. The
 // caller then asks Access.Allows for the permission it needs.
 type ShippingAccess struct{ standings standingReader }
 
@@ -77,7 +77,7 @@ func (r standingReader) read(ctx context.Context, tenant shared.TenantID, user s
 	t, err := r.tenants.TenantByID(ctx, tenant)
 	switch {
 	case err == nil:
-		out.storeActive = !t.Suspended()
+		out.storeActive = t.Active() // neither suspended nor unpaid (ADR 0049 C4)
 	case !errors.Is(err, shared.ErrNotFound):
 		return standing{}, fmt.Errorf("read store %s: %w", tenant, err)
 	}

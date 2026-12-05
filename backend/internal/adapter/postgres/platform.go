@@ -60,15 +60,19 @@ func (p *PlatformStores) Active(ctx context.Context) ([]DueStore, error) {
 	return out, nil
 }
 
-// WithPendingEvents returns the active stores that have an outbox event due
-// by now, in id order (ADR 0034). The platform role reads only the outbox's
-// tenant and state columns (0023): never an event's name or payload. A
-// suspended store's events wait until it is active again.
+// WithPendingEvents returns the active and unpaid stores that have an
+// outbox event due by now, in id order (ADR 0034). The platform role reads
+// only the outbox's tenant and state columns (0023): never an event's name
+// or payload. A suspended store's events wait until it is active again. An
+// unpaid store's run (ADR 0049 C19): the effects of its suspension or
+// cancel (pausing its ads, cancelling its campaigns, Reconcile) are events
+// of its own, as are those already in flight; every other worker loop
+// still skips it.
 func (p *PlatformStores) WithPendingEvents(ctx context.Context, now time.Time) ([]shared.TenantID, error) {
 	var ids []string
 	err := p.db.gorm.WithContext(ctx).Raw(`SELECT DISTINCT o.tenant_id
 		FROM outbox_events o
-		JOIN tenants t ON t.id = o.tenant_id AND t.status = 'active'
+		JOIN tenants t ON t.id = o.tenant_id AND t.status IN ('active', 'unpaid')
 		WHERE o.published_at IS NULL AND o.failed_at IS NULL
 		  AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)
 		ORDER BY o.tenant_id`, now).Scan(&ids).Error

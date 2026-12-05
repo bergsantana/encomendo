@@ -143,6 +143,16 @@ func (s *Store) Suspend(id shared.TenantID) {
 	s.tenants[id] = r
 }
 
+// MarkUnpaid sets a store's status to unpaid, as the billing trigger does
+// (ADR 0049 C4). It is a test helper; no use case marks a store unpaid.
+func (s *Store) MarkUnpaid(id shared.TenantID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.tenants[id]
+	r.Status = tenancy.StatusUnpaid
+	s.tenants[id] = r
+}
+
 // memberStore is the store picker policy: with no tenant set, a user sees
 // the stores they belong to.
 func (s *Store) memberStore(scope appshared.Scope, id shared.TenantID) bool {

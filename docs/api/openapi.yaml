@@ -441,7 +441,8 @@ paths:
             `forbidden`: the user does not belong to that store (or it does
             not exist), or a browser call came from another origin (ADR 0010).
             `tenant_suspended`: the store is suspended (ADR 0022). Either way
-            the session stays as it was.
+            the session stays as it was. An unpaid store is entered: the
+            session's `tenant` says `unpaid: true` (ADR 0049 section 8).
           content:
             application/problem+json:
               schema:
@@ -586,8 +587,9 @@ paths:
         "403":
           description: |
             `tenant_suspended`: the store of the invitation is suspended
-            (ADR 0022). `forbidden`: a browser call from another origin
-            (ADR 0010).
+            (ADR 0022). `tenant_unpaid`: it is suspended for not paying
+            Encomendo (ADR 0049 section 8). `forbidden`: a browser call from
+            another origin (ADR 0010).
           content:
             application/problem+json:
               schema:
@@ -648,8 +650,9 @@ paths:
         "403":
           description: |
             `tenant_suspended`: the store of the invitation is suspended
-            (ADR 0022). `forbidden`: a browser call from another origin
-            (ADR 0010).
+            (ADR 0022). `tenant_unpaid`: it is suspended for not paying
+            Encomendo (ADR 0049 section 8). `forbidden`: a browser call from
+            another origin (ADR 0010).
           content:
             application/problem+json:
               schema:
@@ -808,7 +811,8 @@ paths:
           description: |
             `forbidden`: no `members:manage`, or the target is the owner.
             `tenant_required`: no store selected. `tenant_suspended`: the
-            store is suspended (ADR 0022).
+            store is suspended (ADR 0022). `tenant_unpaid`: the store is
+            suspended for not paying Encomendo (ADR 0049 section 8).
           content:
             application/problem+json:
               schema:
@@ -986,7 +990,8 @@ paths:
           description: |
             `forbidden`: no `members:manage`, or the target is the owner.
             `tenant_required`: no store selected. `tenant_suspended`: the
-            store is suspended (ADR 0022).
+            store is suspended (ADR 0022). `tenant_unpaid`: the store is
+            suspended for not paying Encomendo (ADR 0049 section 8).
           content:
             application/problem+json:
               schema:
@@ -10213,7 +10218,11 @@ components:
         `forbidden`: the role lacks the permission. `tenant_required`: the
         session has no store selected; open the store picker.
         `tenant_suspended`: the store is suspended; show its message and
-        open the store picker (ADR 0022).
+        open the store picker (ADR 0022). `tenant_unpaid`: the store is
+        suspended for not paying Encomendo; show its message, "Trocar de
+        loja", and, to the Dono, Configurações › Plano (ADR 0049 section
+        8). Only the Dono reaches `GET /api/v1/admin/plan`, the
+        `/api/v1/admin/billing` routes and Minha conta while unpaid.
       content:
         application/problem+json:
           schema:
@@ -10868,6 +10877,7 @@ components:
             - invalid_code
             - email_unavailable
             - tenant_suspended
+            - tenant_unpaid
             - name_taken
             - category_in_use
             - item_in_kit
@@ -11127,6 +11137,15 @@ components:
           example: Alta RPM
         slug:
           $ref: "#/components/schemas/Slug"
+        unpaid:
+          type: boolean
+          description: |
+            Present, and true, only for a store suspended for not paying
+            Encomendo (ADR 0049 C17). Its membership's `status` stays
+            `active`: the store is selected on login, refresh and switch,
+            the picker marks it "Pagamento pendente", and every admin route
+            answers `403 tenant_unpaid`, except, to its Dono,
+            Configurações › Plano and Minha conta.
     Tenant:
       allOf:
         - $ref: "#/components/schemas/TenantSummary"
@@ -11149,7 +11168,8 @@ components:
           enum: [active, suspended]
           description: |
             `suspended`: the platform suspended the store. The picker shows
-            it, marked "Suspensa", and cannot enter it (ADR 0022).
+            it, marked "Suspensa", and cannot enter it (ADR 0022). An unpaid
+            store is `active`, with `tenant.unpaid` (ADR 0049 C17).
     Session:
       type: object
       required: [user, permissions, memberships]

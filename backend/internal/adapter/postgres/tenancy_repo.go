@@ -128,8 +128,10 @@ func (*Tenants) SetNiche(ctx context.Context, tenant shared.TenantID, key string
 }
 
 // StoreTenant is the store a store page host names, and its status: the
-// caller refuses a suspended one (ADR 0022). Its ID is the tenant of the
-// store page scope the request then runs in.
+// caller refuses a suspended one (ADR 0022) and serves an unpaid one, which
+// stays published but takes no orders (ADR 0049 C5; the store functions
+// read the status live). Its ID is the tenant of the store page scope the
+// request then runs in.
 type StoreTenant struct {
 	ID     shared.TenantID
 	Status tenancy.Status
@@ -140,7 +142,8 @@ type StoreTenant struct {
 // storefront middleware's lookup, before any store is known: it needs a
 // transaction with an empty scope (no tenant, user, client account, store
 // page or system mark), and the function refuses any other with 42501. A
-// suspended store is returned with its status; the caller refuses it.
+// suspended or unpaid store is returned with its status; the caller
+// decides.
 func (*Tenants) TenantBySlugForStore(ctx context.Context, slug string) (StoreTenant, error) {
 	db, err := conn(ctx)
 	if err != nil {
@@ -164,7 +167,7 @@ func (*Tenants) TenantBySlugForStore(ctx context.Context, slug string) (StoreTen
 		return StoreTenant{}, fmt.Errorf("store_tenant answered a bad id: %s", err.Error())
 	}
 	st := tenancy.Status(rows[0].Status)
-	if st != tenancy.StatusActive && st != tenancy.StatusSuspended {
+	if !st.Valid() {
 		return StoreTenant{}, fmt.Errorf("store_tenant answered status %q", rows[0].Status)
 	}
 	return StoreTenant{ID: id, Status: st}, nil

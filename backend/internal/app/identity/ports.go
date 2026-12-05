@@ -230,6 +230,11 @@ type TenantSummary struct {
 	// Suspended is set when the platform suspended the store: it is shown
 	// in the store picker but never selected (ADR 0022).
 	Suspended bool
+	// Unpaid is set when the store is suspended for not paying Encomendo
+	// (ADR 0049 C4): unlike a suspended one it is still selected on login,
+	// refresh and switch, so its Dono can pay, and the picker marks it
+	// "Pagamento pendente". Invitations to it are refused.
+	Unpaid bool
 }
 
 // Membership is one store a user belongs to, with their role there.

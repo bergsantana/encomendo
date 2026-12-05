@@ -234,6 +234,21 @@ func (f *Memberships) Suspend(tenant shared.TenantID) {
 	}
 }
 
+// MarkUnpaid marks tenant unpaid in every membership of it, as the billing
+// trigger would (ADR 0049 C4).
+func (f *Memberships) MarkUnpaid(tenant shared.TenantID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for user, ms := range f.byUser {
+		for i := range ms {
+			if ms[i].Tenant.ID == tenant {
+				ms[i].Tenant.Unpaid = true
+			}
+		}
+		f.byUser[user] = ms
+	}
+}
+
 // Remove takes user out of tenant.
 func (f *Memberships) Remove(user shared.UserID, tenant shared.TenantID) {
 	f.mu.Lock()
@@ -320,6 +335,19 @@ func (f *Invitations) Suspend(tenant shared.TenantID) {
 	for k, p := range f.pending {
 		if k.tenant == tenant {
 			p.Tenant.Suspended = true
+			f.pending[k] = p
+		}
+	}
+}
+
+// MarkUnpaid marks every pending invitation to tenant as being for an
+// unpaid store, as the billing trigger would (ADR 0049 C4).
+func (f *Invitations) MarkUnpaid(tenant shared.TenantID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, p := range f.pending {
+		if k.tenant == tenant {
+			p.Tenant.Unpaid = true
 			f.pending[k] = p
 		}
 	}

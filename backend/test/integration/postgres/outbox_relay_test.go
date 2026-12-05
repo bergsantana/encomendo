@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -98,17 +99,20 @@ func TestOutboxRelay_TwoWorkersClaimDisjointBatches(t *testing.T) {
 	}
 }
 
-// TestPlatformStores_WithPendingEvents lists only active stores with a due
-// event.
+// TestPlatformStores_WithPendingEvents lists the active and unpaid stores
+// with a due event (ADR 0049 C19), never a suspended one; the stores' daily
+// loop (Active) still skips the unpaid store.
 func TestPlatformStores_WithPendingEvents(t *testing.T) {
 	h := relayHarness(t)
 	seeder := env.Seeder(t)
-	suspended := seeder.Tenant(seeder.User())
+	suspended, unpaid := seeder.Tenant(seeder.User()), seeder.Tenant(seeder.User())
 	h.Seed(t, h.A, relayports.Seeded{Name: "order.created"})
 	later := h.Now.Add(time.Hour)
 	h.Seed(t, h.B, relayports.Seeded{Name: "order.created", NextAttempt: &later})
 	h.Seed(t, suspended, relayports.Seeded{Name: "order.created"})
-	if _, err := seeder.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, suspended.String()); err != nil {
+	h.Seed(t, unpaid, relayports.Seeded{Name: "billing.store_suspended"})
+	if _, err := seeder.DB().ExecContext(t.Context(), `UPDATE tenants SET status = CASE id WHEN $1::uuid THEN 'suspended'
+		ELSE 'unpaid' END WHERE id IN ($1::uuid, $2::uuid)`, suspended.String(), unpaid.String()); err != nil {
 		t.Fatal(err)
 	}
 	db, err := postgres.Open(t.Context(), config.Database{
@@ -119,20 +123,24 @@ func TestPlatformStores_WithPendingEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	got, err := postgres.NewPlatformStores(db).WithPendingEvents(t.Context(), h.Now)
+	stores := postgres.NewPlatformStores(db)
+	got, err := stores.WithPendingEvents(t.Context(), h.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range got {
-		if id == h.B || id == suspended {
-			t.Errorf("listed %v, which has no due event or is suspended", id)
+	if slices.Contains(got, h.B) || slices.Contains(got, suspended) {
+		t.Errorf("listed %v: store B has no due event and %v is suspended", got, suspended)
+	}
+	if !slices.Contains(got, h.A) || !slices.Contains(got, unpaid) {
+		t.Errorf("listed %v: want store A and the unpaid store %v, each with a due event", got, unpaid)
+	}
+	active, err := stores.Active(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range active {
+		if s.Tenant == unpaid || s.Tenant == suspended {
+			t.Errorf("the stores' daily loop lists %v, which is unpaid or suspended", s.Tenant)
 		}
-	}
-	found := false
-	for _, id := range got {
-		found = found || id == h.A
-	}
-	if !found {
-		t.Errorf("store A, with a due event, is not listed: %v", got)
 	}
 }

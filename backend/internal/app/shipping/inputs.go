@@ -59,8 +59,8 @@ const (
 	// OutcomeExpired: the state is unknown, used, too old or bound to
 	// another browser.
 	OutcomeExpired CallbackOutcome = "expired"
-	// OutcomeForbidden: the store is suspended, or the user is gone or no
-	// longer allowed to connect.
+	// OutcomeForbidden: the store is suspended or unpaid, or the user is
+	// gone or no longer allowed to connect.
 	OutcomeForbidden CallbackOutcome = "forbidden"
 	// OutcomeFailed: Melhor Envio did not give tokens.
 	OutcomeFailed CallbackOutcome = "failed"

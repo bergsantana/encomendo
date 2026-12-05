@@ -30,6 +30,9 @@ type TenancyHarness struct {
 	AddMember func(t *testing.T, store shared.TenantID, user shared.UserID, role shared.Role)
 	// Suspend suspends store, as the platform does by SQL (ADR 0022).
 	Suspend func(t *testing.T, store shared.TenantID)
+	// MarkUnpaid makes store unpaid, as the billing trigger does (ADR 0049
+	// C4).
+	MarkUnpaid func(t *testing.T, store shared.TenantID)
 	// Invite creates a pending invitation of email to store, sent by its
 	// owner and expiring at expires, and returns the hash of its link's
 	// secret.
@@ -97,12 +100,15 @@ func RunMembershipsContract(t *testing.T, newHarness func(t *testing.T) TenancyH
 	})
 	_ = gama // a store the user is not in
 
-	// A suspended store stays in the list, marked (ADR 0022).
+	// A suspended store stays in the list, marked (ADR 0022); so does an
+	// unpaid one, marked unpaid and not suspended (ADR 0049 C17).
 	h.Suspend(t, beta.ID)
+	h.MarkUnpaid(t, alfa.ID)
 	scoped(t, h.Tx, appshared.Scope{UserID: user}, func(ctx context.Context) error {
 		ms, err := h.Memberships.MembershipsOf(ctx, user)
-		if err != nil || len(ms) != 2 || ms[0].Tenant.Suspended || !ms[1].Tenant.Suspended || ms[1].Tenant.ID != beta.ID {
-			t.Errorf("after suspending Beta: %+v, %v; want Alfa active and Beta marked suspended", ms, err)
+		if err != nil || len(ms) != 2 || ms[0].Tenant.Suspended || !ms[0].Tenant.Unpaid || ms[0].Tenant.ID != alfa.ID ||
+			!ms[1].Tenant.Suspended || ms[1].Tenant.Unpaid || ms[1].Tenant.ID != beta.ID {
+			t.Errorf("after suspending Beta and Alfa unpaid: %+v, %v; want Alfa marked unpaid and Beta marked suspended", ms, err)
 		}
 		return nil
 	})
@@ -117,6 +123,7 @@ func RunInvitationsContract(t *testing.T, newHarness func(t *testing.T) TenancyH
 	t.Run("expired is not pending", func(t *testing.T) { invitationsExpired(t, newHarness(t)) })
 	t.Run("another email or a member is refused", func(t *testing.T) { invitationsRefused(t, newHarness(t)) })
 	t.Run("a suspended store is marked", func(t *testing.T) { invitationsSuspended(t, newHarness(t)) })
+	t.Run("an unpaid store is marked", func(t *testing.T) { invitationsUnpaid(t, newHarness(t)) })
 }
 
 func invitationsJoin(t *testing.T, h TenancyHarness) {
@@ -206,6 +213,23 @@ func invitationsSuspended(t *testing.T, h TenancyHarness) {
 		inv, err := h.Invitations.PendingInvitation(ctx, store.ID, hash, h.Now)
 		if err != nil || !inv.Tenant.Suspended {
 			t.Errorf("PendingInvitation = %+v, %v; want the store marked suspended", inv, err)
+		}
+		return nil
+	})
+}
+
+// invitationsUnpaid: an invitation to an unpaid store still reads, with its
+// store marked, so identity can refuse it (ADR 0049 section 8).
+func invitationsUnpaid(t *testing.T, h TenancyHarness) {
+	store := h.NewStore(t, "Devendo")
+	email := h.NewEmail(t)
+	hash := h.Invite(t, store.ID, email, shared.RoleStaff, h.Now.Add(time.Hour))
+	h.MarkUnpaid(t, store.ID)
+
+	scoped(t, h.Tx, appshared.Scope{TenantID: store.ID}, func(ctx context.Context) error {
+		inv, err := h.Invitations.PendingInvitation(ctx, store.ID, hash, h.Now)
+		if err != nil || !inv.Tenant.Unpaid || inv.Tenant.Suspended {
+			t.Errorf("PendingInvitation = %+v, %v; want the store marked unpaid", inv, err)
 		}
 		return nil
 	})

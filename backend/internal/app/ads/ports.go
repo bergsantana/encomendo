@@ -384,8 +384,8 @@ type StaffAccess interface {
 }
 
 // Access is what the authn middleware checks on every request, read afresh:
-// the store is not suspended, the user exists and the user's membership in
-// the store exists, with its role.
+// the store is active (not suspended or unpaid), the user exists and the
+// user's membership in the store exists, with its role.
 type Access struct {
 	Role        shared.Role
 	StoreActive bool

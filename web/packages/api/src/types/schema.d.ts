@@ -5520,7 +5520,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -5629,6 +5629,15 @@ export interface components {
             /** @example Alta RPM */
             name: string;
             slug: components["schemas"]["Slug"];
+            /**
+             * @description Present, and true, only for a store suspended for not paying
+             *     Encomendo (ADR 0049 C17). Its membership's `status` stays
+             *     `active`: the store is selected on login, refresh and switch,
+             *     the picker marks it "Pagamento pendente", and every admin route
+             *     answers `403 tenant_unpaid`, except, to its Dono,
+             *     Configurações › Plano and Minha conta.
+             */
+            unpaid?: boolean;
         };
         Tenant: components["schemas"]["TenantSummary"] & {
             /** Format: date-time */
@@ -5639,7 +5648,8 @@ export interface components {
             role: components["schemas"]["Role"];
             /**
              * @description `suspended`: the platform suspended the store. The picker shows
-             *     it, marked "Suspensa", and cannot enter it (ADR 0022).
+             *     it, marked "Suspensa", and cannot enter it (ADR 0022). An unpaid
+             *     store is `active`, with `tenant.unpaid` (ADR 0049 C17).
              * @enum {string}
              */
             status: "active" | "suspended";
@@ -11262,7 +11272,11 @@ export interface components {
          * @description `forbidden`: the role lacks the permission. `tenant_required`: the
          *     session has no store selected; open the store picker.
          *     `tenant_suspended`: the store is suspended; show its message and
-         *     open the store picker (ADR 0022).
+         *     open the store picker (ADR 0022). `tenant_unpaid`: the store is
+         *     suspended for not paying Encomendo; show its message, "Trocar de
+         *     loja", and, to the Dono, Configurações › Plano (ADR 0049 section
+         *     8). Only the Dono reaches `GET /api/v1/admin/plan`, the
+         *     `/api/v1/admin/billing` routes and Minha conta while unpaid.
          */
         Forbidden: {
             headers: {
@@ -12314,7 +12328,8 @@ export interface operations {
              * @description `forbidden`: the user does not belong to that store (or it does
              *     not exist), or a browser call came from another origin (ADR 0010).
              *     `tenant_suspended`: the store is suspended (ADR 0022). Either way
-             *     the session stays as it was.
+             *     the session stays as it was. An unpaid store is entered: the
+             *     session's `tenant` says `unpaid: true` (ADR 0049 section 8).
              */
             403: {
                 headers: {
@@ -12443,8 +12458,9 @@ export interface operations {
             400: components["responses"]["Invalid"];
             /**
              * @description `tenant_suspended`: the store of the invitation is suspended
-             *     (ADR 0022). `forbidden`: a browser call from another origin
-             *     (ADR 0010).
+             *     (ADR 0022). `tenant_unpaid`: it is suspended for not paying
+             *     Encomendo (ADR 0049 section 8). `forbidden`: a browser call from
+             *     another origin (ADR 0010).
              */
             403: {
                 headers: {
@@ -12493,8 +12509,9 @@ export interface operations {
             };
             /**
              * @description `tenant_suspended`: the store of the invitation is suspended
-             *     (ADR 0022). `forbidden`: a browser call from another origin
-             *     (ADR 0010).
+             *     (ADR 0022). `tenant_unpaid`: it is suspended for not paying
+             *     Encomendo (ADR 0049 section 8). `forbidden`: a browser call from
+             *     another origin (ADR 0010).
              */
             403: {
                 headers: {
@@ -12675,7 +12692,8 @@ export interface operations {
             /**
              * @description `forbidden`: no `members:manage`, or the target is the owner.
              *     `tenant_required`: no store selected. `tenant_suspended`: the
-             *     store is suspended (ADR 0022).
+             *     store is suspended (ADR 0022). `tenant_unpaid`: the store is
+             *     suspended for not paying Encomendo (ADR 0049 section 8).
              */
             403: {
                 headers: {
@@ -12807,7 +12825,8 @@ export interface operations {
             /**
              * @description `forbidden`: no `members:manage`, or the target is the owner.
              *     `tenant_required`: no store selected. `tenant_suspended`: the
-             *     store is suspended (ADR 0022).
+             *     store is suspended (ADR 0022). `tenant_unpaid`: the store is
+             *     suspended for not paying Encomendo (ADR 0049 section 8).
              */
             403: {
                 headers: {

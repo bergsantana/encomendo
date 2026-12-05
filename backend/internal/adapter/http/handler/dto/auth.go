@@ -76,16 +76,20 @@ type User struct {
 	Email string `json:"email"`
 }
 
-// TenantSummary is the TenantSummary schema.
+// TenantSummary is the TenantSummary schema. Unpaid is set, and only
+// then, for a store suspended for not paying Encomendo: its status stays
+// "active" so older apps keep working (ADR 0049 C17).
 type TenantSummary struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Slug string `json:"slug"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Slug   string `json:"slug"`
+	Unpaid bool   `json:"unpaid,omitempty"`
 }
 
 // Membership is the Membership schema. Status is "suspended" for a store
 // the platform suspended: the picker shows it, marked, and cannot enter it
-// (ADR 0022).
+// (ADR 0022). An unpaid store is "active", with Tenant.Unpaid set: the
+// picker marks it "Pagamento pendente" and enters it (ADR 0049 C17).
 type Membership struct {
 	Tenant TenantSummary `json:"tenant"`
 	Role   string        `json:"role"`
@@ -167,5 +171,5 @@ func NewInvitationPreview(p appidentity.InvitationPreview) InvitationPreview {
 }
 
 func newTenant(t appidentity.TenantSummary) TenantSummary {
-	return TenantSummary{ID: t.ID.String(), Name: t.Name, Slug: t.Slug}
+	return TenantSummary{ID: t.ID.String(), Name: t.Name, Slug: t.Slug, Unpaid: t.Unpaid}
 }

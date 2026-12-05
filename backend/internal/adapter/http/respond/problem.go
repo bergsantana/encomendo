@@ -58,6 +58,9 @@ const (
 	CodeEmailUnavailable   = "email_unavailable"
 	// CodeTenantSuspended is a suspended store (ADR 0022).
 	CodeTenantSuspended = "tenant_suspended"
+	// CodeTenantUnpaid is a store suspended for not paying Encomendo (ADR
+	// 0049 section 8).
+	CodeTenantUnpaid = "tenant_unpaid"
 
 	// The codes of the catalog (ADRs 0025 and 0028).
 	CodeNameTaken        = "name_taken"
@@ -420,6 +423,11 @@ func sentinelFor(err error) Problem {
 	case errors.Is(err, tenancy.ErrTenantSuspended):
 		// The wording the user chose (docs/product/design-document.md).
 		return Problem{Status: http.StatusForbidden, Code: CodeTenantSuspended, Title: "Esta loja está suspensa. Fale com o suporte do Encomendo."}
+	case errors.Is(err, tenancy.ErrTenantUnpaid):
+		// The wording of ADR 0049 section 13: it says nothing of the bill's
+		// amount, and the Dono gets it too off the routes that work while
+		// unpaid.
+		return Problem{Status: http.StatusForbidden, Code: CodeTenantUnpaid, Title: "Esta loja está suspensa por falta de pagamento do Encomendo."}
 	case errors.Is(err, production.ErrNotAssignee):
 		// It matches ErrForbidden, but the caller may produce: the refusal is
 		// about this job's state (it is someone else's), so it is a 409 that

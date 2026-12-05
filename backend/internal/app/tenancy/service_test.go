@@ -587,6 +587,27 @@ func TestService_CheckStore(t *testing.T) {
 	}
 }
 
+// CheckStore in an unpaid store (ADR 0049 section 8): its Dono gets
+// ErrUnpaidOwner, which only the routes that work while unpaid let
+// through; every other role gets ErrTenantUnpaid. The token's role
+// decides, as every use case's authorization does.
+func TestService_CheckStoreUnpaid(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	store, owner := h.newStore(t, "devendo")
+	h.store.MarkUnpaid(store)
+
+	if err := h.svc.CheckStore(as(t, owner, store, shared.RoleOwner)); !errors.Is(err, tenancy.ErrUnpaidOwner) {
+		t.Errorf("the Dono: %v, want ErrUnpaidOwner", err)
+	}
+	for _, role := range []shared.Role{shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer} {
+		err := h.svc.CheckStore(as(t, owner, store, role))
+		if !errors.Is(err, tenancy.ErrTenantUnpaid) || errors.Is(err, tenancy.ErrUnpaidOwner) {
+			t.Errorf("%s: %v, want ErrTenantUnpaid and not the Dono's answer", role, err)
+		}
+	}
+}
+
 // A status that cannot be read fails the check, so the request fails closed.
 func TestService_CheckStoreFailsClosed(t *testing.T) {
 	t.Parallel()
@@ -597,6 +618,26 @@ func TestService_CheckStoreFailsClosed(t *testing.T) {
 	err := h.svc.CheckStore(as(t, owner, store, shared.RoleOwner))
 	if !errors.Is(err, errBoom) || !errors.Is(err, shared.ErrUnavailable) {
 		t.Errorf("CheckStore = %v, want the read's failure as ErrUnavailable (a 503)", err)
+	}
+}
+
+// Unpaid reaches the summaries identity reads through the lookup, the
+// store not marked suspended (ADR 0049 C17).
+func TestLookup_MembershipsCarryUnpaid(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	store, owner := h.newStore(t, "devendo")
+	h.store.MarkUnpaid(store)
+
+	ctx := appshared.WithScope(context.Background(), appshared.Scope{UserID: owner})
+	var roles []apptenancy.StoreRole
+	err := h.tx.WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		roles, err = h.lookup.MembershipsOf(ctx, owner)
+		return err
+	})
+	if err != nil || len(roles) != 1 || !roles[0].Tenant.Unpaid || roles[0].Tenant.Suspended {
+		t.Errorf("MembershipsOf = %+v, %v; want the store marked unpaid, not suspended", roles, err)
 	}
 }
 

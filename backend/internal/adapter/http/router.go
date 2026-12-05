@@ -110,8 +110,10 @@ type RouterOptions struct {
 	// Authn checks the access token on /api/v1/admin/*. Required when any
 	// admin handler group is set.
 	Authn *middleware.Authn
-	// Stores refuses a suspended store on every tenant-scoped admin route
-	// (ADR 0022). Required when any admin handler group is set.
+	// Stores refuses a suspended store (ADR 0022) and an unpaid one (ADR
+	// 0049 section 8) on every tenant-scoped admin route, but lets the Dono
+	// of an unpaid store through on the routes that work while unpaid
+	// (worksWhileUnpaid). Required when any admin handler group is set.
 	Stores middleware.StoreChecker
 	// ClientGuard is the origin check of /auth/client/* and the client
 	// writes (middleware.CrossOriginSelf), and ContaGuard the one of the
@@ -212,7 +214,10 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		mountStore(routes, h.Store, storeExtras{payments: h.StorePayments, privacy: h.StorePrivacy}, opts)
 	}
 	if h.hasAdmin() {
-		mountAdmin(routes, h, opts, middleware.ActiveStore(opts.Stores, log))
+		mountAdmin(routes, h, opts, storeChecks{
+			active:      middleware.ActiveStore(opts.Stores, log),
+			whileUnpaid: middleware.ActiveStoreWhileUnpaid(opts.Stores, log),
+		})
 	}
 	if h.AsaasWebhook != nil {
 		mountWebhook(routes, h.AsaasWebhook)
@@ -893,6 +898,44 @@ func orderRoutes(o *handler.Orders) map[string]http.HandlerFunc {
 // one.
 func worksInAStore(pattern string) bool { return pattern != "POST /api/v1/admin/tenants" }
 
+// unpaidAccountRoutes are Minha conta's routes, which the Dono of an unpaid
+// store still reaches (ADR 0049 section 8).
+var unpaidAccountRoutes = map[string]bool{
+	"GET /api/v1/admin/membership":               true,
+	"PUT /api/v1/admin/membership/notifications": true,
+}
+
+// worksWhileUnpaid reports whether the Dono of an unpaid store may still
+// call an admin route (ADR 0049 section 8): Configurações › Plano, that is
+// GET /api/v1/admin/plan and every route under /api/v1/admin/billing, and
+// Minha conta. Every other admin route answers the Dono 403 tenant_unpaid
+// too, and every route answers it to every other role. The session routes
+// (/auth/login, /auth/refresh, /auth/switch-tenant, /auth/logout) are not
+// admin routes and never pass the store check: an unpaid store stays
+// selectable, so the Dono lands in it and can pay.
+func worksWhileUnpaid(pattern string) bool {
+	_, path, _ := strings.Cut(pattern, " ")
+	switch {
+	case path == "/api/v1/admin/plan", path == "/api/v1/admin/billing", strings.HasPrefix(path, "/api/v1/admin/billing/"):
+		return true
+	}
+	return unpaidAccountRoutes[pattern]
+}
+
+// storeChecks are the two store checks of the admin routes: the one every
+// route gets, and the one of the routes that work while unpaid.
+type storeChecks struct {
+	active, whileUnpaid middleware.Middleware
+}
+
+// forRoute returns the store check of pattern.
+func (c storeChecks) forRoute(pattern string) middleware.Middleware {
+	if worksWhileUnpaid(pattern) {
+		return c.whileUnpaid
+	}
+	return c.active
+}
+
 // mountAdmin mounts every admin route behind authn for the backoffice
 // audience: a client account's token is a 401 here, and so is none
 // (docs/architecture.md section 5.1). The order in front of each route
@@ -902,11 +945,12 @@ func worksInAStore(pattern string) bool { return pattern != "POST /api/v1/admin/
 //     before the suspended-store check, so a suspended store's staff cannot
 //     hammer the API for free;
 //  3. the suspended-store check on every route that works in a store (ADR
-//     0022).
+//     0022), which also refuses an unpaid store except to its Dono on the
+//     routes that work while unpaid (ADR 0049 section 8).
 //
 // Bearer tokens are not sent by the browser on its own, so these routes
 // need no cross-origin check.
-func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, activeStore middleware.Middleware) {
+func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, checks storeChecks) {
 	staff := opts.Authn.Require(shared.AudienceBackoffice)
 	for pattern, h := range adminRoutes(h) {
 		rule := principalRule(pattern, ratelimit.AdminReadByUser, ratelimit.AdminWriteByUser)
@@ -915,7 +959,7 @@ func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, activeStore 
 			opts.RateLimits.ByPrincipal(ratelimit.AdminReadByUser, ratelimit.AdminWriteByUser),
 		}
 		if worksInAStore(pattern) {
-			mws = append(mws, activeStore)
+			mws = append(mws, checks.forRoute(pattern))
 		}
 		rules := []ratelimit.Rule{ratelimit.APIByIP, rule}
 		if own, ok := adminIPRules[pattern]; ok {
