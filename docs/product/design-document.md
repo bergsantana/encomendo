@@ -1295,7 +1295,7 @@ A store takes orders through its page only while online payment is on for Encome
   - "Exemplo: R$ 1.000,00 à vista: cerca de R$ {x}. R$ 1.000,00 em 3x: cerca de R$ {y}." With the safety table: "cerca de R$ 20,00" and "cerca de R$ 49,80".
   - Hint: "O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente."
   - **A suspect rate** (above 4,00% ao mês): "O Asaas informou {taxa} ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo."
-- **"Taxa de antecipação"**, only while the switch is on: "A loja paga" or "O cliente paga (entra no Acréscimo do cartão)". Hint: "Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja." Saved at once: "Taxa de antecipação: a loja paga." / "Taxa de antecipação: o cliente paga." The choice is kept while the switch is off, and has no effect then.
+- **"Taxa de antecipação"**: "A loja paga" or "O cliente paga (entra no Acréscimo do cartão)". While the switch is off it stays visible but disabled, with "Ligue a antecipação para escolher."; it is hidden when Asaas does not offer anticipation. Hint: "Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja." Saved at once: "Taxa de antecipação: a loja paga." / "Taxa de antecipação: o cliente paga." The choice is kept while the switch is off, and has no effect then.
 
 #### Store page: the card lines
 
