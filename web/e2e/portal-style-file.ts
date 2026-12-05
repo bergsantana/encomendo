@@ -24,7 +24,14 @@ async function previewText(page: Page, phone: boolean): Promise<string> {
   return text
 }
 
+/** openAppearance opens "Identidade e cores", where the style file's buttons are (the page head has none). */
+async function openAppearance(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'Identidade e cores' }).click()
+  await expect(page.getByRole('tabpanel').getByRole('group', { name: 'Arquivo de estilo' })).toBeVisible()
+}
+
 async function openImport(page: Page) {
+  await openAppearance(page)
   await page.getByRole('button', { name: 'Importar estilo', exact: true }).click()
   return page.getByRole('dialog', { name: 'Importar estilo (JSON)' })
 }
@@ -42,6 +49,7 @@ async function importIronGarage(page: Page): Promise<void> {
 /** importPreviewsAndSaves is the owner's request end to end: the example fills the preview at once, and Salvar sends it. */
 export async function importPreviewsAndSaves(page: Page, mock: Mock, phone: boolean): Promise<void> {
   await page.goto('/pagina-da-loja')
+  await openAppearance(page)
   await expect(page.getByRole('button', { name: 'Importar estilo', exact: true })).toBeVisible()
   expect(await previewText(page, phone)).not.toContain('TRANSFORME SUA SHADOW 600!')
 
@@ -103,6 +111,7 @@ export async function brokenFileChangesNothing(page: Page, mock: Mock, phone: bo
 export async function exportedFileComesBack(page: Page): Promise<void> {
   await page.goto('/pagina-da-loja')
   await importIronGarage(page)
+  await openAppearance(page)
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exportar estilo', exact: true }).click()])
   expect(download.suggestedFilename()).toBe('altarpm-estilo.json')
@@ -115,12 +124,15 @@ export async function exportedFileComesBack(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Importar estilo?' })).toContainText('O arquivo substitui no formulário: Identidade e cores, Cabeçalho, Banner principal, Faixa, Catálogo, Rodapé.')
 }
 
-/** buttonsFitAPhone checks the toolbar's new buttons at phone size: thumb sized, on screen, no side scroll. */
+/** buttonsFitAPhone checks the style file's buttons at phone size: thumb sized, on screen, no side scroll. */
 export async function buttonsFitAPhone(page: Page): Promise<void> {
   await page.goto('/pagina-da-loja')
+  await openAppearance(page)
   const importButton = page.getByRole('button', { name: 'Importar estilo', exact: true })
   const exportButton = page.getByRole('button', { name: 'Exportar estilo', exact: true })
   await expectThumbSized(48, importButton, exportButton)
+  // The buttons are in the form, under the style cards: a thumb scrolls to them, and they then sit whole on screen.
+  await importButton.scrollIntoViewIfNeeded()
   await expect(importButton).toBeInViewport({ ratio: 1 })
   await expect(exportButton).toBeInViewport({ ratio: 1 })
   const [first, second] = await Promise.all([importButton.boundingBox(), exportButton.boundingBox()])

@@ -150,8 +150,12 @@ describe('PortalPreview: click to edit', () => {
     return wrapper
   }
 
-  it('says "Clique em uma parte da prévia para editá-la." under the picture', () => {
-    expect(laidOut().text()).toContain('Clique em uma parte da prévia para editá-la.')
+  it('says "Clique em uma parte da prévia para editá-la." in the line before the picture', () => {
+    const wrapper = laidOut()
+
+    const hint = wrapper.get('.hint')
+    expect(hint.text()).toContain('Clique em uma parte da prévia para editá-la.')
+    expect(hint.element.compareDocumentPosition(wrapper.get('.frame').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it.each([

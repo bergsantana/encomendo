@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
- * TemplateTab is "Modelo": one card per niche template with its words
- * ("{Peças} · {Serve em} · {Montagem}"), the one in use marked "Em uso", and
- * "Usar este modelo" on the others, which asks first. After a change the
- * template may suggest another status list, which only Configurações can
- * set.
+ * TemplateTab is "Modelo": it says the template changes the store's words and
+ * that the look of the page is the style in "Identidade e cores", then lists
+ * one row per niche template with its words ("{Peças} · {Serve em} ·
+ * {Montagem}"), the one in use marked "Em uso", and "Usar este modelo" on the
+ * others, which asks first. After a change the template may suggest another
+ * status list, which only Configurações can set.
  */
 import type { Template } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, IconCheck } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -75,22 +76,30 @@ function confirm(): void {
     aria-label="Modelo"
   >
     <p class="hint">
-      O modelo dá à loja as palavras do seu tipo de negócio.
+      O modelo muda as palavras da loja, como Peças, Produtos ou Módulos. A aparência da página é o estilo, em Identidade e cores.
     </p>
-    <ul class="cards">
+    <ul class="rows">
       <li
         v-for="template in templates"
         :key="template.key"
-        class="card"
+        class="row"
       >
-        <h2>{{ template.name }}</h2>
-        <p class="muted">
-          {{ wordsOf(template) }}
-        </p>
+        <div class="row__text">
+          <h3>{{ template.name }}</h3>
+          <p class="muted">
+            {{ wordsOf(template) }}
+          </p>
+        </div>
         <span
           v-if="template.key === currentKey"
           class="in-use"
-        >Em uso</span>
+        >
+          <IconCheck
+            :size="14"
+            aria-hidden="true"
+          />
+          Em uso
+        </span>
         <BaseButton
           v-else
           :disabled="busy"
@@ -136,36 +145,39 @@ function confirm(): void {
   gap: 16px;
 }
 p,
-h2 {
+h3 {
   margin: 0;
 }
-/* An h2 because the page's h1 is the only heading above it; sized as a section title. */
-h2 {
-  font-size: var(--enc-text-section, 16px);
+/* An h3: the sheet's own title is the h2 above this list. */
+h3 {
+  font-size: inherit;
+  font-weight: 600;
 }
 .hint,
 .muted {
   color: var(--enc-ink-secondary);
 }
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
+.rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.card {
+/* Rows divided by hairlines, not cards: the list sits inside a sheet, and a sheet never holds another. */
+.row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--enc-hairline);
+}
+.row__text {
+  min-width: 0;
 }
 .in-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 6px;
   border-radius: var(--enc-radius-badge);
   background: var(--enc-status-ready-fill);
@@ -193,11 +205,12 @@ h2 {
 }
 
 @media (max-width: 640px) {
-  .cards {
-    grid-template-columns: 1fr;
+  .row {
+    flex-direction: column;
+    align-items: stretch;
   }
-  .card :deep(.enc-button) {
-    align-self: stretch;
+  .in-use {
+    align-self: flex-start;
   }
   .link-button {
     justify-content: center;

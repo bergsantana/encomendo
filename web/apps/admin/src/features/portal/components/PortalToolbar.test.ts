@@ -2,10 +2,9 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { SaveState } from '../store'
-import PortalToolbar, { type Device } from './PortalToolbar.vue'
+import PortalToolbar from './PortalToolbar.vue'
 
-function toolbar(props: { saveState?: SaveState; published?: boolean; conflict?: string | null; copied?: boolean | null; device?: Device; desktopAvailable?: boolean; address?: string | undefined } = {}) {
-  const devices: Device[] = []
+function toolbar(props: { saveState?: SaveState; published?: boolean; conflict?: string | null; copied?: boolean | null; address?: string | undefined } = {}) {
   const wrapper = mount(PortalToolbar, {
     props: {
       host: 'altarpm.encomendo.com.br',
@@ -16,12 +15,9 @@ function toolbar(props: { saveState?: SaveState; published?: boolean; conflict?:
       conflict: props.conflict ?? null,
       copied: props.copied ?? null,
       busy: false,
-      desktopAvailable: props.desktopAvailable ?? true,
-      device: props.device ?? 'phone',
-      'onUpdate:device': (device: Device) => devices.push(device),
     },
   })
-  return { wrapper, devices }
+  return { wrapper }
 }
 
 const buttonNamed = (wrapper: ReturnType<typeof toolbar>['wrapper'], name: string) => {
@@ -51,15 +47,41 @@ describe('PortalToolbar', () => {
     expect(buttonNamed(wrapper, 'Tirar do ar').classes()).toContain('enc-button--quiet')
   })
 
-  it('keeps the live state on the buttons row, so a phone can lay a live page out apart', () => {
-    expect(toolbar({ published: true }).wrapper.get('.buttons').classes()).toContain('buttons--live')
-    expect(toolbar().wrapper.get('.buttons').classes()).not.toContain('buttons--live')
-  })
-
   it('makes "Publicar" the one primary action', () => {
     const { wrapper } = toolbar()
 
     expect(wrapper.findAll('.enc-button--primary').map((primary) => primary.text())).toEqual(['Publicar'])
+  })
+
+  it('heads the page with the title and the state badge beside it, the address and style under it', () => {
+    const { wrapper } = toolbar({ published: true })
+
+    expect(wrapper.get('h1').text()).toBe('Página da loja')
+    expect(wrapper.get('.enc-page-header__title-row').text()).toContain('No ar')
+    expect(wrapper.get('.enc-page-header__meta').text()).toContain('altarpm.encomendo.com.br')
+    expect(wrapper.get('.enc-page-header__meta').text()).toContain('Estilo da página: Custom')
+  })
+
+  it('keeps the save state beside the address and style, apart from the badge in the title row', () => {
+    const { wrapper } = toolbar({ saveState: 'dirty', published: true })
+
+    expect(wrapper.get('.enc-page-header__meta').find('.save-state').text()).toBe('Alterações não salvas')
+    expect(wrapper.get('.enc-page-header__title-row').text()).not.toContain('Alterações não salvas')
+  })
+
+  it('groups the address and publication actions in the header actions, in reading order', () => {
+    const { wrapper } = toolbar({ published: true })
+
+    const names = wrapper.findAll('.enc-page-header__actions > *').map((control) => control.text())
+    expect(names).toEqual(['Abrir', 'Copiar', 'Ver prévia', 'Tirar do ar'])
+  })
+
+  it('leaves the device choice and the style file to the preview and the appearance group', () => {
+    const { wrapper } = toolbar()
+
+    expect(wrapper.text()).not.toContain('Computador')
+    expect(wrapper.text()).not.toContain('Importar estilo')
+    expect(wrapper.text()).not.toContain('Exportar estilo')
   })
 
   it('has no "Abrir" without a safe address', () => {
@@ -100,47 +122,6 @@ describe('PortalToolbar', () => {
 
     expect(wrapper.find('[role=alert]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Recarregar')
-  })
-
-  it('has the group "Tamanho da prévia" with "Computador" and "Celular", the chosen one pressed', () => {
-    const { wrapper } = toolbar({ device: 'phone' })
-
-    const group = wrapper.get('[role=group][aria-label="Tamanho da prévia"]')
-    const buttons = group.findAll('button')
-    expect(buttons.map((b) => b.text())).toEqual(['Computador', 'Celular'])
-    expect(buttons.map((b) => b.attributes('aria-pressed'))).toEqual(['false', 'true'])
-  })
-
-  it('draws no device group where a desktop page does not fit', () => {
-    const { wrapper } = toolbar({ desktopAvailable: false })
-
-    expect(wrapper.find('[role=group][aria-label="Tamanho da prévia"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Computador')
-    expect(wrapper.text()).not.toContain('Celular')
-  })
-
-  it('asks for the other device, and shows it pressed', async () => {
-    const { wrapper, devices } = toolbar({ device: 'phone' })
-
-    await buttonNamed(wrapper, 'Computador').trigger('click')
-    expect(devices).toEqual(['desktop'])
-
-    await wrapper.setProps({ device: 'desktop' })
-    expect(buttonNamed(wrapper, 'Computador').attributes('aria-pressed')).toBe('true')
-    expect(buttonNamed(wrapper, 'Celular').attributes('aria-pressed')).toBe('false')
-  })
-
-  it('has "Importar estilo" and "Exportar estilo" as secondary buttons, before "Tirar do ar", and asks for each', async () => {
-    const { wrapper } = toolbar({ published: true })
-
-    const names = wrapper.findAll('.buttons > *').map((control) => control.text())
-    expect(names).toEqual(['Abrir', 'Copiar', 'Importar estilo', 'Exportar estilo', 'Tirar do ar', 'Ver prévia'])
-    expect(buttonNamed(wrapper, 'Importar estilo').classes()).toContain('enc-button--secondary')
-    expect(buttonNamed(wrapper, 'Exportar estilo').classes()).toContain('enc-button--secondary')
-    await buttonNamed(wrapper, 'Importar estilo').trigger('click')
-    await buttonNamed(wrapper, 'Exportar estilo').trigger('click')
-    expect(wrapper.emitted('importStyle')).toHaveLength(1)
-    expect(wrapper.emitted('exportStyle')).toHaveLength(1)
   })
 
   it('asks to copy, publish, take down and preview', async () => {

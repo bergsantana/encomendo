@@ -1,32 +1,25 @@
 <script setup lang="ts">
 /**
- * PortalToolbar is the bar over the Página da loja workspace: the store's
- * address with "Abrir" and "Copiar", whether the page is "No ar" or "Em
- * preparação", the style in use ("Estilo da página: Custom"), the device of
- * the preview ("Computador" / "Celular"), the save state, "Importar estilo" and
- * "Exportar estilo" (the style file, ADR 0037 section 10), and "Publicar" or
- * "Tirar do ar". The save state and the live state are separate indicators: an
- * unsaved field never makes a live store a draft (ADR 0036). It only shows
- * and asks; the view decides what each ask does.
+ * PortalToolbar is the head of the Página da loja workspace: the title with
+ * the state badge ("No ar" or "Em preparação"), the store's address and the
+ * style in use under it ("Estilo da página: Custom") beside the save state,
+ * and one group of actions: "Abrir" and "Copiar" for the address, "Ver prévia"
+ * and "Publicar" or "Tirar do ar". The publication state and the save state
+ * are separate facts: an unsaved field never makes a live store a draft
+ * (ADR 0036). It only shows and asks; the view decides what each ask does.
  *
- * The device group is drawn only where a desktop page fits beside the form
- * (1360 px and up, `desktopAvailable`); anywhere narrower the preview is a
- * phone and there is nothing to choose. "Ver prévia" opens the preview as a
- * full-screen sheet and shows only below 901 px. On a phone the actions are
- * short rows (Publicar and Ver prévia, then Abrir and Copiar, then Importar estilo and Exportar estilo) so the form
- * starts on the first screen.
+ * "Ver prévia" opens the preview as a full-screen sheet and shows only below
+ * 901 px, where the preview no longer fits beside the form. "Computador" and
+ * "Celular" are not here: they sit with the preview they change
+ * (`DeviceSwitch`). "Importar estilo" and "Exportar estilo" sit with the
+ * appearance controls (`IdentityTab`), not in this bar.
  */
-import { BaseButton, IconCheck, IconCopy, IconExternalLink, IconWorldOff, IconX, PageToolbar } from '@encomendo/ui'
+import { BaseButton, IconCheck, IconCopy, IconExternalLink, IconWorldOff, IconX, PageHeader } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import type { SaveState } from '../store'
 
-/** Device is the preview's frame: a 390 px phone or a 1280 px desktop page. */
-export type Device = 'phone' | 'desktop'
-
 const props = defineProps<{
-  /** desktopAvailable is whether the viewport has room for the "Computador" frame; without it the group is not drawn. */
-  desktopAvailable: boolean
   /** host is the store's address without the scheme, such as "altarpm.encomendo.com.br". */
   host: string
   /** address is the store page's safe `https` link, or undefined when there is none to open. */
@@ -42,22 +35,13 @@ const props = defineProps<{
   busy: boolean
 }>()
 
-const device = defineModel<Device>('device', { required: true })
-
 const emit = defineEmits<{
   copy: []
   reload: []
   publish: []
   unpublish: []
   preview: []
-  importStyle: []
-  exportStyle: []
 }>()
-
-const devices: readonly { id: Device; label: string }[] = [
-  { id: 'desktop', label: 'Computador' },
-  { id: 'phone', label: 'Celular' },
-]
 
 const saveText = computed(() => {
   if (props.saveState === 'dirty') return 'Alterações não salvas'
@@ -69,9 +53,8 @@ const saveText = computed(() => {
 
 <template>
   <div class="toolbar">
-    <PageToolbar label="Barra da página da loja">
-      <div class="identity">
-        <strong class="enc-code">{{ host }}</strong>
+    <PageHeader title="Página da loja">
+      <template #status>
         <span
           class="state"
           :class="published ? 'state--on' : 'state--off'"
@@ -88,110 +71,81 @@ const saveText = computed(() => {
           />
           {{ published ? 'No ar' : 'Em preparação' }}
         </span>
-        <span class="style">Estilo da página: {{ styleName }}</span>
-      </div>
-      <div
-        v-if="desktopAvailable"
-        class="devices"
-        role="group"
-        aria-label="Tamanho da prévia"
-      >
-        <BaseButton
-          v-for="option in devices"
-          :key="option.id"
-          class="device"
-          :class="{ 'device--on': device === option.id }"
-          :aria-pressed="device === option.id"
-          @click="device = option.id"
-        >
-          {{ option.label }}
-        </BaseButton>
-      </div>
-      <template #end>
-        <div
-          class="buttons"
-          :class="{ 'buttons--live': published }"
-        >
-          <a
-            v-if="address"
-            class="link-button"
-            :href="address"
-            target="_blank"
-            rel="noopener"
-          >
-            <IconExternalLink
-              :size="18"
-              stroke-width="2"
-              aria-hidden="true"
-            />
-            Abrir
-          </a>
-          <BaseButton
-            class="copy-button"
-            variant="quiet"
-            @click="emit('copy')"
-          >
-            <IconCopy
-              :size="18"
-              stroke-width="2"
-              aria-hidden="true"
-            />
-            Copiar
-          </BaseButton>
-          <BaseButton
-            class="import-button"
-            @click="emit('importStyle')"
-          >
-            Importar estilo
-          </BaseButton>
-          <BaseButton
-            class="export-button"
-            @click="emit('exportStyle')"
-          >
-            Exportar estilo
-          </BaseButton>
-          <BaseButton
-            v-if="published"
-            class="offline-button"
-            variant="quiet"
-            :disabled="busy"
-            @click="emit('unpublish')"
-          >
-            <IconWorldOff
-              :size="18"
-              stroke-width="2"
-              aria-hidden="true"
-            />
-            Tirar do ar
-          </BaseButton>
-          <BaseButton
-            v-else
-            class="publish-button"
-            variant="primary"
-            :disabled="busy"
-            @click="emit('publish')"
-          >
-            Publicar
-          </BaseButton>
-          <BaseButton
-            class="preview-button"
-            @click="emit('preview')"
-          >
-            Ver prévia
-          </BaseButton>
-        </div>
       </template>
-    </PageToolbar>
+      <div class="facts">
+        <strong class="enc-code">{{ host }}</strong>
+        <span aria-hidden="true">·</span>
+        <span>Estilo da página: {{ styleName }}</span>
+        <!-- Always in the page, empty when there is nothing to say, so a screen reader hears the text when it appears. -->
+        <span
+          role="status"
+          class="save-state"
+          :class="`save-state--${saveState}`"
+        >{{ saveText }}</span>
+      </div>
+      <template #actions>
+        <a
+          v-if="address"
+          class="link-button"
+          :href="address"
+          target="_blank"
+          rel="noopener"
+        >
+          <IconExternalLink
+            :size="18"
+            stroke-width="2"
+            aria-hidden="true"
+          />
+          Abrir
+        </a>
+        <BaseButton
+          class="copy-button"
+          variant="quiet"
+          @click="emit('copy')"
+        >
+          <IconCopy
+            :size="18"
+            stroke-width="2"
+            aria-hidden="true"
+          />
+          Copiar
+        </BaseButton>
+        <BaseButton
+          class="preview-button"
+          @click="emit('preview')"
+        >
+          Ver prévia
+        </BaseButton>
+        <BaseButton
+          v-if="published"
+          class="offline-button"
+          variant="quiet"
+          :disabled="busy"
+          @click="emit('unpublish')"
+        >
+          <IconWorldOff
+            :size="18"
+            stroke-width="2"
+            aria-hidden="true"
+          />
+          Tirar do ar
+        </BaseButton>
+        <BaseButton
+          v-else
+          class="publish-button"
+          variant="primary"
+          :disabled="busy"
+          @click="emit('publish')"
+        >
+          Publicar
+        </BaseButton>
+      </template>
+    </PageHeader>
 
-    <div class="messages">
-      <!-- Always in the page, empty when there is nothing to say, so a screen reader hears the text when it appears. -->
-      <p
-        role="status"
-        class="save-state"
-        :class="`save-state--${saveState}`"
-      >
-        {{ saveText }}
-      </p>
+    <div
+      v-if="conflict !== null || copied !== null"
+      class="messages"
+    >
       <p
         v-if="conflict !== null"
         role="alert"
@@ -217,7 +171,7 @@ const saveText = computed(() => {
 .toolbar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--enc-space-2);
   width: 100%;
 }
 p {
@@ -226,15 +180,12 @@ p {
 .muted {
   color: var(--enc-ink-secondary);
 }
-.identity {
+.facts {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-height: var(--enc-control-height, 32px);
-}
-.style {
-  color: var(--enc-ink-secondary);
+  align-items: baseline;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
 }
 .state {
   display: inline-flex;
@@ -253,24 +204,20 @@ p {
   color: var(--enc-status-neutral-text);
   border: 1px solid var(--enc-hairline);
 }
-.devices {
-  display: inline-flex;
-  gap: 4px;
+.save-state {
+  font-weight: 600;
 }
-/* The one pressed device is marked by its border and weight, not a colour: graphite stays for the one primary action. */
-.device--on {
-  border-color: var(--enc-ink);
-  background: var(--enc-ground);
-  box-shadow: inset 0 -3px 0 var(--enc-accent);
+.save-state--dirty {
+  color: var(--enc-ink);
 }
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.save-state--saved {
+  color: var(--enc-status-ready-text);
 }
 .link-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   height: var(--enc-control-height, 32px);
   padding: 0 14px;
@@ -282,21 +229,10 @@ p {
   text-decoration: none;
 }
 .messages {
-  /* The row keeps its height when empty, so the workspace below does not jump as the first edit appears. */
-  min-height: 22px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-}
-.save-state {
-  font-weight: 600;
-}
-.save-state--dirty {
-  color: var(--enc-ink);
-}
-.save-state--saved {
-  color: var(--enc-status-ready-text);
 }
 .conflict {
   display: flex;
@@ -306,36 +242,11 @@ p {
   color: var(--enc-status-alert-text);
   font-weight: 600;
 }
-/*
- * Weight by position too: "Publicar" (when shown) first, then "Ver prévia",
- * "Abrir" and "Copiar", "Importar estilo" and "Exportar estilo", and "Tirar
- * do ar", the one that takes the store offline, last and apart. CSS `order` only: the DOM (and so the keyboard)
- * order stays as it was.
- */
-.publish-button {
-  order: 0;
-}
-.preview-button {
-  display: none;
-  order: 1;
-}
-.link-button {
-  order: 2;
-}
-.copy-button {
-  order: 3;
-}
-.import-button {
-  order: 4;
-}
-.export-button {
-  order: 5;
-}
-.offline-button {
-  order: 6;
-}
 
 /* Below 901 px the preview is behind "Ver prévia", always a phone. This is the one screen with a second breakpoint (a tablet or a narrow window). */
+.preview-button {
+  display: none;
+}
 @media (max-width: 900px) {
   .preview-button {
     display: inline-flex;
@@ -343,37 +254,21 @@ p {
 }
 
 /*
- * Phone: two columns. "Publicar" and "Ver prévia" share the first row; "Abrir"
- * and "Copiar" share the second, both quiet (no border), so the form starts on
- * the first screen. Once the page is live "Ver prévia" takes the first row
- * alone and "Tirar do ar" the last, left-aligned like the text above it.
+ * Phone: the four actions are two short rows of two, in reading order ("Abrir"
+ * and "Copiar", then "Ver prévia" and "Publicar" or "Tirar do ar"), so the
+ * form starts on the first screen.
  */
 @media (max-width: 640px) {
-  /* On a phone the page is already long: no reserved row. */
-  .messages {
-    min-height: 0;
+  /* The address and the style wrap onto their own lines: a separator left at a line's end would dangle. */
+  .facts > [aria-hidden='true'] {
+    display: none;
   }
-  .buttons {
+  .toolbar :deep(.enc-page-header__actions) {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    width: 100%;
   }
-  .buttons > * {
-    justify-content: center;
+  .toolbar :deep(.enc-page-header__actions) > * {
     min-width: 0;
-  }
-  .link-button {
-    border-color: transparent;
-    background: transparent;
-  }
-  .buttons--live .preview-button {
-    grid-column: 1 / -1;
-  }
-  .offline-button {
-    grid-column: 1 / -1;
-    justify-self: start;
-    margin-left: -15px;
   }
 }
 </style>
