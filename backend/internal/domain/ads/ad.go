@@ -91,6 +91,9 @@ type Ad struct {
 	reason   string
 	issue    Issue
 	progress Progress
+	// pausedFor is why the system paused the ad (ADR 0049 section 9);
+	// kept until the store resumes or ends it.
+	pausedFor PauseCause
 	// submitting is when the send that holds the draft began; zero when
 	// none does.
 	submitting time.Time

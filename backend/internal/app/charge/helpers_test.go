@@ -59,6 +59,13 @@ func newWorld(t *testing.T) *world {
 // newWorldOf is newWorld for a store with facts, such as its own fee rate.
 func newWorldOf(t *testing.T, facts appcharge.StoreFacts) *world {
 	t.Helper()
+	return newWorldWith(t, fake.Store{Value: facts})
+}
+
+// newWorldWith is newWorld for a store read through store, such as one
+// whose fee rate changes while a payment is being made.
+func newWorldWith(t *testing.T, store fake.Store) *world {
+	t.Helper()
 	clock := sharedfake.NewClock(start)
 	ids := sharedfake.NewIDs(clock)
 	w := &world{
@@ -78,7 +85,7 @@ func newWorldOf(t *testing.T, facts appcharge.StoreFacts) *world {
 	w.svc, err = appcharge.NewService(appcharge.Deps{
 		Provider: w.provider, Vault: fake.Vault{}, Accounts: w.ledger.Accounts(), Charges: w.ledger.Charges(),
 		StoreCharges: w.ledger.StoreCharges(), Reports: w.ledger.Reports(), Orders: w.orders,
-		Store:  fake.Store{Value: facts},
+		Store:  store,
 		Actors: w.names, Secrets: w.secrets, Idempotency: sharedfake.NewIdempotency(clock), Tx: w.tx, Clock: clock, IDs: ids,
 		Events: w.events, Cache: w.cache, Limiter: w.limiter, FallbackRates: rates, FallbackAnticipation: anticipation, WebhookBaseURL: "https://api.encomendo.test",
 		OrderDocuments: w.docs,

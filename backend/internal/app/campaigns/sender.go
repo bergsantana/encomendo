@@ -28,6 +28,7 @@ type sendRun struct {
 // system scope (ADR 0043, phase 5):
 //   - claims older than ClaimTimeout fail first: a send whose answer was
 //     lost is never tried again;
+//   - a plan without Campanhas cancels it (ADR 0049 section 9);
 //   - a reconnect, a missing payment method or a paused template holds the
 //     send (issue) until fixed; a disabled template or another account
 //     cancels it;
@@ -97,6 +98,13 @@ func (s *Service) prepare(ctx context.Context) (*sendRun, string, error) {
 // transaction, and holds or cancels the campaign as they say.
 func (s *Service) check(ctx context.Context, run *sendRun) (string, error) {
 	c := run.campaign
+	held, err := s.planHolds(ctx, c)
+	if err != nil {
+		return "", err
+	}
+	if held {
+		return "cancelled", nil
+	}
 	a, found, err := s.d.Accounts.Get(ctx)
 	if err != nil {
 		return "", err

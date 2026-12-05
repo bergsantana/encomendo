@@ -130,6 +130,14 @@ const (
 	// progress for StalledAfter, whatever held it (an issue, a suspended
 	// store). It lets the recipients reach their 30-day erasure.
 	CancelStalled CancelReason = "stalled"
+	// CancelPlan is the system cancelling a campaign because the store's
+	// plan no longer includes Campanhas de WhatsApp: a downgrade, or the
+	// trial's end on Básico (ADR 0049 section 9, C13).
+	CancelPlan CancelReason = "plan"
+	// CancelStoreSuspended is the system cancelling a campaign because the
+	// store became unpaid: a suspension, or a cancel taking effect (ADR 0049
+	// section 9).
+	CancelStoreSuspended CancelReason = "store_suspended"
 )
 
 // StalledAfter is how long a sending campaign may go without progress, the
@@ -293,7 +301,7 @@ func (c *Campaign) Cancel(reason CancelReason, by shared.UserID, now time.Time) 
 		if by.IsZero() {
 			return fieldError("cancelledBy", "O cancelamento não diz quem cancelou.")
 		}
-	case CancelWhatsAppDisconnected, CancelTemplateDisabled, CancelStalled:
+	case CancelWhatsAppDisconnected, CancelTemplateDisabled, CancelStalled, CancelPlan, CancelStoreSuspended:
 		if !by.IsZero() {
 			return fieldError("cancelledBy", "O sistema cancela sem um membro.")
 		}

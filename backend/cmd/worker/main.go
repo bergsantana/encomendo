@@ -52,6 +52,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"syscall"
@@ -182,16 +183,18 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	leads, err := buildMetaJobs(d, ports, &w, campaigns)
+	meta, err := buildMetaJobs(d, ports, &w, campaigns)
 	if err != nil {
 		return worker{}, err
 	}
-	relays, err := buildRelay(d, ports, handlers(notices, orders, charges))
+	consumers := handlers(notices, orders, charges)
+	maps.Copy(consumers, planHandlers(meta.ads, campaigns))
+	relays, err := buildRelay(d, ports, consumers)
 	if err != nil {
 		return worker{}, err
 	}
 	w.relay = relays
-	if err := addPurgers(ports, &w, relays, purgedContexts{leads: leads, campaigns: campaigns}); err != nil {
+	if err := addPurgers(ports, &w, relays, purgedContexts{leads: meta.leads, campaigns: campaigns}); err != nil {
 		return worker{}, err
 	}
 	return w, nil
@@ -222,7 +225,10 @@ func addPurgers(ports workerPorts, w *worker, relays *relay.Service, c purgedCon
 	if err != nil {
 		return err
 	}
-	measuring, err := appads.NewMeasuring(postgres.NewMeasuringReads(), postgres.NewConversionQueue(), ports.cache, ports.tx, ports.clock)
+	measuring, err := appads.NewMeasuring(appads.MeasuringDeps{
+		Reads: postgres.NewMeasuringReads(), Queue: postgres.NewConversionQueue(), Plan: ports.plan, Cache: ports.cache,
+		Tx: ports.tx, Clock: ports.clock,
+	})
 	if err != nil {
 		return err
 	}
@@ -255,26 +261,34 @@ func buildRelay(d workerDeps, ports workerPorts, consumers map[string]relay.Hand
 	return relay.NewService(postgres.NewOutboxRelay(), ports.tx, ports.clock, consumers)
 }
 
+// metaContexts are the Meta contexts the relay and the purges reach: the
+// leads context, always, and the ads one, nil with META_ENABLED off.
+type metaContexts struct {
+	leads *appleads.Service
+	ads   adsPauser
+}
+
 // buildMetaJobs wires, with META_ENABLED on, the ads poll and the lead
 // events onto w, and returns the leads context, built whatever the switch
-// says for the daily erasure.
-func buildMetaJobs(d workerDeps, ports workerPorts, w *worker, news appleads.News) (*appleads.Service, error) {
+// says for the daily erasure, with the ads one when it is on.
+func buildMetaJobs(d workerDeps, ports workerPorts, w *worker, news appleads.News) (metaContexts, error) {
 	if !d.cfg.Meta.Enabled {
-		return buildLeads(ports, nil, news)
+		leads, err := buildLeads(ports, nil, news)
+		return metaContexts{leads: leads}, err
 	}
 	ads, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
 	if err != nil {
-		return nil, err
+		return metaContexts{}, err
 	}
 	stores := postgres.NewPlatformStores(d.platformDB)
 	w.measuring.send = ads
 	w.ads = &adsJobs{stores: stores, system: ads, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
 	leads, err := buildLeads(ports, inproc.NewLeadForms(ads), news)
 	if err != nil {
-		return nil, err
+		return metaContexts{}, err
 	}
 	w.leads = &leadJobs{stores: stores, system: leads, log: d.log}
-	return leads, nil
+	return metaContexts{leads: leads, ads: ads}, nil
 }
 
 // buildNotices wires the staff email of store page orders: the order read,

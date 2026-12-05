@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/leads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -16,7 +15,7 @@ import (
 // ("name", "phone", "email", "note") and a *PhoneTakenError naming the
 // Interessado that has the WhatsApp; a customer with it does not stop it.
 func (s *Service) Create(ctx context.Context, in NewInput) (View, error) {
-	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	by, err := s.require(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return View{}, err
 	}
@@ -76,7 +75,7 @@ func (s *Service) change(ctx context.Context, perm identity.Permission, in Versi
 // changeThen is change with after, run in the same transaction once the
 // lead is saved, when it changed.
 func (s *Service) changeThen(ctx context.Context, perm identity.Permission, in VersionInput, do func(*leads.Lead, shared.Principal) (bool, error), after func(context.Context, shared.Principal) error) (View, error) {
-	by, err := authz.Require(ctx, perm)
+	by, err := s.require(ctx, perm)
 	if err != nil {
 		return View{}, err
 	}
@@ -161,7 +160,7 @@ func (s *Service) closeNews(ctx context.Context, phone string, by shared.UserID)
 // notes at once are both kept. It returns a ValidationError on "text",
 // leads.ErrAnonymized and ErrLeadNotFound.
 func (s *Service) AddNote(ctx context.Context, in NoteInput) (View, error) {
-	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	by, err := s.require(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return View{}, err
 	}
@@ -192,7 +191,7 @@ func (s *Service) AddNote(ctx context.Context, in NoteInput) (View, error) {
 // this order is the one the lead became, so the order counts in the ad's
 // "Pedidos" (ADR 0043, phase 4), and the zero id otherwise.
 func (s *Service) ConvertForOrder(ctx context.Context, in ConvertInput) (shared.ID, error) {
-	by, err := authz.Require(ctx, identity.PermOrderWrite)
+	by, err := s.require(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return shared.ID{}, err
 	}

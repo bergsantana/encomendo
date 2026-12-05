@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	billingfake "github.com/bergsantana/encomendo/backend/internal/app/billing/fake"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	"github.com/bergsantana/encomendo/backend/internal/app/leads/fake"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -35,6 +36,7 @@ type world struct {
 	clock  *sharedfake.Clock
 	cache  *sharedfake.Cache
 	news   *newsSpy
+	plan   *billingfake.Plan
 }
 
 func newWorld(t *testing.T) *world {
@@ -44,11 +46,12 @@ func newWorld(t *testing.T) *world {
 	w := &world{
 		t: t, repo: fake.NewLeads(), events: fake.NewEvents(ids, clock), forms: fake.NewForms(),
 		outbox: sharedfake.NewEvents(), clock: clock, cache: sharedfake.NewCache(clock), news: &newsSpy{},
+		plan: billingfake.NewPlan(),
 	}
 	refs := fake.NewRefs()
 	refs.AddAd(storeA, adA, "Banco de couro", "9001")
 	svc, err := appleads.NewService(appleads.Deps{
-		Leads: w.repo, Refs: refs, Customers: fake.Customers{"5519999998888": {ID: shared.ID{0xc}, Name: "Maria Cliente"}},
+		Leads: w.repo, Plan: w.plan, Refs: refs, Customers: fake.Customers{"5519999998888": {ID: shared.ID{0xc}, Name: "Maria Cliente"}},
 		Names: fake.Names{ana: "Ana"}, WhatsApp: fake.WhatsApp{}, Store: fake.Store{Name: "Alta RPM", Location: time.UTC},
 		Privacy: fake.Privacy{storeA: {StoreName: "Alta RPM", CNPJ: "12ABC34501DE35", WhatsApp: "5592991234567", Email: "loja@a.com"}},
 		Forms:   w.forms, Events: w.events, Publisher: w.outbox, Cache: w.cache, Tx: sharedfake.NewTxManager(),

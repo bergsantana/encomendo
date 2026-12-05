@@ -50,7 +50,7 @@ func buildAds(cfg config.Config, log *slog.Logger, base basePorts, w wiring, c a
 	directory := inproc.NewTenancyUsers(appidentity.NewDirectory(c.users))
 	return appads.NewService(appads.Deps{
 		Connector: client, Publisher: client, Reporter: client, Locator: client, Leads: client,
-		Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
+		Plan: billingPlan(), Vault: vault, Connections: postgres.NewMetaConnections(), Settings: postgres.NewAdsSettings(),
 		OAuth:  redis.NewMetaOAuthStates(w.cache),
 		Access: inproc.NewAdsAccess(postgres.NewTenants(), postgres.NewMembers(), directory),
 		Ads:    postgres.NewAds(), Catalog: inproc.NewAdsCatalog(c.catalog),

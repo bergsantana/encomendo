@@ -8,6 +8,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -29,7 +30,10 @@ type SendResult struct {
 // Conversions API, in the store's system scope, one batch of at most
 // MaxConversionBatch a call (ADR 0043, phase 4):
 //   - those older than Meta's 7 days are dropped first;
-//   - with no connection (Desconectar) every pending one is dropped;
+//   - with no connection (Desconectar), or when the store's plan no longer
+//     includes Anúncios (ADR 0049 section 9), every pending one is dropped:
+//     the Conversions API sends nothing then, and an upgrade resumes
+//     nothing;
 //   - while the connection needs a new login, or is still choosing, they
 //     wait (until their 7 days end);
 //   - connected, they go with the store's dataset and token. A batch Meta
@@ -42,7 +46,8 @@ type SendResult struct {
 // Meta has stays with Meta (ADR 0043), and Meta deduplicates by event_id.
 // It returns ErrMetaOff with META_ENABLED off.
 func (s *Service) SendConversions(ctx context.Context) (SendResult, error) {
-	if _, err := authz.RequireSystem(ctx); err != nil {
+	sys, err := authz.RequireSystem(ctx)
+	if err != nil {
 		return SendResult{}, err
 	}
 	if s.d.Conversions == nil || s.d.Queue == nil {
@@ -52,10 +57,11 @@ func (s *Service) SendConversions(ctx context.Context) (SendResult, error) {
 	var (
 		c       *ads.Connection
 		found   bool
+		inPlan  bool
 		pending []PendingConversion
 		out     SendResult
 	)
-	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		// A minute early: the adapter checks Meta's 7 days again with its
 		// own clock, and one event past them would drop the whole batch.
 		dropped, err := s.d.Queue.DropBefore(ctx, now.Add(-order.MeasurementWindow+sendMargin), now)
@@ -64,6 +70,9 @@ func (s *Service) SendConversions(ctx context.Context) (SendResult, error) {
 		}
 		out.Dropped = int(dropped)
 		if c, found, err = s.d.Connections.Get(ctx); err != nil {
+			return err
+		}
+		if inPlan, err = s.d.Plan.Includes(ctx, sys.TenantID(), billing.FeatureAds); err != nil {
 			return err
 		}
 		pending, err = s.d.Queue.Pending(ctx, MaxConversionBatch)
@@ -75,7 +84,7 @@ func (s *Service) SendConversions(ctx context.Context) (SendResult, error) {
 	if len(pending) == 0 {
 		return out, nil
 	}
-	if !found {
+	if !found || !inPlan {
 		return out, s.dropAll(ctx, pending, &out)
 	}
 	if c.StateAt(now) != ads.ConnectionConnected || c.Choice().Dataset.ID == "" {

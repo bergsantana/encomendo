@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	billingfake "github.com/bergsantana/encomendo/backend/internal/app/billing/fake"
 	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	"github.com/bergsantana/encomendo/backend/internal/app/campaigns/fake"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -142,6 +143,7 @@ type world struct {
 	secrets    *sharedfake.Secrets
 	tx         *sharedfake.TxManager
 	ids        *sharedfake.IDs
+	plan       *billingfake.Plan
 	seq        int
 }
 
@@ -174,7 +176,7 @@ func newWorld(t *testing.T) *world {
 		access: &access{ok: true},
 		store:  &store{facts: appcampaigns.StoreFacts{Slug: "alta", Location: saoPaulo(t), Published: true}},
 		clock:  clock, cache: sharedfake.NewCache(clock), secrets: sharedfake.NewSecrets(), tx: sharedfake.NewTxManager(),
-		ids: ids,
+		ids: ids, plan: billingfake.NewPlan(),
 	}
 	w.svc = w.build(w.wa)
 	return w
@@ -186,7 +188,7 @@ func (w *world) deps(wa appcampaigns.WhatsApp) appcampaigns.Deps {
 			AppID: "1000000001", ConfigID: "3000000001", APIVersion: "v27.0", Coexistence: true, Rate: rate(),
 			StoreTemplate: "https://{slug}.encomendo.test",
 		},
-		Vault: vault{}, States: w.states, Access: w.access, Accounts: w.accounts, Consents: w.consents,
+		Plan: w.plan, StorePlan: w.plan, Vault: vault{}, States: w.states, Access: w.access, Accounts: w.accounts, Consents: w.consents,
 		Templates: w.templates, Campaigns: w.camps, Recipients: w.recipients, Audience: w.audience, Events: w.events,
 		Asking: w.accounts, Store: w.store,
 		Catalog: catalog{targets: map[shared.ID]appcampaigns.TargetFacts{

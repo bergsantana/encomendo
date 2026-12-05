@@ -93,7 +93,7 @@ func (a *Ad) Reject(reason string, now time.Time) error {
 	if err := a.step(StatusRejected, now); err != nil {
 		return err
 	}
-	a.reason, a.issue = r, IssueNone
+	a.reason, a.issue, a.pausedFor = r, IssueNone, PauseNone
 	return nil
 }
 
@@ -116,14 +116,19 @@ func cleanReason(s string) string {
 // Manager. It returns ErrInvalidTransition from any other status.
 func (a *Ad) Pause(now time.Time) error { return a.step(StatusPaused, now) }
 
-// Resume moves a paused ad back to active. It returns ErrInvalidTransition
+// Resume moves a paused ad back to active, and drops the cause the system
+// paused it for: resuming is the store's own choice. It returns ErrInvalidTransition
 // from any other status, and for an ad whose last day is before today: the
 // worker ends it.
 func (a *Ad) Resume(today shared.CivilDate, now time.Time) error {
 	if a.schedule.Over(today) {
 		return ErrInvalidTransition
 	}
-	return a.stepFrom(StatusPaused, StatusActive, now)
+	if err := a.stepFrom(StatusPaused, StatusActive, now); err != nil {
+		return err
+	}
+	a.pausedFor = PauseNone
+	return nil
 }
 
 // End moves an ad in review, active or paused to ended, for good, and keeps
@@ -133,7 +138,7 @@ func (a *Ad) End(now time.Time) error {
 	if err := a.step(StatusEnded, now); err != nil {
 		return err
 	}
-	a.endedAt, a.issue = now, IssueNone
+	a.endedAt, a.issue, a.pausedFor = now, IssueNone, PauseNone
 	return nil
 }
 

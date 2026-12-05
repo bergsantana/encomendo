@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bergsantana/encomendo/backend/internal/adapter/inproc"
 	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
@@ -127,7 +128,7 @@ func TestCampaignJobs_EventsThenSends(t *testing.T) {
 func TestBuildCampaigns_Worker(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	ports := workerPorts{cache: sharedfake.NewCache(sharedfake.NewClock(time.Now()))}
+	ports := workerPorts{cache: sharedfake.NewCache(sharedfake.NewClock(time.Now())), plan: inproc.BillingOff{}}
 	if svc, err := buildCampaigns(config.Meta{}, ports, nil, log); err != nil || svc == nil {
 		t.Errorf("off: %v, %v", svc, err)
 	}

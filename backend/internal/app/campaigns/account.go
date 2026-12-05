@@ -20,8 +20,26 @@ import (
 // WhatsAppSignup).
 const sessionInfoVersion = "3"
 
-// require authorizes perm and refuses when campaigns are not served.
+// require authorizes perm, asks the plan (ADR 0049 section 9), and refuses
+// when campaigns are not served.
 func (s *Service) require(ctx context.Context, perm identity.Permission) (shared.Principal, error) {
+	by, err := authz.Require(ctx, perm)
+	if err != nil {
+		return shared.Principal{}, err
+	}
+	if err := s.inPlan(ctx, by.TenantID()); err != nil {
+		return shared.Principal{}, err
+	}
+	if s.d.WhatsApp == nil {
+		return shared.Principal{}, ErrCampaignsOff
+	}
+	return by, nil
+}
+
+// requireAceite is require for the aceites, without the plan: reading one
+// and "Parar de enviar" always work, whatever the plan (LGPD, ADR 0049
+// section 9). Marking one is plan-gated by its use case.
+func (s *Service) requireAceite(ctx context.Context, perm identity.Permission) (shared.Principal, error) {
 	by, err := authz.Require(ctx, perm)
 	if err != nil {
 		return shared.Principal{}, err

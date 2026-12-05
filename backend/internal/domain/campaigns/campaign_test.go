@@ -219,6 +219,10 @@ func TestCampaign_Cancel(t *testing.T) {
 		{CancelTemplateDisabled, testUser, false},
 		{CancelStalled, shared.UserID{}, true},
 		{CancelStalled, testUser, false},
+		{CancelPlan, shared.UserID{}, true},
+		{CancelPlan, testUser, false},
+		{CancelStoreSuspended, shared.UserID{}, true},
+		{CancelStoreSuspended, testUser, false},
 		{"whim", testUser, false},
 	}
 	for _, tt := range tests {

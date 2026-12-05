@@ -9,8 +9,8 @@ import (
 	"slices"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
-	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -24,7 +24,7 @@ const providerErrorAccessDenied = "access_denied"
 // connection the view's state is StateNone; a token past its expiry reads
 // needs_reconnect. It never calls Meta and never returns a token.
 func (s *Service) Connection(ctx context.Context) (ConnectionView, error) {
-	if _, err := authz.Require(ctx, identity.PermAdsRead); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsRead); err != nil {
 		return ConnectionView{}, err
 	}
 	if s.d.Connector == nil {
@@ -69,7 +69,7 @@ func (s *Service) read(ctx context.Context) (*ads.Connection, bool, error) {
 // refuses: a login link sent to someone else cannot link their Meta
 // business to this store.
 func (s *Service) StartConnect(ctx context.Context) (ConnectStart, error) {
-	by, err := authz.Require(ctx, identity.PermAdsConnect)
+	by, err := s.require(ctx, identity.PermAdsConnect)
 	if err != nil {
 		return ConnectStart{}, err
 	}
@@ -102,7 +102,8 @@ func (s *Service) StartConnect(ctx context.Context) (ConnectStart, error) {
 //     exchange's error, when there is one, for the handler to log);
 //   - OutcomeForbidden unless the store is active and the user and the
 //     membership exist and allow ads:connect, read afresh before the code is
-//     exchanged and again before the token is saved;
+//     exchanged and again before the token is saved, and the store's plan
+//     includes Anúncios when the code is exchanged (ADR 0049 section 9);
 //   - OutcomeConnected after sealing the token, bound to the store. The
 //     connection is then choosing: a new login forgets earlier picks.
 //
@@ -156,7 +157,8 @@ func (s *Service) takeState(ctx context.Context, in CallbackInput) (OAuthState, 
 }
 
 // mayConnect reads, in the callback's scope, whether the user may connect
-// the store now.
+// the store now, and whether its plan still includes Anúncios: the plan may
+// have changed since the login began (ADR 0049 section 9).
 func (s *Service) mayConnect(ctx context.Context, st OAuthState) (bool, error) {
 	var ok bool
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
@@ -167,7 +169,14 @@ func (s *Service) mayConnect(ctx context.Context, st OAuthState) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("check the user's access: %w", err)
 	}
-	return ok, nil
+	if !ok {
+		return false, nil
+	}
+	err = s.inPlan(ctx, st.Tenant)
+	if errors.Is(err, billing.ErrFeatureNotInPlan) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // saveConnection seals the token and stores the connection in the user's
@@ -236,7 +245,7 @@ func (s *Service) storeConnection(ctx context.Context, spec ads.ConnectSpec) err
 // it (the connection is then marked needs_reconnect), and an error matching
 // ErrMetaUnavailable or ErrMetaBusy when Meta does not answer.
 func (s *Service) Assets(ctx context.Context) (AssetsView, error) {
-	if _, err := authz.Require(ctx, identity.PermAdsConnect); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsConnect); err != nil {
 		return AssetsView{}, err
 	}
 	if s.d.Connector == nil {
@@ -349,7 +358,7 @@ func (s *Service) markRefused(ctx context.Context, version int) {
 // store holds, and shared.ErrVersionConflict when the connection changed or
 // was disconnected meanwhile.
 func (s *Service) Choose(ctx context.Context, in ChooseInput) (ConnectionView, error) {
-	if _, err := authz.Require(ctx, identity.PermAdsConnect); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsConnect); err != nil {
 		return ConnectionView{}, err
 	}
 	if s.d.Connector == nil {
@@ -462,7 +471,7 @@ func findAsset(list []ads.Asset, id string) (ads.Asset, bool) {
 // needs ads:connect and META_ENABLED (ErrMetaOff). A store with no
 // connection is no error. Ads already running stay in Meta (ADR 0043).
 func (s *Service) Disconnect(ctx context.Context) error {
-	if _, err := authz.Require(ctx, identity.PermAdsConnect); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsConnect); err != nil {
 		return err
 	}
 	if s.d.Connector == nil {

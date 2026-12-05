@@ -65,7 +65,7 @@ func buildCampaigns(cfg config.Meta, p workerPorts, cache *redis.Client, log *sl
 	}
 	d := appcampaigns.Deps{
 		Config: appcampaigns.Config{AppID: cfg.AppID, ConfigID: cfg.WhatsAppConfigID, APIVersion: cfg.APIVersion, Rate: rate},
-		Vault:  noVault{}, Accounts: postgres.NewWhatsAppAccounts(), Consents: postgres.NewConsents(),
+		Plan:   p.plan, StorePlan: p.plan, Vault: noVault{}, Accounts: postgres.NewWhatsAppAccounts(), Consents: postgres.NewConsents(),
 		Templates: postgres.NewMessageTemplates(), Campaigns: postgres.NewCampaigns(), Recipients: postgres.NewCampaignRecipients(p.ids),
 		Audience: postgres.NewCampaignAudience(), Events: postgres.NewWhatsAppEvents(),
 		Store: inproc.NewCampaignsStore(p.defaults, nil), Cache: p.cache, IDs: p.ids, Tx: p.tx, Clock: p.clock,

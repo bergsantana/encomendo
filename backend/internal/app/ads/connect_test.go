@@ -10,6 +10,7 @@ import (
 
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	"github.com/bergsantana/encomendo/backend/internal/app/ads/fake"
+	billingfake "github.com/bergsantana/encomendo/backend/internal/app/billing/fake"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
@@ -36,6 +37,7 @@ type world struct {
 	store     *fake.Store
 	photos    *fake.Photos
 	cache     *sharedfake.Cache
+	plan      *billingfake.Plan
 	svc       *appads.Service
 
 	owner, admin, staff, viewer shared.Principal
@@ -51,10 +53,11 @@ func newWorldWith(t *testing.T, edit func(*appads.Deps)) *world {
 		t: t, clock: clock, ids: ids, tenant: shared.TenantID(ids.NewID()), conns: fake.NewConnections(),
 		connector: fake.NewConnector(), oauth: fake.NewOAuthStates(clock), access: fake.NewAccess(), secrets: sharedfake.NewSecrets(),
 		ads: fake.NewAds(), settings: fake.NewSettings(), catalog: fake.NewCatalog(), store: fake.NewStore(), photos: fake.NewPhotos(), cache: sharedfake.NewCache(clock),
+		plan: billingfake.NewPlan(),
 	}
 	d := appads.Deps{
 		Connector: w.connector, Publisher: w.connector, Reporter: w.connector, Locator: w.connector, Leads: w.connector,
-		Vault: fake.Vault{}, Connections: w.conns, Settings: w.settings, OAuth: w.oauth, Access: w.access,
+		Plan: w.plan, Vault: fake.Vault{}, Connections: w.conns, Settings: w.settings, OAuth: w.oauth, Access: w.access,
 		Ads: w.ads, Catalog: w.catalog, Store: w.store, Photos: w.photos, Names: fake.Names{},
 		Idempotency: sharedfake.NewIdempotency(clock), Cache: w.cache, Secrets: w.secrets, IDs: ids,
 		Tx: sharedfake.NewTxManager(), Clock: clock, StoreTemplate: "https://{slug}.encomendo.test",
@@ -584,7 +587,7 @@ func TestNewService_NeedsEveryPort(t *testing.T) {
 	t.Parallel()
 	clock := sharedfake.NewClock(start)
 	full := appads.Deps{
-		Vault: fake.Vault{}, Connections: fake.NewConnections(), Settings: fake.NewSettings(), OAuth: fake.NewOAuthStates(clock),
+		Plan: billingfake.NewPlan(), Vault: fake.Vault{}, Connections: fake.NewConnections(), Settings: fake.NewSettings(), OAuth: fake.NewOAuthStates(clock),
 		Access: fake.NewAccess(), Ads: fake.NewAds(), Catalog: fake.NewCatalog(), Store: fake.NewStore(), Photos: fake.NewPhotos(),
 		Names: fake.Names{}, Idempotency: sharedfake.NewIdempotency(clock), Cache: sharedfake.NewCache(clock),
 		Secrets: sharedfake.NewSecrets(), IDs: sharedfake.NewIDs(clock), Tx: sharedfake.NewTxManager(), Clock: clock,
@@ -599,7 +602,7 @@ func TestNewService_NeedsEveryPort(t *testing.T) {
 		t.Error("a Connector without the other Meta ports was accepted")
 	}
 	for name, edit := range map[string]func(*appads.Deps){
-		"Vault": func(d *appads.Deps) { d.Vault = nil }, "Connections": func(d *appads.Deps) { d.Connections = nil },
+		"Plan": func(d *appads.Deps) { d.Plan = nil }, "Vault": func(d *appads.Deps) { d.Vault = nil }, "Connections": func(d *appads.Deps) { d.Connections = nil },
 		"Settings": func(d *appads.Deps) { d.Settings = nil },
 		"OAuth":    func(d *appads.Deps) { d.OAuth = nil }, "Access": func(d *appads.Deps) { d.Access = nil },
 		"Secrets": func(d *appads.Deps) { d.Secrets = nil }, "Tx": func(d *appads.Deps) { d.Tx = nil },

@@ -23,6 +23,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/inventory"
@@ -428,6 +429,10 @@ func sentinelFor(err error) Problem {
 		// amount, and the Dono gets it too off the routes that work while
 		// unpaid.
 		return Problem{Status: http.StatusForbidden, Code: CodeTenantUnpaid, Title: "Esta loja está suspensa por falta de pagamento do Encomendo."}
+	case errors.Is(err, billing.ErrFeatureNotInPlan):
+		// It matches ErrForbidden; the plan's own code lets the web show the
+		// upsell (ADR 0049 section 13).
+		return Problem{Status: http.StatusForbidden, Code: "plan_feature_unavailable", Title: "Disponível nos planos Profissional e Avançado."}
 	case errors.Is(err, production.ErrNotAssignee):
 		// It matches ErrForbidden, but the caller may produce: the refusal is
 		// about this job's state (it is someone else's), so it is a 409 that

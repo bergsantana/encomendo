@@ -309,6 +309,8 @@ func TestRestore_RefusesWhatDoesNotHoldTogether(t *testing.T) {
 		"ended without its time": func(r *Record) { r.Status = StatusEnded },
 		"active being sent":      func(r *Record) { r.Submitting = testNow },
 		"unknown issue":          func(r *Record) { r.Issue = "x" },
+		"unknown pause cause":    func(r *Record) { r.PausedFor = "x" },
+		"paused for on a draft":  func(r *Record) { r.Status, r.Progress, r.PausedFor = StatusDraft, Progress{}, PausePlan },
 		"version zero":           func(r *Record) { r.Version = 0 },
 		"bad spec":               func(r *Record) { r.Spec.Name = "" },
 		"bad totals":             func(r *Record) { r.Totals.Clicks = -1 },

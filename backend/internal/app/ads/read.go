@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -21,9 +20,9 @@ const (
 	photoURLTTL = 15 * time.Minute
 )
 
-// reader authorizes a read of ads: ads:read, with Meta on.
+// reader authorizes a read of ads: ads:read, in the plan, with Meta on.
 func (s *Service) reader(ctx context.Context) error {
-	if _, err := authz.Require(ctx, identity.PermAdsRead); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsRead); err != nil {
 		return err
 	}
 	if s.d.Publisher == nil {
@@ -118,7 +117,7 @@ func summaryOf(a *ads.Ad, targets map[shared.ID]TargetFacts, spendToday shared.M
 	metric, count := tot.KeyResult(a.Kind())
 	return AdSummary{
 		ID: a.ID(), Name: a.Name(), Kind: a.Kind(), Target: TargetView{Target: a.Target(), Name: targets[a.Target().ID].Name},
-		Status: a.Status(), Issue: a.Issue(), DailyBudget: a.Budget().Daily(), Schedule: a.Schedule(),
+		Status: a.Status(), Issue: a.Issue(), PausedFor: pausedFor(a), DailyBudget: a.Budget().Daily(), Schedule: a.Schedule(),
 		SpendToday: spendToday, SpendTotal: tot.Spend, KeyResult: KeyResult{Metric: metric, Count: count},
 		Orders: ordersOr0(OrderTotals{}), ResultsUpdatedAt: a.ResultsFetchedAt(), CreatedAt: a.CreatedAt(), Version: a.Version(),
 	}
@@ -183,4 +182,13 @@ func ordersOr0(t OrderTotals) OrderTotals {
 		t.Value = ads.ZeroTotals().Spend
 	}
 	return t
+}
+
+// pausedFor is the cause the screen shows: only on a paused ad, since an ad
+// in review keeps its cause until Meta approves it and the poll pauses it.
+func pausedFor(a *ads.Ad) ads.PauseCause {
+	if a.Status() != ads.StatusPaused {
+		return ads.PauseNone
+	}
+	return a.PausedFor()
 }

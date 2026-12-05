@@ -1183,7 +1183,9 @@ export interface paths {
          *     order is made and the Interessado moves to "Virou pedido" in the
          *     same transaction, remembering this order; its history gets
          *     "Virou pedido P-0231". An Interessado already "Virou pedido" is left
-         *     as it was, with its first order. `400` on `leadId` when it names no
+         *     as it was, with its first order. With `leadId`, `403
+         *     plan_feature_unavailable` when the store's plan does not include
+         *     Interessados (ADR 0049 section 9). `400` on `leadId` when it names no
          *     Interessado of the store ("Este interessado não foi encontrado.") or
          *     one whose data were erased ("Os dados deste interessado foram
          *     apagados."). Served from step 14 of the Meta plan; refused (`400`)
@@ -3950,7 +3952,8 @@ export interface paths {
          *     the admin's origin (`META_REDIRECT_URL` is `ADMIN_ORIGIN` + this
          *     path). It trusts only the `state` and the binding cookie, never a
          *     store in the address; it checks again that the user may still
-         *     connect the store, exchanges the code for the store's Business
+         *     connect the store, and that its plan still includes Anúncios
+         *     (`sem-permissao` otherwise; ADR 0049 section 9), exchanges the code for the store's Business
          *     Integration System User token and keeps it sealed
          *     (`META_TOKEN_KEYS`). The connection is then `choosing` until the Dono
          *     picks the Page, the ad account and the dataset. Every outcome is a
@@ -4560,7 +4563,8 @@ export interface paths {
          * @description Needs `order:write`; the admin calls it beside `getToday` only for
          *     roles that have it (a Visualizador cannot act on it). The count of
          *     Interessados in "Novo", whoever made them. With `META_ENABLED` off,
-         *     `newCount` 0 (not an error), so Hoje can always call it.
+         *     or a plan without Interessados (Básico, an unpaid store; ADR 0049
+         *     section 9), `newCount` 0 (not an error), so Hoje can always call it.
          */
         get: operations["getLeadsToday"];
         put?: never;
@@ -5086,7 +5090,9 @@ export interface paths {
          * @description Needs `order:read` (every role). The aceite belongs to the store and
          *     the customer's WhatsApp number, whoever gave it: the same number as
          *     an Interessado reads the same aceite. `404` for no customer of the
-         *     store, and when WhatsApp campaigns are off.
+         *     store, and when WhatsApp campaigns are off. It reads whatever the
+         *     store's plan, so "Parar de enviar" can always be offered (LGPD, ADR
+         *     0049 section 9).
          */
         get: operations["getCustomerNewsConsent"];
         /**
@@ -5097,7 +5103,10 @@ export interface paths {
          *     `staff` and the member, only when none is open; `false` closes the
          *     open one with source `staff`. Either is a no-op answering `200`
          *     when it already holds, so it takes no `version`. Every change is a
-         *     new history line; nothing is rewritten. `404` when WhatsApp
+         *     new history line; nothing is rewritten. `false` ("Parar de
+         *     enviar") works whatever the store's plan (LGPD); `true` answers
+         *     `403 plan_feature_unavailable` when the plan does not include
+         *     Campanhas (ADR 0049 section 9). `404` when WhatsApp
          *     campaigns are off.
          */
         put: operations["setCustomerNewsConsent"];
@@ -5520,7 +5529,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account" | "plan_feature_unavailable";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -9951,6 +9960,17 @@ export interface components {
          */
         AdIssue: "billing" | "account_disabled";
         /**
+         * @description With `paused` only, when the system paused the ad, not the store
+         *     (ADR 0049 section 9): `plan` "Pausado: o plano Básico não inclui
+         *     anúncios." (a downgrade, or the trial's end on Básico);
+         *     `store_suspended` "Pausado: a loja está suspensa." (a suspension, or
+         *     the subscription's cancel taking effect). The ad's campaign was
+         *     switched to PAUSED at Meta first. Nothing resumes by itself: "Retomar"
+         *     after an upgrade clears it.
+         * @enum {string}
+         */
+        AdPauseCause: "plan" | "store_suspended";
+        /**
          * @description What the ad shows. `item` and `kit` carry the id and the current
          *     name (an archived one keeps its name); `build` ("Monte o seu") and
          *     `page` ("Página da loja") carry neither.
@@ -10124,6 +10144,7 @@ export interface components {
             target: components["schemas"]["AdTarget"];
             status: components["schemas"]["AdStatus"];
             issue?: components["schemas"]["AdIssue"];
+            pausedFor?: components["schemas"]["AdPauseCause"];
             dailyBudget: components["schemas"]["Money"];
             schedule: components["schemas"]["AdSchedule"];
             /** @description "Gasto hoje": today's spend at Meta's day for the ad account; zero before the worker's first read. */
@@ -10162,6 +10183,7 @@ export interface components {
             /** @description With `rejected` only. Meta's review feedback as Meta wrote it (asked in pt-BR), plain text, shown as "Recusado pela Meta: {motivo}". */
             rejectionReason?: string;
             issue?: components["schemas"]["AdIssue"];
+            pausedFor?: components["schemas"]["AdPauseCause"];
             photo: components["schemas"]["AdPhoto"];
             text: string;
             /** @description With `traffic` only, when the store gave one. */
@@ -10908,14 +10930,18 @@ export interface components {
              *     WhatsApp was disconnected ("Cancelada: o WhatsApp foi
              *     desconectado."), Meta disabled the template ("Cancelada: a
              *     Meta desativou o modelo.") or `stalled`: "Cancelada
-             *     automaticamente: parada há mais de 30 dias." The worker cancels
+             *     automaticamente: parada há mais de 30 dias." `plan`: the store's
+             *     plan no longer includes Campanhas ("Cancelada: o plano Básico não
+             *     inclui campanhas."); `store_suspended`: the store became unpaid
+             *     ("Cancelada: a loja está suspensa."). Both are the worker's (ADR
+             *     0049 section 9), and nothing resumes by itself. The worker cancels
              *     a `sending` campaign whose last person sent (or whose start, when
              *     nobody was sent) is more than 30 days old, whatever held it: an
              *     `issue`, a suspended store or anything else. People not reached
              *     become not sent and the end time starts their 30-day erasure.
              * @enum {string}
              */
-            cancelReason?: "staff" | "whatsapp_disconnected" | "template_disabled" | "stalled";
+            cancelReason?: "staff" | "whatsapp_disconnected" | "template_disabled" | "stalled" | "plan" | "store_suspended";
             createdBy: components["schemas"]["Actor"];
             startedBy?: components["schemas"]["Actor"];
             cancelledBy?: components["schemas"]["Actor"];
@@ -11279,6 +11305,24 @@ export interface components {
          *     `/api/v1/admin/billing` routes and Minha conta while unpaid.
          */
         Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description `forbidden`, `tenant_required` and `tenant_suspended` as in
+         *     `Forbidden`. `plan_feature_unavailable`: the store's plan does not
+         *     include the feature (Anúncios, Interessados or Campanhas de
+         *     WhatsApp): Básico, or a store that is unpaid. Show "Disponível nos
+         *     planos Profissional e Avançado." with the upsell (ADR 0049 section
+         *     9). The permission is checked first, so a role without it gets
+         *     `forbidden` whatever the plan. Every feature is included while
+         *     billing is off.
+         */
+        PlanForbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -14289,7 +14333,7 @@ export interface operations {
             };
             400: components["responses"]["OrderInvalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["OrderConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -17743,7 +17787,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -17796,7 +17840,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             "5XX": components["responses"]["ServerFailure"];
         };
@@ -17825,7 +17869,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["MetaConflict"];
             422: components["responses"]["MetaRefused"];
@@ -17850,7 +17894,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             "5XX": components["responses"]["ServerFailure"];
         };
@@ -17874,7 +17918,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["MetaConflict"];
             422: components["responses"]["MetaRefused"];
@@ -17907,7 +17951,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["MetaConflict"];
             422: components["responses"]["MetaRefused"];
@@ -17939,7 +17983,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["MetaConflict"];
             422: components["responses"]["MetaRefused"];
@@ -17974,7 +18018,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18011,7 +18055,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["AdRefused"];
@@ -18048,7 +18092,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18079,7 +18123,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             429: components["responses"]["RateLimited"];
@@ -18113,7 +18157,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["MetaRefused"];
@@ -18149,7 +18193,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["MetaRefused"];
@@ -18185,7 +18229,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["MetaRefused"];
@@ -18221,7 +18265,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["MetaRefused"];
@@ -18257,7 +18301,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AdConflict"];
             422: components["responses"]["MetaRefused"];
@@ -18285,7 +18329,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18315,7 +18359,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
             429: components["responses"]["RateLimited"];
@@ -18454,7 +18498,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18484,7 +18528,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];
@@ -18537,7 +18581,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18570,7 +18614,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];
@@ -18604,7 +18648,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];
@@ -18638,7 +18682,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];
@@ -18672,7 +18716,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];
@@ -18703,7 +18747,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18728,7 +18772,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18758,7 +18802,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["MetaRefused"];
             429: components["responses"]["RateLimited"];
@@ -18783,7 +18827,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18808,7 +18852,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18845,7 +18889,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             422: components["responses"]["TemplateRefused"];
@@ -18874,7 +18918,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             429: components["responses"]["RateLimited"];
@@ -18908,7 +18952,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18938,7 +18982,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18968,7 +19012,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -18996,7 +19040,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -19029,7 +19073,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             429: components["responses"]["RateLimited"];
@@ -19056,7 +19100,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             429: components["responses"]["RateLimited"];
@@ -19097,7 +19141,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             422: components["responses"]["IdempotencyKeyReused"];
@@ -19132,7 +19176,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             429: components["responses"]["RateLimited"];
@@ -19192,7 +19236,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             "5XX": components["responses"]["ServerFailure"];
@@ -19253,7 +19297,7 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["PlanForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LeadConflict"];
             429: components["responses"]["RateLimited"];

@@ -8,6 +8,7 @@ import (
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/campaigns"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -21,8 +22,10 @@ const AsksTTL = 5 * time.Minute
 
 // CustomerNews reads the customer's "Novidades pelo WhatsApp" (order:read):
 // the aceite belongs to the store and the WhatsApp number, whoever gave it.
+// It reads whatever the plan, so "Parar de enviar" can always be offered
+// (ADR 0049 section 9).
 func (s *Service) CustomerNews(ctx context.Context, id shared.CustomerID) (NewsView, error) {
-	if _, err := s.require(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.requireAceite(ctx, identity.PermOrderRead); err != nil {
 		return NewsView{}, err
 	}
 	phone, err := s.customerPhone(ctx, id)
@@ -33,9 +36,10 @@ func (s *Service) CustomerNews(ctx context.Context, id shared.CustomerID) (NewsV
 }
 
 // SetCustomerNews marks that the customer asked for news, or stops them
-// (order:write). Either is a no-op when it already holds.
+// (order:write). Either is a no-op when it already holds. Stopping works
+// whatever the plan; marking needs Campanhas in it (ADR 0049 section 9).
 func (s *Service) SetCustomerNews(ctx context.Context, id shared.CustomerID, subscribed bool) (NewsView, error) {
-	by, err := s.require(ctx, identity.PermOrderWrite)
+	by, err := s.requireAceite(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return NewsView{}, err
 	}
@@ -49,7 +53,7 @@ func (s *Service) SetCustomerNews(ctx context.Context, id shared.CustomerID, sub
 // LeadNews reads the Interessado's aceite (order:read); an erased one
 // answers not subscribed and no history.
 func (s *Service) LeadNews(ctx context.Context, id shared.ID) (NewsView, error) {
-	if _, err := s.require(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.requireAceite(ctx, identity.PermOrderRead); err != nil {
 		return NewsView{}, err
 	}
 	l, err := s.lead(ctx, id)
@@ -62,10 +66,10 @@ func (s *Service) LeadNews(ctx context.Context, id shared.ID) (NewsView, error) 
 	return s.news(ctx, l.Phone)
 }
 
-// SetLeadNews marks or stops the Interessado's aceite (order:write); an
-// erased one is ErrLeadErased.
+// SetLeadNews marks or stops the Interessado's aceite (order:write), as
+// SetCustomerNews does with the plan; an erased one is ErrLeadErased.
 func (s *Service) SetLeadNews(ctx context.Context, id shared.ID, subscribed bool) (NewsView, error) {
-	by, err := s.require(ctx, identity.PermOrderWrite)
+	by, err := s.requireAceite(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return NewsView{}, err
 	}
@@ -102,8 +106,14 @@ func (s *Service) lead(ctx context.Context, id shared.ID) (LeadContact, error) {
 }
 
 // setNews opens a staff aceite when none is open, or closes the open one by
-// staff, and answers the number's state.
+// staff, and answers the number's state. Marking one needs Campanhas in the
+// store's plan (billing.ErrFeatureNotInPlan); "Parar de enviar" does not.
 func (s *Service) setNews(ctx context.Context, by shared.Principal, phone string, subscribed bool) (NewsView, error) {
+	if subscribed {
+		if err := s.inPlan(ctx, by.TenantID()); err != nil {
+			return NewsView{}, err
+		}
+	}
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		open, found, err := s.d.Consents.Open(ctx, campaigns.PhoneVariants(phone))
 		switch {
@@ -203,14 +213,19 @@ func (s *Service) Asks(ctx context.Context) (bool, error) {
 }
 
 // AsksNow is Asks read from Postgres, never the cache: placing an order
-// decides on what is true now.
+// decides on what is true now. A store whose plan does not include
+// Campanhas asks nothing, so no aceite opens at Finalizar (ADR 0049 section
+// 9).
 func (s *Service) AsksNow(ctx context.Context) (bool, error) {
 	if _, err := authz.RequireStore(ctx); err != nil || s.d.WhatsApp == nil || s.d.Asking == nil {
 		return false, err
 	}
 	var asks bool
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		var err error
+		in, err := s.d.StorePlan.StoreIncludes(ctx, billing.FeatureCampaigns)
+		if err != nil || !in {
+			return err
+		}
 		asks, err = s.d.Asking.StoreAsks(ctx)
 		return err
 	})

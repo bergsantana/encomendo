@@ -2557,7 +2557,9 @@ paths:
         order is made and the Interessado moves to "Virou pedido" in the
         same transaction, remembering this order; its history gets
         "Virou pedido P-0231". An Interessado already "Virou pedido" is left
-        as it was, with its first order. `400` on `leadId` when it names no
+        as it was, with its first order. With `leadId`, `403
+        plan_feature_unavailable` when the store's plan does not include
+        Interessados (ADR 0049 section 9). `400` on `leadId` when it names no
         Interessado of the store ("Este interessado não foi encontrado.") or
         one whose data were erased ("Os dados deste interessado foram
         apagados."). Served from step 14 of the Meta plan; refused (`400`)
@@ -2588,7 +2590,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6970,7 +6972,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -6988,7 +6990,8 @@ paths:
         the admin's origin (`META_REDIRECT_URL` is `ADMIN_ORIGIN` + this
         path). It trusts only the `state` and the binding cookie, never a
         store in the address; it checks again that the user may still
-        connect the store, exchanges the code for the store's Business
+        connect the store, and that its plan still includes Anúncios
+        (`sem-permissao` otherwise; ADR 0049 section 9), exchanges the code for the store's Business
         Integration System User token and keeps it sealed
         (`META_TOKEN_KEYS`). The connection is then `choosing` until the Dono
         picks the Page, the ad account and the dataset. Every outcome is a
@@ -7054,7 +7057,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "5XX":
@@ -7094,7 +7097,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7123,7 +7126,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "5XX":
@@ -7150,7 +7153,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7218,7 +7221,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7272,7 +7275,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7316,7 +7319,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -7424,7 +7427,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7474,7 +7477,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -7512,7 +7515,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7560,7 +7563,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7608,7 +7611,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7656,7 +7659,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7705,7 +7708,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7764,7 +7767,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7802,7 +7805,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -7843,7 +7846,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8011,7 +8014,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8061,7 +8064,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8080,7 +8083,8 @@ paths:
         Needs `order:write`; the admin calls it beside `getToday` only for
         roles that have it (a Visualizador cannot act on it). The count of
         Interessados in "Novo", whoever made them. With `META_ENABLED` off,
-        `newCount` 0 (not an error), so Hoje can always call it.
+        or a plan without Interessados (Básico, an unpaid store; ADR 0049
+        section 9), `newCount` 0 (not an error), so Hoje can always call it.
       security:
         - bearerAuth: []
       responses:
@@ -8124,7 +8128,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8166,7 +8170,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8219,7 +8223,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8262,7 +8266,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8309,7 +8313,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8364,7 +8368,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8394,7 +8398,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8457,7 +8461,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -8487,7 +8491,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8517,7 +8521,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8591,7 +8595,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8630,7 +8634,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8669,7 +8673,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8713,7 +8717,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8754,7 +8758,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8786,7 +8790,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -8825,7 +8829,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8853,7 +8857,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8931,7 +8935,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8977,7 +8981,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -8996,7 +9000,9 @@ paths:
         Needs `order:read` (every role). The aceite belongs to the store and
         the customer's WhatsApp number, whoever gave it: the same number as
         an Interessado reads the same aceite. `404` for no customer of the
-        store, and when WhatsApp campaigns are off.
+        store, and when WhatsApp campaigns are off. It reads whatever the
+        store's plan, so "Parar de enviar" can always be offered (LGPD, ADR
+        0049 section 9).
       security:
         - bearerAuth: []
       parameters:
@@ -9029,7 +9035,10 @@ paths:
         `staff` and the member, only when none is open; `false` closes the
         open one with source `staff`. Either is a no-op answering `200`
         when it already holds, so it takes no `version`. Every change is a
-        new history line; nothing is rewritten. `404` when WhatsApp
+        new history line; nothing is rewritten. `false` ("Parar de
+        enviar") works whatever the store's plan (LGPD); `true` answers
+        `403 plan_feature_unavailable` when the plan does not include
+        Campanhas (ADR 0049 section 9). `404` when WhatsApp
         campaigns are off.
       security:
         - bearerAuth: []
@@ -9053,7 +9062,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -9123,7 +9132,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PlanForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -10227,6 +10236,20 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    PlanForbidden:
+      description: |
+        `forbidden`, `tenant_required` and `tenant_suspended` as in
+        `Forbidden`. `plan_feature_unavailable`: the store's plan does not
+        include the feature (Anúncios, Interessados or Campanhas de
+        WhatsApp): Básico, or a store that is unpaid. Show "Disponível nos
+        planos Profissional e Avançado." with the upsell (ADR 0049 section
+        9). The permission is checked first, so a role without it gets
+        `forbidden` whatever the plan. Every feature is included while
+        billing is off.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     NotFound:
       description: "`not_found`: no such thing in this store."
       content:
@@ -10965,6 +10988,7 @@ components:
             - store_not_taking_orders
             - account_in_use
             - document_has_account
+            - plan_feature_unavailable
         detail:
           type: string
         instance:
@@ -18930,6 +18954,17 @@ components:
         the ad account: `billing` "A Meta não está mostrando o anúncio:
         confira a forma de pagamento da conta de anúncios na Meta.";
         `account_disabled` "A conta de anúncios está desativada na Meta."
+    AdPauseCause:
+      type: string
+      enum: [plan, store_suspended]
+      description: |
+        With `paused` only, when the system paused the ad, not the store
+        (ADR 0049 section 9): `plan` "Pausado: o plano Básico não inclui
+        anúncios." (a downgrade, or the trial's end on Básico);
+        `store_suspended` "Pausado: a loja está suspensa." (a suspension, or
+        the subscription's cancel taking effect). The ad's campaign was
+        switched to PAUSED at Meta first. Nothing resumes by itself: "Retomar"
+        after an upgrade clears it.
     AdTarget:
       type: object
       additionalProperties: false
@@ -19199,6 +19234,8 @@ components:
           $ref: "#/components/schemas/AdStatus"
         issue:
           $ref: "#/components/schemas/AdIssue"
+        pausedFor:
+          $ref: "#/components/schemas/AdPauseCause"
         dailyBudget:
           $ref: "#/components/schemas/Money"
         schedule:
@@ -19284,6 +19321,8 @@ components:
           description: 'With `rejected` only. Meta''s review feedback as Meta wrote it (asked in pt-BR), plain text, shown as "Recusado pela Meta: {motivo}".'
         issue:
           $ref: "#/components/schemas/AdIssue"
+        pausedFor:
+          $ref: "#/components/schemas/AdPauseCause"
         photo:
           $ref: "#/components/schemas/AdPhoto"
         text:
@@ -20481,13 +20520,17 @@ components:
             Meta atingido. Continua {data} às {hora}.").
         cancelReason:
           type: string
-          enum: [staff, whatsapp_disconnected, template_disabled, stalled]
+          enum: [staff, whatsapp_disconnected, template_disabled, stalled, plan, store_suspended]
           description: |
             With `cancelled`: by `cancelledBy`, or by the system when the
             WhatsApp was disconnected ("Cancelada: o WhatsApp foi
             desconectado."), Meta disabled the template ("Cancelada: a
             Meta desativou o modelo.") or `stalled`: "Cancelada
-            automaticamente: parada há mais de 30 dias." The worker cancels
+            automaticamente: parada há mais de 30 dias." `plan`: the store's
+            plan no longer includes Campanhas ("Cancelada: o plano Básico não
+            inclui campanhas."); `store_suspended`: the store became unpaid
+            ("Cancelada: a loja está suspensa."). Both are the worker's (ADR
+            0049 section 9), and nothing resumes by itself. The worker cancels
             a `sending` campaign whose last person sent (or whose start, when
             nobody was sent) is more than 30 days old, whatever held it: an
             `issue`, a suspended store or anything else. People not reached

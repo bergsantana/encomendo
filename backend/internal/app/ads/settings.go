@@ -43,7 +43,7 @@ type SettingsInput struct {
 // Settings reads the store's privacy link (ads:read, META_ENABLED or
 // ErrMetaOff). It works with the Meta connection in any state.
 func (s *Service) Settings(ctx context.Context) (SettingsView, error) {
-	if _, err := authz.Require(ctx, identity.PermAdsRead); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsRead); err != nil {
 		return SettingsView{}, err
 	}
 	if s.d.Connector == nil {
@@ -88,7 +88,7 @@ func (s *Service) settingsView(stored StoredSettings, store StoreFacts) Settings
 // ads only. It returns a ValidationError on "privacyUrl" and
 // shared.ErrVersionConflict when someone saved first.
 func (s *Service) SaveSettings(ctx context.Context, in SettingsInput) (SettingsView, error) {
-	if _, err := authz.Require(ctx, identity.PermAdsConnect); err != nil {
+	if _, err := s.require(ctx, identity.PermAdsConnect); err != nil {
 		return SettingsView{}, err
 	}
 	if s.d.Connector == nil {

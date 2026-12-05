@@ -89,12 +89,15 @@ type KeyResult struct {
 // AdSummary is one row of "Anúncios". Staff data: never on the store page
 // (rule 7).
 type AdSummary struct {
-	ID          shared.ID
-	Name        string
-	Kind        ads.Kind
-	Target      TargetView
-	Status      ads.Status
-	Issue       ads.Issue
+	ID     shared.ID
+	Name   string
+	Kind   ads.Kind
+	Target TargetView
+	Status ads.Status
+	Issue  ads.Issue
+	// PausedFor is why the system paused a paused ad (ADR 0049 section 9);
+	// PauseNone for an ad the store paused, and for any other status.
+	PausedFor   ads.PauseCause
 	DailyBudget shared.Money
 	Schedule    ads.Schedule
 	SpendToday  shared.Money
