@@ -136,16 +136,26 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # Store page orders are paid only through Asaas (ADR 0048): the stack
+      # runs the fake Asaas (profile "payments") with ASAAS_ENABLED on, and
+      # the worker, which records the payments from its webhooks, reads its
+      # inbox every 5 seconds.
       - name: Start the stack
         working-directory: .
+        env:
+          COMPOSE_PROFILES: payments
+          ASAAS_ENABLED: "true"
+          OUTBOX_INTERVAL: 5s
         run: |
           cp .env.example .env
-          docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --wait postgres redis api
+          docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --wait postgres redis fakeasaas api worker
       - name: E2E smoke
+        env:
+          E2E_FAKEASAAS_URL: http://localhost:8082
         run: |
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8081/readyz
           if [ -d test/e2e ]; then go test -count=1 -tags e2e ./test/e2e/...; fi
       - name: API logs on failure
         if: failure()
         working-directory: .
-        run: docker compose -f deploy/docker-compose.yml logs api migrate
+        run: COMPOSE_PROFILES=payments docker compose -f deploy/docker-compose.yml logs api worker fakeasaas migrate
