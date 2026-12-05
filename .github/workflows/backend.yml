@@ -164,7 +164,7 @@ jobs:
           E2E_WORKER_RESTART_CMD: cd "$GITHUB_WORKSPACE" && docker compose --env-file .env -f deploy/docker-compose.yml restart -t 2 worker
         run: |
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8081/readyz
-          if [ -d test/e2e ]; then go test -count=1 -tags e2e ./test/e2e/...; fi
+          if [ -d test/e2e ]; then go test -v -count=1 -tags e2e ./test/e2e/...; fi
       - name: API logs on failure
         if: failure()
         working-directory: .
