@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
- * OrderView is "Pedido P-0231": the header with its "Mais ações" menu,
- * "Próximo status", the delay banner, "Entrega" with the item × deadline
- * timeline, "Itens" with their manual moves, "Pagamentos" and "Histórico"
- * (closed until opened). Every role that reads orders opens
+ * OrderView is "Pedido P-0231" (admin v2): the header with the status beside
+ * the title and its "Mais ações" menu; one band with "Entrega prevista" and
+ * the next valid action ("Próximo status", and "Envio" for a delivery, where
+ * "Informar código de rastreio" leads while a code is what moves the order
+ * on); the delay banner; then "Linha do tempo", "Itens" with their manual
+ * moves and "Pagamentos" in the main column, the "Cliente" panel beside them,
+ * and "Histórico" (closed until opened). Every role that reads orders opens
  * it; each button needs its own right (`order:write`, `order:manage` for
  * "Alterar data", cancelling, "Desvincular da conta do cliente", the backup supplier and changing a paid or
  * discounted order, `order:override` for voiding and releasing, `purchase:write`
@@ -35,6 +38,7 @@ import AdvanceButtons from '../components/AdvanceButtons.vue'
 import CancelChargeDialog from '../components/CancelChargeDialog.vue'
 import CheckoutBanner from '../components/CheckoutBanner.vue'
 import CheckoutOutcome from '../components/CheckoutOutcome.vue'
+import CustomerPanel from '../components/CustomerPanel.vue'
 import ChargeDialog from '../components/ChargeDialog.vue'
 import ChargesPanel from '../components/ChargesPanel.vue'
 import DateDialog from '../components/DateDialog.vue'
@@ -59,6 +63,7 @@ import StoreOrderBlock from '../components/StoreOrderBlock.vue'
 import TrackingLinkButton from '../components/TrackingLinkButton.vue'
 import UnlinkDialog from '../components/UnlinkDialog.vue'
 import { offersDateFix } from '../delay'
+import { waitsForTrackingCode } from '../tracking'
 import type { PaymentKind } from '../../../paymentLabels'
 import type { Handover } from '../labels'
 import { useChargeStore } from '../chargeStore'
@@ -223,6 +228,23 @@ const refund = computed(() => {
 const hasOnlinePayments = computed(() => order.value?.payments.some((payment) => !payment.voided && online.value.has(payment.id)) === true)
 
 const shippingShown = computed(() => order.value?.handover === 'delivery' && !awaiting.value)
+/** promoteTracking makes "Informar código de rastreio" the next step while a code is what moves the order on (ADR 0041, admin v2). */
+const promoteTracking = computed(() => order.value !== null && shippingShown.value && canWrite.value && waitsForTrackingCode(order.value, shipments.value))
+/**
+ * trackingUndecided holds a carrier order in Pronto while its shipments are
+ * read: the move stays secondary, after Envio, so the primary never jumps
+ * under the pointer once the answer says a code is what moves it on.
+ */
+const trackingUndecided = computed(
+  () => order.value?.status.phase === 'ready' && order.value.shipping?.source === 'melhor_envio' && shippingShown.value && shipments.value === null && shipmentsError.value === null,
+)
+const shippingFirst = computed(() => promoteTracking.value || trackingUndecided.value)
+const advanceShown = computed(() => open.value && canWrite.value && !awaiting.value && (order.value?.moves.length ?? 0) > 0)
+/** hasStoreDetails is true when the customer panel's disclosure has the store page, account or ad facts to show. */
+const hasStoreDetails = computed(() => {
+  const current = order.value
+  return current !== null && (current.origin === 'store' || current.clientLinked || current.fromAd !== undefined || current.measurement !== undefined)
+})
 const shipmentTarget = computed(() => shipments.value?.shipments.find((shipment) => shipment.id === target.value))
 
 /** buyLabel buys the label and, once it worked, leaves the dialog open on "Etiqueta comprada." with "Imprimir etiqueta". */
@@ -330,7 +352,6 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
       <OrderHeader
         :order="order"
         :time-zone="timeZone"
-        @chat="store.openChat()"
       >
         <template
           v-if="hasActions"
@@ -358,17 +379,6 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           </ActionMenu>
         </template>
       </OrderHeader>
-
-      <StoreOrderBlock
-        :order="order"
-        :time-zone="timeZone"
-        :can-unlink="canManage"
-        :can-stop-measurement="canWrite"
-        :ad-linked="adsEnabled && canReadAds"
-        :busy="busy"
-        @unlink="show('unlink')"
-        @stop-measurement="show('stop-measurement')"
-      />
 
       <CheckoutBanner
         v-if="order.checkout"
@@ -415,15 +425,68 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         </BaseButton>
       </div>
 
-      <AdvanceButtons
-        v-if="open && canWrite && !awaiting"
-        :moves="order.moves"
-        :current="order.status.key"
-        :statuses="order.workflow.statuses"
-        :guard-message="guardMessage"
-        :busy="busy"
-        @advance="advance"
-      />
+      <div
+        class="summary"
+        :class="{ 'summary--single': !advanceShown && !shippingShown }"
+      >
+        <DeliveryInfo
+          class="summary__promise"
+          :order="order"
+          :can-change-date="open && canManage && !bannerFixesDate && !awaiting"
+          @change-date="show('date')"
+        />
+        <!-- The next step first in reading order: the move, or the tracking code when a code is what moves the order on. -->
+        <div
+          v-if="advanceShown || shippingShown"
+          class="summary__next"
+        >
+          <AdvanceButtons
+            v-if="advanceShown && !shippingFirst"
+            class="next__advance"
+            :moves="order.moves"
+            :current="order.status.key"
+            :statuses="order.workflow.statuses"
+            :guard-message="guardMessage"
+            :busy="busy"
+            @advance="advance"
+          />
+          <ShipmentsPanel
+            v-if="shippingShown"
+            class="next__shipping"
+            :promote="promoteTracking"
+            :order="order"
+            :shipments="shipments"
+            :loading="shipmentsLoading"
+            :load-error="shipmentsError"
+            :time-zone="timeZone"
+            :can-write="canWrite"
+            :can-buy="canBuyLabel"
+            :can-change="canChange"
+            :busy="shipmentsBusy"
+            :notice="shipmentsNotice"
+            :error="shipmentsFailure"
+            :print-url="printUrl"
+            @retry="shipping.open(order.id)"
+            @buy="show('label')"
+            @add-code="show('code')"
+            @print="shipping.print(order.id, $event)"
+            @cancel="show('cancel-label', $event)"
+            @send="shipping.sendCode(order.id, $event)"
+            @remove="show('remove-code', $event)"
+          />
+          <AdvanceButtons
+            v-if="advanceShown && shippingFirst"
+            class="next__advance"
+            :moves="order.moves"
+            :current="order.status.key"
+            :statuses="order.workflow.statuses"
+            :guard-message="guardMessage"
+            secondary
+            :busy="busy"
+            @advance="advance"
+          />
+        </div>
+      </div>
       <DelayBanner
         v-if="open && !awaiting"
         :order="order"
@@ -434,102 +497,100 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         @talk-to-supplier="store.openSupplierChat($event)"
         @change-date="show('date')"
       />
-      <DeliveryInfo
-        :order="order"
-        :can-change-date="open && canManage && !bannerFixesDate && !awaiting"
-        @change-date="show('date')"
-      >
-        <DeadlineTimeline
+
+      <div class="grid">
+        <div class="main">
+          <DeadlineTimeline
+            class="sheet"
+            :order="order"
+            :today="today"
+          />
+          <p
+            v-if="order.sourcingPending"
+            class="muted"
+          >
+            Fornecedor e custo são fixados no sinal.
+          </p>
+          <ItemsTable
+            class="sheet"
+            :items="order.items"
+            :can-move="open && canWrite && !awaiting"
+            :busy="busy"
+            :purchases="purchases"
+            :can-buy="canBuy && !awaiting"
+            :can-receive="canReceive && !awaiting"
+            :can-defect="open && canManage && !awaiting"
+            :production="awaiting ? false : production"
+            :jobs="jobs"
+            @defect="show('defect', $event)"
+            @move="(itemId, to, check) => store.moveItem(itemId, to, check)"
+          />
+          <PaymentsPanel
+            class="sheet"
+            :order="order"
+            :time-zone="timeZone"
+            :can-record="open && canWrite && !awaiting"
+            :can-void="canOverride"
+            :can-release="canRelease"
+            :busy="busy"
+            :online="online"
+            :can-refund="canOverride"
+            @record="show('payment')"
+            @void="show('void', $event)"
+            @release="show('release')"
+            @refund="showRefund"
+          >
+            <ChargesPanel
+              v-if="showCharges"
+              :charges="chargeList"
+              :time-zone="timeZone"
+              :can-charge="canCharge"
+              :can-cancel="open && canWrite && !awaiting"
+              :can-refund="canOverride"
+              :busy="chargeBusy || busy"
+              :notice="chargeNotice"
+              :error="chargeError"
+              @charge="show('charge')"
+              @send-link="sendChargeLink"
+              @cancel="show('cancel-charge', $event)"
+              @refund="showRefund"
+            />
+          </PaymentsPanel>
+          <CheckoutOutcome
+            v-if="order.checkout"
+            :checkout="order.checkout"
+            :released-by="releasedBy"
+          />
+        </div>
+        <CustomerPanel
+          class="aside"
           :order="order"
-          :today="today"
-        />
-      </DeliveryInfo>
-      <ShipmentsPanel
-        v-if="shippingShown"
-        :order="order"
-        :shipments="shipments"
-        :loading="shipmentsLoading"
-        :load-error="shipmentsError"
-        :time-zone="timeZone"
-        :can-write="canWrite"
-        :can-buy="canBuyLabel"
-        :can-change="canChange"
-        :busy="shipmentsBusy"
-        :notice="shipmentsNotice"
-        :error="shipmentsFailure"
-        :print-url="printUrl"
-        @retry="shipping.open(order.id)"
-        @buy="show('label')"
-        @add-code="show('code')"
-        @print="shipping.print(order.id, $event)"
-        @cancel="show('cancel-label', $event)"
-        @send="shipping.sendCode(order.id, $event)"
-        @remove="show('remove-code', $event)"
-      />
-      <p
-        v-if="order.sourcingPending"
-        class="muted"
-      >
-        Fornecedor e custo são fixados no sinal.
-      </p>
-      <ItemsTable
-        :items="order.items"
-        :can-move="open && canWrite && !awaiting"
-        :busy="busy"
-        :purchases="purchases"
-        :can-buy="canBuy && !awaiting"
-        :can-receive="canReceive && !awaiting"
-        :can-defect="open && canManage && !awaiting"
-        :production="awaiting ? false : production"
-        :jobs="jobs"
-        @defect="show('defect', $event)"
-        @move="(itemId, to, check) => store.moveItem(itemId, to, check)"
-      />
-      <PaymentsPanel
-        :order="order"
-        :time-zone="timeZone"
-        :can-record="open && canWrite && !awaiting"
-        :can-void="canOverride"
-        :can-release="canRelease"
-        :busy="busy"
-        :online="online"
-        :can-refund="canOverride"
-        @record="show('payment')"
-        @void="show('void', $event)"
-        @release="show('release')"
-        @refund="showRefund"
-      >
-        <ChargesPanel
-          v-if="showCharges"
-          :charges="chargeList"
+          :has-details="hasStoreDetails"
+          @chat="store.openChat()"
+        >
+          <StoreOrderBlock
+            :order="order"
+            :time-zone="timeZone"
+            :can-unlink="canManage"
+            :can-stop-measurement="canWrite"
+            :ad-linked="adsEnabled && canReadAds"
+            :busy="busy"
+            @unlink="show('unlink')"
+            @stop-measurement="show('stop-measurement')"
+          />
+        </CustomerPanel>
+        <OrderHistory
+          class="sheet"
+          :entries="history"
+          :items="order.items"
           :time-zone="timeZone"
-          :can-charge="canCharge"
-          :can-cancel="open && canWrite && !awaiting"
-          :can-refund="canOverride"
-          :busy="chargeBusy || busy"
-          :notice="chargeNotice"
-          :error="chargeError"
-          @charge="show('charge')"
-          @send-link="sendChargeLink"
-          @cancel="show('cancel-charge', $event)"
-          @refund="showRefund"
+          :loading="historyLoading"
+          :error="historyError"
+          :has-more="hasMoreHistory"
+          :status-label="order.status.label"
+          @more="store.loadMoreHistory()"
         />
-      </PaymentsPanel>
-      <CheckoutOutcome
-        v-if="order.checkout"
-        :checkout="order.checkout"
-        :released-by="releasedBy"
-      />
-      <OrderHistory
-        :entries="history"
-        :items="order.items"
-        :time-zone="timeZone"
-        :loading="historyLoading"
-        :error="historyError"
-        :has-more="hasMoreHistory"
-        :status-label="order.status.label"
-        @more="store.loadMoreHistory()"
-      />
+      </div>
 
       <PaymentDialog
         v-if="dialog === 'payment'"
@@ -700,7 +761,89 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--enc-space-5);
+  gap: 18px;
+}
+/*
+ * Admin v2: the promise and the next valid action share one band under the
+ * title; the timeline, items, payments and history fill the main column, and
+ * the customer stands beside them.
+ */
+.summary {
+  display: grid;
+  grid-template-columns: minmax(225px, 0.83fr) minmax(330px, 1.17fr);
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+.summary--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.summary__promise,
+.summary__next {
+  box-sizing: border-box;
+  padding: 21px 23px;
+  min-width: 0;
+}
+.summary__next {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  border-left: 1px solid var(--enc-hairline);
+  border-radius: 0 var(--enc-radius-card) var(--enc-radius-card) 0;
+  background: var(--enc-surface-tint);
+}
+.grid {
+  display: grid;
+  grid-template-areas:
+    'main aside'
+    'history aside';
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1.6fr) minmax(275px, 1fr);
+  gap: 18px 22px;
+  align-items: start;
+}
+/* In the page's order the customer comes before the history, so a stacked screen reaches the note and the warning first. */
+.aside {
+  grid-area: aside;
+}
+.history {
+  grid-area: history;
+}
+.main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.sheet {
+  box-sizing: border-box;
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
+}
+
+/* Where the two columns stop fitting (the 880 px of v2 plus the 220 px menu), everything stacks in reading order. */
+@media (max-width: 1100px) {
+  .summary,
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grid {
+    grid-template-areas: none;
+    grid-template-rows: none;
+  }
+  .main,
+  .aside,
+  .history {
+    grid-area: auto;
+  }
+  .summary__next {
+    border-left: 0;
+    border-top: 1px solid var(--enc-hairline);
+    border-radius: 0 0 var(--enc-radius-card) var(--enc-radius-card);
+  }
 }
 p {
   margin: 0;
@@ -743,6 +886,20 @@ p {
 
 /* Phone: the alert wraps; the links in a row fill it. */
 @media (max-width: 640px) {
+  .order,
+  .main {
+    gap: 13px;
+  }
+  .summary__promise,
+  .summary__next,
+  .sheet {
+    padding: 13px 14px;
+  }
+  /* The next step's buttons take the band's width, one under the other (v2). */
+  .summary__next :deep(.enc-section__actions) {
+    flex-direction: column;
+    width: 100%;
+  }
   .alert {
     flex-wrap: wrap;
   }

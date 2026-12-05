@@ -42,6 +42,10 @@ export { IconCopy, IconExternalLink, IconUserMinus, IconUserPlus, IconWorldOff }
 export { IconAlertTriangle, IconClockExclamation } from '@tabler/icons-vue'
 // Icons for the admin's bottom navigation bar on phones: Hoje, Pedidos, Compras and Mais.
 export { IconClipboardList, IconDots, IconHome2, IconShoppingCart } from '@tabler/icons-vue'
+// Icons for the admin's side menu (v2), one per entry, always beside its word.
+export { IconBox, IconBuildingStore, IconBuildingWarehouse, IconCash, IconHistory, IconPackageImport, IconSettings, IconSpeakerphone, IconTool, IconUserSearch, IconUsers, IconUsersGroup } from '@tabler/icons-vue'
+// The truck on the order's promoted "Informar código de rastreio" (v2).
+export { IconTruckDelivery } from '@tabler/icons-vue'
 // Icons for the admin's online payment states (ADR 0039): the Asaas account's state and a Cobrança's state, always beside their word.
 export { IconBan, IconCircleCheck, IconCircleX, IconClock, IconFileUpload, IconReceiptRefund, IconUnlink } from '@tabler/icons-vue'
 // Icons for the admin's Anúncios statuses (ADR 0043): Rascunho, Pausado, Ativo and Encerrado, always beside their word.

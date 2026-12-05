@@ -95,9 +95,9 @@ test.describe('Pedidos against the real stack', () => {
     await expect(page.getByRole('region', { name: 'Pagamentos' })).toContainText(/Pago\s*R\$\s*260,00/)
 
     // A new delivery date: the API answers a wa.me link, the app opens it in a tab and sends nothing.
-    const delivery = page.getByRole('region', { name: 'Entrega' })
+    const delivery = page.getByRole('region', { name: 'Entrega prevista' })
     // The promised date is the API's, so read it from the screen instead of assuming a day.
-    const before = /\d{2}\/\d{2}\/\d{4}/.exec(await delivery.getByText(/^Entrega prevista:/).innerText())?.[0]
+    const before = /\d{2}\/\d{2}\/\d{4}/.exec(await delivery.getByText(/^\d{2}\/\d{2}\/\d{4}$/).first().innerText())?.[0]
     expect(before, 'the promised date on the order screen').toBeDefined()
     await page.getByRole('button', { name: 'Alterar data' }).click()
     const dateDialog = page.getByRole('dialog', { name: 'Alterar data' })
@@ -126,7 +126,7 @@ test.describe('Pedidos against the real stack', () => {
     expect(dateMessage).toContain('Atraso na transportadora')
     expect(dateMessage).toContain(`${day}/${month}/${year}`)
     expect(dateMessage).not.toMatch(/fornecedor|custo|margem|Escapes do Sul|Pode atrasar/i)
-    await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(`${day}/${month}/${year}`)
+    await expect(delivery.getByText(/^\d{2}\/\d{2}\/\d{4}$/).first()).toContainText(`${day}/${month}/${year}`)
     // "Histórico" starts closed; it stays open for the rest of this screen's visit.
     await page.getByRole('button', { name: 'Histórico', exact: true }).click()
     await expect(page.getByText(`Elisa Prado alterou a entrega de ${before} para ${day}/${month}/${year}`)).toBeVisible()

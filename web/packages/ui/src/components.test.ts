@@ -378,6 +378,16 @@ describe('PageHeader', () => {
     expect(wrapper.get('h1 .enc-code').text()).toBe('C-0012')
   })
 
+  it('puts a status beside the title, outside the h1, so the heading keeps its name', () => {
+    const wrapper = mount(PageHeader, {
+      props: { title: 'Pedido P-0231' },
+      slots: { status: '<span class="badge">Pronto</span>' },
+    })
+
+    expect(wrapper.get('h1').text()).toBe('Pedido P-0231')
+    expect(wrapper.get('.enc-page-header__title-row > .badge').text()).toBe('Pronto')
+  })
+
   it('draws no empty context line or actions row when the slots are empty', () => {
     const wrapper = mount(PageHeader, { props: { title: 'Hoje' } })
 
@@ -404,6 +414,11 @@ describe('PageSection', () => {
     expect(wrapper.get('h3').text()).toBe('Pagamentos')
     expect(wrapper.find('h2').exists()).toBe(false)
     expect(wrapper.get('.enc-section__head button').text()).toBe('Registrar')
+  })
+
+  it('stands on the ground as a sheet only when asked (admin v2)', () => {
+    expect(mount(PageSection, { props: { title: 'Itens' } }).classes()).not.toContain('enc-section--surface')
+    expect(mount(PageSection, { props: { title: 'Itens', surface: true } }).classes()).toContain('enc-section--surface')
   })
 })
 

@@ -22,7 +22,7 @@ test.describe('Atividade with the API mocked', () => {
 
     const menu = page.getByRole('navigation', { name: 'Menu principal' })
     await expect(menu.getByRole('link', { name: 'Atividade' })).toBeVisible()
-    const entries = await menu.getByRole('link').allTextContents()
+    const entries = (await menu.getByRole('link').allTextContents()).map((text) => text.trim())
     expect(entries.indexOf('Atividade')).toBe(entries.indexOf('Equipe') + 1)
     expect(entries.indexOf('Configurações')).toBe(entries.indexOf('Atividade') + 1)
 

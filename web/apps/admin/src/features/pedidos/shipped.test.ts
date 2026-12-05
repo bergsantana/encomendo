@@ -198,3 +198,40 @@ describe.each(cases)('typing a code ($workflow.name)', (c) => {
     expect(envio(wrapper).text()).not.toContain('para marcar como')
   })
 })
+
+describe.each(cases)('the next step while a code moves the order on (admin v2, $workflow.name)', (c) => {
+  const next = (wrapper: VueWrapper) => wrapper.get('.summary__next')
+  const buttonsIn = (wrapper: VueWrapper) => next(wrapper).findAll('button').map((b) => ({ text: b.text(), primary: b.classes().includes('enc-button--primary') }))
+
+  it(`leads with "Informar código de rastreio", then the move to ${c.shippedLabel} as an outlined button`, async () => {
+    const { wrapper } = await openOrder(carrierOrder(c, c.ready, [c.shipped]), staff)
+
+    const buttons = buttonsIn(wrapper)
+    expect(buttons.filter((b) => b.primary).map((b) => b.text)).toEqual(['Informar código de rastreio'])
+    const code = buttons.findIndex((b) => b.text === 'Informar código de rastreio')
+    const move = buttons.findIndex((b) => b.text === `Mover para ${c.shippedLabel}`)
+    expect(code).toBeGreaterThanOrEqual(0)
+    expect(move, 'Envio comes first in reading order').toBeGreaterThan(code)
+    expect(wrapper.findAll('.enc-button--primary')).toHaveLength(1)
+  })
+
+  it('keeps the move as the one primary once a live shipment has its code', async () => {
+    const state = carrierOrder(c, c.ready, [c.shipped])
+    state.shipments = shipmentsOf([withCode])
+    const { wrapper } = await openOrder(state, staff)
+
+    expect(buttonsIn(wrapper).filter((b) => b.primary).map((b) => b.text)).toEqual([`Mover para ${c.shippedLabel}`])
+  })
+
+  it('keeps the move as the one primary for a frete of the store\'s table', async () => {
+    const { wrapper } = await openOrder(carrierOrder(c, c.ready, [c.shipped], { shipping: sedexChoice({ source: 'table' }) }), staff)
+
+    expect(buttonsIn(wrapper).filter((b) => b.primary).map((b) => b.text)).toEqual([`Mover para ${c.shippedLabel}`])
+  })
+
+  it('promotes nothing to a role that may not write the order', async () => {
+    const { wrapper } = await openOrder(carrierOrder(c, c.ready, []), ['order:read'])
+
+    expect(wrapper.findAll('.enc-button--primary')).toHaveLength(0)
+  })
+})

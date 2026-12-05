@@ -69,8 +69,8 @@ test.describe('A mixed order against the real stack', () => {
     await menuLink(page, 'Pedidos').click()
     await page.getByRole('link', { name: order.number }).click()
     await expect(page.getByRole('heading', { name: 'Pedido P-0001' })).toBeVisible()
-    const delivery = page.getByRole('region', { name: 'Entrega' })
-    await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(brDate(mixed))
+    const delivery = page.getByRole('region', { name: 'Entrega prevista' })
+    await expect(delivery.getByText(/^\d{2}\/\d{2}\/\d{4}$/).first()).toContainText(brDate(mixed))
     await expect(page.getByRole('row', { name: new RegExp(bought) })).toContainText('Sob encomenda')
     await expect(page.getByRole('row', { name: new RegExp(shelf) })).toContainText('Estoque')
     await expect(page.getByRole('row', { name: new RegExp(made) })).toContainText('Produção própria')
@@ -82,7 +82,7 @@ test.describe('A mixed order against the real stack', () => {
     await payment.getByRole('button', { name: 'Registrar', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Pagamento registrado.' })).toBeVisible()
     await expect(page.getByRole('row', { name: new RegExp(shelf) }).getByText('Reservado do estoque', { exact: true })).toBeVisible()
-    await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(brDate(mixed))
+    await expect(delivery.getByText(/^\d{2}\/\d{2}\/\d{4}$/).first()).toContainText(brDate(mixed))
 
     // Estoque: one of the four units is held for the order.
     await menuLink(page, 'Estoque').click()
@@ -139,7 +139,7 @@ test.describe('A mixed order against the real stack', () => {
     await page.getByRole('dialog').getByLabel('Retirada na loja').check()
     await page.getByRole('dialog').getByRole('button', { name: 'Mover para Entregue' }).click()
     await expect(title.getByText('Entregue', { exact: true })).toBeVisible()
-    await expect(delivery.getByText(/^Entrega prevista:/)).toContainText(brDate(mixed))
+    await expect(delivery.getByText(/^\d{2}\/\d{2}\/\d{4}$/).first()).toContainText(brDate(mixed))
 
     // The installed stock item takes its unit off the shelf: 3 left, none held.
     await menuLink(page, 'Estoque').click()

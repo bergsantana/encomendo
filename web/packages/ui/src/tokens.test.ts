@@ -49,7 +49,7 @@ describe('workshop sizes (docs/product, Receber itens)', () => {
 
   it('gives the workshop tier a title and section steps that stay clear of its 18 px text', () => {
     const workshop = ruleIn(phoneAndTablet, '.enc-workshop')
-    expect(workshop).toContain('--enc-text-page: 28px')
+    expect(workshop).toContain('--enc-text-page: 32px')
     expect(workshop).toContain('--enc-text-section: 22px')
   })
 
@@ -68,8 +68,8 @@ describe('workshop sizes (docs/product, Receber itens)', () => {
     expect(declarations).toContain('font-weight: 600')
   })
 
-  it('keeps the admin and store tiers as they were', () => {
-    expect(rule('.enc-density-admin')).toContain('--enc-control-height: 32px')
+  it('gives the admin v2 38 px controls and keeps the store tier as it was', () => {
+    expect(rule('.enc-density-admin')).toContain('--enc-control-height: 38px')
     expect(rule('.enc-density-store')).toContain('--enc-control-height: 48px')
   })
 })
@@ -84,10 +84,11 @@ describe('spacing, type and link tokens (admin foundation)', () => {
 
   it('names the page, section and stat sizes, and shrinks the page title on a phone', () => {
     const root = rule(':root')
-    expect(root).toContain('--enc-text-page: 24px')
-    expect(root).toContain('--enc-text-section: 16px')
+    expect(root).toContain('--enc-text-page: 32px')
+    expect(root).toContain('--enc-text-section: 19px')
     expect(root).toContain('--enc-text-stat: 28px')
-    expect(tokens).toMatch(/@media \(max-width: 640px\)[\s\S]*--enc-text-page: 20px/)
+    expect(root).toContain('--enc-text-display: 36px')
+    expect(tokens).toMatch(/@media \(max-width: 640px\)[\s\S]*--enc-text-page: 24px/)
   })
 
   it('draws every admin link in ink, underlined, so the browser blue never shows', () => {

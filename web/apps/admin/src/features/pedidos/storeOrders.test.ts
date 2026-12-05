@@ -34,14 +34,14 @@ const signedInAs = (role: Role) => server.use(http.post('*/auth/refresh', () => 
 
 beforeEach(() => signedInAs('admin'))
 
-/** storeBlock is the section of the order screen named "Pedido da loja", found by its heading. */
+/** storeBlock is the section of the order screen named "Pedido da loja", found by its heading (an h3 under "Cliente", admin v2). */
 function storeBlock(wrapper: VueWrapper) {
-  const found = wrapper.findAll('section').find((section) => section.find('h2')?.text() === 'Pedido da loja')
+  const found = wrapper.findAll('section').find((section) => section.element.querySelector(':scope > h3')?.textContent?.trim() === 'Pedido da loja')
   if (found === undefined) throw new Error('no store block')
   return found
 }
 
-const hasStoreBlock = (wrapper: VueWrapper) => wrapper.findAll('h2').some((heading) => heading.text() === 'Pedido da loja')
+const hasStoreBlock = (wrapper: VueWrapper) => wrapper.findAll('h3').some((heading) => heading.text() === 'Pedido da loja')
 
 describe('"Da loja" on the order list', () => {
   const fromStore = orderSummary(encomendaMontagem, 'aguardando_sinal', { id: '0190f3c4-5e1a-7b2c-8d3e-000000000270', number: 'P-0270', origin: 'store' })
@@ -123,8 +123,10 @@ describe('the order made on the store page', () => {
     expect(block.text()).toContain('Feito pela página da loja em 28/11/2026')
     expect(block.text()).toContain('Pedido feito como Ana Souza')
     expect(block.text()).toContain('ana@exemplo.com.br')
-    expect(block.text()).toContain('Observação do cliente')
-    expect(block.text()).toContain('Pode ligar depois das 18h')
+    // The client's note stays in view in the customer panel, outside the disclosure (admin v2).
+    const note = wrapper.get('.customer .note')
+    expect(note.get('h3').text()).toBe('Observação do cliente')
+    expect(note.text()).toContain('Pode ligar depois das 18h')
   })
 
   it('leaves out the name when it is the customer\'s, and the e-mail and note when none was given', async () => {
@@ -133,7 +135,7 @@ describe('the order made on the store page', () => {
     const block = storeBlock(wrapper)
     expect(block.text()).toContain('Feito pela página da loja em')
     expect(block.text()).not.toContain('Pedido feito como')
-    expect(block.text()).not.toContain('Observação do cliente')
+    expect(wrapper.text()).not.toContain('Observação do cliente')
     expect(block.text()).not.toContain('E-mail')
   })
 

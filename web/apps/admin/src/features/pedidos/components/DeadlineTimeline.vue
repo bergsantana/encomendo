@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * DeadlineTimeline is "Linha do tempo", the h3 of "Entrega": one row per item on a band from
+ * DeadlineTimeline is "Linha do tempo", its own block in the order's main column (admin v2): one row per item on a band from
  * today to the delivery date, with the marks "Hoje", "Precisa chegar até",
  * "{Montagem}" and "Entrega". Each item says "Previsto: {data}" or "Recebido
  * em {data}", and an item with an alert is drawn in the alert color (the API
@@ -51,7 +51,6 @@ function barWidth(day: string): string {
     class="timeline"
     title="Linha do tempo"
     aria-label="Linha do tempo"
-    :level="3"
   >
     <ul class="legend">
       <li>
