@@ -149,6 +149,14 @@ The exact wording of the screens that start, move and end a staff session. Web a
 - `{wait}` comes from `Retry-After`: under 60 seconds it is "1 segundo" or "N segundos"; from 60 on it is minutes, rounded up, "1 minuto" or "N minutos". Without the header it is "1 minuto".
 - When the session could not be restored on load (offline or a server failure), the connection or server message shows above the form on every screen below.
 
+**Password fields (every screen below)**
+
+- Each password field has a button inside it, on the right: "Mostrar senha" shows what was typed, then "Ocultar senha" hides it again. It is never a submit button.
+- Wherever a new password is chosen (Criar conta, Esqueci a senha, a Convite with a new account), it is typed twice. The second field is "Confirmar senha" ("Confirmar nova senha" in Esqueci a senha). It is checked in the form only, because the API takes the password once:
+  - empty: "Repita a senha." ("Repita a nova senha.");
+  - different: "As senhas não são iguais."
+- Entrar and a Convite for an existing account keep one field.
+
 **Entrar (login)**
 
 - Title and button: "Entrar". Fields: "E-mail", "Senha". Links: "Esqueci a senha", "Criar conta".
@@ -161,8 +169,8 @@ The exact wording of the screens that start, move and end a staff session. Web a
 
 **Criar conta (sign-up)**
 
-- Title and button: "Criar conta". Fields: "Nome", "E-mail", "Senha" (hint "Pelo menos 8 caracteres."). Link: "Já tenho conta".
-- Empty fields: "Informe seu nome.", "Informe seu e-mail.", "Informe uma senha."
+- Title and button: "Criar conta". Fields: "Nome", "E-mail", "Senha" (hint "Pelo menos 8 caracteres."), "Confirmar senha". Link: "Já tenho conta".
+- Empty fields: "Informe seu nome.", "Informe seu e-mail.", "Informe uma senha.", "Repita a senha."
 - Email in use, next to the field: "Já existe uma conta com este e-mail."
 
 **Lojas (store picker)**
@@ -184,7 +192,7 @@ The exact wording of the screens that start, move and end a staff session. Web a
 
 - Title "Esqueci a senha". First step: "Informe o e-mail da sua conta. Enviaremos um código para você criar uma nova senha.", field "E-mail", button "Enviar código". Empty field: "Informe seu e-mail."
 - Second step, the same whether or not the account exists: "Se houver uma conta com {e-mail}, enviamos um código de 6 dígitos. Ele vale por 10 minutos."
-  - Fields "Código" and "Nova senha" (hint "Pelo menos 8 caracteres."), button "Alterar senha".
+  - Fields "Código", "Nova senha" (hint "Pelo menos 8 caracteres.") and "Confirmar nova senha", button "Alterar senha".
   - Buttons "Enviar outro código" (then "Se houver uma conta com {e-mail}, enviamos um novo código. O anterior deixou de valer.") and "Usar outro e-mail".
   - "Informe os 6 dígitos do código.", "Informe a nova senha.", and next to the code: "Código errado ou vencido. Confira o e-mail ou peça um novo código."
 - Link: "Voltar para o login".
@@ -193,7 +201,7 @@ The exact wording of the screens that start, move and end a staff session. Web a
 
 - While loading: "Verificando o convite…"
 - Title: "Entrar na equipe da loja {loja}".
-  - New account: "Convite para {e-mail}. Crie sua conta para aceitar.", fields "Nome" and "Senha" (hint "Pelo menos 8 caracteres."). Empty fields: "Informe seu nome.", "Informe uma senha."
+  - New account: "Convite para {e-mail}. Crie sua conta para aceitar.", fields "Nome", "Senha" (hint "Pelo menos 8 caracteres.") and "Confirmar senha". Empty fields: "Informe seu nome.", "Informe uma senha.", "Repita a senha."
   - Existing account: "Você já tem uma conta com {e-mail}. Entre com a sua senha para aceitar.", field "Senha", link "Esqueci a senha". Empty field: "Informe sua senha."
   - Button "Aceitar convite". Wrong password, next to the field: "Senha incorreta." Already in the store: "Você já faz parte desta loja."
 - An invitation that no longer works, also when it runs out between opening and accepting: title "Convite indisponível", "Este convite não vale mais. Peça um novo a quem convidou você."

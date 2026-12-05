@@ -31,7 +31,8 @@ export async function signUp(page: Page, name: string, email: string): Promise<v
   await page.goto('/criar-conta')
   await page.getByLabel('Nome', { exact: true }).fill(name)
   await page.getByLabel('E-mail').fill(email)
-  await page.getByLabel('Senha').fill(password)
+  await page.getByLabel('Senha', { exact: true }).fill(password)
+  await page.getByLabel('Confirmar senha').fill(password)
   await page.getByRole('button', { name: 'Criar conta' }).click()
   await expect(page.getByRole('heading', { name: 'Crie sua loja' })).toBeVisible()
 }

@@ -60,8 +60,27 @@ describe('accepting an invitation', () => {
     expect(asked).toEqual([{ token: 'tok-123' }])
     expect(wrapper.get('h1').text()).toBe('Entrar na equipe da loja Alta RPM')
     expect(wrapper.text()).toContain('Convite para bruno@example.com.')
-    expect(wrapper.findAll('label').map((l) => l.text())).toEqual(['Nome', 'Senha'])
+    expect(wrapper.findAll('label').map((l) => l.text())).toEqual(['Nome', 'Senha', 'Confirmar senha'])
     expect(field(wrapper, 'Senha').attributes('autocomplete')).toBe('new-password')
+    expect(field(wrapper, 'Confirmar senha').attributes('autocomplete')).toBe('new-password')
+  })
+
+  it('refuses a new account whose confirmation differs, without calling the API', async () => {
+    previews(() => HttpResponse.json(invitation()))
+    let calls = 0
+    server.use(
+      http.post('*/auth/invitations/accept', () => {
+        calls += 1
+        return HttpResponse.json(authSession())
+      }),
+    )
+    const { wrapper } = await openInvitation('/convite#token=tok-123')
+
+    await submitForm(wrapper, { Nome: 'Bruno Lima', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-forti' })
+
+    expect(calls).toBe(0)
+    expect(wrapper.text()).toContain('As senhas não são iguais.')
+    expect(document.activeElement).toBe(field(wrapper, 'Confirmar senha').element)
   })
 
   it('joins the store and opens it', async () => {
@@ -75,7 +94,7 @@ describe('accepting an invitation', () => {
     )
     const { wrapper } = await openInvitation('/convite#token=tok-123')
 
-    await submitForm(wrapper, { Nome: ' Bruno Lima ', Senha: 'segredo-forte' })
+    await submitForm(wrapper, { Nome: ' Bruno Lima ', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-forte' })
 
     expect(body).toEqual({ token: 'tok-123', name: 'Bruno Lima', password: 'segredo-forte' })
     expect(loadPage).toHaveBeenCalledWith('/hoje')
@@ -150,7 +169,7 @@ describe('accepting an invitation', () => {
     server.use(http.post('*/auth/invitations/accept', () => problem(404, 'not_found', 'Não encontrado')))
     const { wrapper } = await openInvitation('/convite#token=tok-123')
 
-    await submitForm(wrapper, { Nome: 'Bruno Lima', Senha: 'segredo-forte' })
+    await submitForm(wrapper, { Nome: 'Bruno Lima', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-forte' })
 
     expect(wrapper.get('h1').text()).toBe('Convite indisponível')
     expect(wrapper.find('form').exists()).toBe(false)

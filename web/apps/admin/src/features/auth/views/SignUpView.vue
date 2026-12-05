@@ -15,17 +15,19 @@ const router = useRouter()
 const name = ref('')
 const email = ref('')
 const password = ref('')
+const confirmation = ref('')
 const focusFirstError = useFirstErrorFocus([
   ['name', useTemplateRef('nameField')],
   ['email', useTemplateRef('emailField')],
   ['password', useTemplateRef('passwordField')],
+  ['confirmation', useTemplateRef('confirmationField')],
 ])
 
 onMounted(() => auth.clearErrors())
 
 async function submit(): Promise<void> {
   // A new account has no store yet: the picker offers to create one.
-  if (await auth.signUp({ name: name.value, email: email.value, password: password.value })) {
+  if (await auth.signUp({ name: name.value, email: email.value, password: password.value, confirmation: confirmation.value })) {
     await router.replace({ name: 'stores' })
     return
   }
@@ -75,6 +77,15 @@ async function submit(): Promise<void> {
         hint="Pelo menos 8 caracteres."
         required
         :error="fieldErrors.password"
+      />
+      <BaseInput
+        ref="confirmationField"
+        v-model="confirmation"
+        label="Confirmar senha"
+        type="password"
+        autocomplete="new-password"
+        required
+        :error="fieldErrors.confirmation"
       />
       <BaseButton
         variant="primary"

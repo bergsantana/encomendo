@@ -227,7 +227,8 @@ test.describe('Compras against the real stack', () => {
       const guestWhatsapp = await watchWhatsapp(guest)
       await guest.goto(new URL(url.pathname + url.hash, process.env.E2E_BASE_URL).toString())
       await guest.getByLabel('Nome').fill('Fábio Admin')
-      await guest.getByLabel('Senha').fill(password)
+      await guest.getByLabel('Senha', { exact: true }).fill(password)
+      await guest.getByLabel('Confirmar senha').fill(password)
       await guest.getByRole('button', { name: 'Aceitar convite' }).click()
       await expect(guest).toHaveURL(/\/hoje$/)
 

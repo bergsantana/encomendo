@@ -52,7 +52,7 @@ describe('sign-up', () => {
     )
     const { wrapper, router } = await openApp('/criar-conta')
 
-    await submitForm(wrapper, { Nome: ' Ana Souza ', 'E-mail': ' ana@altarpm.com.br ', Senha: 'segredo-forte' })
+    await submitForm(wrapper, { Nome: ' Ana Souza ', 'E-mail': ' ana@altarpm.com.br ', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-forte' })
 
     expect(body).toEqual({ name: 'Ana Souza', email: 'ana@altarpm.com.br', password: 'segredo-forte' })
     await waitFor(() => expect(router.currentRoute.value.name).toBe('stores'))
@@ -66,17 +66,38 @@ describe('sign-up', () => {
     const password = field(wrapper, 'Senha')
     expect(wrapper.get(`#${password.attributes('aria-describedby')}`).text()).toBe('Pelo menos 8 caracteres.')
     expect(password.attributes('autocomplete')).toBe('new-password')
+    expect(field(wrapper, 'Confirmar senha').attributes()).toMatchObject({ type: 'password', autocomplete: 'new-password', 'aria-required': 'true' })
+  })
+
+  it('refuses a confirmation that differs without calling the API, and moves to it', async () => {
+    let calls = 0
+    server.use(
+      http.post('*/auth/signup', () => {
+        calls += 1
+        return HttpResponse.json(storeless([]), { status: 201 })
+      }),
+    )
+    const { wrapper } = await openApp('/criar-conta')
+
+    await submitForm(wrapper, { Nome: 'Ana Souza', 'E-mail': 'ana@altarpm.com.br', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-fraco' })
+
+    expect(calls).toBe(0)
+    const confirmation = field(wrapper, 'Confirmar senha')
+    expect(confirmation.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get(`#${confirmation.attributes('aria-describedby')}`).text()).toBe('As senhas não são iguais.')
+    expect(document.activeElement).toBe(confirmation.element)
   })
 
   it('asks for the missing fields and moves to the first one', async () => {
     const { wrapper } = await openApp('/criar-conta')
 
-    await submitForm(wrapper, { Nome: '', 'E-mail': '', Senha: '' })
+    await submitForm(wrapper, { Nome: '', 'E-mail': '', Senha: '', 'Confirmar senha': '' })
 
     expect(wrapper.get('[role=alert]').text()).toBe('Confira os campos destacados.')
     expect(wrapper.text()).toContain('Informe seu nome.')
     expect(wrapper.text()).toContain('Informe seu e-mail.')
     expect(wrapper.text()).toContain('Informe uma senha.')
+    expect(wrapper.text()).toContain('Repita a senha.')
     expect(document.activeElement).toBe(field(wrapper, 'Nome').element)
   })
 
@@ -84,7 +105,7 @@ describe('sign-up', () => {
     server.use(http.post('*/auth/signup', () => problem(409, 'email_taken', 'E-mail em uso')))
     const { wrapper } = await openApp('/criar-conta')
 
-    await submitForm(wrapper, { Nome: 'Ana Souza', 'E-mail': 'ana@altarpm.com.br', Senha: 'segredo-forte' })
+    await submitForm(wrapper, { Nome: 'Ana Souza', 'E-mail': 'ana@altarpm.com.br', Senha: 'segredo-forte', 'Confirmar senha': 'segredo-forte' })
 
     const email = field(wrapper, 'E-mail')
     expect(wrapper.get(`#${email.attributes('aria-describedby')}`).text()).toBe('Já existe uma conta com este e-mail.')

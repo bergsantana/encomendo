@@ -54,6 +54,27 @@ describe('forgot password', () => {
     )
     expect(field(wrapper, 'Código').attributes()).toMatchObject({ autocomplete: 'one-time-code', inputmode: 'numeric' })
     expect(field(wrapper, 'Nova senha').attributes('autocomplete')).toBe('new-password')
+    expect(field(wrapper, 'Confirmar nova senha').attributes()).toMatchObject({ type: 'password', autocomplete: 'new-password' })
+  })
+
+  it('asks to repeat the new password, and refuses one that differs, before calling the API', async () => {
+    let calls = 0
+    server.use(
+      http.post('*/auth/password-reset/confirm', () => {
+        calls += 1
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { wrapper } = await openAtCodeStep()
+
+    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': '' })
+    expect(wrapper.text()).toContain('Repita a nova senha.')
+
+    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-fraca' })
+    expect(calls).toBe(0)
+    const confirmation = field(wrapper, 'Confirmar nova senha')
+    expect(wrapper.get(`#${confirmation.attributes('aria-describedby')}`).text()).toBe('As senhas não são iguais.')
+    expect(document.activeElement).toBe(confirmation.element)
   })
 
   it('sets the new password and returns to login with a notice', async () => {
@@ -66,7 +87,7 @@ describe('forgot password', () => {
     )
     const { wrapper, router } = await openAtCodeStep()
 
-    await submitForm(wrapper, { Código: ' 482913 ', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: ' 482913 ', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
 
     expect(body).toEqual({ email: 'ana@altarpm.com.br', code: '482913', password: 'outra-senha-forte' })
     await waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
@@ -84,7 +105,7 @@ describe('forgot password', () => {
     )
     const { wrapper } = await openAtCodeStep()
 
-    await submitForm(wrapper, { Código: '482 913', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: '482 913', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
 
     expect(body).toMatchObject({ code: '482913' })
   })
@@ -96,7 +117,7 @@ describe('forgot password', () => {
     server.use(http.post('*/auth/password-reset/confirm', () => new HttpResponse(null, { status: 204 })))
     const { wrapper } = await openAtCodeStep()
 
-    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
 
     await waitFor(() => expect(heard).toEqual([{ userId: null, tenantId: null }]))
     listener.close()
@@ -105,7 +126,7 @@ describe('forgot password', () => {
   it('stops showing the notice once the member moves on from login', async () => {
     server.use(http.post('*/auth/password-reset/confirm', () => new HttpResponse(null, { status: 204 })))
     const { wrapper, router } = await openAtCodeStep()
-    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: '482913', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
     await waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
 
     await router.push('/criar-conta')
@@ -125,7 +146,7 @@ describe('forgot password', () => {
     )
     const { wrapper } = await openAtCodeStep()
 
-    await submitForm(wrapper, { Código: '48291a', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: '48291a', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
 
     expect(calls).toBe(0)
     expect(wrapper.text()).toContain('Informe os 6 dígitos do código.')
@@ -136,7 +157,7 @@ describe('forgot password', () => {
     server.use(http.post('*/auth/password-reset/confirm', () => problem(400, 'invalid_code', 'Código inválido')))
     const { wrapper } = await openAtCodeStep()
 
-    await submitForm(wrapper, { Código: '000000', 'Nova senha': 'outra-senha-forte' })
+    await submitForm(wrapper, { Código: '000000', 'Nova senha': 'outra-senha-forte', 'Confirmar nova senha': 'outra-senha-forte' })
 
     const code = field(wrapper, 'Código')
     expect(code.attributes('aria-invalid')).toBe('true')

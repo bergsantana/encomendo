@@ -115,7 +115,8 @@ test.describe('Catálogo against the real stack', () => {
       const guest = await guestContext.newPage()
       await guest.goto(new URL(url.pathname + url.hash, process.env.E2E_BASE_URL).toString())
       await guest.getByLabel('Nome').fill('Fábio Admin')
-      await guest.getByLabel('Senha').fill(password)
+      await guest.getByLabel('Senha', { exact: true }).fill(password)
+      await guest.getByLabel('Confirmar senha').fill(password)
       await guest.getByRole('button', { name: 'Aceitar convite' }).click()
       await expect(guest).toHaveURL(/\/hoje$/)
       await openCatalog(guest)
@@ -179,7 +180,7 @@ test.describe('Catálogo against the real stack', () => {
 
     await page.goto('/')
     await page.getByLabel('E-mail').fill(owner.email)
-    await page.getByLabel('Senha').fill(password)
+    await page.getByLabel('Senha', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Entrar' }).click()
     await expect(page).toHaveURL(/\/hoje$/)
     await openCatalog(page)
