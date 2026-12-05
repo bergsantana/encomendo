@@ -28,7 +28,7 @@ func (s *Subscription) Reconcile(cat *Catalogue, invoices []*Invoice, invoiceID 
 	l := s.ledger(invoices)
 	var out Outcome
 	for _, inv := range l.open() {
-		if reason, stale := s.staleReason(cat, inv); stale {
+		if reason, stale := s.staleReason(cat, inv, l); stale {
 			inv.void(reason)
 			out.Voided = append(out.Voided, inv)
 		}
@@ -49,7 +49,7 @@ func (s *Subscription) Reconcile(cat *Catalogue, invoices []*Invoice, invoiceID 
 	return out, nil
 }
 
-func (s *Subscription) staleReason(cat *Catalogue, inv *Invoice) (VoidReason, bool) {
+func (s *Subscription) staleReason(cat *Catalogue, inv *Invoice, l ledger) (VoidReason, bool) {
 	switch {
 	case s.state == StateTrialing:
 		return VoidSuperseded, true
@@ -62,7 +62,7 @@ func (s *Subscription) staleReason(cat *Catalogue, inv *Invoice) (VoidReason, bo
 	case inv.kind == InvoiceProration:
 		return "", false
 	case inv.periodStart == s.periodStart:
-		return VoidReissued, !s.fitsCurrent(cat, inv)
+		return VoidReissued, !s.fitsCurrent(cat, inv, l)
 	case inv.periodStart == s.periodEnd && inv.kind == InvoiceRenewal && s.state != StateSuspended:
 		next, err := s.nextPlan(cat)
 		return VoidReissued, err != nil || inv.plan != next.Ref
@@ -71,10 +71,19 @@ func (s *Subscription) staleReason(cat *Catalogue, inv *Invoice) (VoidReason, bo
 }
 
 // fitsCurrent reports whether inv prices the current period as the
-// subscription now has it.
-func (s *Subscription) fitsCurrent(cat *Catalogue, inv *Invoice) bool {
-	p, err := cat.Price(s.plan)
-	return err == nil && inv.plan == s.plan && inv.periodEnd == s.periodEnd && inv.amount == p.Price
+// subscription now has it: at its plan and price, or at the plan it was
+// upgraded from during the period, when a proration to the plan it has now
+// (open or paid) prices the rest. The second is a period's invoice opened
+// again by a lost chargeback after an upgrade (Invoice.Reopen): issuing
+// the period again at the new plan's whole price would charge the upgrade
+// twice, since its proration stays (ADR 0049, amendment of PR 4).
+func (s *Subscription) fitsCurrent(cat *Catalogue, inv *Invoice, l ledger) bool {
+	p, err := cat.Price(inv.plan)
+	if err != nil || inv.periodEnd != s.periodEnd || inv.amount != p.Price {
+		return false
+	}
+	return inv.plan == s.plan ||
+		(inv.plan.Cycle == s.plan.Cycle && cat.Compare(inv.plan.Key, s.plan.Key) < 0 && l.upgradedTo(s.plan, s.periodStart, s.periodEnd))
 }
 
 // missing returns the first invoice the subscription should have and does

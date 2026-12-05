@@ -109,3 +109,15 @@ func (l ledger) openReactivation() *Invoice {
 	}
 	return nil
 }
+
+// upgradedTo reports whether an upgrade's invoice, open or paid, moved the
+// subscription to plan during the period [start, end).
+func (l ledger) upgradedTo(plan PlanRef, start, end shared.CivilDate) bool {
+	for _, inv := range l.invoices {
+		if inv.state != InvoiceStateVoid && inv.kind == InvoiceProration && inv.plan == plan &&
+			!inv.periodStart.Before(start) && inv.periodStart.Before(end) {
+			return true
+		}
+	}
+	return false
+}

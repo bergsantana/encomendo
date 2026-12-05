@@ -191,6 +191,8 @@ Three facts of the code shaped the design:
   - a second confirmed payment for the same invoice;
   - a payment confirmed for an invoice voided in the meantime, after a cancel or a change.
 - **Chargeback:** once lost, the invoice reopens, due that day, with grace and then suspension.
+  - If the plan was upgraded during that period, the reopened invoice still prices it at the plan it was paid at: the upgrade's proration, open or paid, prices the rest, so `Reconcile` keeps the invoice instead of issuing the period again at the new plan's whole price, which would charge the upgrade twice (decided while building PR 4).
+  - A refund Asaas reports on a confirmed payment that the system did not ask for (one made in Asaas's panel) is read the same way: the money went back, so the invoice is unpaid again.
 
 ### 7. The fee follows the plan (C3)
 
