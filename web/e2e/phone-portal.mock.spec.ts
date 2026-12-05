@@ -205,6 +205,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
 
     await expect(page.getByText('A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Ir para Pagamento' })).toBeVisible()
+    await expectThumbSized(48, page.getByRole('link', { name: 'Ir para Pagamento' }))
     await expectNoSideScroll(page)
   })
 

@@ -11,6 +11,7 @@
  * API's, never worked out here.
  */
 import type { AnticipationEstimate, AnticipationPayer, InstallmentCost, PaymentAccount } from '@encomendo/api'
+import { IconAlertTriangle } from '@encomendo/ui'
 import { computed, useId } from 'vue'
 
 import { formatMoney, formatRate } from '../../../format'
@@ -67,6 +68,18 @@ const suspect = computed(() => {
   return `O Asaas informou ${formatRate(found.suspectBasisPoints)} ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo.`
 })
 
+/**
+ * keepSaved puts a radio group back on the saved value before the choice is
+ * emitted: the group moves only when the saved account says so, so a refused
+ * save leaves the old choice and a second click on the same radio still fires.
+ */
+function keepSaved(event: Event, saved: string | undefined): void {
+  const box = event.target
+  if (!(box instanceof HTMLInputElement)) return
+  const group = box.closest('fieldset, [role=radiogroup]')
+  for (const radio of Array.from(group?.querySelectorAll<HTMLInputElement>('input[type=radio]') ?? [])) radio.checked = radio.value === saved
+}
+
 function toggled(event: Event): void {
   const box = event.target
   if (!(box instanceof HTMLInputElement)) return
@@ -89,7 +102,7 @@ function toggled(event: Event): void {
           :checked="account.installmentCost === 'store'"
           :disabled="busy"
           :aria-describedby="costHint"
-          @change="emit('installmentCost', 'store')"
+          @change="keepSaved($event, account.installmentCost); emit('installmentCost', 'store')"
         >
         A loja paga (parcelado sem juros)
       </label>
@@ -101,7 +114,7 @@ function toggled(event: Event): void {
           :checked="account.installmentCost === 'client'"
           :disabled="busy"
           :aria-describedby="costHint"
-          @change="emit('installmentCost', 'client')"
+          @change="keepSaved($event, account.installmentCost); emit('installmentCost', 'client')"
         >
         O cliente paga (o valor da parcela aumenta)
       </label>
@@ -161,10 +174,14 @@ function toggled(event: Event): void {
         </p>
         <p
           v-if="suspect"
-          role="alert"
+          role="status"
           class="suspect"
         >
-          {{ suspect }}
+          <IconAlertTriangle
+            :size="18"
+            aria-hidden="true"
+          />
+          <span>{{ suspect }}</span>
         </p>
       </div>
       <div
@@ -185,7 +202,7 @@ function toggled(event: Event): void {
             :checked="payer === 'store'"
             :disabled="busy || !account.anticipation"
             :aria-describedby="payerHint"
-            @change="emit('anticipationPayer', 'store')"
+            @change="keepSaved($event, payer); emit('anticipationPayer', 'store')"
           >
           A loja paga
         </label>
@@ -197,7 +214,7 @@ function toggled(event: Event): void {
             :checked="payer === 'client'"
             :disabled="busy || !account.anticipation"
             :aria-describedby="payerHint"
-            @change="emit('anticipationPayer', 'client')"
+            @change="keepSaved($event, payer); emit('anticipationPayer', 'client')"
           >
           O cliente paga (entra no Acréscimo do cartão)
         </label>
@@ -266,6 +283,9 @@ legend + * {
   font-weight: 600;
 }
 .suspect {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--enc-space-2);
   margin: 0;
   color: var(--enc-status-alert-text);
   font-weight: 600;

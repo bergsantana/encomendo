@@ -93,7 +93,8 @@ test.describe('Antecipação automática do cartão at phone size, with the API 
     const store = pagamento.getByRole('radio', { name: 'A loja paga', exact: true })
     const client = pagamento.getByRole('radio', { name: 'O cliente paga (entra no Acréscimo do cartão)' })
     await expectThumbSized(48, store, client)
-    await client.check()
+    // The radio moves when the saved account says so, so it is clicked, not `check`ed.
+    await client.click()
     await expect(pagamento.getByRole('status').filter({ hasText: 'Taxa de antecipação: o cliente paga.' })).toBeVisible()
     await expectNoSideScroll(page)
     expect(mock.payerCalls.map((call) => call.body)).toEqual([{ payer: 'client' }])
@@ -104,7 +105,7 @@ test.describe('Antecipação automática do cartão at phone size, with the API 
     mock.estimate = { source: 'table', suspect: true, suspectBasisPoints: 650 }
     await page.goto('/configuracoes')
 
-    const warning = page.getByRole('region', { name: 'Pagamento' }).getByRole('alert')
+    const warning = page.getByRole('region', { name: 'Pagamento' }).getByRole('status').filter({ hasText: 'O Asaas informou' })
     await warning.scrollIntoViewIfNeeded()
     await expect(warning).toContainText('O Asaas informou 6,50% ao mês')
     await expectNoSideScroll(page)

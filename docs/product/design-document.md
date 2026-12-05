@@ -1271,13 +1271,13 @@ A store takes orders through its page only while online payment is on for Encome
 
 #### Admin: Página da loja
 
-- When the page is "No ar" and the store does not take orders, under the state badge: "A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada." with "Ir para Pagamento" (the Dono; the Admin sees the sentence only). When online payment is off on the server: "A página está no ar, mas ainda não recebe pedidos pelo site."
+- When the page is "No ar" and the store does not take orders, under the state badge: "A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada." with "Ir para Pagamento" (the Dono; the Admin sees the sentence only). The admin cannot tell "Asaas off on the server" from "account not approved" (the API sends one fact, `onlinePaymentApproved`), so with Asaas off on the server the same sentence shows; the Pagamento section already says "Antecipação automática: indisponível no momento." or is not drawn.
 - "Publicar" is allowed either way. Its confirmation adds, in that case: "A página ainda não recebe pedidos: falta a conta do Asaas aprovada."
 
 #### Pedido (the order screen): a store page order
 
 - **Pagamentos** has no "Registrar pagamento". In its place: **"Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas."**
-- Without an approved account: "Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada." with "Ir para Pagamento" (the Dono).
+- Without an approved account: "Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada." with "Ir para Pagamento" (the Dono). With Asaas off on the server the same sentence shows (the order screen cannot tell the two apart).
 - A refusal from an old screen or another tab (`409 online_payment_only`): **"Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."**
 - Payments recorded by hand before ADR 0048 stay in the list and count; "Anular" (Dono) stays on them.
 - **A saldo below the online minimum** (to confirm with the user, ADR 0048 choice D): "Cobrar pelo Asaas" is off with "O saldo de R$ {valor} fica abaixo do mínimo para pagamento online (R$ 5,00)." and, for the Dono and the Admin, "Para fechar o pedido, dê esse valor como desconto em Alterar pedido."

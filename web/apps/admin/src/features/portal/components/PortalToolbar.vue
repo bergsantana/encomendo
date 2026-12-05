@@ -280,6 +280,12 @@ p {
  * form starts on the first screen.
  */
 @media (max-width: 640px) {
+  /* The link is a thumb target on a phone: as tall as a control, text centred. */
+  .not-taking a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--enc-control-height);
+  }
   /* The address and the style wrap onto their own lines: a separator left at a line's end would dangle. */
   .facts > [aria-hidden='true'] {
     display: none;

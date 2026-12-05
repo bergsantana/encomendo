@@ -161,6 +161,10 @@ describe('a saldo under the online minimum', () => {
       expect(button(payments, 'Cobrar pelo Asaas').attributes('disabled')).toBeDefined()
       expect(plain(payments.text())).toContain(sentence)
       expect(plain(payments.text())).toContain(way)
+      // The button is described by the sentences that explain why it is off.
+      const described = (button(payments, 'Cobrar pelo Asaas').attributes('aria-describedby') ?? '').split(' ')
+      expect(described).toHaveLength(2)
+      expect(described.map((id) => plain(payments.get(`[id="${id}"]`).text()))).toEqual([sentence, way])
       wrapper.unmount()
     }
   })
@@ -171,6 +175,7 @@ describe('a saldo under the online minimum', () => {
 
     expect(plain(paymentsSection(wrapper).text())).toContain(sentence)
     expect(plain(paymentsSection(wrapper).text())).not.toContain(way)
+    expect((button(paymentsSection(wrapper), 'Cobrar pelo Asaas').attributes('aria-describedby') ?? '').split(' ')).toHaveLength(1)
   })
 
   it('leaves a saldo that reaches the minimum alone', async () => {

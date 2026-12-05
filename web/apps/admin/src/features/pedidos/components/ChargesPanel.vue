@@ -12,7 +12,7 @@
  */
 import type { OrderCharge } from '@encomendo/api'
 import { BaseButton, IconBrandWhatsapp, PageSection } from '@encomendo/ui'
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
 import PaymentTag from '../../../components/PaymentTag.vue'
 import { formatDate, formatMoney } from '../../../format'
@@ -47,6 +47,9 @@ const emit = defineEmits<{
   cancel: [chargeId: string]
   refund: [chargeId: string, attemptId: string]
 }>()
+
+const belowId = useId()
+const discountId = useId()
 
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 
@@ -244,16 +247,21 @@ function feeOf(charge: OrderCharge): string {
     >
       <BaseButton
         :disabled="busy || belowMinimum !== null"
+        :aria-describedby="belowMinimum ? (belowMinimum.canDiscount ? `${belowId} ${discountId}` : belowId) : undefined"
         @click="emit('charge')"
       >
         Cobrar pelo Asaas
       </BaseButton>
       <template v-if="belowMinimum">
-        <p class="below">
+        <p
+          :id="belowId"
+          class="below"
+        >
           O saldo de {{ money(belowMinimum.balance) }} fica abaixo do mínimo para pagamento online ({{ money(belowMinimum.minimum) }}).
         </p>
         <p
           v-if="belowMinimum.canDiscount"
+          :id="discountId"
           class="below"
         >
           Para fechar o pedido, dê esse valor como desconto em Alterar pedido.

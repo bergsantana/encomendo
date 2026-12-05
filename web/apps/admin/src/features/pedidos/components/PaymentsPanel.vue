@@ -341,6 +341,12 @@ tr[data-voided='true'] .number {
 }
 
 @media (max-width: 640px) {
+  /* The link is a thumb target on a phone: as tall as a control, text centred. */
+  .online-only a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--enc-control-height);
+  }
   dl {
     flex-direction: column;
   }

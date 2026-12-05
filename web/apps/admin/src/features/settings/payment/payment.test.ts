@@ -456,7 +456,7 @@ describe('Pagamento of an approved account', () => {
     expect(text).toContain('Exemplo: R$ 1.000,00 à vista: cerca de R$ 20,00. R$ 1.000,00 em 3x: cerca de R$ 49,80.')
     expect(text).toContain('O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente.')
     expect(text).not.toContain('com o custo informado pelo Asaas')
-    expect(section(wrapper).find('[role=alert]').exists()).toBe(false)
+    expect(section(wrapper).find('.suspect').exists()).toBe(false)
   })
 
   it('drops "(estimado)" when both rates are the account\'s own', async () => {
@@ -480,7 +480,8 @@ describe('Pagamento of an approved account', () => {
   it('warns about a suspect rate with the rate Asaas reported', async () => {
     const { wrapper } = await openPayment(accountIn('approved', { anticipationEstimate: { ...tableEstimate, suspect: true, suspectBasisPoints: 650 } }))
 
-    expect(plain(section(wrapper).get('[role=alert]').text())).toBe('O Asaas informou 6,50% ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo.')
+    expect(section(wrapper).find('.suspect svg').exists()).toBe(true)
+    expect(plain(section(wrapper).get('.suspect[role=status]').text())).toBe('O Asaas informou 6,50% ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo.')
   })
 
   it('chooses who pays the anticipation at once, with an Idempotency-Key, and says so', async () => {
@@ -511,6 +512,50 @@ describe('Pagamento of an approved account', () => {
     await flushPromises()
     expect(section(wrapper).get('[role=status]').text()).toBe('Taxa de antecipação: a loja paga.')
     expect(seen[1]?.key).not.toBe(seen[0]?.key)
+  })
+
+  it.each([
+    ['409 account_not_approved', () => problem(409, 'account_not_approved', 'Sem conta'), 'A conta no Asaas ainda não foi aprovada.'],
+    ['503 provider_unavailable', () => problem(503, 'provider_unavailable', 'Asaas fora'), 'Não foi possível falar com o Asaas agora. Tente de novo em instantes.'],
+  ])('says the refusal (%s), puts the radio back, and the retry of the same choice reuses its key', async (_name, refuse, sentence) => {
+    const keys: (string | null)[] = []
+    let refused = true
+    server.use(
+      http.put('*/api/v1/admin/payments/account/anticipation-payer', ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        if (refused) return refuse()
+        return HttpResponse.json(accountIn('approved', { anticipation: true, anticipationPayer: 'client' }))
+      }),
+    )
+    const { wrapper } = await openPayment(accountIn('approved', { anticipation: true }))
+    const clientLabel = 'O cliente paga (entra no Acréscimo do cartão)'
+    const radio = () => field(section(wrapper), clientLabel).element as HTMLInputElement
+
+    await field(section(wrapper), clientLabel).setValue(true)
+    await flushPromises()
+    expect(section(wrapper).get('[role=alert]').text()).toBe(sentence)
+    // The group stays on the saved choice, so clicking the same radio again still changes it.
+    expect(radio().checked).toBe(false)
+    expect((field(section(wrapper), 'A loja paga').element as HTMLInputElement).checked).toBe(true)
+
+    refused = false
+    await field(section(wrapper), clientLabel).setValue(true)
+    await flushPromises()
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+    expect(section(wrapper).get('[role=status]').text()).toBe('Taxa de antecipação: o cliente paga.')
+    expect(radio().checked).toBe(true)
+  })
+
+  it('puts "Juros do parcelamento" back on the saved choice after a refused save', async () => {
+    server.use(http.put('*/api/v1/admin/payments/account/installment-cost', () => problem(503, 'provider_unavailable', 'Asaas fora')))
+    const { wrapper } = await openPayment(accountIn('approved'))
+
+    await field(section(wrapper), 'O cliente paga (o valor da parcela aumenta)').setValue(true)
+    await flushPromises()
+
+    expect((field(section(wrapper), 'O cliente paga (o valor da parcela aumenta)').element as HTMLInputElement).checked).toBe(false)
+    expect((field(section(wrapper), 'A loja paga (parcelado sem juros)').element as HTMLInputElement).checked).toBe(true)
   })
 
   it('keeps "Taxa de antecipação" off, with its reason, while the anticipation is off', async () => {

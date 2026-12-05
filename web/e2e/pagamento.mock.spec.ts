@@ -95,7 +95,7 @@ test.describe('Antecipação automática do cartão with the API mocked (ADR 004
     await expect(pagamento).toContainText('Receber antes tem custo. O Asaas cobra por mês antecipado: 2,00% ao mês no cartão à vista e 2,49% ao mês no parcelado (estimado).')
     await expect(pagamento).toContainText(/Exemplo: R\$\s1\.000,00 à vista: cerca de R\$\s20,00\. R\$\s1\.000,00 em 3x: cerca de R\$\s49,80\./)
     await expect(pagamento).toContainText('O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente.')
-    await expect(pagamento.getByRole('alert')).toHaveCount(0)
+    await expect(pagamento.getByRole('status').filter({ hasText: 'O Asaas informou' })).toHaveCount(0)
   })
 
   test('the rates are the account\'s own once Asaas gives both, with no "(estimado)"', async ({ page }) => {
@@ -113,7 +113,7 @@ test.describe('Antecipação automática do cartão with the API mocked (ADR 004
     mock.estimate = { source: 'table', suspect: true, suspectBasisPoints: 650 }
     await page.goto('/configuracoes')
 
-    await expect(page.getByRole('region', { name: 'Pagamento' }).getByRole('alert')).toContainText('O Asaas informou 6,50% ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado).')
+    await expect(page.getByRole('region', { name: 'Pagamento' }).getByRole('status').filter({ hasText: 'O Asaas informou' })).toContainText('O Asaas informou 6,50% ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado).')
   })
 
   test('"Taxa de antecipação" waits for the switch, then saves at once with an Idempotency-Key', async ({ page }) => {
@@ -130,7 +130,8 @@ test.describe('Antecipação automática do cartão with the API mocked (ADR 004
     await expect(client).toBeEnabled()
     await expect(pagamento).toContainText('Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão')
 
-    await client.check()
+    // The radio moves when the saved account says so, so it is clicked, not `check`ed.
+    await client.click()
     await expect(pagamento.getByRole('status').filter({ hasText: 'Taxa de antecipação: o cliente paga.' })).toBeVisible()
     await expect(client).toBeChecked()
     expect(mock.payerCalls).toHaveLength(1)

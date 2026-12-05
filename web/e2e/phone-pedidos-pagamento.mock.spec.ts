@@ -95,6 +95,7 @@ test.describe('The store page order in the admin at phone size, with the API moc
 
     const link = page.getByRole('region', { name: 'Pagamentos' }).getByRole('link', { name: 'Ir para Pagamento' })
     await expect(link).toBeVisible()
+    await expectThumbSized(48, link)
     await expectNoSideScroll(page)
   })
 })
