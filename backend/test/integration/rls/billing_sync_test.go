@@ -37,7 +37,10 @@ func TestBillingSyncTenant_FeeAndStatusFollowTheSubscription(t *testing.T) {
 		status    string
 	}{
 		{"the trial started", trialStarted, 70, "active"},
+		// The first invoice is not paid yet: never below the trial's rate,
+		// and Básico's is higher anyway.
 		{"the trial ended on Básico mensal", activePaid + `, trial_ends_on = NULL`, 100, "active"},
+		{"its first invoice paid", "", 100, "active"},
 		{"Avançado anual", `plan_key = 'avancado', plan_cycle = 'yearly'`, 21, "active"},
 		{"past due", `state = 'past_due', grace_ends_on = current_date + 7`, 21, "active"},
 		{"suspended", `state = 'suspended', suspended_at = now()`, 21, "unpaid"},
@@ -47,11 +50,50 @@ func TestBillingSyncTenant_FeeAndStatusFollowTheSubscription(t *testing.T) {
 			cancel_requested_at = now()`, 70, "unpaid"},
 	}
 	for _, step := range steps {
-		b.asSystem(t, "UPDATE subscriptions SET "+step.set+" WHERE tenant_id = $1 AND id = $2")
+		stmt := "UPDATE subscriptions SET " + step.set + " WHERE tenant_id = $1 AND id = $2"
+		if step.set == "" {
+			stmt = activePaidInvoice
+		}
+		b.asSystem(t, stmt)
 		if fee, status := storeFeeAndStatus(t, b.tenant); fee != step.fee || status != step.status {
 			t.Errorf("%s: fee %d, status %s; want %d, %s", step.name, fee, status, step.fee, step.status)
 		}
 	}
+}
+
+// TestBillingSyncTenant_NoLowerRateWhileUnpaid: a change on an unpaid period
+// applies at once (Reissues) but never lowers the store's rate until the
+// period's invoice, issued again at the new price, is paid (ADR 0049 C25).
+func TestBillingSyncTenant_NoLowerRateWhileUnpaid(t *testing.T) {
+	t.Parallel()
+	b := newBillingStore(t, activeUnpaid, activeUnpaidInvoice)
+	check := func(when string, want int) {
+		t.Helper()
+		if fee, status := storeFeeAndStatus(t, b.tenant); fee != want || status != "active" {
+			t.Errorf("%s: fee %d, status %s; want %d and active", when, fee, status, want)
+		}
+	}
+	check("Básico mensal, its invoice due today", 100)
+	app := env.Open(t, pgtest.App)
+	err := inScopeCommit(t, app, appshared.Scope{TenantID: b.tenant, UserID: b.owner}, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET plan_key = 'avancado', plan_cycle = 'yearly',
+			period_end = (period_start + interval '1 year')::date WHERE id = $1`, b.sub)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("the Dono switches to Avançado anual: %v", err)
+	}
+	check("Avançado anual, unpaid", 100)
+	b.asSystem(t,
+		`UPDATE billing_invoices SET state = 'void', void_reason = 'reissued' WHERE tenant_id = $1 AND subscription_id = $2`,
+		`INSERT INTO billing_invoices (tenant_id, id, subscription_id, kind, plan_key, plan_cycle, plan_version, period_start,
+			period_end, amount_cents, due_date, issued_at)
+		SELECT tenant_id, gen_random_uuid(), id, 'first', 'avancado', 'yearly', 1, period_start, period_end, 180000,
+			period_start, now() FROM subscriptions WHERE tenant_id = $1 AND id = $2`)
+	check("its invoice issued again", 100)
+	b.asSystem(t, `UPDATE billing_invoices SET state = 'paid', paid_at = now()
+		WHERE tenant_id = $1 AND subscription_id = $2 AND state = 'open'`)
+	check("the invoice paid", 21)
 }
 
 // TestBillingSyncTenant_NothingBeforeTheTrial: while billing is off no

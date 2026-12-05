@@ -702,7 +702,8 @@ func TestBillingTables_PlatformColumns(t *testing.T) {
 // TestBillingFnRole: encomendo_billing_fn logs in as nobody, bypasses
 // nothing, inherits nothing, and encomendo_owner holds it without its
 // grants; it owns billing_sync_tenant and may only read a store's id,
-// status and fee and the rates, and write the fee and the status.
+// status and fee, the rates, and what decides the rate of a subscription
+// and its period's invoice, and write the fee and the status.
 func TestBillingFnRole(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -728,15 +729,22 @@ func TestBillingFnRole(t *testing.T) {
 			WHERE grantee = 'encomendo_billing_fn'`, nil},
 		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
 			WHERE grantee = 'encomendo_billing_fn'`, []string{
+			"billing_invoices.kind SELECT", "billing_invoices.period_start SELECT", "billing_invoices.state SELECT",
+			"billing_invoices.subscription_id SELECT", "billing_invoices.tenant_id SELECT",
 			"billing_plans.cycle SELECT", "billing_plans.fee_basis_points SELECT", "billing_plans.key SELECT",
-			"billing_plans.version SELECT", "tenants.fee_basis_points SELECT", "tenants.fee_basis_points UPDATE",
+			"billing_plans.version SELECT",
+			"subscriptions.id SELECT", "subscriptions.period_start SELECT", "subscriptions.plan_cycle SELECT",
+			"subscriptions.plan_key SELECT", "subscriptions.plan_version SELECT", "subscriptions.state SELECT",
+			"subscriptions.tenant_id SELECT", "subscriptions.trial_ends_on SELECT",
+			"tenants.fee_basis_points SELECT", "tenants.fee_basis_points UPDATE",
 			"tenants.id SELECT", "tenants.status SELECT", "tenants.status UPDATE",
 		}},
 		"policies": {`SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
-			WHERE 'encomendo_billing_fn' = ANY(roles)`, []string{"tenants.billing_fn_read SELECT", "tenants.billing_fn_sync UPDATE"}},
+			WHERE 'encomendo_billing_fn' = ANY(roles)`, []string{"billing_invoices.billing_fn_read SELECT",
+			"subscriptions.billing_fn_read SELECT", "tenants.billing_fn_read SELECT", "tenants.billing_fn_sync UPDATE"}},
 		"triggers": {`SELECT c.relname || ' ' || g.tgname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
 			JOIN pg_proc p ON p.oid = g.tgfoid WHERE p.proowner = 'encomendo_billing_fn'::regrole AND NOT g.tgisinternal`,
-			[]string{"subscriptions billing_sync_tenant"}},
+			[]string{"billing_invoices billing_sync_tenant", "subscriptions billing_sync_tenant"}},
 	} {
 		if got := tableNames(t, db, c.query); !slices.Equal(got, c.want) {
 			t.Errorf("%s = %v, want %v", name, got, c.want)

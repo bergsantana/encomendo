@@ -2,7 +2,7 @@
 
 Status: Accepted (2026-12-05).
 - The two tables of answers are the user's (2026-12-05) and bind the design.
-- Everything under "Claude's choices" (C1 to C24) is Claude's, made while planning and writing this record. Each one keeps the answers, the dependency rule and tenant isolation; the user may still change any of them.
+- Everything under "Claude's choices" (C1 to C26) is Claude's, made while planning and writing this record. Each one keeps the answers, the dependency rule and tenant isolation; the user may still change any of them.
 - C7, C11, C20 and C21 were the plan's open questions Q1 to Q4. The user answered them on 2026-12-05. Three answers overrode the plan's defaults: Q1 (Básico, not Profissional), Q2 (the Dono pays the installment cost) and Q3 (the Dono cancels in the app). Q4 kept the default.
 
 Amends:
@@ -82,6 +82,8 @@ Three facts of the code shaped the design:
 | C22 | **A staff request writes the subscription and at most one new open invoice.** Voiding or re-issuing invoices, and every Asaas call except creating a payment for Pay, run in the worker as the system, from the outbox event `billing.subscription_changed` (`appbilling.System.Reconcile`) | `billing_invoices` `UPDATE` stays system-only, and Asaas is never called inside a staff transaction (the ADR 0039 rule). The relay runs every `OUTBOX_INTERVAL`, so the delay is seconds |
 | C23 | **A paid invoice is never refunded for a cancel or a downgrade.** Only a duplicate payment, or a payment for an invoice voided before it confirmed, is refunded by the system | Q3 says no refund. A payment that arrives for nothing is not Encomendo's to keep |
 | C24 | **Names:** `billing.PlanKey`, `billing.Cycle`, `billing.PlanPrice`, `billing.Catalogue`, `billing.Feature`, `billing.Subscription`, `billing.Invoice`, `billing.Payment`, `billing.Details`, `billing.Prorate`, `Subscription.ChangePlan` / `CancelChange` / `RequestCancel` / `WithdrawCancel`, `tenancy.StatusUnpaid`, `tenancy.ErrTenantUnpaid`, `identity.PermBillingManage`. pt-BR: "Plano", "Assinatura", "Teste grátis", "Fatura", "Dados de cobrança", "Cancelar assinatura", "Manter a assinatura", "Pagamento pendente" | Each is the word of the user's answers or of the glossary. "Fatura" is never "Cobrança", which is `charge.Charge` |
+| C25 | **The rate never goes down for unpaid days.** While the subscription is `active` or `past_due` and the current period's invoice (`first`, `renewal` or `reactivation`, a reissued one included) is not paid, `billing_sync_tenant` writes the higher of the store's current rate and the new plan's. The plan's own rate applies once that invoice is paid: a second trigger on `billing_invoices` re-syncs the store when an invoice changes state or is re-dated, since paying touches no subscription. An upgrade on a paid period still lowers the rate at once (C3) | A change on an unpaid period applies at once (section 3), so without this a store could move to Avançado (0,21%) on its due date, sell through the grace at the lower rate, move back and pay Básico. Raising the rate at once is fine: it is never a gift |
+| C26 | **New stores get their subscription row from the worker.** On `tenancy.TenantCreated` the worker inserts `billing.New`'s row in the store's system scope (PR 9); store sign-up runs with no user and no system mark, so it cannot. `0046` repeats the `0045` backfill idempotently (`WHERE NOT EXISTS`) for the stores created between the two releases | The row must exist for every store before billing is switched on, and neither `tenancy` nor the sign-up scope may write billing's tables |
 
 ### 1. The plan catalogue (version 1)
 
@@ -193,6 +195,7 @@ Three facts of the code shaped the design:
 ### 7. The fee follows the plan (C3)
 
 - **Only the trigger writes `tenants.fee_basis_points`,** from the subscription's `billing_plans` row: 70 during the trial, then the plan's rate. It doesn't change after a cancel: an `unpaid` store takes no new payments.
+- **Never lower while unpaid (C25):** while the current period's invoice is unpaid (`active` or `past_due`), the trigger keeps the higher of the store's rate and the plan's; the plan's rate applies when that invoice is paid.
 - ADR 0048 is unchanged in that every `charge_attempts` row keeps its own rate.
 - **The race:** a plan change between pricing a store page attempt and inserting it makes `store_add_charge_attempt` refuse with 22023. By then the Asaas payment already exists, with the old split. `app/charge` cancels that Asaas payment on that refusal and prices the attempt once more (PR 7).
 - **With billing off** (C16), the trigger does nothing for a trial not started, so the per-store value of ADR 0048 stays.
@@ -283,7 +286,7 @@ The billing loop in `cmd/worker`:
   - `tenants.status` widens to `unpaid`.
 - **RLS:** `system_or_staff` plus the restrictive `not_store` on every tenant table (the 0029 pattern). The store page and client scopes read none of them.
 - **Grants:**
-  - Staff `UPDATE` on `subscriptions` covers only the pending change, the cancel columns, the Dados de cobrança, the Asaas customer and subscription ids, the terms, `version` and `updated_at`.
+  - Staff `UPDATE` on `subscriptions` covers only the pending change, the cancel columns, the Dados de cobrança, the Asaas customer id (set once), the terms, `version` and `updated_at`. The Asaas subscription id is the worker's (C22), and `next_action_at` only moves earlier from a staff scope, so a staff write never postpones the worker.
   - A guard trigger (`subscriptions_staff_guard`, outside the system scope) keeps the state, the trial, the period and the grace unchanged, with one exception: `active` or `past_due` → `cancelled` with `cancel_effective_on` = today (C21; the domain allows it only when the current period is unpaid). It lets `plan` only go up in rank, lets `cancel_effective_on` be set only to today or later, and lets it be cleared only before the state is `cancelled`.
   - Staff may `INSERT` an open invoice of kind `proration` (subscription `active`) or `reactivation` (subscription `cancelled`, at most one open). `UPDATE` of invoices is system only.
   - `billing_payments`: staff and system `INSERT`; `UPDATE` system only.

@@ -78,6 +78,10 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
    - `System`: `Advance`, `ApplyEvents`, `Reconcile` (C22), `Remind`, `EnsureWebhook`.
    - Fakes. `adapter/postgres/billing_repo.go`, `models/billing.go`, `billing_platform.go`.
    - Contract suites in `test/contract/billingports`: the Repository against the fake and Postgres.
+   - What 0045 requires of the writes:
+     - write the subscription before the proration it issues (`subscriptions_staff_guard` refuses a plan change while a proration is open);
+     - `Payment.MarkCreated` (creating → pending) in a system-scoped transaction, since payment updates are the system's;
+     - staff never write the Asaas subscription id; staff `next_action_at` writes only move it earlier.
    - Tests:
      - `billing:manage` is owner only;
      - upgrade, downgrade, withdrawing a change;
@@ -96,6 +100,8 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
 
 6. **O — unpaid stores (the ADR 0022 amendment) + migration `0046_billing_store_access.sql`.**
    - 0046: `store_tenant` returns `unpaid`; `store_takes_online` requires `active`; the charge functions refuse a store that is not active; `store_plan()`; `asaas_billing_event`.
+   - 0046 also repeats the 0045 backfill idempotently (`WHERE NOT EXISTS`) for the stores created between the two releases (C26), with a test that every store has exactly one subscription.
+   - The Asaas customer: `asaas_billing_event` and the worker verify the customer's `externalReference` (the subscription id) before trusting `subscriptions.asaas_customer_id`, which staff set once; never the customer-id mapping alone.
    - `CheckStore` and `ErrTenantUnpaid`, and the session's `unpaid` flag (login, refresh and switch keep the store selectable).
    - Invitations refused. The store resolver and `TakesOrders` follow the status.
    - The router allow-list `worksWhileUnpaid` and `403 tenant_unpaid`.
@@ -129,6 +135,7 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
 
 9. **S — the worker's billing loop.**
    - The inbox, `Reconcile` through the relay, `Advance` every 15 minutes (cancels that take effect included), `Remind` at 09:00, and `EnsureWebhook`.
+   - An outbox consumer of `tenancy.tenant_created` that inserts `billing.New`'s subscription in the store's system scope (C26), idempotent on the store's unique row.
    - The e-mail templates, including the trial e-mails that say "Básico mensal" when nothing was chosen, and the cancel e-mails.
    - Tests: `cmd/worker/main_test.go` (schedule and deadline); each e-mail once (`billing_notices`).
 
