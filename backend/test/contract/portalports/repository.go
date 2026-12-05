@@ -117,7 +117,7 @@ func (h RepositoryHarness) mustSave(t *testing.T, s Store, sf *portal.Storefront
 func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 	r := portal.StorefrontRecord{
 		Tenant: s.Tenant(), Template: s.Template(), Colour: s.Colour(), Sections: s.Sections(),
-		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
+		Info: s.Info(), Version: s.Version(),
 		// The stored key, not the effective one: a retired style must survive.
 		Presentation: s.StoredPresentation(), Hero: s.Hero(),
 		Theme: s.Theme(), Header: s.Header(), Strip: s.Strip(), CatalogDisplay: s.CatalogDisplay(), Footer: s.Footer(),
@@ -219,10 +219,6 @@ func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
 	tpl := h.template(t, s, "motos")
 	logo := portal.PortalPhotoKey(s.Tenant, portal.SlotLogo, shared.PhotoID(h.NewID()))
 	cover := portal.PortalPhotoKey(s.Tenant, portal.SlotCover, shared.PhotoID(h.NewID()))
-	pix, err := portal.ParsePixKey("email", "loja@altarpm.com.br", "Alta RPM")
-	if err != nil {
-		t.Fatal(err)
-	}
 	info := portal.Info{
 		Description: "Peças para a sua moto.", Hours: "Seg a sex, 8h às 18h", PickupAddress: "Av. Djalma Batista, 100",
 		Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias\nem todas as peças"}, {Title: "Entrega", Text: "Manaus"}},
@@ -230,7 +226,7 @@ func (h RepositoryHarness) full(t *testing.T, s Store, sf *portal.Storefront) {
 	for _, err := range []error{
 		sf.UseTemplate(tpl), sf.SetLook("vinho"), sf.SetPhoto(portal.SlotLogo, logo), sf.SetPhoto(portal.SlotCover, cover),
 		sf.SetSections(portal.Sections{Kits: true, Build: false, Tracking: true}, h.NewField(t, s.Tenant)),
-		sf.SetInfo(info), sf.SetPix(pix), sf.SetPresentation(portal.MotosSport), sf.SetHero(fullHero),
+		sf.SetInfo(info), sf.SetPresentation(portal.MotosSport), sf.SetHero(fullHero),
 		sf.Publish(time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC), true),
 	} {
 		if err != nil {
@@ -274,7 +270,7 @@ func repoRoundTrip(t *testing.T, h RepositoryHarness) {
 	got.RemovePhoto(portal.SlotFooter)
 	got.Unpublish()
 	for _, err := range []error{
-		got.SetPresentation(""), got.SetHero(portal.Hero{}), got.SetPix(portal.PixKey{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
+		got.SetPresentation(""), got.SetHero(portal.Hero{}), got.SetInfo(portal.Info{}), got.SetSections(portal.Sections{Kits: true}, shared.AttributeID{}),
 		got.SetTheme(portal.Theme{}), got.SetHeader(portal.Header{}), got.SetStrip(portal.Strip{}),
 		got.SetCatalogDisplay(portal.CatalogDisplay{}), got.SetFooter(portal.Footer{}),
 	} {

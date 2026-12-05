@@ -528,7 +528,7 @@ type storeSide struct {
 // page's wa.me links use the one builder (ADR 0033).
 func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, error) {
 	// Online payments stand on the order side and are built first: the store
-	// page asks whether the account is approved to hide the manual PIX key.
+	// page asks what the account takes online.
 	charges, err := buildChargeIf(cfg, c.log, base, chargeContexts{
 		tenancy: c.tenancy, catalog: c.catalog, workflows: c.workflows, orders: c.orders, stock: c.stock, limits: c.limits,
 	})
@@ -639,7 +639,7 @@ type orderContexts struct {
 	// campaigns context (ADR 0043, phase 5).
 	news apporder.News
 	// online says whether the store's Asaas account is approved, nil with
-	// ASAAS_ENABLED off ("Pagar ao fazer o pedido" paused; ADR 0046).
+	// ASAAS_ENABLED off, when no store page takes orders (ADR 0048).
 	online apporder.OnlineAccount
 }
 
@@ -680,17 +680,9 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 }
 
 // orderOnline is the order's port to the store's Asaas approval, nil (an
-// untyped nil) with ASAAS_ENABLED off, when "Pagar ao fazer o pedido" is
-// paused (ADR 0046).
+// untyped nil) with ASAAS_ENABLED off, when no store page takes orders (ADR
+// 0048 choice I).
 func orderOnline(cfg config.Config) apporder.OnlineAccount {
-	if !cfg.Payments.Enabled {
-		return nil
-	}
-	return postgres.NewOnlineAccounts()
-}
-
-// tenancyOnline is the same for the settings screen.
-func tenancyOnline(cfg config.Config) apptenancy.OnlineAccount {
 	if !cfg.Payments.Enabled {
 		return nil
 	}
@@ -850,6 +842,6 @@ func buildTenancyDeps(cfg config.Config, w wiring, base basePorts, users *postgr
 		Users: inproc.NewTenancyUsers(appidentity.NewDirectory(users)), Notices: postgres.NewMembers(),
 		Workflows: inproc.NewTenancyWorkflows(workflows),
 		Mailer:    w.mail, Tx: base.tx, Clock: base.clock, IDs: base.ids, Secrets: base.secrets, Events: postgres.NewOutbox(),
-		Slugs: slugPolicy(cfg), Online: tenancyOnline(cfg),
+		Slugs: slugPolicy(cfg),
 	}
 }

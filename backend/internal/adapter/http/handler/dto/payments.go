@@ -155,13 +155,6 @@ type CardRates struct {
 	Bands []CardRateBand `json:"bands"`
 }
 
-// AnticipationCost is the cost of anticipating the card Asaas reports, in
-// basis points a month: 249 is 2,49% a month.
-type AnticipationCost struct {
-	CardOneMonthlyBasisPoints         int `json:"cardOneMonthlyBasisPoints"`
-	CardInstallmentMonthlyBasisPoints int `json:"cardInstallmentMonthlyBasisPoints"`
-}
-
 // AnticipationExample is "R$ 1.000,00 em 3x: cerca de R$ 49,80".
 type AnticipationExample struct {
 	Installments int          `json:"installments"`
@@ -210,7 +203,6 @@ type PaymentAccount struct {
 	Approved              bool                     `json:"approved"`
 	Anticipation          bool                     `json:"anticipation"`
 	AnticipationAvailable bool                     `json:"anticipationAvailable"`
-	AnticipationCost      *AnticipationCost        `json:"anticipationCost"`
 	AnticipationEstimate  *AnticipationEstimate    `json:"anticipationEstimate"`
 	AnticipationPayer     *string                  `json:"anticipationPayer,omitempty"`
 	FeeBasisPoints        int                      `json:"feeBasisPoints"`
@@ -232,9 +224,6 @@ func NewPaymentAccount(v appcharge.AccountView) PaymentAccount {
 		FeeBasisPoints: v.FeeRate.BasisPoints(), AnticipationEstimate: newAnticipationEstimate(v.AnticipationEstimate),
 	}
 	out.TermsLabel, _ = appcharge.TermsLabel(v.TermsCurrent)
-	if c := v.AnticipationCost; c != nil {
-		out.AnticipationCost = &AnticipationCost{CardOneMonthlyBasisPoints: c.OneBP, CardInstallmentMonthlyBasisPoints: c.InstallmentBP}
-	}
 	if !v.Exists {
 		return out
 	}

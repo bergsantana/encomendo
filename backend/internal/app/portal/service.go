@@ -151,9 +151,6 @@ func (s *Service) view(ctx context.Context, sf *portal.Storefront, version int) 
 	v.Hero = sf.Hero()
 	v.Theme, v.Header, v.Strip = sf.Theme(), sf.Header(), sf.Strip()
 	v.CatalogDisplay, v.Footer = sf.CatalogDisplay(), sf.Footer()
-	if p := sf.Pix(); !p.Zero() {
-		v.Pix = &p
-	}
 	if at, ok := sf.PublishedAt(); ok {
 		v.Published, v.PublishedAt = true, &at
 	}
@@ -305,40 +302,6 @@ func (s *Service) SaveInfo(ctx context.Context, in InfoInput) (StorefrontView, e
 	return s.change(ctx, in.Version, func(_ context.Context, sf *portal.Storefront) error {
 		return sf.SetInfo(in.Info)
 	})
-}
-
-// PixChanged is the audit event of a PIX key saved or removed. It carries
-// who and whether, never the key itself: the outbox is no place for it
-// (docs/api/openapi.yaml, saveStorefrontPix: audited).
-type PixChanged struct {
-	By      shared.UserID `json:"by"`
-	Removed bool          `json:"removed"`
-}
-
-// EventName is the stable name consumers select on.
-func (PixChanged) EventName() string { return "portal.pix_changed" }
-
-// SavePix sets the PIX key, normalized, or removes it when in.Pix is nil.
-// The change is published as a PixChanged event in the same transaction. It
-// returns the ValidationError of portal.ParsePixKey ("pix.key", "pix.kind").
-func (s *Service) SavePix(ctx context.Context, in PixInput) (StorefrontView, error) {
-	by, err := writer(ctx)
-	if err != nil {
-		return StorefrontView{}, err
-	}
-	var key portal.PixKey
-	if in.Pix != nil {
-		if key, err = portal.ParsePixKey(in.Pix.Kind, in.Pix.Key, in.Pix.Receiver); err != nil {
-			return StorefrontView{}, err
-		}
-	}
-	apply := func(ctx context.Context, sf *portal.Storefront) error {
-		if err := sf.SetPix(key); err != nil {
-			return err
-		}
-		return s.events.Publish(ctx, PixChanged{By: by.UserID(), Removed: key.Zero()})
-	}
-	return s.mutate(ctx, by.TenantID(), in.Version, apply, nil)
 }
 
 // Publish opens the page to the public. It returns

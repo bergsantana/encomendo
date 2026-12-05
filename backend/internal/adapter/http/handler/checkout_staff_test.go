@@ -7,48 +7,32 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
-	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
-	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// "Pagar ao fazer o pedido" on the admin's routes (ADR 0046), every answer
-// validated against docs/api/openapi.yaml.
-
-func TestTenancy_SettingsCarryPaysAtCheckout(t *testing.T) {
+// "Pagar ao fazer o pedido" stopped being a setting (ADR 0048 section 2):
+// the settings carry none of its fields, and paysAtCheckout in an update is
+// an unknown field, refused as any other. Every answer is validated against
+// docs/api/openapi.yaml.
+func TestTenancy_SettingsCarryNoPaysAtCheckout(t *testing.T) {
 	t.Parallel()
 	f := newTenancyFixture(t)
 	got := body(t, f.call(t, staffIn(t, shared.RoleOwner), "GET", "/api/v1/admin/settings", ""))
-	if got["paysAtCheckout"] != false {
-		t.Errorf("never chosen: paysAtCheckout = %v, want false", got["paysAtCheckout"])
-	}
-	if _, ok := got["paysAtCheckoutAvailable"]; ok {
-		t.Errorf("online payments off: paysAtCheckoutAvailable present: %v", got)
-	}
-	f.uc.checkout = true
-	got = body(t, f.call(t, staffIn(t, shared.RoleOwner), "GET", "/api/v1/admin/settings", ""))
-	if got["paysAtCheckoutAvailable"] != true || got["paysAtCheckoutSuggested"] != true {
-		t.Errorf("available and suggested: %v", got)
+	for _, gone := range []string{"paysAtCheckout", "paysAtCheckoutAvailable", "paysAtCheckoutSuggested"} {
+		if _, ok := got[gone]; ok {
+			t.Errorf("settings carry %s: %v", gone, got)
+		}
 	}
 	sent := strings.Replace(settingsBody, `"whatsappPhone":null,`, `"whatsappPhone":null,"paysAtCheckout":true,`, 1)
-	if rec := f.call(t, staffIn(t, shared.RoleOwner), "PUT", "/api/v1/admin/settings", sent); rec.Code != 200 {
-		t.Fatalf("answer %d %s", rec.Code, rec.Body.String())
-	}
-	if in, _ := f.uc.got.(apptenancy.UpdateSettingsInput); in.PaysAtCheckout == nil || !*in.PaysAtCheckout {
-		t.Errorf("input %+v, want paysAtCheckout passed on", f.uc.got)
-	}
-	f.call(t, staffIn(t, shared.RoleOwner), "PUT", "/api/v1/admin/settings", settingsBody)
-	if in, _ := f.uc.got.(apptenancy.UpdateSettingsInput); in.PaysAtCheckout != nil {
-		t.Errorf("left out: %v, want nil (keep the stored choice)", in.PaysAtCheckout)
-	}
-	f.uc.err = charge.ErrAccountNotApproved
 	rec := f.call(t, staffIn(t, shared.RoleOwner), "PUT", "/api/v1/admin/settings", sent)
-	if p := body(t, rec); rec.Code != 409 || p["code"] != "account_not_approved" {
-		t.Errorf("no approved account: %d %v", rec.Code, p)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"field":"paysAtCheckout"`) || f.uc.got != nil {
+		t.Errorf("an update with paysAtCheckout: %d %s (input %+v), want 400 on the field and no call", rec.Code, rec.Body.String(), f.uc.got)
 	}
 }
 
+// Store page orders awaiting their checkout payment on the admin's routes
+// (ADR 0046).
 func TestOrders_AwaitingCheckoutPayment(t *testing.T) {
 	t.Parallel()
 	h := newOrHandlers(t)

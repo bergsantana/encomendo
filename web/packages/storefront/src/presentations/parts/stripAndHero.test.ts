@@ -20,6 +20,7 @@ function strip(...items: StoreStripItem[]): StorePageStrip {
 function page(overrides: Partial<StorePage> = {}): StorePage {
   return {
     published: true,
+    takesOrders: true,
     name: 'Alta RPM',
     words,
     colour: 'laranja',

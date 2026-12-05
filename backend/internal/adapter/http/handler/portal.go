@@ -100,7 +100,7 @@ func (p *Portal) storefront(w http.ResponseWriter, r *http.Request, v apportal.S
 }
 
 // approved reports whether the store takes online payments. A status that
-// cannot be read is false: the editor then keeps the PIX key's own text.
+// cannot be read is false: the editor then says the page takes no orders.
 func (p *Portal) approved(r *http.Request) bool {
 	if p.online == nil {
 		return false
@@ -162,16 +162,6 @@ func (p *Portal) SaveInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := p.uc.SaveInfo(r.Context(), in)
-	p.storefront(w, r, v, err)
-}
-
-// SavePix is PUT /api/v1/admin/portal/pix: a null pix removes the key.
-func (p *Portal) SavePix(w http.ResponseWriter, r *http.Request) {
-	in, ok := decode(w, r, p.log, dto.PortalPixRequest.Input)
-	if !ok {
-		return
-	}
-	v, err := p.uc.SavePix(r.Context(), in)
 	p.storefront(w, r, v, err)
 }
 

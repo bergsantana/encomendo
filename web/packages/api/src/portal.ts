@@ -38,8 +38,6 @@ export type PortalLookRequest = Schemas['PortalLookRequest']
 export type PortalSectionsRequest = Schemas['PortalSectionsRequest']
 /** PortalInfoRequest is the body of PUT /portal/info. */
 export type PortalInfoRequest = Schemas['PortalInfoRequest']
-/** PortalPixRequest is the body of PUT /portal/pix; a null `pix` removes the key. */
-export type PortalPixRequest = Schemas['PortalPixRequest']
 /** PortalPhotoSlot is which photo of the page: the logo or the cover. */
 export type PortalPhotoSlot = Schemas['PortalPhotoSlot']
 /** PortalPhotoUploadRequest asks where to upload a logo or a cover. */
@@ -90,11 +88,6 @@ export function saveStorefrontSections(client: HttpClient, body: PortalSectionsR
 /** saveStorefrontInfo calls PUT …/portal/info ("Informações"). */
 export function saveStorefrontInfo(client: HttpClient, body: PortalInfoRequest): Promise<Storefront> {
   return client.put<Storefront>(`${portal}/info`, body)
-}
-
-/** saveStorefrontPix calls PUT …/portal/pix ("Pagamento"); the server normalizes the key and refuses a wrong one with `invalid`. */
-export function saveStorefrontPix(client: HttpClient, body: PortalPixRequest): Promise<Storefront> {
-  return client.put<Storefront>(`${portal}/pix`, body)
 }
 
 /** requestPortalPhotoUpload calls POST …/portal/photo-uploads: where to send the logo or the cover. */

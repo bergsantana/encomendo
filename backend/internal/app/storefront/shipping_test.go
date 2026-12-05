@@ -66,8 +66,9 @@ func staffCtx(t *testing.T, r *rig) context.Context {
 func TestConfirmation_FreightLine(t *testing.T) {
 	t.Parallel()
 	facts := func(edit func(*storefront.ConfirmationFacts)) string {
-		f := storefront.ConfirmationFacts{Store: "Alta RPM", Number: "P-0231", Total: testkit.BRL(t, 102_500), Deposit: testkit.BRL(t, 50_000),
-			TrackingURL: "https://altarpm.encomendo.com.br/p/abc"}
+		f := storefront.ConfirmationFacts{Store: "Alta RPM", Number: "P-0231", Total: testkit.BRL(t, 102_500),
+			TrackingURL: "https://altarpm.encomendo.com.br/p/abc",
+			Checkout:    &apporder.StoreCheckoutView{Kind: order.PaymentDeposit, Amount: testkit.BRL(t, 50_000)}}
 		edit(&f)
 		_, body := storefront.BuildConfirmation(f)
 		return body
@@ -100,7 +101,7 @@ func TestConfirmation_FreightLine(t *testing.T) {
 			if i, j := strings.Index(body, "Frete"), strings.Index(body, "Total R$ 1.025,00"); i < 0 || j < i {
 				t.Errorf("the frete line must come after the items and before the total: %q", body)
 			}
-			if !strings.Contains(body, "Sinal para confirmar R$ 500,00") {
+			if !strings.Contains(body, "Pague o sinal de R$ 500,00 em até 24 horas") {
 				t.Errorf("body = %q", body)
 			}
 		})

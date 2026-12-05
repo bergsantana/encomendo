@@ -22,9 +22,8 @@ type Deps struct {
 	Confirmations Confirmations
 	Links         Links
 	Limiter       RecipientLimiter
-	// Payments says whether the store takes online payments, which hides
-	// its manual PIX key (ADR 0039). Nil, with ASAAS_ENABLED off, never
-	// hides it; it is the one dependency that may be nil.
+	// Payments says what the store takes online (ADR 0039). Nil with
+	// ASAAS_ENABLED off, when the store takes nothing online.
 	Payments OnlinePayments
 	// Measuring answers whether the store measures its Meta ads (app/ads,
 	// ADR 0043, phase 4); nil with META_ENABLED off, when no page measures

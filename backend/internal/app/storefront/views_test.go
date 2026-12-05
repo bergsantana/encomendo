@@ -9,6 +9,7 @@ import (
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 )
@@ -62,7 +63,6 @@ func TestViews_HaveNoInternalFields(t *testing.T) {
 		"ClaimResult":       apporder.ClaimResult{},
 		"ConfirmationFacts": storefront.ConfirmationFacts{},
 		"OrderConfirmation": storefront.OrderConfirmation{},
-		"PixView":           storefront.PixView{},
 	} {
 		for _, o := range offences(name, reflect.TypeOf(v), map[reflect.Type]bool{}) {
 			t.Error(o)
@@ -98,8 +98,8 @@ func TestBuildConfirmation_Text(t *testing.T) {
 			}},
 			{Items: []apporder.StoreQuoteItem{{Name: "Capa", Quantity: 1}}},
 		},
-		Total: testkit.BRL(t, 123456), Deposit: testkit.BRL(t, 37037),
-		Pix:         &storefront.PixView{Kind: portal.PixCPF, Key: "52998224725", Receiver: "Ana Lima"},
+		Total:       testkit.BRL(t, 123456),
+		Checkout:    &apporder.StoreCheckoutView{Kind: order.PaymentDeposit, Amount: testkit.BRL(t, 37037)},
 		TrackingURL: "https://altarpm.encomendo.com.br/p/abc", ReadyBy: testkit.Date(t, "2026-12-10"),
 	})
 	if subject != "Pedido P-0231 na Alta RPM" {
@@ -113,30 +113,38 @@ Kit Kit Scrambler
 - 1× Capa
 
 Total R$ 1.234,56
-Sinal para confirmar R$ 370,37
 
-Chave PIX (CPF): 52998224725
-Nome: Ana Lima
+Pague o sinal de R$ 370,37 em até 24 horas pelo link do pedido: https://altarpm.encomendo.com.br/p/abc. Sem o pagamento, o pedido é cancelado.
 
-Acompanhe seu pedido: https://altarpm.encomendo.com.br/p/abc
-
-Pronto até 10/12/2026, se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.
+Pronto até 10/12/2026, se for pago hoje.
 `
 	if body != want {
 		t.Errorf("body:\n%s\nwant:\n%s", body, want)
 	}
 }
 
-func TestBuildConfirmation_NoPixNoReceiver(t *testing.T) {
+// The whole order is asked when no sinal is due, and the email never
+// carries a PIX key: the client pays only through Asaas (ADR 0048).
+func TestBuildConfirmation_WholeOrderAndNoPixKey(t *testing.T) {
 	t.Parallel()
 	_, body := storefront.BuildConfirmation(storefront.ConfirmationFacts{
-		Store: "Alta RPM", Number: "P-0001", Total: testkit.BRL(t, 100), Deposit: testkit.BRL(t, 30),
-		TrackingURL: "https://x/p/1",
+		Store: "Alta RPM", Number: "P-0001", Total: testkit.BRL(t, 1000), TrackingURL: "https://x/p/1",
+		Checkout: &apporder.StoreCheckoutView{Kind: order.PaymentBalance, Amount: testkit.BRL(t, 1000), Whole: true},
 	})
-	for _, absent := range []string{"PIX", "Nome:", "Pronto até"} {
+	if !strings.Contains(body, "\nPague o pedido em até 24 horas pelo link do pedido: https://x/p/1. Sem o pagamento, o pedido é cancelado.\n") {
+		t.Errorf("body:\n%s", body)
+	}
+	for _, absent := range []string{"PIX", "Chave", "Nome:", "Sinal para confirmar", "Pronto até"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("body holds %q:\n%s", absent, body)
 		}
+	}
+	// With no payment term (none is placed so since ADR 0048), only the link.
+	_, body = storefront.BuildConfirmation(storefront.ConfirmationFacts{
+		Store: "Alta RPM", Number: "P-0001", Total: testkit.BRL(t, 1000), TrackingURL: "https://x/p/1",
+	})
+	if !strings.HasSuffix(body, "Total R$ 10,00\n\nAcompanhe seu pedido: https://x/p/1\n") {
+		t.Errorf("body without a term:\n%s", body)
 	}
 }
 
@@ -145,7 +153,7 @@ func TestBuildConfirmation_NoPixNoReceiver(t *testing.T) {
 func TestBuildConfirmation_OneLineNames(t *testing.T) {
 	t.Parallel()
 	subject, body := storefront.BuildConfirmation(storefront.ConfirmationFacts{
-		Store: "Alta\r\nBcc: x@y.z", Number: "P-0001", Total: testkit.BRL(t, 100), Deposit: testkit.BRL(t, 30),
+		Store: "Alta\r\nBcc: x@y.z", Number: "P-0001", Total: testkit.BRL(t, 100),
 		Lines: []apporder.StoreQuoteLine{{Items: []apporder.StoreQuoteItem{{Name: "Banco\nPreto", Quantity: 1}}}},
 	})
 	if strings.ContainsAny(subject, "\r\n") {
@@ -159,7 +167,8 @@ func TestBuildConfirmation_OneLineNames(t *testing.T) {
 func TestBuildConfirmation_HoldsNoInternalWord(t *testing.T) {
 	t.Parallel()
 	_, body := storefront.BuildConfirmation(storefront.ConfirmationFacts{
-		Store: "Alta RPM", Number: "P-0231", Total: testkit.BRL(t, 100), Deposit: testkit.BRL(t, 30),
+		Store: "Alta RPM", Number: "P-0231", Total: testkit.BRL(t, 100),
+		Checkout:    &apporder.StoreCheckoutView{Kind: order.PaymentDeposit, Amount: testkit.BRL(t, 30)},
 		TrackingURL: "https://x/p/1", ReadyBy: testkit.Date(t, "2026-12-10"),
 	})
 	for _, w := range []string{"fornecedor", "custo", "margem", "Pode atrasar", "Atrasada"} {

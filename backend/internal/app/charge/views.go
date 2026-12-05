@@ -44,10 +44,6 @@ type AccountView struct {
 	// own or the configured one (OwnRates says which). Its zero value for an
 	// account that is not approved.
 	Rates charge.Rates
-	// AnticipationCost is Asaas's monthly cost of anticipating the card, nil
-	// when the account's fees don't say (the table in configuration has no
-	// such figure).
-	AnticipationCost *AnticipationCost
 	// TermsAccepted is the version the owner accepted, TermsCurrent the
 	// version now; NeedsTerms is true when the owner must accept again.
 	TermsAccepted, TermsCurrent int
@@ -63,11 +59,6 @@ type StatusView struct {
 	Approved bool
 	Minimum  shared.Money
 }
-
-// AnticipationCost is what Asaas charges to anticipate card receivables, as
-// it reports it for the account: a monthly percent in basis points (249 is
-// 2,49% a month) for a card in 1x and for a card in installments.
-type AnticipationCost struct{ OneBP, InstallmentBP int }
 
 // AnticipationEstimate is the cost of anticipating a card as the store's
 // card terms price it (ADR 0048 choices F and G): the rates in use, where

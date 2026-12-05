@@ -73,7 +73,7 @@ beforeEach(() => serve(shippingSettings()))
 
 describe('the Envio section', () => {
   it('comes after Pagamento with its own heading, and loads', async () => {
-    server.use(http.get('*/api/v1/admin/payments/account', () => HttpResponse.json({ exists: false, approved: false, anticipation: false, anticipationAvailable: false, ownRates: false, termsAccepted: 0, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: { cents: 500, currency: 'BRL' }, anticipationCost: null, anticipationEstimate: null, feeBasisPoints: 100 })))
+    server.use(http.get('*/api/v1/admin/payments/account', () => HttpResponse.json({ exists: false, approved: false, anticipation: false, anticipationAvailable: false, ownRates: false, termsAccepted: 0, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: { cents: 500, currency: 'BRL' }, anticipationEstimate: null, feeBasisPoints: 100 })))
     const { wrapper } = await openEnvio(shippingSettings())
 
     const headings = wrapper.findAll('h2').map((heading) => heading.text())

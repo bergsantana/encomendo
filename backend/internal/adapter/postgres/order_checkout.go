@@ -6,7 +6,6 @@ import (
 	"time"
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
-	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -55,20 +54,17 @@ func (*Measurements) Drop(ctx context.Context, id shared.OrderID, at time.Time) 
 
 // OnlineAccounts answers whether the store of the transaction's scope has
 // an approved Asaas account, through store_takes_online (0029), which reads
-// the account's state alone: the order context's and the tenancy context's
-// OnlineAccount (ADR 0046). It answers in a staff, store page or system
+// the account's state alone: the order context's OnlineAccount (ADR 0046).
+// It answers in a staff, store page or system
 // scope; a scope with no store is false.
 type OnlineAccounts struct{}
 
-var (
-	_ apporder.OnlineAccount   = (*OnlineAccounts)(nil)
-	_ apptenancy.OnlineAccount = (*OnlineAccounts)(nil)
-)
+var _ apporder.OnlineAccount = (*OnlineAccounts)(nil)
 
 // NewOnlineAccounts returns the reader.
 func NewOnlineAccounts() *OnlineAccounts { return &OnlineAccounts{} }
 
-// TakesOnline implements both ports.
+// TakesOnline implements apporder.OnlineAccount.
 func (*OnlineAccounts) TakesOnline(ctx context.Context) (bool, error) {
 	db, err := conn(ctx)
 	if err != nil {

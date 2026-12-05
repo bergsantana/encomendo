@@ -22,11 +22,11 @@
 //     filter only when none was set, and only suggests the status list.
 //   - Publishing needs at least one published item or kit in the catalog.
 //   - The page's settings are cached for 5 minutes under
-//     t:{tenant}:portal:page and dropped by every write. The PIX key is
-//     never cached, and the filter's field and values are read from the
-//     catalog (itself cached) on every read, so a new value shows at once.
+//     t:{tenant}:portal:page and dropped by every write. The filter's field
+//     and values are read from the catalog (itself cached) on every read, so
+//     a new value shows at once.
 //   - Photos go through the same signed upload and checked confirmation as
 //     the catalog's (ADR 0028), under t/{tenant}/portal/{logo|cover|footer}/{id}.
 //   - The store page's reads (ForStorefront) carry nothing internal: no
-//     PIX key in the page, no supplier, no cost.
+//     supplier, no cost.
 package portal

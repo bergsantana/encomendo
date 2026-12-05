@@ -121,7 +121,6 @@ describe('Acompanhar pedido', () => {
           handover: 'delivery',
           pickupAddress: undefined,
         },
-        { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
       ),
     )
     const { wrapper } = await openStore('/p/tok_abc123')

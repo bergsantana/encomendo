@@ -3,6 +3,8 @@ package http
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -14,9 +16,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// portalAdminPaths are the 14 milestone 7 admin operations: the page
+// portalAdminPaths are the 13 milestone 7 admin operations: the page
 // builder, the niche words and unlinking a client, with an id in every path
-// parameter.
+// parameter. "PUT /api/v1/admin/portal/pix" is gone with the PIX key (ADR
+// 0048): TestRouter_PortalPixRouteIsGone.
 var portalAdminPaths = []struct{ method, path string }{
 	{"GET", "/api/v1/admin/portal"},
 	{"GET", "/api/v1/admin/portal/templates"},
@@ -24,7 +27,6 @@ var portalAdminPaths = []struct{ method, path string }{
 	{"PUT", "/api/v1/admin/portal/look"},
 	{"PUT", "/api/v1/admin/portal/sections"},
 	{"PUT", "/api/v1/admin/portal/info"},
-	{"PUT", "/api/v1/admin/portal/pix"},
 	{"POST", "/api/v1/admin/portal/photo-uploads"},
 	{"PUT", "/api/v1/admin/portal/photos/logo"},
 	{"POST", "/api/v1/admin/portal/publish"},
@@ -48,8 +50,6 @@ func newPortalBody(method, path string) string {
 		return `{"sections":{"kits":true,"build":true,"tracking":true},"filterAttributeId":null,"version":1}`
 	case method == "PUT" && strings.HasSuffix(path, "/portal/info"):
 		return `{"info":{"extra":[]},"version":1}`
-	case method == "PUT" && strings.HasSuffix(path, "/portal/pix"):
-		return `{"pix":null,"version":1}`
 	case strings.HasSuffix(path, "/portal/photo-uploads"):
 		return `{"slot":"logo","contentType":"image/png"}`
 	case strings.HasSuffix(path, "/photos/logo"):
@@ -91,10 +91,6 @@ func (u portalReached) SaveInfo(context.Context, apportal.InfoInput) (apportal.S
 	return apportal.StorefrontView{}, u.hit()
 }
 
-func (u portalReached) SavePix(context.Context, apportal.PixInput) (apportal.StorefrontView, error) {
-	return apportal.StorefrontView{}, u.hit()
-}
-
 func (u portalReached) RequestPhotoUpload(context.Context, portal.PhotoSlot, apportal.UploadRequest) (apportal.UploadTicket, error) {
 	return apportal.UploadTicket{}, u.hit()
 }
@@ -123,8 +119,6 @@ func (noPortalReads) Page(context.Context) (apportal.PageFacts, error) {
 	return apportal.PageFacts{}, nil
 }
 
-func (noPortalReads) Pix(context.Context) (portal.PixKey, error) { return portal.PixKey{}, nil }
-
 func (noPortalReads) Photo(context.Context, shared.PhotoID) (string, error) { return "", nil }
 
 func (noPortalReads) PublicCatalog(context.Context) (appcatalog.StoreCatalog, error) {
@@ -150,4 +144,19 @@ func portalHandler(t *testing.T, n *int) *handler.Portal {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// The PIX key is removed (ADR 0048 choice L): its route answers 404 to
+// staff and reaches no use case.
+func TestRouter_PortalPixRouteIsGone(t *testing.T) {
+	t.Parallel()
+	uc := &tenancyReached{}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest("PUT", "/api/v1/admin/portal/pix", strings.NewReader(`{"pix":null,"version":1}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer staff")
+	adminRouter(t, uc).ServeHTTP(rec, r)
+	if rec.Code != http.StatusNotFound || uc.calls != 0 {
+		t.Errorf("PUT /api/v1/admin/portal/pix = %d with %d use-case calls, want 404 and none", rec.Code, uc.calls)
+	}
 }

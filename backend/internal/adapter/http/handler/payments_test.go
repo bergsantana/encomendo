@@ -44,19 +44,20 @@ func TestPayments_AccountFlow(t *testing.T) {
 		t.Errorf("an approved account shows the rates in use and that they are the fallback: %v", got)
 	}
 
-	if got["anticipationCost"] != nil {
-		t.Errorf("the configured table has no anticipation cost: %v", got["anticipationCost"])
+	if _, ok := got["anticipationCost"]; ok {
+		t.Errorf("anticipationCost is gone (ADR 0048 section 7): %v", got)
 	}
 	f.provider.SetFees(&appcharge.Fees{
 		CardFixedCents: 49, CardOneBP: 299, CardUpToSixBP: 349, CardUpToTwelveBP: 399, AnticipationOneBP: 249, AnticipationInstallmentBP: 200,
 	})
-	// The account's own fees came with the anticipation cost.
+	// The account's own fees came with the anticipation rates, which the
+	// estimate uses.
 	rec = f.asOwner("GET", accountPath, "")
 	if got = body(t, rec); rec.Code != 200 {
 		t.Fatalf("get: %d %v", rec.Code, got)
 	}
-	if cost, _ := got["anticipationCost"].(map[string]any); cost["cardOneMonthlyBasisPoints"] != float64(249) || cost["cardInstallmentMonthlyBasisPoints"] != float64(200) {
-		t.Errorf("anticipationCost = %v, want what Asaas reports", got["anticipationCost"])
+	if est, _ := got["anticipationEstimate"].(map[string]any); est == nil || est["source"] != "asaas" {
+		t.Errorf("anticipationEstimate = %v, want Asaas's rates", got["anticipationEstimate"])
 	}
 
 	rec = f.asOwner("PUT", accountPath+"/installment-cost", `{"installmentCost":"client"}`)

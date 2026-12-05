@@ -290,8 +290,7 @@ export interface paths {
          * Replace the editable settings.
          * @description Needs `settings:write` (owner). Send every field, with the `version`
          *     you read. The status workflow is chosen elsewhere (milestone 4) and
-         *     the currency is fixed. `paysAtCheckout: true` without an approved
-         *     Asaas account is `409 account_not_approved` (ADR 0046).
+         *     the currency is fixed.
          */
         put: operations["updateSettings"];
         post?: never;
@@ -2553,7 +2552,7 @@ export interface paths {
          *
          *     **Paid when it is made** (ADR 0046, ADR 0048). Every store page
          *     order is placed waiting for that payment (`StoreQuote.checkout`):
-         *     the answer carries `checkout` and no `pix`, and the page goes straight to the
+         *     the answer carries `checkout`, and the page goes straight to the
          *     payment block (`getStorePayment`). Until the system records the
          *     payment from Asaas, the order is "Aguardando pagamento": it is not
          *     released, even with no sinal due, nothing is bought, reserved or
@@ -2639,7 +2638,8 @@ export interface paths {
          *     suspended store. Every failure (an unknown, old, malformed or other
          *     store's token) is the same `404 tracking_not_found`. The token is a
          *     secret: never log it or put it anywhere but this path and `/p/`.
-         *     `pix` is present while the sinal is due and the store has a key.
+         *     What is due is paid in the payment block (`getStorePayment`), through
+         *     Asaas only: the answer never carries a PIX key (ADR 0048).
          */
         get: operations["getStoreTracking"];
         put?: never;
@@ -2953,7 +2953,7 @@ export interface paths {
         };
         /**
          * One of the account's orders.
-         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking: `pix` only while the sinal is due and the store has a key (and not when the store's Asaas account is approved, then `payViaLink`), and "Falar com a loja" as `whatsappUrl`.
+         * @description An order not linked to the account is `404 not_found`, the same as one that does not exist. The same shape as tracking, with `payViaLink` while something is due that the store takes online, and "Falar com a loja" as `whatsappUrl`. Never a PIX key (ADR 0048).
          */
         get: operations["getClientOrder"];
         put?: never;
@@ -3096,27 +3096,6 @@ export interface paths {
          * @description Needs `portal:write`. The WhatsApp number stays in settings.
          */
         put: operations["saveStorefrontInfo"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/portal/pix": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * "Pagamento": the PIX key shown after a store page order.
-         * @description Needs `portal:write`. `pix: null` removes it. Encomendo never takes a
-         *     payment: staff record the sinal on the order (ADR 0023). Audited.
-         */
-        put: operations["saveStorefrontPix"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3358,8 +3337,8 @@ export interface paths {
          * "Desvincular conta do Asaas": Encomendo forgets the store's Asaas account.
          * @description Needs `payment:account` (owner). ADR 0047. The account keeps existing
          *     at Asaas, with the store's balance; Encomendo deletes its record and
-         *     the sealed key, so online payments stop at once: the store page shows
-         *     the manual PIX key again, "Pagar ao fazer o pedido" pauses, staff
+         *     the sealed key, so online payments stop at once: the store page takes
+         *     no orders (ADR 0048), staff
          *     can no longer create a Cobrança or refund through Asaas, and the old
          *     account's webhooks are refused (`401`, as an unknown reference). Old
          *     Cobranças, attempts and payments stay on their orders. Asaas is not
@@ -5791,27 +5770,6 @@ export interface components {
              *     no Asaas account.
              */
             asksDeposit?: boolean;
-            /**
-             * @description "Pagar ao fazer o pedido" (ADR 0046). On, a store page order is
-             *     paid online when it is placed: the sinal when one is due, else
-             *     the whole order with the frete. Until it is paid it is
-             *     "Aguardando pagamento", enters no work, and the system cancels it
-             *     after 24 hours. Store page orders only; staff orders never take
-             *     it.
-             *
-             *     - Answered false when the store never chose (stored null); then
-             *       `paysAtCheckoutSuggested` may be true.
-             *     - Turning it on needs the store's Asaas account approved
-             *       (`paysAtCheckoutAvailable`), else `409 account_not_approved`.
-             *       An account that stops being approved pauses it without
-             *       changing what is stored.
-             *     - On update, leaving it out keeps the stored value, except when
-             *       the same update turns `asksDeposit` from true to false while
-             *       the option is available: it is then stored true (ADR 0046
-             *       answer 4). The admin sends it every time.
-             *     - Changing it affects new orders only.
-             */
-            paysAtCheckout?: boolean;
             /** @example 50 */
             depositPercent: number;
             /** @example 3 */
@@ -5836,24 +5794,6 @@ export interface components {
             statusWorkflow: components["schemas"]["StatusWorkflowRef"];
             /** @description Send it back on update; a stale one answers `version_conflict`. */
             version: number;
-            /**
-             * @description "Pagar ao fazer o pedido" can work now: the store's Asaas
-             *     account is approved (ADR 0046). False: the switch is disabled
-             *     with "Disponível com a conta do Asaas aprovada.", or, when
-             *     `paysAtCheckout` is true, "Pagar ao fazer o pedido está
-             *     pausado". Absent while online payments are off on the server
-             *     (`ASAAS_ENABLED`): the screen hides the switch.
-             */
-            readonly paysAtCheckoutAvailable?: boolean;
-            /**
-             * @description The store asks for no sinal, never chose "Pagar ao fazer o
-             *     pedido" (stored null), and it is available: Prazos e sinal
-             *     and Pagamento show the suggestion "Sua loja não pede sinal.
-             *     Quer que o cliente pague ao fazer o pedido?". "Agora não"
-             *     saves `paysAtCheckout: false`, which ends it. Absent when
-             *     false.
-             */
-            readonly paysAtCheckoutSuggested?: boolean;
         };
         UpdateSettingsRequest: components["schemas"]["EditableSettings"] & {
             version: number;
@@ -7183,7 +7123,7 @@ export interface components {
              *     no "Registrar pagamento" and `recordPayment` answers `409
              *     online_payment_only` (ADR 0048).
              */
-            onlineOnly?: boolean;
+            onlineOnly: boolean;
             /** @description A store page order's typed contact. */
             contact?: components["schemas"]["PlacedContact"];
             /** @description "Na conta do cliente". */
@@ -8287,15 +8227,6 @@ export interface components {
             /** @description "Mais informações": the store's own, in order. */
             extra: components["schemas"]["StoreInfoField"][];
         };
-        /** @enum {string} */
-        PixKind: "cpf" | "cnpj" | "email" | "phone" | "random";
-        /** @description The store's PIX key, shown with the sinal after a store page order. Normalized by the server. */
-        Pix: {
-            kind: components["schemas"]["PixKind"];
-            key: string;
-            /** @description "Nome de quem recebe". */
-            receiver?: string;
-        };
         StorePhoto: {
             /**
              * Format: uri-reference
@@ -8394,7 +8325,7 @@ export interface components {
              *     recebe pedidos pelo site."; `placeStoreOrder` answers `409
              *     store_not_taking_orders`. Never more of the account.
              */
-            takesOrders?: boolean;
+            takesOrders: boolean;
         };
         StoreChoice: {
             id: components["schemas"]["Uuid"];
@@ -8716,7 +8647,7 @@ export interface components {
             deposit: components["schemas"]["Money"];
             /** @description "Pedido confirmado!": nothing is awaited. `deposit` is then zero (ADR 0039 section 9). With `checkout` present, the order awaits that payment instead: the page shows "Pedido P-0231: falta pagar", whatever this says. */
             noDepositDue: boolean;
-            /** @description The order waits for this online payment ("Pagar ao fazer o pedido", ADR 0046); `pix` is absent. Absent for an order that does not. */
+            /** @description The order waits for this online payment (ADR 0046); every new store page order has one (ADR 0048). Absent on a replay of an order already paid or released. */
             checkout?: components["schemas"]["StoreCheckout"];
             readyBy: components["schemas"]["CivilDate"];
             /**
@@ -8725,11 +8656,9 @@ export interface components {
              */
             trackingUrl?: string;
             replayed: boolean;
-            /** @description The store's manual PIX key, for a sinal due. Absent with `checkout`, when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13). */
-            pix?: components["schemas"]["Pix"];
             /**
              * Format: uri
-             * @description "Enviar o comprovante pelo WhatsApp": a `wa.me` link to the store naming the order and the sinal; without a PIX key the text leaves the receipt sentence out ("Falar com a loja"). The text uses the typed contact only, never the stored customer. Absent without a store number.
+             * @description "Falar com a loja": a `wa.me` link to the store naming the order ("Olá! Fiz o pedido P-0231 pela página da loja."), never a person. The order is paid only through Asaas, on its link (ADR 0048). Absent without a store number.
              */
             whatsappUrl?: string;
             /** @description Whether a confirmation email is on its way. Always false on a replay, which sends nothing again. */
@@ -8841,11 +8770,6 @@ export interface components {
         StoreTracking: {
             order: components["schemas"]["ClientOrder"];
             /**
-             * @description While the sinal is due and the store has a key. Anyone who places an order sees it, the receiver's name and a CPF key included.
-             *     Absent when the store's Asaas account is approved and the amount reaches the online minimum: the order is paid online then, not by this key (ADR 0039 sections 1 and 13).
-             */
-            pix?: components["schemas"]["Pix"];
-            /**
              * Format: uri
              * @description "Falar com a loja", naming the order. Never the stored customer's name.
              */
@@ -8856,7 +8780,7 @@ export interface components {
              *     informado no pedido". The document itself is never answered.
              */
             orderDocument?: boolean;
-            /** @description Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum, an order awaiting its payment at checkout included (ADR 0046): the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039). */
+            /** @description Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum, an order awaiting its payment at checkout included (ADR 0046): the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.". Minhas encomendas has no payment block of its own (ADR 0039). */
             payViaLink?: boolean;
         };
         ClaimResult: {
@@ -9257,7 +9181,7 @@ export interface components {
         };
         /** @description Página da loja as the owner and admins edit it. */
         Storefront: {
-            /** @description The store's Asaas account is approved: the page then shows the Asaas Pix and not the PIX key ("Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave."). False while online payment is off on the server. */
+            /** @description The store's Asaas account is approved, which the store page needs to take orders (ADR 0048). False while online payment is off on the server. */
             onlinePaymentApproved: boolean;
             template: {
                 key: string;
@@ -9269,7 +9193,6 @@ export interface components {
             sections: components["schemas"]["StoreSections"];
             filterAttributeId?: components["schemas"]["Uuid"];
             info: components["schemas"]["StoreInfo"];
-            pix?: components["schemas"]["Pix"];
             published: boolean;
             /** Format: date-time */
             publishedAt?: string;
@@ -9333,10 +9256,6 @@ export interface components {
             info: components["schemas"]["StoreInfo"];
             version: number;
         };
-        PortalPixRequest: {
-            pix: components["schemas"]["Pix"] | null;
-            version: number;
-        };
         PortalPhotoUploadRequest: {
             slot: components["schemas"]["PortalPhotoSlot"];
             /** @enum {string} */
@@ -9386,13 +9305,6 @@ export interface components {
                 basisPoints: number;
             }[];
         };
-        /** @description Asaas's monthly cost of anticipating card receivables, in hundredths of a percent a month (249 is 2,49% a month). */
-        AnticipationCost: {
-            /** @description A card in 1x. */
-            cardOneMonthlyBasisPoints: number;
-            /** @description A card in installments. */
-            cardInstallmentMonthlyBasisPoints: number;
-        };
         /**
          * @description "Taxa de antecipação": `store` is "A loja paga", `client` "O cliente paga (entra no Acréscimo do cartão)". It counts only while anticipation is on (ADR 0048 choice H).
          * @enum {string}
@@ -9440,14 +9352,12 @@ export interface components {
             state?: components["schemas"]["PaymentAccountState"];
             /** @description With `rejected`, why Asaas refused the account. */
             reason?: string;
-            /** @description True when the store takes online payments, and its page hides the manual PIX key. */
+            /** @description True when the store takes online payments, which its page needs to take orders (ADR 0048). */
             approved: boolean;
             /** @description "Antecipação automática do cartão" is on. */
             anticipation: boolean;
             /** @description False when the account does not answer for it ("indisponível no momento"). */
             anticipationAvailable: boolean;
-            /** @description What Asaas reports as the monthly cost of anticipating the card, for "Ligada: ... com o custo informado pelo Asaas". Null when the account's fees don't say. Replaced by `anticipationEstimate`; removed once the web stops reading it (ADR 0048 section 7). */
-            anticipationCost: components["schemas"]["AnticipationCost"] | null;
             /** @description The cost note by "Antecipação automática do cartão", shown on or off (ADR 0048 section 5). Null while the account is not approved. */
             anticipationEstimate: components["schemas"]["AnticipationEstimate"] | null;
             anticipationPayer?: components["schemas"]["AnticipationPayer"];
@@ -16735,28 +16645,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PortalInfoRequest"];
-            };
-        };
-        responses: {
-            200: components["responses"]["Storefront"];
-            400: components["responses"]["Invalid"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["VersionConflict"];
-            429: components["responses"]["RateLimited"];
-            "5XX": components["responses"]["ServerFailure"];
-        };
-    };
-    saveStorefrontPix: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PortalPixRequest"];
             };
         };
         responses: {

@@ -80,7 +80,7 @@ export function propOf<T>(wrapper: { props: () => unknown }, key: string): T {
 const money = (cents: number) => ({ cents, currency: 'BRL' })
 
 export const previewOf = (words: StoreWords = genericWords): StorePreview => ({
-  page: { published: false, name: 'Alta RPM', words, colour: 'grafite' },
+  page: { published: false, name: 'Alta RPM', words, colour: 'grafite', takesOrders: false },
   catalog: {
     categories: [],
     items: [{ id: '0190f3c4-5e1a-7b2c-8d3e-000000000501', name: 'Guidão baixo', price: money(30000), readyDays: 7, fitsValueIds: [], options: [], photos: [{ url: 'https://photos.example/t/p1?sig=1' }], priceOnRequest: false }],

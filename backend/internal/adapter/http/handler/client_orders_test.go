@@ -12,7 +12,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/handler/dto"
 	"github.com/bergsantana/encomendo/backend/internal/app/clientarea"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -48,7 +47,7 @@ func (u *clientAreaCases) Order(_ context.Context, id shared.OrderID) (apporder.
 	v := spClientView(true)
 	v.ID = id
 	v.WhatsApp = "5592999990000"
-	v.Pix = &apporder.ClientPix{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
+	v.PayViaLink = true
 	return v, u.err
 }
 
@@ -97,7 +96,8 @@ func TestClientOrders_Get(t *testing.T) {
 	uc := &clientAreaCases{}
 	rec := caCall(t, uc, "/api/v1/me/orders/"+orOrder.String())
 	body := rec.Body.String()
-	if rec.Code != 200 || uc.id != orOrder || !strings.Contains(body, `"pix":{"kind":"email"`) ||
+	// No PIX key: the client pays on the order's link (ADR 0048).
+	if rec.Code != 200 || uc.id != orOrder || strings.Contains(body, `"pix"`) || !strings.Contains(body, `"payViaLink":true`) ||
 		!strings.Contains(body, `"whatsappUrl":"https://wa.me/5592999990000?text=Ol%C3%A1`) && !strings.Contains(body, "wa.me/5592999990000") {
 		t.Errorf("%d %s", rec.Code, body)
 	}

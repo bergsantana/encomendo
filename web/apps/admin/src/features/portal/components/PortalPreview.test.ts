@@ -17,6 +17,7 @@ const basePage: StorePage = {
   name: 'Alta RPM',
   words: motoWords,
   colour: 'grafite',
+  takesOrders: false,
   sections: { kits: true, build: true, tracking: true },
   info: { description: 'Peças para a sua moto', extra: [] },
 }

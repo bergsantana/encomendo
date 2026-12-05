@@ -12,7 +12,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres/models"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 )
@@ -31,7 +30,7 @@ const (
 	clientOrderColumns = `id, tenant_id, number, origin, workflow_id, workflow_version, status_key, cancelled,
 		delivery_date, handover, currency, subtotal_cents, freight_cents, discount_cents, deposit_percent,
 		deposit_confirmed_cents, linked, created_at, store_name, store_slug, store_logo_key, store_pickup_address,
-		store_pix_kind, store_pix_value, store_pix_receiver, store_whatsapp_phone, store_pays_online,
+		store_whatsapp_phone, store_pays_online,
 		shipping_carrier_name, shipping_service_name, shipping_days, ships_by_carrier,
 		checkout_state, checkout_expires_at, checkout_late_payment`
 	clientItemColumns    = `order_id, line_id, line_position, kit_name, position, name, quantity, options, client_state`
@@ -64,9 +63,6 @@ type clientOrderRow struct {
 	StoreSlug             string    `gorm:"column:store_slug"`
 	StoreLogoKey          *string   `gorm:"column:store_logo_key"`
 	StorePickupAddress    *string   `gorm:"column:store_pickup_address"`
-	StorePixKind          *string   `gorm:"column:store_pix_kind"`
-	StorePixValue         *string   `gorm:"column:store_pix_value"`
-	StorePixReceiver      *string   `gorm:"column:store_pix_receiver"`
 	StoreWhatsApp         *string   `gorm:"column:store_whatsapp_phone"`
 	StorePaysOnline       bool      `gorm:"column:store_pays_online"`
 	// The frete's option in the client's words (0030): the carrier's name
@@ -269,11 +265,6 @@ func (h clientOrderRow) record(items []clientItemRow, payments []clientPaymentRo
 	}
 	if r.WorkflowID, err = shared.ParseWorkflowID(h.WorkflowID); err != nil {
 		return r, err
-	}
-	if h.StorePixKind != nil {
-		if r.Store.Pix, err = portal.ParsePixKey(*h.StorePixKind, deref(h.StorePixValue), deref(h.StorePixReceiver)); err != nil {
-			return r, fmt.Errorf("store pix key: %w", err)
-		}
 	}
 	if err := h.amounts(&r, payments); err != nil {
 		return r, err

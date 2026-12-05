@@ -103,8 +103,8 @@ func (s *Service) readPage(ctx context.Context, tenant shared.TenantID) (PageFac
 	return facts, err
 }
 
-// pageFacts builds the page's facts. The PIX key is not among them, and a
-// page not yet published shows no sections, filter or information.
+// pageFacts builds the page's facts. A page not yet published shows no
+// sections, filter or information.
 func pageFacts(sf *portal.Storefront, t portal.Template, store StoreFacts) PageFacts {
 	f := PageFacts{
 		Published: sf.Published(), Name: store.Name, Words: t.Words, Colour: sf.Colour(),
@@ -193,26 +193,6 @@ func (s *Service) withFilterField(ctx context.Context, facts PageFacts) (PageFac
 	filled.Name, filled.Values = field.Name, slices.Clone(field.Values)
 	facts.Filter = &filled
 	return facts, nil
-}
-
-// Pix returns the store's PIX key, the zero key when it has none. It reads
-// the repository every time: a key the owner removed must stop showing at
-// once, and no cache holds one.
-func (s *Service) Pix(ctx context.Context) (portal.PixKey, error) {
-	tenant, err := tenantOf(ctx)
-	if err != nil {
-		return portal.PixKey{}, err
-	}
-	var key portal.PixKey
-	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
-		sf, err := s.repo.Get(ctx, tenant)
-		if err != nil {
-			return fmt.Errorf("load storefront: %w", err)
-		}
-		key = sf.Pix()
-		return nil
-	})
-	return key, err
 }
 
 // Photo returns the storage key of the store's logo, cover or shown footer

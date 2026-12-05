@@ -17,6 +17,7 @@ const links: HomeLinks = { kits: '/?secao=kits', build: '/monte', order: '/pedid
 function page(overrides: Partial<StorePage> = {}): StorePage {
   return {
     published: true,
+    takesOrders: true,
     name: 'Alta RPM',
     words,
     colour: 'laranja',

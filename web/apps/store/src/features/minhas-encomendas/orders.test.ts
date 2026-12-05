@@ -157,7 +157,7 @@ describe('Minhas encomendas', () => {
     expect(wrapper.findAll('a.card')).toHaveLength(2)
   })
 
-  it('opens the tracking view of an order with its amounts and "Falar com a loja", the way /p/ shows it, even with a PIX key in the answer (never drawn)', async () => {
+  it('opens the tracking view of an order with its amounts and "Falar com a loja", the way /p/ shows it, and never a PIX key', async () => {
     serveStore(server)
     serveSession(server)
     serveOrders({ '': { items: [orderSummary()] } })
@@ -168,7 +168,6 @@ describe('Minhas encomendas', () => {
         return HttpResponse.json(
           storeTracking(
             { awaitingDeposit: true, deliveryDate: undefined, depositDue: money(12000), items: [{ name: 'Espelho retrovisor', quantity: 1, options: [] }] },
-            { pix: { kind: 'email', key: 'loja@example.com' } },
           ),
         )
       }),
@@ -231,7 +230,7 @@ describe('Minhas encomendas', () => {
     serveOrders({ '': { items: [orderSummary()] } })
     server.use(
       http.get('*/api/v1/me/orders/:id', () =>
-        HttpResponse.json(storeTracking({ awaitingDeposit: true, deliveryDate: undefined, depositDue: money(300) }, { pix: { kind: 'email', key: 'loja@example.com' } })),
+        HttpResponse.json(storeTracking({ awaitingDeposit: true, deliveryDate: undefined, depositDue: money(300) })),
       ),
     )
     const { wrapper } = await openStore('/minhas-encomendas')

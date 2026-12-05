@@ -27,7 +27,6 @@ import (
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/catalog"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -53,15 +52,10 @@ func needTenant(ctx context.Context) error {
 type Pages struct {
 	mu     sync.Mutex
 	Facts  apportal.PageFacts
-	Key    portal.PixKey
 	Photos map[shared.PhotoID]string // the logo and the cover
-	// PixReads counts the reads of the PIX key; PixErr, when set, is what
-	// reading it returns.
-	PixReads int
-	PixErr   error
 }
 
-// NewPages returns an unpublished page with no key.
+// NewPages returns an unpublished page.
 func NewPages() *Pages { return &Pages{Photos: map[shared.PhotoID]string{}} }
 
 // Page implements storefront.Pages.
@@ -72,17 +66,6 @@ func (p *Pages) Page(ctx context.Context) (apportal.PageFacts, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.Facts, nil
-}
-
-// Pix implements storefront.Pages.
-func (p *Pages) Pix(ctx context.Context) (portal.PixKey, error) {
-	if err := needTenant(ctx); err != nil {
-		return portal.PixKey{}, err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.PixReads++
-	return p.Key, p.PixErr
 }
 
 // Photo implements storefront.Pages.

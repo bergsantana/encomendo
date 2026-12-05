@@ -54,7 +54,6 @@ type storeCases struct {
 	got   any
 	// unpublished makes Page answer the page of a store in preparation.
 	unpublished bool
-	noPix       bool
 	head        storefront.HeadView
 	photoKey    string
 	// facts, when set, changes the page's facts before Page answers them.
@@ -203,9 +202,6 @@ func (u *storeCases) Place(_ context.Context, in apporder.StorePlaceInput) (stor
 		v.PaymentTerm = &apporder.StoreCheckoutView{Kind: order.PaymentBalance, Amount: ctMoney(195000), ExpiresAt: ctWhen.Add(24 * time.Hour)}
 		return v, nil
 	}
-	if !u.noPix {
-		v.Pix = &storefront.PixView{Kind: portal.PixEmail, Key: "loja@altarpm.com.br", Receiver: "Alta RPM"}
-	}
 	return v, nil
 }
 
@@ -252,9 +248,6 @@ func (u *storeCases) Track(_ context.Context, token shared.Secret) (storefront.T
 			Site: "https://rastreamento.correios.com.br/", State: apporder.ShipmentPosted, PostedAt: &ctWhen,
 			Events: []apporder.ClientEventView{{Kind: shipping.EventPosted, At: ctWhen}},
 		}}
-	}
-	if !u.noPix {
-		v.Pix = &storefront.PixView{Kind: portal.PixPhone, Key: "+5592999990000"}
 	}
 	return v, nil
 }
@@ -498,7 +491,7 @@ func TestStorePlace_Created(t *testing.T) {
 	rec := s.call(t, spRequest{method: "POST", path: "/api/v1/store/orders", body: spOrderBody, headers: map[string]string{"Idempotency-Key": "k-1"}})
 	in, _ := s.uc.got.(apporder.StorePlaceInput)
 	body := rec.Body.String()
-	if rec.Code != 201 || !strings.Contains(body, `"trackingUrl":"https://altarpm.encomendo.com.br/p/abc"`) || !strings.Contains(body, `"pix":{`) ||
+	if rec.Code != 201 || !strings.Contains(body, `"trackingUrl":"https://altarpm.encomendo.com.br/p/abc"`) || strings.Contains(body, `"pix"`) ||
 		in.Idempotency.Key != "k-1" || in.Expected.TotalCents != 195000 || in.Contact.Phone != "5592988887777" {
 		t.Errorf("%d %s, input %+v", rec.Code, body, in)
 	}
@@ -518,7 +511,6 @@ func TestStorePlace_Created(t *testing.T) {
 func TestStorePlace_ReplayHasNoLink(t *testing.T) {
 	t.Parallel()
 	s := newStoreHarness(t)
-	s.uc.noPix = true
 	rec := s.call(t, spRequest{method: "POST", path: "/api/v1/store/orders", body: spOrderBody, headers: map[string]string{"Idempotency-Key": "replay"}})
 	if body := rec.Body.String(); rec.Code != 201 || strings.Contains(body, "trackingUrl") || !strings.Contains(body, `"replayed":true`) || strings.Contains(body, `"pix"`) {
 		t.Errorf("%d %s", rec.Code, body)
@@ -607,7 +599,7 @@ func TestStoreTrack(t *testing.T) {
 	rec := s.call(t, spRequest{method: "GET", path: "/api/v1/store/track/" + spToken.Reveal()})
 	body := rec.Body.String()
 	if got, _ := s.uc.got.(shared.Secret); rec.Code != 200 || got != spToken || !strings.Contains(body, `"awaitingDeposit":true`) ||
-		strings.Contains(body, "deliveryDate") || !strings.Contains(body, `"pix":{`) {
+		strings.Contains(body, "deliveryDate") || strings.Contains(body, `"pix"`) {
 		t.Errorf("%d %s", rec.Code, body)
 	}
 	wantNoStore(t, rec)

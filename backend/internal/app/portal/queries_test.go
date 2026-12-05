@@ -169,61 +169,9 @@ func TestPage_RefusesAScopeWithoutAStore(t *testing.T) {
 		if _, err := h.svc.Page(ctx); !errors.Is(err, c.want) {
 			t.Errorf("%s: Page: %v, want %v", name, err, c.want)
 		}
-		if _, err := h.svc.Pix(ctx); !errors.Is(err, c.want) {
-			t.Errorf("%s: Pix: %v, want %v", name, err, c.want)
-		}
 		if _, err := h.svc.Photo(ctx, shared.PhotoID(h.ids.NewID())); !errors.Is(err, c.want) {
 			t.Errorf("%s: Photo: %v, want %v", name, err, c.want)
 		}
-	}
-}
-
-func TestPix_NeverCached(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	ctx := h.storePage(h.store1)
-	if k, err := h.svc.Pix(ctx); err != nil || !k.Zero() {
-		t.Fatalf("a store with no key: %+v, %v", k, err)
-	}
-	if _, err := h.svc.SavePix(h.owner(t), appportal.PixInput{Pix: &appportal.PixFields{Kind: "email", Key: "loja@exemplo.com.br", Receiver: "Zé"}, Version: 1}); err != nil {
-		t.Fatal(err)
-	}
-	page, err := h.svc.Page(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := h.svc.Pix(ctx)
-
-	if err != nil || got.Value != "loja@exemplo.com.br" || got.Receiver != "Zé" {
-		t.Fatalf("Pix = %+v, %v", got, err)
-	}
-	// The page, cached or not, carries no key.
-	raw, err := json.Marshal(page)
-	if err != nil || strings.Contains(string(raw), "exemplo") {
-		t.Errorf("the page holds the PIX key: %s", raw)
-	}
-	var cachedRaw json.RawMessage
-	if hit, err := h.cache.Get(context.Background(), pageKey(t, h.store1), &cachedRaw); err != nil || !hit || strings.Contains(string(cachedRaw), "exemplo") {
-		t.Errorf("the cached page (hit %v) holds the PIX key: %s", hit, cachedRaw)
-	}
-	// Every call reads the repository, and a removed key stops at once even
-	// while the page stays cached.
-	reads := h.repo.Gets()
-	if _, err := h.svc.Pix(ctx); err != nil || h.repo.Gets() != reads+1 {
-		t.Errorf("a second Pix read the repository %d times, want 1", h.repo.Gets()-reads)
-	}
-	h.cache.SetDown(true) // a failed invalidation must not keep a removed key alive
-	if _, err := h.svc.SavePix(h.owner(t), appportal.PixInput{Version: 2}); err != nil {
-		t.Fatal(err)
-	}
-	h.cache.SetDown(false)
-	if k, err := h.svc.Pix(ctx); err != nil || !k.Zero() {
-		t.Errorf("after removing: %+v, %v; want none at once", k, err)
-	}
-	// Another store never sees it.
-	if k, err := h.svc.Pix(h.storePage(h.store2)); err != nil || !k.Zero() {
-		t.Errorf("another store: %+v, %v", k, err)
 	}
 }
 

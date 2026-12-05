@@ -165,7 +165,7 @@ func (r *Repo) Save(ctx context.Context, s *portal.Storefront) (int, error) {
 func recordOf(s *portal.Storefront) portal.StorefrontRecord {
 	rec := portal.StorefrontRecord{
 		Tenant: s.Tenant(), Template: s.Template(), Colour: s.Colour(), Sections: s.Sections(),
-		Info: s.Info(), Pix: s.Pix(), Version: s.Version(),
+		Info: s.Info(), Version: s.Version(),
 		// The stored key, never the effective one: a retired style survives.
 		Presentation: s.StoredPresentation(), Hero: s.Hero(), // Hero returns its own Focal copy.
 		// Each getter returns its own copy.

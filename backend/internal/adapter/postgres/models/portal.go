@@ -24,9 +24,6 @@ type Storefront struct {
 	Sections          []byte     `gorm:"column:sections;type:jsonb"`
 	FilterAttributeID *string    `gorm:"column:filter_attribute_id"`
 	Info              []byte     `gorm:"column:info;type:jsonb"`
-	PixKind           *string    `gorm:"column:pix_kind"`
-	PixValue          *string    `gorm:"column:pix_value"`
-	PixReceiver       *string    `gorm:"column:pix_receiver"`
 	PublishedAt       *time.Time `gorm:"column:published_at"`
 	Version           int        `gorm:"column:version"`
 	// The style and the hero (0026). Every column is NULL when unset: the
@@ -76,8 +73,7 @@ func storefrontColumns(m Storefront) map[string]any {
 		"footer_key": nilable(m.FooterKey), "hero_label": nilable(m.HeroLabel), "hero_shade": nilable(m.HeroShade),
 		"hero_panel": m.HeroPanel,
 		"colour":     m.Colour, "logo_key": nilable(m.LogoKey), "cover_key": nilable(m.CoverKey), "sections": m.Sections,
-		"filter_attribute_id": nilable(m.FilterAttributeID), "info": m.Info, "pix_kind": nilable(m.PixKind),
-		"pix_value": nilable(m.PixValue), "pix_receiver": nilable(m.PixReceiver), "published_at": nilable(m.PublishedAt),
+		"filter_attribute_id": nilable(m.FilterAttributeID), "info": m.Info, "published_at": nilable(m.PublishedAt),
 		"presentation_key": nilable(m.PresentationKey), "hero_title": nilable(m.HeroTitle), "hero_text": nilable(m.HeroText),
 		"hero_cta": nilable(m.HeroCTA), "cover_focal_x": nilable(m.CoverFocalX), "cover_focal_y": nilable(m.CoverFocalY),
 	}
@@ -128,10 +124,6 @@ func StorefrontFromDomain(s *portal.Storefront) (Storefront, error) {
 	}
 	if f, ok := s.Filter(); ok {
 		m.FilterAttributeID = optID(f)
-	}
-	if p := s.Pix(); !p.Zero() {
-		kind := string(p.Kind)
-		m.PixKind, m.PixValue, m.PixReceiver = &kind, &p.Value, optString(p.Receiver)
 	}
 	if at, ok := s.PublishedAt(); ok {
 		at = at.UTC()
@@ -207,9 +199,6 @@ func (m Storefront) ToRecord(niche *string) (portal.StorefrontRecord, error) {
 	}
 	if r.Filter, err = parseOptID[shared.AttributeID](m.FilterAttributeID); err != nil {
 		return r, err
-	}
-	if m.PixKind != nil {
-		r.Pix = portal.PixKey{Kind: portal.PixKind(*m.PixKind), Value: deref(m.PixValue), Receiver: deref(m.PixReceiver)}
 	}
 	if m.PublishedAt != nil {
 		r.PublishedAt = m.PublishedAt.UTC()

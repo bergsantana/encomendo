@@ -66,14 +66,12 @@ type ClientOrderRecord struct {
 // ClientStore is the store an order belongs to, as the client views join
 // it. LogoKey is the logo's storage key, empty without one: it stays on the
 // server (it names the tenant), so no client view carries it; the views
-// carry the logo's photo id. Pix and WhatsApp are what anyone who places an
-// order there is shown, the receiver's name included (ADR 0033): Minhas
-// encomendas shows them as the tracking page does.
+// carry the logo's photo id. WhatsApp is what anyone who places an order
+// there is shown: Minhas encomendas shows it as the tracking page does.
 type ClientStore struct {
 	Name, Slug    string
 	LogoKey       string
 	PickupAddress string // "Endereço para retirada"; empty when the store set none
-	Pix           portal.PixKey
 	WhatsApp      string // the store's public WhatsApp number; empty when it set none
 	// PaysOnline says the store's Asaas account is approved (ADR 0039): it
 	// is all the client views learn of the account.
@@ -101,14 +99,6 @@ func storeView(rec ClientOrderRecord) ClientStoreView {
 		v.Logo = &id
 	}
 	return v
-}
-
-// ClientPix is the store's PIX key as Minhas encomendas shows it while the
-// sinal is due.
-type ClientPix struct {
-	Kind     portal.PixKind
-	Value    string
-	Receiver string
 }
 
 // ClientLineRecord is one line of the order: a kit's items under its name,
@@ -160,16 +150,14 @@ type ClientOrderView struct {
 	// and the events a client may see (ADR 0038): never a label's cost, a
 	// supplier's code, the store's document or Melhor Envio's ids.
 	Shipments []ClientShipmentView
-	// Pix and WhatsApp are Minhas encomendas' own (MyOrder): the store's
-	// PIX key while the sinal is due, and its WhatsApp number for "Falar
-	// com a loja". The tracking page leaves both out: the store page reads
-	// them from the portal itself.
-	Pix      *ClientPix
+	// WhatsApp is Minhas encomendas' own (MyOrder): the store's WhatsApp
+	// number for "Falar com a loja". The tracking page leaves it out: the
+	// store page reads it from the portal itself.
 	WhatsApp string
 	// PayViaLink is Minhas encomendas' too: the store takes online payment
-	// and something is due that can be paid online, so the PIX key is not
-	// shown and the client pays on the order's link that the store sent.
-	// Minhas encomendas has no payment block of its own (ADR 0039).
+	// and something is due that can be paid online, so the client pays on
+	// the order's link that the store sent. Minhas encomendas has no
+	// payment block of its own (ADR 0039).
 	PayViaLink bool
 	// OrderDocument is the tracking page's: the order keeps the CPF or CNPJ
 	// the client typed, so the payment step offers "Usar o CPF/CNPJ
@@ -474,18 +462,18 @@ func (s *Service) MyOrder(ctx context.Context, id shared.OrderID) (ClientOrderVi
 }
 
 // withStoreReach adds what Minhas encomendas shows of the store besides the
-// order: the WhatsApp number, and while something is due either the PIX key
-// (as the tracking page shows it) or, once the store's Asaas account is
-// approved and the amount reaches Asaas's minimum, PayViaLink in its place
-// (ADR 0039 sections 1 and 13). The key stays below the minimum.
+// order: the WhatsApp number, and PayViaLink while something is due, the
+// store's Asaas account is approved and the amount reaches Asaas's minimum
+// (ADR 0039 sections 1 and 13). There is no other way to pay through
+// Encomendo (ADR 0048).
 func withStoreReach(v *ClientOrderView, s ClientStore) {
 	v.WhatsApp = s.WhatsApp
 	if v.Cancelled {
 		return
 	}
 	if v.PaymentTerm != nil {
-		// Paid online only, on the order's link: never the manual PIX key,
-		// whatever the amount (ADR 0046 answer 2).
+		// Paid online only, on the order's link, whatever the amount (ADR
+		// 0046 answer 2).
 		v.PayViaLink = s.PaysOnline
 		return
 	}
@@ -495,10 +483,6 @@ func withStoreReach(v *ClientOrderView, s ClientStore) {
 	}
 	online := s.PaysOnline && charge.PayableOnline(due)
 	v.PayViaLink = online && due.Cents() > 0
-	if v.DepositDue.Cents() <= 0 || s.Pix.Zero() || (s.PaysOnline && charge.PayableOnline(v.DepositDue)) {
-		return
-	}
-	v.Pix = &ClientPix{Kind: s.Pix.Kind, Value: s.Pix.Value, Receiver: s.Pix.Receiver}
 }
 
 // clientView builds rec's client view with its own workflow version and its

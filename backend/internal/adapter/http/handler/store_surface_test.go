@@ -94,7 +94,6 @@ func newSurface(t *testing.T) *surface {
 	repo.LinkStore(facts)
 	repo.SetStore(s.tenant, apporder.ClientStore{
 		Name: "Alta RPM", Slug: "altarpm", PickupAddress: "Av. Djalma Batista, 100", WhatsApp: "5592991234567",
-		Pix: portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"},
 	})
 	cost, backupCost := testkit.BRL(t, 40_000), testkit.BRL(t, 45_000)
 	s.item = shared.ItemID(ids.NewID())
@@ -111,7 +110,7 @@ func newSurface(t *testing.T) *surface {
 }
 
 // routes builds the store page and Minhas encomendas handlers over the real
-// use cases: the store page's own data (name, PIX key, photos) is a fake.
+// use cases: the store page's own data (name, photos) is a fake.
 func (s *surface) routes(t *testing.T) *http.ServeMux {
 	t.Helper()
 	pages := storefake.NewPages()
@@ -119,7 +118,6 @@ func (s *surface) routes(t *testing.T) *http.ServeMux {
 		Published: true, Name: "Alta RPM", Words: portal.GenericWords(), Colour: portal.Grafite, WhatsAppPhone: "5592991234567",
 		Info: &portal.Info{Description: "Bancos de couro sob medida."},
 	}
-	pages.Key = portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
 	uc := storefront.NewService(storefront.Deps{
 		Pages: pages, Catalog: storefake.NewCatalog(), Orders: s.orders.Storefront(),
 		Store:         &storefake.Store{Defaults: apptenancy.StoreDefaultsView{Slug: "altarpm", StoreName: "Alta RPM"}},

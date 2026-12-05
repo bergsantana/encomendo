@@ -45,11 +45,7 @@ type UpdateSettingsRequest struct {
 	// WeeklyCapacity is optional: left out keeps the stored value, null
 	// clears it ("no limit"), a number sets it (ADR 0032).
 	WeeklyCapacity nullableInt `json:"weeklyCapacity"`
-	// PaysAtCheckout is "Pagar ao fazer o pedido" (ADR 0046). Optional: left
-	// out keeps the stored choice, except when the same update turns
-	// asksDeposit off while the option is available.
-	PaysAtCheckout *bool `json:"paysAtCheckout"`
-	Version        *int  `json:"version"`
+	Version        *int        `json:"version"`
 }
 
 // nullableInt tells a JSON null from a missing field, like nullableString.
@@ -140,7 +136,6 @@ func (r UpdateSettingsRequest) Input() (apptenancy.UpdateSettingsInput, error) {
 		},
 		KeepWeeklyCapacity: !r.WeeklyCapacity.set,
 		AsksDeposit:        r.AsksDeposit,
-		PaysAtCheckout:     r.PaysAtCheckout,
 		Version:            *r.Version,
 	}, nil
 }
@@ -160,12 +155,6 @@ type TenantSettings struct {
 	Currency              string            `json:"currency"`
 	StatusWorkflow        StatusWorkflowRef `json:"statusWorkflow"`
 	Version               int               `json:"version"`
-	// PaysAtCheckout is "Pagar ao fazer o pedido", false when never chosen;
-	// PaysAtCheckoutAvailable is absent while online payments are off on the
-	// server, and PaysAtCheckoutSuggested absent when false (ADR 0046).
-	PaysAtCheckout          bool  `json:"paysAtCheckout"`
-	PaysAtCheckoutAvailable *bool `json:"paysAtCheckoutAvailable,omitempty"`
-	PaysAtCheckoutSuggested bool  `json:"paysAtCheckoutSuggested,omitempty"`
 }
 
 // StatusWorkflowRef is the StatusWorkflowRef schema.
@@ -244,10 +233,8 @@ func NewTenantSettings(s apptenancy.SettingsView) TenantSettings {
 		PurchaseBeforeDeposit: s.Editable.PurchaseBeforeDeposit, AsksDeposit: s.Editable.AsksDeposit, DepositPercent: s.Editable.DepositPercent,
 		AssemblyDays: s.Editable.AssemblyDays, SafetyMarginDays: s.Editable.SafetyMarginDays,
 		WhatsAppPhone: phone, TimeZone: string(s.Editable.TimeZone), Currency: s.Currency,
-		StatusWorkflow:          newStatusWorkflowRef(s.Workflow),
-		Version:                 s.Version,
-		PaysAtCheckout:          s.Editable.PaysAtCheckout != nil && *s.Editable.PaysAtCheckout,
-		PaysAtCheckoutAvailable: s.CheckoutAvailable, PaysAtCheckoutSuggested: s.CheckoutSuggested,
+		StatusWorkflow: newStatusWorkflowRef(s.Workflow),
+		Version:        s.Version,
 	}
 }
 

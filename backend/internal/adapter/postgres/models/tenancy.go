@@ -62,10 +62,7 @@ type Settings struct {
 	WhatsAppPhone    *string `gorm:"column:whatsapp_phone"`
 	TimeZone         string  `gorm:"column:time_zone"`
 	// WeeklyCapacity is NULL for no limit (the domain's 0).
-	WeeklyCapacity *int `gorm:"column:weekly_capacity"`
-	// PaysAtCheckout is "Pagar ao fazer o pedido" (0040, ADR 0046): NULL
-	// when the store never chose.
-	PaysAtCheckout *bool  `gorm:"column:pays_at_checkout"`
+	WeeklyCapacity *int   `gorm:"column:weekly_capacity"`
 	Version        int    `gorm:"column:version"`
 	WorkflowName   string `gorm:"->;column:workflow_name"`
 }
@@ -81,7 +78,6 @@ func SettingsFromDomain(s *tenancy.Settings) Settings {
 		StatusWorkflowVersion: s.Workflow().Version, StockEnabled: e.StockEnabled, ProductionEnabled: e.ProductionEnabled,
 		PurchaseBeforeDeposit: e.PurchaseBeforeDeposit, AsksDeposit: e.AsksDeposit, DepositPercent: e.DepositPercent, AssemblyDays: e.AssemblyDays,
 		SafetyMarginDays: e.SafetyMarginDays, TimeZone: string(e.TimeZone), Currency: s.Currency(), Version: s.Version(),
-		PaysAtCheckout: boolCopy(e.PaysAtCheckout),
 	}
 	if e.WhatsAppPhone != "" {
 		m.WhatsAppPhone = &e.WhatsAppPhone
@@ -112,7 +108,6 @@ func (m Settings) ToDomain() (*tenancy.Settings, error) {
 	if m.WeeklyCapacity != nil {
 		e.WeeklyCapacity = *m.WeeklyCapacity
 	}
-	e.PaysAtCheckout = boolCopy(m.PaysAtCheckout)
 	return tenancy.RestoreSettings(tenancy.SettingsRecord{
 		Tenant: tenant, Workflow: tenancy.WorkflowRef{ID: wf, Version: m.StatusWorkflowVersion, Name: m.WorkflowName},
 		Editable: e, Currency: m.Currency, Version: m.Version,
@@ -208,13 +203,4 @@ func (m Invitation) ToDomain() (*tenancy.Invitation, error) {
 	}
 	copy(rec.Hash[:], m.TokenHash)
 	return tenancy.RestoreInvitation(rec)
-}
-
-// boolCopy returns a copy of b, so a row and the domain never share one.
-func boolCopy(b *bool) *bool {
-	if b == nil {
-		return nil
-	}
-	v := *b
-	return &v
 }

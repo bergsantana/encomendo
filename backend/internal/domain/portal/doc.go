@@ -1,7 +1,7 @@
 // Package portal owns a store's page settings: the template that sets the
 // store's words, the brand colour, the logo, cover and footer photos, which
-// sections the page shows, the "Serve em" filter, the information block, the
-// PIX key and the appearance settings (theme colours, header, strip, price
+// sections the page shows, the "Serve em" filter, the information block
+// and the appearance settings (theme colours, header, strip, price
 // display and footer). It holds no catalog data and no order data.
 //
 // Rules it enforces:
@@ -12,11 +12,6 @@
 //     hours (120), a pickup address (200) and up to five extra fields with a
 //     title (30) and a text (300). Everything is trimmed and single-line,
 //     except an extra field's text.
-//   - A PIX key is stored in a normal form: digits for a CPF or CNPJ that pass
-//     their check digits, a lower-case e-mail, "+55" and 10 or 11 digits for a
-//     phone, a lower-case UUID for a random key. The Encomendo never receives
-//     payments: the key is only shown to the client after the order
-//     (docs/product/design-document.md, Pagamento).
 //   - A store is published only when something is published in its catalog.
 //     The aggregate cannot know that, so Publish takes it as an argument.
 //   - A template is a global, read-only document (words, categories, the

@@ -6,7 +6,6 @@ import (
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -22,22 +21,15 @@ type ConfirmationFacts struct {
 	// option reads "Frete R$ {valor} ({opção}, chega em até {n} dias úteis
 	// depois de enviado)", and one with none "Frete a combinar com a loja".
 	// The Total includes the frete and the Deposit does not (ADR 0038).
-	Handover order.Handover
-	Freight  shared.Money
-	Shipping *apporder.StoreShippingChoice
-	Deposit  shared.Money
-	Pix      *PixView
-	// PayOnline replaces the PIX key by a line sending the client to the
-	// order's link, where the sinal is paid through the store's Asaas account.
-	PayOnline bool
-	// NoDepositDue is an order that asks for no sinal (ADR 0039 section 9):
-	// the email says it is confirmed and has no sinal line.
-	NoDepositDue bool
-	TrackingURL  string
-	ReadyBy      shared.CivilDate
-	// Checkout is the payment the order waits for under "Pagar ao fazer o
-	// pedido" (ADR 0046): the email asks it within 24 hours on the order's
-	// link, and shows no PIX key.
+	Handover    order.Handover
+	Freight     shared.Money
+	Shipping    *apporder.StoreShippingChoice
+	TrackingURL string
+	ReadyBy     shared.CivilDate
+	// Checkout is the payment the order waits for (ADR 0046): the email
+	// asks it within 24 hours on the order's link, where it is paid through
+	// the store's Asaas account. Every new store page order has one (ADR
+	// 0048); without one the email only gives the link.
 	Checkout *apporder.StoreCheckoutView
 }
 
@@ -55,33 +47,11 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 	}
 	writeFreight(&b, f)
 	fmt.Fprintf(&b, "\nTotal %s\n", f.Total.PtBR())
-	if f.Checkout != nil {
-		writeCheckout(&b, f)
+	if f.Checkout == nil {
+		fmt.Fprintf(&b, "\nAcompanhe seu pedido: %s\n", f.TrackingURL)
 		return subject, b.String()
 	}
-	switch {
-	case f.NoDepositDue:
-		b.WriteString("\nSeu pedido está confirmado.\n")
-	case f.PayOnline:
-		fmt.Fprintf(&b, "Sinal para confirmar %s\n\nPague o sinal pelo link do pedido: %s\n", f.Deposit.PtBR(), f.TrackingURL)
-	default:
-		fmt.Fprintf(&b, "Sinal para confirmar %s\n", f.Deposit.PtBR())
-	}
-	if f.Pix != nil && !f.NoDepositDue && !f.PayOnline {
-		fmt.Fprintf(&b, "\nChave PIX (%s): %s\n", pixKindLabel(f.Pix.Kind), f.Pix.Key)
-		if f.Pix.Receiver != "" {
-			fmt.Fprintf(&b, "Nome: %s\n", oneLine(f.Pix.Receiver))
-		}
-	}
-	fmt.Fprintf(&b, "\nAcompanhe seu pedido: %s\n", f.TrackingURL)
-	switch {
-	case f.ReadyBy.IsZero():
-	case f.NoDepositDue:
-		fmt.Fprintf(&b, "\nPronto até %s.\n", formatDate(f.ReadyBy))
-	default:
-		fmt.Fprintf(&b, "\nPronto até %s, se o sinal for pago hoje. A data é confirmada quando a loja recebe o sinal.\n",
-			formatDate(f.ReadyBy))
-	}
+	writeCheckout(&b, f)
 	return subject, b.String()
 }
 
@@ -132,16 +102,11 @@ func writeLine(b *strings.Builder, l apporder.StoreQuoteLine) {
 	}
 }
 
-// receiptText is the text of "Enviar o comprovante pelo WhatsApp" to the
-// store, naming the order and the sinal; without a PIX key the receipt
-// sentence is left out ("Falar com a loja"). It carries no name: the
-// stored customer's cannot leak, and the typed one is not needed.
-func receiptText(number string, deposit shared.Money, hasPix bool) string {
-	text := fmt.Sprintf("Olá! Fiz o pedido %s pela página da loja.", number)
-	if hasPix {
-		text += fmt.Sprintf(" Segue o comprovante do sinal de %s.", deposit.PtBR())
-	}
-	return text
+// placedText is the text of "Falar com a loja" after an order, naming it.
+// It carries no name: the stored customer's cannot leak, and the typed one
+// is not needed.
+func placedText(number string) string {
+	return fmt.Sprintf("Olá! Fiz o pedido %s pela página da loja.", number)
 }
 
 // TrackingText is the text of "Falar com a loja" on a tracked order.
@@ -151,24 +116,6 @@ func TrackingText(number string) string {
 
 // StoreText is the text of "Falar com a loja" in the header of the page.
 const StoreText = "Olá! Vim pela página da loja."
-
-// pixKindLabel names a key's type for people.
-func pixKindLabel(k portal.PixKind) string {
-	switch k {
-	case portal.PixCPF:
-		return "CPF"
-	case portal.PixCNPJ:
-		return "CNPJ"
-	case portal.PixEmail:
-		return "e-mail"
-	case portal.PixPhone:
-		return "telefone"
-	case portal.PixRandom:
-		return "chave aleatória"
-	default:
-		return string(k)
-	}
-}
 
 // oneLine replaces line breaks and tabs by spaces.
 func oneLine(s string) string {

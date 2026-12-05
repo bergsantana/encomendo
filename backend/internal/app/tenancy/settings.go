@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
-	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/tenancy"
@@ -32,48 +31,9 @@ func (s *Service) Settings(ctx context.Context) (SettingsView, error) {
 	return out, err
 }
 
-// checkoutAvailable reads whether "Pagar ao fazer o pedido" can work now,
-// in the caller's transaction: nil while online payments are off on the
-// server, else whether the store's Asaas account is approved (ADR 0046
-// section 1).
-func (s *Service) checkoutAvailable(ctx context.Context) (*bool, error) {
-	if s.online == nil {
-		return nil, nil
-	}
-	ok, err := s.online.TakesOnline(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read whether the store takes online payments: %w", err)
-	}
-	return &ok, nil
-}
-
-// paysAtCheckout is the choice an update stores (ADR 0046 section 1): the
-// one sent, which may be turned on only while the option is available
-// (charge.ErrAccountNotApproved otherwise; keeping it on is fine, so a
-// paused option never blocks saving the rest); left out, the stored one,
-// or on when the same update turns "Pedir sinal" off while it is available
-// (answer 4).
-func paysAtCheckout(in UpdateSettingsInput, stored tenancy.Editable, nextAsks bool, available *bool) (*bool, error) {
-	open := available != nil && *available
-	if in.PaysAtCheckout == nil {
-		if stored.AsksDeposit && !nextAsks && open {
-			on := true
-			return &on, nil
-		}
-		return stored.PaysAtCheckout, nil
-	}
-	turnsOn := *in.PaysAtCheckout && (stored.PaysAtCheckout == nil || !*stored.PaysAtCheckout)
-	if turnsOn && !open {
-		return nil, charge.ErrAccountNotApproved
-	}
-	v := *in.PaysAtCheckout
-	return &v, nil
-}
-
 // nextSettings is what an update stores: in.Settings, with the stored zone,
-// capacity, "Pedir sinal" and "Pagar ao fazer o pedido" kept where the input
-// leaves them out.
-func (s *Service) nextSettings(ctx context.Context, in UpdateSettingsInput, stored tenancy.Editable) (tenancy.Editable, error) {
+// capacity and "Pedir sinal" kept where the input leaves them out.
+func nextSettings(in UpdateSettingsInput, stored tenancy.Editable) tenancy.Editable {
 	next := in.Settings
 	if next.TimeZone == "" {
 		next.TimeZone = stored.TimeZone
@@ -85,23 +45,16 @@ func (s *Service) nextSettings(ctx context.Context, in UpdateSettingsInput, stor
 	if in.AsksDeposit != nil {
 		next.AsksDeposit = *in.AsksDeposit
 	}
-	available, err := s.checkoutAvailable(ctx)
-	if err != nil {
-		return tenancy.Editable{}, err
-	}
-	next.PaysAtCheckout, err = paysAtCheckout(in, stored, next.AsksDeposit, available)
-	return next, err
+	return next
 }
 
 // UpdateSettings replaces the editable settings (owner only:
 // settings:write). An empty in.Settings.TimeZone keeps the stored zone, so
 // an older client that does not send it never moves the store's clock; a
 // nil in.AsksDeposit keeps "Pedir sinal" the same way (ADR 0039: the switch
-// is settings:write, like the percent). "Pagar ao fazer o pedido" follows
-// paysAtCheckout (ADR 0046). It returns a ValidationError for a value out of
-// range, charge.ErrAccountNotApproved for turning that option on without an
-// approved Asaas account, and shared.ErrVersionConflict when in.Version is
-// not the stored version.
+// is settings:write, like the percent). It returns a ValidationError for a
+// value out of range and shared.ErrVersionConflict when in.Version is not
+// the stored version.
 func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (SettingsView, error) {
 	by, err := authz.Require(ctx, identity.PermSettingsWrite)
 	if err != nil {
@@ -123,11 +76,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (S
 		if err != nil {
 			return mustExist("read settings", err)
 		}
-		next, err := s.nextSettings(ctx, in, st.Editable())
-		if err != nil {
-			return err
-		}
-		if err := st.Change(next, in.Version); err != nil {
+		if err := st.Change(nextSettings(in, st.Editable()), in.Version); err != nil {
 			return err
 		}
 		if err := s.tenants.UpdateSettings(ctx, st); err != nil {
@@ -189,9 +138,5 @@ func (s *Service) viewOf(ctx context.Context, st *tenancy.Settings, version int)
 	if err != nil {
 		return SettingsView{}, mustExist("read workflow statuses", err)
 	}
-	available, err := s.checkoutAvailable(ctx)
-	if err != nil {
-		return SettingsView{}, err
-	}
-	return settingsView(st, statuses, version).withCheckout(available), nil
+	return settingsView(st, statuses, version), nil
 }

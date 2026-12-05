@@ -544,21 +544,6 @@ func NewStoreQuote(q apporder.StoreQuoteView) StoreQuote {
 	return out
 }
 
-// Pix is the Pix schema: the store's key, which anyone who places an order
-// there is shown (ADR 0033).
-type Pix struct {
-	Kind     portal.PixKind `json:"kind"`
-	Key      string         `json:"key"`
-	Receiver string         `json:"receiver,omitempty"`
-}
-
-func newPix(p *storefront.PixView) *Pix {
-	if p == nil {
-		return nil
-	}
-	return &Pix{Kind: p.Kind, Key: p.Key, Receiver: p.Receiver}
-}
-
 // StorePlacedOrder is the StorePlacedOrder schema.
 type StorePlacedOrder struct {
 	// Freight and Shipping are the frete in Total (ADR 0038); both are left
@@ -573,7 +558,6 @@ type StorePlacedOrder struct {
 	ReadyBy           shared.CivilDate `json:"readyBy"`
 	TrackingURL       string           `json:"trackingUrl,omitempty"`
 	Replayed          bool             `json:"replayed"`
-	Pix               *Pix             `json:"pix,omitempty"`
 	WhatsAppURL       string           `json:"whatsappUrl,omitempty"`
 	ConfirmationEmail bool             `json:"confirmationEmail"`
 	// Checkout is the payment the order waits for (ADR 0046).
@@ -585,7 +569,7 @@ type StorePlacedOrder struct {
 func NewStorePlacedOrder(v storefront.PlacedView) StorePlacedOrder {
 	out := StorePlacedOrder{
 		Number: v.Number, Total: v.Total, Deposit: v.Deposit, NoDepositDue: v.NoDepositDue, ReadyBy: v.ReadyBy, TrackingURL: v.TrackingURL,
-		Replayed: v.Replayed, Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, ConfirmationEmail: v.ConfirmationEmail,
+		Replayed: v.Replayed, WhatsAppURL: v.WhatsAppURL, ConfirmationEmail: v.ConfirmationEmail,
 		Shipping: newStoreShippingChoice(v.Shipping), Checkout: newStoreCheckout(v.PaymentTerm),
 	}
 	if v.Shipping != nil || (!v.Freight.IsZero() && v.Freight.Currency() != "") {
@@ -719,11 +703,11 @@ func (u StoreOrigins) NewClientOrder(v apporder.ClientOrderView) ClientOrder {
 	return out
 }
 
-// StoreTracking is the StoreTracking schema: the order, the PIX key while
-// the sinal is due, and "Falar com a loja".
+// StoreTracking is the StoreTracking schema: the order and "Falar com a
+// loja". It never carries a PIX key: the client pays through Asaas (ADR
+// 0048).
 type StoreTracking struct {
 	Order       ClientOrder `json:"order"`
-	Pix         *Pix        `json:"pix,omitempty"`
 	WhatsAppURL string      `json:"whatsappUrl,omitempty"`
 	// PayViaLink is Minhas encomendas' only: pay on the link the store sent.
 	PayViaLink bool `json:"payViaLink,omitempty"`
@@ -734,18 +718,14 @@ type StoreTracking struct {
 
 // NewStoreTracking maps the tracking page's view.
 func (u StoreOrigins) NewStoreTracking(v storefront.TrackingView) StoreTracking {
-	return StoreTracking{Order: u.NewClientOrder(v.Order), Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, OrderDocument: v.Order.OrderDocument}
+	return StoreTracking{Order: u.NewClientOrder(v.Order), WhatsAppURL: v.WhatsAppURL, OrderDocument: v.Order.OrderDocument}
 }
 
 // NewClientAreaOrder maps one order of Minhas encomendas: the same shape
-// as tracking, with the PIX key while the sinal is due and the store's
-// WhatsApp link, built by the caller from its number.
+// as tracking, with the store's WhatsApp link, built by the caller from its
+// number, and PayViaLink.
 func (u StoreOrigins) NewClientAreaOrder(v apporder.ClientOrderView, whatsAppURL string) StoreTracking {
-	out := StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL, PayViaLink: v.PayViaLink}
-	if v.Pix != nil {
-		out.Pix = &Pix{Kind: v.Pix.Kind, Key: v.Pix.Value, Receiver: v.Pix.Receiver}
-	}
-	return out
+	return StoreTracking{Order: u.NewClientOrder(v), WhatsAppURL: whatsAppURL, PayViaLink: v.PayViaLink}
 }
 
 // ClaimResult is the ClaimResult schema.

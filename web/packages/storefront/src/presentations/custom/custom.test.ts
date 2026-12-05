@@ -39,6 +39,7 @@ const catalog: StoreCatalog = {
 function storePage(overrides: Partial<StorePage> = {}): StorePage {
   return {
     published: true,
+    takesOrders: true,
     name: 'Alta RPM',
     words,
     colour: 'laranja',

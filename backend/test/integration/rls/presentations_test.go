@@ -25,7 +25,8 @@ const setPresentation = `UPDATE storefronts SET presentation_key = 'motos_sport'
 // TestStorefronts_PresentationColumnGrants pins who reaches the columns of
 // 0026 and 0027: encomendo_app updates them beside the columns of 0020, and no other
 // role holds any privilege on them. The client views' owner,
-// encomendo_store_fn, still reads exactly the columns of 0021 and 0022.
+// encomendo_store_fn, still reads exactly the columns of 0021 and 0036 (the
+// PIX key's of 0022 were dropped by 0044).
 func TestStorefronts_PresentationColumnGrants(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -33,8 +34,7 @@ func TestStorefronts_PresentationColumnGrants(t *testing.T) {
 	updates := tableNames(t, db, `SELECT column_name FROM information_schema.column_privileges
 		WHERE table_name = 'storefronts' AND grantee = 'encomendo_app' AND privilege_type = 'UPDATE'`)
 	wantUpdates := slices.Sorted(slices.Values(slices.Concat(presentationColumns, appearanceColumns, []string{
-		"colour", "cover_key", "filter_attribute_id", "info", "logo_key", "pix_kind", "pix_receiver",
-		"pix_value", "published_at", "sections", "updated_at", "version",
+		"colour", "cover_key", "filter_attribute_id", "info", "logo_key", "published_at", "sections", "updated_at", "version",
 	})))
 	if !slices.Equal(updates, wantUpdates) {
 		t.Errorf("encomendo_app updates %v of storefronts,\nwant %v", updates, wantUpdates)
@@ -43,7 +43,7 @@ func TestStorefronts_PresentationColumnGrants(t *testing.T) {
 	storeFn := tableNames(t, db, `SELECT privilege_type || ' ' || column_name FROM information_schema.column_privileges
 		WHERE table_name = 'storefronts' AND grantee = 'encomendo_store_fn'`)
 	wantStoreFn := []string{
-		"SELECT footer_email", "SELECT info", "SELECT logo_key", "SELECT pix_kind", "SELECT pix_receiver", "SELECT pix_value", "SELECT tenant_id",
+		"SELECT footer_email", "SELECT info", "SELECT logo_key", "SELECT tenant_id",
 	}
 	if !slices.Equal(storeFn, wantStoreFn) {
 		t.Errorf("encomendo_store_fn holds %v on storefronts, want %v", storeFn, wantStoreFn)

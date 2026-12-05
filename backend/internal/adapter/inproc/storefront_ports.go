@@ -8,7 +8,6 @@ import (
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -31,13 +30,10 @@ func NewStorefrontPages(p apportal.ForStorefront) *StorefrontPages {
 	return &StorefrontPages{portal: p}
 }
 
-// Page returns the page's settings, without the PIX key.
+// Page returns the page's settings.
 func (p *StorefrontPages) Page(ctx context.Context) (apportal.PageFacts, error) {
 	return p.portal.Page(ctx)
 }
-
-// Pix returns the store's PIX key, read live.
-func (p *StorefrontPages) Pix(ctx context.Context) (portal.PixKey, error) { return p.portal.Pix(ctx) }
 
 // Photo returns the storage key of the store's logo or cover.
 func (p *StorefrontPages) Photo(ctx context.Context, id shared.PhotoID) (string, error) {

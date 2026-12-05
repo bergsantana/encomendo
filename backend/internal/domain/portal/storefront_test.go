@@ -22,8 +22,8 @@ func TestNewStorefront_Defaults(t *testing.T) {
 	if want := (Sections{Kits: true, Build: true, Tracking: true}); s.Sections() != want {
 		t.Errorf("sections = %+v, want %+v", s.Sections(), want)
 	}
-	if s.Published() || !s.Pix().Zero() {
-		t.Error("a new storefront is unpublished with no PIX key")
+	if s.Published() {
+		t.Error("a new storefront is published")
 	}
 	if _, ok := s.PublishedAt(); ok {
 		t.Error("PublishedAt reports a time while unpublished")
@@ -101,11 +101,8 @@ func TestStorefront_Setters(t *testing.T) {
 	if err := s.SetLook(Vinho); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPix(PixKey{PixCPF, "52998224725", "Maria"}); err != nil {
-		t.Fatal(err)
-	}
-	if s.Template() != "motos" || s.Colour() != Vinho || s.Pix().Value != "52998224725" {
-		t.Errorf("template %q colour %q pix %+v", s.Template(), s.Colour(), s.Pix())
+	if s.Template() != "motos" || s.Colour() != Vinho {
+		t.Errorf("template %q colour %q", s.Template(), s.Colour())
 	}
 	// A value no parser gives is refused, so the row never fails its next read.
 	if err := s.UseTemplate(Template{}); !errors.Is(err, ErrInvalidTemplate) {
@@ -114,14 +111,8 @@ func TestStorefront_Setters(t *testing.T) {
 	if err := s.SetLook("x"); err == nil {
 		t.Error("SetLook(x) took a colour outside the palette")
 	}
-	if err := s.SetPix(PixKey{PixCPF, "529.982.247-25", ""}); !errors.Is(err, ErrInvalidStorefront) {
-		t.Errorf("SetPix(not normalized) = %v", err)
-	}
-	if s.Template() != "motos" || s.Colour() != Vinho || s.Pix().Receiver != "Maria" {
+	if s.Template() != "motos" || s.Colour() != Vinho {
 		t.Error("a refused setter changed the storefront")
-	}
-	if err := s.SetPix(PixKey{}); err != nil || !s.Pix().Zero() {
-		t.Errorf("the zero key did not remove the PIX key: %v", err)
 	}
 }
 
@@ -239,7 +230,6 @@ func validRecord() StorefrontRecord {
 		CoverKey: PortalPhotoKey(tenantID, SlotCover, photoID(2)),
 		Sections: Sections{Kits: true, Tracking: true}, Filter: attributeID(3),
 		Info:        Info{Description: "Peças", Extra: []InfoField{{Title: "Frete", Text: "a\nb"}}},
-		Pix:         PixKey{PixCPF, "52998224725", "Maria"},
 		PublishedAt: now, Version: 4,
 	}
 }
@@ -251,7 +241,7 @@ func TestRestoreStorefront(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestoreStorefront: %v", err)
 	}
-	if s.Version() != 4 || !s.Published() || s.Colour() != Azul || s.Template() != "motos" || s.Pix().Receiver != "Maria" {
+	if s.Version() != 4 || !s.Published() || s.Colour() != Azul || s.Template() != "motos" {
 		t.Errorf("restored %+v", s)
 	}
 	if _, ok := s.Filter(); !ok {
@@ -285,8 +275,6 @@ func TestRestoreStorefront_RefusesBadRows(t *testing.T) {
 		{"untrimmed hours", func(r *StorefrontRecord) { r.Info.Hours = "x " }},
 		{"untrimmed address", func(r *StorefrontRecord) { r.Info.PickupAddress = " x" }},
 		{"untrimmed extra", func(r *StorefrontRecord) { r.Info.Extra[0].Title = " Frete" }},
-		{"unnormalized pix", func(r *StorefrontRecord) { r.Pix.Value = "529.982.247-25" }},
-		{"receiver without a key", func(r *StorefrontRecord) { r.Pix = PixKey{Receiver: "Maria"} }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

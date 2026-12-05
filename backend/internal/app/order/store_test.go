@@ -763,68 +763,60 @@ func TestMyOrders_OnlyOwn(t *testing.T) {
 }
 
 // TestMyOrder_StoreReachOnlyInTheClientArea: Minhas encomendas shows the
-// store's PIX key while the sinal is due and its WhatsApp number, as the
-// tracking page does, and the logo by photo id; the tracking answer leaves
-// the key and the number to the store page, which reads them itself.
+// store's WhatsApp number, as the tracking page does, and the logo by photo
+// id; the tracking answer leaves the number to the store page, which reads
+// it itself.
 func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	logo := shared.PhotoID(h.ids.NewID())
-	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
 	h.repo.SetStore(h.store, apporder.ClientStore{
 		Name: "Alta RPM", Slug: "altarpm", LogoKey: portal.PortalPhotoKey(h.store, portal.SlotLogo, logo),
-		Pix: pix, WhatsApp: "5592988887777",
+		WhatsApp: "5592988887777",
 	})
 	ana := h.account()
-	// The PIX key shows only on an order placed before ADR 0048 (it goes
-	// with PR 9 of docs/plans/asaas-only.md).
 	placed, id := h.placeBeforeTheTerm(h.pageAs(t, ana), t, nil)
 	v, err := h.svc.MyOrder(clientArea(t, ana), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Pix == nil || *v.Pix != (apporder.ClientPix{Kind: portal.PixEmail, Value: pix.Value, Receiver: pix.Receiver}) ||
-		v.WhatsApp != "5592988887777" || v.Store.Logo == nil || *v.Store.Logo != logo {
-		t.Errorf("client area = pix %+v, whatsapp %q, logo %v", v.Pix, v.WhatsApp, v.Store.Logo)
+	if v.WhatsApp != "5592988887777" || v.Store.Logo == nil || *v.Store.Logo != logo {
+		t.Errorf("client area = whatsapp %q, logo %v", v.WhatsApp, v.Store.Logo)
 	}
 	tracked, err := h.svc.Storefront().Track(h.page(), tokenOf(t, placed.TrackingURL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tracked.Pix != nil || tracked.WhatsApp != "" || tracked.Store.Logo == nil {
-		t.Errorf("tracking = pix %+v, whatsapp %q, logo %v; want the logo only", tracked.Pix, tracked.WhatsApp, tracked.Store.Logo)
+	if tracked.WhatsApp != "" || tracked.Store.Logo == nil {
+		t.Errorf("tracking = whatsapp %q, logo %v; want the logo only", tracked.WhatsApp, tracked.Store.Logo)
 	}
 	h.payOnline(t, id, order.PaymentDeposit, 50_000)
-	if v, err = h.svc.MyOrder(clientArea(t, ana), id); err != nil || v.Pix != nil || v.WhatsApp == "" {
-		t.Errorf("after the sinal: pix %+v, whatsapp %q (%v); want no key, the number", v.Pix, v.WhatsApp, err)
+	if v, err = h.svc.MyOrder(clientArea(t, ana), id); err != nil || v.WhatsApp == "" {
+		t.Errorf("after the sinal: whatsapp %q (%v); want the number", v.WhatsApp, err)
 	}
 }
 
-// Once the store's Asaas account is approved Minhas encomendas has no PIX
-// key: it says to pay on the order's link (PayViaLink). Below Asaas's
-// minimum the key stays, and a store with no approved account is as before
-// (ADR 0039 sections 1 and 13).
-func TestMyOrder_PayViaLinkInPlaceOfThePixKeyOfAnApprovedStore(t *testing.T) {
+// Minhas encomendas says to pay on the order's link (PayViaLink) while
+// something is due and the store's Asaas account is approved; there is no
+// other way to pay (ADR 0039 sections 1 and 13, ADR 0048).
+func TestMyOrder_PayViaLinkOfAnApprovedStore(t *testing.T) {
 	t.Parallel()
-	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
 	for name, tc := range map[string]struct {
 		paysOnline bool
 		cancel     bool
 		wantLink   bool
-		wantPix    bool
 	}{
 		"approved":               {paysOnline: true, wantLink: true},
-		"not approved":           {wantPix: true},
+		"not approved":           {},
 		"approved but cancelled": {paysOnline: true, cancel: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := storeHarness(t)
 			h.repo.SetStore(h.store, apporder.ClientStore{
-				Name: "Alta RPM", Slug: "altarpm", Pix: pix, WhatsApp: "5592988887777", PaysOnline: tc.paysOnline,
+				Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592988887777", PaysOnline: tc.paysOnline,
 			})
 			ana := h.account()
-			// The PIX key and PayViaLink of an order placed before ADR 0048.
 			_, id := h.placeBeforeTheTerm(h.pageAs(t, ana), t, nil)
 			if tc.cancel {
 				v, err := h.svc.Get(h.owner(t), id)
@@ -839,8 +831,8 @@ func TestMyOrder_PayViaLinkInPlaceOfThePixKeyOfAnApprovedStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v.PayViaLink != tc.wantLink || (v.Pix != nil) != tc.wantPix {
-				t.Errorf("client area = payViaLink %v, pix %+v; want payViaLink %v, key %v", v.PayViaLink, v.Pix, tc.wantLink, tc.wantPix)
+			if v.PayViaLink != tc.wantLink {
+				t.Errorf("client area = payViaLink %v; want %v", v.PayViaLink, tc.wantLink)
 			}
 		})
 	}
