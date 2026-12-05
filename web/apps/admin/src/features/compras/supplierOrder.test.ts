@@ -133,7 +133,14 @@ describe('the pedido de compra screen', () => {
     const order = supplierOrderAnswer()
     const { wrapper } = await openOrder({ ...order, state: 'received', canUndo: false, lines: order.lines.map((line) => ({ ...line, status: 'received' as const })) })
 
-    expect(wrapper.get('.summary__promise .remaining').text()).toBe('Falta receber Tudo recebido')
+    expect(wrapper.get('.summary__promise .remaining').text()).toBe('Tudo recebido')
+  })
+
+  it('says nothing about what is left when every line was cancelled, since nothing was received', async () => {
+    const order = supplierOrderAnswer()
+    const { wrapper } = await openOrder({ ...order, canUndo: false, lines: order.lines.map((line) => ({ ...line, status: 'cancelled' as const })) })
+
+    expect(wrapper.find('.summary__promise .remaining').exists()).toBe(false)
   })
 
   it('opens the supplier chat with exactly the link the API sent', async () => {

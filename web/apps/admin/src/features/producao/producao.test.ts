@@ -699,6 +699,32 @@ describe('Capacidade desta semana', () => {
     expect(panel.find('.meter').exists()).toBe(false)
   })
 
+  it('caps the bar at its full width when the week is over the capacity, and still says the units', async () => {
+    use({ capacity: 10 })
+    const { wrapper } = await openProducao()
+    await waitFor(() => expect(wrapper.find('section.capacity').exists()).toBe(true))
+
+    const panel = wrapper.get('section.capacity')
+    expect(panel.text()).toContain('12 de 10 unidades')
+    expect(panel.get('.meter span').attributes('style')).toContain('width: 100%')
+  })
+
+  it('links "Configurações" for whoever sets the capacity, and names it as text for the rest', async () => {
+    signedInAs('owner', [...manager, 'settings:write'])
+    use({ capacity: null })
+    const owner = await openProducao()
+    await waitFor(() => expect(owner.wrapper.find('section.capacity').exists()).toBe(true))
+    expect(owner.wrapper.get('section.capacity').find('a').text()).toBe('Configurações')
+    closeApps()
+
+    signedInAs('admin', manager)
+    use({ capacity: null })
+    const admin = await openProducao()
+    await waitFor(() => expect(admin.wrapper.find('section.capacity').exists()).toBe(true))
+    expect(admin.wrapper.get('section.capacity').find('a').exists()).toBe(false)
+    expect(admin.wrapper.get('section.capacity').text()).toContain('Configurações')
+  })
+
   it('keeps the board when the capacity cannot be read', async () => {
     use({}, http.get('*/api/v1/admin/production/weeks', () => new HttpResponse(null, { status: 500 })))
     const { wrapper } = await openProducao()

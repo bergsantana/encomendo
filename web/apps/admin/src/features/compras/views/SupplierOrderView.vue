@@ -53,9 +53,14 @@ const dateLines = computed(() => [...openLines.value, ...openRestock.value])
 /** pricedLines are the lines that are not cancelled, restock lines included; only the owner opens "Informar preço pago". */
 const pricedLines = computed(() => [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled'))
 
-/** remainingText is "{open} de {all} itens", or "Tudo recebido": what the supplier still owes, cancelled lines left out. */
-const remainingText = computed(() => {
+/**
+ * remainingText is "{open} de {all} itens", or "Tudo recebido": what the
+ * supplier still owes, cancelled lines left out. A pedido whose every line was
+ * cancelled received nothing, so it says nothing (null).
+ */
+const remainingText = computed<string | null>(() => {
   const all = [...(detail.value?.lines ?? []), ...(detail.value?.restockLines ?? [])].filter((line) => line.status !== 'cancelled')
+  if (all.length === 0) return null
   const open = openLines.value.length + openRestock.value.length
   return open === 0 ? 'Tudo recebido' : `${open} de ${all.length} itens`
 })
@@ -138,7 +143,13 @@ async function done(write: Promise<boolean>): Promise<void> {
             {{ detail.promisedDate ? formatCivilDate(detail.promisedDate) : 'Sem prazo' }}
           </p>
           <p
-            v-if="!undone"
+            v-if="!undone && remainingText === 'Tudo recebido'"
+            class="remaining"
+          >
+            <strong>Tudo recebido</strong>
+          </p>
+          <p
+            v-else-if="!undone && remainingText !== null"
             class="remaining"
           >
             <span class="caption">Falta receber</span>{{ ' ' }}<strong class="enc-number">{{ remainingText }}</strong>
@@ -443,6 +454,11 @@ p {
   border-color: var(--enc-primary);
   background: var(--enc-primary);
   color: var(--enc-primary-text);
+}
+/* As BaseButton's primary: lighter under the pointer. */
+.link-button--primary:hover,
+.link-button--primary:active {
+  background: var(--enc-primary-hover);
 }
 
 /* Where the two cells stop fitting (the 880 px of v2 plus the 220 px menu), they stack in reading order. */
