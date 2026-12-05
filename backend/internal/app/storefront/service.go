@@ -58,6 +58,7 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 	if !facts.Published {
 		return v, nil
 	}
+	v.TakesOrders = s.takesOrders(ctx)
 	if s.d.News != nil {
 		if v.AsksWhatsappNews, err = s.d.News.Asks(ctx); err != nil {
 			return PageView{}, fmt.Errorf("read whether the store asks for news: %w", err)

@@ -213,10 +213,11 @@ func TestStorePage_PresentationIsClientSafe(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
-	// Today's fields, before styles.
+	// Today's fields, before styles, and whether the page takes orders: a
+	// boolean, never more of the store's Asaas account (ADR 0048).
 	known := map[string]bool{
 		"published": true, "name": true, "words": true, "colour": true, "logo": true, "cover": true, "sections": true,
-		"filter": true, "info": true, "whatsappUrl": true,
+		"filter": true, "info": true, "whatsappUrl": true, "takesOrders": true,
 	}
 	for name := range page {
 		if !known[name] && name != "presentationKey" && name != "hero" {

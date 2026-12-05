@@ -1382,6 +1382,14 @@ export interface paths {
          *     `400 payment_exceeds_due`. The payment that makes the deposit paid
          *     sets the release date to today, and the dates count from it.
          *
+         *     Only on an order made by the team (`origin: admin`). A store page
+         *     order (`Order.onlineOnly`), placed before ADR 0048 or after, is paid
+         *     only through Asaas: `409 online_payment_only` ("Pedidos da página
+         *     da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."), and
+         *     nothing is saved; the database refuses the row too. One awaiting
+         *     its checkout payment answers `409 awaiting_checkout_payment` first.
+         *     Voiding an older payment by hand (`voidPayment`) stays allowed.
+         *
          *     A retry with the same key and body answers `201` with the order as
          *     it is now; the same key with another body is
          *     `422 idempotency_key_reused`.
@@ -2528,18 +2536,24 @@ export interface paths {
         /**
          * "Fazer pedido": place an order on the store page, no account needed.
          * @description Public. The order starts at the first "awaiting the sinal" status of
-         *     the store's list and waits for staff to record the sinal, whatever
-         *     "Liberar compras antes do sinal" says (ADR 0033).
+         *     the store's list, whatever "Liberar compras antes do sinal" says
+         *     (ADR 0033), and waits for its payment at checkout (below).
+         *
+         *     **Taking orders** (ADR 0048). A store takes store page orders only
+         *     while online payments are on (`ASAAS_ENABLED`) and its Asaas
+         *     account is approved, as `StorePage.takesOrders` says. Otherwise the
+         *     answer is `409 store_not_taking_orders` ("Esta loja ainda não
+         *     recebe pedidos pelo site."), whatever the page showed, and nothing
+         *     is saved; the database refuses such an order at commit too.
          *
          *     **Pedido mínimo** (ADR 0046). The items, the frete left out, must
          *     add up to at least `StoreQuote.minimum` (R$ 5,00) on every store
          *     page order; below it nothing is saved and the answer is `400
          *     below_minimum` ("O pedido mínimo é R$ 5,00.") with the `quote`.
          *
-         *     **"Pagar ao fazer o pedido"** (ADR 0046). While the store's option
-         *     is on and its Asaas account approved, the order is placed waiting
-         *     for that payment: the answer
-         *     carries `checkout` and no `pix`, and the page goes straight to the
+         *     **Paid when it is made** (ADR 0046, ADR 0048). Every store page
+         *     order is placed waiting for that payment (`StoreQuote.checkout`):
+         *     the answer carries `checkout` and no `pix`, and the page goes straight to the
          *     payment block (`getStorePayment`). Until the system records the
          *     payment from Asaas, the order is "Aguardando pagamento": it is not
          *     released, even with no sinal due, nothing is bought, reserved or
@@ -5527,7 +5541,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "account_in_use" | "document_has_account";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -7163,6 +7177,13 @@ export interface components {
             createdAt: string;
             /** @description `admin` for an order made by the team. */
             origin?: components["schemas"]["OrderOrigin"];
+            /**
+             * @description Always sent. True for a store page order (`origin: store`), old
+             *     ones included: it is paid only through Asaas, so the screen has
+             *     no "Registrar pagamento" and `recordPayment` answers `409
+             *     online_payment_only` (ADR 0048).
+             */
+            onlineOnly?: boolean;
             /** @description A store page order's typed contact. */
             contact?: components["schemas"]["PlacedContact"];
             /** @description "Na conta do cliente". */
@@ -8364,6 +8385,16 @@ export interface components {
              * @enum {boolean}
              */
             asksWhatsappNews?: true;
+            /**
+             * @description Always sent. Finalizar's "Fazer pedido e pagar" is on: a
+             *     published page while online payments are on (`ASAAS_ENABLED`)
+             *     and the store's Asaas account is approved, read on every request
+             *     and never cached (ADR 0048). False otherwise, also when the read
+             *     fails: the page stays browsable and says "Esta loja ainda não
+             *     recebe pedidos pelo site."; `placeStoreOrder` answers `409
+             *     store_not_taking_orders`. Never more of the account.
+             */
+            takesOrders?: boolean;
         };
         StoreChoice: {
             id: components["schemas"]["Uuid"];
@@ -8528,17 +8559,22 @@ export interface components {
             missingToMinimum?: components["schemas"]["Money"];
         };
         /**
-         * @description What a store page order placed under "Pagar ao fazer o pedido" asks
-         *     at once (ADR 0046): `deposit` and the sinal when one is due (the frete
-         *     outside it; a sinal under the online minimum is raised to it, never
-         *     above the total, and the rest stays as balance), else `balance` and
-         *     the whole order, frete included.
+         * @description What a store page order asks at once (ADR 0046; every store page
+         *     order since ADR 0048): `deposit` and the sinal when one is due (the
+         *     frete outside it; a sinal under the online minimum is raised to it,
+         *     never above the total, and the rest stays as balance), else
+         *     `balance` and the whole order, frete included. With a sinal due,
+         *     the whole order too when what would be left is above zero and
+         *     below the online minimum (ADR 0048 choice D): `kind` stays
+         *     `deposit` and `wholeOrder` is true.
          */
         StoreCheckoutDue: {
             kind: components["schemas"]["PaymentKind"];
             amount: components["schemas"]["Money"];
-            /** @description The sinal was raised to the online minimum ("Sinal mínimo"). Absent when false. */
+            /** @description The sinal was raised to the online minimum ("Sinal mínimo") and is still less than the whole order. Absent when false; never with `wholeOrder`. */
             raised?: boolean;
+            /** @description The ask is the whole order, frete included ("Pedido todo, com o frete"; "pague o pedido"), whatever `kind` says. Absent when false. */
+            wholeOrder?: boolean;
         };
         /**
          * @description The payment an order placed under "Pagar ao fazer o pedido" waits
@@ -8552,6 +8588,8 @@ export interface components {
              * @description 24 hours after the order was placed. The system cancels it unpaid within 15 minutes after.
              */
             expiresAt: string;
+            /** @description The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false. */
+            wholeOrder?: boolean;
         };
         /** @description Where to deliver. Kept on the order only, never added to the customer. */
         StoreAddressInput: {
@@ -8782,6 +8820,8 @@ export interface components {
             amount: components["schemas"]["Money"];
             /** Format: date-time */
             expiresAt: string;
+            /** @description The amount is the whole order, frete included ("Total do pedido"), whatever `kind` says (ADR 0048 choice D). Absent when false. */
+            wholeOrder?: boolean;
             /**
              * @description With `expired`, a payment of the client that Asaas confirmed after
              *     the cancel, which the system refunds whole on its own. Absent
@@ -11471,6 +11511,9 @@ export interface components {
          *       pagamento" and a new tracking link are accepted ("Este pedido
          *       aguarda o pagamento do cliente. Libere sem o pagamento ou
          *       cancele.").
+         *     - `online_payment_only`: a payment by hand on a store page order,
+         *       which is paid only through Asaas (ADR 0048): "Pedidos da página
+         *       da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."
          *
          *     The shipping codes (ADR 0038):
          *
@@ -11611,8 +11654,11 @@ export interface components {
          *     changed since the client saw them; `quote` has the new ones, and
          *     nothing was saved. `shipping_option_gone`: the chosen frete option is
          *     not offered any more ("Esta opção de frete não está mais disponível.
-         *     Escolha outra."). `conflict`: a retry while the first call is still
-         *     running.
+         *     Escolha outra."). `store_not_taking_orders`: the store can't take
+         *     orders through its page now, its Asaas account is not approved or
+         *     online payments are off ("Esta loja ainda não recebe pedidos pelo
+         *     site."; ADR 0048); nothing was saved. `conflict`: a retry while the
+         *     first call is still running.
          */
         StoreOrderConflict: {
             headers: {

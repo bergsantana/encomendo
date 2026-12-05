@@ -118,3 +118,27 @@ func TestStoreError_QuoteAndLineAreTheOnlyExtras(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0048: a payment by hand on a store page order, and an order on the
+// page of a store that can't take online payments, each have a code and
+// the design document's words, through the use cases' wrapping.
+func TestError_AsaasOnlyCodes(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		err         error
+		code, title string
+	}{
+		"a payment by hand on a store page order": {
+			fmt.Errorf("record payment: %w", order.ErrOnlineOnly), CodeOnlinePaymentOnly,
+			"Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas.",
+		},
+		"a store that does not take orders": {
+			fmt.Errorf("place: %w", apporder.ErrStoreNotTakingOrders), CodeStoreNotTakingOrders,
+			"Esta loja ainda não recebe pedidos pelo site.",
+		},
+	} {
+		if p := problemFor(c.err); p.Status != 409 || p.Code != c.code || p.Title != c.title {
+			t.Errorf("%s: %d %s %q, want 409 %s %q", name, p.Status, p.Code, p.Title, c.code, c.title)
+		}
+	}
+}

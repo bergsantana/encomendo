@@ -94,7 +94,7 @@ func TestNewStaffNotices_RefusesAMissingPortOrABadOrigin(t *testing.T) {
 func TestStoreOrderPlaced_SystemOnly(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	for name, ctx := range map[string]context.Context{
 		"an owner":   h.owner(t),
@@ -134,7 +134,7 @@ func TestStoreOrderPlaced_SkipsWhatIsNotAStorePageOrder(t *testing.T) {
 func TestStoreOrderPlaced_AnotherStoresOrderIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 	p, err := shared.NewSystemPrincipal(shared.TenantID(h.ids.NewID()))
 	if err != nil {
@@ -151,7 +151,7 @@ func TestStoreOrderPlaced_AnotherStoresOrderIsNotFound(t *testing.T) {
 func TestStoreOrderPlaced_OneEmailPerOptedInMember(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	v, id := h.place(h.page(), t, nil)
+	v, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	dona, ana := recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com")
 	k := h.noticeKit(t, dona, ana)
 
@@ -183,8 +183,11 @@ func TestStoreOrderPlaced_CountsItemsLikeTheCart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// StoreOrderPlaced sends for an order placed before ADR 0048 only.
+	id := h.orderNumbered(t, v.Number)
+	h.repo.DropCheckout(h.store, id)
 	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
-	if err := k.svc.StoreOrderPlaced(h.system(t), h.orderNumbered(t, v.Number)); err != nil {
+	if err := k.svc.StoreOrderPlaced(h.system(t), id); err != nil {
 		t.Fatal(err)
 	}
 	sent := k.mail.Sent()
@@ -196,7 +199,7 @@ func TestStoreOrderPlaced_CountsItemsLikeTheCart(t *testing.T) {
 func TestStoreOrderPlaced_NoRecipientsSendsNothing(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t)
 	if err := k.svc.StoreOrderPlaced(h.system(t), id); err != nil {
 		t.Fatal(err)
@@ -209,7 +212,7 @@ func TestStoreOrderPlaced_NoRecipientsSendsNothing(t *testing.T) {
 func TestStoreOrderPlaced_OneFailedEmailStopsNoOtherAndRetriesNothing(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t,
 		recipient(t, "dona@alta.com"), recipient(t, "ana@alta.com"), recipient(t, "beto@alta.com"))
 	k.mail.FailAt(2, errMailDown)
@@ -226,7 +229,7 @@ func TestStoreOrderPlaced_OneFailedEmailStopsNoOtherAndRetriesNothing(t *testing
 func TestStoreOrderPlaced_NoEmailOutReturnsTheErrorForTheRelayToRetry(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t, recipient(t, "ana@alta.com"))
 	k.mail.FailAt(1, errMailDown)
 
@@ -257,7 +260,7 @@ func (m *cancellingMail) SendStoreOrderNotice(ctx context.Context, _ apporder.St
 func TestStoreOrderPlaced_OutOfTimeIsRetriedEvenAfterSomeWentOut(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	ctx, cancel := context.WithCancel(h.system(t))
 	defer cancel()
 	mail := &cancellingMail{cancel: cancel}
@@ -277,7 +280,7 @@ func TestStoreOrderPlaced_OutOfTimeIsRetriedEvenAfterSomeWentOut(t *testing.T) {
 func TestStoreOrderPlaced_ReadFailuresReturnTheError(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
 
 	k.recipients.Fail(errMailDown)
@@ -309,8 +312,11 @@ func TestStoreOrderPlaced_TheTextHasNoClientData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// StoreOrderPlaced sends for an order placed before ADR 0048 only.
+	id := h.orderNumbered(t, v.Number)
+	h.repo.DropCheckout(h.store, id)
 	k := h.noticeKit(t, recipient(t, "dona@alta.com"))
-	if err := k.svc.StoreOrderPlaced(h.system(t), h.orderNumbered(t, v.Number)); err != nil {
+	if err := k.svc.StoreOrderPlaced(h.system(t), id); err != nil {
 		t.Fatal(err)
 	}
 	sent := k.mail.Sent()

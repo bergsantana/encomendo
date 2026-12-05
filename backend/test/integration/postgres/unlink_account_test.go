@@ -4,8 +4,11 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/postgres"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
@@ -13,7 +16,9 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
+	"github.com/bergsantana/encomendo/backend/internal/testkit"
 	"github.com/bergsantana/encomendo/backend/test/contract/chargeports"
+	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
 // unlinkWorld is a store with an approved Asaas account.
@@ -88,6 +93,60 @@ func TestUnlink_AStorePageChargeWaitsForTheUnlinkThenIsRefused(t *testing.T) {
 	}
 	if a := <-opened; a.err != nil || a.opened {
 		t.Errorf("store_open_charge after the unlink = %v, %v; want false", a.opened, a.err)
+	}
+}
+
+// ADR 0048 choice I with ADR 0047: a store page order committed while an
+// unlink holds the store's lock waits for it at commit, then finds no
+// approved account, and the database refuses it (0043), so an unlink never
+// misses an order awaiting its checkout payment.
+func TestUnlink_AStorePageOrderWaitsForTheUnlinkThenIsRefused(t *testing.T) {
+	t.Parallel()
+	w, s := unlinkWorld(t)
+	held, release, holdErr := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		holdErr <- w.tx.WithinTx(appshared.WithScope(context.Background(), s.Staff()), func(ctx context.Context) error {
+			if err := deleteAccount(ctx, s.Tenant); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case err := <-holdErr:
+		t.Fatalf("the unlink ended early: %v", err)
+	}
+	placed := make(chan error, 1)
+	go func() {
+		placed <- w.tx.WithinTx(appshared.WithScope(context.Background(), s.Page()), func(ctx context.Context) error {
+			n, err := w.orders.NextNumber(ctx, s.Tenant)
+			if err != nil {
+				return err
+			}
+			w.mu.Lock()
+			customer := w.customers[s.Tenant]
+			w.mu.Unlock()
+			spec := testkit.NewOrder().FromStore().WithItems(1).Spec(t)
+			spec.Tenant, spec.Customer, spec.Number, spec.Workflow = s.Tenant, customer, n, w.wf
+			spec.Tracking = shared.SecretHash(pgtest.RandomHash())
+			o, err := order.New(spec)
+			if err != nil {
+				return err
+			}
+			return w.orders.InsertFromStore(ctx, o)
+		})
+	}()
+	waitForLockWaiter(t, w.seed, "COMMIT")
+	close(release)
+	if err := <-holdErr; err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	var pgErr *pgconn.PgError
+	if err := <-placed; !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Errorf("the store page order after the unlink = %v, want 23514 at commit", err)
 	}
 }
 

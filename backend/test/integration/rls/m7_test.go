@@ -385,6 +385,12 @@ func TestStoreFnRole(t *testing.T) {
 // staff write payments by hand only, never an online one (ADR 0039).
 const staffHandPaymentQual = "((tenant_id = current_tenant_id()) AND (current_user_id() IS NOT NULL) AND (charge_attempt_id IS NULL))"
 
+// staffHandPaymentInsert is payments' staff_insert since 0043: a payment by
+// hand, never on a store page order, which is paid only through Asaas (ADR
+// 0048 choice C).
+const staffHandPaymentInsert = "((tenant_id = current_tenant_id()) AND (current_user_id() IS NOT NULL) AND (charge_attempt_id IS NULL) AND " +
+	"(NOT (EXISTS ( SELECT 1\n   FROM orders o\n  WHERE ((o.tenant_id = payments.tenant_id) AND (o.id = payments.order_id) AND (o.origin = 'store'::text))))))"
+
 // staffQual and tenantQual are the two expressions of the split tables'
 // per-command policies.
 const tenantQual = "(tenant_id = current_tenant_id())"
@@ -449,10 +455,11 @@ func TestSplitPolicies(t *testing.T) {
 		  AND ((policyname = 'tenant_read' AND qual <> $1)
 		    OR (policyname IN ('staff_update', 'staff_delete') AND qual <> $2 AND tablename <> 'payments')
 		    OR (policyname IN ('staff_update', 'staff_insert') AND with_check <> $2 AND tablename <> 'payments')
-		    OR (tablename = 'payments' AND policyname IN ('staff_update', 'staff_insert')
+		    OR (tablename = 'payments' AND policyname = 'staff_update'
 		        AND (coalesce(qual, $3) <> $3 OR coalesce(with_check, $3) <> $3))
+		    OR (tablename = 'payments' AND policyname = 'staff_insert' AND (qual IS NOT NULL OR with_check <> $4))
 		    OR (tablename = 'payments' AND policyname = 'staff_delete' AND qual <> $2))`,
-		tenantQual, staffOnlyQual, staffHandPaymentQual)
+		tenantQual, staffOnlyQual, staffHandPaymentQual, staffHandPaymentInsert)
 	if len(loose) != 0 {
 		t.Errorf("tenant_read or staff_* policies with another expression: %v", loose)
 	}

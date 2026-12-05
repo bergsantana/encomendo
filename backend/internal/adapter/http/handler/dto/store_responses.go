@@ -160,6 +160,10 @@ type StorePage struct {
 	// box "Quero receber novidades da loja pelo WhatsApp" (ADR 0043, phase
 	// 5): the only thing of campaigns the store page receives (rule 7).
 	AsksWhatsappNews bool `json:"asksWhatsappNews,omitempty"`
+	// TakesOrders says Finalizar's "Fazer pedido e pagar" is on (ADR 0048
+	// choice I): always present, false while the store can't take online
+	// payments ("Esta loja ainda não recebe pedidos pelo site.").
+	TakesOrders bool `json:"takesOrders"`
 }
 
 // NewStorePage maps the page's view. An unpublished page has no sections,
@@ -193,7 +197,7 @@ func NewStorePage(v storefront.PageView) StorePage {
 	out.Header, out.Strip = newPageHeader(v.Header), newPageStrip(v.Strip)
 	out.Footer = newPageFooter(v.Footer, newPagePhoto(v.FooterImage), v.WhatsAppURL)
 	out.PrivacyNotice, out.MeasuresAds = v.PrivacyNotice, v.MeasuresAds
-	out.AsksWhatsappNews = v.AsksWhatsappNews
+	out.AsksWhatsappNews, out.TakesOrders = v.AsksWhatsappNews, v.TakesOrders
 	return out
 }
 
@@ -476,26 +480,30 @@ type StoreQuote struct {
 	MissingToMinimum *shared.Money `json:"missingToMinimum,omitempty"`
 }
 
-// StoreCheckoutDue is the StoreCheckoutDue schema.
+// StoreCheckoutDue is the StoreCheckoutDue schema. Raised and WholeOrder
+// are present only when true, and never together (ADR 0048 choice D: a
+// sinal whose saldo would be below the minimum asks the whole order).
 type StoreCheckoutDue struct {
-	Kind   order.PaymentKind `json:"kind"`
-	Amount shared.Money      `json:"amount"`
-	Raised bool              `json:"raised,omitempty"`
+	Kind       order.PaymentKind `json:"kind"`
+	Amount     shared.Money      `json:"amount"`
+	Raised     bool              `json:"raised,omitempty"`
+	WholeOrder bool              `json:"wholeOrder,omitempty"`
 }
 
 // StoreCheckout is the StoreCheckout schema: the payment a placed order
 // waits for, until when.
 type StoreCheckout struct {
-	Kind      order.PaymentKind `json:"kind"`
-	Amount    shared.Money      `json:"amount"`
-	ExpiresAt time.Time         `json:"expiresAt"`
+	Kind       order.PaymentKind `json:"kind"`
+	Amount     shared.Money      `json:"amount"`
+	ExpiresAt  time.Time         `json:"expiresAt"`
+	WholeOrder bool              `json:"wholeOrder,omitempty"`
 }
 
 func newStoreCheckout(c *apporder.StoreCheckoutView) *StoreCheckout {
 	if c == nil {
 		return nil
 	}
-	return &StoreCheckout{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC()}
+	return &StoreCheckout{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), WholeOrder: c.Whole}
 }
 
 func newStoreQuoteLines(in []apporder.StoreQuoteLine) []StoreQuoteLine {
@@ -525,7 +533,7 @@ func NewStoreQuote(q apporder.StoreQuoteView) StoreQuote {
 		Minimum: moneyOrNil(q.Minimum), BelowMinimum: q.BelowMinimum,
 	}
 	if q.PayNow != nil {
-		out.Checkout = &StoreCheckoutDue{Kind: q.PayNow.Kind, Amount: q.PayNow.Amount, Raised: q.PayNow.Raised}
+		out.Checkout = &StoreCheckoutDue{Kind: q.PayNow.Kind, Amount: q.PayNow.Amount, Raised: q.PayNow.Raised, WholeOrder: q.PayNow.Whole}
 	}
 	if q.BelowMinimum {
 		out.MissingToMinimum = moneyOrNil(q.ShortOfMinimum)
@@ -673,6 +681,7 @@ type ClientCheckout struct {
 	Amount      shared.Money        `json:"amount"`
 	ExpiresAt   time.Time           `json:"expiresAt"`
 	LatePayment string              `json:"latePayment,omitempty"`
+	WholeOrder  bool                `json:"wholeOrder,omitempty"`
 }
 
 func newClientCheckout(c *apporder.ClientCheckoutView) *ClientCheckout {
@@ -683,7 +692,7 @@ func newClientCheckout(c *apporder.ClientCheckoutView) *ClientCheckout {
 	if c.Late == order.LateToRefund {
 		late = "store_refunds"
 	}
-	return &ClientCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: late}
+	return &ClientCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: late, WholeOrder: c.Whole}
 }
 
 // NewClientOrder maps the client's view of an order.

@@ -193,6 +193,10 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 	if !melhorEnvioOn(t, s.owner) {
 		t.Skip("MELHOR_ENVIO_ENABLED is off on this stack: start it with COMPOSE_PROFILES=shipping and MELHOR_ENVIO_ENABLED=true")
 	}
+	// The store page takes orders, and they are paid, only through Asaas
+	// (ADR 0048).
+	skipWithoutPayments(t, s.owner)
+	approveAccount(t, s.owner, s.slug)
 
 	// Configurações › Envio.
 	settings := must(t, call(t, "GET", "/api/v1/admin/shipping/settings", nil, s.owner.access), 200, "settings")
@@ -271,25 +275,29 @@ func TestShipping_FromQuoteToHandedOverByTheCarrier(t *testing.T) {
 	token := tokenOfURL(t, placed.str("trackingUrl"))
 
 	// The team: the order took the option, the sinal moves it, the item is made.
-	list := must(t, call(t, "GET", "/api/v1/admin/orders?origin=store", nil, s.owner.access), 200, "list store orders")
+	list := must(t, call(t, "GET", "/api/v1/admin/orders?origin=store&scope=all", nil, s.owner.access), 200, "list store orders")
 	id := list.Body["items"].([]any)[0].(map[string]any)["id"].(string)
 	o := s.order(t, id)
 	choice, _ := o["shipping"].(map[string]any)
 	if choice["source"] != "melhor_envio" || choice["stale"] != false || cents(o, "freight") != freight {
 		t.Fatalf("the order's choice = %v, freight %v", o["shipping"], o["freight"])
 	}
-	o = must(t, callWith(t, "POST", "/api/v1/admin/orders/"+id+"/payments", map[string]any{
-		"kind": "deposit", "amountCents": cents(o, "depositOwed"), "method": "pix", "version": version(o),
-	}, s.owner.access, map[string]string{"Idempotency-Key": unique("sinal")}), 201, "record the sinal").Body
+	// The client pays the sinal at checkout by Pix; the worker records it.
+	payByPix(t, s.slug, token)
+	eventually(t, "the sinal paid through Asaas", func() bool { return s.order(t, id)["depositPaid"] == true })
+	o = s.order(t, id)
 	s.setProduction(t, false)
 	itemID := o["items"].([]any)[0].(map[string]any)["id"].(string)
 	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/items/"+itemID+"/move", map[string]any{"to": "in_production", "version": version(s.order(t, id))}, s.owner.access), 200, "start making the item").Body
 	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/items/"+itemID+"/move", map[string]any{"to": "ready", "check": "ok", "version": version(o)}, s.owner.access), 200, "the item is made").Body
 	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/advance", map[string]any{"to": "assembling", "version": version(o)}, s.owner.access), 200, "advance to assembling").Body
-	o = must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/advance", map[string]any{"to": "ready", "version": version(o)}, s.owner.access), 200, "advance to ready").Body
-	o = must(t, callWith(t, "POST", "/api/v1/admin/orders/"+id+"/payments", map[string]any{
-		"kind": "balance", "amountCents": cents(o, "balanceDue"), "method": "dinheiro", "version": version(o),
-	}, s.owner.access, map[string]string{"Idempotency-Key": unique("saldo")}), 201, "record the balance").Body
+	must(t, call(t, "POST", "/api/v1/admin/orders/"+id+"/advance", map[string]any{"to": "ready", "version": version(o)}, s.owner.access), 200, "advance to ready")
+	// The saldo goes through a staff Cobrança, paid on the order's link.
+	must(t, callWith(t, "POST", "/api/v1/admin/orders/"+id+"/charges", map[string]any{"kind": "balance"}, s.owner.access,
+		map[string]string{"Idempotency-Key": unique("saldo")}), 201, "Cobrar pelo Asaas the saldo")
+	payByPix(t, s.slug, token)
+	eventually(t, "the saldo paid through Asaas", func() bool { return cents(s.order(t, id), "balanceDue") == 0 })
+	o = s.order(t, id)
 
 	// Comprar etiqueta: a key is required, the label is bought once.
 	labelPath := "/api/v1/admin/orders/" + id + "/shipments/label"

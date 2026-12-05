@@ -179,12 +179,9 @@ func TestFinance_OnlinePaymentsApartAndTheSurchargeOutOfTheTotal(t *testing.T) {
 	if ok, err := y.RefundOnlinePayment(sys, apporder.OnlineRefundInput{Tenant: h.store, Order: id, Payment: got.Payment, Amount: brl(t, 10_000)}); err != nil || ok {
 		t.Fatalf("RefundOnlinePayment voided = %v, %v; want a partial refund", ok, err)
 	}
-	// A cash payment of another order, by hand.
-	_, other := h.place(h.page(), t, nil)
-	ov, err := h.svc.Get(owner, other)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A cash payment of another order, by hand: a staff order, since a
+	// store page order is paid only through Asaas (ADR 0048).
+	ov := h.create(owner, t, nil).Order
 	h.payBy(h.staff(t), t, ov, order.PaymentDeposit, 50_000, order.MethodCash)
 
 	view, err := h.svc.Finance(owner, day2(t, "2026-12-01"), day2(t, "2026-12-01"))

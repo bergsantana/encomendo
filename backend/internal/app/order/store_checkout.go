@@ -28,33 +28,41 @@ func (e *BelowMinimumError) Error() string { return ErrBelowMinimum.Error() }
 // Unwrap makes the error match ErrBelowMinimum.
 func (e *BelowMinimumError) Unwrap() error { return ErrBelowMinimum }
 
-// StoreCheckoutDue is what a cart placed now under "Pagar ao fazer o
-// pedido" asks at once (ADR 0046): the sinal, raised to the online minimum,
-// or the whole order with the frete.
+// StoreCheckoutDue is what a cart placed now asks at once (ADR 0046, and
+// ADR 0048 section 2 for every store page order): the sinal, raised to the
+// online minimum, or the whole order with the frete.
 //
 // Raised says the sinal was raised to the online minimum ("Sinal mínimo",
-// choice F).
+// ADR 0046 choice F) and is still less than the whole order. Whole says the
+// ask is the whole order, frete included ("Pedido todo, com o frete"): with
+// no sinal due, or with one when what would be left is below the online
+// minimum (ADR 0048 choice D), when Kind stays the sinal's. The two never
+// hold together.
 type StoreCheckoutDue struct {
 	Kind   order.PaymentKind
 	Amount shared.Money
 	Raised bool
+	Whole  bool
 }
 
 // StoreCheckoutView is the payment a placed order waits for: what, how
 // much, and until when ("Pague até {dia}, {hora} para confirmar o
-// pedido.").
+// pedido."). Whole says the amount is the whole order, frete included, so
+// the page never calls it the sinal (ADR 0048 choice D).
 type StoreCheckoutView struct {
 	Kind      order.PaymentKind
 	Amount    shared.Money
 	ExpiresAt time.Time
+	Whole     bool
 }
 
-// checkoutActive reports whether a store page order placed now takes "Pagar
-// ao fazer o pedido": the store chose it, online payments are on, and its
-// Asaas account is approved (ADR 0046 section 1). A stored choice stays
-// while the account is not approved; the option is then paused.
-func (s *Service) checkoutActive(ctx context.Context, f StoreFacts) (bool, error) {
-	if s.d.Online == nil || f.PaysAtCheckout == nil || !*f.PaysAtCheckout {
+// takesOrders reports whether the store of the scope takes store page
+// orders now (ADR 0048 choice I): online payments are on (the port is nil
+// while ASAAS_ENABLED is off) and its Asaas account is approved, read live
+// on every call, never cached. The database checks it again at commit,
+// under the account's lock (0043).
+func (s *Service) takesOrders(ctx context.Context) (bool, error) {
+	if s.d.Online == nil {
 		return false, nil
 	}
 	ok, err := s.d.Online.TakesOnline(ctx)
@@ -71,7 +79,9 @@ func storeCheckoutDue(o *order.Order) *StoreCheckoutDue {
 		return nil
 	}
 	kind, amount := o.CheckoutKind(), o.CheckoutDue()
-	return &StoreCheckoutDue{Kind: kind, Amount: amount, Raised: kind == order.PaymentDeposit && amount.Cents() > o.DepositDue().Cents()}
+	whole := amount.Cents() == total(o).Cents()
+	raised := kind == order.PaymentDeposit && amount.Cents() > o.DepositDue().Cents() && !whole
+	return &StoreCheckoutDue{Kind: kind, Amount: amount, Raised: raised, Whole: whole}
 }
 
 // shortOfMinimum is what o's items lack to reach the store page's
@@ -92,7 +102,8 @@ func placedCheckout(o *order.Order) *StoreCheckoutView {
 	if !ok || c.State != order.CheckoutAwaiting {
 		return nil
 	}
-	return &StoreCheckoutView{Kind: o.CheckoutKind(), Amount: o.CheckoutDue(), ExpiresAt: c.ExpiresAt}
+	amount := o.CheckoutDue()
+	return &StoreCheckoutView{Kind: o.CheckoutKind(), Amount: amount, ExpiresAt: c.ExpiresAt, Whole: amount.Cents() == total(o).Cents()}
 }
 
 // checkPlaced refuses a cart below the minimum, then a quote the client saw

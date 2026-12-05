@@ -119,3 +119,52 @@ func TestCatalog_NoCardLineUnlessApproved(t *testing.T) {
 		}
 	}
 }
+
+// TakesOrders (ADR 0048 answer 4, choice I): a published page takes orders
+// only while online payments are on and the account is approved, read on
+// every request; a failed read answers false and never fails the page.
+func TestPage_TakesOrdersOnlyWithAnApprovedAccount(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		pay  *fake.Payments
+		want bool
+	}{
+		"payments off on the server": {pay: nil},
+		"no approved account":        {pay: &fake.Payments{}},
+		"approved":                   {pay: &fake.Payments{Online: true}, want: true},
+		"the read fails":             {pay: &fake.Payments{Online: true, Err: errors.New("boom")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := cardRig(t, tc.pay)
+			if tc.pay == nil {
+				// A nil *fake.Payments would not be a nil port.
+				r.svc = storefront.NewService(storefront.Deps{
+					Pages: r.pages, Catalog: r.catalog, Orders: r.orders,
+					Store:         &fake.Store{Defaults: apptenancy.StoreDefaultsView{Slug: "altarpm", StoreName: "Alta RPM"}},
+					Confirmations: r.mail, Links: fake.Links{}, Limiter: r.limiter, BaseDomain: "encomendo.com.br",
+				})
+			}
+			got, err := r.svc.Page(r.page())
+			if err != nil || got.TakesOrders != tc.want {
+				t.Errorf("Page = takesOrders %v, %v; want %v and no error", got.TakesOrders, err, tc.want)
+			}
+		})
+	}
+	// Read live: an approval shows at the next request.
+	pay := &fake.Payments{}
+	r := cardRig(t, pay)
+	if got, _ := r.svc.Page(r.page()); got.TakesOrders {
+		t.Fatal("takes orders before the approval")
+	}
+	pay.Online = true
+	if got, _ := r.svc.Page(r.page()); !got.TakesOrders || pay.Reads != 2 {
+		t.Errorf("after the approval: takesOrders %v after %d reads, want true after 2", got.TakesOrders, pay.Reads)
+	}
+	// An unpublished page takes none, and reads nothing for it.
+	r.unpublish()
+	pay.Reads = 0
+	if got, _ := r.svc.Page(r.page()); got.TakesOrders || pay.Reads != 0 {
+		t.Errorf("unpublished: takesOrders %v, %d reads", got.TakesOrders, pay.Reads)
+	}
+}

@@ -16,23 +16,13 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 )
 
-// checkoutHarness is a store page harness whose store chose "Pagar ao fazer
-// o pedido" with its Asaas account approved (ADR 0046); asks says whether it
-// asks for a sinal.
+// checkoutHarness is a store page harness with its Asaas account approved
+// (ADR 0046, ADR 0048); asks says whether the store asks for a sinal.
 func checkoutHarness(t *testing.T, asks bool) (*harness, *fake.Online) {
 	t.Helper()
 	h := storeHarness(t)
-	on := true
-	h.facts.Edit(func(f *apporder.StoreFacts) { f.PaysAtCheckout, f.AsksDeposit = &on, asks })
-	online := fake.NewOnline()
-	online.Set(h.store, true)
-	h.deps.Online = online
-	svc, err := apporder.NewService(h.deps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.svc = svc
-	return h, online
+	h.facts.Edit(func(f *apporder.StoreFacts) { f.AsksDeposit = asks })
+	return h, h.approval
 }
 
 // cheap is a published item under the store page's minimum.
@@ -55,8 +45,9 @@ func TestStoreQuote_CheckoutAndMinimum(t *testing.T) {
 		t.Errorf("minimum %s below %v", q.Minimum.PtBR(), q.BelowMinimum)
 	}
 	online.Set(h.store, false)
-	if q := h.quote(h.page(), t, h.cart(1)); q.PayNow != nil {
-		t.Errorf("account no longer approved: PayNow = %+v, want the option paused", q.PayNow)
+	// ADR 0048: the quote asks the same; Place is what the account refuses.
+	if q := h.quote(h.page(), t, h.cart(1)); q.PayNow == nil || q.PayNow.Amount != q.Total || !q.PayNow.Whole {
+		t.Errorf("account no longer approved: PayNow = %+v, want the same ask", q.PayNow)
 	}
 	low := h.quote(h.page(), t, []apporder.LineRequest{{Item: h.cheap(t, 300), Quantity: 1}})
 	if !low.BelowMinimum || low.ShortOfMinimum.Cents() != 200 {
@@ -66,14 +57,79 @@ func TestStoreQuote_CheckoutAndMinimum(t *testing.T) {
 		t.Error("a cart above the minimum lacks something, or a total was raised")
 	}
 	raised, _ := checkoutHarness(t, true)
-	small := raised.quote(raised.page(), t, []apporder.LineRequest{{Item: raised.cheap(t, 600), Quantity: 1}})
-	if small.PayNow == nil || !small.PayNow.Raised || small.PayNow.Amount.Cents() != 500 || small.Deposit.Cents() != 300 {
-		t.Errorf("a R$ 3,00 sinal: PayNow %+v, want raised to R$ 5,00", small.PayNow)
+	raised.facts.Edit(func(f *apporder.StoreFacts) { f.DepositPercent = 20 })
+	small := raised.quote(raised.page(), t, []apporder.LineRequest{{Item: raised.cheap(t, 1_500), Quantity: 1}})
+	if small.PayNow == nil || !small.PayNow.Raised || small.PayNow.Whole || small.PayNow.Amount.Cents() != 500 || small.Deposit.Cents() != 300 {
+		t.Errorf("a R$ 3,00 sinal: PayNow %+v, want raised to R$ 5,00, not the whole order", small.PayNow)
+	}
+	// ADR 0048 choice D: R$ 8,00 at 50% would leave a R$ 3,00 saldo nobody
+	// could pay, so the checkout asks the total.
+	whole, _ := checkoutHarness(t, true)
+	eight := whole.quote(whole.page(), t, []apporder.LineRequest{{Item: whole.cheap(t, 800), Quantity: 1}})
+	// The page says "Pedido todo, com o frete", never "Sinal mínimo".
+	if eight.PayNow == nil || eight.PayNow.Kind != order.PaymentDeposit || eight.PayNow.Amount.Cents() != 800 || eight.Deposit.Cents() != 400 ||
+		!eight.PayNow.Whole || eight.PayNow.Raised {
+		t.Errorf("R$ 8,00 at 50%%: PayNow %+v, want the whole order R$ 8,00, not raised", eight.PayNow)
 	}
 
 	sinal, _ := checkoutHarness(t, true)
-	if q := sinal.quote(sinal.page(), t, sinal.cart(1)); q.PayNow == nil || q.PayNow.Kind != order.PaymentDeposit || q.PayNow.Amount != q.Deposit {
+	if q := sinal.quote(sinal.page(), t, sinal.cart(1)); q.PayNow == nil || q.PayNow.Kind != order.PaymentDeposit || q.PayNow.Amount != q.Deposit ||
+		q.PayNow.Raised || q.PayNow.Whole {
 		t.Errorf("with a sinal: PayNow = %+v, want the sinal %s", q.PayNow, q.Deposit.PtBR())
+	}
+}
+
+// A store page takes orders only while online payments are on and its
+// Asaas account is approved, read on every Place (ADR 0048 answer 4,
+// choice I); otherwise Place refuses before it builds anything: no
+// customer, no number, no order and no event. The quote still answers.
+func TestStorePlace_StoreNotTakingOrdersSavesNothing(t *testing.T) {
+	t.Parallel()
+	readFails := errors.New("account read failed")
+	for name, tc := range map[string]struct {
+		online func(h *harness) apporder.OnlineAccount
+		want   error
+	}{
+		"payments off on the server": {online: func(*harness) apporder.OnlineAccount { return nil }, want: apporder.ErrStoreNotTakingOrders},
+		"account not approved": {online: func(h *harness) apporder.OnlineAccount {
+			h.approval.Set(h.store, false)
+			return h.approval
+		}, want: apporder.ErrStoreNotTakingOrders},
+		"the account read fails": {online: func(h *harness) apporder.OnlineAccount {
+			h.approval.Fail(readFails)
+			return h.approval
+		}, want: readFails},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := storeHarness(t)
+			h.rebuild(t, func(d *apporder.Deps) { d.Online = tc.online(h) })
+			if q := h.quote(h.page(), t, h.cart(1)); q.PayNow == nil {
+				t.Errorf("quote PayNow = nil, want the ask shown either way")
+			}
+			customers := h.customers.Count()
+			_, err := h.svc.Storefront().Place(h.page(), h.placeIn(h.page(), t, h.cart(1), nil))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Place = %v, want %v", err, tc.want)
+			}
+			if errors.Is(tc.want, apporder.ErrStoreNotTakingOrders) && !errors.Is(err, shared.ErrConflict) {
+				t.Errorf("Place = %v, want it to match shared.ErrConflict", err)
+			}
+			list, _ := h.svc.List(h.owner(t), apporder.ListFilter{Scope: apporder.ScopeAll}, shared.PageRequest{})
+			if len(list.Items) != 0 || len(h.events.Names()) != 0 || h.customers.Count() != customers {
+				t.Errorf("a refused order saved %d orders, %d events, %d customers", len(list.Items), len(h.events.Names()), h.customers.Count()-customers)
+			}
+		})
+	}
+	// The approval is read live: approved again, the same store takes one.
+	h := storeHarness(t)
+	h.approval.Set(h.store, false)
+	if _, err := h.svc.Storefront().Place(h.page(), h.placeIn(h.page(), t, h.cart(1), nil)); !errors.Is(err, apporder.ErrStoreNotTakingOrders) {
+		t.Fatalf("not approved: %v", err)
+	}
+	h.approval.Set(h.store, true)
+	if v, _ := h.place(h.page(), t, nil); v.PaymentTerm == nil {
+		t.Error("approved again: the order has no checkout term")
 	}
 }
 
@@ -330,6 +386,10 @@ func TestClientCheckout_MatchesTheDomain(t *testing.T) {
 				}
 				if v.PaymentTerm == nil || v.PaymentTerm.Amount != o.CheckoutDue() || v.PaymentTerm.Kind != o.CheckoutKind() {
 					t.Errorf("%d%% of %d + %d: client %+v, domain %s %s", percent, price, freight, v.PaymentTerm, o.CheckoutKind(), o.CheckoutDue().PtBR())
+				}
+				// The whole order is never called the sinal after the order is placed either (ADR 0048 choice D).
+				if want := o.CheckoutDue().Cents() == v.Total.Cents(); v.PaymentTerm != nil && v.PaymentTerm.Whole != want {
+					t.Errorf("%d%% of %d + %d: Whole = %v, want %v (asked %s of %s)", percent, price, freight, v.PaymentTerm.Whole, want, o.CheckoutDue().PtBR(), v.Total.PtBR())
 				}
 			}
 		}

@@ -185,13 +185,15 @@ type ClientOrderView struct {
 // ClientCheckoutView is an order's checkout term as its client sees it:
 // awaiting or expired, the kind and amount asked, the deadline, and what
 // became of a payment made after the cancel. Never a staff name, the
-// account or the Taxa do Encomendo (rule 7).
+// account or the Taxa do Encomendo (rule 7). Whole says the amount is the
+// whole order, frete included, whatever Kind says (ADR 0048 choice D).
 type ClientCheckoutView struct {
 	State     order.CheckoutState
 	Kind      order.PaymentKind
 	Amount    shared.Money
 	ExpiresAt time.Time
 	Late      order.LatePayment
+	Whole     bool
 }
 
 // TrackingStep is one status of the order's workflow by its client label:
@@ -563,20 +565,16 @@ func clientCheckout(rec ClientOrderRecord, a clientAmounts) *ClientCheckoutView 
 		return nil
 	}
 	kind, amount := checkoutAsk(a)
-	return &ClientCheckoutView{State: c.State, Kind: kind, Amount: amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
+	return &ClientCheckoutView{State: c.State, Kind: kind, Amount: amount, ExpiresAt: c.ExpiresAt, Late: c.Late, Whole: amount.Cents() == a.total.Cents()}
 }
 
-// checkoutAsk is what the checkout asks of an order with amounts a (ADR
-// 0046 choices D and F): the sinal raised to the minimum and capped at the
-// total, or the total.
+// checkoutAsk is what the checkout asks of an order with amounts a:
+// order.CheckoutAmount, the domain's own rule, so the amount the store page
+// charges is always the one that settles the term (ADR 0046 choices D and
+// F, ADR 0048 choice D).
 func checkoutAsk(a clientAmounts) (order.PaymentKind, shared.Money) {
 	if a.deposit.IsZero() {
 		return order.PaymentBalance, a.total
 	}
-	cents := min(max(a.deposit.Cents(), order.MinStoreOrderCents), a.total.Cents())
-	m, err := shared.NewMoney(cents, a.total.Currency())
-	if err != nil {
-		return order.PaymentDeposit, a.deposit
-	}
-	return order.PaymentDeposit, m
+	return order.PaymentDeposit, order.CheckoutAmount(a.total, a.deposit)
 }

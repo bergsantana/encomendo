@@ -107,22 +107,11 @@ func TestRecordPayment_QueuesPagamentoOnceWithinSevenDays(t *testing.T) {
 	ad := h.ids.NewID()
 	withMeasuring(t, h, fake.NewMeasuring(true, ad))
 	_, id := h.place(h.page(), t, accepted(ad, start))
-	pay := func(cents int64) {
-		t.Helper()
-		v, err := h.svc.Get(h.owner(t), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = h.svc.RecordPayment(h.owner(t), apporder.PaymentInput{
-			Order: id, Kind: order.PaymentDeposit, AmountCents: cents, Method: order.MethodPix, Version: v.Version, Idempotency: h.key(),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	// A store page order is paid only through Asaas (ADR 0048): the
+	// system's payment queues "Pagamento" as a staff one did.
 	h.clock.Advance(2 * 24 * time.Hour)
-	pay(100)
-	pay(100)
+	h.payOnline(t, id, order.PaymentDeposit, 100)
+	h.payOnline(t, id, order.PaymentDeposit, 100)
 	q := h.measures.Queued(h.store, id)
 	if len(q) != 2 || q[1].Kind != order.ConversionPayment || q[1].UserAgent != "" || q[1].SourceURL != "" || !q[1].At.Equal(h.clock.Now()) {
 		t.Fatalf("queued = %+v, want the Purchase and one Pagamento", q)
@@ -132,12 +121,7 @@ func TestRecordPayment_QueuesPagamentoOnceWithinSevenDays(t *testing.T) {
 	withMeasuring(t, late, fake.NewMeasuring(true, ad))
 	_, lateID := late.place(late.page(), t, accepted(ad, start))
 	late.clock.Advance(8 * 24 * time.Hour)
-	v, _ := late.svc.Get(late.owner(t), lateID)
-	if _, err := late.svc.RecordPayment(late.owner(t), apporder.PaymentInput{
-		Order: lateID, Kind: order.PaymentDeposit, AmountCents: 100, Method: order.MethodPix, Version: v.Version, Idempotency: late.key(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	late.payOnline(t, lateID, order.PaymentDeposit, 100)
 	if q := late.measures.Queued(late.store, lateID); len(q) != 1 {
 		t.Errorf("a payment 8 days after placing queued %+v", q)
 	}

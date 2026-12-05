@@ -22,7 +22,7 @@ func TestOnlineAccounts_Contract(t *testing.T) {
 				user := s.User()
 				tenant := s.Tenant(user)
 				if approved {
-					enableCheckout(t, s.DB(), tenant)
+					approveAccount(t, s.DB(), tenant)
 				}
 				return tenant, user
 			},

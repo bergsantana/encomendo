@@ -63,6 +63,14 @@ describe('what "Pagar agora" is', () => {
     expect(checkoutKindWords(current, { kind: 'deposit', amount: money(500), raised: false })).toBe('Sinal (5%)')
   })
 
+  it('names the whole order when the server says the sinal takes it all (ADR 0048 choice D)', () => {
+    // R$ 8,00 at 50%: the sinal of R$ 4,00 would leave R$ 4,00, under the online minimum.
+    const eight = quote([800], { deposit: money(400), depositPercent: 50 })
+    const due = { kind: 'deposit' as const, amount: money(800), wholeOrder: true }
+    expect(checkoutKindWords(eight, due)).toBe('Pedido todo, com o frete')
+    expect(checkoutThing(due.kind, due.wholeOrder)).toBe('o pedido')
+  })
+
   it('words the thing asked in a sentence and as a caption', () => {
     expect(checkoutThing('deposit')).toBe('o sinal')
     expect(checkoutThing('balance')).toBe('o pedido')

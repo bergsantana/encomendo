@@ -30,18 +30,24 @@ export function minimumWords(quote: StoreQuote | null): string | null {
 /**
  * checkoutKindWords names what "Pagar agora" is: "Sinal (50%)", "Sinal
  * mínimo" (the sinal was raised to the online minimum) or "Pedido todo, com o
- * frete". The server's `raised` says the sinal was raised; without it the
- * page reads an amount above the quote's sinal as raised.
+ * frete". The server's `wholeOrder` says the ask is the whole order even with
+ * a sinal due (ADR 0048 choice D: what would be left is under R$ 5,00), and
+ * its `raised` that the sinal was raised; without either the page reads an
+ * amount above the quote's sinal as raised.
  */
 export function checkoutKindWords(quote: StoreQuote, due: StoreCheckoutDue): string {
-  if (due.kind !== 'deposit') return 'Pedido todo, com o frete'
+  if (due.kind !== 'deposit' || due.wholeOrder === true) return 'Pedido todo, com o frete'
   const raised = due.raised ?? due.amount.cents > quote.deposit.cents
   return raised ? 'Sinal mínimo' : `Sinal (${quote.depositPercent}%)`
 }
 
-/** checkoutThing is what a checkout asks, in the sentence "pague {o sinal | o pedido}". */
-export function checkoutThing(kind: 'deposit' | 'balance'): string {
-  return kind === 'deposit' ? 'o sinal' : 'o pedido'
+/**
+ * checkoutThing is what a checkout asks, in the sentence "pague {o sinal | o
+ * pedido}": the order when the ask is the whole order (`wholeOrder`, ADR
+ * 0048 choice D), whatever its kind.
+ */
+export function checkoutThing(kind: 'deposit' | 'balance', wholeOrder = false): string {
+  return kind === 'deposit' && !wholeOrder ? 'o sinal' : 'o pedido'
 }
 
 /** checkoutLabel is what a checkout asks as a caption, "Sinal" or "Total do pedido". */

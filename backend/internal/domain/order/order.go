@@ -100,9 +100,10 @@ type NewSpec struct {
 	Document        customer.Document
 	DocumentDiffers bool
 
-	// Checkout places a store page order under "Pagar ao fazer o pedido"
-	// (ADR 0046): it waits for its payment, with the deadline Now + 24
-	// hours. Only a store page order takes it.
+	// Checkout places a store page order under the checkout term (ADR
+	// 0046): it waits for its payment, with the deadline Now + 24 hours.
+	// Every new store page order takes it (ADR 0048 section 2), and only a
+	// store page order does.
 	Checkout bool
 }
 

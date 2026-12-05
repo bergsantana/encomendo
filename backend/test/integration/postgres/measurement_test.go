@@ -41,6 +41,7 @@ func measureAd(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID, name stri
 // and its Purchase. It returns the order and its source.
 func placeMeasured(t *testing.T, w *storeWorld, ad shared.ID) (*order.Order, order.AdSource) {
 	t.Helper()
+	approveAccount(t, w.seed.DB(), w.tenant) // the page takes orders (ADR 0048)
 	var tok shared.Secret
 	copy(tok[:], pgtest.RandomHash())
 	m := postgres.NewMeasurements()
@@ -81,6 +82,13 @@ func placeMeasured(t *testing.T, w *storeWorld, ad shared.ID) (*order.Order, ord
 		}
 		return err
 	})
+	// Every store page order waits for its payment at checkout (ADR 0048),
+	// and its Purchase goes once it is paid (ADR 0046): the client pays,
+	// written as the superuser.
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE orders SET checkout_state = 'paid' WHERE id = $1`,
+		o.ID().String()); err != nil {
+		t.Fatal(err)
+	}
 	return o, src
 }
 

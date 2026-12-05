@@ -148,7 +148,9 @@ func TestStorePageOrder_NoSinal_WaitsForTheWorker_EveryPreset(t *testing.T) {
 			// ADR 0039 section 9, decided during the build: the store page
 			// scope can't write what a release sets off, so New leaves the
 			// order waiting and the worker releases it.
-			o := testkit.NewOrder().WithPreset(p.Key).FromStore().
+			// A store page order placed before ADR 0048: a new one waits
+			// for its payment at checkout instead.
+			o := testkit.NewOrder().WithPreset(p.Key).FromStore().PlacedBeforeTheTerm().
 				WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
 			wantWaiting(t, o)
 			if !o.AwaitsSystemRelease() || !o.NoDepositDue() {
@@ -167,7 +169,7 @@ func TestStorePageOrder_NoSinal_WaitsForTheWorker_EveryPreset(t *testing.T) {
 				t.Error("a released order still awaits the system")
 			}
 
-			withSinal := testkit.NewOrder().WithPreset(p.Key).FromStore().Build(t)
+			withSinal := testkit.NewOrder().WithPreset(p.Key).FromStore().PlacedBeforeTheTerm().Build(t)
 			wantWaiting(t, withSinal)
 			if withSinal.AwaitsSystemRelease() {
 				t.Error("an order with a sinal due awaits the system")
@@ -339,7 +341,7 @@ func TestReleaseWithoutDeposit_RedeliveredEventIsAlreadyReleased(t *testing.T) {
 	// The outbox may deliver PlacedWithoutDeposit twice: the second call
 	// meets an order already released and moved on, and the worker treats
 	// ErrAlreadyReleased as done.
-	o := testkit.NewOrder().FromStore().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
+	o := testkit.NewOrder().FromStore().PlacedBeforeTheTerm().WithTerms(func(tr *order.Terms) { tr.DepositPercent = 0 }).Build(t)
 	fillSourcing(t, o)
 	if err := o.ReleaseWithoutDeposit(date(t, "2026-12-01"), day1); err != nil {
 		t.Fatal(err)

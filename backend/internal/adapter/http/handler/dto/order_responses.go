@@ -200,9 +200,12 @@ type Order struct {
 	CancelReason        string            `json:"cancelReason,omitempty"`
 	CreatedAt           time.Time         `json:"createdAt"`
 	Origin              order.Origin      `json:"origin"`
-	Contact             *PlacedContact    `json:"contact,omitempty"`
-	ClientLinked        bool              `json:"clientLinked"`
-	SourcingPending     bool              `json:"sourcingPending"`
+	// OnlineOnly is ADR 0048's: a store page order, paid only through
+	// Asaas, has no "Registrar pagamento".
+	OnlineOnly      bool           `json:"onlineOnly"`
+	Contact         *PlacedContact `json:"contact,omitempty"`
+	ClientLinked    bool           `json:"clientLinked"`
+	SourcingPending bool           `json:"sourcingPending"`
 	// FromAd and Measurement are the order's Meta ad and measuring consent
 	// (ADR 0043, phase 4): staff data, absent when the order has none.
 	FromAd      *OrderFromAd      `json:"fromAd,omitempty"`
@@ -220,8 +223,8 @@ type Order struct {
 	Cost            *Owned[shared.Money] `json:"cost,omitempty"`
 	Margin          *Owned[Margin]       `json:"margin,omitempty"`
 	Version         int                  `json:"version"`
-	// Checkout is the order's term under "Pagar ao fazer o pedido" (ADR
-	// 0046), absent for none.
+	// Checkout is the order's checkout term (ADR 0046), absent for none: an
+	// order made by the team, or a store page order placed before ADR 0048.
 	Checkout *OrderCheckout `json:"checkout,omitempty"`
 }
 
@@ -301,7 +304,7 @@ func NewOrder(v apporder.View, sees bool) Order {
 		DeliveryDateChanged: v.DateByHand, ArrivalLimit: v.ArrivalLimit,
 		AssemblyDays: v.Terms.AssemblyDays, SafetyMarginDays: v.Terms.SafetyMarginDays,
 		Editable: v.Editable, CancelReason: v.CancelReason, CreatedAt: v.CreatedAt.UTC(), Version: v.Version,
-		Origin: v.Origin, Contact: newPlacedContact(v.Contact), ClientLinked: v.ClientLinked, SourcingPending: v.SourcingPending,
+		Origin: v.Origin, OnlineOnly: v.OnlineOnly, Contact: newPlacedContact(v.Contact), ClientLinked: v.ClientLinked, SourcingPending: v.SourcingPending,
 		Document: NewDocument(v.Document, v.DocumentWhole), DocumentDiffers: documentDiffers(v),
 		Shipping: newOrderShippingChoice(v.Shipping), CarrierPostedAt: timeOrNil(timeValue(v.CarrierPostedAt)),
 		Lines: make([]OrderLine, 0, len(v.Lines)), Items: make([]OrderItem, 0, len(v.Items)),

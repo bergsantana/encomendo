@@ -75,6 +75,9 @@ type OrderBuilder struct {
 	lines   []order.LineSpec
 	termsFn func(*order.Terms)
 	store   bool
+	// beforeTerm restores the store page order without its checkout term,
+	// as one placed before ADR 0048 is stored (PlacedBeforeTheTerm).
+	beforeTerm bool
 	// freight is a typed frete (WithFreight); quoted a quoted one
 	// (WithShipping), from Melhor Envio when carrier (WithCarrier).
 	freight *int64
@@ -153,16 +156,28 @@ func ShippingChoice(t testing.TB, priceCents int64, cep, linesKey string) shippi
 }
 
 // FromStore makes the order a store page order (ADR 0033): no staff
-// author, the client's contact "Ana Cliente", and no sourcing snapshot.
+// author, the client's contact "Ana Cliente", no sourcing snapshot, and the
+// checkout term every new store page order is placed under (ADR 0048
+// section 2): it waits for its payment for 24 hours.
 func (b *OrderBuilder) FromStore() *OrderBuilder {
 	b.store = true
 	return b
 }
 
-// PaidAtCheckout places a store page order under "Pagar ao fazer o pedido"
-// (ADR 0046): it waits for its payment for 24 hours. Use it with FromStore.
+// PaidAtCheckout says, where a test means it, that the store page order
+// waits for its payment at checkout (ADR 0046). FromStore already places it
+// so; use it with FromStore.
 func (b *OrderBuilder) PaidAtCheckout() *OrderBuilder {
-	b.spec.Checkout = true
+	b.store = true
+	return b
+}
+
+// PlacedBeforeTheTerm makes a store page order as one placed before ADR
+// 0048 is stored: no checkout term, which order.New no longer makes, so
+// Build restores it without one (choice B). Its pending history and events
+// are dropped with the restore. Use it with FromStore.
+func (b *OrderBuilder) PlacedBeforeTheTerm() *OrderBuilder {
+	b.store, b.beforeTerm = true, true
 	return b
 }
 
@@ -306,7 +321,7 @@ func storeSpec(t testing.TB, s *order.NewSpec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Origin, s.Contact, s.By = order.OriginStore, &contact, shared.Principal{}
+	s.Origin, s.Contact, s.By, s.Checkout = order.OriginStore, &contact, shared.Principal{}, true
 	lines := make([]order.LineSpec, len(s.Lines))
 	for i, l := range s.Lines {
 		l.Items = slices.Clone(l.Items)
@@ -325,7 +340,16 @@ func (b *OrderBuilder) Build(t testing.TB) *order.Order {
 	if err != nil {
 		t.Fatalf("build order: %v", err)
 	}
-	return o
+	if !b.beforeTerm {
+		return o
+	}
+	r := o.Record()
+	r.Checkout = nil
+	old, err := order.Restore(r, o.Workflow())
+	if err != nil {
+		t.Fatalf("restore the order without its checkout term: %v", err)
+	}
+	return old
 }
 
 // LooseLine returns a line of one loose item, priced at unit price plus

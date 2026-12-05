@@ -41,6 +41,8 @@ type surface struct {
 	clock  *sharedfake.Clock
 	ids    *sharedfake.IDs
 	orders *apporder.Service
+	// system records the Asaas payments, as the worker does.
+	system *apporder.System
 	mux    *http.ServeMux
 	// seen is every byte the visitor was answered, headers included.
 	seen     strings.Builder
@@ -68,10 +70,22 @@ func newSurface(t *testing.T) *surface {
 		Name: "Alta RPM", Slug: "altarpm", WhatsApp: "5592991234567", Currency: "BRL",
 		AsksDeposit: true, DepositPercent: 50, AssemblyDays: 3, SafetyMarginDays: 2, Location: loc,
 	})
+	stock, measures, tx, events := orderfake.NewStockReserver(), orderfake.NewMeasurements(), sharedfake.NewTxManager(), sharedfake.NewEvents()
+	// The store's Asaas account is approved, so its page takes orders (ADR
+	// 0048 choice I).
+	online := orderfake.NewOnline()
+	online.Set(s.tenant, true)
 	s.orders, err = apporder.NewService(apporder.Deps{
-		Stock: orderfake.NewStockReserver(), Repo: repo, Measurements: orderfake.NewMeasurements(), Catalog: items, Customers: customers, Workflows: workflows, Store: facts,
+		Stock: stock, Repo: repo, Measurements: measures, Catalog: items, Customers: customers, Workflows: workflows, Store: facts,
 		Tracking: orderfake.Tracking{}, WhatsApp: orderfake.WhatsApp{}, Idempotency: sharedfake.NewIdempotency(clock),
-		Secrets: sharedfake.NewSecrets(), Tx: sharedfake.NewTxManager(), Events: sharedfake.NewEvents(), Clock: clock, IDs: ids,
+		Secrets: sharedfake.NewSecrets(), Tx: tx, Events: events, Clock: clock, IDs: ids, Online: online,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.system, err = apporder.NewSystem(apporder.SystemDeps{
+		Repo: repo, Measurements: measures, Catalog: items, Stock: stock, Workflows: workflows, Store: facts,
+		Tx: tx, Events: events, Clock: clock, IDs: ids,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -248,8 +262,9 @@ func TestStoreSurface_RealServicesWithFakes(t *testing.T) {
 	token := match[1]
 	number := s.json(placed)["number"].(string)
 
-	// The team records the sinal and, a month and a half later, the supplier
-	// has not delivered: the order is late.
+	// The sinal comes through Asaas, the only way a store page order is paid
+	// (ADR 0048), and, a month and a half later, the supplier has not
+	// delivered: the order is late.
 	owner := s.staff(shared.RoleOwner)
 	list, err := s.orders.List(owner, apporder.ListFilter{Scope: apporder.ScopeAll, Query: number}, shared.PageRequest{})
 	if err != nil || len(list.Items) != 1 {
@@ -259,15 +274,18 @@ func TestStoreSurface_RealServicesWithFakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paid, err := s.orders.RecordPayment(owner, apporder.PaymentInput{
-		Order: staffView.ID, Kind: order.PaymentDeposit, AmountCents: staffView.DepositOwed.Cents(), Method: order.MethodPix,
-		Version: staffView.Version, Idempotency: appshared.IdempotencyKey{Key: "pay-1", RequestHash: [32]byte{1}},
-	})
+	sys, err := shared.NewSystemPrincipal(s.tenant)
 	if err != nil {
-		t.Fatalf("RecordPayment: %v", err)
+		t.Fatal(err)
+	}
+	if _, err := s.system.RecordOnlinePayment(authz.WithPrincipal(context.Background(), sys), apporder.OnlinePaymentInput{
+		Tenant: s.tenant, Order: staffView.ID, Kind: order.PaymentDeposit, Amount: staffView.DepositOwed, Method: order.MethodPix,
+		Charge: shared.ChargeID(s.ids.NewID()), Attempt: shared.ChargeAttemptID(s.ids.NewID()),
+	}); err != nil {
+		t.Fatalf("RecordOnlinePayment: %v", err)
 	}
 	s.clock.Advance(45 * 24 * time.Hour)
-	late, err := s.orders.Get(owner, paid.ID)
+	late, err := s.orders.Get(owner, staffView.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

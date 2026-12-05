@@ -148,7 +148,9 @@ type PaymentSpec struct {
 // the order, the release date becomes Today and every date counts from it;
 // the promise follows unless it was changed by hand (ADR 0030). A confirmation on an order waiting for its deposit also
 // moves the order on, as the system (see moveOnFromDeposit). It returns
-// ErrOrderClosed after handover or cancel, a ValidationError for an unknown
+// ErrAwaitingCheckout while the order awaits its checkout payment,
+// ErrOnlineOnly for a store page order (OnlineOnly), ErrOrderClosed after
+// handover or cancel, a ValidationError for an unknown
 // kind or method or an amount that is not above zero, and
 // ErrPaymentExceedsDue for an amount above the balance due.
 func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) {
@@ -156,6 +158,12 @@ func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) 
 		// Only the system records the checkout payment, from Asaas: a
 		// payment to the manual PIX key can't be enforced (ADR 0046 answer 2).
 		return false, ErrAwaitingCheckout
+	}
+	if o.OnlineOnly() {
+		// Product rule: a store page order, open before ADR 0048 included,
+		// is paid only through Asaas; staff never record its money by hand
+		// (ADR 0048 answers 2 and 3). Voiding an old entry stays allowed.
+		return false, ErrOnlineOnly
 	}
 	if err := o.admit(s); err != nil {
 		return false, err

@@ -33,7 +33,7 @@ func TestPlatformStores_WithExpiredCheckouts(t *testing.T) {
 	s := env.Seeder(t)
 	now := time.Now().UTC()
 	approved, plain, later := s.Tenant(s.User()), s.Tenant(s.User()), s.Tenant(s.User())
-	enableCheckout(t, s.DB(), approved)
+	approveAccount(t, s.DB(), approved)
 	seedCheckoutOrder(t, s, approved, 1, now.Add(-time.Minute))
 	seedCheckoutOrder(t, s, approved, 2, now.Add(-time.Hour))
 	seedCheckoutOrder(t, s, plain, 1, now.Add(-time.Minute))

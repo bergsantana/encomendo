@@ -78,9 +78,11 @@ func seedLead(t *testing.T, w *orderWorld, tenant shared.TenantID, phone, name s
 }
 
 // placeAnd places a store page order of tenant, as the store page does, and
-// runs fn in the same transaction.
+// runs fn in the same transaction. The store gets an approved Asaas account
+// first: its page takes orders only then (ADR 0048).
 func placeAnd(t *testing.T, w *orderWorld, tenant shared.TenantID, fn func(ctx context.Context, o shared.OrderID, n int) error) error {
 	t.Helper()
+	approveAccount(t, w.seed.DB(), tenant)
 	w.mu.Lock()
 	customer := w.customers[tenant]
 	w.mu.Unlock()

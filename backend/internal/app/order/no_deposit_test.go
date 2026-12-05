@@ -65,27 +65,25 @@ func TestQuote_TheSinalFollowsTheSwitches(t *testing.T) {
 	}
 }
 
-// A store page order with no sinal due waits for the worker's release:
-// Place publishes order.placed_without_deposit and confirms "Pedido
-// confirmado"; one with a sinal publishes only order.created.
-func TestStorefrontPlace_NoSinalAsksTheWorkerToRelease(t *testing.T) {
+// A store page order with no sinal due is no longer released by the
+// worker: since ADR 0048 (section 2, ADR 0039 choice E amended) it waits
+// for its payment at checkout, the whole order, and Place publishes only
+// order.created; so does one with a sinal.
+func TestStorefrontPlace_NoSinalWaitsForTheCheckoutPayment(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
 	h.catalog.SetAsksDeposit(h.banco, false)
 	placed, id := h.place(h.page(), t, nil)
-	if !placed.NoDepositDue || !placed.Deposit.IsZero() {
-		t.Errorf("placed = %+v, want no sinal due", placed)
+	if !placed.NoDepositDue || !placed.Deposit.IsZero() || placed.PaymentTerm == nil ||
+		placed.PaymentTerm.Kind != order.PaymentBalance || placed.PaymentTerm.Amount != placed.Total {
+		t.Errorf("placed = %+v, want no sinal due and the whole order asked at checkout", placed)
 	}
-	want := []string{"order.created", "order.placed_without_deposit"}
-	if got := h.events.Names(); !slices.Equal(got, want) {
-		t.Fatalf("events = %v, want %v", got, want)
-	}
-	if ev := h.events.Published()[1].(order.PlacedWithoutDeposit); ev.Order != id {
-		t.Errorf("event = %+v, want order %s", ev, id)
+	if got := h.events.Names(); !slices.Equal(got, []string{"order.created"}) {
+		t.Fatalf("events = %v, want only order.created", got)
 	}
 	rec, _ := h.repo.Stored(h.store, id)
-	if rec.ReleaseDate.IsZero() == false || rec.StatusKey != "awaiting_deposit" {
-		t.Errorf("stored at %s released %v; the store page never releases it itself", rec.StatusKey, rec.ReleaseDate)
+	if !rec.ReleaseDate.IsZero() || rec.StatusKey != "awaiting_deposit" || rec.Checkout == nil {
+		t.Errorf("stored at %s released %v term %v; want it waiting for its payment", rec.StatusKey, rec.ReleaseDate, rec.Checkout)
 	}
 
 	h2 := storeHarness(t)

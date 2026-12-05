@@ -54,13 +54,14 @@ func (h Harness) newToken() shared.Secret {
 func (h Harness) place(t *testing.T, s store, opts ...buildOpt) (*order.Order, shared.Secret) {
 	t.Helper()
 	tok := h.newToken()
+	h.ApproveAccount(t, s.id)
 	var o *order.Order
 	err := h.try(s.page(), func(ctx context.Context) error {
 		n, err := h.Orders.NextNumber(ctx, s.id)
 		if err != nil {
 			return err
 		}
-		o = h.newOrder(t, s, n, append([]buildOpt{fromStore(), withToken(tok)}, opts...)...)
+		o = h.newOrder(t, s, n, append([]buildOpt{fromStore(), atCheckout(), withToken(tok)}, opts...)...)
 		return h.Orders.InsertFromStore(ctx, o)
 	})
 	if err != nil {
@@ -447,6 +448,9 @@ func storeReach(t *testing.T, h Harness) {
 		PickupAddress: "Av. Djalma Batista, 100", Pix: pix, WhatsApp: "5592988881111",
 	})
 	h.SetClientStore(t, other.id, apporder.ClientStore{WhatsApp: "5592988882222"})
+	// The store page places orders only with an approved account (ADR
+	// 0048), which the client views say (PaysOnline).
+	h.ApproveAccount(t, s.id)
 	want := h.ClientStore(t, s.id)
 	if want.Pix != pix || want.WhatsApp != "5592988881111" || want.LogoKey == "" || want.PickupAddress == "" {
 		t.Fatalf("the harness stored %+v", want)

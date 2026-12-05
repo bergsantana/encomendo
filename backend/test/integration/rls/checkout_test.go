@@ -11,9 +11,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
-// The store page's rules of 0040 (ADR 0046): its minimum order, and the
-// checkout term, held at commit by store_order_checkout_check like the
-// sinal's check.
+// The store page's rules of 0040 (ADR 0046) as 0043 left them (ADR 0048):
+// its minimum order, and the checkout term every new store page order
+// takes, held at commit by store_order_checkout_check like the sinal's
+// check.
 
 // placeCheckout places a store page order of tenant with the columns extra
 // and its constraints checked now, and returns the error.
@@ -48,6 +49,7 @@ func checkoutCols(expires string) map[string]string {
 func TestStoreOrderCheckoutCheck_Minimum(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	for _, c := range []struct {
 		name, subtotal, want string
 	}{
@@ -88,20 +90,17 @@ func TestStoreOrderCheckoutCheck_Term(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", name, err, want)
 		}
 	}
-	try("never chosen", checkoutCols(day), "23514")
-	setPaysAtCheckout(t, w.a, true)
-	try("chosen, no approved account", checkoutCols(day), "23514")
+	try("no approved account", checkoutCols(day), "23514")
 	newAsaasAccount(t, w.a, "approved")
-	try("chosen, approved, 24 hours", checkoutCols(day), "")
-	try("chosen, approved, 48 hours", checkoutCols("now() + interval '48 hours'"), "23514")
+	try("approved, 24 hours", checkoutCols(day), "")
+	try("approved, 48 hours", checkoutCols("now() + interval '48 hours'"), "23514")
 	try("paid at the insert (the policy refuses it)",
 		map[string]string{"checkout_state": "'paid'", "checkout_expires_at": day}, "42501")
-	try("a state without its deadline", map[string]string{"checkout_state": awaitingFor24h}, "23514")
-	// The other direction is the app's: the database cannot see
-	// ASAAS_ENABLED, under which the option is paused.
-	try("chosen, approved, placed without the term", nil, "")
-	setPaysAtCheckout(t, w.a, false)
-	try("turned off", checkoutCols(day), "23514")
+	try("a state without its deadline", map[string]string{"checkout_state": awaitingFor24h, "checkout_expires_at": "NULL"}, "23514")
+	// Every new store page order takes the term (ADR 0048 section 2, 0043).
+	try("approved, placed without the term", map[string]string{"checkout_state": "NULL", "checkout_expires_at": "NULL"}, "23514")
+	newAsaasAccount(t, w.a, "rejected")
+	try("the account refused", checkoutCols(day), "23514")
 }
 
 func TestOrdersCheckout_StaffOrderTakesNoTermAndTheStateMovesForward(t *testing.T) {
@@ -120,7 +119,6 @@ func TestOrdersCheckout_StaffOrderTakesNoTermAndTheStateMovesForward(t *testing.
 		t.Errorf("a staff order with a term: %v, want refused", err)
 	}
 
-	setPaysAtCheckout(t, w.a, true)
 	newAsaasAccount(t, w.a, "approved")
 	db := env.Seeder(t).DB()
 	ctx := t.Context()

@@ -429,6 +429,7 @@ func TestClientUnlinkOwnOrders_AllOrNothing(t *testing.T) {
 func TestAuditRow_StorePageWritesAsTheStore(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	app := env.Open(t, pgtest.App)
 	var p placed
 	err := inScopeCommit(t, app, appshared.Scope{TenantID: w.a, Store: true}, func(ctx context.Context, tx *sql.Tx) error {

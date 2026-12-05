@@ -169,7 +169,7 @@ func TestNew_StoreOrderKitScramblerDate(t *testing.T) {
 		t.Errorf("promise when placed = %s, want 2026-12-18", got)
 	}
 	fillAll(t, o)
-	if confirmed, err := pay(t, o, order.PaymentDeposit, 125_000, "2026-12-01"); err != nil || !confirmed {
+	if confirmed, err := payOnline(t, o, order.PaymentDeposit, 125_000, "2026-12-01"); err != nil || !confirmed {
 		t.Fatalf("deposit: %v, %v", confirmed, err)
 	}
 	if got := o.Promise(); got != date(t, "2026-12-21") {
@@ -186,7 +186,7 @@ func TestPurchasable_StoreOrderIgnoresBeforeDeposit(t *testing.T) {
 	}
 	// Nothing is paid or released before the team's save fills the
 	// sourcing: Compras would get lines with no supplier.
-	if _, err := pay(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); !errors.Is(err, order.ErrSourcingPending) {
+	if _, err := payOnline(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); !errors.Is(err, order.ErrSourcingPending) {
 		t.Errorf("paying before the sourcing = %v, want ErrSourcingPending", err)
 	}
 	if err := o.Release(owner(t, o), date(t, "2026-12-01"), day1); !errors.Is(err, order.ErrSourcingPending) {
@@ -196,12 +196,21 @@ func TestPurchasable_StoreOrderIgnoresBeforeDeposit(t *testing.T) {
 		t.Error("a refused payment was recorded")
 	}
 	fillAll(t, o)
-	if _, err := pay(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); err != nil {
+	if _, err := payOnline(t, o, order.PaymentDeposit, o.DepositDue().Cents(), "2026-12-01"); err != nil {
 		t.Fatal(err)
 	}
 	if !o.Purchasable(false) {
 		t.Error("a store page order with its sinal paid is not purchasable")
 	}
+}
+
+// payOnline records, as the system, a Pix through Asaas of cents on today:
+// the only way a store page order is paid (ADR 0048).
+func payOnline(t *testing.T, o *order.Order, kind order.PaymentKind, cents int64, today string) (bool, error) {
+	t.Helper()
+	s := online(t, o, kind, cents)
+	s.Today = date(t, today)
+	return o.RecordOnlinePayment(s)
 }
 
 // fillAll fills every pending item's sourcing, as the first staff save does.

@@ -35,11 +35,14 @@ func newStoreOrder() storeOrder {
 // orderSQL is the order insert: $1 the store, $2 the order, $3 its
 // customer, $4 its tracking hash, $5 its number.
 func (s storeOrder) orderSQL() string {
+	// Every new store page order is placed under the checkout term (ADR
+	// 0048, 0043): a case sets a column to NULL to place one without it.
 	cols := []string{"tenant_id", "id", "number", "customer_id", "workflow_id", "workflow_version", "status_key",
 		"delivery_date", "assembly_days", "safety_margin_days", "deposit_percent", "currency", "subtotal_cents",
-		"handover", "tracking_token_hash", "origin", "placed_contact"}
+		"handover", "tracking_token_hash", "origin", "placed_contact", "checkout_state", "checkout_expires_at"}
 	vals := []string{"$1", "$2", "$5", "$3", "w.id", "w.version", s.status,
-		"current_date + 20", "3", "2", "50", "'BRL'", "100000", "'pickup'", "$4", s.origin, s.contact}
+		"current_date + 20", "3", "2", "50", "'BRL'", "100000", "'pickup'", "$4", s.origin, s.contact,
+		"'awaiting'", "now() + interval '24 hours'"}
 	for c, v := range s.extra {
 		if i := slicesIndex(cols, c); i >= 0 {
 			vals[i] = v
@@ -152,6 +155,7 @@ func refusedAt(err error, stmt string) bool {
 func TestStoreScope_PlacesANewStoreOrder(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
+	takesOrders(t, w)
 	app := env.Open(t, pgtest.App)
 	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `SAVEPOINT sp_1`); err != nil {
@@ -333,7 +337,11 @@ func oldStoreOrder(t *testing.T, tenant shared.TenantID) placed {
 		VALUES ($1, gen_random_uuid(), 'Ana', $2) RETURNING id`, tenant.String(), newPhone()).Scan(&customer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), newStoreOrder().orderSQL(), tenant.String(), p.order, customer, p.hash,
+	// Placed before ADR 0048: no checkout term (0043 holds the store page's
+	// own inserts only).
+	s := newStoreOrder()
+	s.extra = map[string]string{"checkout_state": "NULL", "checkout_expires_at": "NULL"}
+	if _, err := db.ExecContext(t.Context(), s.orderSQL(), tenant.String(), p.order, customer, p.hash,
 		randomNumber()); err != nil {
 		t.Fatal(err)
 	}

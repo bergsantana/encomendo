@@ -20,7 +20,8 @@ import (
 // The Idempotency-Key is checked after the permission; a replay answers the
 // order as it is now. It returns ErrIdempotencyKeyRequired,
 // appshared.ErrIdempotencyKeyReused and the domain's refusals
-// (order.ErrPaymentExceedsDue, order.ErrOrderClosed).
+// (order.ErrPaymentExceedsDue, order.ErrOrderClosed, order.ErrAwaitingCheckout,
+// and order.ErrOnlineOnly on every store page order, ADR 0048).
 func (s *Service) RecordPayment(ctx context.Context, in PaymentInput) (View, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {

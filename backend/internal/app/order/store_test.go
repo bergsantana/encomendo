@@ -32,7 +32,23 @@ func storeHarness(t *testing.T) *harness {
 	h.repo.SetStore(h.store, apporder.ClientStore{
 		Name: "Alta RPM", Slug: "altarpm", LogoKey: "t/" + h.store.String() + "/portal/logo/1", PickupAddress: "Av. Djalma Batista, 100",
 	})
+	// A store page takes orders only while its Asaas account is approved
+	// (ADR 0048 choice I).
+	h.approval = fake.NewOnline()
+	h.approval.Set(h.store, true)
+	h.rebuild(t, func(d *apporder.Deps) { d.Online = h.approval })
 	return h
+}
+
+// rebuild makes h's service again with change applied to its ports.
+func (h *harness) rebuild(t *testing.T, change func(*apporder.Deps)) {
+	t.Helper()
+	change(&h.deps)
+	svc, err := apporder.NewService(h.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.svc = svc
 }
 
 // page is a store page request of h's store, with no one logged in.
@@ -101,6 +117,16 @@ func (h *harness) place(ctx context.Context, t *testing.T, edit func(*apporder.S
 		t.Fatalf("Place: %v", err)
 	}
 	return v, h.orderNumbered(t, v.Number)
+}
+
+// placeBeforeTheTerm is place for a store page order as one placed before
+// ADR 0048 is stored: without its checkout term (choice B), so it waits for
+// its sinal, or for the worker's release with none due, as it did then.
+func (h *harness) placeBeforeTheTerm(ctx context.Context, t *testing.T, edit func(*apporder.StorePlaceInput)) (apporder.StorePlacedView, shared.OrderID) {
+	t.Helper()
+	v, id := h.place(ctx, t, edit)
+	h.repo.DropCheckout(h.store, id)
+	return v, id
 }
 
 func (h *harness) orderNumbered(t *testing.T, number string) shared.OrderID {
@@ -398,7 +424,7 @@ func TestPlace_LoggedInClaims(t *testing.T) {
 		t.Errorf("history = %+v, want created then client_linked", hist)
 	}
 	mine, err := h.svc.MyOrders(clientArea(t, ana), shared.PageRequest{})
-	if err != nil || len(mine.Items) != 1 || mine.Items[0].ID != id || mine.Items[0].Store.Name != "Alta RPM" || !mine.Items[0].AwaitingDeposit {
+	if err != nil || len(mine.Items) != 1 || mine.Items[0].ID != id || mine.Items[0].Store.Name != "Alta RPM" || !mine.Items[0].AwaitingPayment {
 		t.Errorf("Minhas encomendas = %+v (%v)", mine.Items, err)
 	}
 	staff, err := h.svc.Get(h.staff(t), id)
@@ -639,7 +665,8 @@ func TestTrack_OtherTenantNotFound(t *testing.T) {
 func TestTrack_AwaitingDepositHasNoDate(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	placed, id := h.place(h.page(), t, nil)
+	// A store page order placed before ADR 0048 waits for its sinal.
+	placed, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	token := tokenOf(t, placed.TrackingURL)
 	v, err := h.svc.Storefront().Track(h.page(), token)
 	if err != nil {
@@ -652,11 +679,7 @@ func TestTrack_AwaitingDepositHasNoDate(t *testing.T) {
 	if v.Steps[1].State != apporder.StepCurrent || v.Steps[0].State != apporder.StepDone || v.Steps[2].State != apporder.StepUpcoming {
 		t.Errorf("steps = %+v, want the awaiting status current", v.Steps)
 	}
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	paid := h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	paid := h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	v, err = h.svc.Storefront().Track(h.page(), token)
 	if err != nil {
 		t.Fatal(err)
@@ -753,7 +776,9 @@ func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
 		Pix: pix, WhatsApp: "5592988887777",
 	})
 	ana := h.account()
-	placed, id := h.place(h.pageAs(t, ana), t, nil)
+	// The PIX key shows only on an order placed before ADR 0048 (it goes
+	// with PR 9 of docs/plans/asaas-only.md).
+	placed, id := h.placeBeforeTheTerm(h.pageAs(t, ana), t, nil)
 	v, err := h.svc.MyOrder(clientArea(t, ana), id)
 	if err != nil {
 		t.Fatal(err)
@@ -769,11 +794,7 @@ func TestMyOrder_StoreReachOnlyInTheClientArea(t *testing.T) {
 	if tracked.Pix != nil || tracked.WhatsApp != "" || tracked.Store.Logo == nil {
 		t.Errorf("tracking = pix %+v, whatsapp %q, logo %v; want the logo only", tracked.Pix, tracked.WhatsApp, tracked.Store.Logo)
 	}
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if v, err = h.svc.MyOrder(clientArea(t, ana), id); err != nil || v.Pix != nil || v.WhatsApp == "" {
 		t.Errorf("after the sinal: pix %+v, whatsapp %q (%v); want no key, the number", v.Pix, v.WhatsApp, err)
 	}
@@ -803,7 +824,8 @@ func TestMyOrder_PayViaLinkInPlaceOfThePixKeyOfAnApprovedStore(t *testing.T) {
 				Name: "Alta RPM", Slug: "altarpm", Pix: pix, WhatsApp: "5592988887777", PaysOnline: tc.paysOnline,
 			})
 			ana := h.account()
-			_, id := h.place(h.pageAs(t, ana), t, nil)
+			// The PIX key and PayViaLink of an order placed before ADR 0048.
+			_, id := h.placeBeforeTheTerm(h.pageAs(t, ana), t, nil)
 			if tc.cancel {
 				v, err := h.svc.Get(h.owner(t), id)
 				if err != nil {
@@ -852,8 +874,10 @@ func TestEnsureSourcing_OnDeposit(t *testing.T) {
 		t.Fatalf("before the first save: %+v", before.Items[0])
 	}
 	// The store commits at the sinal, so the order takes the cost of then.
+	// The sinal comes through Asaas, the only way a store page order is
+	// paid (ADR 0048), and the system's write fills the sourcing as staff's.
 	h.catalog.SetCost(h.banco, brl(t, 42_000))
-	paid := h.pay(h.staff(t), t, before, order.PaymentDeposit, 50_000)
+	paid := h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if paid.SourcingPending || paid.Items[0].Supplier == nil || paid.Items[0].Supplier.Name != "Couros Paulista" {
 		t.Errorf("after the sinal: %+v", paid.Items[0])
 	}
@@ -864,6 +888,34 @@ func TestEnsureSourcing_OnDeposit(t *testing.T) {
 	}
 	if rec.ReleaseDate.IsZero() || rec.DepositConfirmedCents == nil {
 		t.Error("the sinal did not release the order")
+	}
+}
+
+// A store page order is paid only through Asaas (ADR 0048 answers 2 and 3):
+// "Registrar pagamento" is refused and saves nothing.
+func TestRecordPayment_StorePageOrderIsPaidOnlyOnline(t *testing.T) {
+	t.Parallel()
+	h := storeHarness(t)
+	// One placed before ADR 0048, with no checkout term to wait for first
+	// (choice B and answer 3).
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
+	before, err := h.svc.Get(h.owner(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := len(h.events.Names())
+	_, err = h.svc.RecordPayment(h.owner(t), apporder.PaymentInput{
+		Order: id, Kind: order.PaymentDeposit, AmountCents: 50_000, Method: order.MethodCash, Version: before.Version, Idempotency: h.key(),
+	})
+	if !errors.Is(err, order.ErrOnlineOnly) {
+		t.Fatalf("RecordPayment = %v, want order.ErrOnlineOnly", err)
+	}
+	after, err := h.svc.Get(h.owner(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != before.Version || len(after.Payments) != 0 || len(h.events.Names()) != events {
+		t.Errorf("a refused payment saved version %d, payments %d, events %v", after.Version, len(after.Payments), h.newEvents(events))
 	}
 }
 
@@ -890,7 +942,9 @@ func TestEnsureSourcing_OnRelease(t *testing.T) {
 func TestEnsureSourcing_OnChange(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, id := h.place(h.page(), t, nil)
+	// An order awaiting its checkout payment can't be changed (ADR 0046):
+	// one placed before ADR 0048 can.
+	_, id := h.placeBeforeTheTerm(h.page(), t, nil)
 	v, err := h.svc.Get(h.owner(t), id)
 	if err != nil {
 		t.Fatal(err)
@@ -958,9 +1012,11 @@ func TestUnlink_NeedsManageAndRotatesTheLink(t *testing.T) {
 func TestToday_StoreOrderNeed(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, first := h.place(h.page(), t, nil)
+	// Orders placed before ADR 0048: one awaiting its checkout payment is
+	// not in Hoje (ADR 0046).
+	_, first := h.placeBeforeTheTerm(h.page(), t, nil)
 	h.clock.Advance(24 * time.Hour)
-	_, second := h.place(h.page(), t, nil)
+	_, second := h.placeBeforeTheTerm(h.page(), t, nil)
 	// An admin order waiting for the sinal for a day needs nothing yet.
 	h.create(h.staff(t), t, func(in *apporder.CreateInput) { in.SendToCustomer = true })
 	today, err := h.svc.Today(h.viewer(t))
@@ -989,7 +1045,9 @@ func TestToday_StoreOrderNeed(t *testing.T) {
 func TestList_OriginFilter(t *testing.T) {
 	t.Parallel()
 	h := storeHarness(t)
-	_, store := h.place(h.page(), t, nil)
+	// One awaiting its checkout payment is left out of the lists (ADR
+	// 0046); one placed before ADR 0048 is not.
+	_, store := h.placeBeforeTheTerm(h.page(), t, nil)
 	h.create(h.staff(t), t, nil)
 	got, err := h.svc.List(h.staff(t), apporder.ListFilter{Origin: order.OriginStore}, shared.PageRequest{})
 	if err != nil || len(got.Items) != 1 || got.Items[0].ID != store {
@@ -1085,11 +1143,7 @@ func TestStorefront_DueFor(t *testing.T) {
 		t.Errorf("before the sinal = %+v", due)
 	}
 
-	staff, err := h.svc.Get(h.staff(t), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.pay(h.staff(t), t, staff, order.PaymentDeposit, 50_000)
+	h.payOnline(t, id, order.PaymentDeposit, 50_000)
 	if due, err = h.svc.Storefront().DueFor(h.page(), id); err != nil || !due.DepositOwed.IsZero() || due.BalanceDue.Cents() != 50_000 || due.AwaitingDeposit {
 		t.Errorf("after the sinal = %+v, %v", due, err)
 	}

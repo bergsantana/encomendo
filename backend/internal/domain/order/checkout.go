@@ -84,7 +84,8 @@ type Checkout struct {
 
 // Checkout returns the order's checkout term, and false for an order placed
 // without one (every staff order, and every store page order placed while
-// the option was off).
+// the option was off, which never gets one after the fact: ADR 0048 choice
+// B).
 func (o *Order) Checkout() (Checkout, bool) {
 	if o.checkout == nil {
 		return Checkout{}, false
@@ -109,17 +110,33 @@ func (o *Order) CheckoutKind() PaymentKind {
 	return PaymentDeposit
 }
 
-// CheckoutDue is what the client pays at checkout (ADR 0046 choices D and
-// F): with a sinal due, the larger of DepositDue (the frete outside it) and
-// MinStoreOrderCents, never above Total; with none, Total, frete included.
-// What goes beyond the sinal counts towards the balance.
+// CheckoutDue is what the client pays at checkout: CheckoutAmount of the
+// order's total and DepositDue. What goes beyond the sinal counts towards
+// the balance.
 func (o *Order) CheckoutDue() shared.Money {
-	t := o.total().Cents()
-	d := o.DepositDue().Cents()
+	return CheckoutAmount(o.total(), o.DepositDue())
+}
+
+// CheckoutAmount is the checkout amount of an order whose total is total
+// and whose sinal due is deposit, in total's currency (ADR 0046 choices D
+// and F): with a sinal due, the larger of the sinal (the frete outside it)
+// and MinStoreOrderCents, never above the total; with none, the total,
+// frete included. It is the total, too, whenever what would be left is
+// above zero and below MinStoreOrderCents (ADR 0048 choice D). The client
+// read model uses it as well, so what the store page asks is always what
+// settles the term.
+func CheckoutAmount(total, deposit shared.Money) shared.Money {
+	t, d := total.Cents(), deposit.Cents()
 	if d == 0 {
-		return mustMoney(t, o.currency())
+		return total
 	}
-	return mustMoney(min(max(d, MinStoreOrderCents), t), o.currency())
+	due := min(max(d, MinStoreOrderCents), t)
+	if left := t - due; left > 0 && left < MinStoreOrderCents {
+		// A saldo below Asaas's online minimum could be paid neither online
+		// nor by hand on a store page order, so the checkout takes it too.
+		due = t
+	}
+	return mustMoney(due, total.Currency())
 }
 
 // BelowStoreMinimum reports whether a store page order's items add up to
