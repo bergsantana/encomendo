@@ -28,7 +28,7 @@ onMounted(() => store.open())
   <section class="financeiro">
     <PageHeader title="Financeiro" />
     <p
-      v-if="balances?.truncated"
+      v-if="summary?.truncated ?? balances?.truncated"
       role="status"
       class="notice"
     >

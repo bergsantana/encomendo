@@ -246,7 +246,7 @@ describe('the search', () => {
     expect(wrapper.text()).not.toContain('Nenhum cliente ainda.')
   })
 
-  it('offers "Limpar a busca" after an empty result: it empties the box, reads the whole list and returns focus to the box', async () => {
+  it('offers "Limpar a busca" after an empty result: it empties the box and reads the whole list (focus back in the box: clientes-financeiro.mock.spec.ts)', async () => {
     const { wrapper } = await openClientes()
     server.use(http.get('*/api/v1/admin/customers', () => HttpResponse.json({ items: [] })))
     await field(wrapper, 'Buscar por nome ou WhatsApp').setValue('zzz')
