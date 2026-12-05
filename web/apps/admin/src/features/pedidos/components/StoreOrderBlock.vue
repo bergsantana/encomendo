@@ -51,12 +51,12 @@ const titleId = useId()
     class="store-block"
     :aria-labelledby="titleId"
   >
-    <h2
+    <h3
       :id="titleId"
       class="enc-visually-hidden"
     >
       Pedido da loja
-    </h2>
+    </h3>
     <template v-if="order.origin === 'store'">
       <p>Feito pela página da loja em {{ formatDate(order.createdAt, timeZone) }}</p>
       <p v-if="order.contact?.differsFromCustomer">

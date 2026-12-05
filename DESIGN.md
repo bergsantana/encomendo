@@ -185,6 +185,8 @@ A warm, bench-grey ground with white sheets and graphite ink. One accent, reserv
 - **Worn Steel** (#7d796f): the edge of secondary buttons, fields and chips, where a control must read as a control.
 - **Hover Grey** (#eceae4) and **Pressed Grey** (#e3e1da): the fill of a secondary or quiet button under the pointer and while pressed. Greys only, never a status colour.
 - **Graphite Lift** (#34373c): the primary button's fill on hover.
+- **Tinted Sheet** (#fcfbf8, `--enc-surface-tint`): the half of a band that holds the next step, such as the order's "Envio" and "Próximo status" beside "Entrega prevista" (admin v2).
+- **Selection** (#fff0a7, `--enc-selection`): selected text in the admin, Safety Yellow thinned so the ink stays readable.
 
 ### Status (fill and text pairs)
 - **Planned**, cool grey (#e5e9ee / #36414d): rascunho, aguardando sinal, confirmado.
@@ -201,7 +203,7 @@ The status colour comes from the order's phase, never from its label or key.
 The store page header band and its main button take one of ten dark tenant colours (grafite, azul, verde, vinho, laranja, petroleo, roxo, marrom, oliva, indigo), each checked at 4.5:1 against white text. The brand colour is a ground for white text and, under a store style (ADR 0036), also text on that style's light ground and surface; every swatch is tested at 4.5:1 against each style's ground (`packages/storefront/src/presentations/roles.test.ts`).
 
 ### Named Rules
-**The Colour-Means-Status Rule.** Outside the store's own brand swatch, a colour other than graphite, white and the greys appears only as a status, with an icon and a word.
+**The Colour-Means-Status Rule.** Outside the store's own brand swatch, a colour other than graphite, white and the greys appears only as a status, with an icon and a word. One exception: a warning to act on, such as the order's document that differs from the customer's record, borrows the Waiting pair as a callout, always with its sentence and its link.
 **The One Yellow Rule.** Safety Yellow marks where you are or what you are on (selection, focus, the logo). It is never text, never a status and never a fill for a button.
 
 ## Typography

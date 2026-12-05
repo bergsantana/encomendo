@@ -34,14 +34,14 @@ const signedInAs = (role: Role) => server.use(http.post('*/auth/refresh', () => 
 
 beforeEach(() => signedInAs('admin'))
 
-/** storeBlock is the section of the order screen named "Pedido da loja", found by its heading. */
+/** storeBlock is the section of the order screen named "Pedido da loja", found by its heading (an h3 under "Cliente", admin v2). */
 function storeBlock(wrapper: VueWrapper) {
-  const found = wrapper.findAll('section').find((section) => section.find('h2')?.text() === 'Pedido da loja')
+  const found = wrapper.findAll('section').find((section) => section.element.querySelector(':scope > h3')?.textContent?.trim() === 'Pedido da loja')
   if (found === undefined) throw new Error('no store block')
   return found
 }
 
-const hasStoreBlock = (wrapper: VueWrapper) => wrapper.findAll('h2').some((heading) => heading.text() === 'Pedido da loja')
+const hasStoreBlock = (wrapper: VueWrapper) => wrapper.findAll('h3').some((heading) => heading.text() === 'Pedido da loja')
 
 describe('"Da loja" on the order list', () => {
   const fromStore = orderSummary(encomendaMontagem, 'aguardando_sinal', { id: '0190f3c4-5e1a-7b2c-8d3e-000000000270', number: 'P-0270', origin: 'store' })

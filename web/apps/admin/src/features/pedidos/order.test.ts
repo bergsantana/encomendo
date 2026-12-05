@@ -254,7 +254,7 @@ describe('"Entrega" and its timeline, as one block', () => {
     const { wrapper } = await openOrder(asAdmin())
 
     expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.findAll('main h2').map((h) => h.text())).toEqual(['Entrega prevista', 'Próximo status', 'Linha do tempo', 'Itens', 'Pagamentos', 'Histórico', 'Cliente'])
+    expect(wrapper.findAll('main h2').map((h) => h.text())).toEqual(['Entrega prevista', 'Próximo status', 'Linha do tempo', 'Itens', 'Pagamentos', 'Cliente', 'Histórico'])
   })
 
   it('keeps "Alterar a data de entrega" on the delay banner, which is a way to fix a delay', async () => {

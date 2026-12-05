@@ -40,6 +40,13 @@ const props = defineProps<{
   error: string | null
   /** printUrl is the label page the last "Imprimir etiqueta" got, offered as a link in case the browser did not open it. */
   printUrl: string | null
+  /**
+   * promote makes "Informar código de rastreio" the order's next action while
+   * a code is what moves it on (admin v2): the one primary button of the
+   * screen, with "Comprar etiqueta" quiet beside it. The screen decides it,
+   * since it also drops the move to secondary.
+   */
+  promote?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -73,15 +80,9 @@ const labelBought = computed(() => list.value.some((shipment) => shipment.kind =
  */
 const shippedHint = computed<string | null>(() =>
   waitsForTrackingCode(props.order, props.shipments)
-    ? `Informe o código de rastreio ou compre a etiqueta para marcar como ${shippedStatusLabel(props.order) ?? ''}.`
+    ? `Informe o código de rastreio ou compre a etiqueta para marcar como ${String(shippedStatusLabel(props.order))}.`
     : null,
 )
-/**
- * promote makes "Informar código de rastreio" the order's next action while
- * a code is what moves it on (admin v2): the one primary button of the
- * screen, with "Comprar etiqueta" quiet beside it.
- */
-const promote = computed(() => shippedHint.value !== null && props.canWrite)
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
 
 /**

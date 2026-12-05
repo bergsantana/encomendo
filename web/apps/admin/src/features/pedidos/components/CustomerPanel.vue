@@ -27,6 +27,8 @@ const emit = defineEmits<{
   chat: []
 }>()
 
+// The one rendered choice made by width here: the native disclosure's starting state. A desk has room
+// to show the store facts; a phone keeps the promise and the next step in the first screen (ADAPTATION.md).
 const isPhone = useIsPhone()
 const record = () => ({ name: 'customer', params: { customerId: props.order.customer.id } })
 </script>
@@ -165,10 +167,9 @@ h3 {
   border-top: 1px solid var(--enc-hairline);
 }
 .details > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
+  /* A list item keeps the native ▸ that says it opens. */
+  display: list-item;
+  padding: 8px 0;
   font-weight: 600;
   cursor: pointer;
 }
@@ -181,7 +182,16 @@ h3 {
     padding: 13px 14px;
   }
   .details > summary {
-    min-height: 48px;
+    box-sizing: border-box;
+    min-height: var(--enc-control-height);
+    padding: 13px 0;
+  }
+  /* Thumb-sized links on a phone, as every control. */
+  .head a,
+  .callout a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--enc-control-height);
   }
 }
 </style>

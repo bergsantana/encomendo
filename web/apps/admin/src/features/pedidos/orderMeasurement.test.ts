@@ -58,9 +58,9 @@ async function openOrder(state: OrderState, role: Role = 'admin', meta: 'on' | '
   return app
 }
 
-/** block is the section "Pedido da loja", found by its heading. */
+/** block is the section "Pedido da loja", found by its heading (an h3 under "Cliente", admin v2). */
 function block(wrapper: VueWrapper) {
-  const found = wrapper.findAll('section').find((section) => section.find('h2')?.text() === 'Pedido da loja')
+  const found = wrapper.findAll('section').find((section) => section.element.querySelector(':scope > h3')?.textContent?.trim() === 'Pedido da loja')
   if (found === undefined) throw new Error('no store block')
   return found
 }

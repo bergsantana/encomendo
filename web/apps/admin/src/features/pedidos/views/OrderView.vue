@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
- * OrderView is "Pedido P-0231": the header with its "Mais ações" menu,
- * "Próximo status", the delay banner, "Entrega" with the item × deadline
- * timeline, "Itens" with their manual moves, "Pagamentos" and "Histórico"
- * (closed until opened). Every role that reads orders opens
+ * OrderView is "Pedido P-0231" (admin v2): the header with the status beside
+ * the title and its "Mais ações" menu; one band with "Entrega prevista" and
+ * the next valid action ("Próximo status", and "Envio" for a delivery, where
+ * "Informar código de rastreio" leads while a code is what moves the order
+ * on); the delay banner; then "Linha do tempo", "Itens" with their manual
+ * moves and "Pagamentos" in the main column, the "Cliente" panel beside them,
+ * and "Histórico" (closed until opened). Every role that reads orders opens
  * it; each button needs its own right (`order:write`, `order:manage` for
  * "Alterar data", cancelling, "Desvincular da conta do cliente", the backup supplier and changing a paid or
  * discounted order, `order:override` for voiding and releasing, `purchase:write`
@@ -227,6 +230,15 @@ const hasOnlinePayments = computed(() => order.value?.payments.some((payment) =>
 const shippingShown = computed(() => order.value?.handover === 'delivery' && !awaiting.value)
 /** promoteTracking makes "Informar código de rastreio" the next step while a code is what moves the order on (ADR 0041, admin v2). */
 const promoteTracking = computed(() => order.value !== null && shippingShown.value && canWrite.value && waitsForTrackingCode(order.value, shipments.value))
+/**
+ * trackingUndecided holds a carrier order in Pronto while its shipments are
+ * read: the move stays secondary, after Envio, so the primary never jumps
+ * under the pointer once the answer says a code is what moves it on.
+ */
+const trackingUndecided = computed(
+  () => order.value?.status.phase === 'ready' && order.value.shipping?.source === 'melhor_envio' && shippingShown.value && shipments.value === null && shipmentsError.value === null,
+)
+const shippingFirst = computed(() => promoteTracking.value || trackingUndecided.value)
 const advanceShown = computed(() => open.value && canWrite.value && !awaiting.value && (order.value?.moves.length ?? 0) > 0)
 /** hasStoreDetails is true when the customer panel's disclosure has the store page, account or ad facts to show. */
 const hasStoreDetails = computed(() => {
@@ -429,7 +441,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           class="summary__next"
         >
           <AdvanceButtons
-            v-if="advanceShown && !promoteTracking"
+            v-if="advanceShown && !shippingFirst"
             class="next__advance"
             :moves="order.moves"
             :current="order.status.key"
@@ -441,6 +453,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
           <ShipmentsPanel
             v-if="shippingShown"
             class="next__shipping"
+            :promote="promoteTracking"
             :order="order"
             :shipments="shipments"
             :loading="shipmentsLoading"
@@ -462,7 +475,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             @remove="show('remove-code', $event)"
           />
           <AdvanceButtons
-            v-if="advanceShown && promoteTracking"
+            v-if="advanceShown && shippingFirst"
             class="next__advance"
             :moves="order.moves"
             :current="order.status.key"
@@ -548,17 +561,6 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             :checkout="order.checkout"
             :released-by="releasedBy"
           />
-          <OrderHistory
-            class="sheet"
-            :entries="history"
-            :items="order.items"
-            :time-zone="timeZone"
-            :loading="historyLoading"
-            :error="historyError"
-            :has-more="hasMoreHistory"
-            :status-label="order.status.label"
-            @more="store.loadMoreHistory()"
-          />
         </div>
         <CustomerPanel
           class="aside"
@@ -577,6 +579,17 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             @stop-measurement="show('stop-measurement')"
           />
         </CustomerPanel>
+        <OrderHistory
+          class="sheet"
+          :entries="history"
+          :items="order.items"
+          :time-zone="timeZone"
+          :loading="historyLoading"
+          :error="historyError"
+          :has-more="hasMoreHistory"
+          :status-label="order.status.label"
+          @more="store.loadMoreHistory()"
+        />
       </div>
 
       <PaymentDialog
@@ -777,15 +790,27 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
   gap: 18px;
   border-left: 1px solid var(--enc-hairline);
   border-radius: 0 var(--enc-radius-card) var(--enc-radius-card) 0;
-  background: #fcfbf8;
+  background: var(--enc-surface-tint);
 }
 .grid {
   display: grid;
+  grid-template-areas:
+    'main aside'
+    'history aside';
+  grid-template-rows: auto 1fr;
   grid-template-columns: minmax(0, 1.6fr) minmax(275px, 1fr);
-  gap: 22px;
+  gap: 18px 22px;
   align-items: start;
 }
+/* In the page's order the customer comes before the history, so a stacked screen reaches the note and the warning first. */
+.aside {
+  grid-area: aside;
+}
+.history {
+  grid-area: history;
+}
 .main {
+  grid-area: main;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -799,11 +824,20 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
   background: var(--enc-surface);
 }
 
-/* Where the two columns stop fitting, everything stacks in reading order. */
-@media (max-width: 880px) {
+/* Where the two columns stop fitting (the 880 px of v2 plus the 220 px menu), everything stacks in reading order. */
+@media (max-width: 1100px) {
   .summary,
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .grid {
+    grid-template-areas: none;
+    grid-template-rows: none;
+  }
+  .main,
+  .aside,
+  .history {
+    grid-area: auto;
   }
   .summary__next {
     border-left: 0;

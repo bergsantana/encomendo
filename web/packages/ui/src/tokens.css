@@ -6,6 +6,10 @@
 :root {
   /* Ground and surfaces */
   --enc-ground: #f5f4f0;
+  /* A sheet that leads to the next step, a shade off white (the order's band, admin v2). */
+  --enc-surface-tint: #fcfbf8;
+  /* Selected text in the admin: Safety Yellow thinned so ink stays readable on it. */
+  --enc-selection: #fff0a7;
   --enc-surface: #ffffff;
   --enc-hairline: #e3e1da;
   --enc-radius-card: 8px;
@@ -139,13 +143,14 @@ body {
  * The admin's ring (v2): a graphite line with a yellow halo, so focus reads
  * on the white sheets and on the ground alike. The store page keeps its own.
  */
-.enc-density-admin :focus-visible {
+/* Not inside the store page preview, which keeps the store's own ring. */
+.enc-density-admin :focus-visible:not(.enc-store *) {
   outline: 2px solid var(--enc-ink);
   outline-offset: 3px;
   box-shadow: 0 0 0 5px var(--enc-accent);
 }
 .enc-density-admin ::selection {
-  background: #fff0a7;
+  background: var(--enc-selection);
   color: var(--enc-ink);
 }
 
