@@ -136,16 +136,36 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # Store page orders are paid only through Asaas (ADR 0048) and the
+      # billing cases need the plans (ADR 0049): the stack runs the fake Asaas
+      # and Meta (profiles "payments" and "ads") and the worker, which applies
+      # their webhooks and takes the billing steps. The keys are the compose
+      # file's development defaults. The settings go in .env, so the restart
+      # the billing cases ask for keeps them.
       - name: Start the stack
         working-directory: .
         run: |
           cp .env.example .env
-          docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --wait postgres redis api
+          cat >> .env <<'EOF'
+          ASAAS_ENABLED=true
+          BILLING_ENABLED=true
+          BILLING_LIVE_SINCE=2026-12-01
+          META_ENABLED=true
+          COMPOSE_PROFILES=payments,ads
+          OUTBOX_INTERVAL=5s
+          EOF
+          docker compose --env-file .env -f deploy/docker-compose.yml up -d --build --wait postgres redis api worker fakeasaas fakemeta
       - name: E2E smoke
+        env:
+          E2E_FAKEASAAS_URL: http://localhost:8082
+          # The billing cases move a date into the past and restart the worker,
+          # whose first round takes every step due. The test runs the command
+          # from its own folder, hence the cd.
+          E2E_WORKER_RESTART_CMD: cd "$GITHUB_WORKSPACE" && docker compose --env-file .env -f deploy/docker-compose.yml restart -t 2 worker
         run: |
           curl --fail --silent --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8081/readyz
-          if [ -d test/e2e ]; then go test -count=1 -tags e2e ./test/e2e/...; fi
+          if [ -d test/e2e ]; then go test -v -count=1 -tags e2e ./test/e2e/...; fi
       - name: API logs on failure
         if: failure()
         working-directory: .
-        run: docker compose -f deploy/docker-compose.yml logs api migrate
+        run: docker compose --env-file .env -f deploy/docker-compose.yml logs api worker fakeasaas fakemeta migrate

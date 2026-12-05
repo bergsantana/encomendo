@@ -179,7 +179,7 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
       - **The cases skip** without `E2E_WORKER_RESTART_CMD`, without the fake Asaas, or when `GET /admin/plan` answers 404 for a minute (billing off, decided once for all cases). The ads gate is checked only with `META_ENABLED`, the store page's `takesOrders` only with `ASAAS_ENABLED`.
       - `approveAccount` of the payment cases sends `terms: 2`: PR 11's version 2 left it refused.
       - **Not covered:** a chargeback, the e-mails (the worker's own tests keep each once), and Asaas's real sandbox (the go-live checks).
-    - **The CI env for the e2e job** (a commit to `.github/workflows/backend.yml`, which needs the `workflow` token scope to push; the user authorizes it). The job today starts `postgres redis api` only; the billing cases and the payment cases need the worker and the fakes. The whole suite passes this way (89 s locally).
+    - **The CI env for the e2e job** (in `.github/workflows/backend.yml`; the restart command there starts with `cd "$GITHUB_WORKSPACE"`, since the test runs it from its own folder). The job today starts `postgres redis api` only; the billing cases and the payment cases need the worker and the fakes. The whole suite passes this way (89 s locally).
       - Start step:
         ```bash
         cp .env.example .env
