@@ -49,6 +49,14 @@ type StorePlan struct {
 	Features      []billing.Feature  `json:"features"`
 	PendingChange *PendingPlanChange `json:"pendingChange,omitempty"`
 	CancelOn      *shared.CivilDate  `json:"cancelOn,omitempty"`
+	// The countdowns and days the screens name, worked out by the backend
+	// so the web counts no days (CLAUDE.md).
+	TrialDaysLeft  *int              `json:"trialDaysLeft,omitempty"`
+	CancelDaysLeft *int              `json:"cancelDaysLeft,omitempty"`
+	FirstInvoiceOn *shared.CivilDate `json:"firstInvoiceOn,omitempty"`
+	SuspendedOn    *shared.CivilDate `json:"suspendedOn,omitempty"`
+	OverdueOn      *shared.CivilDate `json:"overdueOn,omitempty"`
+	Unpaid         bool              `json:"unpaid"`
 }
 
 // dateOrNil is d, or nil for the zero date.
@@ -64,6 +72,8 @@ func NewStorePlan(v appbilling.PlanView) StorePlan {
 	out := StorePlan{
 		PlanRef: newPlanRef(v.Plan), State: v.State, TrialEndsAt: dateOrNil(v.TrialEndsOn), PeriodEnd: dateOrNil(v.PeriodEnd),
 		GraceEndsAt: dateOrNil(v.GraceEndsOn), Features: v.Features, CancelOn: dateOrNil(v.CancelOn),
+		TrialDaysLeft: v.TrialDaysLeft, CancelDaysLeft: v.CancelDaysLeft, FirstInvoiceOn: dateOrNil(v.FirstInvoiceOn),
+		SuspendedOn: dateOrNil(v.SuspendedOn), OverdueOn: dateOrNil(v.OverdueOn), Unpaid: v.Unpaid,
 	}
 	if out.Features == nil {
 		out.Features = []billing.Feature{}
@@ -89,6 +99,9 @@ type PlanOffer struct {
 	FeeBasisPoints int               `json:"feeBasisPoints"`
 	Rank           int               `json:"rank"`
 	Features       []billing.Feature `json:"features"`
+	// YearlySavingCents is set on a yearly row only: twelve months of the
+	// plan less the yearly price, "Economize R$ …".
+	YearlySavingCents *int64 `json:"yearlySavingCents,omitempty"`
 }
 
 // BillingInvoice is the BillingInvoice schema: one Fatura.
@@ -102,14 +115,26 @@ type BillingInvoice struct {
 	DueOn              shared.CivilDate     `json:"dueOn"`
 	State              billing.InvoiceState `json:"state"`
 	PaidAt             *time.Time           `json:"paidAt,omitempty"`
+	PaidOn             *shared.CivilDate    `json:"paidOn,omitempty"`
 	VoidReason         billing.VoidReason   `json:"voidReason,omitempty"`
 	AllowsInstallments bool                 `json:"allowsInstallments"`
+	Overdue            bool                 `json:"overdue"`
+	// Installments and SurchargeCents are set only on an invoice paid on
+	// the card in installments: "Paga no cartão em {n}x · Acréscimo do
+	// cartão: R$ {valor}".
+	Installments   *int   `json:"installments,omitempty"`
+	SurchargeCents *int64 `json:"surchargeCents,omitempty"`
 }
 
 func newBillingInvoice(v appbilling.InvoiceView) BillingInvoice {
 	out := BillingInvoice{
 		ID: v.ID, Kind: v.Kind, Plan: newPlanRef(v.Plan), PeriodStart: v.PeriodStart, PeriodEnd: v.PeriodEnd,
 		AmountCents: v.Amount.Cents(), DueOn: v.Due, State: v.State, VoidReason: v.VoidReason, AllowsInstallments: v.AllowsInstallments,
+		Overdue: v.Overdue, PaidOn: dateOrNil(v.PaidOn),
+	}
+	if v.Installments > 0 {
+		n, surcharge := v.Installments, v.Surcharge.Cents()
+		out.Installments, out.SurchargeCents = &n, &surcharge
 	}
 	if !v.PaidAt.IsZero() {
 		at := v.PaidAt.UTC()
@@ -161,6 +186,10 @@ func NewBilling(v appbilling.View) Billing {
 			features = []billing.Feature{}
 		}
 		out.Plans[i] = PlanOffer{PlanRef: newPlanRef(p.Plan), PriceCents: p.Price.Cents(), FeeBasisPoints: p.FeeBasisPoints, Rank: p.Rank, Features: features}
+		if p.Plan.Cycle == billing.CycleYearly {
+			saving := p.YearlySaving.Cents()
+			out.Plans[i].YearlySavingCents = &saving
+		}
 	}
 	if v.CancelOutcome != nil {
 		out.CancelOutcome = &CancelOutcome{EffectiveOn: v.CancelOutcome.EffectiveOn, AtOnce: v.CancelOutcome.AtOnce}
@@ -226,6 +255,11 @@ type PlanChangePreview struct {
 	Waived          bool              `json:"waived"`
 	FeeBasisPoints  int               `json:"feeBasisPoints"`
 	RemovesFeatures []billing.Feature `json:"removesFeatures"`
+	Reissues        bool              `json:"reissues"`
+	// DaysLeft and Until are set on an upgrade's proration only: "pelos
+	// {n} dias que faltam até {data}".
+	DaysLeft *int              `json:"daysLeft,omitempty"`
+	Until    *shared.CivilDate `json:"until,omitempty"`
 }
 
 // NewPlanChangePreview maps the preview.
@@ -234,10 +268,15 @@ func NewPlanChangePreview(v appbilling.ChangePreviewView) PlanChangePreview {
 	if removes == nil {
 		removes = []billing.Feature{}
 	}
-	return PlanChangePreview{
+	out := PlanChangePreview{
 		PlanRef: newPlanRef(v.To), Effective: v.Effective, EffectiveOn: dateOrNil(v.EffectiveOn), ChargeCents: v.Charge.Cents(),
-		Waived: v.Waived, FeeBasisPoints: v.FeeBasisPoints, RemovesFeatures: removes,
+		Waived: v.Waived, FeeBasisPoints: v.FeeBasisPoints, RemovesFeatures: removes, Reissues: v.Reissues, Until: dateOrNil(v.Until),
 	}
+	if out.Until != nil {
+		days := v.DaysLeft
+		out.DaysLeft = &days
+	}
+	return out
 }
 
 // SubscriptionVersionRequest is the SubscriptionVersion schema: the

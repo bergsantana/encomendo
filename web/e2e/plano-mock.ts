@@ -20,11 +20,11 @@ const day = (offset: number): string => {
 
 const catalogue = [
   { plan: 'basico', cycle: 'monthly', version: 1, priceCents: 5000, feeBasisPoints: 100, rank: 1, features: [] },
-  { plan: 'basico', cycle: 'yearly', version: 1, priceCents: 50000, feeBasisPoints: 85, rank: 1, features: [] },
+  { plan: 'basico', cycle: 'yearly', version: 1, priceCents: 50000, feeBasisPoints: 85, rank: 1, features: [], yearlySavingCents: 10000 },
   { plan: 'profissional', cycle: 'monthly', version: 1, priceCents: 11000, feeBasisPoints: 70, rank: 2, features: ['ads', 'leads', 'campaigns'] },
-  { plan: 'profissional', cycle: 'yearly', version: 1, priceCents: 80000, feeBasisPoints: 60, rank: 2, features: ['ads', 'leads', 'campaigns'] },
+  { plan: 'profissional', cycle: 'yearly', version: 1, priceCents: 80000, feeBasisPoints: 60, rank: 2, features: ['ads', 'leads', 'campaigns'], yearlySavingCents: 52000 },
   { plan: 'avancado', cycle: 'monthly', version: 1, priceCents: 22000, feeBasisPoints: 25, rank: 3, features: ['ads', 'leads', 'campaigns'] },
-  { plan: 'avancado', cycle: 'yearly', version: 1, priceCents: 180000, feeBasisPoints: 21, rank: 3, features: ['ads', 'leads', 'campaigns'] },
+  { plan: 'avancado', cycle: 'yearly', version: 1, priceCents: 180000, feeBasisPoints: 21, rank: 3, features: ['ads', 'leads', 'campaigns'], yearlySavingCents: 84000 },
 ]
 const everything = ['ads', 'leads', 'campaigns']
 
@@ -60,17 +60,21 @@ const invoice = (n: number, overrides: Record<string, unknown> = {}) => ({
   dueOn: day(0),
   state: 'open',
   allowsInstallments: false,
+  overdue: false,
   ...overrides,
 })
 
 function start(scenario: Scenario): { billing: Record<string, unknown>; invoices: Record<string, unknown>[] } {
-  const common = { plan: 'profissional', cycle: 'monthly', version: 1, features: everything, plans: catalogue, termsVersion: 2 }
+  const common = { plan: 'profissional', cycle: 'monthly', version: 1, features: everything, plans: catalogue, termsVersion: 2, unpaid: false }
   const details = { name: 'Alta RPM Ltda', email: 'financeiro@altarpm.com.br', document: '**.222.333/0001-**' }
   const paid = { ...common, state: 'active', periodEnd: day(20), details, termsAccepted: 2, openInvoices: [], cancelOutcome: { effectiveOn: day(20), atOnce: false } }
   const base = { ...paid, version: 3 }
   switch (scenario) {
     case 'trial':
-      return { billing: { ...base, state: 'trialing', trialEndsAt: day(10), periodEnd: undefined, details: undefined, termsAccepted: 0, cancelOutcome: { effectiveOn: day(10), atOnce: false } }, invoices: [] }
+      return {
+        billing: { ...base, state: 'trialing', trialEndsAt: day(10), trialDaysLeft: 10, firstInvoiceOn: day(10), periodEnd: undefined, details: undefined, termsAccepted: 0, cancelOutcome: { effectiveOn: day(10), atOnce: false } },
+        invoices: [],
+      }
     case 'basic':
       return { billing: { ...base, plan: 'basico', features: [] }, invoices: [] }
     case 'yearly': {
@@ -78,12 +82,12 @@ function start(scenario: Scenario): { billing: Record<string, unknown>; invoices
       return { billing: { ...base, cycle: 'yearly', openInvoices: [open] }, invoices: [open] }
     }
     case 'past_due': {
-      const open = invoice(2, { dueOn: day(-3) })
-      return { billing: { ...base, state: 'past_due', graceEndsAt: day(4), openInvoices: [open], cancelOutcome: { effectiveOn: day(0), atOnce: true } }, invoices: [open] }
+      const open = invoice(2, { dueOn: day(-3), overdue: true })
+      return { billing: { ...base, state: 'past_due', graceEndsAt: day(4), overdueOn: day(-3), openInvoices: [open], cancelOutcome: { effectiveOn: day(0), atOnce: true } }, invoices: [open] }
     }
     case 'suspended': {
-      const open = invoice(3, { dueOn: day(-10) })
-      return { billing: { ...base, state: 'suspended', graceEndsAt: day(-3), openInvoices: [open], cancelOutcome: undefined }, invoices: [open] }
+      const open = invoice(3, { dueOn: day(-10), overdue: true })
+      return { billing: { ...base, state: 'suspended', unpaid: true, graceEndsAt: day(-3), suspendedOn: day(-3), overdueOn: day(-10), openInvoices: [open], cancelOutcome: undefined }, invoices: [open] }
     }
     default:
       return { billing: base, invoices: [] }
@@ -121,7 +125,8 @@ export async function mockPlano(page: Page, scenario: Scenario, role: 'owner' | 
     if (path === '/plan') {
       if (unpaid && role !== 'owner') return problem(route, 403, 'tenant_unpaid', 'Esta loja está suspensa por falta de pagamento do Encomendo.')
       // The plan read carries the subscription's own fields, none of the Dono's view.
-      const view = { plan: billing.plan, cycle: billing.cycle, version: 1, state: billing.state, trialEndsAt: billing.trialEndsAt, periodEnd: billing.periodEnd, graceEndsAt: billing.graceEndsAt, features, pendingChange: billing.pendingChange, cancelOn: billing.cancelOn }
+      const own = ['trialEndsAt', 'periodEnd', 'graceEndsAt', 'pendingChange', 'cancelOn', 'trialDaysLeft', 'cancelDaysLeft', 'firstInvoiceOn', 'suspendedOn', 'overdueOn'] as const
+      const view = { plan: billing.plan, cycle: billing.cycle, version: 1, state: billing.state, features, unpaid: billing.unpaid, ...Object.fromEntries(own.map((key) => [key, billing[key]])) }
       return route.fulfill({ json: view })
     }
     if (path.startsWith('/billing') && role !== 'owner') return problem(route, 403, 'forbidden', 'Sem permissão.')
@@ -157,14 +162,23 @@ export async function mockPlano(page: Page, scenario: Scenario, role: 'owner' | 
       }
       case 'POST /billing/plan-change/preview': {
         const choice = JSON.parse(text ?? '{}') as { plan: string; cycle: string; version: number }
-        if (billing.state === 'trialing') return route.fulfill({ json: { ...choice, effective: 'trial_end', effectiveOn: billing.trialEndsAt, chargeCents: 0, waived: false, feeBasisPoints: 25, removesFeatures: choice.plan === 'basico' ? everything : [] } })
-        if (choice.plan === 'basico') return route.fulfill({ json: { ...choice, effective: 'period_end', effectiveOn: billing.periodEnd, chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: everything } })
-        return route.fulfill({ json: { ...choice, effective: 'now', effectiveOn: day(0), chargeCents: 3000, waived: false, feeBasisPoints: 25, removesFeatures: [] } })
+        const removes = choice.plan === 'basico' ? everything : []
+        if (billing.state === 'trialing') return route.fulfill({ json: { ...choice, effective: 'trial_end', effectiveOn: billing.trialEndsAt, chargeCents: 0, waived: false, feeBasisPoints: 25, removesFeatures: removes, reissues: false } })
+        if (billing.state === 'suspended' || billing.state === 'past_due') {
+          const price = catalogue.find((offer) => offer.plan === choice.plan && offer.cycle === choice.cycle)?.priceCents ?? 0
+          return route.fulfill({ json: { ...choice, effective: 'now', effectiveOn: day(0), chargeCents: price, waived: false, feeBasisPoints: 100, removesFeatures: removes, reissues: true } })
+        }
+        if (choice.plan === 'basico') return route.fulfill({ json: { ...choice, effective: 'period_end', effectiveOn: billing.periodEnd, chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: everything, reissues: false } })
+        return route.fulfill({ json: { ...choice, effective: 'now', effectiveOn: day(0), chargeCents: 3000, waived: false, feeBasisPoints: 25, removesFeatures: [], reissues: false, daysLeft: 20, until: billing.periodEnd } })
       }
       case 'PUT /billing/plan': {
         const choice = JSON.parse(text ?? '{}') as { plan: string; cycle: string; version: number }
         if (billing.state === 'trialing') billing.pendingChange = { ...choice, effectiveOn: billing.trialEndsAt }
-        else if (choice.plan === 'basico') billing.pendingChange = { ...choice, effectiveOn: billing.periodEnd }
+        else if (billing.state === 'suspended') {
+          billing.plan = choice.plan
+          billing.cycle = choice.cycle
+          billing.features = choice.plan === 'basico' ? [] : everything
+        } else if (choice.plan === 'basico') billing.pendingChange = { ...choice, effectiveOn: billing.periodEnd }
         else {
           billing.plan = choice.plan
           billing.features = everything

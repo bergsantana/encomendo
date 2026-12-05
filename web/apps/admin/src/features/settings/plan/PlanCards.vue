@@ -2,9 +2,8 @@
 /**
  * PlanCards is "Planos": a switch Mensal / Anual and one card per plan, with
  * its price, its rate per online sale and what it includes. The prices and
- * rates are the catalogue's (`PlanOffer`), never worked out here; the only
- * derived figures are the "Economize" lines, which are the difference of two
- * catalogue prices and are only shown. The current plan reads "Seu plano" and
+ * rates are the catalogue's (`PlanOffer`), never worked out here, and so are
+ * the "Economize" lines (`yearlySavingCents`). The current plan reads "Seu plano" and
  * is off; during the trial Profissional is marked "Em teste". While a cancel is
  * marked every button is off, with the sentence that says why.
  */
@@ -12,7 +11,7 @@ import type { PlanCycle, PlanKey, PlanOffer } from '@encomendo/api'
 import { BaseButton, IconCheck } from '@encomendo/ui'
 import { computed } from 'vue'
 
-import { money, offerFor, planCopy, planName, planOrder, priceLine, yearlySaving } from './labels'
+import { money, offerFor, planCopy, planName, planOrder, priceLine } from './labels'
 
 const props = defineProps<{
   offers: PlanOffer[]
@@ -32,12 +31,12 @@ const emit = defineEmits<{ choose: [offer: PlanOffer] }>()
 const cards = computed(() =>
   planOrder.flatMap((plan) => {
     const offer = offerFor(props.offers, { plan, cycle: cycle.value })
-    return offer === undefined ? [] : [{ plan, offer, saving: yearlySaving(props.offers, plan) }]
+    return offer === undefined ? [] : [{ plan, offer }]
   }),
 )
 
-/** bestSaving is the most a yearly plan saves, for "Economize até R$ 840,00 por ano." */
-const bestSaving = computed(() => Math.max(0, ...planOrder.map((plan) => yearlySaving(props.offers, plan) ?? 0)))
+/** bestSaving is the largest of the catalogue's yearly savings, for "Economize até R$ 840,00 por ano." */
+const bestSaving = computed(() => Math.max(0, ...props.offers.map((offer) => offer.yearlySavingCents ?? 0)))
 
 function isCurrent(plan: PlanKey): boolean {
   return props.current !== null && props.current.plan === plan && props.current.cycle === cycle.value
@@ -109,7 +108,7 @@ function isCurrent(plan: PlanKey): boolean {
             >Em teste</span>
           </h3>
           <p class="price">
-            {{ priceLine(card.offer, card.saving) }}
+            {{ priceLine(card.offer) }}
           </p>
           <p class="includes">
             {{ planCopy[card.plan] }}

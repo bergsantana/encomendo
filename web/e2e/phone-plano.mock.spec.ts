@@ -53,6 +53,26 @@ test.describe('Plano at phone size, with the API mocked', () => {
     await expectNoSideScroll(page)
   })
 
+  test('both terms open in the app as sheets that fit, over the Dados de cobrança, and close back to it', async ({ page }) => {
+    await mockPlano(page, 'trial')
+    await page.goto('/configuracoes/plano')
+    await page.getByRole('article', { name: 'Plano Avançado' }).getByRole('button', { name: 'Escolher este plano' }).click()
+    const form = await expectSheetFits(page, 'Dados de cobrança', ['Salvar dados', 'Cancelar'])
+
+    await form.getByRole('button', { name: 'Termos de uso', exact: true }).click()
+    const store = await expectSheetFits(page, 'Termos de uso')
+    await expect(store).toContainText('6. Planos, preço e Taxa do Encomendo')
+    await store.getByRole('button', { name: 'Fechar', exact: true }).click()
+    await expect(store).toHaveCount(0)
+
+    await form.getByRole('button', { name: 'Termos do pagamento online', exact: true }).click()
+    const payment = await expectSheetFits(page, 'Termos do pagamento online')
+    await expect(payment.getByRole('table')).toBeVisible()
+    await payment.getByRole('button', { name: 'Fechar', exact: true }).click()
+    await expect(payment).toHaveCount(0)
+    await expect(form).toBeVisible()
+  })
+
   test('an open invoice: "Pagar" and the 12x sheet, with the lines a thumb can hit, and Asaas opens in a new tab', async ({ page }) => {
     await mockPlano(page, 'yearly')
     await page.goto('/configuracoes/plano')

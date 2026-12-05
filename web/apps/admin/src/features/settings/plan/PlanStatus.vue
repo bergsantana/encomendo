@@ -4,7 +4,7 @@
  * stands, in icon and word, with the sentence for it and its one action. One
  * of: the trial (nothing chosen, or a plan chosen), paid and on time, a change
  * marked, a cancel marked, past due, suspended or cancelled. The state, the
- * dates, the prices and the rates are the API's; the sentences are the design
+ * dates, the days left, the prices and the rates are the API's; the sentences are the design
  * document's ("Planos e assinatura (ADR 0049)", Status). It emits what the
  * Dono asks and decides nothing.
  */
@@ -13,13 +13,11 @@ import { BaseButton, IconAlertCircle, IconBan, IconCircleCheck, IconClock, IconC
 import { computed } from 'vue'
 
 import PaymentTag from '../../../components/PaymentTag.vue'
-import { formatCivilDate, formatFeeRate } from '../../../format'
-import { cycleWord, daysLeft, money, offerFor, planLabel, planName } from './labels'
+import { formatCivilDate, formatDays, formatFeeRate } from '../../../format'
+import { cycleWord, money, offerFor, planLabel, planName } from './labels'
 
 const props = defineProps<{
   billing: Billing
-  /** today is the store's day, for "faltam {n} dias". */
-  today: string
   busy: boolean
 }>()
 
@@ -64,9 +62,7 @@ const pending = computed(() => props.billing.pendingChange)
 const current = computed(() => offerFor(props.billing.plans, props.billing))
 const basic = computed(() => offerFor(props.billing.plans, { plan: 'basico', cycle: 'monthly' }))
 const chosen = computed(() => (pending.value === undefined ? undefined : offerFor(props.billing.plans, pending.value)))
-const trialLeft = computed(() => (props.billing.trialEndsAt === undefined ? '' : `faltam ${daysLeft(props.today, props.billing.trialEndsAt)}`))
-/** firstInvoiceDay is the day the first invoice of a chosen plan is due: the day the trial ends. */
-const firstInvoiceDay = computed(() => pending.value?.effectiveOn ?? props.billing.trialEndsAt)
+const trialLeft = computed(() => (props.billing.trialDaysLeft === undefined ? '' : `faltam ${formatDays(props.billing.trialDaysLeft)}`))
 </script>
 
 <template>
@@ -78,7 +74,7 @@ const firstInvoiceDay = computed(() => pending.value?.effectiveOn ?? props.billi
     />
 
     <template v-if="situation === 'suspended'">
-      <p>Loja suspensa por falta de pagamento desde {{ date(billing.graceEndsAt) }}. Pague a fatura para reativar na hora. Seus dados estão guardados.</p>
+      <p>Loja suspensa por falta de pagamento desde {{ date(billing.suspendedOn) }}. Pague a fatura para reativar na hora. Seus dados estão guardados.</p>
     </template>
 
     <template v-else-if="situation === 'cancelled'">
@@ -95,7 +91,7 @@ const firstInvoiceDay = computed(() => pending.value?.effectiveOn ?? props.billi
     </template>
 
     <template v-else-if="situation === 'past_due'">
-      <p>Fatura vencida em {{ date(openInvoice?.dueOn) }}. Pague até {{ date(billing.graceEndsAt) }} para a loja não ser suspensa.</p>
+      <p>Fatura vencida em {{ date(billing.overdueOn) }}. Pague até {{ date(billing.graceEndsAt) }} para a loja não ser suspensa.</p>
     </template>
 
     <template v-else-if="situation === 'trial'">
@@ -107,7 +103,7 @@ const firstInvoiceDay = computed(() => pending.value?.effectiveOn ?? props.billi
       </template>
       <template v-else>
         <p>
-          Teste grátis do Profissional: {{ trialLeft }} (até {{ date(billing.trialEndsAt) }}). Depois do teste: {{ planLabel(pending) }}, {{ money(chosen.priceCents) }}; a primeira fatura vence em {{ date(firstInvoiceDay) }}.
+          Teste grátis do Profissional: {{ trialLeft }} (até {{ date(billing.trialEndsAt) }}). Depois do teste: {{ planLabel(pending) }}, {{ money(chosen.priceCents) }}; a primeira fatura vence em {{ date(billing.firstInvoiceOn) }}.
         </p>
       </template>
     </template>
@@ -121,7 +117,7 @@ const firstInvoiceDay = computed(() => pending.value?.effectiveOn ?? props.billi
       </p>
     </template>
 
-    <p v-if="pending && situation === 'active'">
+    <p v-if="pending && (situation === 'active' || situation === 'past_due') && pending.effectiveOn">
       Muda para {{ planLabel(pending) }} em {{ date(pending.effectiveOn) }}.
     </p>
 

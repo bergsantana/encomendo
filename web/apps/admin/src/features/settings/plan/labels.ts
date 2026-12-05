@@ -1,12 +1,12 @@
 import type { BillingInvoice, PlanCycle, PlanFeature, PlanKey, PlanOffer } from '@encomendo/api'
 
-import { formatCivilDate, formatDays, formatFeeRate, formatMoney } from '../../../format'
+import { formatCivilDate, formatFeeRate, formatMoney } from '../../../format'
 
 /**
  * The words of Configurações › Plano, from docs/product/design-document.md,
- * "Planos e assinatura (ADR 0049)". Every amount, date and rate is the
- * backend's; this file only words them. The two display differences it
- * works out (days left, and "Economize") are noted where they are.
+ * "Planos e assinatura (ADR 0049)". Every amount, date, rate and count of days
+ * is the backend's (the savings, the days left, "Vencida"); this file only
+ * words them.
  */
 
 /** planOrder is the order the cards are drawn in: the lowest rank first. */
@@ -67,24 +67,14 @@ export function offerFor(offers: PlanOffer[], choice: { plan: PlanKey; cycle: Pl
 /**
  * priceLine is the card's price and rate: "R$ 50,00/mês · Taxa de 1% por
  * venda online" (only the Básico card says "por venda online") or the yearly
- * "R$ 500,00/ano · Taxa de 0,85% · Economize R$ 100,00".
+ * "R$ 500,00/ano · Taxa de 0,85% · Economize R$ 100,00", whose saving is the
+ * catalogue's `yearlySavingCents`.
  */
-export function priceLine(offer: PlanOffer, saving: number | null): string {
+export function priceLine(offer: PlanOffer): string {
   const rate = `Taxa de ${formatFeeRate(offer.feeBasisPoints)}${offer.plan === 'basico' && offer.cycle === 'monthly' ? ' por venda online' : ''}`
   if (offer.cycle === 'monthly') return `${money(offer.priceCents)}/mês · ${rate}`
-  return `${money(offer.priceCents)}/ano · ${rate}${saving !== null && saving > 0 ? ` · Economize ${money(saving)}` : ''}`
-}
-
-/**
- * yearlySaving is what a yearly plan saves against twelve months of the same
- * plan, "Economize R$ 100,00". The catalogue carries no such field, so it is the
- * difference of two catalogue prices, shown and never charged.
- */
-export function yearlySaving(offers: PlanOffer[], plan: PlanKey): number | null {
-  const monthly = offerFor(offers, { plan, cycle: 'monthly' })
-  const yearly = offerFor(offers, { plan, cycle: 'yearly' })
-  if (monthly === undefined || yearly === undefined) return null
-  return monthly.priceCents * 12 - yearly.priceCents
+  const saving = offer.yearlySavingCents ?? 0
+  return `${money(offer.priceCents)}/ano · ${rate}${saving > 0 ? ` · Economize ${money(saving)}` : ''}`
 }
 
 /** invoiceKind is the second line of an invoice: what it is for. */
@@ -101,31 +91,20 @@ export function invoiceKind(kind: BillingInvoice['kind']): string {
   }
 }
 
-/** invoiceState is the invoice's state in words; `today` (the store's day) tells an open one past its due date from one still to come. */
-export function invoiceState(invoice: BillingInvoice, today: string): string {
+/** invoiceState is the invoice's state in words; "Vencida" is the API's `overdue`. */
+export function invoiceState(invoice: BillingInvoice): string {
   switch (invoice.state) {
     case 'paid':
-      return `Paga em ${formatCivilDate((invoice.paidAt ?? invoice.dueOn).slice(0, 10))}`
+      return invoice.paidOn === undefined ? 'Paga' : `Paga em ${formatCivilDate(invoice.paidOn)}`
     case 'void':
       return 'Cancelada'
     case 'open':
-      return invoice.dueOn < today ? 'Vencida' : `Em aberto · vence ${formatCivilDate(invoice.dueOn)}`
+      return invoice.overdue ? 'Vencida' : `Em aberto · vence ${formatCivilDate(invoice.dueOn)}`
   }
 }
 
-/**
- * daysBetween is the number of calendar days from one civil day to another
- * ("2026-12-05" to "2026-12-08" is 3). It is only for "faltam {n} dias", a
- * display of two dates the API sent; no deadline or amount is worked out from it.
- */
-export function daysBetween(from: string, to: string): number {
-  const day = 24 * 60 * 60 * 1000
-  return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / day)
+/** installmentsLine is "Paga no cartão em 12x · Acréscimo do cartão: R$ 8,34.", for an invoice paid in installments; null for any other. */
+export function installmentsLine(invoice: BillingInvoice): string | null {
+  if (invoice.state !== 'paid' || invoice.installments === undefined) return null
+  return `Paga no cartão em ${invoice.installments}x · Acréscimo do cartão: ${money(invoice.surchargeCents ?? 0)}.`
 }
-
-/** daysLeft is "3 dias", the days from today to a day, never below zero. */
-export function daysLeft(today: string, day: string): string {
-  return formatDays(Math.max(0, daysBetween(today, day)))
-}
-
-export { formatCivilDate }

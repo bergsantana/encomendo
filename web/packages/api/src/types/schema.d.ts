@@ -6226,6 +6226,8 @@ export interface components {
          *     out while it does not apply: `trialEndsAt` once the trial started,
          *     `periodEnd` once a period is paid, `graceEndsAt` while past due,
          *     `cancelOn` the day a pending or taken cancel takes or took effect.
+         *     Every count of days is the backend's, on the billing calendar
+         *     (UTC−3), so the web counts none.
          */
         StorePlan: {
             plan: components["schemas"]["PlanKey"];
@@ -6243,6 +6245,27 @@ export interface components {
             pendingChange?: components["schemas"]["PendingPlanChange"];
             /** Format: date */
             cancelOn?: string;
+            /** @description Days from today to the trial's end, 0 on its last day; only on a trial that started ("faltam {n} dias"). */
+            trialDaysLeft?: number;
+            /** @description Days from today to `cancelOn`; only while a cancel is pending (the banner shows from 7). */
+            cancelDaysLeft?: number;
+            /**
+             * Format: date
+             * @description The day the first invoice is due, the trial's end; only on a trial that started.
+             */
+            firstInvoiceOn?: string;
+            /**
+             * Format: date
+             * @description The day the store was suspended for not paying ("Suspensa desde {data}"); only while suspended.
+             */
+            suspendedOn?: string;
+            /**
+             * Format: date
+             * @description The due date of the invoice that made the subscription past due ("Fatura vencida em {data}"); only past due or suspended.
+             */
+            overdueOn?: string;
+            /** @description The store is unpaid for billing (suspended or cancelled, ADR 0049 C4); staff are refused and the Dono lands on Plano. */
+            unpaid: boolean;
         };
         /** @description The Dados de cobrança. `document` is masked; the whole CPF or CNPJ is never stored (C15). */
         BillingDetails: {
@@ -6260,7 +6283,12 @@ export interface components {
             /** @description Must be true; records the terms of `termsVersion`. */
             acceptedTerms: boolean;
         };
-        /** @description One card of "Planos". `feeBasisPoints` is the rate per sale (70 is 0,7%). */
+        /**
+         * @description One card of "Planos". `feeBasisPoints` is the rate per sale (70 is
+         *     0,7%). `yearlySavingCents`, on yearly rows only, is twelve months of
+         *     the plan at its current monthly price less the yearly price, never
+         *     below zero ("Economize R$ 100,00"): shown, never charged.
+         */
         PlanOffer: {
             plan: components["schemas"]["PlanKey"];
             cycle: components["schemas"]["PlanCycle"];
@@ -6269,8 +6297,15 @@ export interface components {
             feeBasisPoints: number;
             rank: number;
             features: components["schemas"]["PlanFeature"][];
+            yearlySavingCents?: components["schemas"]["Cents"];
         };
-        /** @description One Fatura, never called "Cobrança". `allowsInstallments` is true for an open invoice of a yearly plan. */
+        /**
+         * @description One Fatura, never called "Cobrança". `allowsInstallments` is true for
+         *     an invoice of a yearly plan. `installments` and `surchargeCents` (the
+         *     "Acréscimo do cartão" the Dono paid, never counted towards the
+         *     invoice) come together, only on an invoice paid on the card in
+         *     installments.
+         */
         BillingInvoice: {
             /** Format: uuid */
             id: string;
@@ -6288,9 +6323,19 @@ export interface components {
             state: "open" | "paid" | "void";
             /** Format: date-time */
             paidAt?: string;
+            /**
+             * Format: date
+             * @description The day `paidAt` falls on in Brazil ("Paga em {data}").
+             */
+            paidOn?: string;
             /** @enum {string} */
             voidReason?: "reissued" | "cancelled" | "superseded";
             allowsInstallments: boolean;
+            /** @description Open past the day after its due date ("Vencida"), on the billing calendar. */
+            overdue: boolean;
+            /** @description Only on an invoice paid on the card in installments, from the confirmed payment ("Paga no cartão em {n}x"). */
+            installments?: number;
+            surchargeCents?: components["schemas"]["Cents"];
         };
         /** @description When "Cancelar assinatura" asked now takes effect, for the confirmation that names the date. */
         CancelOutcome: {
@@ -6333,6 +6378,20 @@ export interface components {
             waived: boolean;
             feeBasisPoints: number;
             removesFeatures: components["schemas"]["PlanFeature"][];
+            /**
+             * @description A change at once on an unpaid period (due today, past due or
+             *     suspended): no proration; the open invoice is issued again at
+             *     the new plan, with the same due date and grace, for
+             *     `chargeCents` (ADR 0049 section 3).
+             */
+            reissues: boolean;
+            /** @description An upgrade's proration only, the days it prices, from today to `until` ("pelos {n} dias que faltam até {data}"). */
+            daysLeft?: number;
+            /**
+             * Format: date
+             * @description With `daysLeft` only, the current period's end.
+             */
+            until?: string;
         };
         SubscriptionVersionInput: {
             version: number;

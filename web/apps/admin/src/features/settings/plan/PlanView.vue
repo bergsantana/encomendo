@@ -12,10 +12,10 @@
 import type { PlanChoice, PlanCycle, PlanOffer } from '@encomendo/api'
 import { BaseButton, IconBan, PageHeader, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-import { storeDay } from '../../../format'
-import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
+import TermsDialog from '../payment/TermsDialog.vue'
+import { paymentTerms } from '../payment/paymentTerms'
 import BillingDetailsForm from './BillingDetailsForm.vue'
 import CancelSubscriptionDialog from './CancelSubscriptionDialog.vue'
 import InvoiceList from './InvoiceList.vue'
@@ -23,6 +23,7 @@ import PayInvoiceDialog from './PayInvoiceDialog.vue'
 import PlanCards from './PlanCards.vue'
 import PlanChangeDialog from './PlanChangeDialog.vue'
 import PlanStatus from './PlanStatus.vue'
+import StoreTermsDialog from './StoreTermsDialog.vue'
 import { usePlanStore } from './store'
 
 const store = usePlanStore()
@@ -58,10 +59,12 @@ const {
   cancelOpen,
   cancelError,
 } = storeToRefs(store)
-const { timeZone } = storeToRefs(useStoreFeaturesStore())
 
-const today = computed(() => storeDay(timeZone.value))
 const cycle = ref<PlanCycle>('monthly')
+/** reading is the terms text open from the Dados de cobrança, to read only. */
+const reading = ref<'store' | 'payment' | null>(null)
+/** termsChanged says the terms changed since the Dono accepted them: saving the Dados de cobrança again accepts the new ones; nothing stops meanwhile. */
+const termsChanged = computed(() => billing.value !== null && billing.value.termsAccepted > 0 && billing.value.termsAccepted < billing.value.termsVersion)
 const plans = ref<HTMLElement | null>(null)
 
 /** current is the plan the cards mark "Seu plano": the one in force, or the one chosen for after the trial. */
@@ -74,9 +77,20 @@ const current = computed(() => {
 /** canCancel shows "Cancelar assinatura": every state but suspended and cancelled, while no cancel is marked yet. */
 const canCancel = computed(() => billing.value !== null && billing.value.cancelOutcome !== undefined && billing.value.cancelOn === undefined && billing.value.state !== 'suspended' && billing.value.state !== 'cancelled')
 
+function onVisible(): void {
+  if (document.visibilityState === 'visible') void store.refresh()
+}
+
 onMounted(async () => {
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onVisible)
   await store.open()
   if (billing.value !== null) cycle.value = billing.value.state === 'trialing' ? (billing.value.pendingChange?.cycle ?? 'monthly') : billing.value.cycle
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('focus', onVisible)
 })
 
 function choose(offer: PlanOffer): void {
@@ -163,7 +177,6 @@ async function showCards(): Promise<void> {
       >
         <PlanStatus
           :billing="billing"
-          :today="today"
           :busy="busy"
           @choose-plan="showCards"
           @pay="(invoice) => store.pay(invoice, { mode: 'any' })"
@@ -173,7 +186,6 @@ async function showCards(): Promise<void> {
       </PageSection>
 
       <PageSection
-        v-if="billing.state !== 'suspended'"
         id="planos"
         title="Planos"
         surface
@@ -196,6 +208,20 @@ async function showCards(): Promise<void> {
         surface
       >
         <div class="details">
+          <p
+            v-if="termsChanged"
+            role="status"
+            class="strong"
+          >
+            Os termos de uso e do pagamento online mudaram (versão {{ billing.termsVersion }}). Leia e aceite para manter os dados de cobrança em dia.
+          </p>
+          <BaseButton
+            v-if="termsChanged"
+            variant="primary"
+            @click="store.openDetails()"
+          >
+            Ler e aceitar
+          </BaseButton>
           <template v-if="billing.details">
             <p>{{ billing.details.name }} · {{ billing.details.document }}</p>
             <p>{{ billing.details.email }}</p>
@@ -219,7 +245,6 @@ async function showCards(): Promise<void> {
         <InvoiceList
           :invoices="invoices"
           :loaded="invoicesLoaded"
-          :today="today"
           :paying="paying"
           :has-more="nextCursor !== undefined"
           :loading-more="loadingMoreInvoices"
@@ -255,7 +280,6 @@ async function showCards(): Promise<void> {
         :preview-error="previewError"
         :change-error="changeError"
         :changing="changing"
-        :today="today"
         @confirm="store.confirm(previewing)"
         @close="store.closePreview()"
       />
@@ -269,6 +293,18 @@ async function showCards(): Promise<void> {
         :field-errors="detailsFieldErrors"
         @submit="(draft) => store.saveDetails(draft)"
         @close="store.closeDetails()"
+        @read="(terms) => (reading = terms)"
+      />
+      <StoreTermsDialog
+        v-if="reading === 'store'"
+        @close="reading = null"
+      />
+      <TermsDialog
+        v-if="reading === 'payment'"
+        :current="paymentTerms.version"
+        :can-accept="false"
+        :busy="false"
+        @close="reading = null"
       />
       <PayInvoiceDialog
         v-if="installmentsFor"

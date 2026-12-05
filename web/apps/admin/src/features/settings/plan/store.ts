@@ -106,8 +106,8 @@ export const usePlanStore = defineStore('plan', () => {
   function take(answer: Billing): void {
     billing.value = answer
     available.value = true
-    // The store is unpaid exactly while its subscription is suspended or cancelled (ADR 0049, C4).
-    const unpaid = answer.state === 'suspended' || answer.state === 'cancelled'
+    // The API says whether the store is unpaid (ADR 0049, C4); the session follows it, so paying lifts the block at once.
+    const unpaid = answer.unpaid
     const session = useSessionStore()
     const features = useStoreFeaturesStore()
     if (session.tenantUnpaid !== unpaid) {
@@ -180,6 +180,28 @@ export const usePlanStore = defineStore('plan', () => {
       return
     }
     await reloadInvoices()
+  }
+
+  let refreshing = false
+  /**
+   * refresh reads the subscription and the invoices again when the Dono comes
+   * back to the tab, while there is something to pay or the store is unpaid:
+   * paying on Asaas's page then shows as paid, and reactivates the store, with
+   * no reload by hand. One read at a time; a failure says nothing, as the
+   * screen still shows the last answer.
+   */
+  async function refresh(): Promise<void> {
+    const current = billing.value
+    if (refreshing || current === null || (current.openInvoices.length === 0 && !current.unpaid)) return
+    refreshing = true
+    try {
+      take(await getBilling(api))
+      await reloadInvoices()
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+    } finally {
+      refreshing = false
+    }
   }
 
   /** failed turns a refused action into its sentence, and reads the subscription again when the refusal says the screen was old. */
@@ -258,7 +280,7 @@ export const usePlanStore = defineStore('plan', () => {
           take(await setBillingDetails(api, body, keyFor(intent)))
         } catch (failure) {
           // Asaas's reason is the problem's title; the form says it above the fields.
-          if (failure instanceof ApiError && failure.code === 'provider_refused') throw new ApiError(failure.status, { code: failure.code, title: `O Asaas recusou estes dados: ${failure.title}.` })
+          if (failure instanceof ApiError && failure.code === 'provider_refused') throw new ApiError(failure.status, { code: failure.code, title: `O Asaas recusou estes dados: ${failure.title.replace(/[.\s]+$/, '')}.` })
           throw failure
         }
         keys.delete(intent)
@@ -278,6 +300,8 @@ export const usePlanStore = defineStore('plan', () => {
     if (answer.state === 'trialing') return 'Plano escolhido para depois do teste.'
     if (answer.pendingChange !== undefined && answer.pendingChange.effectiveOn !== undefined) return `Mudança marcada para ${formatCivilDate(answer.pendingChange.effectiveOn)}.`
     if (answer.state === 'cancelled') return 'Fatura gerada. Pague-a para reativar a loja.'
+    if (answer.state === 'suspended') return `Plano alterado para ${planName(choice.plan)}. A nova fatura aparece em instantes: pague-a para reativar a loja.`
+    if (answer.state === 'past_due') return `Plano alterado para ${planName(choice.plan)}. A nova fatura aparece em instantes.`
     return `Plano alterado para ${planName(choice.plan)}.`
   }
 
@@ -476,6 +500,7 @@ export const usePlanStore = defineStore('plan', () => {
     cancelError,
     open,
     reload,
+    refresh,
     loadMoreInvoices,
     choose,
     startChange,

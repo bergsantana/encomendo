@@ -116,14 +116,29 @@ test.describe('Plano with the API mocked', () => {
     await page.goto('/hoje')
 
     await expect(page).toHaveURL(/\/configuracoes\/plano$/)
-    await expect(page.getByText('Loja suspensa por falta de pagamento desde')).toBeVisible()
+    await expect(page.getByText(/^Loja suspensa por falta de pagamento desde \d{2}\/\d{2}\/\d{4}\./)).toBeVisible()
     await expect(menu(page).getByRole('link', { name: 'Plano' })).toBeVisible()
     await expect(menu(page).getByRole('link', { name: 'Pedidos' })).toHaveCount(0)
     await expect(menu(page).getByRole('link', { name: 'Configurações' })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Planos', level: 2 })).toHaveCount(0)
     await page.goto('/pedidos')
     await expect(page).toHaveURL(/\/configuracoes\/plano$/)
     expect(mock.to('GET', '/orders')).toHaveLength(0)
+  })
+
+  test('a suspended Dono may choose another plan: the open invoice is issued again at it (ADR 0049 C31)', async ({ page }) => {
+    const mock = await mockPlano(page, 'suspended')
+    await page.goto('/configuracoes/plano')
+
+    await expect(page.getByRole('heading', { name: 'Planos', level: 2 })).toBeVisible()
+    await page.getByRole('article', { name: 'Plano Básico' }).getByRole('button', { name: 'Escolher este plano' }).click()
+
+    const change = page.getByRole('dialog', { name: 'Mudar de plano' })
+    await expect(change).toContainText('Mudar para Básico mensal agora. A fatura em aberto é cancelada e emitida de novo nesse plano: R$ 50,00, com o mesmo vencimento.')
+    await expect(change).toContainText('Pague a nova fatura para reativar a loja na hora.')
+    await change.getByRole('button', { name: 'Mudar agora' }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'A nova fatura aparece em instantes: pague-a para reativar a loja.' })).toBeVisible()
+    expect(mock.to('PUT', '/billing/plan')[0]?.body).toEqual({ plan: 'basico', cycle: 'monthly', version: 1 })
   })
 
   test('anyone else in a suspended store gets the blocking screen with "Trocar de loja"', async ({ page }) => {

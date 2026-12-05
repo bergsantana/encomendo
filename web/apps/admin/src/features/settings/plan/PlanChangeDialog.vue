@@ -4,18 +4,20 @@
  * from the backend's preview (`PlanChangePreview`), and the two buttons that go
  * on or back. An upgrade is at once, with today's charge or none when it is
  * under R$ 5,00; a downgrade or a cycle change waits for the end of the paid
- * period; during the trial the plan starts when the trial ends. A cancelled
- * store has no preview: choosing a plan makes the reactivation invoice for the
+ * period; during the trial the plan starts when the trial ends. With the
+ * period unpaid (past due or suspended) the change is at once and the open
+ * invoice is issued again at the new plan (`reissues`). A cancelled store has
+ * no preview: choosing a plan makes the reactivation invoice for the
  * catalogue's whole price. Moving to Básico adds the warning about paused ads
- * and cancelled campaigns. Every amount, date and rate is the API's. A sheet on
- * the phone.
+ * and cancelled campaigns. Every amount, date, count of days and rate is the
+ * API's. A sheet on the phone.
  */
 import type { Billing, PlanChangePreview, PlanChoice } from '@encomendo/api'
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 import { computed } from 'vue'
 
 import { formatCivilDate, formatDays, formatFeeRate } from '../../../format'
-import { cycleWord, daysBetween, money, offerFor, planLabel, planName } from './labels'
+import { cycleWord, money, offerFor, planLabel, planName } from './labels'
 
 const props = defineProps<{
   choice: PlanChoice
@@ -28,8 +30,6 @@ const props = defineProps<{
   /** changeError is why the confirmation was refused. */
   changeError: string | null
   changing: boolean
-  /** today is the store's day, for "os {n} dias que faltam". */
-  today: string
 }>()
 
 const emit = defineEmits<{
@@ -41,12 +41,12 @@ const date = (day: string | undefined): string => (day === undefined ? '' : form
 const reactivation = computed(() => props.billing.state === 'cancelled')
 const offer = computed(() => offerFor(props.billing.plans, props.choice))
 const price = computed(() => (offer.value === undefined ? '' : money(offer.value.priceCents)))
-const daysToEnd = computed(() => (props.billing.periodEnd === undefined ? null : Math.max(0, daysBetween(props.today, props.billing.periodEnd))))
-/** chargeToday is "Você paga hoje R$ 30,00 pelos 20 dias que faltam até 25/12/2026.": the amount is the preview's, the days a display of two dates. */
+/** chargeToday is "Você paga hoje R$ 30,00 pelos 20 dias que faltam até 25/12/2026.": the amount, the days and the date are the preview's. */
 const chargeToday = computed(() => {
-  const amount = props.preview === null ? '' : money(props.preview.chargeCents)
-  const span = daysToEnd.value === null ? '' : ` pelos ${formatDays(daysToEnd.value)} que faltam até ${date(props.billing.periodEnd)}`
-  return `Você paga hoje ${amount}${span}.`
+  const preview = props.preview
+  if (preview === null) return ''
+  const span = preview.daysLeft === undefined ? '' : ` pelos ${formatDays(preview.daysLeft)} que faltam até ${date(preview.until)}`
+  return `Você paga hoje ${money(preview.chargeCents)}${span}.`
 })
 const removes = computed(() => (props.preview?.removesFeatures.length ?? 0) > 0)
 
@@ -88,6 +88,19 @@ const canConfirm = computed(() => (reactivation.value || props.preview !== null)
 
       <template v-else-if="reactivation">
         <p>Reativar a loja no {{ planLabel(choice) }}: {{ price }}. A loja volta a funcionar assim que o pagamento for confirmado.</p>
+      </template>
+
+      <template v-else-if="preview?.reissues">
+        <p>Mudar para {{ planLabel(choice) }} agora. A fatura em aberto é cancelada e emitida de novo nesse plano: {{ money(preview.chargeCents) }}, com o mesmo vencimento.</p>
+        <p v-if="billing.state === 'suspended'">
+          Pague a nova fatura para reativar a loja na hora.
+        </p>
+        <p v-else-if="billing.graceEndsAt">
+          Pague-a até {{ date(billing.graceEndsAt) }} para a loja não ser suspensa.
+        </p>
+        <p v-if="removes">
+          No Básico, os anúncios no ar são pausados e as campanhas agendadas, canceladas. Interessados, campanhas e resultados ficam guardados.
+        </p>
       </template>
 
       <template v-else-if="preview?.effective === 'now'">

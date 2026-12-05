@@ -82,7 +82,8 @@ const signUpMessages: FormMessages = {
   fieldByCode: { email_taken: ['email', 'Já existe uma conta com este e-mail.'] },
 }
 const storeMessages: FormMessages = {
-  byCode: { invalid: fixTheFields, slug_taken: fixTheFields },
+  // ADR 0049 C28: the Dono of a store suspended for not paying opens no other store (and no new trial) before reactivating it.
+  byCode: { invalid: fixTheFields, slug_taken: fixTheFields, owns_unpaid_store: 'Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra.' },
   fieldByCode: { slug_taken: ['slug', 'Este link já está em uso. Escolha outro.'] },
 }
 const switchMessages: FormMessages = { byCode: { forbidden: 'Você não faz mais parte desta loja.' } }

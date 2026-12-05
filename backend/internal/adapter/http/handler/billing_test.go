@@ -125,6 +125,13 @@ func (f *billingFixture) trialing() {
 // returns that invoice's id.
 func (f *billingFixture) yearlyDue() shared.ID {
 	f.t.Helper()
+	_, inv := f.yearly()
+	return inv.ID()
+}
+
+// yearly is yearlyDue, returning the subscription and the invoice.
+func (f *billingFixture) yearly() (*billing.Subscription, *billing.Invoice) {
+	f.t.Helper()
 	plan := billing.PlanRef{Key: billing.PlanProfissional, Cycle: billing.CycleYearly, Version: 1}
 	price, err := f.cat.Price(plan)
 	if err != nil {
@@ -151,7 +158,7 @@ func (f *billingFixture) yearlyDue() shared.ID {
 		f.t.Fatal(err)
 	}
 	f.store.Seed(s, s.NextActionAt([]*billing.Invoice{inv}), inv)
-	return inv.ID()
+	return s, inv
 }
 
 func billingBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -334,4 +341,126 @@ func TestNewBilling_NeedsItsDependencies(t *testing.T) {
 	if !errors.Is(appbilling.ErrBillingOff, shared.ErrNotFound) {
 		t.Error("billing off must read as not found")
 	}
+}
+
+// The days, dates and amounts the web shows come in the answers, so it
+// works out none (CLAUDE.md): the trial's countdown, the yearly savings,
+// an upgrade's days, a suspended store's dates and a change that reissues
+// its invoice, and an invoice paid in installments.
+func TestBilling_TheFieldsTheWebShows(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the trial and the cards", func(t *testing.T) {
+		t.Parallel()
+		f := newBillingFixture(t, true)
+		f.trialing()
+		got := billingBody(t, f.as(shared.RoleStaff, "GET", "/api/v1/admin/plan", "", ""))
+		if got["trialDaysLeft"] != float64(10) || got["firstInvoiceOn"] != "2027-03-20" || got["unpaid"] != false {
+			t.Errorf("plan = %v", got)
+		}
+		savings := map[string]any{}
+		for _, p := range billingBody(t, f.owner("GET", "/api/v1/admin/billing", "", ""))["plans"].([]any) {
+			offer := p.(map[string]any)
+			savings[offer["plan"].(string)+"/"+offer["cycle"].(string)] = offer["yearlySavingCents"]
+		}
+		want := map[string]any{
+			"basico/yearly": float64(10_000), "profissional/yearly": float64(52_000), "avancado/yearly": float64(84_000),
+			"basico/monthly": nil, "profissional/monthly": nil, "avancado/monthly": nil,
+		}
+		for k, v := range want {
+			if savings[k] != v {
+				t.Errorf("%s saves %v, want %v", k, savings[k], v)
+			}
+		}
+	})
+	t.Run("suspended", func(t *testing.T) {
+		t.Parallel()
+		f := newBillingFixture(t, true)
+		f.suspended()
+		got := billingBody(t, f.owner("GET", "/api/v1/admin/billing", "", ""))
+		inv, _ := got["openInvoices"].([]any)
+		if got["suspendedOn"] != "2027-03-09" || got["overdueOn"] != "2027-03-01" || got["unpaid"] != true ||
+			len(inv) != 1 || inv[0].(map[string]any)["overdue"] != true {
+			t.Errorf("billing = %v", got)
+		}
+		rec := f.owner("POST", "/api/v1/admin/billing/plan-change/preview", `{"plan":"basico","cycle":"monthly","version":1}`, "")
+		if got = billingBody(t, rec); rec.Code != 200 || got["reissues"] != true || got["chargeCents"] != float64(5_000) || got["daysLeft"] != nil {
+			t.Errorf("preview: %d %v", rec.Code, got)
+		}
+		rec = f.owner("PUT", "/api/v1/admin/billing/plan", `{"plan":"basico","cycle":"monthly","version":1}`, "k-suspended")
+		if got = billingBody(t, rec); rec.Code != 200 || got["plan"] != "basico" || got["state"] != "suspended" {
+			t.Errorf("change: %d %v", rec.Code, got)
+		}
+	})
+	t.Run("an upgrade's days", func(t *testing.T) {
+		t.Parallel()
+		f := newBillingFixture(t, true)
+		f.payInstallments(12, 834)
+		rec := f.owner("POST", "/api/v1/admin/billing/plan-change/preview", `{"plan":"avancado","cycle":"yearly","version":1}`, "")
+		if got := billingBody(t, rec); rec.Code != 200 || got["reissues"] != false || got["daysLeft"] != float64(366) || got["until"] != "2028-03-10" {
+			t.Errorf("preview: %d %v", rec.Code, got)
+		}
+		page := billingBody(t, f.owner("GET", "/api/v1/admin/billing/invoices", "", ""))
+		item := page["items"].([]any)[0].(map[string]any)
+		if item["installments"] != float64(12) || item["surchargeCents"] != float64(834) || item["overdue"] != false || item["paidOn"] != "2027-03-10" {
+			t.Errorf("invoice = %v", item)
+		}
+	})
+}
+
+// suspended stores a Profissional mensal subscription suspended on
+// 2027-03-09 for its March invoice, due 2027-03-01 and still open.
+func (f *billingFixture) suspended() {
+	f.t.Helper()
+	plan := billing.PlanRef{Key: billing.PlanProfissional, Cycle: billing.CycleMonthly, Version: 1}
+	price, err := f.cat.Price(plan)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	sub, start, end := f.ids.NewID(), bday(f.t, "2027-03-01"), bday(f.t, "2027-04-01")
+	inv, err := billing.RestoreInvoice(billing.InvoiceRecord{
+		Tenant: tenantID, ID: f.ids.NewID(), Subscription: sub, Kind: billing.InvoiceRenewal, Plan: plan, PeriodStart: start,
+		PeriodEnd: end, Amount: price.Price, Due: start, State: billing.InvoiceStateOpen, IssuedAt: billing.StartOf(start), Version: 1,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	s, err := billing.RestoreSubscription(billing.SubscriptionRecord{
+		Tenant: tenantID, ID: sub, Version: 1, State: billing.StateSuspended, Plan: plan, TrialEndsOn: bday(f.t, "2027-01-16"),
+		PeriodStart: start, PeriodEnd: end, GraceEndsOn: bday(f.t, "2027-03-09"), SuspendedAt: billing.StartOf(bday(f.t, "2027-03-09")).Add(10 * time.Hour),
+		Details: billing.MaskedDetails{Name: "Alta RPM", Email: "dono@altarpm.example", Document: "***.982.247-**"},
+		Terms:   billing.Terms{Version: 2, By: userID, At: billing.StartOf(start)}, AsaasCustomer: "cus_1",
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.store.Seed(s, s.NextActionAt([]*billing.Invoice{inv}), inv)
+}
+
+// payInstallments stores yearly's subscription with its first invoice
+// paid today by a confirmed card payment in n installments, with surcharge
+// cents of "Acréscimo do cartão".
+func (f *billingFixture) payInstallments(n int, surcharge int64) {
+	f.t.Helper()
+	sub, open := f.yearly()
+	paidAt := billing.StartOf(open.Due()).Add(11 * time.Hour)
+	inv, err := billing.RestoreInvoice(billing.InvoiceRecord{
+		Tenant: tenantID, ID: open.ID(), Subscription: sub.ID(), Kind: open.Kind(), Plan: open.Plan(), PeriodStart: open.PeriodStart(),
+		PeriodEnd: open.PeriodEnd(), Amount: open.Amount(), Due: open.Due(), State: billing.InvoiceStatePaid, PaidAt: paidAt,
+		IssuedAt: open.IssuedAt(), Version: 2,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.store.Seed(sub, sub.NextActionAt([]*billing.Invoice{inv}), inv)
+	p, err := billing.RestorePayment(billing.PaymentRecord{
+		Tenant: tenantID, ID: f.ids.NewID(), Invoice: inv.ID(), Source: billing.PaymentInstallments, Installments: n, Amount: inv.Amount(),
+		Surcharge: testkit.BRL(f.t, surcharge), State: billing.PaymentConfirmed, Method: billing.MethodCard,
+		Asaas:     billing.AsaasRef{PaymentID: "pay_1", InstallmentID: "ins_1", InvoiceURL: "https://asaas.test/i"},
+		CreatedAt: paidAt, ConfirmedAt: paidAt, Version: 1,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.store.SeedPayment(p)
 }

@@ -26,7 +26,7 @@ func (s *Service) Plan(ctx context.Context) (PlanView, error) {
 		if err != nil {
 			return err
 		}
-		out = planView(st.cat, st.sub)
+		out = planView(st, s.d.Clock.Now())
 		return nil
 	})
 	return out, err
@@ -60,8 +60,9 @@ func (s *Service) billingView(ctx context.Context, tenant shared.TenantID) (View
 }
 
 func (s *Service) viewOf(st *state) View {
+	now := s.d.Clock.Now()
 	v := View{
-		PlanView: planView(st.cat, st.sub), Version: st.sub.Version(), TermsVersion: TermsVersion,
+		PlanView: planView(st, now), Version: st.sub.Version(), TermsVersion: TermsVersion,
 		TermsAccepted: st.sub.Terms().Version, Plans: plansView(st.cat),
 	}
 	if d, ok := st.sub.Details(); ok {
@@ -69,10 +70,10 @@ func (s *Service) viewOf(st *state) View {
 	}
 	for _, inv := range st.invoices {
 		if inv.Open() {
-			v.OpenInvoices = append(v.OpenInvoices, invoiceView(inv))
+			v.OpenInvoices = append(v.OpenInvoices, invoiceView(inv, nil, now))
 		}
 	}
-	if co, err := st.sub.CancelOutcome(st.invoices, s.d.Clock.Now()); err == nil {
+	if co, err := st.sub.CancelOutcome(st.invoices, now); err == nil {
 		v.CancelOutcome = &CancelOutcomeView{EffectiveOn: co.EffectiveOn, AtOnce: co.AtOnce}
 	}
 	return v
@@ -145,12 +146,38 @@ func (s *Service) ListInvoices(ctx context.Context, cursor string, limit int) (I
 			return err
 		}
 		out.Next = next
+		now := s.d.Clock.Now()
 		for _, inv := range invs {
-			out.Items = append(out.Items, invoiceView(inv))
+			paidBy, err := s.paidBy(ctx, inv)
+			if err != nil {
+				return err
+			}
+			out.Items = append(out.Items, invoiceView(inv, paidBy, now))
 		}
 		return nil
 	})
 	return out, err
+}
+
+// paidBy returns the confirmed payment that paid inv, for the line "Paga no
+// cartão em {n}x · Acréscimo do cartão"; nil unless inv is paid. At most
+// one payment of an invoice is confirmed (C23). One read per paid invoice
+// of a page: a store has about twelve invoices a year, and a page holds
+// at most 100.
+func (s *Service) paidBy(ctx context.Context, inv *billing.Invoice) (*billing.Payment, error) {
+	if inv.State() != billing.InvoiceStatePaid {
+		return nil, nil
+	}
+	payments, err := s.d.Repo.InvoicePayments(ctx, inv.TenantID(), inv.ID())
+	if err != nil {
+		return nil, fmt.Errorf("read the payments of invoice %s: %w", inv.ID(), err)
+	}
+	for _, p := range payments {
+		if p.State() == billing.PaymentConfirmed {
+			return p, nil
+		}
+	}
+	return nil, nil
 }
 
 // InstallmentLines returns "Em quantas vezes?" for an open invoice of a

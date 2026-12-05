@@ -9,6 +9,7 @@
  */
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 
+import LegalText from '../../../components/LegalText.vue'
 import { paymentTerms } from './paymentTerms'
 
 defineProps<{
@@ -47,12 +48,7 @@ const emit = defineEmits<{
         :key="section.heading"
       >
         <h3>{{ section.heading }}</h3>
-        <p
-          v-for="clause in section.clauses"
-          :key="clause"
-        >
-          {{ clause }}
-        </p>
+        <LegalText :lines="section.clauses" />
       </section>
       <div class="buttons enc-sheet-actions">
         <BaseButton

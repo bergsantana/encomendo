@@ -2,7 +2,9 @@
 Draft by Claude, 2026-12-02 (ADR 0039, answer 19); item 1.3 and 6.1 updated 2026-12-04
 (ADR 0042: the client's CPF or CNPJ and address are kept; payment data never is).
 Version 2, 2026-12-05 (ADR 0049 C18 and section 14): 3.1 names the rate of the store's
-plan, 3.5 says how a plan change moves it. Version 1 was "2026-12-02".
+plan, 3.5 says how a plan change moves it, and 7.1 says the Dono turns online
+payment off in the app with "Desvincular conta do Asaas" (ADR 0047) instead of
+asking support. Version 1 was "2026-12-02".
 NOT REVIEWED BY A LAWYER.
 Review before ASAAS_ENABLED is turned on in production. The version below is what
 the admin stores on acceptance; change it whenever the text changes, with a new
@@ -75,6 +77,6 @@ Durante o teste grátis, vale a taxa do Profissional mensal (0,7%). A taxa em vi
 
 ## 7. Encerramento
 
-7.1. A loja pode pedir ao suporte do Encomendo para desligar o pagamento online. Cobranças abertas são canceladas; pagamentos já feitos e devoluções em andamento continuam no Asaas.
+7.1. O Dono pode desligar o pagamento online no Encomendo, em Configurações › Pagamento, com "Desvincular conta do Asaas". Isso só é possível quando não há cobranças abertas, pagamentos em análise, devoluções em andamento nem contestações; o Encomendo diz o que falta resolver. A conta continua sendo da loja no Asaas, com o saldo e os pagamentos já feitos, e a loja a acessa pelo Asaas. Depois, a loja pode abrir uma nova conta pelo Encomendo.
 
 7.2. O Encomendo pode suspender o pagamento online de uma loja em caso de fraude, uso indevido ou ordem do Asaas ou de autoridade.

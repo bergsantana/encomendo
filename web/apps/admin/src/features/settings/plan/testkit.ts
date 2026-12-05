@@ -2,8 +2,6 @@ import type { Billing, BillingInstallmentLine, BillingInvoice, PlanChangePreview
 import { http, HttpResponse } from 'msw'
 import type { SetupServer } from 'msw/node'
 
-import { storeDay } from '../../../format'
-
 // Fixtures and handlers the Plano specs share: what the billing routes of
 // docs/api/openapi.yaml answer, written out as the API would send them. The
 // prices and rates are the plan table of ADR 0049 section 1; nothing in a spec
@@ -12,18 +10,18 @@ import { storeDay } from '../../../format'
 /** offers is the catalogue: three plans, each monthly and yearly, at version 1. */
 export const offers: PlanOffer[] = [
   { plan: 'basico', cycle: 'monthly', version: 1, priceCents: 5000, feeBasisPoints: 100, rank: 1, features: [] },
-  { plan: 'basico', cycle: 'yearly', version: 1, priceCents: 50000, feeBasisPoints: 85, rank: 1, features: [] },
+  { plan: 'basico', cycle: 'yearly', version: 1, priceCents: 50000, feeBasisPoints: 85, rank: 1, features: [], yearlySavingCents: 10000 },
   { plan: 'profissional', cycle: 'monthly', version: 1, priceCents: 11000, feeBasisPoints: 70, rank: 2, features: ['ads', 'leads', 'campaigns'] },
-  { plan: 'profissional', cycle: 'yearly', version: 1, priceCents: 80000, feeBasisPoints: 60, rank: 2, features: ['ads', 'leads', 'campaigns'] },
+  { plan: 'profissional', cycle: 'yearly', version: 1, priceCents: 80000, feeBasisPoints: 60, rank: 2, features: ['ads', 'leads', 'campaigns'], yearlySavingCents: 52000 },
   { plan: 'avancado', cycle: 'monthly', version: 1, priceCents: 22000, feeBasisPoints: 25, rank: 3, features: ['ads', 'leads', 'campaigns'] },
-  { plan: 'avancado', cycle: 'yearly', version: 1, priceCents: 180000, feeBasisPoints: 21, rank: 3, features: ['ads', 'leads', 'campaigns'] },
+  { plan: 'avancado', cycle: 'yearly', version: 1, priceCents: 180000, feeBasisPoints: 21, rank: 3, features: ['ads', 'leads', 'campaigns'], yearlySavingCents: 84000 },
 ]
 
 const allFeatures: StorePlan['features'] = ['ads', 'leads', 'campaigns']
 
 /** planOf is `GET /admin/plan` for a store paid up on Profissional mensal, unless a spec changes it. */
 export function planOf(overrides: Partial<StorePlan> = {}): StorePlan {
-  return { plan: 'profissional', cycle: 'monthly', version: 1, state: 'active', periodEnd: '2026-12-25', features: allFeatures, ...overrides }
+  return { plan: 'profissional', cycle: 'monthly', version: 1, state: 'active', periodEnd: '2026-12-25', features: allFeatures, unpaid: false, ...overrides }
 }
 
 /** billingOf is `GET /admin/billing`: the plan above with the catalogue, the Dados de cobrança saved and no open invoice. */
@@ -41,9 +39,19 @@ export function billingOf(overrides: Partial<Billing> = {}): Billing {
   }
 }
 
-/** trialBilling is a store on day 4 of its free trial of Profissional, with nothing chosen and no details yet. */
+/** trialBilling is a store on day 4 of its free trial of Profissional (10 days left), with nothing chosen and no details yet. */
 export function trialBilling(overrides: Partial<Billing> = {}): Billing {
-  return billingOf({ state: 'trialing', trialEndsAt: '2026-12-19', periodEnd: undefined, details: undefined, termsAccepted: 0, cancelOutcome: { effectiveOn: '2026-12-19', atOnce: false }, ...overrides })
+  return billingOf({
+    state: 'trialing',
+    trialEndsAt: '2026-12-19',
+    trialDaysLeft: 10,
+    firstInvoiceOn: '2026-12-19',
+    periodEnd: undefined,
+    details: undefined,
+    termsAccepted: 0,
+    cancelOutcome: { effectiveOn: '2026-12-19', atOnce: false },
+    ...overrides,
+  })
 }
 
 /** invoiceOf is one Fatura: an open renewal of Profissional mensal unless a spec changes it. */
@@ -58,6 +66,7 @@ export function invoiceOf(overrides: Partial<BillingInvoice> = {}): BillingInvoi
     dueOn: '2026-12-25',
     state: 'open',
     allowsInstallments: false,
+    overdue: false,
     ...overrides,
   }
 }
@@ -74,23 +83,31 @@ export const installmentLines: BillingInstallmentLine[] = [
   { installments: 12, installmentCents: 6736, totalCents: 80834, surchargeCents: 834 },
 ]
 
-/** upgradeNow is the preview of an upgrade at once, with R$ 30,00 due today. */
-export const upgradeNow: PlanChangePreview = { plan: 'avancado', cycle: 'monthly', version: 1, effective: 'now', effectiveOn: '2026-12-05', chargeCents: 3000, waived: false, feeBasisPoints: 25, removesFeatures: [] }
-
-/** dayFromToday is the store's day `offset` days from now, as "2026-12-08": the specs say "3 days left" without fixing the clock. */
-export function dayFromToday(offset: number): string {
-  const day = new Date(`${storeDay('America/Sao_Paulo')}T12:00:00Z`)
-  day.setUTCDate(day.getUTCDate() + offset)
-  return day.toISOString().slice(0, 10)
+/** upgradeNow is the preview of an upgrade at once, with R$ 30,00 due today for the 20 days to 25/12/2026. */
+export const upgradeNow: PlanChangePreview = {
+  plan: 'avancado',
+  cycle: 'monthly',
+  version: 1,
+  effective: 'now',
+  effectiveOn: '2026-12-05',
+  chargeCents: 3000,
+  waived: false,
+  feeBasisPoints: 25,
+  removesFeatures: [],
+  reissues: false,
+  daysLeft: 20,
+  until: '2026-12-25',
 }
 
 /** planFromBilling is what `GET /admin/plan` answers for a subscription: the same fields, without the Dono's view. */
 export function planFromBilling(billing: Billing): StorePlan {
-  const copy: StorePlan = { plan: billing.plan, cycle: billing.cycle, version: 1, state: billing.state, features: billing.features }
-  for (const key of ['trialEndsAt', 'periodEnd', 'graceEndsAt', 'cancelOn'] as const) {
+  const copy: StorePlan = { plan: billing.plan, cycle: billing.cycle, version: 1, state: billing.state, features: billing.features, unpaid: billing.unpaid }
+  for (const key of ['trialEndsAt', 'periodEnd', 'graceEndsAt', 'cancelOn', 'firstInvoiceOn', 'suspendedOn', 'overdueOn'] as const) {
     const day = billing[key]
     if (day !== undefined) copy[key] = day
   }
+  if (billing.trialDaysLeft !== undefined) copy.trialDaysLeft = billing.trialDaysLeft
+  if (billing.cancelDaysLeft !== undefined) copy.cancelDaysLeft = billing.cancelDaysLeft
   if (billing.pendingChange !== undefined) copy.pendingChange = billing.pendingChange
   return copy
 }

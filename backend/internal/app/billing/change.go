@@ -135,7 +135,8 @@ func (s *Service) PreviewChange(ctx context.Context, to billing.PlanRef) (Change
 		}
 		out = ChangePreviewView{
 			To: pv.To.Ref, Effective: pv.Effective, EffectiveOn: pv.EffectiveOn, Charge: pv.Amount, Waived: pv.Waived,
-			FeeBasisPoints: pv.To.FeeBasisPoints, RemovesFeatures: pv.RemovesFeatures,
+			FeeBasisPoints: pv.To.FeeBasisPoints, RemovesFeatures: pv.RemovesFeatures, Reissues: pv.Reissues,
+			DaysLeft: pv.DaysLeft, Until: pv.Until,
 		}
 		return nil
 	})

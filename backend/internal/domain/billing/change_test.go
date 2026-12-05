@@ -31,7 +31,8 @@ func TestChangePlan_UpgradeAtOnceWithProration(t *testing.T) {
 	}
 	// ADR 0049's example: day 10 of 30, 6000 × 20 ÷ 30 = R$ 40,00.
 	if pv.Effective != billing.EffectiveNow || pv.EffectiveOn.String() != "2027-04-11" || pv.Amount.Cents() != 4_000 ||
-		pv.Waived || pv.Reissues || pv.To.FeeBasisPoints != 70 || pv.RemovesFeatures != nil {
+		pv.Waived || pv.Reissues || pv.To.FeeBasisPoints != 70 || pv.RemovesFeatures != nil ||
+		pv.DaysLeft != 20 || pv.Until.String() != "2027-05-01" {
 		t.Errorf("preview = %+v", pv)
 	}
 	out := must(t)(change(t, s, profissionalMensal, invs, "2027-04-11"))
@@ -162,7 +163,8 @@ func TestChangePlan_AnUnpaidPeriodChangesAtOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if pv.Effective != billing.EffectiveNow || !pv.Reissues || pv.Amount.Cents() != 50_000 || pv.EffectiveOn.String() != c.on {
+			if pv.Effective != billing.EffectiveNow || !pv.Reissues || pv.Amount.Cents() != 50_000 || pv.EffectiveOn.String() != c.on ||
+				pv.DaysLeft != 0 || !pv.Until.IsZero() {
 				t.Errorf("preview = %+v", pv)
 			}
 			out := must(t)(change(t, s, basicoAnual, invs, c.on))

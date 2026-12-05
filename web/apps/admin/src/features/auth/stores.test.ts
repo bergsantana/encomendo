@@ -165,6 +165,17 @@ describe('creating the first store', () => {
     expect(loadPage).not.toHaveBeenCalled()
   })
 
+  it('says why the Dono of a store suspended for not paying cannot open another (ADR 0049, C28)', async () => {
+    server.use(http.post('*/api/v1/admin/tenants', () => problem(409, 'owns_unpaid_store', 'Loja suspensa')))
+    const { wrapper } = await openApp('/lojas')
+
+    await submitForm(wrapper, { 'Nome da loja': 'Alta RPM', 'Link da loja': 'altarpm' })
+
+    expect(wrapper.get('[role=alert]').text()).toBe('Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra.')
+    expect(field(wrapper, 'Link da loja').attributes('aria-invalid')).toBeUndefined()
+    expect(loadPage).not.toHaveBeenCalled()
+  })
+
   it('asks for the missing fields', async () => {
     const { wrapper } = await openApp('/lojas')
 

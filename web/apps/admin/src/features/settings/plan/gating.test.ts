@@ -8,9 +8,10 @@ import { loadPage } from '../../../pageLoad'
 import { button, closeApps, link, openApp } from '../../../testing/app'
 import { altaRpm, authSession, problem } from '../../../testing/fixtures'
 import { encomendaMontagem, settingsUsing, workflows } from '../../../testing/orders'
+import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import { todayHandler } from '../../../testing/today'
 import { waitFor } from '../../../testing/waits'
-import { type Answers, billingOf, dayFromToday, planFromBilling, planOf, serveBilling, trialBilling } from './testkit'
+import { type Answers, billingOf, planFromBilling, planOf, serveBilling, trialBilling } from './testkit'
 
 // What the plan does to the rest of the admin (ADR 0049): the menu entries only
 // a plan with the feature shows, the upsell where a gated screen was, the
@@ -158,6 +159,31 @@ describe('the upsell where a gated screen was', () => {
   })
 })
 
+describe('a screen whose feature the plan stops including while it is open', () => {
+  it.each([
+    ['/anuncios', 'ads'],
+    ['/interessados', 'leads'],
+    ['/anuncios/campanhas', 'campaigns'],
+  ])('%s stays, for the upsell, and only Meta turned off in the server leaves for Hoje', async (path, name) => {
+    serve({ plan: planOf() })
+    server.use(
+      http.get('*/api/v1/admin/campaigns', () => HttpResponse.json({ items: [] })),
+      http.get('*/api/v1/admin/campaigns/whatsapp/account', () => HttpResponse.json({ state: 'none' })),
+    )
+    const { router } = await openAt(path)
+    await waitFor(() => expect(router.currentRoute.value.name).toBe(name))
+    const features = useStoreFeaturesStore()
+    await waitFor(() => expect(features.adsEnabled).toBe(true))
+
+    features.planFeatureUnavailable()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe(name)
+
+    features.adsTurnedOff()
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('hoje'))
+  })
+})
+
 describe('Configurações › Plano', () => {
   it('is a section for the Dono that links to the screen, and is not drawn while billing is off', async () => {
     serve({ billing: billingOf() })
@@ -179,7 +205,7 @@ describe('Configurações › Plano', () => {
   })
 
   it('says the trial in the section while it lasts', async () => {
-    serve({ billing: trialBilling({ trialEndsAt: dayFromToday(9) }) })
+    serve({ billing: trialBilling({ trialDaysLeft: 9 }) })
     const { wrapper } = await openAt('/configuracoes')
 
     await waitFor(() => expect(wrapper.find('section[aria-label="Plano"]').exists()).toBe(true))
@@ -199,27 +225,26 @@ describe('the banner', () => {
   const bannerText = (wrapper: VueWrapper) => plain(banner(wrapper).text())
 
   it('tells the Dono, 3 days before the trial ends with nothing chosen, that the store falls to Básico, with "Ver planos"', async () => {
-    serve({ billing: trialBilling({ trialEndsAt: dayFromToday(3) }) })
+    serve({ billing: trialBilling({ trialDaysLeft: 3 }) })
     const { wrapper, router } = await openAt('/hoje')
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
     expect(bannerText(wrapper)).toContain('Seu teste grátis termina em 3 dias. Sem escolher um plano, a loja passa ao Básico e os anúncios são desligados.')
-    await button(banner(wrapper), 'Ver planos').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.name).toBe('plan')
+    await link(banner(wrapper), 'Ver planos').trigger('click')
+    await waitFor(() => expect(router.currentRoute.value.name).toBe('plan'))
   })
 
   it('says what comes after the trial when a plan was chosen, 1 day before it ends, with "Ver plano"', async () => {
-    serve({ billing: trialBilling({ trialEndsAt: dayFromToday(1), pendingChange: { plan: 'avancado', cycle: 'yearly', version: 1, effectiveOn: dayFromToday(1) } }) })
+    serve({ billing: trialBilling({ trialDaysLeft: 1, pendingChange: { plan: 'avancado', cycle: 'yearly', version: 1, effectiveOn: '2026-12-19' } }) })
     const { wrapper } = await openAt('/hoje')
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
     expect(bannerText(wrapper)).toContain('Seu teste grátis termina em 1 dia. Depois dele: Avançado anual.')
-    expect(button(banner(wrapper), 'Ver plano').exists()).toBe(true)
+    expect(link(banner(wrapper), 'Ver plano').exists()).toBe(true)
   })
 
   it('is silent earlier in the trial and with nothing marked', async () => {
-    serve({ billing: trialBilling({ trialEndsAt: dayFromToday(8) }) })
+    serve({ billing: trialBilling({ trialDaysLeft: 4 }) })
     const { wrapper } = await openAt('/hoje')
 
     await waitFor(() => expect(menu(wrapper)).toContain('Pedidos'))
@@ -228,7 +253,7 @@ describe('the banner', () => {
   })
 
   it('is silent for everyone else during the trial', async () => {
-    serve({ billing: trialBilling({ trialEndsAt: dayFromToday(2) }) })
+    serve({ billing: trialBilling({ trialDaysLeft: 2 }) })
     const { wrapper } = await openAt('/hoje', 'staff')
 
     await waitFor(() => expect(menu(wrapper)).toContain('Hoje'))
@@ -242,7 +267,8 @@ describe('the banner', () => {
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
     expect(bannerText(wrapper)).toContain('Fatura do Encomendo vencida. Pague até 31/12/2026 para não suspender a loja.')
-    expect(button(banner(wrapper), 'Pagar').exists()).toBe(true)
+    expect(link(banner(wrapper), 'Pagar').attributes('href')).toBe('/configuracoes/plano')
+    expect(banner(wrapper).attributes('data-tone')).toBe('alert')
   })
 
   it('tells everyone else to warn the Dono, with no button', async () => {
@@ -251,32 +277,49 @@ describe('the banner', () => {
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
     expect(bannerText(wrapper)).toBe('A fatura do Encomendo desta loja está vencida. Avise o Dono da loja.')
-    expect(banner(wrapper).findAll('button')).toHaveLength(0)
+    expect(banner(wrapper).findAll('a, button')).toHaveLength(0)
   })
 
   it('tells the Dono a cancel is marked from 7 days before, with "Manter a assinatura"', async () => {
-    serve({ billing: billingOf({ cancelOn: dayFromToday(7) }) })
+    serve({ billing: billingOf({ cancelOn: '2026-12-25', cancelDaysLeft: 7 }) })
     const { wrapper } = await openAt('/hoje')
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
-    expect(bannerText(wrapper)).toContain('Assinatura cancelada: a loja fica suspensa em')
-    expect(button(banner(wrapper), 'Manter a assinatura').exists()).toBe(true)
+    expect(bannerText(wrapper)).toContain('Assinatura cancelada: a loja fica suspensa em 25/12/2026.')
+    expect(link(banner(wrapper), 'Manter a assinatura').exists()).toBe(true)
+    expect(banner(wrapper).attributes('data-tone')).toBe('waiting')
   })
 
   it('tells everyone else the subscription ends, and to talk to the Dono', async () => {
-    serve({ billing: billingOf({ cancelOn: dayFromToday(2) }) })
+    serve({ billing: billingOf({ cancelOn: '2026-12-07', cancelDaysLeft: 2 }) })
     const { wrapper } = await openAt('/hoje', 'staff')
     await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
 
-    expect(bannerText(wrapper)).toMatch(/^A assinatura do Encomendo desta loja termina em \d{2}\/\d{2}\/\d{4}\. Fale com o Dono da loja\.$/)
+    expect(bannerText(wrapper)).toBe('A assinatura do Encomendo desta loja termina em 07/12/2026. Fale com o Dono da loja.')
   })
 
   it('waits until 7 days before a cancel', async () => {
-    serve({ billing: billingOf({ cancelOn: dayFromToday(8) }) })
+    serve({ billing: billingOf({ cancelOn: '2026-12-13', cancelDaysLeft: 8 }) })
     const { wrapper } = await openAt('/hoje')
 
     await waitFor(() => expect(menu(wrapper)).toContain('Pedidos'))
     await flushPromises()
+    expect(banner(wrapper).exists()).toBe(false)
+  })
+
+  it('says the trial ends today on its last day', async () => {
+    serve({ billing: trialBilling({ trialDaysLeft: 0 }) })
+    const { wrapper } = await openAt('/hoje')
+    await waitFor(() => expect(banner(wrapper).exists()).toBe(true))
+
+    expect(bannerText(wrapper)).toContain('Seu teste grátis termina hoje.')
+  })
+
+  it('is not drawn once the cancel took effect: the store is cancelled and unpaid', async () => {
+    serve({ billing: billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-11-30', cancelOutcome: undefined }) })
+    const { wrapper } = await openAt('/hoje', 'staff', { tenant: unpaidStore })
+
+    await waitFor(() => expect(wrapper.text()).toContain('Esta loja está suspensa por falta de pagamento do Encomendo.'))
     expect(banner(wrapper).exists()).toBe(false)
   })
 
@@ -290,7 +333,7 @@ describe('the banner', () => {
 })
 
 describe('a store suspended for not paying Encomendo', () => {
-  const suspended = billingOf({ state: 'suspended', graceEndsAt: '2026-12-01', cancelOutcome: undefined })
+  const suspended = billingOf({ state: 'suspended', unpaid: true, graceEndsAt: '2026-12-01', suspendedOn: '2026-12-01', cancelOutcome: undefined })
 
   it('takes the Dono to Plano from any other screen, with Plano as the only entry of the menu besides Minha conta', async () => {
     serve({ billing: suspended })

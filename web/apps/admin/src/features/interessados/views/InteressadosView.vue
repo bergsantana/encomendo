@@ -27,7 +27,7 @@ import { useLeadsStore } from '../store'
 const store = useLeadsStore()
 const { items, filter, query, ad, loading, loadingMore, loaded, error, available, hasMore, saving, formError, fieldErrors, taken } = storeToRefs(store)
 const features = useStoreFeaturesStore()
-const { timeZone, leadsOn } = storeToRefs(features)
+const { timeZone, adsEnabled } = storeToRefs(features)
 const canWrite = usePermission('order:write')
 const route = useRoute()
 const router = useRouter()
@@ -68,8 +68,9 @@ watch(
   },
 )
 
-// The server turned Meta off while the screen was open: there is nothing left to show.
-watch(leadsOn, (enabled, was) => {
+// The server turned Meta off while the screen was open: there is nothing left to show. A plan that stops
+// including the feature is not that: the screen stays and shows the upsell (PlanUpsell, ADR 0049).
+watch(adsEnabled, (enabled, was) => {
   if (was && !enabled) void router.replace({ name: 'hoje' })
 })
 

@@ -7,8 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { button, closeApps, field, openApp, typeDocument } from '../../../testing/app'
 import { authSession, problem } from '../../../testing/fixtures'
 import { encomendaMontagem, settingsUsing } from '../../../testing/orders'
+import { useSessionStore } from '../../../stores/session'
 import { waitFor } from '../../../testing/waits'
-import { type Answers, billingOf, dayFromToday, invoiceOf, previewOf, serveBilling, trialBilling, upgradeNow, yearlyInvoice } from './testkit'
+import { type Answers, billingOf, invoiceOf, previewOf, serveBilling, trialBilling, upgradeNow, yearlyInvoice } from './testkit'
 
 // Configurações › Plano (ADR 0049): the status in each state, the plan cards,
 // "Mudar de plano" for each kind of preview, the Dados de cobrança, the invoices
@@ -61,22 +62,25 @@ const statusText = (wrapper: VueWrapper) => plain(status(wrapper).text())
 const card = (wrapper: VueWrapper, plan: string) => wrapper.get(`article[aria-label="Plano ${plan}"]`)
 const noDialog = (wrapper: VueWrapper) => expect(wrapper.findAll('[role="dialog"]')).toHaveLength(0)
 const yearly = (wrapper: VueWrapper) => button(part(wrapper, 'Planos'), 'Anual').trigger('click')
+/** suspendedBilling is a store suspended on 2026-12-03 for the invoice due 2026-11-25. */
+const suspendedBilling = (openInvoices: Answers['invoices']) =>
+  billingOf({ state: 'suspended', unpaid: true, graceEndsAt: '2026-12-03', suspendedOn: '2026-12-03', overdueOn: '2026-11-25', openInvoices, cancelOutcome: undefined })
 
 describe('the status at the top', () => {
   it('says, in the trial with nothing chosen, what falls to Básico mensal and offers "Escolher plano"', async () => {
-    const { wrapper } = await openPlan({ billing: trialBilling({ trialEndsAt: dayFromToday(3) }) })
+    const { wrapper } = await openPlan({ billing: trialBilling({ trialEndsAt: '2026-12-08', trialDaysLeft: 3 }) })
 
-    expect(statusText(wrapper)).toContain('Teste grátis do Profissional: faltam 3 dias (até')
+    expect(statusText(wrapper)).toContain('Teste grátis do Profissional: faltam 3 dias (até 08/12/2026).')
     expect(statusText(wrapper)).toContain('Depois do teste: Básico mensal, R$ 50,00 por mês e taxa de 1% por venda online.')
     expect(statusText(wrapper)).toContain('Anúncios, Interessados e Campanhas de WhatsApp são desligados, e os anúncios no ar são pausados. Escolha um plano para manter tudo.')
     expect(button(status(wrapper), 'Escolher plano').exists()).toBe(true)
   })
 
   it('says, with a plan chosen, which plan and when the first invoice is due, and "Manter o plano atual" withdraws it', async () => {
-    const chosen = billingOf({ state: 'trialing', trialEndsAt: dayFromToday(10), periodEnd: undefined, pendingChange: { plan: 'avancado', cycle: 'yearly', version: 1, effectiveOn: dayFromToday(10) } })
-    const { wrapper, served } = await openPlan({ billing: chosen, keepPlan: trialBilling({ trialEndsAt: dayFromToday(10) }) })
+    const chosen = trialBilling({ details: billingOf().details, termsAccepted: 2, pendingChange: { plan: 'avancado', cycle: 'yearly', version: 1, effectiveOn: '2026-12-19' } })
+    const { wrapper, served } = await openPlan({ billing: chosen, keepPlan: trialBilling() })
 
-    expect(statusText(wrapper)).toContain('Depois do teste: Avançado anual, R$ 1.800,00; a primeira fatura vence em')
+    expect(statusText(wrapper)).toContain('Teste grátis do Profissional: faltam 10 dias (até 19/12/2026). Depois do teste: Avançado anual, R$ 1.800,00; a primeira fatura vence em 19/12/2026.')
     expect(status(wrapper).text()).not.toContain('Escolher plano')
 
     await button(status(wrapper), 'Manter o plano atual').trigger('click')
@@ -85,6 +89,17 @@ describe('the status at the top', () => {
     expect(served.to('DELETE', '/billing/plan-change')[0]?.search).toBe('?version=3')
     expect(text(wrapper)).toContain('Mudança de plano desfeita.')
     expect(statusText(wrapper)).toContain('Depois do teste: Básico mensal')
+  })
+
+  it('says a change marked for later also while past due', async () => {
+    const open = invoiceOf({ dueOn: '2026-12-01', overdue: true })
+    const { wrapper } = await openPlan({
+      billing: billingOf({ state: 'past_due', graceEndsAt: '2026-12-08', overdueOn: '2026-12-01', openInvoices: [open], pendingChange: { plan: 'basico', cycle: 'monthly', version: 1, effectiveOn: '2026-12-25' } }),
+      invoices: [open],
+    })
+
+    expect(statusText(wrapper)).toContain('Fatura vencida em 01/12/2026. Pague até 08/12/2026 para a loja não ser suspensa.')
+    expect(statusText(wrapper)).toContain('Muda para Básico mensal em 25/12/2026.')
   })
 
   it('reads the paid plan, its rate and the next invoice, and a change marked for later', async () => {
@@ -108,10 +123,9 @@ describe('the status at the top', () => {
   })
 
   it('words a cancel marked during the trial, and keeping it answers with no invoice date', async () => {
-    const { wrapper } = await openPlan({ billing: trialBilling({ cancelOn: dayFromToday(5), trialEndsAt: dayFromToday(5) }), keep: trialBilling() })
+    const { wrapper } = await openPlan({ billing: trialBilling({ cancelOn: '2026-12-19', cancelDaysLeft: 10 }), keep: trialBilling() })
 
-    expect(statusText(wrapper)).toContain('o teste termina em')
-    expect(statusText(wrapper)).toContain('e a loja fica suspensa. Nada é cobrado.')
+    expect(statusText(wrapper)).toContain('Assinatura cancelada: o teste termina em 19/12/2026 e a loja fica suspensa. Nada é cobrado.')
     await button(status(wrapper), 'Manter a assinatura').trigger('click')
     await flushPromises()
 
@@ -120,12 +134,12 @@ describe('the status at the top', () => {
   })
 
   it('says a past-due invoice and the day the store is suspended, and "Pagar" opens Asaas for that invoice', async () => {
-    const open = invoiceOf({ dueOn: dayFromToday(-3) })
+    const open = invoiceOf({ dueOn: '2026-12-02', overdue: true })
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
-    const { wrapper, served } = await openPlan({ billing: billingOf({ state: 'past_due', graceEndsAt: dayFromToday(4), openInvoices: [open] }), invoices: [open] })
+    const { wrapper, served } = await openPlan({ billing: billingOf({ state: 'past_due', graceEndsAt: '2026-12-09', overdueOn: '2026-12-02', openInvoices: [open] }), invoices: [open] })
 
-    expect(statusText(wrapper)).toContain('Fatura vencida em')
-    expect(statusText(wrapper)).toContain('para a loja não ser suspensa.')
+    expect(statusText(wrapper)).toContain('Fatura vencida em 02/12/2026. Pague até 09/12/2026 para a loja não ser suspensa.')
+    expect(plain(part(wrapper, 'Faturas').text())).toContain('Vencida')
     await button(status(wrapper), 'Pagar').trigger('click')
     await flushPromises()
 
@@ -133,18 +147,17 @@ describe('the status at the top', () => {
     expect(opened).toHaveBeenCalledWith('https://sandbox.asaas.com/i/abc123', '_blank', 'noopener')
   })
 
-  it('says a suspended store keeps its data, offers "Pagar" and shows no plan cards', async () => {
-    const open = invoiceOf({ dueOn: dayFromToday(-9) })
-    const { wrapper } = await openPlan({ billing: billingOf({ state: 'suspended', graceEndsAt: dayFromToday(-2), openInvoices: [open] }), invoices: [open] })
+  it('says since when a suspended store is suspended, offers "Pagar", and lets the Dono choose a plan', async () => {
+    const open = invoiceOf({ dueOn: '2026-11-25', overdue: true })
+    const { wrapper } = await openPlan({ billing: suspendedBilling([open]), invoices: [open] })
 
-    expect(statusText(wrapper)).toContain('Loja suspensa por falta de pagamento desde')
-    expect(statusText(wrapper)).toContain('Pague a fatura para reativar na hora. Seus dados estão guardados.')
+    expect(statusText(wrapper)).toContain('Loja suspensa por falta de pagamento desde 03/12/2026. Pague a fatura para reativar na hora. Seus dados estão guardados.')
     expect(button(status(wrapper), 'Pagar').exists()).toBe(true)
-    expect(wrapper.findAll('h2').map((heading) => heading.text())).not.toContain('Planos')
+    expect(button(card(wrapper, 'Básico'), 'Escolher este plano').attributes('disabled')).toBeUndefined()
   })
 
   it('says a cancelled subscription is suspended and offers "Escolher plano"', async () => {
-    const { wrapper } = await openPlan({ billing: billingOf({ state: 'cancelled', cancelOn: '2026-11-30', cancelOutcome: undefined }) })
+    const { wrapper } = await openPlan({ billing: billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-11-30', cancelOutcome: undefined }) })
 
     expect(statusText(wrapper)).toContain('Assinatura cancelada em 30/11/2026. A loja está suspensa e os dados estão guardados. Escolha um plano e pague a fatura para reativar.')
     expect(button(status(wrapper), 'Escolher plano').exists()).toBe(true)
@@ -190,7 +203,7 @@ describe('the plan cards', () => {
   })
 
   it('marks Profissional "Em teste" in the trial, and the chosen plan "Seu plano"', async () => {
-    const { wrapper } = await openPlan({ billing: trialBilling({ trialEndsAt: dayFromToday(9), pendingChange: { plan: 'basico', cycle: 'monthly', version: 1, effectiveOn: dayFromToday(9) } }) })
+    const { wrapper } = await openPlan({ billing: trialBilling({ pendingChange: { plan: 'basico', cycle: 'monthly', version: 1, effectiveOn: '2026-12-19' } }) })
 
     expect(card(wrapper, 'Profissional').text()).toContain('Em teste')
     expect(card(wrapper, 'Básico').text()).toContain('Seu plano')
@@ -213,13 +226,13 @@ describe('"Mudar de plano"', () => {
   }
 
   it('asks the backend what an upgrade does and words it with today\'s charge, the days and the new rate', async () => {
-    const { wrapper, served } = await openPlan({ billing: billingOf({ plan: 'basico', periodEnd: dayFromToday(20) }), preview: upgradeNow })
+    const { wrapper, served } = await openPlan({ billing: billingOf({ plan: 'basico' }), preview: upgradeNow })
 
     await choose(wrapper, 'Avançado')
 
     const change = dialog(wrapper, 'Mudar de plano')
     expect(served.to('POST', '/billing/plan-change/preview')[0]?.body).toEqual({ plan: 'avancado', cycle: 'monthly', version: 1 })
-    expect(plain(change.text())).toContain('Mudar para Avançado agora. Você paga hoje R$ 30,00 pelos 20 dias que faltam até')
+    expect(plain(change.text())).toContain('Mudar para Avançado agora. Você paga hoje R$ 30,00 pelos 20 dias que faltam até 25/12/2026.')
     expect(plain(change.text())).toContain('A taxa por venda passa a 0,25% agora.')
     expect(button(change, 'Mudar agora').exists()).toBe(true)
     expect(button(change, 'Voltar').exists()).toBe(true)
@@ -260,21 +273,21 @@ describe('"Mudar de plano"', () => {
   })
 
   it('words a choice during the trial: it starts when the trial ends, and the first invoice is due that day', async () => {
-    const preview = previewOf({ plan: 'avancado', cycle: 'yearly', version: 1, effective: 'trial_end', effectiveOn: dayFromToday(6), chargeCents: 0, waived: false, feeBasisPoints: 21, removesFeatures: [] })
-    const { wrapper } = await openPlan({ billing: trialBilling({ trialEndsAt: dayFromToday(6), details: billingOf().details, termsAccepted: 2 }), preview })
+    const preview = previewOf({ plan: 'avancado', cycle: 'yearly', version: 1, effective: 'trial_end', effectiveOn: '2026-12-19', chargeCents: 0, waived: false, feeBasisPoints: 21, removesFeatures: [] })
+    const { wrapper } = await openPlan({ billing: trialBilling({ details: billingOf().details, termsAccepted: 2 }), preview })
     await yearly(wrapper)
 
     await choose(wrapper, 'Avançado')
 
     const change = plain(dialog(wrapper, 'Mudar de plano').text())
-    expect(change).toContain('Durante o teste, o plano escolhido começa quando o teste acabar, em')
+    expect(change).toContain('Durante o teste, o plano escolhido começa quando o teste acabar, em 19/12/2026.')
     expect(change).toContain('A primeira fatura vence nesse dia: R$ 1.800,00.')
     expect(button(dialog(wrapper, 'Mudar de plano'), 'Escolher').exists()).toBe(true)
   })
 
   it('adds the Básico warning to a choice of Básico during the trial', async () => {
-    const preview = previewOf({ plan: 'basico', cycle: 'monthly', version: 1, effective: 'trial_end', effectiveOn: dayFromToday(6), chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: ['ads', 'leads', 'campaigns'] })
-    const { wrapper } = await openPlan({ billing: trialBilling({ trialEndsAt: dayFromToday(6), details: billingOf().details, termsAccepted: 2 }), preview })
+    const preview = previewOf({ plan: 'basico', cycle: 'monthly', version: 1, effective: 'trial_end', effectiveOn: '2026-12-19', chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: ['ads', 'leads', 'campaigns'] })
+    const { wrapper } = await openPlan({ billing: trialBilling({ details: billingOf().details, termsAccepted: 2 }), preview })
 
     await choose(wrapper, 'Básico')
 
@@ -282,7 +295,7 @@ describe('"Mudar de plano"', () => {
   })
 
   it('has no preview for a cancelled store: it words the reactivation with the catalogue price and "Gerar fatura"', async () => {
-    const { wrapper, served } = await openPlan({ billing: billingOf({ state: 'cancelled', cancelOn: '2026-11-30', cancelOutcome: undefined }), change: billingOf({ state: 'cancelled', cancelOn: '2026-11-30', openInvoices: [invoiceOf({ kind: 'reactivation' })] }) })
+    const { wrapper, served } = await openPlan({ billing: billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-11-30', cancelOutcome: undefined }), change: billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-11-30', openInvoices: [invoiceOf({ kind: 'reactivation' })] }) })
 
     await choose(wrapper, 'Profissional')
 
@@ -321,9 +334,9 @@ describe('"Mudar de plano"', () => {
   })
 
   it('says a choice made during the trial is for after it', async () => {
-    const preview = previewOf({ plan: 'basico', cycle: 'monthly', version: 1, effective: 'trial_end', effectiveOn: dayFromToday(6), chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: [] })
-    const trial = trialBilling({ trialEndsAt: dayFromToday(6), details: billingOf().details, termsAccepted: 2 })
-    const { wrapper } = await openPlan({ billing: trial, preview, change: trialBilling({ trialEndsAt: dayFromToday(6), pendingChange: { plan: 'basico', cycle: 'monthly', version: 1, effectiveOn: dayFromToday(6) } }) })
+    const preview = previewOf({ plan: 'basico', cycle: 'monthly', version: 1, effective: 'trial_end', effectiveOn: '2026-12-19', chargeCents: 0, waived: false, feeBasisPoints: 100, removesFeatures: [] })
+    const trial = trialBilling({ details: billingOf().details, termsAccepted: 2 })
+    const { wrapper } = await openPlan({ billing: trial, preview, change: trialBilling({ pendingChange: { plan: 'basico', cycle: 'monthly', version: 1, effectiveOn: '2026-12-19' } }) })
     await choose(wrapper, 'Básico')
 
     await button(dialog(wrapper, 'Mudar de plano'), 'Escolher').trigger('click')
@@ -445,14 +458,57 @@ describe('"Dados de cobrança"', () => {
     expect(served.to('POST', '/billing/plan-change/preview')[0]?.body).toEqual({ plan: 'avancado', cycle: 'monthly', version: 1 })
   })
 
-  it('names the terms version and links the two terms', async () => {
+  it('names the terms version and opens both terms in the app, to read only', async () => {
     const { wrapper } = await openPlan({ billing: emptyDetails() })
     await choose(wrapper, 'Avançado')
 
     const terms = dialog(wrapper, 'Dados de cobrança').get('.terms')
     expect(plain(terms.text())).toBe('Li e aceito os Termos de uso e os Termos do pagamento online (versão 2).')
-    expect(terms.findAll('a').map((link) => link.text())).toEqual(['Termos de uso', 'Termos do pagamento online'])
-    expect(terms.findAll('a').every((link) => link.attributes('target') === '_blank' && link.attributes('rel') === 'noopener')).toBe(true)
+    expect(terms.findAll('a')).toHaveLength(0)
+
+    await button(terms, 'Termos de uso').trigger('click')
+    const store = dialog(wrapper, 'Termos de uso')
+    expect(plain(store.text())).toContain('6. Planos, preço e Taxa do Encomendo')
+    expect(store.findAll('button').map((b) => b.text())).toEqual(['Fechar'])
+    await button(store, 'Fechar').trigger('click')
+
+    await button(dialog(wrapper, 'Dados de cobrança').get('.terms'), 'Termos do pagamento online').trigger('click')
+    const payment = dialog(wrapper, 'Termos do pagamento online')
+    expect(plain(payment.text())).toContain('Versão 2026-12-05')
+    expect(plain(payment.text())).toContain('Desvincular conta do Asaas')
+    expect(payment.findAll('th').map((th) => th.text())).toEqual(['Plano', 'Mensal', 'Anual'])
+    expect(payment.findAll('button').map((b) => b.text())).toEqual(['Fechar'])
+    await button(payment, 'Fechar').trigger('click')
+
+    expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
+    expect(dialog(wrapper, 'Dados de cobrança').exists()).toBe(true)
+  })
+
+  it('moves the keyboard to the first field to fix', async () => {
+    const { wrapper } = await openPlan({ billing: emptyDetails() })
+    await choose(wrapper, 'Avançado')
+    const form = dialog(wrapper, 'Dados de cobrança')
+    await field(form, 'Nome ou razão social').setValue('Alta RPM Ltda')
+
+    await form.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(form.get('fieldset input[type="text"]').element)
+  })
+
+  it('ends Asaas\'s reason with one full stop, whether or not it had its own', async () => {
+    const { wrapper } = await openPlan({ billing: emptyDetails(), details: problem(422, 'provider_refused', 'CPF ou CNPJ inválido.') })
+    await choose(wrapper, 'Avançado')
+    const form = dialog(wrapper, 'Dados de cobrança')
+    await field(form, 'Nome ou razão social').setValue('Ana Souza')
+    await typeDocument(form, '529.982.247-25')
+    await field(form, 'E-mail para as faturas').setValue('ana@altarpm.com.br')
+    await form.get('input[type="checkbox"]').setValue(true)
+
+    await form.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(form.get('[role="alert"]').text()).toBe('O Asaas recusou estes dados: CPF ou CNPJ inválido.')
   })
 
   it('says what Asaas refused, and keeps the form open', async () => {
@@ -521,10 +577,10 @@ describe('"Dados de cobrança"', () => {
 describe('"Faturas"', () => {
   it('lists each invoice with its period, plan, amount, state and kind', async () => {
     const invoices = [
-      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9101', dueOn: dayFromToday(5) }),
-      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9102', kind: 'first', state: 'paid', paidAt: '2026-11-25T14:00:00Z', periodStart: '2026-11-26', periodEnd: '2026-12-25', dueOn: '2026-11-25' }),
+      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9101', dueOn: '2026-12-25' }),
+      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9102', kind: 'first', state: 'paid', paidAt: '2026-11-25T14:00:00Z', paidOn: '2026-11-25', installments: 12, surchargeCents: 834, periodStart: '2026-11-26', periodEnd: '2026-12-25', dueOn: '2026-11-25' }),
       invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9103', kind: 'proration', state: 'void', voidReason: 'superseded' }),
-      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9104', kind: 'reactivation', dueOn: dayFromToday(-2) }),
+      invoiceOf({ id: '0190f3c4-5e1a-7b2c-8d3e-4f5a6b7c9104', kind: 'reactivation', dueOn: '2026-12-01', overdue: true }),
     ]
     const { wrapper } = await openPlan({ invoices })
 
@@ -534,8 +590,10 @@ describe('"Faturas"', () => {
     expect(rows[0]).toContain('Renovação')
     expect(rows[0]).toContain('Profissional mensal')
     expect(rows[0]).toContain('R$ 110,00')
-    expect(rows[0]).toContain('Em aberto · vence')
+    expect(rows[0]).toContain('Em aberto · vence 25/12/2026')
     expect(rows[1]).toContain('Paga em 25/11/2026')
+    expect(rows[1]).toContain('Paga no cartão em 12x · Acréscimo do cartão: R$ 8,34.')
+    expect(rows[0]).not.toContain('Paga no cartão')
     expect(rows[1]).toContain('Primeira fatura')
     expect(rows[2]).toContain('Cancelada')
     expect(rows[2]).toContain('Mudança de plano')
@@ -718,7 +776,7 @@ describe('"Cancelar assinatura"', () => {
 
   it('says it takes effect now when the current invoice is unpaid', async () => {
     const open = invoiceOf()
-    const { wrapper } = await openPlan({ billing: billingOf({ state: 'past_due', graceEndsAt: dayFromToday(3), openInvoices: [open], cancelOutcome: { effectiveOn: dayFromToday(0), atOnce: true } }), invoices: [open] })
+    const { wrapper } = await openPlan({ billing: billingOf({ state: 'past_due', graceEndsAt: '2026-12-08', overdueOn: '2026-12-01', openInvoices: [open], cancelOutcome: { effectiveOn: '2026-12-05', atOnce: true } }), invoices: [open] })
 
     await button(wrapper, 'Cancelar assinatura').trigger('click')
 
@@ -739,7 +797,7 @@ describe('"Cancelar assinatura"', () => {
   })
 
   it('says the store is suspended when the cancel took effect at once, and the Dono is left with only the way to pay', async () => {
-    const { wrapper } = await openPlan({ cancel: billingOf({ state: 'cancelled', cancelOn: dayFromToday(0), cancelOutcome: undefined }) })
+    const { wrapper } = await openPlan({ cancel: billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-12-05', cancelOutcome: undefined }) })
     await button(wrapper, 'Cancelar assinatura').trigger('click')
 
     await button(dialog(wrapper, 'Cancelar a assinatura?'), 'Cancelar assinatura').trigger('click')
@@ -774,9 +832,83 @@ describe('"Cancelar assinatura"', () => {
   })
 
   it('is not offered to a suspended store, a cancelled one or one with a cancel already marked', async () => {
-    for (const billing of [billingOf({ state: 'suspended', graceEndsAt: '2026-12-01', cancelOutcome: undefined }), billingOf({ state: 'cancelled', cancelOn: '2026-11-30', cancelOutcome: undefined }), billingOf({ cancelOn: '2026-12-25' })]) {
+    for (const billing of [billingOf({ state: 'suspended', unpaid: true, graceEndsAt: '2026-12-01', suspendedOn: '2026-12-01', cancelOutcome: undefined }), billingOf({ state: 'cancelled', unpaid: true, cancelOn: '2026-11-30', cancelOutcome: undefined }), billingOf({ cancelOn: '2026-12-25' })]) {
       const { wrapper } = await openPlan({ billing })
       expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Cancelar assinatura')
+      wrapper.unmount()
+      closeApps()
+    }
+  })
+})
+
+describe('a suspended store choosing a plan (ADR 0049 section 3, C31)', () => {
+  it('words the reissued invoice, says paying reactivates the store, and says the new invoice is coming', async () => {
+    const open = invoiceOf({ dueOn: '2026-11-25', overdue: true })
+    const preview = previewOf({ plan: 'basico', cycle: 'monthly', version: 1, effective: 'now', effectiveOn: '2026-12-05', chargeCents: 5000, reissues: true, feeBasisPoints: 100, removesFeatures: ['ads', 'leads', 'campaigns'], daysLeft: undefined, until: undefined })
+    const { wrapper, served } = await openPlan({ billing: suspendedBilling([open]), invoices: [open], preview, change: suspendedBilling([open]) })
+
+    await button(card(wrapper, 'Básico'), 'Escolher este plano').trigger('click')
+    await flushPromises()
+
+    const change = plain(dialog(wrapper, 'Mudar de plano').text())
+    expect(change).toContain('Mudar para Básico mensal agora. A fatura em aberto é cancelada e emitida de novo nesse plano: R$ 50,00, com o mesmo vencimento.')
+    expect(change).toContain('Pague a nova fatura para reativar a loja na hora.')
+    expect(change).toContain('No Básico, os anúncios no ar são pausados')
+    expect(change).not.toContain('Você paga hoje')
+
+    await button(dialog(wrapper, 'Mudar de plano'), 'Mudar agora').trigger('click')
+    await flushPromises()
+
+    expect(served.to('PUT', '/billing/plan')[0]?.body).toEqual({ plan: 'basico', cycle: 'monthly', version: 1 })
+    expect(text(wrapper)).toContain('Plano alterado para Básico. A nova fatura aparece em instantes: pague-a para reativar a loja.')
+  })
+})
+
+describe('coming back to the tab', () => {
+  it('reads the subscription again while the store is unpaid, so a payment on Asaas reactivates it with no reload', async () => {
+    const open = invoiceOf({ dueOn: '2026-11-25', overdue: true })
+    const { wrapper, served } = await openPlan({ billing: suspendedBilling([open]), invoices: [open] })
+    expect(useSessionStore().tenantUnpaid).toBe(true)
+    const reads = served.to('GET', '/billing').length
+
+    served.answers.billing = billingOf()
+    served.answers.invoices = [invoiceOf({ state: 'paid', paidOn: '2026-12-05' })]
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(served.to('GET', '/billing').length).toBe(reads + 1)
+    await waitFor(() => expect(statusText(wrapper)).toContain('Plano Profissional · mensal'))
+    expect(useSessionStore().tenantUnpaid).toBe(false)
+    await waitFor(() => expect(plain(part(wrapper, 'Faturas').text())).toContain('Paga em 05/12/2026'))
+  })
+
+  it('does not read again when nothing is open and the store is paid up', async () => {
+    const { served } = await openPlan()
+    const reads = served.to('GET', '/billing').length
+
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(served.to('GET', '/billing').length).toBe(reads)
+  })
+})
+
+describe('the terms changed since they were accepted', () => {
+  it('says so in Dados de cobrança, and "Ler e aceitar" opens the form to accept them', async () => {
+    const { wrapper } = await openPlan({ billing: billingOf({ termsAccepted: 1, termsVersion: 2 }) })
+
+    const details = part(wrapper, 'Dados de cobrança')
+    expect(plain(details.text())).toContain('Os termos de uso e do pagamento online mudaram (versão 2). Leia e aceite para manter os dados de cobrança em dia.')
+    await button(details, 'Ler e aceitar').trigger('click')
+
+    const form = dialog(wrapper, 'Dados de cobrança')
+    expect((form.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('says nothing when the current terms were accepted, or none yet', async () => {
+    for (const billing of [billingOf(), trialBilling()]) {
+      const { wrapper } = await openPlan({ billing })
+      expect(text(wrapper)).not.toContain('mudaram')
       wrapper.unmount()
       closeApps()
     }

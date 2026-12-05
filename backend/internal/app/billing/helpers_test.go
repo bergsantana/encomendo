@@ -22,9 +22,11 @@ import (
 
 var (
 	basicoMensal       = billing.PlanRef{Key: billing.PlanBasico, Cycle: billing.CycleMonthly, Version: 1}
+	basicoAnual        = billing.PlanRef{Key: billing.PlanBasico, Cycle: billing.CycleYearly, Version: 1}
 	profissionalMensal = billing.PlanRef{Key: billing.PlanProfissional, Cycle: billing.CycleMonthly, Version: 1}
 	profissionalAnual  = billing.PlanRef{Key: billing.PlanProfissional, Cycle: billing.CycleYearly, Version: 1}
 	avancadoMensal     = billing.PlanRef{Key: billing.PlanAvancado, Cycle: billing.CycleMonthly, Version: 1}
+	avancadoAnual      = billing.PlanRef{Key: billing.PlanAvancado, Cycle: billing.CycleYearly, Version: 1}
 )
 
 // world is the billing services over fakes, on a store made on 2027-01-02,

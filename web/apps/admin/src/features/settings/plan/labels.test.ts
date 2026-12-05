@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { cycleWord, daysBetween, daysLeft, invoiceKind, invoiceState, offerFor, planLabel, planName, priceLine, yearlySaving } from './labels'
+import { cycleWord, installmentsLine, invoiceKind, invoiceState, offerFor, planLabel, planName, priceLine } from './labels'
 import { invoiceOf, offers } from './testkit'
 
 describe('the words of Plano', () => {
@@ -22,15 +22,8 @@ describe('the words of Plano', () => {
     expect(offerFor([...offers, second], { plan: 'basico', cycle: 'monthly', version: 9 })?.priceCents).toBe(5000)
   })
 
-  it('says the saving of a yearly plan as the difference of two catalogue prices', () => {
-    expect(yearlySaving(offers, 'basico')).toBe(10000)
-    expect(yearlySaving(offers, 'profissional')).toBe(52000)
-    expect(yearlySaving(offers, 'avancado')).toBe(84000)
-    expect(yearlySaving(offers.filter((offer) => offer.cycle === 'monthly'), 'basico')).toBeNull()
-  })
-
-  it('writes the price line of a card, and only Básico says "por venda online"', () => {
-    const lines = offers.map((offer) => priceLine(offer, yearlySaving(offers, offer.plan)).replace(/\xa0/g, ' '))
+  it('writes the price line of a card with the catalogue\'s saving, and only Básico says "por venda online"', () => {
+    const lines = offers.map((offer) => priceLine(offer).replace(/\xa0/g, ' '))
     expect(lines).toEqual([
       'R$ 50,00/mês · Taxa de 1% por venda online',
       'R$ 500,00/ano · Taxa de 0,85% · Economize R$ 100,00',
@@ -41,19 +34,17 @@ describe('the words of Plano', () => {
     ])
   })
 
-  it('tells an open invoice past its due day from one still to come, and words a paid and a void one', () => {
-    expect(invoiceState(invoiceOf({ dueOn: '2026-12-10' }), '2026-12-05')).toBe('Em aberto · vence 10/12/2026')
-    expect(invoiceState(invoiceOf({ dueOn: '2026-12-10' }), '2026-12-10')).toBe('Em aberto · vence 10/12/2026')
-    expect(invoiceState(invoiceOf({ dueOn: '2026-12-04' }), '2026-12-05')).toBe('Vencida')
-    expect(invoiceState(invoiceOf({ state: 'paid', paidAt: '2026-12-02T23:30:00Z' }), '2026-12-05')).toBe('Paga em 02/12/2026')
-    expect(invoiceState(invoiceOf({ state: 'void' }), '2026-12-05')).toBe('Cancelada')
+  it('words the state of an invoice from the API: "Vencida" is its overdue flag, "Paga em" its paid day', () => {
+    expect(invoiceState(invoiceOf({ dueOn: '2026-12-10' }))).toBe('Em aberto · vence 10/12/2026')
+    expect(invoiceState(invoiceOf({ dueOn: '2026-12-04', overdue: true }))).toBe('Vencida')
+    expect(invoiceState(invoiceOf({ state: 'paid', paidAt: '2026-12-03T01:30:00Z', paidOn: '2026-12-02' }))).toBe('Paga em 02/12/2026')
+    expect(invoiceState(invoiceOf({ state: 'void' }))).toBe('Cancelada')
   })
 
-  it('counts the days between two civil days, across a month, and never below zero in a sentence', () => {
-    expect(daysBetween('2026-12-05', '2026-12-08')).toBe(3)
-    expect(daysBetween('2026-12-30', '2027-01-02')).toBe(3)
-    expect(daysLeft('2026-12-05', '2026-12-06')).toBe('1 dia')
-    expect(daysLeft('2026-12-05', '2026-12-09')).toBe('4 dias')
-    expect(daysLeft('2026-12-05', '2026-12-01')).toBe('0 dias')
+  it('says how an invoice paid in installments was paid, with the Acréscimo do cartão the API sent', () => {
+    const paid = invoiceOf({ state: 'paid', paidOn: '2026-12-02', installments: 12, surchargeCents: 834 })
+    expect(installmentsLine(paid)?.replace(/\xa0/g, ' ')).toBe('Paga no cartão em 12x · Acréscimo do cartão: R$ 8,34.')
+    expect(installmentsLine(invoiceOf({ state: 'paid', paidOn: '2026-12-02' }))).toBeNull()
+    expect(installmentsLine(invoiceOf())).toBeNull()
   })
 })

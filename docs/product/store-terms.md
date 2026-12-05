@@ -400,6 +400,7 @@ Everything below is **Claude's choice**. The lawyer should treat each one as a p
   - the NFS-e for the plan's price, besides the one of the Taxa (6.2.3);
   - 6.1.6 and 11.1 keep a paid period with no refund; the lawyer should confirm this against the CDC for a Dono with a CPF.
 - **Billing while it is off.** Until the operator turns `BILLING_ENABLED` on, no store has a plan and the Taxa stays the per-store value of ADR 0048 (1% by default). This text describes billing on; it should not be shown before then.
+- **Where the admin shows it.** The text above the notes is bundled in the admin (`web/apps/admin/src/features/settings/plan/storeTerms.ts`, kept equal to this file by `storeTerms.test.ts`) and opens, to read only, from the box of the Dados de cobrança in Configurações › Plano. That screen exists only with `BILLING_ENABLED` on, so the draft, placeholders included, is seen only once billing is turned on: the lawyer's review and the placeholders must be done before then.
 - **SLA** (`{nível de serviço, se houver}`, 9.1). The draft promises reasonable effort only.
 - **Data return period** (`{prazo de devolução dos dados}`). Claude suggests 30 days.
 - **Placeholders to fill:**

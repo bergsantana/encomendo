@@ -4,22 +4,21 @@
  * with the period, the plan, the amount and the state ("Paga em …", "Em aberto
  * · vence …", "Vencida", "Cancelada"), and the kind as a second line. An open
  * invoice has "Pagar" (Pix, boleto or a card in full, on Asaas's page) and, on
- * a yearly plan, "Pagar no cartão em até 12x". The states are the API's; only
- * "Vencida" is read from the due date against the store's day. The prices are
- * the invoice's own and are never worked out here.
+ * a yearly plan, "Pagar no cartão em até 12x". An invoice paid in
+ * installments says so, with its "Acréscimo do cartão". The states ("Vencida"
+ * included), the days and the amounts are the API's and are never worked out
+ * here.
  */
 import type { BillingInvoice } from '@encomendo/api'
 import { BaseButton } from '@encomendo/ui'
 
 import { formatCivilDate } from '../../../format'
-import { invoiceKind, invoiceState, money, planLabel } from './labels'
+import { installmentsLine, invoiceKind, invoiceState, money, planLabel } from './labels'
 
 defineProps<{
   invoices: readonly BillingInvoice[]
   /** loaded is true once a read answered, so "Nenhuma fatura ainda." never shows before it. */
   loaded: boolean
-  /** today is the store's day, to tell "Vencida" from "Em aberto". */
-  today: string
   /** paying is the invoice whose Asaas page is opening. */
   paying: string | null
   hasMore: boolean
@@ -108,7 +107,11 @@ const period = (invoice: BillingInvoice): string => `${formatCivilDate(invoice.p
             class="enc-cards__aside"
             data-label="Situação"
           >
-            {{ invoiceState(invoice, today) }}
+            {{ invoiceState(invoice) }}
+            <span
+              v-if="installmentsLine(invoice)"
+              class="kind"
+            >{{ installmentsLine(invoice) }}</span>
           </td>
           <td
             class="enc-cards__actions"

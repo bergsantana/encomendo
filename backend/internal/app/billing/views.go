@@ -73,6 +73,24 @@ type PlanView struct {
 	// CancelOn is the day a pending or taken cancel takes or took effect;
 	// unset with none.
 	CancelOn shared.CivilDate
+	// TrialDaysLeft is the days from today to the trial's end, never below
+	// zero; nil unless on a trial that started. CancelDaysLeft is the days
+	// to a pending cancel; nil unless one is pending. Both count the
+	// billing calendar's days, so the web counts none.
+	TrialDaysLeft  *int
+	CancelDaysLeft *int
+	// SuspendedOn is the day the store was suspended for not paying; unset
+	// unless suspended.
+	SuspendedOn shared.CivilDate
+	// OverdueOn is the due date of the invoice that made the subscription
+	// past due; unset unless past due or suspended.
+	OverdueOn shared.CivilDate
+	// FirstInvoiceOn is the day the first invoice is due, the trial's end;
+	// unset unless on a trial that started.
+	FirstInvoiceOn shared.CivilDate
+	// Unpaid reports the store unpaid for billing (suspended or cancelled,
+	// C4): staff are refused and the Dono lands on Plano.
+	Unpaid bool
 }
 
 // PlanPriceView is one card of "Planos".
@@ -82,21 +100,34 @@ type PlanPriceView struct {
 	FeeBasisPoints int
 	Rank           int
 	Features       []billing.Feature
+	// YearlySaving is what a yearly row saves against twelve months of the
+	// same plan; zero on a monthly row.
+	YearlySaving shared.Money
 }
 
 // InvoiceView is one Fatura.
 type InvoiceView struct {
-	ID                 shared.ID
-	Kind               billing.InvoiceKind
-	Plan               billing.PlanRef
-	PeriodStart        shared.CivilDate
-	PeriodEnd          shared.CivilDate
-	Amount             shared.Money
-	Due                shared.CivilDate
-	State              billing.InvoiceState
-	PaidAt             time.Time
+	ID          shared.ID
+	Kind        billing.InvoiceKind
+	Plan        billing.PlanRef
+	PeriodStart shared.CivilDate
+	PeriodEnd   shared.CivilDate
+	Amount      shared.Money
+	Due         shared.CivilDate
+	State       billing.InvoiceState
+	PaidAt      time.Time
+	// PaidOn is PaidAt's day on the billing calendar ("Paga em {data}").
+	PaidOn             shared.CivilDate
 	VoidReason         billing.VoidReason
 	AllowsInstallments bool
+	// Overdue reports an open invoice past the day after its due date
+	// ("Vencida").
+	Overdue bool
+	// Installments and Surcharge are the card's installments and the
+	// "Acréscimo do cartão" of the confirmed payment that paid the invoice
+	// in installments; 0 and zero otherwise.
+	Installments int
+	Surcharge    shared.Money
 }
 
 // CancelOutcomeView is when "Cancelar assinatura" asked now takes effect,
@@ -132,6 +163,13 @@ type ChangePreviewView struct {
 	Waived          bool
 	FeeBasisPoints  int
 	RemovesFeatures []billing.Feature
+	// Reissues reports a change at once on an unpaid period: the open
+	// invoice is issued again at the new plan, with no proration.
+	Reissues bool
+	// DaysLeft and Until are the days an upgrade's proration prices, to
+	// the period's end; 0 and unset for every other change.
+	DaysLeft int
+	Until    shared.CivilDate
 }
 
 // InvoicePage is one page of Faturas, newest first.
@@ -156,10 +194,12 @@ type PayView struct {
 	Surcharge  shared.Money
 }
 
-func planView(cat *billing.Catalogue, s *billing.Subscription) PlanView {
+func planView(st *state, now time.Time) PlanView {
+	s := st.sub
 	v := PlanView{
 		Plan: s.Plan(), State: s.State(), TrialEndsOn: s.TrialEndsOn(), PeriodEnd: s.PeriodEnd(),
-		GraceEndsOn: s.GraceEndsOn(), Features: s.Features(cat),
+		GraceEndsOn: s.GraceEndsOn(), Features: s.Features(st.cat), SuspendedOn: s.SuspendedOn(),
+		OverdueOn: s.OverdueOn(st.invoices, now), Unpaid: s.State().StoreUnpaid(),
 	}
 	if p, ok := s.PendingChange(); ok {
 		v.Pending = &PendingView{Plan: p.Plan, EffectiveOn: p.EffectiveOn}
@@ -167,22 +207,40 @@ func planView(cat *billing.Catalogue, s *billing.Subscription) PlanView {
 	if c, ok := s.Cancel(); ok {
 		v.CancelOn = c.EffectiveOn
 	}
+	if n, ok := s.TrialDaysLeft(now); ok {
+		v.TrialDaysLeft, v.FirstInvoiceOn = &n, s.TrialEndsOn()
+	}
+	if n, ok := s.CancelDaysLeft(now); ok {
+		v.CancelDaysLeft = &n
+	}
 	return v
 }
 
-func invoiceView(inv *billing.Invoice) InvoiceView {
-	return InvoiceView{
+// invoiceView is inv as Faturas shows it; paidBy is the confirmed payment
+// that paid it, nil for none.
+func invoiceView(inv *billing.Invoice, paidBy *billing.Payment, now time.Time) InvoiceView {
+	v := InvoiceView{
 		ID: inv.ID(), Kind: inv.Kind(), Plan: inv.Plan(), PeriodStart: inv.PeriodStart(), PeriodEnd: inv.PeriodEnd(),
 		Amount: inv.Amount(), Due: inv.Due(), State: inv.State(), PaidAt: inv.PaidAt(), VoidReason: inv.VoidReason(),
-		AllowsInstallments: inv.AllowsInstallments(),
+		AllowsInstallments: inv.AllowsInstallments(), Overdue: inv.Overdue(now),
 	}
+	if !v.PaidAt.IsZero() {
+		v.PaidOn = billing.Today(v.PaidAt)
+	}
+	if paidBy != nil && paidBy.Source() == billing.PaymentInstallments {
+		v.Installments, v.Surcharge = paidBy.Installments(), paidBy.Surcharge()
+	}
+	return v
 }
 
 func plansView(cat *billing.Catalogue) []PlanPriceView {
 	plans := cat.Plans()
 	out := make([]PlanPriceView, len(plans))
 	for i, p := range plans {
-		out[i] = PlanPriceView{Plan: p.Ref, Price: p.Price, FeeBasisPoints: p.FeeBasisPoints, Rank: p.Rank, Features: p.Features}
+		out[i] = PlanPriceView{
+			Plan: p.Ref, Price: p.Price, FeeBasisPoints: p.FeeBasisPoints, Rank: p.Rank, Features: p.Features,
+			YearlySaving: cat.YearlySaving(p),
+		}
 	}
 	return out
 }

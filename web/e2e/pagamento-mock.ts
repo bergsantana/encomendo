@@ -75,8 +75,8 @@ const accountView = (mock: Mock, state: string) => ({
   ...(mock.exists && state === 'approved' ? { installmentCost: 'store', anticipationPayer: mock.payer } : {}),
   ownRates: false,
   termsAccepted: mock.exists ? 1 : 0,
-  termsCurrent: 1,
-  termsLabel: '2026-12-02',
+  termsCurrent: 2,
+  termsLabel: '2026-12-05',
   needsTerms: false,
   minimum: brl(500),
 })

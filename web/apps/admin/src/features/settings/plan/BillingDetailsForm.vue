@@ -6,14 +6,16 @@
  * confirmed and from "Alterar dados de cobrança". The document is kept masked
  * only (ADR 0049, C15): the saved one is shown masked and the field is empty, so
  * changing anything means typing it again. The draft is local; the store checks
- * it, sends it and hands back the refusals. A sheet on the phone.
+ * it, sends it and hands back the refusals, and the keyboard moves to the first
+ * field they name. Both terms open bundled in the app, to read ("read"): no
+ * page outside it. A sheet on the phone.
  */
 import type { BillingDetails } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput, DocumentField } from '@encomendo/ui'
-import { reactive } from 'vue'
+import { reactive, useTemplateRef, watch } from 'vue'
 
+import { useFirstErrorFocus } from '../../../composables/useFirstErrorFocus'
 import { type DetailsDraft, detailsDraftOf } from './detailsForm'
-import { paymentTermsUrl, storeTermsUrl } from './termsLinks'
 
 const props = defineProps<{
   details: BillingDetails | undefined
@@ -29,9 +31,26 @@ const props = defineProps<{
 const emit = defineEmits<{
   submit: [draft: DetailsDraft]
   close: []
+  /** read opens the text of the store terms or of the payment terms. */
+  read: [terms: 'store' | 'payment']
 }>()
 
 const draft = reactive<DetailsDraft>(detailsDraftOf(props.details, props.termsAccepted >= props.termsVersion))
+
+// One ref per field: useTemplateRef may be called once per name (a second call throws in a production build).
+const documentField = useTemplateRef('documentField')
+const focusFirstError = useFirstErrorFocus([
+  ['name', useTemplateRef('nameField')],
+  ['document', documentField],
+  ['document.value', documentField],
+  ['email', useTemplateRef('emailField')],
+  ['acceptedTerms', useTemplateRef('termsField')],
+])
+// Each refusal is a new object from the store, so a second failed submit moves the keyboard again.
+watch(
+  () => props.fieldErrors,
+  (errors) => void focusFirstError(errors),
+)
 </script>
 
 <template>
@@ -53,6 +72,7 @@ const draft = reactive<DetailsDraft>(detailsDraftOf(props.details, props.termsAc
         {{ error }}
       </p>
       <BaseInput
+        ref="nameField"
         v-model="draft.name"
         label="Nome ou razão social"
         autocomplete="name"
@@ -65,10 +85,12 @@ const draft = reactive<DetailsDraft>(detailsDraftOf(props.details, props.termsAc
         Documento salvo: {{ details.document }}. Para alterar os dados, digite o documento de novo.
       </p>
       <DocumentField
+        ref="documentField"
         v-model="draft.document"
         :error="fieldErrors.document ?? fieldErrors['document.value'] ?? null"
       />
       <BaseInput
+        ref="emailField"
         v-model="draft.email"
         label="E-mail para as faturas"
         type="email"
@@ -78,23 +100,24 @@ const draft = reactive<DetailsDraft>(detailsDraftOf(props.details, props.termsAc
       <div class="terms">
         <label class="enc-check">
           <input
+            ref="termsField"
             v-model="draft.accepted"
             type="checkbox"
             :aria-invalid="fieldErrors.acceptedTerms ? 'true' : undefined"
           >
           <span>
             Li e aceito os
-            <a
-              :href="storeTermsUrl"
-              target="_blank"
-              rel="noopener"
-            >Termos de uso</a>
+            <button
+              type="button"
+              class="link"
+              @click="emit('read', 'store')"
+            >Termos de uso</button>
             e os
-            <a
-              :href="paymentTermsUrl"
-              target="_blank"
-              rel="noopener"
-            >Termos do pagamento online</a>
+            <button
+              type="button"
+              class="link"
+              @click="emit('read', 'payment')"
+            >Termos do pagamento online</button>
             (versão {{ termsVersion }}).
           </span>
         </label>
@@ -142,6 +165,15 @@ p {
   display: flex;
   flex-direction: column;
   gap: var(--enc-space-1);
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .buttons {
   display: flex;

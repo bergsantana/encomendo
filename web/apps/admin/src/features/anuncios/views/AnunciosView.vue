@@ -30,7 +30,7 @@ const { items, filter, connection, loading, loadingMore, loaded, error, availabl
 const settings = useAdsSettingsStore()
 const { connecting, actionError } = storeToRefs(settings)
 const features = useStoreFeaturesStore()
-const { timeZone, adsOn, campaignsOn } = storeToRefs(features)
+const { timeZone, adsEnabled, campaignsOn } = storeToRefs(features)
 const canManage = usePermission('ads:manage')
 const canConnect = usePermission('ads:connect')
 const router = useRouter()
@@ -53,8 +53,9 @@ const statusOptions = statusFilters.map((option) => ({ value: option.value, labe
 
 onMounted(() => store.open())
 
-// The server turned Meta off while the screen was open: there is nothing left to show.
-watch(adsOn, (enabled, was) => {
+// The server turned Meta off while the screen was open: there is nothing left to show. A plan that stops
+// including the feature is not that: the screen stays and shows the upsell (PlanUpsell, ADR 0049).
+watch(adsEnabled, (enabled, was) => {
   if (was && !enabled) void router.replace({ name: 'hoje' })
 })
 
