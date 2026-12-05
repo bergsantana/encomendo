@@ -26,6 +26,11 @@ var (
 	// used or joined until the platform lifts the suspension. 403
 	// tenant_suspended (ADR 0022).
 	ErrTenantSuspended = fmt.Errorf("tenancy: store suspended: %w", shared.ErrForbidden)
+	// ErrTenantUnpaid means the store is suspended for not paying Encomendo
+	// (ADR 0049): only its Dono may use the billing routes, the plan and
+	// Minha conta; everything else, invitations included, is refused. 403
+	// tenant_unpaid.
+	ErrTenantUnpaid = fmt.Errorf("tenancy: store unpaid: %w", shared.ErrForbidden)
 )
 
 // Errors the apps map by sentinel, or that signal a bug.

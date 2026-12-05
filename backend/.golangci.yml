@@ -29,6 +29,13 @@ linters:
       statements: 40
     gocognit:
       min-complexity: 20
+    misspell:
+      # pt-BR words of the product that misspell reads as English typos:
+      # the plan key and name "profissional" and the yearly cycle's "anual"
+      # (ADR 0049).
+      ignore-rules:
+        - profissional
+        - anual
     importas:
       # internal/app/shared and internal/domain/shared are both package
       # "shared", and use cases import both; the app one always takes this

@@ -90,6 +90,13 @@ const (
 	// campaigns' results: every staff role (ADR 0043). No token or secret
 	// of the connection is ever part of what it reads.
 	PermAdsRead Permission = "ads:read"
+	// PermBillingManage is the owner's alone: Configurações › Plano, the
+	// store's own subscription to Encomendo. It chooses and changes the
+	// plan, cancels the subscription or keeps it, sets the Dados de
+	// cobrança, and lists and pays Encomendo's invoices (ADR 0049 C14). It
+	// is not payment:account, the store's own receiving account; reading the
+	// plan's features needs only settings:read.
+	PermBillingManage Permission = "billing:manage"
 )
 
 // grantsOf is the role → permission map of docs/architecture.md section
@@ -106,8 +113,8 @@ func grantsOf(role shared.Role) []Permission {
 	case shared.RoleOwner:
 		return []Permission{
 			PermAdsConnect, PermAdsManage, PermAdsRead,
-			PermAuditRead, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite, PermFinanceRead,
-			PermInventoryAdjust, PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
+			PermAuditRead, PermBillingManage, PermCatalogRead, PermCatalogWrite, PermCustomerDocument, PermCustomerWrite,
+			PermFinanceRead, PermInventoryAdjust, PermMembersManage, PermOrderManage, PermOrderOverride, PermOrderRead, PermOrderWrite,
 			PermPaymentAccount, PermPortalWrite, PermProductionAssign, PermProductionWrite, PermPurchaseWrite, PermReceivingWrite,
 			PermSettingsRead, PermSettingsWrite, PermShippingBuy, PermShippingConnect, PermShippingFee,
 		}

@@ -51,16 +51,27 @@ func (n StoreName) String() string { return n.s }
 // IsZero reports whether n is the zero StoreName.
 func (n StoreName) IsZero() bool { return n.s == "" }
 
-// Status says whether a store works. Only the platform suspends a store;
-// the store itself cannot change it (0007_rls_policies grants no UPDATE on
-// status).
+// Status says whether a store works. Only the platform suspends a store,
+// and only the billing trigger marks it unpaid; the store itself cannot
+// change it (0007_rls_policies grants no UPDATE on status).
 type Status string
 
 // The store statuses.
 const (
 	StatusActive    Status = "active"
 	StatusSuspended Status = "suspended"
+	// StatusUnpaid is a store suspended for not paying Encomendo ("Pagamento
+	// pendente", ADR 0049 C4): its subscription is suspended or cancelled.
+	// Only the billing_sync_tenant trigger writes it, never over the
+	// platform's suspended, which wins. The Dono still reaches
+	// Configurações › Plano; everyone else is refused with ErrTenantUnpaid.
+	StatusUnpaid Status = "unpaid"
 )
+
+// Valid reports whether s is one of the store statuses.
+func (s Status) Valid() bool {
+	return s == StatusActive || s == StatusSuspended || s == StatusUnpaid
+}
 
 // DefaultFeeBasisPoints is the Taxa do Encomendo of a new store, 1%, as
 // tenants.fee_basis_points defaults to (ADR 0048 choice E).
@@ -108,7 +119,7 @@ type TenantRecord struct {
 func RestoreTenant(r TenantRecord) (*Tenant, error) {
 	slug, slugErr := RestoreSlug(r.Slug)
 	name, nameErr := ParseStoreName(r.Name)
-	if slugErr != nil || nameErr != nil || (r.Status != StatusActive && r.Status != StatusSuspended) || r.Version < 1 ||
+	if slugErr != nil || nameErr != nil || !r.Status.Valid() || r.Version < 1 ||
 		r.FeeBasisPoints < 1 {
 		return nil, fmt.Errorf("restore tenant %v: %w", r.ID, ErrInvalidTenant)
 	}
@@ -132,8 +143,14 @@ func (t *Tenant) Slug() Slug { return t.slug }
 // Status returns whether the store works.
 func (t *Tenant) Status() Status { return t.status }
 
-// Suspended reports whether the platform suspended the store (ADR 0022).
+// Suspended reports whether the platform suspended the store (ADR 0022). An
+// unpaid store is not suspended in this sense: see Unpaid.
 func (t *Tenant) Suspended() bool { return t.status == StatusSuspended }
+
+// Unpaid reports whether the store is suspended for not paying Encomendo
+// (ADR 0049): it stays selectable, and only its Dono reaches the billing
+// routes.
+func (t *Tenant) Unpaid() bool { return t.status == StatusUnpaid }
 
 // FeeBasisPoints returns the store's Taxa do Encomendo in basis points (100
 // is 1%), which only the platform sets until plans arrive (ADR 0048

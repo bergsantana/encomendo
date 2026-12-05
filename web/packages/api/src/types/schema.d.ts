@@ -5609,10 +5609,10 @@ export interface components {
          */
         InvitableRole: "admin" | "staff" | "viewer";
         /**
-         * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040).
+         * @description New permissions are added as features land; existing ones never change. `shipping:connect` is the Dono's, `shipping:buy` the Dono's and the Admin's (ADR 0038). `shipping:fee`, the "Remuneração por postagem", is the Dono's and the Admin's (ADR 0040). `billing:manage`, Configurações › Plano, is the Dono's alone (ADR 0049).
          * @enum {string}
          */
-        Permission: "ads:connect" | "ads:manage" | "ads:read" | "audit:read" | "catalog:read" | "catalog:write" | "customer:document" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
+        Permission: "ads:connect" | "ads:manage" | "ads:read" | "audit:read" | "billing:manage" | "catalog:read" | "catalog:write" | "customer:document" | "customer:write" | "finance:read" | "inventory:adjust" | "members:manage" | "order:manage" | "order:override" | "order:read" | "order:write" | "payment:account" | "portal:write" | "production:assign" | "production:write" | "purchase:write" | "receiving:write" | "settings:read" | "settings:write" | "shipping:buy" | "shipping:connect" | "shipping:fee";
         /**
          * @description How the refresh token travels; see "Sessions" above. Android sends `body`.
          * @default cookie

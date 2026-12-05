@@ -88,6 +88,16 @@ func TestRestoreTenant(t *testing.T) {
 	if tn.Status() != StatusSuspended || tn.Version() != 3 || tn.FeeBasisPoints() != 250 {
 		t.Errorf("restored status %q, version %d, fee rate %d", tn.Status(), tn.Version(), tn.FeeBasisPoints())
 	}
+	if !tn.Suspended() || tn.Unpaid() {
+		t.Errorf("suspended store: Suspended %v, Unpaid %v", tn.Suspended(), tn.Unpaid())
+	}
+	unpaid, err := RestoreTenant(TenantRecord{ID: tenantID, Slug: "altarpm", Name: "Alta RPM", Status: "unpaid", FeeBasisPoints: 70, Version: 4, CreatedAt: t0})
+	if err != nil {
+		t.Fatalf("an unpaid store (ADR 0049) is refused: %v", err)
+	}
+	if unpaid.Status() != StatusUnpaid || !unpaid.Unpaid() || unpaid.Suspended() {
+		t.Errorf("unpaid store: status %q, Unpaid %v, Suspended %v", unpaid.Status(), unpaid.Unpaid(), unpaid.Suspended())
+	}
 	for name, rec := range map[string]TenantRecord{
 		"bad slug":      {ID: tenantID, Slug: "A B", Name: "x", Status: "active", FeeBasisPoints: 100, Version: 1},
 		"bad name":      {ID: tenantID, Slug: "abc", Name: "", Status: "active", FeeBasisPoints: 100, Version: 1},
@@ -99,5 +109,31 @@ func TestRestoreTenant(t *testing.T) {
 		if _, err := RestoreTenant(rec); !errors.Is(err, ErrInvalidTenant) {
 			t.Errorf("%s: err = %v, want ErrInvalidTenant", name, err)
 		}
+	}
+}
+
+func TestStatus_Valid(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range []Status{StatusActive, StatusSuspended, StatusUnpaid} {
+		if !s.Valid() {
+			t.Errorf("%q is not valid", s)
+		}
+	}
+	for _, s := range []Status{"", "closed", "Unpaid"} {
+		if s.Valid() {
+			t.Errorf("%q is valid", s)
+		}
+	}
+}
+
+func TestErrTenantUnpaid_IsForbiddenAndNotSuspended(t *testing.T) {
+	t.Parallel()
+
+	if !errors.Is(ErrTenantUnpaid, shared.ErrForbidden) {
+		t.Error("ErrTenantUnpaid does not match shared.ErrForbidden")
+	}
+	if errors.Is(ErrTenantUnpaid, ErrTenantSuspended) || errors.Is(ErrTenantSuspended, ErrTenantUnpaid) {
+		t.Error("ErrTenantUnpaid and ErrTenantSuspended must stay apart: 403 tenant_unpaid is not tenant_suspended")
 	}
 }
