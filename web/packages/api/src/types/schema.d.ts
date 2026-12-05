@@ -266,6 +266,9 @@ export interface paths {
          *     days, BRL) and the default status workflow (ADR 0006). The current
          *     session does not change: call `/auth/switch-tenant` with the new id.
          *     Limited to 10 attempts per user per day, a taken address included.
+         *     Refused with `409 owns_unpaid_store` while the caller is the Dono of
+         *     a store suspended for not paying Encomendo, whichever store is
+         *     selected: a new store would start a new free trial (ADR 0049 C28).
          */
         post: operations["createTenant"];
         delete?: never;
@@ -3316,7 +3319,8 @@ export interface paths {
          *     a password and send the documents. The CPF or CNPJ only passes to
          *     Asaas: it is never stored, logged or answered. `terms` is the version
          *     of the terms the owner accepted (`termsCurrent` of the account view,
-         *     1 now).
+         *     2 now: `docs/legal/termos-pagamento-asaas.md` of 2026-12-05, ADR 0049
+         *     C18).
          *
          *     - `400 invalid`: `errors` lists every field ("Confira o CPF.",
          *       "Informe a data de nascimento.", ...). A CPF needs `birthDate`, a
@@ -3479,7 +3483,8 @@ export interface paths {
          * "Ler e aceitar": the owner accepts the current terms again.
          * @description Needs `payment:account` (owner). `version` must be `termsCurrent`
          *     (`400 invalid` on `version` otherwise). Until the owner accepts, the
-         *     account keeps working and `needsTerms` stays true.
+         *     account keeps working and `needsTerms` stays true: an owner who
+         *     accepted version 1 keeps receiving after version 2 (ADR 0049 C18).
          */
         post: operations["acceptPaymentTerms"];
         delete?: never;
@@ -5868,7 +5873,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account" | "plan_feature_unavailable" | "billing_details_required" | "billing_invoice_open" | "billing_cancel_pending" | "billing_not_cancellable" | "plan_unchanged" | "plan_upgraded_today" | "invoice_not_open";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "owns_unpaid_store" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account" | "plan_feature_unavailable" | "billing_details_required" | "billing_invoice_open" | "billing_cancel_pending" | "billing_not_cancellable" | "plan_unchanged" | "plan_upgraded_today" | "invoice_not_open";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -6298,9 +6303,18 @@ export interface components {
             /** @description The subscription's version, sent back by the calls that take one. */
             version: number;
             details?: components["schemas"]["BillingDetails"];
-            /** @description The terms the Dono accepts with the Dados de cobrança. */
+            /**
+             * @description The terms the Dono accepts with the Dados de cobrança: the
+             *     store terms and the payment terms, at the payment terms'
+             *     version (`termsCurrent` of the payment account, 2 now; ADR
+             *     0049 C18).
+             */
             termsVersion: number;
-            /** @description The version accepted; 0 for none. */
+            /**
+             * @description The version accepted; 0 for none. Below `termsVersion` the
+             *     terms changed since: saving the Dados de cobrança again
+             *     accepts the current ones. Nothing is blocked meanwhile.
+             */
             termsAccepted: number;
             plans: components["schemas"]["PlanOffer"][];
             openInvoices: components["schemas"]["BillingInvoice"][];
@@ -9892,10 +9906,15 @@ export interface components {
             termsCurrent: number;
             /**
              * @description The date that names `termsCurrent`'s text, `docs/legal/termos-pagamento-asaas.md`.
-             * @example 2026-12-02
+             * @example 2026-12-05
              */
             termsLabel: string;
-            /** @description "Os termos do pagamento online mudaram. Leia e aceite para continuar recebendo." */
+            /**
+             * @description True when `termsAccepted` is below `termsCurrent`: Pagamento shows
+             *     "Os termos do pagamento online mudaram. Leia e aceite para
+             *     continuar recebendo." with "Ler e aceitar". It blocks nothing:
+             *     the account keeps receiving (ADR 0049 C18).
+             */
             needsTerms: boolean;
             /** @description The least an online payment may be. */
             minimum: components["schemas"]["Money"];
@@ -13158,7 +13177,12 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthenticated"];
-            /** @description `slug_taken`: another store uses this address. */
+            /**
+             * @description `slug_taken`: another store uses this address.
+             *     `owns_unpaid_store`: the caller is the Dono of an unpaid store
+             *     ("Uma loja sua está suspensa por falta de pagamento. Reative-a em
+             *     Configurações › Plano antes de criar outra.").
+             */
             409: {
                 headers: {
                     [name: string]: unknown;

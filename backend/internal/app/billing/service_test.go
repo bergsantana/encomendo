@@ -189,7 +189,7 @@ func TestBilling_TheView(t *testing.T) {
 	s, _ := w.activePaid(profissionalMensal, "2027-03-01", "2027-04-01")
 	v := must[appbilling.View](t)(w.svc.Billing(w.as(w.owner)))
 	if v.Version != s.Version() || v.Details == nil || v.Details.Document != "***.982.247-**" || len(v.Plans) != 6 ||
-		v.TermsVersion != appbilling.TermsVersion || v.TermsAccepted != 1 || len(v.OpenInvoices) != 0 {
+		v.TermsVersion != 2 || v.TermsAccepted != 1 || len(v.OpenInvoices) != 0 {
 		t.Errorf("Billing = %+v", v)
 	}
 	if v.CancelOutcome == nil || v.CancelOutcome.AtOnce || v.CancelOutcome.EffectiveOn != day(t, "2027-04-01") {

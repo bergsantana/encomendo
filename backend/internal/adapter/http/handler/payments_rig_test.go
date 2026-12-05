@@ -146,7 +146,7 @@ func (f *payFixture) pageCtx() context.Context {
 	return appshared.WithScope(context.Background(), appshared.Scope{TenantID: tenantID, Store: true})
 }
 
-const payOpenBody = `{"terms":1,"name":"Moto Peças Ltda","email":"dono@motopecas.example","cpfCnpj":"529.982.247-25",` +
+const payOpenBody = `{"terms":2,"name":"Moto Peças Ltda","email":"dono@motopecas.example","cpfCnpj":"529.982.247-25",` +
 	`"birthDate":"1985-03-04","phone":"9232345678","mobilePhone":"92981234567","incomeCents":500000,` +
 	`"street":"Rua das Flores","number":"123","district":"Centro","postalCode":"69000-000"}`
 

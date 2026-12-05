@@ -10,7 +10,11 @@
 --     store_order_checkout_check (0043) refuses a store page order at
 --     commit, and client_orders.store_pays_online says no on Minhas
 --     encomendas. encomendo_online_fn reads a store's status for it, and
---     nothing else of tenants.
+--     nothing else of tenants; in a client's scope, only the status of the
+--     stores where that client has an order (Claude's choice C29, the
+--     approach of 0021's store_fn_read): store_takes_online is callable
+--     by encomendo_app with any store's id, and must not tell a client
+--     whether some other store is paying Encomendo.
 --   - store_payment_settings (0042) answers approved only while the store is
 --     active: the store page shows Finalizar off with ADR 0048's sentence,
 --     and the tracking page offers no Pix or card, as for a store without
@@ -49,10 +53,19 @@
 -- Its policy on payment_accounts (0029) opens a client account's scope to
 -- every store and the store page's scope to its own; tenant_isolation
 -- (0007) already opens the store page's own row of tenants, so the client
--- scope is the one to add.
+-- scope is the one to add, bounded to the stores of the client's own
+-- orders (C29). A policy's subquery reads with the reader's own grants and
+-- policies, so encomendo_online_fn also reads the two columns of orders
+-- that bound it, through a policy of the client's own orders only (as
+-- store_fn_read on orders, 0021).
+GRANT SELECT (tenant_id, client_account_id) ON orders TO encomendo_online_fn;
+CREATE POLICY online_fn_read ON orders FOR SELECT TO encomendo_online_fn
+    USING (current_tenant_id() IS NULL AND client_account_id IS NOT NULL
+        AND client_account_id = current_client_account_id());
 GRANT SELECT (id, status) ON tenants TO encomendo_online_fn;
 CREATE POLICY online_fn_read ON tenants FOR SELECT TO encomendo_online_fn
-    USING (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL);
+    USING (current_tenant_id() IS NULL AND current_client_account_id() IS NOT NULL AND EXISTS (
+        SELECT 1 FROM orders o WHERE o.tenant_id = tenants.id AND o.client_account_id = current_client_account_id()));
 
 GRANT CREATE ON SCHEMA public TO encomendo_online_fn;
 SET LOCAL ROLE encomendo_online_fn;
@@ -498,3 +511,5 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM encomendo_online_fn;
 DROP POLICY online_fn_read ON tenants;
 REVOKE SELECT (id, status) ON tenants FROM encomendo_online_fn;
+DROP POLICY online_fn_read ON orders;
+REVOKE SELECT (tenant_id, client_account_id) ON orders FROM encomendo_online_fn;

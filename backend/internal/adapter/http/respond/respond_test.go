@@ -120,6 +120,7 @@ func TestError_MapsDomainErrors(t *testing.T) {
 		{"version conflict", fmt.Errorf("save settings: %w", shared.ErrVersionConflict), 409, CodeVersionConflict},
 		{"email taken", identity.ErrEmailTaken, 409, CodeEmailTaken},
 		{"slug taken", tenancy.ErrSlugTaken, 409, CodeSlugTaken},
+		{"owns an unpaid store", fmt.Errorf("create: %w", tenancy.ErrOwnsUnpaidStore), 409, CodeOwnsUnpaidStore},
 		{"already member", tenancy.ErrAlreadyMember, 409, CodeAlreadyMember},
 		{"invalid code", identity.ErrInvalidCode, 400, CodeInvalidCode},
 		{"invitation not pending", tenancy.ErrInvitationNotPending, 404, CodeNotFound},

@@ -52,6 +52,9 @@ func TestUnpaidStore_TakesNoOrderAndNoOnlinePayment(t *testing.T) {
 	open := pick(t, `INSERT INTO charges (tenant_id, id, order_id, kind, amount_cents, currency, origin, expires_at, state, created_by)
 		VALUES ($1, gen_random_uuid(), $2, 'balance', 30000, 'BRL', 'staff', now() + interval '3 days', 'open', gen_random_uuid())
 		RETURNING id`, w.a.String(), p.order)
+	// The client's own order at the store: store_takes_online reads only
+	// the stores of a client's orders (C29).
+	env.Seeder(t).LinkOrder(w.a, p.order, w.account)
 	client := appshared.Scope{ClientAccountID: w.account}
 
 	for _, c := range []struct {
@@ -91,6 +94,79 @@ func TestUnpaidStore_TakesNoOrderAndNoOnlinePayment(t *testing.T) {
 			t.Errorf("%s store: placing a store page order: %v", c.status, err)
 		case !c.takes && sqlState(err) != "23514":
 			t.Errorf("%s store: placing a store page order: err = %v, want 23514 at commit", c.status, err)
+		}
+	}
+}
+
+// TestOnlineFn_ClientLearnsNoOtherStoresStatus: in a client account's scope,
+// store_takes_online reads the status of the stores where that client has
+// an order and of no other (Claude's choice C29). With approved accounts at
+// A, B and C, a client with an order at A only gets false for B and C
+// whether B is active or unpaid, so no answer tells another store's bill;
+// the client with orders at A and B sees B stop taking payments when it is
+// unpaid, as client_orders.store_pays_online says on Minhas encomendas.
+// encomendo_online_fn itself reads only those stores' rows of tenants, and
+// only the client's own orders.
+func TestOnlineFn_ClientLearnsNoOtherStoresStatus(t *testing.T) {
+	t.Parallel()
+	c := seedClients(t) // first: orders at A and B; second: an order at A
+	for _, tenant := range []shared.TenantID{c.w.a, c.w.b, c.w.c} {
+		newAsaasAccount(t, tenant, "approved")
+	}
+	app := env.Open(t, pgtest.App)
+	takes := func(account shared.ClientAccountID, tenant shared.TenantID) bool {
+		t.Helper()
+		got, err := scalar[bool](t, app, asClient(account), `SELECT store_takes_online($1)`, tenant.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, status := range []string{"active", "unpaid"} {
+		setStatus(t, c.w.b, status)
+		if !takes(c.second, c.w.a) || takes(c.second, c.w.b) || takes(c.second, c.w.c) {
+			t.Errorf("B %s: the client of A alone got A %v, B %v, C %v; want true, false, false",
+				status, takes(c.second, c.w.a), takes(c.second, c.w.b), takes(c.second, c.w.c))
+		}
+		if got := takes(c.first, c.w.b); got != (status == "active") {
+			t.Errorf("B %s: its own client got %v", status, got)
+		}
+	}
+
+	db := env.Seeder(t).DB()
+	asOnlineFn := func(account shared.ClientAccountID, query string) int {
+		t.Helper()
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }() // read-only
+		if _, err := tx.ExecContext(t.Context(), setScopeSQL, "", "", account.String(), "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(t.Context(), `SET LOCAL ROLE encomendo_online_fn`); err != nil {
+			t.Fatal(err)
+		}
+		n, err := count(t.Context(), tx, query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return n
+	}
+	for _, q := range []struct {
+		account     shared.ClientAccountID
+		query       string
+		want        int
+		description string
+	}{
+		{c.first, `SELECT count(*) FROM tenants`, 2, "the first client's stores"},
+		{c.second, `SELECT count(*) FROM tenants`, 1, "the second client's store"},
+		{c.second, `SELECT count(*) FROM tenants WHERE id = '` + c.w.b.String() + `'`, 0, "store B, to the second client"},
+		{c.first, `SELECT count(*) FROM orders`, 2, "the first client's orders"},
+		{c.second, `SELECT count(*) FROM orders`, 1, "the second client's order"},
+	} {
+		if n := asOnlineFn(q.account, q.query); n != q.want {
+			t.Errorf("encomendo_online_fn reads %d rows of %s, want %d", n, q.description, q.want)
 		}
 	}
 }

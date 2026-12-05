@@ -196,6 +196,7 @@ func TestTenancy_Answers(t *testing.T) {
 	}{
 		{"create store", "POST", "/api/v1/admin/tenants", `{"name":"Alta RPM","slug":"altarpm"}`, nil, 201, ""},
 		{"create store, slug taken", "POST", "/api/v1/admin/tenants", `{"name":"Alta RPM","slug":"altarpm"}`, tenancy.ErrSlugTaken, 409, respond.CodeSlugTaken},
+		{"create store, owns an unpaid one", "POST", "/api/v1/admin/tenants", `{"name":"Alta RPM","slug":"altarpm"}`, tenancy.ErrOwnsUnpaidStore, 409, respond.CodeOwnsUnpaidStore},
 		{"create store, bad input", "POST", "/api/v1/admin/tenants", `{"name":"","slug":"x"}`, shared.NewValidationError(shared.FieldError{Field: "slug", Message: "x"}), 400, respond.CodeInvalid},
 		{"settings", "GET", "/api/v1/admin/settings", "", nil, 200, ""},
 		{"settings, no store", "GET", "/api/v1/admin/settings", "", authz.ErrTenantRequired, 403, respond.CodeTenantRequired},

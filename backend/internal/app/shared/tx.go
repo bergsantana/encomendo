@@ -56,8 +56,9 @@ type TxManager interface {
 // item 7).
 //
 // Only these set a scope themselves instead of taking it from the
-// principal (ADR 0009): the store page middleware; tenant creation (the new
-// tenant); login, refresh and tenant switch (the user they authenticated);
+// principal (ADR 0009): the store page middleware; tenant creation (first
+// the user alone, to see whether they own an unpaid store, ADR 0049 C28;
+// then the new tenant); login, refresh and tenant switch (the user they authenticated);
 // invitation preview (the tenant inside the token); invitation acceptance
 // (the tenant inside the token for its first two transactions, then, in a
 // third, the user it created or checked; ADR 0011); the Melhor Envio

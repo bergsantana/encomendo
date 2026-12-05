@@ -43,6 +43,7 @@ const (
 	titlePlanUpgradedToday      = "O plano já mudou hoje. Tente de novo amanhã."
 	titleInvoiceNotOpen         = "Esta fatura não está mais em aberto. Recarregue para ver as faturas."
 	titleBillingUnavailable     = "O Asaas não respondeu. Tente de novo em instantes."
+	titleOwnsUnpaidStore        = "Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra."
 )
 
 // billingProblemFor maps the billing context's refusals and what Asaas did

@@ -937,8 +937,9 @@ func TestPaymentAccounts_NoPolicyOpensTheKeyToTheStoreFunctionsInAClientScope(t 
 // inherits nothing, is held by encomendo_owner without its grants, owns
 // store_takes_online alone, and reads an account's tenant and state only,
 // through one policy, and since 0046 a store's id and status, through one
-// policy of a client's scope (tenant_isolation opens the store page's own
-// row).
+// policy of a client's scope bounded by the client's own orders, whose
+// store and client it reads through one more (tenant_isolation opens the
+// store page's own row; ADR 0049 C29).
 func TestOnlineFnRole(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
@@ -963,10 +964,11 @@ func TestOnlineFnRole(t *testing.T) {
 		"table grants": {`SELECT table_name || ' ' || privilege_type FROM information_schema.role_table_grants
 			WHERE grantee = 'encomendo_online_fn'`, nil},
 		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
-			WHERE grantee = 'encomendo_online_fn'`, []string{"payment_accounts.state SELECT", "payment_accounts.tenant_id SELECT",
-			"tenants.id SELECT", "tenants.status SELECT"}},
+			WHERE grantee = 'encomendo_online_fn'`, []string{"orders.client_account_id SELECT", "orders.tenant_id SELECT",
+			"payment_accounts.state SELECT", "payment_accounts.tenant_id SELECT", "tenants.id SELECT", "tenants.status SELECT"}},
 		"policies": {`SELECT tablename || '.' || policyname || ' ' || cmd FROM pg_policies
-			WHERE 'encomendo_online_fn' = ANY(roles)`, []string{"payment_accounts.online_fn_read SELECT", "tenants.online_fn_read SELECT"}},
+			WHERE 'encomendo_online_fn' = ANY(roles)`, []string{"orders.online_fn_read SELECT", "payment_accounts.online_fn_read SELECT",
+			"tenants.online_fn_read SELECT"}},
 		"store_fn's policies on accounts": {`SELECT policyname FROM pg_policies WHERE tablename = 'payment_accounts'
 			AND 'encomendo_store_fn' = ANY(roles)`, []string{"store_fn_read"}},
 	} {

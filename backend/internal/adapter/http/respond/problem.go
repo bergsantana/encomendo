@@ -62,6 +62,9 @@ const (
 	// CodeTenantUnpaid is a store suspended for not paying Encomendo (ADR
 	// 0049 section 8).
 	CodeTenantUnpaid = "tenant_unpaid"
+	// CodeOwnsUnpaidStore is a new store asked for by the Dono of an unpaid
+	// one (ADR 0049 C28).
+	CodeOwnsUnpaidStore = "owns_unpaid_store"
 
 	// The codes of the catalog (ADRs 0025 and 0028).
 	CodeNameTaken        = "name_taken"
@@ -598,6 +601,9 @@ func accountConflictFor(err error, p *Problem) {
 		p.Code, p.Title = CodeEmailTaken, "Já existe uma conta com este e-mail."
 	case errors.Is(err, tenancy.ErrSlugTaken):
 		p.Code, p.Title = CodeSlugTaken, "Este link já está em uso. Escolha outro."
+	case errors.Is(err, tenancy.ErrOwnsUnpaidStore):
+		// The wording of the design document ("Planos e assinatura").
+		p.Code, p.Title = CodeOwnsUnpaidStore, titleOwnsUnpaidStore
 	case errors.Is(err, tenancy.ErrAlreadyMember):
 		p.Code, p.Title = CodeAlreadyMember, "Esta pessoa já faz parte da equipe."
 	default:

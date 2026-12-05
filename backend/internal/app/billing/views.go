@@ -11,8 +11,12 @@ import (
 
 // TermsVersion is the version of the terms the Dono accepts with the Dados
 // de cobrança (C18): the store terms with their plans section and the
-// payment terms they point to. PR 11 raises it with the texts.
-const TermsVersion = 1
+// payment terms they point to, "versão {v}" on the box of Plano
+// (docs/product/design-document.md, "Dados de cobrança"). It is the
+// payment terms' own version, app/charge's TermsVersion, which this package
+// may not import (one context never reaches into another's app layer);
+// adapter/http/handler/dto's test keeps the two equal.
+const TermsVersion = 2
 
 // DetailsRequest is "Dados de cobrança" as sent.
 type DetailsRequest struct {

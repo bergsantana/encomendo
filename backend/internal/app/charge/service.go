@@ -11,15 +11,19 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// TermsVersion is the version of the payment terms an owner accepts: 1 is
-// docs/legal/termos-pagamento-asaas.md, "Versão: 2026-12-02". The repository
-// stores it as decimal text. A new version of the text raises it, and every
-// owner is asked to accept again (the user's answer 19).
-const TermsVersion = 1 // TermsLabel(1) is "2026-12-02"
+// TermsVersion is the version of the payment terms an owner accepts: 2 is
+// docs/legal/termos-pagamento-asaas.md, "Versão: 2026-12-05", whose 3.1 and
+// 3.5 name the rate of the store's plan (ADR 0049 C18). A new version of the
+// text raises it, and every owner is asked to accept again (the user's
+// answer 19). Asking never blocks: an account that accepted an older
+// version keeps receiving, and its view says NeedsTerms, which Pagamento
+// shows as a prompt (C18: no plan rate exceeds version 1's 1%).
+const TermsVersion = 2 // TermsLabel(2) is "2026-12-05"
 
 // termsLabels names each version of the terms by its date, as the document
-// and the database write it (payment_accounts.terms_version).
-var termsLabels = map[int]string{1: "2026-12-02"}
+// and the database write it (payment_accounts.terms_version). Every label
+// ever accepted stays here, so an account that accepted it still reads.
+var termsLabels = map[int]string{1: "2026-12-02", 2: "2026-12-05"}
 
 // TermsLabel returns the text a repository stores for a terms version, such
 // as "2026-12-02", and false for a version this build does not know.

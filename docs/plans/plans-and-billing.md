@@ -159,6 +159,7 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
     - `docs/product/store-terms.md`: 6.1, 6.2, 8.1.2, 10.1, 10.2, and 11.1 as worded in ADR 0049 section 14.
     - `docs/product/privacy-notice.md`.
     - `app/charge` `TermsVersion` 2 and the Pagamento re-accept prompt. The terms acceptance is kept on the subscription.
+    - **Built** (backend and docs) on `feat/billing-terms`: both `TermsVersion`s are 2 (ADR 0049 C30); the API already carried the "terms changed" fact, so only descriptions changed. With it, the security review's two fix-ups: C28 (no new store for the Dono of an unpaid one, `409 owns_unpaid_store`) and C29 (0046's `online_fn_read` on `tenants` bounded to the client's own stores). Hand-off to the web: `paymentTerms.ts` becomes version 2 with the new text and label `2026-12-05` (its test reads `docs/legal/termos-pagamento-asaas.md`), the open-account form sends `terms: 2`, Plano shows that the terms changed when `termsAccepted < termsVersion`, and the create-store form shows `owns_unpaid_store`.
 
 12. **S — e2e.**
     - Backend e2e with `fakeasaas` and `BILLING_ENABLED`:

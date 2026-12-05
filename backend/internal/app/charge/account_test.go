@@ -324,14 +324,43 @@ func TestSetInstallmentCostAndTerms(t *testing.T) {
 	if v, err := w.svc.AcceptTerms(w.as(w.owner), appcharge.TermsVersion); err != nil || v.NeedsTerms {
 		t.Errorf("accept: %+v, %v", v, err)
 	}
-	if l, ok := appcharge.TermsLabel(appcharge.TermsVersion); !ok || l != "2026-12-02" {
+	if l, ok := appcharge.TermsLabel(appcharge.TermsVersion); !ok || l != "2026-12-05" {
 		t.Errorf("TermsLabel = %q, %v", l, ok)
 	}
-	if v, ok := appcharge.TermsVersionOf("2026-12-02"); !ok || v != appcharge.TermsVersion {
-		t.Errorf("TermsVersionOf = %d, %v", v, ok)
+	// Version 1 stays readable: accounts accepted it before version 2.
+	for label, want := range map[string]int{"2026-12-05": 2, "2026-12-02": 1} {
+		if v, ok := appcharge.TermsVersionOf(label); !ok || v != want {
+			t.Errorf("TermsVersionOf(%s) = %d, %v; want %d", label, v, ok, want)
+		}
 	}
 	if _, ok := appcharge.TermsVersionOf("2020-01-01"); ok {
 		t.Error("an unknown terms label was accepted")
+	}
+}
+
+// TestTermsV2_AnOlderAcceptanceAsksAgainAndKeepsReceiving: an owner who
+// accepted version 1 sees "Os termos do pagamento online mudaram" (the view
+// says NeedsTerms with both versions), and nothing stops meanwhile: the
+// store page still takes a Pix (ADR 0049 C18). Accepting version 2 clears
+// it; going back to version 1 is refused.
+func TestTermsV2_AnOlderAcceptanceAsksAgainAndKeepsReceiving(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.approvedAccount()
+	w.ledger.SetAcceptedTerms(w.tenant, charge.TermsAcceptance{Version: 1, By: w.owner.UserID(), At: start})
+
+	v, err := w.svc.Account(w.as(w.owner))
+	if err != nil || !v.NeedsTerms || v.TermsAccepted != 1 || v.TermsCurrent != 2 || !v.Approved {
+		t.Fatalf("account after version 2 shipped: %+v, %v", v, err)
+	}
+	if _, err := w.svc.Storefront().PayPix(w.page(), w.pix(w.newOrder(100000, 0))); err != nil {
+		t.Errorf("a Pix while the owner has not accepted version 2: %v", err)
+	}
+	if _, err := w.svc.AcceptTerms(w.as(w.owner), 1); !errors.Is(err, shared.ErrInvalid) {
+		t.Errorf("accepting version 1 again: %v", err)
+	}
+	if v, err := w.svc.AcceptTerms(w.as(w.owner), appcharge.TermsVersion); err != nil || v.NeedsTerms || v.TermsAccepted != 2 {
+		t.Errorf("accept version 2: %+v, %v", v, err)
 	}
 }
 

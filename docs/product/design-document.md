@@ -186,6 +186,7 @@ The exact wording of the screens that start, move and end a staff session. Web a
   - Link hint: "Use de 3 a 40 letras minúsculas, números e hífens." until the link is valid, then "Sua loja ficará em {link}.encomendo.com.br."
   - Empty fields: "Informe o nome da loja.", "Informe o link da loja."
   - Link in use, next to the field: "Este link já está em uso. Escolha outro."
+  - The Dono of a store suspended for not paying Encomendo (ADR 0049 C28), above the button: "Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra."
 - A store the member no longer belongs to: "Você não faz mais parte desta loja."
 - In the menu: "Trocar de loja", only for members of two or more stores.
 
@@ -1916,6 +1917,7 @@ Conventions:
 - `billing_not_cancellable`: "A assinatura já está cancelada ou suspensa."
 - `plan_unchanged`: "Este já é o seu plano."
 - `invoice_not_open`: "Esta fatura não está mais em aberto. Recarregue para ver as faturas."
+- `owns_unpaid_store` (on "Criar loja" in the store picker, C28): "Uma loja sua está suspensa por falta de pagamento. Reative-a em Configurações › Plano antes de criar outra." It shows on the create form, like "Este link já está em uso".
 
 ### Atividade
 

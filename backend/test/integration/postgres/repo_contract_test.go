@@ -95,6 +95,13 @@ func TestTenancyRepositories_Contract(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
+			MarkUnpaid: func(t *testing.T, id shared.TenantID) {
+				// Only the billing trigger writes unpaid (ADR 0049 C4); the
+				// superuser stands in for it.
+				if _, err := s.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, id.String()); err != nil {
+					t.Fatal(err)
+				}
+			},
 			Niche: func(t *testing.T, id shared.TenantID) string {
 				var niche *string
 				if err := s.DB().QueryRowContext(t.Context(), `SELECT niche FROM tenants WHERE id = $1`, id.String()).Scan(&niche); err != nil {

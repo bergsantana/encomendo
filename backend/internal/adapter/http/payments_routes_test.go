@@ -141,7 +141,7 @@ func paymentsRouter(t *testing.T, uc *paymentsReached, store *storeReached, on b
 // adminPaymentOperations are the admin routes of online payments.
 var adminPaymentOperations = []struct{ method, path, body string }{
 	{"GET", "/api/v1/admin/payments/account", ""},
-	{"POST", "/api/v1/admin/payments/account", `{"terms":1}`},
+	{"POST", "/api/v1/admin/payments/account", `{"terms":2}`},
 	{"DELETE", "/api/v1/admin/payments/account", ""},
 	{"POST", "/api/v1/admin/payments/account/refresh", `{}`},
 	{"PUT", "/api/v1/admin/payments/account/anticipation", `{"enabled":true}`},

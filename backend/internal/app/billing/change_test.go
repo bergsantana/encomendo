@@ -53,6 +53,23 @@ func TestSetDetails_CreatesTheCustomerThenUpdatesIt(t *testing.T) {
 	}
 }
 
+// TestSetDetails_AcceptsTheCurrentTerms: a Dono who accepted version 1 sees
+// the view's termsAccepted below termsVersion, and saving the Dados de
+// cobrança again records the current version (ADR 0049 C18).
+func TestSetDetails_AcceptsTheCurrentTerms(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.activePaid(profissionalMensal, "2027-03-01", "2027-04-01")
+	before := must[appbilling.View](t)(w.svc.Billing(w.as(w.owner)))
+	if before.TermsAccepted != 1 || before.TermsVersion != appbilling.TermsVersion || appbilling.TermsVersion != 2 {
+		t.Fatalf("before: accepted %d of %d", before.TermsAccepted, before.TermsVersion)
+	}
+	after := must[appbilling.View](t)(w.svc.SetDetails(w.as(w.owner), detailsRequest("k1")))
+	if after.TermsAccepted != 2 || w.sub().Terms.Version != 2 || w.sub().Terms.By != w.owner.UserID() {
+		t.Errorf("after: view accepted %d, stored %+v", after.TermsAccepted, w.sub().Terms)
+	}
+}
+
 func TestSetDetails_Refusals(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

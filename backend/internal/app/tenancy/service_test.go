@@ -147,9 +147,10 @@ func TestCreateTenant_MakesTheCallerOwnerWithDefaults(t *testing.T) {
 	if !ok || m.Role != shared.RoleOwner {
 		t.Errorf("owner membership = %+v, %v", m, ok)
 	}
-	// The new store's own scope, with the creator for the audit trail
-	// (ADR 0009).
-	if got := h.tx.Scopes(); !slices.Equal(got, []appshared.Scope{{TenantID: tv.ID, UserID: owner}}) {
+	// The user alone, to read every store of theirs (ADR 0049 C28), then
+	// the new store's own scope, with the creator for the audit trail (ADR
+	// 0009).
+	if got := h.tx.Scopes(); !slices.Equal(got, []appshared.Scope{{UserID: owner}, {TenantID: tv.ID, UserID: owner}}) {
 		t.Errorf("scopes = %+v", got)
 	}
 	s, err := h.svc.Settings(as(t, owner, tv.ID, shared.RoleOwner))
@@ -207,6 +208,57 @@ func TestCreateTenant_Refuses(t *testing.T) {
 	}
 	if !errors.Is(anonymous, shared.ErrUnauthenticated) || !errors.Is(asClient, shared.ErrForbidden) {
 		t.Errorf("no caller: %v; client: %v", anonymous, asClient)
+	}
+}
+
+// TestCreateTenant_RefusesTheOwnerOfAnUnpaidStore: the Dono of a store
+// suspended for not paying Encomendo opens no new store, and so no new
+// trial, from that store or from none (ADR 0049 C28). A member of the
+// unpaid store who owns nothing there, and the Dono of a store the
+// platform suspended, still can; the Dono can again once the store is paid.
+func TestCreateTenant_RefusesTheOwnerOfAnUnpaidStore(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	unpaid, owner := h.newStore(t, "devedora")
+	other, _ := h.newStore(t, "outra")
+	h.join(t, other, owner, shared.RoleAdmin)
+	staff := h.user(t, "Caio", "caio@ex.com")
+	h.join(t, unpaid, staff, shared.RoleStaff)
+	h.store.MarkUnpaid(unpaid)
+	events := len(h.events.Names())
+
+	for name, ctx := range map[string]context.Context{
+		"from no store":       as(t, owner, shared.TenantID{}, ""),
+		"from the unpaid one": as(t, owner, unpaid, shared.RoleOwner),
+		"from a paid one":     as(t, owner, other, shared.RoleAdmin),
+	} {
+		if _, err := h.svc.CreateTenant(ctx, apptenancy.CreateTenantInput{Name: "Nova", Slug: "nova"}); !errors.Is(err, tenancy.ErrOwnsUnpaidStore) ||
+			errors.Is(err, tenancy.ErrTenantUnpaid) {
+			t.Errorf("%s: err = %v, want ErrOwnsUnpaidStore", name, err)
+		}
+	}
+	if got := h.events.Names(); len(got) != events {
+		t.Errorf("a refused store published %v", got[events:])
+	}
+
+	if _, err := h.svc.CreateTenant(as(t, staff, unpaid, shared.RoleStaff), apptenancy.CreateTenantInput{Name: "Do Caio", Slug: "docaio"}); err != nil {
+		t.Errorf("a member who owns nothing unpaid: %v", err)
+	}
+	suspended, suspendedOwner := h.newStore(t, "suspensa")
+	h.store.Suspend(suspended)
+	if _, err := h.svc.CreateTenant(as(t, suspendedOwner, shared.TenantID{}, ""), apptenancy.CreateTenantInput{Name: "Outra", Slug: "outra2"}); err != nil {
+		t.Errorf("the Dono of a store the platform suspended: %v", err)
+	}
+}
+
+func TestCreateTenant_ReadingTheCallersStoresFailsAsAServerError(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	owner := h.user(t, "Ana", "ana@ex.com")
+	h.store.Fail("MembershipsOfUser", errBoom)
+	_, err := h.svc.CreateTenant(as(t, owner, shared.TenantID{}, ""), apptenancy.CreateTenantInput{Name: "X", Slug: "xyz"})
+	if !errors.Is(err, errBoom) || errors.Is(err, shared.ErrConflict) {
+		t.Errorf("err = %v", err)
 	}
 }
 

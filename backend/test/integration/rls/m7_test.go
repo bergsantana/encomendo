@@ -431,6 +431,7 @@ func TestSplitPolicies(t *testing.T) {
 		"order_lines.system_upsert INSERT public",
 		"order_lines.tenant_insert INSERT public",
 		"order_lines.tenant_read SELECT public",
+		"orders.online_fn_read SELECT encomendo_online_fn", // store_takes_online's bound in a client scope (0046, ADR 0049 C29)
 		"orders.platform_list SELECT encomendo_platform",
 		"orders.staff_delete DELETE public", "orders.staff_update UPDATE public",
 		"orders.store_fn_link UPDATE encomendo_store_fn", "orders.store_fn_read SELECT encomendo_store_fn",

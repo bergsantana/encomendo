@@ -38,6 +38,9 @@ type Harness struct {
 	Now time.Time
 	// Suspend suspends a store, as the platform does by SQL (ADR 0022).
 	Suspend func(t *testing.T, id shared.TenantID)
+	// MarkUnpaid marks a store unpaid, as the billing trigger does (ADR
+	// 0049 C4).
+	MarkUnpaid func(t *testing.T, id shared.TenantID)
 	// Niche reads the store's niche past RLS, "" for none.
 	Niche func(t *testing.T, id shared.TenantID) string
 }
@@ -402,6 +405,18 @@ func membershipsOfUser(t *testing.T, h Harness) {
 	check(appshared.Scope{UserID: user}, alfa, beta)
 	check(appshared.Scope{TenantID: beta.ID(), UserID: user}, beta)
 	check(appshared.Scope{UserID: h.NewUser(t)})
+
+	// What store creation reads (ADR 0049 C28): each store's status and the
+	// role, in a scope of the user alone.
+	h.MarkUnpaid(t, beta.ID())
+	h.in(t, appshared.Scope{UserID: user}, func(ctx context.Context) error {
+		got, err := h.Members.MembershipsOfUser(ctx, user)
+		if err != nil || len(got) != 2 || got[0].Tenant.Unpaid() || !got[1].Tenant.Unpaid() ||
+			got[1].Membership.Role() != shared.RoleStaff || got[0].Membership.Role() != shared.RoleViewer {
+			t.Errorf("after Beta went unpaid: %+v, %v; want Alfa active (viewer), Beta unpaid (staff)", got, err)
+		}
+		return nil
+	})
 }
 
 // membershipsOfUserPtBR joins one user to stores named by the contract names,

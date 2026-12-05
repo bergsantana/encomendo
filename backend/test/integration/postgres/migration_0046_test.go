@@ -57,13 +57,14 @@ func TestMigration0046_BackfillIsIdempotent(t *testing.T) {
 			AND prosrc LIKE '%status%')`); n != 0 {
 		t.Errorf("after the down, %d of 0046's function bodies are left", n)
 	}
-	if n := scalarInt(t, db, `SELECT count(*) FROM pg_policies WHERE (tablename = 'tenants' AND policyname = 'online_fn_read')
+	if n := scalarInt(t, db, `SELECT count(*) FROM pg_policies WHERE (tablename IN ('tenants', 'orders') AND policyname = 'online_fn_read')
 		OR (tablename = 'subscriptions' AND policyname IN ('store_fn_read', 'webhook_fn_read'))
 		OR (tablename IN ('billing_payments', 'billing_events') AND policyname LIKE 'webhook_fn_%')`); n != 0 {
 		t.Errorf("after the down, %d of 0046's policies are left", n)
 	}
 	if n := scalarInt(t, db, `SELECT count(*) FROM (VALUES
 			('encomendo_online_fn', 'tenants', 'status', 'SELECT'), ('encomendo_online_fn', 'tenants', 'id', 'SELECT'),
+			('encomendo_online_fn', 'orders', 'tenant_id', 'SELECT'), ('encomendo_online_fn', 'orders', 'client_account_id', 'SELECT'),
 			('encomendo_store_fn', 'subscriptions', 'state', 'SELECT'), ('encomendo_store_fn', 'subscriptions', 'plan_key', 'SELECT'),
 			('encomendo_store_fn', 'billing_plans', 'features', 'SELECT'),
 			('encomendo_webhook_fn', 'subscriptions', 'asaas_customer_id', 'SELECT'),
