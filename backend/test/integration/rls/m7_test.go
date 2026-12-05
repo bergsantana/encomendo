@@ -47,7 +47,7 @@ var storeAllowList = map[string]string{
 
 // globalReadTables have no RLS: every scope reads them and none writes them
 // (grants). The store page reads them too.
-var globalReadTables = []string{"status_workflows", "templates", "workflow_statuses"}
+var globalReadTables = []string{"billing_plans", "status_workflows", "templates", "workflow_statuses"}
 
 // identityTables are the global identity tables, with RLS only for the
 // fence (0021), and the SET clause of the update probe of each.
@@ -90,6 +90,12 @@ func TestStoreScope_FencePolicies(t *testing.T) {
 		}
 	}
 	want = append(want, "ads.drafts_only DELETE", "audit_log.store_own_order INSERT", "idempotency_keys.store_expired_only DELETE",
+		// ADR 0049: what staff may write of billing, and the system's alone
+		// (TestSubscriptions_StaffGuard and the tests beside it).
+		"billing_events.system_only ALL", "billing_invoices.staff_insert_open INSERT",
+		"billing_invoices.system_update_only UPDATE", "billing_notices.system_only ALL",
+		"billing_payments.staff_insert_creating INSERT", "billing_payments.system_update_only UPDATE",
+		"subscriptions.staff_insert_new INSERT",
 		"idempotency_keys.store_own_keys ALL", "outbox_events.store_own_events INSERT",
 		"payment_accounts.staff_delete DELETE", // ADR 0047: only a staff scope unlinks an account
 		"shipment_events.system_delete_pending_only DELETE", "shipment_events.system_insert_only INSERT",
@@ -370,12 +376,13 @@ func TestStoreFnRole(t *testing.T) {
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned by encomendo_store_fn = %v, want %v", owned, want)
 	}
-	// Every SECURITY DEFINER function is one of them, or one of the webhook
-	// roles' (TestWebhookFnRole, TestMetaFnRole): none runs as the owner.
+	// Every SECURITY DEFINER function is one of them, or one of the other
+	// function roles' (TestWebhookFnRole, TestMetaFnRole, TestBillingFnRole):
+	// none runs as the owner.
 	others := tableNames(t, db, `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'public' AND p.prosecdef
 		  AND p.proowner NOT IN ('encomendo_store_fn'::regrole, 'encomendo_webhook_fn'::regrole, 'encomendo_online_fn'::regrole,
-		      'encomendo_meta_fn'::regrole)`)
+		      'encomendo_meta_fn'::regrole, 'encomendo_billing_fn'::regrole)`)
 	if len(others) != 0 {
 		t.Errorf("SECURITY DEFINER functions owned by another role: %v", others)
 	}

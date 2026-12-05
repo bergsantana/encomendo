@@ -1,5 +1,5 @@
 #!/bin/sh
-# Production first-boot setup: creates the six roles with passwords from the
+# Production first-boot setup: creates the roles with passwords from the
 # environment, then the database and grants shared with development.
 # Runs once, when the data volume is empty (Postgres entrypoint rule).
 set -eu
@@ -26,6 +26,8 @@ CREATE ROLE encomendo_online_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCRE
 GRANT encomendo_online_fn TO encomendo_owner WITH INHERIT FALSE;
 CREATE ROLE encomendo_meta_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT encomendo_meta_fn TO encomendo_owner WITH INHERIT FALSE;
+CREATE ROLE encomendo_billing_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_billing_fn TO encomendo_owner WITH INHERIT FALSE;
 -- The backup sidecar's WAL-G connection: no superuser and no REPLICATION, so
 -- it can start and stop a backup and read no table (grants: database.sqlinc).
 CREATE ROLE encomendo_backup LOGIN PASSWORD :'backup_pw'

@@ -66,16 +66,17 @@ type Table struct {
 }
 
 // Catalogue returns every audited table (0006, 0008, 0012, 0013, 0020, 0023,
-// 0029, 0030 and 0031). A migration test compares it with the tables that have an audit
-// trigger, and every column whose name holds "cost", "paid" or "margin"
-// with the fields flagged Cost.
+// 0029, 0030, 0031 and the later ones each table names, up to 0045). A
+// migration test compares it with the tables that have an audit trigger,
+// and every column whose name holds "cost", "paid" or "margin" with the
+// fields flagged Cost.
 func Catalogue() []Table {
 	var out []Table
 	for _, group := range [][]Table{
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
 		{metaConnectionTable(), adTable(), adsSettingsTable(), leadTable(), adSourceTable()},
-		campaignTables(),
+		campaignTables(), billingTables(),
 	} {
 		out = append(out, group...)
 	}

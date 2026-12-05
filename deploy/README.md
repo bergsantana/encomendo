@@ -167,6 +167,24 @@ SQL
 
 If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before it needs the same, or `make dev-down` with its volume removed.
 
+### The billing trigger's role
+
+Plans and billing (ADR 0049) add `encomendo_billing_fn`, one more role nobody logs in as. It owns `billing_sync_tenant`, the `SECURITY DEFINER` trigger of migration `0045_billing` that writes a store's Taxa do Encomendo and its `unpaid` status from its subscription. It may read a store's id, status and fee, the plan catalogue's rates, a subscription's plan, state, trial and period, and its invoices' kind, cycle, state and period; it writes (and locks) only the store's fee and status. `encomendo_owner` is granted it `WITH INHERIT FALSE`, as the other function roles.
+
+A new data volume gets it from `init-prod.sh`. A database created before that release needs it once, by hand, **before** deploying the release with `0045`, or `migrate` stops there with "role encomendo_billing_fn does not exist":
+
+```bash
+docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod.yml exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U postgres -d encomendo <<'SQL'
+CREATE ROLE encomendo_billing_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT encomendo_billing_fn TO encomendo_owner WITH INHERIT FALSE;
+SQL
+```
+
+If `CREATE ROLE` says the role already exists, run only the `GRANT`. A local development volume made before it needs the same, or `make dev-down` with its volume removed.
+
+The trigger never touches a store the platform suspended (ADR 0022): that suspension wins. So lifting one by hand must not simply set `active`. Set the status and fee from the store's subscription in the same transaction: `unpaid` when its state is `suspended` or `cancelled`, else `active`, with the rate the trigger would write (ADR 0049 C25): 70 during a started trial; the plan's rate when the current period's invoice is paid; otherwise the higher of the store's rate and the plan's, since the rate never goes down for unpaid days. Leave the fee alone while the trial has not started. A no-op write of the subscription's state as the system (`SET LOCAL app.system = 'on'`, then `UPDATE subscriptions SET state = state WHERE tenant_id = …`) after setting `active` makes the trigger do it.
+
 ### Meta (ads)
 
 Stores connect their own Meta business ("Conectar a Meta") to run Instagram and Facebook ads from Encomendo (ADR 0043). There is **one Encomendo app** at Meta, under Encomendo's verified business portfolio. Keep `META_ENABLED=false` in production until Meta's App Review grants the permissions the ADR lists.

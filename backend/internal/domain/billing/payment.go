@@ -319,10 +319,13 @@ func (p *Payment) MarkCreated(ref AsaasRef) error {
 // Confirm records that Asaas confirmed the payment, made by method, at at,
 // and reports whether it pays inv: only when inv is open and no other
 // payment of it (siblings) is confirmed. Otherwise the payment is
-// refund_due, and the system refunds it (C23); a payment for a re-dated
-// invoice of a cancelled subscription is found out by ApplyPaid, which
-// MarkRefundDue answers. It returns ErrInvalidMove unless creating or
-// pending, and shared.ErrInvalid for an unknown method or another invoice.
+// refund_due, and the system refunds it (C23). A payment for an invoice
+// that is still open but no longer fits its subscription (a re-dated
+// invoice of a cancelled subscription, or the old invoice of a period whose
+// plan changed while unpaid) is found out by ApplyPaid, whose
+// ErrInvoiceNotOpen MarkRefundDue answers: Confirm sees the invoice alone.
+// It returns ErrInvalidMove unless creating or pending, and
+// shared.ErrInvalid for an unknown method or another invoice.
 func (p *Payment) Confirm(inv *Invoice, siblings []*Payment, method Method, at time.Time) (bool, error) {
 	if p.state != PaymentCreating && p.state != PaymentPending {
 		return false, ErrInvalidMove

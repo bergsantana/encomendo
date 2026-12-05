@@ -37,7 +37,7 @@ func TestCatalogue_NamesAreUniqueAndKnown(t *testing.T) {
 		kits suppliers supplier_items customers customer_addresses orders order_lines order_items payments
 		supplier_orders purchase_lines purchase_line_costs stock_items stock_movements production_jobs
 		production_stages storefronts payment_accounts charges shipping_settings shipping_connections shipping_rules
-		shipments meta_connections ads ads_settings leads`) {
+		shipments meta_connections ads ads_settings leads subscriptions billing_invoices`) {
 		if !seen[name] {
 			t.Errorf("%s has an audit trigger but no catalogue entry", name)
 		}
@@ -80,6 +80,10 @@ func TestCatalogue_FlagsEveryCostColumn(t *testing.T) {
 // who pays the installments (ADR 0048 choice H).
 var ownerOnly = map[string]bool{
 	"shipping_connections.account_email": true, "orders.shipping_fee_cents": true, "payment_accounts.anticipation_payer": true,
+	// The Dados de cobrança and the invoices' amounts are billing:manage's,
+	// the owner's alone (ADR 0049).
+	"subscriptions.billing_name": true, "subscriptions.billing_email": true,
+	"subscriptions.billing_document_masked": true, "billing_invoices.amount_cents": true,
 }
 
 // looksLikeCost is the rule step 8.5's schema test applies to every column

@@ -28,10 +28,13 @@ import (
 // It returns ErrInvoiceNotOpen, changing nothing, for an invoice that is
 // not open, not this subscription's, or that no longer fits it: any
 // invoice during the trial, anything but the reactivation invoice once
-// cancelled, and a reactivation invoice otherwise unless it pays the
-// current period. A payment for one is refunded (C23).
+// cancelled, a reactivation invoice otherwise unless it pays the current
+// period, and, while active or past due, an invoice of the current period
+// that no longer prices it (fitsCurrent): the old invoice of a period
+// whose plan changed while it was unpaid (Reissues), paid before
+// Reconcile voided it. A payment for one is refunded (C23).
 func (s *Subscription) ApplyPaid(cat *Catalogue, inv *Invoice, invoices []*Invoice, paidAt time.Time) (Outcome, error) {
-	if inv == nil || inv.subscription != s.id || inv.state != InvoiceStateOpen || !s.accepts(inv) {
+	if inv == nil || inv.subscription != s.id || inv.state != InvoiceStateOpen || !s.accepts(cat, inv) {
 		return Outcome{}, ErrInvoiceNotOpen
 	}
 	today := Today(paidAt)
@@ -69,12 +72,17 @@ func (s *Subscription) deferPending(inv *Invoice) {
 	}
 }
 
-func (s *Subscription) accepts(inv *Invoice) bool {
+func (s *Subscription) accepts(cat *Catalogue, inv *Invoice) bool {
 	switch {
 	case s.state == StateTrialing:
 		return false
 	case s.state == StateCancelled:
 		return inv.kind == InvoiceReactivation
+	case (s.state == StateActive || s.state == StatePastDue) && inv.kind.paysPeriod() && inv.periodStart == s.periodStart &&
+		!s.fitsCurrent(cat, inv):
+		// Paying it would keep the changed plan for the old price, and
+		// Reconcile would issue nothing for a period it finds paid.
+		return false
 	case inv.kind == InvoiceReactivation:
 		return inv.periodStart == s.periodStart // reopened by a chargeback
 	}

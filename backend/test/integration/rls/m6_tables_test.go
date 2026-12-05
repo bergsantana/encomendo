@@ -198,6 +198,7 @@ func TestPlatformPolicies(t *testing.T) {
 	want := []string{
 		"ad_conversions platform_list SELECT encomendo_platform true",
 		"ads platform_list SELECT encomendo_platform true",
+		"billing_events platform_list SELECT encomendo_platform true",
 		"campaign_recipients platform_list SELECT encomendo_platform true",
 		"campaigns platform_list SELECT encomendo_platform true",
 		"charge_events platform_list SELECT encomendo_platform true",
@@ -211,6 +212,7 @@ func TestPlatformPolicies(t *testing.T) {
 		"shipment_events platform_list SELECT encomendo_platform true",
 		"shipments platform_list SELECT encomendo_platform true",
 		"shipping_connections platform_list SELECT encomendo_platform true",
+		"subscriptions platform_list SELECT encomendo_platform true",
 		"tenant_settings platform_list SELECT encomendo_platform true",
 		"tenants platform_list SELECT encomendo_platform true",
 		"whatsapp_accounts platform_list SELECT encomendo_platform true",

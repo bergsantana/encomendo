@@ -76,6 +76,10 @@ type tenantTable struct {
 	// outbox relay, 0023): the select case reads as store A's system scope,
 	// and TestOutbox_OnlyTheSystemScopeReads checks every other scope.
 	systemReads bool
+	// systemWrites marks a table whose insert function writes what only the
+	// worker's system scope may (billing, 0045): the own-tenant insert case
+	// runs as the system, and billing_test.go checks what staff may insert.
+	systemWrites bool
 }
 
 func (tt tenantTable) can(op string) bool { return strings.Contains(tt.grants, op) }
@@ -84,7 +88,7 @@ func (tt tenantTable) can(op string) bool { return strings.Contains(tt.grants, o
 // TestEveryTenantTableIsListed fails when a migration adds one that is
 // missing here.
 var tenantTables = slices.Concat(platformTables, catalogTables, orderTables, purchasingTables, m6Tables, m7Tables, m10Tables,
-	m11Tables, metaTables, leadTables, measureTables, campaignTables)
+	m11Tables, metaTables, leadTables, measureTables, campaignTables, billingTables)
 
 // platformTables are the tables of milestone 2.
 var platformTables = []tenantTable{
@@ -204,7 +208,11 @@ func caseInsertOwn(t *testing.T, app *sql.DB, w world, tt tenantTable) {
 	}
 	// A fresh store, as CreateTenant scopes its transaction to the new tenant.
 	fresh := shared.TenantID(pgtest.NewID())
-	err := inScope(t, app, appshared.Scope{TenantID: fresh, UserID: w.ownerA}, func(ctx context.Context, tx *sql.Tx) error {
+	scope := appshared.Scope{TenantID: fresh, UserID: w.ownerA}
+	if tt.systemWrites {
+		scope = appshared.Scope{TenantID: fresh, System: true}
+	}
+	err := inScope(t, app, scope, func(ctx context.Context, tx *sql.Tx) error {
 		if tt.name != "tenants" {
 			create, args := tenantTables[0].insert(w, fresh)
 			if _, err := tx.ExecContext(ctx, create, args...); err != nil {
