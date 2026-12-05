@@ -404,6 +404,15 @@ p {
     align-items: start;
   }
 }
+/* A lead with nothing to show beside its history (no customer, order or erasure date) leaves no empty column. */
+.side:empty {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .sheets:has(> .side:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (max-width: 640px) {
   .lead,

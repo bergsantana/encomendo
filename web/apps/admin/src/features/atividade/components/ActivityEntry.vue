@@ -76,7 +76,7 @@ const lines = computed(() =>
  */
 .entry {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto auto;
+  grid-template-columns: max-content minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--enc-space-1) var(--enc-space-3);
   padding: var(--enc-space-3) 0;

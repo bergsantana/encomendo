@@ -115,18 +115,6 @@ onMounted(async () => {
           @connect="store.connect()"
           @disconnect="store.disconnect()"
         />
-        <OriginForm
-          :key="`origin-${originKey}`"
-          class="origin"
-          :settings="settings"
-          :saving="originSaving"
-          :notice="originNotice"
-          :error="originError"
-          :field-errors="originFieldErrors"
-          :conflict="conflict"
-          @save="(draft) => store.saveOrigin(draft)"
-          @reload="store.open()"
-        />
         <PostingFeeForm
           v-if="postingFee"
           :key="`fee-${postingFeeKey}`"
@@ -137,6 +125,18 @@ onMounted(async () => {
           :field-errors="feeFieldErrors"
           :conflict="conflict"
           @save="(draft) => store.savePostingFee(draft)"
+          @reload="store.open()"
+        />
+        <OriginForm
+          :key="`origin-${originKey}`"
+          class="origin"
+          :settings="settings"
+          :saving="originSaving"
+          :notice="originNotice"
+          :error="originError"
+          :field-errors="originFieldErrors"
+          :conflict="conflict"
+          @save="(draft) => store.saveOrigin(draft)"
           @reload="store.open()"
         />
         <RulesEditor
@@ -162,7 +162,7 @@ p {
 .muted {
   color: var(--enc-ink-secondary);
 }
-/* Melhor Envio, the sender's address and the fee sit side by side from 1100 px; the Tabela de frete takes the whole row. */
+/* Melhor Envio and the fee fill the left column and the sender's address the right one from 1100 px, in DOM order; the Tabela de frete takes the whole row. */
 .sheets {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
