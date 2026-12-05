@@ -62,7 +62,8 @@ async function openEnvio(settings: ShippingSettings, account?: ReturnType<typeof
 const plain = (text: string) => text.replace(/\u00a0/g, ' ')
 const section = (wrapper: VueWrapper) => wrapper.get('section[aria-label="Envio"]')
 const originForm = (wrapper: VueWrapper) => {
-  const found = section(wrapper).findAll('form')[0]
+  // After the fee form in the DOM: the sheets read Melhor Envio, the fee, then the sender's address (admin v2).
+  const found = section(wrapper).findAll('form')[1]
   if (found === undefined) throw new Error('no origin form')
   return found
 }
@@ -460,7 +461,7 @@ function invalidFee(): Response {
 }
 
 describe('Remuneração por postagem, for the Dono', () => {
-  it('is its own form after the sender, with its legend, its help and its own save', async () => {
+  it('is its own form before the sender, as the sheets read, with its legend, its help and its own save', async () => {
     const { wrapper } = await openEnvio(shippingSettings())
 
     const form = feeForm(wrapper)
@@ -470,7 +471,7 @@ describe('Remuneração por postagem, for the Dono', () => {
     expect((field(form, 'Porcentagem sobre o frete').element as HTMLInputElement).value).toBe('')
     expect((field(form, 'Valor fixo por envio').element as HTMLInputElement).value).toBe('')
     expect(button(form, 'Salvar remuneração').exists()).toBe(true)
-    expect(section(wrapper).findAll('form').map((found) => found.element).indexOf(form.element)).toBe(1)
+    expect(section(wrapper).findAll('form').map((found) => found.element).indexOf(form.element)).toBe(0)
     expect(originForm(wrapper).text()).not.toContain('Porcentagem sobre o frete')
   })
 
