@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * CustomerDetails is the customer as labelled lines, for the roles that may
- * read customers but not change them (`customer:write`). The CPF or CNPJ shows
+ * read customers but not change them (`customer:write`): the contact lines
+ * first (name, WhatsApp, document, e-mail, addresses), the notes last. The CPF or CNPJ shows
  * as the API gave it: whole with `customer:document`, masked otherwise; nothing
  * for a customer who has none yet (ADR 0042).
  */
@@ -42,12 +43,6 @@ function oneLine(address: Address): string {
       <dd>{{ customer.email ?? '—' }}</dd>
     </div>
     <div>
-      <dt>Observações</dt>
-      <dd class="notes">
-        {{ customer.notes === '' ? '—' : customer.notes }}
-      </dd>
-    </div>
-    <div>
       <dt>Endereços</dt>
       <dd v-if="customer.addresses.length === 0">
         —
@@ -58,6 +53,12 @@ function oneLine(address: Address): string {
         :key="address.id"
       >
         <strong>{{ address.label }}</strong>: {{ oneLine(address) }}
+      </dd>
+    </div>
+    <div>
+      <dt>Observações</dt>
+      <dd class="notes">
+        {{ customer.notes === '' ? '—' : customer.notes }}
       </dd>
     </div>
   </dl>

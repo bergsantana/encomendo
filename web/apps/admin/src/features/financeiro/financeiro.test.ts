@@ -429,7 +429,7 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    const section = plain(wrapper.get('[aria-labelledby=to-receive-title]').text())
+    const section = plain(wrapper.get('[aria-label="A receber"]').text())
     expect(section).toContain('A receber')
     expect(section).toContain('R$ 7.543,00')
     expect(section).toContain('4 pedidos com saldo')
@@ -440,7 +440,7 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    const section = wrapper.get('[aria-labelledby=to-receive-title]')
+    const section = wrapper.get('[aria-label="A receber"]')
     expect(section.findAll('thead th').map((th) => th.text())).toEqual(['Pedido', 'Cliente', 'Saldo', 'Entrega prevista'])
     expect(section.findAll('tbody tr').map(line)).toEqual([
       'P-0231 João Pereira R$ 3.000,00 02/12/2026',
@@ -457,7 +457,7 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    const section = wrapper.get('[aria-labelledby=to-receive-title]')
+    const section = wrapper.get('[aria-label="A receber"]')
     expect(link(section, 'P-0198').attributes('href')).toBe(`/pedidos/${id(212)}`)
   })
 
@@ -466,8 +466,8 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    expect(wrapper.get('[aria-labelledby=to-receive-title]').text()).toContain('0 pedidos com saldo')
-    expect(wrapper.find('[aria-labelledby=to-receive-title] table').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="A receber"]').text()).toContain('0 pedidos com saldo')
+    expect(wrapper.find('[aria-label="A receber"] table').exists()).toBe(false)
   })
 
   it('says "1 pedido com saldo" in the singular', async () => {
@@ -475,7 +475,7 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    expect(wrapper.get('[aria-labelledby=to-receive-title]').text()).toContain('1 pedido com saldo')
+    expect(wrapper.get('[aria-label="A receber"]').text()).toContain('1 pedido com saldo')
   })
 
   it('lists "A devolver" with each order in the words of its own workflow', async () => {
@@ -483,7 +483,7 @@ describe('the summary', () => {
 
     const { wrapper } = await openFinanceiro()
 
-    const section = wrapper.get('[aria-labelledby=to-refund-title]')
+    const section = wrapper.get('[aria-label="A devolver"]')
     expect(section.findAll('thead th').map((th) => th.text())).toEqual(['Pedido', 'Cliente', 'Status', 'Valor a devolver'])
     const rows = section.findAll('tbody tr').map(line)
     expect(rows[0]).toBe('P-0260 João Pereira Pronto R$ 250,50')
@@ -563,8 +563,8 @@ describe('the summary', () => {
     const { wrapper } = await openFinanceiro()
 
     expect(wrapper.get('[aria-labelledby=received-title]').text()).toContain('Nenhum pagamento neste período.')
-    expect(plain(wrapper.get('[aria-labelledby=to-receive-title] .total').text())).toBe('R$ 0,00')
-    expect(wrapper.find('[aria-labelledby=to-refund-title]').exists()).toBe(false)
+    expect(plain(wrapper.get('[aria-label="A receber"] .total').text())).toBe('R$ 0,00')
+    expect(wrapper.find('[aria-label="A devolver"]').exists()).toBe(false)
   })
 
   it('says the figures cover only part of the store when the server flags truncated', async () => {
@@ -626,6 +626,78 @@ describe('the summary', () => {
 
     expect(wrapper.find('canvas').exists()).toBe(false)
     expect(wrapper.find('[role=img]').exists()).toBe(false)
+  })
+})
+
+describe('the screen layout (admin v2)', () => {
+  it('puts "A receber" first and "Resultado do período" after it, each on its own sheet', async () => {
+    serve()
+
+    const { wrapper } = await openFinanceiro()
+
+    const sheets = wrapper.findAll('.enc-section--surface')
+    expect(sheets.map((sheet) => sheet.get('h2').text())).toEqual(['A receber', 'A devolver', 'Resultado do período'])
+    expect(wrapper.get('[aria-label="A receber"]').text()).toContain('Saldos dos pedidos ativos.')
+    expect(wrapper.get('[aria-label="A receber"] .enc-section__title').element.tagName).toBe('H2')
+  })
+
+  it('holds the period picker and both reports inside "Resultado do período", and none of them in "A receber"', async () => {
+    serve()
+
+    const { wrapper } = await openFinanceiro()
+
+    const period = wrapper.get('[aria-label="Resultado do período"]')
+    expect(period.find('select').exists()).toBe(true)
+    expect(period.find('[aria-labelledby=received-title]').exists()).toBe(true)
+    expect(period.find('[aria-labelledby=margins-title]').exists()).toBe(true)
+    const balances = wrapper.get('[aria-label="A receber"]')
+    expect(balances.find('select').exists()).toBe(false)
+    expect(balances.find('[aria-labelledby=received-title]').exists()).toBe(false)
+    expect(period.findAll('h3').map((heading) => heading.text())).toEqual(['Recebido no período', 'Margem dos pedidos entregues'])
+  })
+
+  it('keeps "A receber" on screen while another period loads, and takes only the period report away', async () => {
+    serve()
+    const { wrapper } = await openFinanceiro()
+    const release = gate()
+    server.use(
+      http.get('*/api/v1/admin/finance/summary', async () => {
+        await release.opened
+        return HttpResponse.json(november)
+      }),
+    )
+
+    await field(wrapper, 'Período').setValue('last_month')
+    await flushPromises()
+
+    expect(plain(wrapper.get('[aria-label="A receber"]').text())).toContain('R$ 7.543,00')
+    expect(wrapper.get('[aria-label="Resultado do período"]').text()).toContain('Carregando o financeiro…')
+    expect(wrapper.get('[aria-label="Resultado do período"]').find('[aria-labelledby=received-title]').exists()).toBe(false)
+    release.open()
+    await waitFor(() => expect(wrapper.get('[aria-label="Resultado do período"]').text()).not.toContain('Carregando'))
+  })
+
+  it('keeps "A receber" when the period the owner typed is refused', async () => {
+    serve()
+    const { wrapper } = await openFinanceiro()
+    await field(wrapper, 'Período').setValue('custom')
+    server.use(http.get('*/api/v1/admin/finance/summary', () => new HttpResponse(null, { status: 500 })))
+
+    await field(wrapper, 'Até').setValue('2026-11-10')
+    await waitFor(() => expect(wrapper.text()).toContain('O servidor não respondeu'))
+
+    expect(plain(wrapper.get('[aria-label="A receber"]').text())).toContain('R$ 7.543,00')
+    expect(button(wrapper.get('[aria-label="Resultado do período"]'), 'Tentar de novo').exists()).toBe(true)
+  })
+
+  it('says the balances are loading before the first answer, and shows no balance when the first read fails', async () => {
+    server.use(todayHandler(), http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem))), http.get('*/api/v1/admin/finance/summary', () => new HttpResponse(null, { status: 500 })))
+
+    const { wrapper } = await openApp('/financeiro')
+    await waitFor(() => expect(wrapper.find('[role=alert]').exists()).toBe(true))
+
+    expect(wrapper.get('[aria-label="A receber"]').text()).toContain('Os saldos aparecem quando o financeiro carregar.')
+    expect(wrapper.get('[aria-label="A receber"]').text()).not.toContain('R$')
   })
 })
 

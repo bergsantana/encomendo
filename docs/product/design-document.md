@@ -455,11 +455,12 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 
 ### Clientes
 
-- Table "Nome", "WhatsApp", "Pedidos", "Último pedido". Search "Buscar por nome ou WhatsApp". Button "Novo cliente" (only with `customer:write`). While loading: "Carregando os clientes…". Empty: "Nenhum cliente ainda." A search with no results: "Nenhum cliente encontrado." "Carregar mais".
-- On the phone each row is a card with the same lines; tapping opens the customer.
+- Button "Novo cliente" in the page header (only with `customer:write`), then the search "Buscar por nome ou WhatsApp" (placeholder "Nome ou WhatsApp"), then the table on a white sheet: "Nome" (the link that opens the customer), "WhatsApp", "Pedidos", "Último pedido" ("—" for a customer with no order). While loading: "Carregando os clientes…". Empty: "Nenhum cliente ainda." A search with no results: "Nenhum cliente encontrado." with the button "Limpar a busca", which empties the box and shows the whole list again. "Carregar mais".
+- On the phone the search takes the full width, "Novo cliente" stays beside the title, and each row is a card with the name first and a caption on every other value; tapping opens the customer.
 - **Customer form** (drawer; full screen on the phone), title "Novo cliente" or "Cliente":
   - "Nome", "WhatsApp" (hint "Com DDD, como (92) 99123-4567."), "E-mail" (optional), "Observações".
   - "Endereços": "Adicionar endereço"; each has "Nome do endereço" (such as "Casa"), "CEP", "Rua", "Número", "Complemento", "Bairro", "Cidade", "UF", and "Remover endereço".
+  - Order of the drawer (admin v2): the contact fields ("Nome", "WhatsApp", "CPF ou CNPJ", "E-mail") first, then "Pedidos deste cliente" and "Novidades pelo WhatsApp" of a saved customer, then "Observações" and "Endereços". The read-only view lists the contact lines (name, WhatsApp, document, e-mail, addresses), then "Observações".
   - "Pedidos deste cliente": the orders, newest first (the highest number first), with number, status and "Entrega prevista". The drawer reads up to 500 orders; with more, it shows the 500 with the nearest delivery and says "Mostrando os 500 pedidos com entrega mais próxima."
   - Buttons "Salvar", "Cancelar". Read-only roles: title "Cliente", the details in labelled lines, and "Fechar".
 - A customer that is not there (a wrong address): "Cliente não encontrado."
@@ -544,9 +545,11 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 ### Financeiro
 
 - Title "Financeiro", Dono only. Period: "Este mês", "Mês passado", "Últimos 30 dias", "Escolher período" (from, to).
+- Two sheets (admin v2), side by side on a wide screen and one under the other below 1100 px and on the phone: **"A receber"** (and "A devolver") first, **"Resultado do período"** after it. The period never changes "A receber": while another period loads, its sheet stays and only the second one shows "Carregando o financeiro…".
+- **Resultado do período:** the line "Recebimentos e margem dos pedidos entregues.", then the period choice (below), then "Recebido no período" and "Margem dos pedidos entregues".
 - **Recebido no período:** total, then by type ("Sinal", "Saldo") and by form (Pix, Dinheiro …). Voided payments don't count.
-- **A receber:** the sum of the balances of active orders, then "{n} pedidos com saldo" ("1 pedido com saldo") and the list "Pedido", "Cliente", "Saldo", "Entrega prevista".
-- **A devolver:** orders with "Valor a devolver", when there are any: "Pedido", "Cliente", "Status", "Valor a devolver".
+- **A receber:** the line "Saldos dos pedidos ativos." (whatever the period), the sum of the balances of active orders as the sheet's big figure, then "{n} pedidos com saldo" ("1 pedido com saldo") and the list "Pedido", "Cliente", "Saldo", "Entrega prevista". Before the first answer: "Carregando os saldos…"; if the first read fails: "Os saldos aparecem quando o financeiro carregar."
+- **A devolver:** orders with "Valor a devolver", when there are any, on a sheet of its own under "A receber": "Pedido", "Cliente", "Status", "Valor a devolver".
 - **Margem dos pedidos entregues:** "Pedido", "Entregue em", "Total", "Custo", "Margem" ("{valor} ({n}%)", or "—" without a cost), and the period's total as "Total do período", with the hint "Custo e margem somam só os pedidos com todos os custos informados." No order handed over in the period: "Nenhum pedido entregue neste período."
 - Empty period: "Nenhum pagamento neste período."
 - The choice is "Período". "Escolher período" shows "De" and "Até" (days); the period is read when either day changes and both are filled in. A period the API refuses: "Confira o período: o início não pode passar do fim, e o período tem no máximo 366 dias."

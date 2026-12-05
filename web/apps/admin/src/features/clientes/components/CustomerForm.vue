@@ -6,6 +6,9 @@
  * "Fechar". The customer's orders show for both. The form holds the draft and
  * hands it to the store on "Salvar". The `news` slot holds "Novidades pelo
  * WhatsApp" of a saved customer, which the screen fills (ADR 0043, phase 5).
+ * Reading order (admin v2): the contact fields first, then the history that
+ * belongs to a saved customer ("Pedidos deste cliente", "Novidades pelo
+ * WhatsApp"), then the notes and addresses, the longest part of the form.
  */
 import type { Customer, OrderSummary } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput, DocumentField } from '@encomendo/ui'
@@ -100,6 +103,19 @@ function removeAddress(index: number): void {
         type="email"
         :error="fieldErrors.email ?? null"
       />
+      <div
+        v-if="customer !== null"
+        class="history"
+      >
+        <CustomerOrders
+          :orders="orders"
+          :loading="ordersLoading"
+          :error="ordersError"
+          :capped="ordersCapped"
+        />
+        <slot name="news" />
+      </div>
+
       <div class="field">
         <label :for="notesId">Observações</label>
         <textarea
@@ -142,16 +158,6 @@ function removeAddress(index: number): void {
         </div>
       </fieldset>
 
-      <CustomerOrders
-        v-if="customer !== null"
-        :orders="orders"
-        :loading="ordersLoading"
-        :error="ordersError"
-        :capped="ordersCapped"
-      />
-
-      <slot name="news" />
-
       <div class="buttons enc-sheet-actions">
         <BaseButton
           variant="primary"
@@ -171,13 +177,15 @@ function removeAddress(index: number): void {
       class="form"
     >
       <CustomerDetails :customer="customer" />
-      <CustomerOrders
-        :orders="orders"
-        :loading="ordersLoading"
-        :error="ordersError"
-        :capped="ordersCapped"
-      />
-      <slot name="news" />
+      <div class="history">
+        <CustomerOrders
+          :orders="orders"
+          :loading="ordersLoading"
+          :error="ordersError"
+          :capped="ordersCapped"
+        />
+        <slot name="news" />
+      </div>
       <div class="buttons enc-sheet-actions">
         <BaseButton @click="emit('cancel')">
           Fechar
@@ -192,6 +200,13 @@ function removeAddress(index: number): void {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--enc-hairline);
 }
 .field {
   display: flex;

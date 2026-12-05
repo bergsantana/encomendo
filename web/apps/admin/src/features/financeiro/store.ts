@@ -14,10 +14,14 @@ const badPeriod = 'Confira o período: o início não pode passar do fim, e o pe
  * period the owner chose, sends its two ends to the API and shows the summary
  * that comes back: received by kind and method, "A receber", "A devolver" and
  * the margins, with the period's margin total. It adds up nothing itself.
+ * `balances` is the last answer kept for "A receber" and "A devolver": they do
+ * not depend on the period, so they stay on screen while another period loads.
  * Only the owner (`finance:read`) opens the screen; the API checks it again.
  */
 export const useFinanceStore = defineStore('finance', () => {
   const summary = shallowRef<FinanceSummary | null>(null)
+  /** balances is the newest answer received; unlike `summary` it is not cleared by a new read. */
+  const balances = shallowRef<FinanceSummary | null>(null)
   const preset = ref<PeriodPreset>('this_month')
   /** from and to are the days the owner chose; they are what the last read sent. */
   const from = ref('')
@@ -36,7 +40,10 @@ export const useFinanceStore = defineStore('finance', () => {
     summary.value = null
     try {
       const answer = await getFinanceSummary(api, { from: from.value, to: to.value })
-      if (mine === read) summary.value = answer
+      if (mine === read) {
+        summary.value = answer
+        balances.value = answer
+      }
     } catch (failure) {
       if (!(failure instanceof ApiError)) throw failure
       if (mine === read) error.value = errorMessage(failure, { invalid: badPeriod })
@@ -53,6 +60,7 @@ export const useFinanceStore = defineStore('finance', () => {
     loading.value = true
     error.value = null
     summary.value = null
+    balances.value = null
     let timeZone: string | undefined
     try {
       timeZone = (await getSettings(api)).timeZone
@@ -90,5 +98,5 @@ export const useFinanceStore = defineStore('finance', () => {
     else if (from.value !== '' && to.value !== '') await load()
   }
 
-  return { summary, preset, from, to, loading, error, open, choose, setDays, retry }
+  return { summary, balances, preset, from, to, loading, error, open, choose, setDays, retry }
 })

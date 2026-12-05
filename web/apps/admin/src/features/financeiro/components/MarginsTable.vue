@@ -3,7 +3,9 @@
  * MarginsTable is "Margem dos pedidos entregues": each order handed over in
  * the period with its total, cost and margin as the server computed them, "—"
  * where an item's cost was not known, and the period's total from the server.
- * Nothing is added up here.
+ * Nothing is added up here. It is a report inside the "Resultado do período"
+ * sheet (a heading and a hairline above); the table scrolls sideways where
+ * the sheet's column is too narrow for its five columns.
  */
 import type { FinanceSummary } from '@encomendo/api'
 import { RouterLink } from 'vue-router'
@@ -21,9 +23,9 @@ defineProps<{
     class="margins"
     aria-labelledby="margins-title"
   >
-    <h2 id="margins-title">
+    <h3 id="margins-title">
       Margem dos pedidos entregues
-    </h2>
+    </h3>
     <p
       v-if="margins.length === 0"
       class="muted"
@@ -31,108 +33,110 @@ defineProps<{
       Nenhum pedido entregue neste período.
     </p>
     <template v-else>
-      <table class="enc-cards enc-cards--rows">
-        <caption class="enc-visually-hidden">
-          Pedidos entregues no período
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              Pedido
-            </th>
-            <th scope="col">
-              Entregue em
-            </th>
-            <th
-              scope="col"
-              class="money"
-            >
-              Total
-            </th>
-            <th
-              scope="col"
-              class="money"
-            >
-              Custo
-            </th>
-            <th
-              scope="col"
-              class="money"
-            >
-              Margem
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in margins"
-            :key="row.orderId"
-          >
-            <th
-              scope="row"
-              class="enc-cards__title"
-            >
-              <RouterLink
-                class="number enc-code"
-                :to="{ name: 'order', params: { orderId: row.orderId } }"
+      <div class="scroll">
+        <table class="enc-cards enc-cards--rows">
+          <caption class="enc-visually-hidden">
+            Pedidos entregues no período
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                Pedido
+              </th>
+              <th scope="col">
+                Entregue em
+              </th>
+              <th
+                scope="col"
+                class="money"
               >
-                {{ row.number }}
-              </RouterLink>{{ ' ' }}
-              <span class="customer">{{ row.customerName }}</span>
-            </th>
-            <td
-              class="enc-cards__meta"
-              data-label="Entregue em"
+                Total
+              </th>
+              <th
+                scope="col"
+                class="money"
+              >
+                Custo
+              </th>
+              <th
+                scope="col"
+                class="money"
+              >
+                Margem
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in margins"
+              :key="row.orderId"
             >
-              {{ formatCivilDate(row.handedOverOn) }}
-            </td>
-            <td
-              class="money enc-number enc-cards__meta"
-              data-label="Total"
-            >
-              {{ formatMoney(row.total.cents, row.total.currency) }}
-            </td>
-            <td
-              class="money enc-number enc-cards__meta"
-              data-label="Custo"
-            >
-              {{ row.cost == null ? '—' : formatMoney(row.cost.cents, row.cost.currency) }}
-            </td>
-            <td
-              class="money enc-number enc-cards__meta"
-              data-label="Margem"
-            >
-              {{ row.margin == null ? '—' : formatMargin(row.margin, row.total.currency) }}
-            </td>
-          </tr>
-        </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row">
-              Total do período
-            </th>
-            <td />
-            <td
-              class="money enc-number"
-              data-label="Total"
-            >
-              {{ formatMoney(totals.total.cents, totals.total.currency) }}
-            </td>
-            <td
-              class="money enc-number"
-              data-label="Custo"
-            >
-              {{ formatMoney(totals.cost.cents, totals.cost.currency) }}
-            </td>
-            <td
-              class="money enc-number"
-              data-label="Margem"
-            >
-              {{ totals.margin == null ? '—' : formatMargin(totals.margin, totals.total.currency) }}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+              <th
+                scope="row"
+                class="enc-cards__title"
+              >
+                <RouterLink
+                  class="number enc-code"
+                  :to="{ name: 'order', params: { orderId: row.orderId } }"
+                >
+                  {{ row.number }}
+                </RouterLink>{{ ' ' }}
+                <span class="customer">{{ row.customerName }}</span>
+              </th>
+              <td
+                class="enc-cards__meta"
+                data-label="Entregue em"
+              >
+                {{ formatCivilDate(row.handedOverOn) }}
+              </td>
+              <td
+                class="money enc-number enc-cards__meta"
+                data-label="Total"
+              >
+                {{ formatMoney(row.total.cents, row.total.currency) }}
+              </td>
+              <td
+                class="money enc-number enc-cards__meta"
+                data-label="Custo"
+              >
+                {{ row.cost == null ? '—' : formatMoney(row.cost.cents, row.cost.currency) }}
+              </td>
+              <td
+                class="money enc-number enc-cards__meta"
+                data-label="Margem"
+              >
+                {{ row.margin == null ? '—' : formatMargin(row.margin, row.total.currency) }}
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">
+                Total do período
+              </th>
+              <td />
+              <td
+                class="money enc-number"
+                data-label="Total"
+              >
+                {{ formatMoney(totals.total.cents, totals.total.currency) }}
+              </td>
+              <td
+                class="money enc-number"
+                data-label="Custo"
+              >
+                {{ formatMoney(totals.cost.cents, totals.cost.currency) }}
+              </td>
+              <td
+                class="money enc-number"
+                data-label="Margem"
+              >
+                {{ totals.margin == null ? '—' : formatMargin(totals.margin, totals.total.currency) }}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
       <p class="muted">
         Custo e margem somam só os pedidos com todos os custos informados.
       </p>
@@ -145,13 +149,18 @@ defineProps<{
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-top: 13px;
+  border-top: 1px solid var(--enc-hairline);
 }
-h2,
+h3,
 p {
   margin: 0;
 }
-h2 {
+h3 {
   font-size: 15px;
+}
+.scroll {
+  overflow-x: auto;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -164,7 +173,7 @@ table {
 }
 th,
 td {
-  padding: 8px 12px;
+  padding: 8px 8px 8px 0;
   border-bottom: 1px solid var(--enc-hairline);
   text-align: left;
 }
@@ -173,6 +182,9 @@ thead th {
 }
 tbody th {
   font-weight: 400;
+}
+tbody tr:last-child > * {
+  border-bottom: 0;
 }
 tfoot th {
   font-weight: 600;
@@ -191,10 +203,19 @@ tfoot th {
 
 /*
  * Phone: the compact rows of enc-cards--rows (tokens.css) for the orders, the number and the customer
- * sharing the title line; the period's total is a row of its own, in a footer that enc-cards does not
+ * sharing the title line, as lines with a hairline under them (the report sits inside a sheet, so no
+ * second bordered card); the period's total is a row of its own, in a footer that enc-cards does not
  * restyle.
  */
 @media (max-width: 640px) {
+  table.enc-cards tbody tr {
+    margin: 0;
+    padding: 8px 0;
+    border: 0;
+    border-bottom: 1px solid var(--enc-hairline);
+    border-radius: 0;
+    background: transparent;
+  }
   .money {
     text-align: left;
   }
@@ -217,10 +238,7 @@ tfoot th {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 16px;
-    padding: 12px;
-    border: 1px solid var(--enc-hairline);
-    border-radius: var(--enc-radius-card);
-    background: var(--enc-surface);
+    padding: 12px 0 0;
   }
   table.enc-cards tfoot th {
     display: block;
