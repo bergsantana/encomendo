@@ -4,7 +4,7 @@ Nine pull requests, in this order. Each ships its tests (rule 5); every bug foun
 
 Model per PR: **O** = Opus (schema, RLS, money rules, cross-context), **S** = Sonnet (follows this plan and the ADR).
 
-The design is ADR 0048; the screens and their pt-BR copy are in `docs/product/design-document.md`, "Asaas como única forma de pagamento (ADR 0048)", plus the edits it made to the milestone 7 and 10 sections. Choice D of the ADR (a saldo below R$ 5,00) is **to confirm with the user** before PR 3.
+The design is ADR 0048; the screens and their pt-BR copy are in `docs/product/design-document.md`, "Asaas como única forma de pagamento (ADR 0048)", plus the edits it made to the milestone 7 and 10 sections. Choice D of the ADR (a saldo below R$ 5,00) was confirmed by the user on 2026-12-05.
 
 ## Decision 3 in one paragraph
 

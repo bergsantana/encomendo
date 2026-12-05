@@ -1156,7 +1156,7 @@ Drafted by Claude on 2026-12-05 from the user's answers (ADR 0046), **proposed**
 **What the client pays:**
 - with a sinal due on the order, the sinal (the frete stays out of it, as always); a sinal under R$ 5,00 is raised to R$ 5,00, and the rest stays as balance;
 - with none, the whole order, frete included;
-- in both cases, the whole order when what would be left to pay is under R$ 5,00 (ADR 0048, choice D, to confirm with the user).
+- in both cases, the whole order when what would be left to pay is under R$ 5,00 (ADR 0048, choice D, confirmed by the user).
 
 #### Pedido mínimo (every store page order)
 
