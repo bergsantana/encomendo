@@ -1,7 +1,7 @@
 // Package onlineports is the contract of the "is the store's Asaas account
-// approved" port (ADR 0046), which the order context (apporder.OnlineAccount)
-// and the tenancy context (apptenancy.OnlineAccount) both declare with the
-// same shape: one suite, run against each fake and the Postgres adapter.
+// approved" port (ADR 0046), which the order context declares
+// (apporder.OnlineAccount): one suite, run against the fake and the Postgres
+// adapter.
 package onlineports
 
 import (

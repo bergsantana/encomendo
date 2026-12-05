@@ -42,13 +42,12 @@ func (u *portalCases) record(in any) {
 
 func ptView() apportal.StorefrontView {
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	pix := portal.PixKey{Kind: portal.PixEmail, Value: "loja@altarpm.com.br", Receiver: "Alta RPM"}
 	return apportal.StorefrontView{
 		Template: apportal.TemplateRef{Key: "motos", Name: "Motos"}, Colour: portal.Azul,
 		Logo:     &apportal.SignedPhoto{URL: "https://files.example/logo?sig=1", ExpiresAt: at.Add(time.Hour)},
 		Sections: portal.Sections{Kits: true, Build: true, Tracking: true}, Filter: spField,
-		Info: portal.Info{Description: "Peças.", Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias"}}},
-		Pix:  &pix, Published: true, PublishedAt: &at, Slug: "altarpm", Version: 4,
+		Info:      portal.Info{Description: "Peças.", Extra: []portal.InfoField{{Title: "Garantia", Text: "90 dias"}}},
+		Published: true, PublishedAt: &at, Slug: "altarpm", Version: 4,
 		Presentation: portal.MotosSport, Hero: portal.Hero{Title: "Alta RPM", CTA: portal.CTAFit, Focal: &portal.FocalPoint{X: 20, Y: 40}},
 	}
 }
@@ -97,11 +96,6 @@ func (u *portalCases) SaveInfo(_ context.Context, in apportal.InfoInput) (apport
 	return ptView(), u.err
 }
 
-func (u *portalCases) SavePix(_ context.Context, in apportal.PixInput) (apportal.StorefrontView, error) {
-	u.record(in)
-	return ptView(), u.err
-}
-
 func (u *portalCases) RequestPhotoUpload(_ context.Context, slot portal.PhotoSlot, in apportal.UploadRequest) (apportal.UploadTicket, error) {
 	u.record([]any{slot, in})
 	return apportal.UploadTicket{
@@ -140,8 +134,6 @@ func (ptReads) Page(context.Context) (apportal.PageFacts, error) {
 		PresentationKey: portal.MotosSport, Hero: &apportal.PageHero{CTA: portal.CTAKits},
 	}, nil
 }
-
-func (ptReads) Pix(context.Context) (portal.PixKey, error) { return portal.PixKey{}, nil }
 
 func (ptReads) Photo(context.Context, shared.PhotoID) (string, error) { return "", nil }
 
@@ -208,7 +200,6 @@ func ptCallDeps(t *testing.T, d handler.PortalDeps, method, path, body string) *
 		"PUT /api/v1/admin/portal/look":           h.SaveLook,
 		"PUT /api/v1/admin/portal/sections":       h.SaveSections,
 		"PUT /api/v1/admin/portal/info":           h.SaveInfo,
-		"PUT /api/v1/admin/portal/pix":            h.SavePix,
 		"POST /api/v1/admin/portal/photo-uploads": h.RequestPhotoUpload,
 		"PUT /api/v1/admin/portal/photos/{slot}":  h.SetPhoto,
 		"POST /api/v1/admin/portal/publish":       h.Publish,
@@ -277,10 +268,6 @@ func TestPortal_Operations(t *testing.T) {
 				v, _ := in.(apportal.InfoInput)
 				return len(v.Info.Extra) == 1 && v.Info.Description == "Peças."
 			}},
-		{"pix", "PUT", "/api/v1/admin/portal/pix", `{"pix":{"kind":"email","key":"a@b.co","receiver":"Alta"},"version":4}`, `"pix":{`,
-			func(in any) bool { v, _ := in.(apportal.PixInput); return v.Pix != nil && v.Pix.Key == "a@b.co" }},
-		{"remove the pix", "PUT", "/api/v1/admin/portal/pix", `{"pix":null,"version":4}`, `"version":4`,
-			func(in any) bool { v, _ := in.(apportal.PixInput); return v.Pix == nil }},
 		{"upload", "POST", "/api/v1/admin/portal/photo-uploads", `{"slot":"cover","contentType":"image/png"}`, `"uploadUrl"`,
 			func(in any) bool { v, _ := in.([]any); return len(v) == 2 && v[0] == portal.SlotCover }},
 		{"confirm a photo", "PUT", "/api/v1/admin/portal/photos/logo", `{"key":"uploads/t/x/1","version":4}`, `"logo"`,
@@ -323,7 +310,6 @@ func TestPortal_Refusals(t *testing.T) {
 		{"a focal point with only x", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","hero":{"focalPoint":{"x":5}},"version":4}`, nil, 400, "invalid"},
 		{"a style of another Modelo", "PUT", "/api/v1/admin/portal/look", `{"colour":"azul","presentationKey":"motos_sport","version":4}`,
 			shared.NewValidationError(shared.FieldError{Field: "presentationKey", Message: "Escolha um estilo do modelo em uso."}), 400, "invalid"},
-		{"no pix key", "PUT", "/api/v1/admin/portal/pix", `{"version":4}`, nil, 400, "invalid"},
 		{"bad sections", "PUT", "/api/v1/admin/portal/sections", `{"sections":{"kits":true},"filterAttributeId":null,"version":4}`, nil, 400, "invalid"},
 		{"no such template", "PUT", "/api/v1/admin/portal/template", `{"key":"nope","version":4}`, portal.ErrTemplateNotFound, 404, "not_found"},
 		{"bad template key", "PUT", "/api/v1/admin/portal/template", `{"key":"Bad Key","version":4}`, nil, 400, "invalid"},

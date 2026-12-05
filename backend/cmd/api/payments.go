@@ -47,7 +47,7 @@ func buildChargeIf(cfg config.Config, log *slog.Logger, base basePorts, c charge
 // buildCharge wires online payments through Asaas (ADR 0039). It is called
 // only with ASAAS_ENABLED on: with it off nothing here is built, the admin's
 // Pagamento section and the store page's payment routes are not registered
-// (404), and the store page keeps the manual PIX key.
+// (404), and the store page takes no orders (ADR 0048).
 //
 // The account keys are sealed with the configured key ring (adapter/secretbox),
 // Asaas is reached with Encomendo's own key only to open subaccounts, and
@@ -138,8 +138,8 @@ func anticipationRates(c config.AnticipationRates) (charge.AnticipationRates, er
 }
 
 // onlinePayments is the store page's port for "is the store's Asaas account
-// approved", or nil with online payments off, which never hides the manual
-// PIX key. It returns a nil interface, never a typed nil, so the store page
+// approved", or nil with online payments off, when the store takes nothing
+// online. It returns a nil interface, never a typed nil, so the store page
 // can tell.
 func onlinePayments(enabled bool, base basePorts) appstorefront.OnlinePayments {
 	if !enabled {

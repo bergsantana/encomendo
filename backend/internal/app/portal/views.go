@@ -47,19 +47,6 @@ type InfoInput struct {
 	Version int
 }
 
-// PixFields is a PIX key as the owner typed it, before normalization.
-type PixFields struct {
-	Kind     string
-	Key      string
-	Receiver string
-}
-
-// PixInput is the body of PUT /admin/portal/pix. A nil Pix removes the key.
-type PixInput struct {
-	Pix     *PixFields
-	Version int
-}
-
 // UploadRequest is the body of POST /admin/portal/photo-uploads, without the
 // slot, which is its own argument.
 type UploadRequest struct {
@@ -109,7 +96,6 @@ type StorefrontView struct {
 	// Filter is the zero id when the page has no filter.
 	Filter      shared.AttributeID
 	Info        portal.Info
-	Pix         *portal.PixKey
 	Published   bool
 	PublishedAt *time.Time
 	Slug        string
@@ -301,8 +287,8 @@ type PageFooter struct {
 	Highlight *PageFooterHighlight `json:"highlight,omitempty"`
 }
 
-// PageFacts is what the store page shows of the settings. It has no PIX
-// key and no internal setting. An unpublished page ("Loja em preparação")
+// PageFacts is what the store page shows of the settings. It has no
+// internal setting. An unpublished page ("Loja em preparação")
 // has only Published, Name, Words, Colour, the photos, WhatsAppPhone, the
 // theme and the header without links: Sections, Filter, Info, Hero, Strip,
 // CatalogDisplay and Footer stay empty (docs/api/openapi.yaml,

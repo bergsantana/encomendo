@@ -19,7 +19,6 @@ type Storefront struct {
 	sections Sections
 	filter   shared.AttributeID
 	info     Info
-	pix      PixKey
 	// presentation is the stored style key; empty is Padrão. It may name a
 	// style the registry no longer has (ADR 0036): Presentation reads it
 	// leniently and StoredPresentation returns it as it is.
@@ -44,7 +43,7 @@ type appearance struct {
 
 // NewStorefront returns the settings of a store that has none yet: Genérico,
 // grafite, Kits prontos, Monte o seu and Acompanhar pedido on, no photos, no
-// filter, no information, no PIX key, Padrão with no hero, unpublished,
+// filter, no information, Padrão with no hero, unpublished,
 // version 1.
 func NewStorefront(tenant shared.TenantID) *Storefront {
 	return &Storefront{
@@ -57,7 +56,7 @@ func NewStorefront(tenant shared.TenantID) *Storefront {
 }
 
 // StorefrontRecord is a storefront as a repository stores it. Empty photo
-// keys, a zero Filter, a zero Pix, a zero Hero, an empty Presentation
+// keys, a zero Filter, a zero Hero, an empty Presentation
 // (Padrão), a zero Theme, Header, Strip, CatalogDisplay or Footer (today's
 // page, ADR 0037) and a zero PublishedAt mean none.
 type StorefrontRecord struct {
@@ -69,7 +68,6 @@ type StorefrontRecord struct {
 	Sections Sections
 	Filter   shared.AttributeID
 	Info     Info
-	Pix      PixKey
 	// Presentation is the stored style key, which may be one the registry
 	// no longer lists.
 	Presentation   PresentationKey
@@ -88,8 +86,8 @@ type StorefrontRecord struct {
 // matching ErrInvalidStorefront, and nothing in shared, when the record
 // breaks a rule a stored one always keeps: no tenant, a version below 1, a
 // bad template key or colour, sections with neither Kits nor Build, a photo
-// key that is not this store's own, or information or a PIX key that is not
-// in normal form, a style key that is not well formed (an unknown one is
+// key that is not this store's own, information that is not in normal
+// form, a style key that is not well formed (an unknown one is
 // fine: a retired style must survive a round trip, ADR 0036), or a hero, a
 // theme, a header, a strip, a price display or a footer that is not in
 // normal form. A bad stored row is a bug and must answer 500, not 400.
@@ -100,7 +98,7 @@ func RestoreStorefront(r StorefrontRecord) (*Storefront, error) {
 	return &Storefront{
 		tenant: r.Tenant, template: r.Template, colour: r.Colour,
 		logoKey: r.LogoKey, coverKey: r.CoverKey, sections: r.Sections, filter: r.Filter,
-		info: r.Info, pix: r.Pix, presentation: r.Presentation, hero: r.Hero.copy(),
+		info: r.Info, presentation: r.Presentation, hero: r.Hero.copy(),
 		appearance: appearance{
 			theme: r.Theme, header: r.Header.copy(), strip: r.Strip.copy(),
 			catalogDisplay: r.CatalogDisplay, footer: r.Footer.copy(),
@@ -132,8 +130,6 @@ func storedProblem(r StorefrontRecord) string {
 		return "footer key"
 	case !storedInfoIsNormal(r.Info):
 		return "information is not in normal form"
-	case !storedPixIsNormal(r.Pix):
-		return "PIX key is not in normal form"
 	case presentationErr != nil:
 		return "presentation key"
 	case !storedHeroIsNormal(r.Hero):
@@ -184,14 +180,6 @@ func storedInfoIsNormal(i Info) bool {
 	return n.Description == i.Description && n.Hours == i.Hours && n.PickupAddress == i.PickupAddress
 }
 
-func storedPixIsNormal(p PixKey) bool {
-	if p.Zero() {
-		return p.Receiver == ""
-	}
-	n, err := ParsePixKey(string(p.Kind), p.Value, p.Receiver)
-	return err == nil && n == p
-}
-
 // Tenant returns the store the settings belong to.
 func (s *Storefront) Tenant() shared.TenantID { return s.tenant }
 
@@ -229,9 +217,6 @@ func (s *Storefront) Info() Info {
 	i.Extra = append([]InfoField(nil), s.info.Extra...)
 	return i
 }
-
-// Pix returns the PIX key; Zero when there is none.
-func (s *Storefront) Pix() PixKey { return s.pix }
 
 // Presentation returns the style the page is shown with, and whether there
 // is one. Reading is lenient (ADR 0036): a stored key the registry does not
@@ -483,17 +468,6 @@ func (s *Storefront) SetInfo(i Info) error {
 		return err
 	}
 	s.info = n
-	return nil
-}
-
-// SetPix sets the PIX key; the zero PixKey removes it. A key ParsePixKey
-// would not give as it is is ErrInvalidStorefront, and nothing changes: a
-// stored key that fails the check would make every later read fail.
-func (s *Storefront) SetPix(p PixKey) error {
-	if !storedPixIsNormal(p) {
-		return fmt.Errorf("portal: PIX key not normalized: %w", ErrInvalidStorefront)
-	}
-	s.pix = p
 	return nil
 }
 

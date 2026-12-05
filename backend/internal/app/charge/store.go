@@ -84,7 +84,7 @@ type CardView struct {
 // Minhas encomendas.
 type OptionsView struct {
 	// Enabled is false while the store's account is not approved or nothing
-	// can be paid online: the page keeps the manual PIX key flow.
+	// can be paid online: the page shows the amounts and "Falar com a loja".
 	Enabled bool
 	Number  string
 	// Due is nil when nothing is due.

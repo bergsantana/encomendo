@@ -192,6 +192,7 @@ export function orderAsAdmin(workflow: StatusWorkflow = encomendaMontagem, statu
     editable: 'free',
     createdAt: '2026-11-27T12:00:00Z',
     version: 1,
+    onlineOnly: false,
     ...overrides,
   }
 }

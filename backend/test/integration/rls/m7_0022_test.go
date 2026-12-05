@@ -121,29 +121,25 @@ func TestStoreScope_OwnKeysOnly(t *testing.T) {
 }
 
 // TestClientOrders_StoreReachOfOwnOrdersOnly: through client_orders a client
-// reads the PIX key and the WhatsApp number of the stores where it has an
-// order, and of no other (0022); it still reads neither table directly.
+// reads the WhatsApp number of the stores where it has an order, and of no
+// other (0022); it still reads neither table directly. The PIX key it read
+// there too left with 0044 (ADR 0048).
 func TestClientOrders_StoreReachOfOwnOrdersOnly(t *testing.T) {
 	t.Parallel()
 	c := seedClients(t)
 	db := env.Seeder(t).DB()
 	for tenant, phone := range map[string]string{c.w.a.String(): "5592988881111", c.w.b.String(): "5592988882222"} {
-		if _, err := db.ExecContext(t.Context(), `UPDATE storefronts SET pix_kind = 'email', pix_value = 'loja-' || $2 || '@exemplo.com',
-			pix_receiver = 'Loja ' || $2 WHERE tenant_id = $1`, tenant, phone[9:]); err != nil {
-			t.Fatal(err)
-		}
 		if _, err := db.ExecContext(t.Context(), `UPDATE tenant_settings SET whatsapp_phone = $2 WHERE tenant_id = $1`, tenant, phone); err != nil {
 			t.Fatal(err)
 		}
 	}
 	app := env.Open(t, pgtest.App)
 	err := inScope(t, app, asClient(c.second), func(ctx context.Context, tx *sql.Tx) error {
-		got, err := ids(ctx, tx, `SELECT DISTINCT tenant_id::text || ' ' || store_pix_kind || ' ' || store_pix_value || ' ' ||
-			store_pix_receiver || ' ' || store_whatsapp_phone FROM client_orders`)
+		got, err := ids(ctx, tx, `SELECT DISTINCT tenant_id::text || ' ' || store_whatsapp_phone FROM client_orders`)
 		if err != nil {
 			return err
 		}
-		want := c.w.a.String() + " email loja-1111@exemplo.com Loja 1111 5592988881111"
+		want := c.w.a.String() + " 5592988881111"
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("store reach in the second client's orders = %v, want store A's only (%s)", got, want)
 		}

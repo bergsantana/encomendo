@@ -63,9 +63,9 @@ function captureSave(answer: (body: Record<string, unknown>) => TenantSettings) 
   return bodies
 }
 
-/** Pre-ADR 0048 answers still carry the old fields: the screen must not read them. */
-const withOldFields = (overrides: Partial<TenantSettings> = {}) =>
-  settingsUsing(encomendaMontagem, { paysAtCheckoutAvailable: true, paysAtCheckout: false, paysAtCheckoutSuggested: true, ...overrides })
+/** An answer of a server from before 0044 carried the old fields: the screen must not read them. */
+const withOldFields = (overrides: Partial<TenantSettings> = {}): TenantSettings =>
+  ({ ...settingsUsing(encomendaMontagem, overrides), paysAtCheckoutAvailable: true, paysAtCheckout: false, paysAtCheckoutSuggested: true }) as TenantSettings
 
 describe('Prazos e sinal after ADR 0048', () => {
   it('has no "Pagar ao fazer o pedido" switch, no paused text and no suggestion, whatever the old fields say', async () => {

@@ -11,7 +11,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/app/storefront"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/testkit"
 )
@@ -72,31 +71,6 @@ func TestPlace_ReplayNeedsNoQuote(t *testing.T) {
 	}
 }
 
-// A PIX key that cannot be read loses no order: Place reads it first.
-func TestPlace_PixFailureLosesNoOrder(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.pages.PixErr = errors.New("db down")
-	if _, err := r.svc.Place(r.page(), placeIn("")); err == nil {
-		t.Fatal("Place succeeded without the PIX key")
-	}
-	if r.orders.Places != 0 {
-		t.Error("an order was placed before the PIX key was read")
-	}
-}
-
-func TestTrack_PixFailureIsReturned(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.orders.Tracked = deposit(t, 6000)
-	r.pages.PixErr = errors.New("db down")
-	if _, err := r.svc.Track(r.page(), shared.Secret{}); err == nil {
-		t.Error("Track hid a failure to read the PIX key")
-	}
-}
-
-// The order is placed already: a store number the link builder refuses
-// leaves the answer without a link, never without the order.
 func TestPlace_BadStoreNumberNoLink(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -131,22 +105,6 @@ func TestKitAndPhoto_NoTenant(t *testing.T) {
 	}
 	if _, err := r.svc.Photo(context.Background(), shared.PhotoID{}); !errors.Is(err, authz.ErrNotStore) {
 		t.Errorf("Photo err = %v", err)
-	}
-}
-
-func TestBuildConfirmation_PixKinds(t *testing.T) {
-	t.Parallel()
-	for kind, want := range map[portal.PixKind]string{
-		portal.PixCPF: "(CPF)", portal.PixCNPJ: "(CNPJ)", portal.PixEmail: "(e-mail)",
-		portal.PixPhone: "(telefone)", portal.PixRandom: "(chave aleatória)", portal.PixKind("x"): "(x)",
-	} {
-		_, body := storefront.BuildConfirmation(storefront.ConfirmationFacts{
-			Number: "P-1", Total: testkit.BRL(t, 100), Deposit: testkit.BRL(t, 30),
-			Pix: &storefront.PixView{Kind: kind, Key: "k"},
-		})
-		if !strings.Contains(body, "Chave PIX "+want+": k") {
-			t.Errorf("kind %q: body = %s", kind, body)
-		}
 	}
 }
 

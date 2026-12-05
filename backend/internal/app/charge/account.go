@@ -250,8 +250,9 @@ func (s *Service) Status(ctx context.Context) (StatusView, error) {
 }
 
 // enrich adds what only Asaas knows to the view of an approved account:
-// whether anticipation is available, the card rates and what anticipation
-// costs, resolved against the configured table as a card is priced.
+// whether anticipation is available, the card rates and the estimate of
+// what anticipation costs, resolved against the configured table as a card
+// is priced.
 func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.Account, key Secret, rate charge.FeeRate) AccountView {
 	v := s.accountView(a, rate)
 	if !a.Approved() {
@@ -262,9 +263,6 @@ func (s *Service) enrich(ctx context.Context, tenant shared.TenantID, a *charge.
 	}
 	var fees Fees
 	v.Rates, fees, v.OwnRates = s.fees(ctx, tenant, key)
-	if fees.AnticipationOneBP > 0 || fees.AnticipationInstallmentBP > 0 {
-		v.AnticipationCost = &AnticipationCost{OneBP: fees.AnticipationOneBP, InstallmentBP: fees.AnticipationInstallmentBP}
-	}
 	v.AnticipationEstimate = estimateOf(s.anticipationRates(fees), fees)
 	return v
 }

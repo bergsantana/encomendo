@@ -156,7 +156,7 @@ type PaymentSpec struct {
 func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) {
 	if o.AwaitsCheckout() {
 		// Only the system records the checkout payment, from Asaas: a
-		// payment to the manual PIX key can't be enforced (ADR 0046 answer 2).
+		// payment made outside it can't be enforced (ADR 0046 answer 2).
 		return false, ErrAwaitingCheckout
 	}
 	if o.OnlineOnly() {

@@ -27,8 +27,6 @@ type UseCases interface {
 	SaveSections(ctx context.Context, in SectionsInput) (StorefrontView, error)
 	// SaveInfo replaces the information block (portal:write).
 	SaveInfo(ctx context.Context, in InfoInput) (StorefrontView, error)
-	// SavePix sets or removes the PIX key (portal:write).
-	SavePix(ctx context.Context, in PixInput) (StorefrontView, error)
 	// RequestPhotoUpload signs the upload of a logo or a cover
 	// (portal:write).
 	RequestPhotoUpload(ctx context.Context, slot portal.PhotoSlot, in UploadRequest) (UploadTicket, error)
@@ -52,12 +50,8 @@ type UseCases interface {
 type ForStorefront interface {
 	// Page returns the store page's settings, cached for 5 minutes under
 	// t:{tenant}:portal:page and dropped by every portal write. A store
-	// that never saved its page is unpublished, Genérico. It never carries
-	// the PIX key.
+	// that never saved its page is unpublished, Genérico.
 	Page(ctx context.Context) (PageFacts, error)
-	// Pix returns the store's PIX key, the zero key when it has none. It is
-	// never cached: a removed key must stop showing at once.
-	Pix(ctx context.Context) (portal.PixKey, error)
 	// Photo returns the storage key of the store's logo, cover or footer
 	// photo with this id, or catalog.ErrPhotoNotFound (matching
 	// shared.ErrNotFound). The logo and cover show whether the page is

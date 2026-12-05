@@ -13,7 +13,6 @@ import {
   requestPortalPhotoUpload,
   saveStorefrontInfo,
   saveStorefrontLook,
-  saveStorefrontPix,
   saveStorefrontSections,
   setPortalPhoto,
   unpublishStorefront,
@@ -99,7 +98,6 @@ describe('saving', () => {
       { sections: { kits: true, build: false, tracking: true }, filterAttributeId: null, version: 4 },
     ],
     ['info', () => saveStorefrontInfo(client, { info: { hours: 'Seg a sex', extra: [] }, version: 4 }), { info: { hours: 'Seg a sex', extra: [] }, version: 4 }],
-    ['pix', () => saveStorefrontPix(client, { pix: null, version: 4 }), { pix: null, version: 4 }],
   ])('puts the %s tab with its body', async (path, call, body) => {
     const seen = record('put', `/portal/${path}`, storefront)
 

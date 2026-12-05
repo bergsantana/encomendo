@@ -159,9 +159,8 @@ func (s *ChargeStore) Facts(ctx context.Context) (appcharge.StoreFacts, error) {
 
 var _ TenancyDefaults = (*apptenancy.Service)(nil)
 
-// StorefrontPayments implements appstorefront.OnlinePayments: the store page
-// hides its manual PIX key once the store's Asaas account is approved (ADR
-// 0039 sections 1 and 12). It reads through the store page's own
+// StorefrontPayments implements appstorefront.OnlinePayments: what the
+// store's Asaas account takes online (ADR 0039 sections 1 and 12). It reads through the store page's own
 // store_payment_settings(), so it answers in a store page scope only.
 type StorefrontPayments struct {
 	settings interface {

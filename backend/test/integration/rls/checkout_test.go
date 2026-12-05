@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
 )
 
@@ -30,14 +29,6 @@ func placeCheckout(t *testing.T, w world, extra map[string]string) error {
 		_, err := tx.ExecContext(ctx, `SET CONSTRAINTS ALL IMMEDIATE`)
 		return err
 	})
-}
-
-func setPaysAtCheckout(t *testing.T, tenant shared.TenantID, on any) {
-	t.Helper()
-	if _, err := env.Seeder(t).DB().ExecContext(t.Context(), `UPDATE tenant_settings SET pays_at_checkout = $2
-		WHERE tenant_id = $1`, tenant.String(), on); err != nil {
-		t.Fatal(err)
-	}
 }
 
 const awaitingFor24h = "'awaiting'"

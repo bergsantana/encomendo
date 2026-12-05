@@ -229,7 +229,7 @@ func TestRouter_AdminPathsListEveryRoute(t *testing.T) {
 	// TestRouter_AdsRoutesOffStillAuthenticate the ads routes, off the same way,
 	// and TestRouter_LeadsRoutesOffStillAuthenticate the Interessados, and
 	// TestRouter_CampaignRoutesOffStillAuthenticate the campaigns.
-	if n := len(adminRoutes(all)) - len(paymentsOff()) - len(adsOff()) - len(leadsOff()) - len(campaignsOff()); len(adminPaths) != n || n != 9+29+5+29+19+7+13+14+12 {
+	if n := len(adminRoutes(all)) - len(paymentsOff()) - len(adsOff()) - len(leadsOff()) - len(campaignsOff()); len(adminPaths) != n || n != 9+29+5+29+19+7+13+13+12 {
 		t.Fatalf("adminPaths lists %d routes, the router mounts %d", len(adminPaths), n)
 	}
 }

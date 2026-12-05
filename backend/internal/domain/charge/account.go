@@ -109,7 +109,8 @@ func (a *Account) Wallet() string { return a.wallet }
 func (a *Account) State() (AccountState, string) { return a.state, a.reason }
 
 // Approved reports whether the account may charge. Until then the store
-// keeps the PIX key and payments recorded by hand (ADR 0039 section 1).
+// page takes no orders, and staff orders are paid by hand only (ADR 0048
+// sections 1 and 3).
 func (a *Account) Approved() bool { return a.state == AccountApproved }
 
 // Anticipation reports whether "Antecipação automática do cartão" is on.

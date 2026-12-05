@@ -16,7 +16,7 @@
 //     alert, expected date, check, address, contact or customer, at any
 //     depth (docs/architecture.md section 2, rule 7).
 //
-// The order's answer carries the store's PIX key while the sinal is due and
-// the order is not cancelled, and the store's WhatsApp number, for the
-// account's own orders only: 0022 adds them to the client_orders view.
+// The order's answer carries the store's WhatsApp number, for the account's
+// own orders only: 0022 adds it to the client_orders view. It never carries
+// a PIX key (ADR 0048, 0044).
 package clientarea

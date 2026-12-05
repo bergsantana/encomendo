@@ -14,7 +14,6 @@ import (
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	storefrontfake "github.com/bergsantana/encomendo/backend/internal/app/storefront/fake"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -29,15 +28,11 @@ func TestStorefrontPages_ReadsThePortalInTheCallersScope(t *testing.T) {
 	tenant, logo := shared.TenantID(shared.NewV7(1, [10]byte{1})), shared.PhotoID(shared.NewV7(1, [10]byte{2}))
 	fake := storefrontfake.NewPages()
 	fake.Facts = apportal.PageFacts{Published: true, Name: "Alta RPM"}
-	fake.Key = portal.PixKey{Kind: portal.PixPhone, Value: "5592981234567", Receiver: "Alta RPM"}
 	fake.Photos[logo] = "t/logo"
 	port := inproc.NewStorefrontPages(fake)
 
 	if p, err := port.Page(storePage(tenant)); err != nil || !p.Published || p.Name != "Alta RPM" {
 		t.Errorf("Page = %+v, %v", p, err)
-	}
-	if k, err := port.Pix(storePage(tenant)); err != nil || k.Value != "5592981234567" {
-		t.Errorf("Pix = %+v, %v", k, err)
 	}
 	if key, err := port.Photo(storePage(tenant), logo); err != nil || key != "t/logo" {
 		t.Errorf("Photo = %q, %v", key, err)
@@ -45,10 +40,6 @@ func TestStorefrontPages_ReadsThePortalInTheCallersScope(t *testing.T) {
 	// The scope goes through untouched, so the portal's own refusal shows.
 	if _, err := port.Page(context.Background()); !errors.Is(err, authz.ErrTenantRequired) {
 		t.Errorf("Page without a tenant: err = %v, want ErrTenantRequired", err)
-	}
-	fake.PixErr = errBoom
-	if _, err := port.Pix(storePage(tenant)); !errors.Is(err, errBoom) {
-		t.Errorf("Pix: err = %v, want the portal's error", err)
 	}
 }
 

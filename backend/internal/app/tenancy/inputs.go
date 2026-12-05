@@ -29,16 +29,10 @@ type CreateTenantInput struct {
 // AsksDeposit is "Pedir sinal" (ADR 0039 section 9): nil keeps the stored
 // switch, so a client that does not send it never stops the store asking
 // for a sinal. Settings.AsksDeposit is ignored.
-//
-// PaysAtCheckout is "Pagar ao fazer o pedido" (ADR 0046): nil keeps the
-// stored choice, except when the same update turns "Pedir sinal" off while
-// the option is available, which stores it on (answer 4).
-// Settings.PaysAtCheckout is ignored.
 type UpdateSettingsInput struct {
 	Settings           tenancy.Editable
 	KeepWeeklyCapacity bool
 	AsksDeposit        *bool
-	PaysAtCheckout     *bool
 	Version            int
 }
 
@@ -99,18 +93,11 @@ type WorkflowView struct {
 }
 
 // SettingsView is a store's settings (the TenantSettings schema).
-//
-// CheckoutAvailable says "Pagar ao fazer o pedido" can work now: the
-// store's Asaas account is approved (ADR 0046); nil while online payments
-// are off on the server. CheckoutSuggested is the suggestion: the store
-// asks for no sinal, never chose, and the option is available (choice L).
 type SettingsView struct {
-	Editable          tenancy.Editable
-	Currency          string
-	Workflow          WorkflowView
-	Version           int
-	CheckoutAvailable *bool
-	CheckoutSuggested bool
+	Editable tenancy.Editable
+	Currency string
+	Workflow WorkflowView
+	Version  int
 }
 
 // MemberView is one member of the team (the Member schema).
@@ -152,15 +139,6 @@ func settingsView(s *tenancy.Settings, statuses []WorkflowStatus, version int) S
 	return SettingsView{
 		Editable: s.Editable(), Currency: s.Currency(), Workflow: WorkflowView{Ref: s.Workflow(), Statuses: statuses}, Version: version,
 	}
-}
-
-// withCheckout fills what the settings screen shows of "Pagar ao fazer o
-// pedido": available (nil without online payments) and the suggestion.
-func (v SettingsView) withCheckout(available *bool) SettingsView {
-	v.CheckoutAvailable = available
-	e := v.Editable
-	v.CheckoutSuggested = available != nil && *available && e.PaysAtCheckout == nil && !e.AsksDeposit
-	return v
 }
 
 func invitationView(inv *tenancy.Invitation) InvitationView {

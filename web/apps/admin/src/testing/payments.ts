@@ -24,7 +24,6 @@ export const noAccount: PaymentAccount = {
   termsLabel: '2026-12-02',
   needsTerms: false,
   minimum: brl(500),
-  anticipationCost: null,
   anticipationEstimate: null,
   feeBasisPoints: 100,
 }

@@ -36,9 +36,9 @@ type Deps struct {
 	// News opens the aceite de novidades of a checked Finalizar box (ADR
 	// 0043, phase 5); nil with META_ENABLED off.
 	News News
-	// Online says whether the store's Asaas account is approved, for "Pagar
-	// ao fazer o pedido" (ADR 0046); nil with ASAAS_ENABLED off, when the
-	// option is paused.
+	// Online says whether the store's Asaas account is approved, which a
+	// store page order needs (ADR 0048 choice I); nil with ASAAS_ENABLED
+	// off, when no store page takes orders.
 	Online       OnlineAccount
 	Measurements Measurements
 	Repo         Repository

@@ -185,23 +185,4 @@ func TestStoreOrderCheckoutCheck_EveryNewStorePageOrderTakesTheTerm(t *testing.T
 	if err := commit(nil); err != nil {
 		t.Errorf("approved, under the term: %v", err)
 	}
-	// "Pagar ao fazer o pedido" is not read any more: the store's old
-	// choice changes nothing (ADR 0048 section 2).
-	setPaysAtCheckout(t, w.a, false)
-	if err := commit(nil); err != nil {
-		t.Errorf("approved, under the term, the old option off: %v", err)
-	}
-}
-
-// encomendo_store_fn no longer reads "Pagar ao fazer o pedido" (0043).
-func TestStoreFn_NoLongerReadsPaysAtCheckout(t *testing.T) {
-	t.Parallel()
-	var can bool
-	if err := env.Seeder(t).DB().QueryRowContext(t.Context(),
-		`SELECT has_column_privilege('encomendo_store_fn', 'tenant_settings', 'pays_at_checkout', 'SELECT')`).Scan(&can); err != nil {
-		t.Fatal(err)
-	}
-	if can {
-		t.Error("encomendo_store_fn still reads tenant_settings.pays_at_checkout")
-	}
 }

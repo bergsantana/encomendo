@@ -21,14 +21,14 @@ import (
 // Client reads). A column added to a view fails here until it is reviewed:
 // none may carry an expected date, a check, a raw item status, an address,
 // the typed contact, the customer, the tracking hash, a payment's author or
-// void reason, the safety margin or the assembly days. The store's PIX key
-// and WhatsApp number (0022) are what anyone who orders there is shown.
+// void reason, the safety margin or the assembly days. The store's WhatsApp
+// number (0022) is what anyone who orders there is shown; its PIX key left
+// the view with 0044 (ADR 0048).
 var clientViewColumns = map[string][]string{
 	"client_orders": {"id", "tenant_id", "number", "origin", "workflow_id", "workflow_version", "status_key",
 		"cancelled", "delivery_date", "handover", "currency", "subtotal_cents", "freight_cents", "discount_cents",
 		"deposit_percent", "deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug",
-		"store_logo_key", "store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver",
-		"store_whatsapp_phone", "store_pays_online", "shipping_carrier_name", "shipping_service_name", "shipping_days",
+		"store_logo_key", "store_pickup_address", "store_whatsapp_phone", "store_pays_online", "shipping_carrier_name", "shipping_service_name", "shipping_days",
 		"ships_by_carrier", "checkout_state", "checkout_expires_at", "checkout_late_payment"},
 	"client_order_items": {"id", "tenant_id", "order_id", "line_id", "line_position", "kit_name", "position", "name",
 		"quantity", "options", "client_state"},

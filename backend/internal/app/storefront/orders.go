@@ -6,9 +6,7 @@ import (
 
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
-	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -50,12 +48,12 @@ func (s *Service) ShippingQuote(ctx context.Context, in apporder.StoreShippingIn
 // Place implements UseCases, in this order:
 //  1. the store page scope and the published page, before anything is read
 //     or written (security review of 7.8, H1);
-//  2. the PIX key and whether the store takes online payments, so a failure to read it loses no order;
-//  3. the order itself, whose refusals come back wrapped: callers match
+//  2. the order itself, whose refusals come back wrapped: callers match
 //     them with errors.Is and errors.As (*apporder.QuoteChangedError
 //     included);
-//  4. the answer, with the PIX key and the store's wa.me link;
-//  5. the confirmation email, unless the answer is a replay.
+//  3. the answer, with the payment the order waits for and the store's
+//     wa.me link;
+//  4. the confirmation email, unless the answer is a replay.
 //
 // The email lists the lines Place priced (StorePlacedView.Lines), so the
 // cart is never quoted a second time; a replay sends no email.
@@ -67,48 +65,18 @@ func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (Place
 	if err != nil {
 		return PlacedView{}, err
 	}
-	key, approved, err := s.pixKey(ctx)
-	if err != nil {
-		return PlacedView{}, err
-	}
 	placed, err := s.d.Orders.Place(ctx, in)
 	if err != nil {
 		return PlacedView{}, fmt.Errorf("place store order: %w", err)
 	}
-	// The sinal is what the client pays to confirm; with none due, the page
-	// offers the whole order and the key has no sinal to carry (ADR 0039
-	// section 9).
-	due := placed.Deposit
-	if placed.NoDepositDue {
-		due = placed.Total
-	}
-	payOnline := approved && charge.PayableOnline(due)
-	var pix *PixView
-	if !payOnline && !placed.NoDepositDue && placed.PaymentTerm == nil {
-		// An order paid at checkout is paid online only: never the key
-		// (ADR 0046 answer 2).
-		pix = pixView(key)
-	}
 	out := PlacedView{
-		StorePlacedView: placed, Pix: pix,
-		// The link is built from the typed contact's order only: it names
-		// the number and the sinal, never a person.
-		WhatsAppURL: s.link(page.WhatsAppPhone, receiptText(placed.Number, placed.Deposit, pix != nil)),
+		StorePlacedView: placed,
+		// The link is built from the order only: it names the number, never
+		// a person.
+		WhatsAppURL: s.link(page.WhatsAppPhone, placedText(placed.Number)),
 	}
-	out.ConfirmationEmail = s.confirm(ctx, confirmation{
-		store: page.Name, placed: placed, pix: pix, payOnline: payOnline,
-	})
+	out.ConfirmationEmail = s.confirm(ctx, page.Name, placed)
 	return out, nil
-}
-
-// confirmation is what confirm needs to write and send one email.
-type confirmation struct {
-	store  string
-	placed apporder.StorePlacedView
-	pix    *PixView
-	// payOnline says the sinal is paid on the order's own page: the store's
-	// Asaas account is approved and the sinal is at least the online minimum.
-	payOnline bool
 }
 
 // confirm sends the confirmation email and reports whether one is on its
@@ -117,8 +85,7 @@ type confirmation struct {
 // sends nothing too, because the limit protects a stranger's inbox from a
 // mistyped or hostile address (docs/adr/0033-m7-store-page-model.md, The
 // confirmation email).
-func (s *Service) confirm(ctx context.Context, c confirmation) bool {
-	p := c.placed
+func (s *Service) confirm(ctx context.Context, store string, p apporder.StorePlacedView) bool {
 	if p.Replayed || p.ContactEmail == "" || p.TrackingURL == "" {
 		return false
 	}
@@ -138,10 +105,9 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 		return false
 	}
 	subject, body := BuildConfirmation(ConfirmationFacts{
-		Store: c.store, Number: p.Number, Lines: p.Lines, Total: p.Total, Deposit: p.Deposit,
+		Store: store, Number: p.Number, Lines: p.Lines, Total: p.Total,
 		Handover: p.Handover, Freight: p.Freight, Shipping: p.Shipping,
-		Pix: c.pix, PayOnline: c.payOnline, NoDepositDue: p.NoDepositDue, TrackingURL: p.TrackingURL, ReadyBy: p.ReadyBy,
-		Checkout: p.PaymentTerm,
+		TrackingURL: p.TrackingURL, ReadyBy: p.ReadyBy, Checkout: p.PaymentTerm,
 	})
 	s.d.Confirmations.SendOrderConfirmation(ctx, OrderConfirmation{To: p.ContactEmail, Subject: subject, Body: body})
 	return true
@@ -149,7 +115,8 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 
 // Track implements UseCases. It works whether the page is published or not
 // (staff orders carry tracking links since M4); a suspended store is the
-// middleware's to refuse. The PIX key shows only while the sinal is due and is not paid online.
+// middleware's to refuse. What is due is paid in the page's payment block,
+// through Asaas (ADR 0048).
 func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView, error) {
 	if _, err := authz.RequireStore(ctx); err != nil {
 		return TrackingView{}, err
@@ -162,40 +129,7 @@ func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView,
 	if err != nil {
 		return TrackingView{}, err
 	}
-	out := TrackingView{Order: order, WhatsAppURL: s.link(page.WhatsAppPhone, TrackingText(order.Number))}
-	if order.Cancelled || order.DepositDue.Cents() <= 0 || order.PaymentTerm != nil {
-		// An order awaiting its payment at checkout is paid on this page,
-		// online only (ADR 0046 answer 2).
-		return out, nil
-	}
-	key, approved, err := s.pixKey(ctx)
-	if err != nil {
-		return TrackingView{}, err
-	}
-	if !approved || !charge.PayableOnline(order.DepositDue) {
-		out.Pix = pixView(key)
-	}
-	return out, nil
-}
-
-// pixKey reads the store's manual PIX key and whether its Asaas account is
-// approved. The caller hides the key only for an amount that is paid
-// online: once the account is approved every online Pix carries the Taxa do
-// Encomendo, so the page shows the Asaas Pix and not the key, except below
-// Asaas's minimum, where the manual flow stays (ADR 0039 sections 1 and 13).
-func (s *Service) pixKey(ctx context.Context) (key portal.PixKey, approved bool, err error) {
-	if s.d.Payments != nil {
-		online, err := s.d.Payments.Settings(ctx)
-		if err != nil {
-			return portal.PixKey{}, false, fmt.Errorf("read the payment account: %w", err)
-		}
-		approved = online.Approved
-	}
-	key, err = s.d.Pages.Pix(ctx)
-	if err != nil {
-		return portal.PixKey{}, false, fmt.Errorf("read pix key: %w", err)
-	}
-	return key, approved, nil
+	return TrackingView{Order: order, WhatsAppURL: s.link(page.WhatsAppPhone, TrackingText(order.Number))}, nil
 }
 
 // Claim implements UseCases: the order use case does the work, and a

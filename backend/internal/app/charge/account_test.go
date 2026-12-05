@@ -211,14 +211,14 @@ func TestAccount_ReadsStateAndWhatAsaasCanDo(t *testing.T) {
 	if err != nil || !v.Approved || !v.AnticipationAvailable || !v.OwnRates {
 		t.Fatalf("approved: %+v, %v", v, err)
 	}
-	if c := v.AnticipationCost; c == nil || c.OneBP != 249 || c.InstallmentBP != 200 {
-		t.Errorf("anticipation cost = %+v, want what Asaas reports: 249 and 200 basis points a month", c)
+	if e := v.AnticipationEstimate; e == nil || e.Rates.OneBP() != 249 || e.Rates.InstallmentBP() != 200 || e.Rates.Source() != charge.AnticipationFromAsaas {
+		t.Errorf("anticipation estimate = %+v, want what Asaas reports: 249 and 200 basis points a month", e)
 	}
-	// Fees with no anticipation part leave the cost out.
+	// Fees with no anticipation part leave the estimate on the table.
 	w.provider.SetFees(&appcharge.Fees{CardFixedCents: 49, CardOneBP: 199, CardUpToSixBP: 249, CardUpToTwelveBP: 299})
 	w.cache.SetDown(true)
-	if v, err = w.svc.Account(w.as(w.owner)); err != nil || v.AnticipationCost != nil {
-		t.Errorf("fees without an anticipation part: cost %+v, %v; want none", v.AnticipationCost, err)
+	if v, err = w.svc.Account(w.as(w.owner)); err != nil || v.AnticipationEstimate == nil || v.AnticipationEstimate.Rates.Source() != charge.AnticipationFromTable {
+		t.Errorf("fees without an anticipation part: estimate %+v, %v; want the table's", v.AnticipationEstimate, err)
 	}
 	w.cache.SetDown(false)
 	w.provider.SetFees(&appcharge.Fees{CardFixedCents: 49, CardOneBP: 199, CardUpToSixBP: 249, CardUpToTwelveBP: 299})

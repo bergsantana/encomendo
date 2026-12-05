@@ -8,7 +8,6 @@ import (
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -48,8 +47,6 @@ type UseCases interface {
 // Pages is what the store page reads of the portal (apportal.ForStorefront).
 type Pages interface {
 	Page(ctx context.Context) (apportal.PageFacts, error)
-	// Pix is read only when an answer shows it; it is never cached.
-	Pix(ctx context.Context) (portal.PixKey, error)
 	Photo(ctx context.Context, id shared.PhotoID) (string, error)
 }
 

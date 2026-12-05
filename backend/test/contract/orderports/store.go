@@ -30,7 +30,7 @@ var storeCases = []contractCase{
 	{"the client views: states, amounts and lines of a released order", storeClientView},
 	{"Minhas encomendas: the account's own orders, newest first, in pages", storeClientOrders},
 	{"one order: the account's own, or the store page's store's", storeClientOrder},
-	{"the client reads carry the store's logo, pickup address, PIX key and WhatsApp", storeReach},
+	{"the client reads carry the store's logo, pickup address and WhatsApp", storeReach},
 	{"started units for the store page: a week at most, its store only", storeStartedUnits},
 }
 
@@ -439,20 +439,16 @@ func storeClientOrder(t *testing.T, h Harness) {
 // read, the account's own stores only.
 func storeReach(t *testing.T, h Harness) {
 	s, other := h.newStore(t), h.newStore(t)
-	pix, err := portal.ParsePixKey("email", "loja@altarpm.com.br", "Alta RPM")
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.SetClientStore(t, s.id, apporder.ClientStore{
 		LogoKey:       portal.PortalPhotoKey(s.id, portal.SlotLogo, shared.PhotoID(h.NewID())),
-		PickupAddress: "Av. Djalma Batista, 100", Pix: pix, WhatsApp: "5592988881111",
+		PickupAddress: "Av. Djalma Batista, 100", WhatsApp: "5592988881111",
 	})
 	h.SetClientStore(t, other.id, apporder.ClientStore{WhatsApp: "5592988882222"})
 	// The store page places orders only with an approved account (ADR
 	// 0048), which the client views say (PaysOnline).
 	h.ApproveAccount(t, s.id)
 	want := h.ClientStore(t, s.id)
-	if want.Pix != pix || want.WhatsApp != "5592988881111" || want.LogoKey == "" || want.PickupAddress == "" {
+	if want.WhatsApp != "5592988881111" || want.LogoKey == "" || want.PickupAddress == "" {
 		t.Fatalf("the harness stored %+v", want)
 	}
 	o, tok := h.place(t, s)

@@ -2,8 +2,9 @@
 // client sees at {slug}.encomendo.com.br, with no account or with a client
 // account (ADR 0033). It composes the portal's settings, the catalog's
 // published reads and the orders' store page side, and adds what only the
-// page needs: the PIX key, the store's wa.me links and the confirmation
-// email.
+// page needs: the store's wa.me links and the confirmation email. The
+// client pays only through the store's Asaas account (ADR 0048): no view
+// carries a PIX key.
 //
 // Rules it enforces:
 //   - An unpublished page ("Loja em preparação") answers its page, its
@@ -16,7 +17,7 @@
 //   - The confirmation email goes to the address the client typed, once, and
 //     never on a replay. At most three an hour go to one recipient. Its body
 //     is built here by a pure function and holds only the number, the items,
-//     the totals, the PIX key, the tracking link and the ready-by date:
+//     the totals, the payment asked, the tracking link and the ready-by date:
 //     never the typed name or note, and never anything the store knows of
 //     the customer.
 //   - The wa.me texts name the order and the sinal only. They carry no

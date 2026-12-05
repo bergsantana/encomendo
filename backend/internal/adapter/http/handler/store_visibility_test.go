@@ -60,6 +60,23 @@ func TestStoreDTOs_NoInternalFields(t *testing.T) {
 	}
 }
 
+// The store's manual PIX key is gone (ADR 0048 choice L): no store page,
+// placed order, tracking or client area answer has a field for it, at any
+// depth. StorePayment.pix is Asaas's own Pix code of an attempt and stays.
+func TestStoreDTOs_NoPixKey(t *testing.T) {
+	t.Parallel()
+	for _, root := range []any{
+		dto.StorePage{}, dto.StorePlacedOrder{}, dto.StoreTracking{}, dto.ClientOrder{}, dto.Page[dto.ClientOrderSummary]{},
+	} {
+		walkType(reflect.TypeOf(root), map[reflect.Type]bool{}, func(owner reflect.Type, f reflect.StructField) {
+			name := strings.ToLower(strings.Split(f.Tag.Get("json"), ",")[0])
+			if name == "pix" || name == "receiver" || strings.Contains(name, "pixkey") || strings.HasPrefix(strings.ToLower(f.Name), "pix") {
+				t.Errorf("%T reaches %s.%s (json %q), a PIX key's field", root, owner.Name(), f.Name, name)
+			}
+		})
+	}
+}
+
 // clientRefusedShipping are the words no field of a client's answer may be
 // named with since milestone 11 (ADR 0038): a label's cost, Melhor Envio's
 // ids and protocol, the store's document and origin, the packages, the

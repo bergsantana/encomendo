@@ -13,7 +13,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/domain/workflow"
 	"github.com/bergsantana/encomendo/backend/test/contract/orderports"
@@ -63,24 +62,21 @@ func seedNamedUser(t testing.TB, s *pgtest.Seeder, name string) shared.UserID {
 }
 
 // clientStoreOf reads, as the superuser, what the client views join for a
-// seeded store: its name and slug, the logo, pickup address and PIX key of
-// its page settings, and its WhatsApp number.
+// seeded store: its name and slug, the logo and pickup address of its page
+// settings, and its WhatsApp number.
 func clientStoreOf(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID) apporder.ClientStore {
 	t.Helper()
 	var c apporder.ClientStore
-	var logo, pickup, kind, value, receiver, phone *string
+	var logo, pickup, phone *string
 	if err := s.DB().QueryRowContext(t.Context(), `SELECT t.name, t.slug, f.logo_key, f.info ->> 'pickupAddress',
-		f.pix_kind, f.pix_value, f.pix_receiver, ts.whatsapp_phone,
+		ts.whatsapp_phone,
 		EXISTS (SELECT 1 FROM payment_accounts a WHERE a.tenant_id = t.id AND a.state = 'approved')
 		FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id LEFT JOIN storefronts f ON f.tenant_id = t.id
-		WHERE t.id = $1`, tenant.String()).Scan(&c.Name, &c.Slug, &logo, &pickup, &kind, &value, &receiver, &phone,
+		WHERE t.id = $1`, tenant.String()).Scan(&c.Name, &c.Slug, &logo, &pickup, &phone,
 		&c.PaysOnline); err != nil {
 		t.Fatal(err)
 	}
 	c.LogoKey, c.PickupAddress, c.WhatsApp = text(logo), text(pickup), text(phone)
-	if kind != nil {
-		c.Pix = portal.PixKey{Kind: portal.PixKind(*kind), Value: text(value), Receiver: text(receiver)}
-	}
 	return c
 }
 
@@ -96,15 +92,10 @@ func text(s *string) string {
 func setClientStore(t *testing.T, s *pgtest.Seeder, tenant shared.TenantID, c apporder.ClientStore) {
 	t.Helper()
 	db := s.DB()
-	var kind, value, receiver any
-	if !c.Pix.Zero() {
-		kind, value, receiver = string(c.Pix.Kind), c.Pix.Value, c.Pix.Receiver
-	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO storefronts (tenant_id, logo_key, info, pix_kind, pix_value, pix_receiver)
-		VALUES ($1, nullif($2, ''), jsonb_build_object('pickupAddress', $3::text), $4, $5, nullif($6::text, ''))
-		ON CONFLICT (tenant_id) DO UPDATE SET logo_key = excluded.logo_key, info = excluded.info,
-			pix_kind = excluded.pix_kind, pix_value = excluded.pix_value, pix_receiver = excluded.pix_receiver`,
-		tenant.String(), c.LogoKey, c.PickupAddress, kind, value, receiver); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO storefronts (tenant_id, logo_key, info)
+		VALUES ($1, nullif($2, ''), jsonb_build_object('pickupAddress', $3::text))
+		ON CONFLICT (tenant_id) DO UPDATE SET logo_key = excluded.logo_key, info = excluded.info`,
+		tenant.String(), c.LogoKey, c.PickupAddress); err != nil {
 		t.Fatalf("set the page settings: %v", err)
 	}
 	if _, err := db.ExecContext(t.Context(), `UPDATE tenant_settings SET whatsapp_phone = nullif($2, '') WHERE tenant_id = $1`,

@@ -7,7 +7,6 @@ import (
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
 	apportal "github.com/bergsantana/encomendo/backend/internal/app/portal"
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
-	"github.com/bergsantana/encomendo/backend/internal/domain/portal"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -43,44 +42,24 @@ type PageView struct {
 	TakesOrders bool
 }
 
-// PixView is the store's PIX key as the client sees it after an order and
-// while the sinal is due. Anyone who places an order sees it, the
-// receiver's name and a CPF key included (ADR 0033).
-type PixView struct {
-	Kind     portal.PixKind
-	Key      string
-	Receiver string
-}
-
-// pixView returns the view of key, nil for no key.
-func pixView(key portal.PixKey) *PixView {
-	if key.Zero() {
-		return nil
-	}
-	return &PixView{Kind: key.Kind, Key: key.Value, Receiver: key.Receiver}
-}
-
-// PlacedView is the answer to "Fazer pedido": the order's confirmation plus
-// what the client needs to pay the sinal. It has no field for what the store
-// knows of the customer.
+// PlacedView is the answer to "Fazer pedido": the order's confirmation, with
+// the payment it waits for, paid on the order's link through Asaas (ADR
+// 0048). It has no field for what the store knows of the customer.
 type PlacedView struct {
 	apporder.StorePlacedView
-	// Pix is the store's key; nil when it has none.
-	Pix *PixView
-	// WhatsAppURL is "Enviar o comprovante pelo WhatsApp" (or "Falar com a
-	// loja" without a PIX key); empty when the store has no WhatsApp number.
+	// WhatsAppURL is "Falar com a loja", naming the order; empty when the
+	// store has no WhatsApp number.
 	WhatsAppURL string
 	// ConfirmationEmail is whether an email is on its way: false on a
 	// replay, without an address, and once the recipient is over its limit.
 	ConfirmationEmail bool
 }
 
-// TrackingView is "Acompanhar pedido": the client's view of the order, the
-// PIX key while the sinal is due, and "Falar com a loja".
+// TrackingView is "Acompanhar pedido": the client's view of the order and
+// "Falar com a loja". What is due is paid in the page's payment block,
+// through Asaas (ADR 0048).
 type TrackingView struct {
 	Order apporder.ClientOrderView
-	// Pix is present while the sinal is due and the store has a key.
-	Pix *PixView
 	// WhatsAppURL names the order; empty when the store has no WhatsApp
 	// number.
 	WhatsAppURL string

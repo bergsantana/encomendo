@@ -63,6 +63,7 @@ const filter = { attributeId: 'at-1', name: 'Moto', question: 'Qual a sua moto?'
 function storePage(overrides: Partial<StorePage> = {}): StorePage {
   return {
     published: true,
+    takesOrders: true,
     name: 'Alta RPM',
     words,
     colour: 'azul',

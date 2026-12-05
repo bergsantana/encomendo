@@ -196,15 +196,12 @@ describe('the payment block of Acompanhar pedido', () => {
   it('shows the amounts and "Falar com a loja", never a PIX key, when online payment is off', async () => {
     serveOrder({ tracking: anotherTracking() })
     server.use(http.get('*/api/v1/store/track/:token/payment', () => problem(404, 'store_not_found')))
-    const withKey = storeTracking(
-      { awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(8000), depositDue: money(4000) },
-      { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
-    )
+    const withKey = storeTracking({ awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(8000), depositDue: money(4000) })
     server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json(withKey)))
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()
 
-    // The PIX key still travels in the answer until the backend drops it (ADR 0048): the page never draws it.
+    // The API carries no PIX key since ADR 0048, and the page draws none.
     expect(say(wrapper)).not.toMatch(/Chave PIX|chave-aleatoria-123|Alta RPM Ltda|Combine o pagamento|Pagar com Pix/)
     expect(say(wrapper)).toMatch(/Falta\s*R\$ 80,00/)
     // An order made before ADR 0048 still says what its sinal is, from the API's depositDue.
@@ -214,10 +211,7 @@ describe('the payment block of Acompanhar pedido', () => {
 
   it('shows the amounts and no buttons for a sinal below Asaas\'s minimum on an approved store', async () => {
     serveOrder({ payment: storePayment({ enabled: false, belowMinimum: true, installments: [] }) })
-    const belowMinimum = storeTracking(
-      { awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(800), depositDue: money(300) },
-      { pix: { kind: 'random', key: 'chave-aleatoria-123', receiver: 'Alta RPM Ltda' } },
-    )
+    const belowMinimum = storeTracking({ awaitingDeposit: true, deliveryDate: undefined, paid: money(0), balanceDue: money(800), depositDue: money(300) })
     server.use(http.get('*/api/v1/store/track/:token', () => HttpResponse.json(belowMinimum)))
     const { wrapper } = await openStore('/p/tok_abc123')
     await settle()

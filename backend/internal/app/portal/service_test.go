@@ -191,7 +191,7 @@ func TestStorefront_NewStoreHasTheDefaults(t *testing.T) {
 	}
 	if v.Template.Key != portal.GenericKey || v.Template.Name != "Genérico" || v.Colour != portal.Grafite || v.Published || v.PublishedAt != nil ||
 		v.Version != 1 || !v.Sections.Kits || !v.Sections.Build || !v.Sections.Tracking || v.Slug != "bancos-do-ze" ||
-		v.Pix != nil || v.Logo != nil || !v.Filter.IsZero() {
+		v.Logo != nil || !v.Filter.IsZero() {
 		t.Errorf("view = %+v, want Genérico, grafite, every section on, unpublished, version 1", v)
 	}
 	if _, ok := h.repo.Stored(h.store1); ok {
@@ -283,43 +283,6 @@ func TestSaveInfo_StoresTheBlockOrNamesTheBadField(t *testing.T) {
 	}
 }
 
-func TestSavePix_NormalizesRemovesAndPublishesAnEventWithoutTheKey(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-
-	v, err := h.svc.SavePix(h.owner(t), appportal.PixInput{Pix: &appportal.PixFields{Kind: "email", Key: " Loja@Exemplo.com.br ", Receiver: "Zé"}, Version: 1})
-	if err != nil || v.Pix == nil || v.Pix.Value != "loja@exemplo.com.br" || v.Pix.Kind != portal.PixEmail {
-		t.Fatalf("SavePix = %+v, %v; want the key normalized", v.Pix, err)
-	}
-	if _, err := h.svc.SavePix(h.owner(t), appportal.PixInput{Pix: &appportal.PixFields{Kind: "cpf", Key: "123"}, Version: 2}); !errors.Is(err, shared.ErrInvalid) {
-		t.Errorf("a bad CPF: %v, want ErrInvalid", err)
-	}
-	removed, err := h.svc.SavePix(h.owner(t), appportal.PixInput{Version: 2})
-	if err != nil || removed.Pix != nil {
-		t.Errorf("removing = %+v, %v; want no key", removed.Pix, err)
-	}
-	events := h.events.Records()
-	if len(events) != 2 || events[0].Name != "portal.pix_changed" || events[0].TenantID != h.store1 {
-		t.Fatalf("events = %+v, want two portal.pix_changed in store1", events)
-	}
-	for _, e := range events {
-		if string(e.Payload) == "" || containsAny(string(e.Payload), "exemplo", "Zé") {
-			t.Errorf("payload %s holds the key or the receiver", e.Payload)
-		}
-	}
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		for i := 0; i+len(sub) <= len(s); i++ {
-			if s[i:i+len(sub)] == sub {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func TestPublish_NeedsPublishedCatalog(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -369,9 +332,6 @@ func TestSave_InvalidatesPageCache(t *testing.T) {
 		}},
 		{"SaveInfo", func(ctx context.Context, v int) (appportal.StorefrontView, error) {
 			return h.svc.SaveInfo(ctx, appportal.InfoInput{Info: portal.Info{Description: "Olá"}, Version: v})
-		}},
-		{"SavePix", func(ctx context.Context, v int) (appportal.StorefrontView, error) {
-			return h.svc.SavePix(ctx, appportal.PixInput{Pix: &appportal.PixFields{Kind: "email", Key: "a@b.com"}, Version: v})
 		}},
 		{"UseTemplate", func(ctx context.Context, v int) (appportal.StorefrontView, error) {
 			a, err := h.svc.UseTemplate(ctx, appportal.UseTemplateInput{Key: "motos", Version: v})
@@ -481,7 +441,6 @@ func (h *harness) useCases() map[string]func(ctx context.Context) error {
 		"SaveInfo": func(ctx context.Context) error {
 			return ignore(h.svc.SaveInfo(ctx, appportal.InfoInput{Info: portal.Info{Description: "Olá"}, Version: 1}))
 		},
-		"SavePix": func(ctx context.Context) error { return ignore(h.svc.SavePix(ctx, appportal.PixInput{Version: 1})) },
 		"RequestPhotoUpload": func(ctx context.Context) error {
 			return ignore(h.svc.RequestPhotoUpload(ctx, portal.SlotLogo, appportal.UploadRequest{ContentType: "image/png"}))
 		},

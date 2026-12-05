@@ -700,7 +700,7 @@ func paymentRoutes(p *handler.Payments) map[string]http.HandlerFunc {
 	}
 }
 
-// portalRoutes are the thirteen page builder operations of the contract and
+// portalRoutes are the twelve page builder operations of the contract and
 // the niche words (ADR 0033).
 func portalRoutes(p *handler.Portal) map[string]http.HandlerFunc {
 	const base = "/api/v1/admin/portal"
@@ -711,7 +711,6 @@ func portalRoutes(p *handler.Portal) map[string]http.HandlerFunc {
 		"PUT " + base + "/look":           p.SaveLook,
 		"PUT " + base + "/sections":       p.SaveSections,
 		"PUT " + base + "/info":           p.SaveInfo,
-		"PUT " + base + "/pix":            p.SavePix,
 		"POST " + base + "/photo-uploads": p.RequestPhotoUpload,
 		"PUT " + base + "/photos/{slot}":  p.SetPhoto,
 		"POST " + base + "/publish":       p.Publish,

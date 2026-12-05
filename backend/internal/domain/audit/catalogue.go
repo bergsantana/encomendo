@@ -242,8 +242,10 @@ func teamTables() []Table {
 
 func settingsTable() Table {
 	return Table{Name: "tenant_settings", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
-		{Column: "asks_deposit", Label: "Pedir sinal", Kind: KindBool},                 // ADR 0039
-		{Column: "pays_at_checkout", Label: "Pagar ao fazer o pedido", Kind: KindBool}, // ADR 0046; null when never chosen
+		{Column: "asks_deposit", Label: "Pedir sinal", Kind: KindBool}, // ADR 0039
+		// pays_at_checkout (ADR 0046) was dropped by 0044 (ADR 0048): the label
+		// explains the entries written before it, as the audit log keeps them.
+		{Column: "pays_at_checkout", Label: "Pagar ao fazer o pedido", Kind: KindBool},
 		{Column: "deposit_percent", Label: "Sinal (%)", Kind: KindNumber},
 		{Column: "assembly_days", Label: "Dias de {Montagem}", Kind: KindNumber},
 		{Column: "safety_margin_days", Label: "Margem de segurança (dias)", Kind: KindNumber},
@@ -541,6 +543,9 @@ func productionTables() []Table {
 func storefrontTable() Table {
 	return Table{Name: "storefronts", Area: AreaStorefront, Subject: SubjectStorefront, Fields: []Field{
 		{Column: "colour", Label: "Cor", Kind: KindText},
+		// The PIX key's three columns were dropped by 0044 (ADR 0048 choice
+		// L): their labels explain the entries written before it, as the
+		// audit log keeps them.
 		{Column: "pix_kind", Label: "Tipo da chave PIX", Kind: KindText, Values: map[string]string{
 			"cpf": "CPF", "cnpj": "CNPJ", "email": "E-mail", "phone": "Telefone", "random": "Chave aleatória",
 		}},

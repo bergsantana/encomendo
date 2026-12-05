@@ -31,8 +31,7 @@ type StorefrontTemplate struct {
 }
 
 // Storefront is the Storefront schema: Página da loja as the owner and
-// admins edit it. The PIX key is theirs to see; it is never in a store page
-// type.
+// admins edit it.
 type Storefront struct {
 	Template          StorefrontTemplate  `json:"template"`
 	Colour            portal.Colour       `json:"colour"`
@@ -41,11 +40,10 @@ type Storefront struct {
 	Sections          StoreSections       `json:"sections"`
 	FilterAttributeID *shared.AttributeID `json:"filterAttributeId,omitempty"`
 	Info              StoreInfo           `json:"info"`
-	Pix               *Pix                `json:"pix,omitempty"`
 	Published         bool                `json:"published"`
 	// OnlinePaymentApproved is true while the store's Asaas account is
-	// approved: the page then shows the Asaas Pix, not the PIX key above
-	// (ADR 0039). False while online payment is off.
+	// approved, which the store page needs to take orders (ADR 0048).
+	// False while online payment is off.
 	OnlinePaymentApproved bool       `json:"onlinePaymentApproved"`
 	PublishedAt           *time.Time `json:"publishedAt,omitempty"`
 	Address               string     `json:"address"`
@@ -108,9 +106,6 @@ func (u StoreOrigins) NewStorefront(v apportal.StorefrontView) Storefront {
 	}
 	if !v.Filter.IsZero() {
 		out.FilterAttributeID = &v.Filter
-	}
-	if v.Pix != nil && !v.Pix.Zero() {
-		out.Pix = &Pix{Kind: v.Pix.Kind, Key: v.Pix.Value, Receiver: v.Pix.Receiver}
 	}
 	if v.PublishedAt != nil {
 		t := v.PublishedAt.UTC()
@@ -404,37 +399,6 @@ func (r PortalInfoRequest) Input() (apportal.InfoInput, error) {
 		for _, e := range needList(&f, i.Extra, "info.extra") {
 			in.Info.Extra = append(in.Info.Extra, portal.InfoField{Title: e.Title, Text: e.Text})
 		}
-	}
-	return in, f.err()
-}
-
-// PixRequest is the Pix schema as a request; the key is normalized and
-// checked by the domain.
-type PixRequest struct {
-	Kind     string `json:"kind"`
-	Key      string `json:"key"`
-	Receiver string `json:"receiver"`
-}
-
-// PortalPixRequest is PUT /admin/portal/pix. A null pix removes the key.
-type PortalPixRequest struct {
-	Pix     Optional[json.RawMessage] `json:"pix"`
-	Version *int                      `json:"version"`
-}
-
-// Input returns the use case's input, or a ValidationError.
-func (r PortalPixRequest) Input() (apportal.PixInput, error) {
-	var f fields
-	in := apportal.PixInput{Version: needVersion(&f, r.Version)}
-	needKey(&f, r.Pix, "pix")
-	if raw, ok := nullable(r.Pix); ok {
-		var p PixRequest
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&p); err != nil {
-			f.add("pix", "Informe o tipo e a chave.")
-		}
-		in.Pix = &apportal.PixFields{Kind: p.Kind, Key: p.Key, Receiver: p.Receiver}
 	}
 	return in, f.err()
 }

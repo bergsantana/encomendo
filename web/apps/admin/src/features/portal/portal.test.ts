@@ -550,7 +550,7 @@ describe('Pagamento after ADR 0048', () => {
   })
 
   it('never calls the PIX route: a save of another group sends nothing about it', async () => {
-    const { seen } = use({ page: page({ pix: { kind: 'email', key: 'loja@altarpm.com.br' } }) })
+    const { seen } = use({ page: page() })
     const { wrapper } = await openPortal()
     await tab(wrapper, 'Informações')
 

@@ -61,10 +61,6 @@ export type StoreInfo = Schemas['StoreInfo']
 export type StorePhoto = Schemas['StorePhoto']
 /** StoreFilter is the "Filtro da página" the page asks first ("Serve em"). */
 export type StoreFilter = Schemas['StoreFilter']
-/** Pix is the store's PIX key, shown with the sinal. */
-export type Pix = Schemas['Pix']
-/** PixKind is the kind of a PIX key. */
-export type PixKind = Schemas['PixKind']
 /** StoreCatalog is what the page offers: categories, items and kits. */
 export type StoreCatalog = Schemas['StoreCatalog']
 /** StoreCategory is one category chip of Monte o seu. */

@@ -70,7 +70,6 @@ const accountView = (mock: Mock, state: string) => ({
   approved: mock.exists && state === 'approved',
   anticipation: mock.anticipation,
   anticipationAvailable: mock.exists && state === 'approved',
-  anticipationCost: null,
   anticipationEstimate: mock.exists && state === 'approved' ? estimateView(mock.estimate) : null,
   feeBasisPoints: mock.feeBasisPoints,
   ...(mock.exists && state === 'approved' ? { installmentCost: 'store', anticipationPayer: mock.payer } : {}),
